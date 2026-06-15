@@ -130,7 +130,16 @@ export function OrdersClient({ orders }: Props) {
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs font-medium text-zinc-300">{order.id}</span>
+                        <Link
+                          href={`/dashboard/orders/${order.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
+                          title={order.id}
+                        >
+                          {order.id.length > 20
+                            ? `${order.id.slice(0, 10)}…${order.id.slice(-6)}`
+                            : order.id}
+                        </Link>
                       </td>
                       <td className="px-5 py-4">
                         <Link

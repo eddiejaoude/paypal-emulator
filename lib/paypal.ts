@@ -75,6 +75,25 @@ export async function getOrder(id: string): Promise<Order | null> {
   return orders.find((o) => o.id === id) ?? null
 }
 
+export async function getOrderWithTimeline(id: string): Promise<OrderWithTimeline | null> {
+  const synced = await hasSyncedTransactions().catch(() => false)
+
+  if (!synced) {
+    // Pre-sync: search mock orders with their pre-baked timelines
+    const all = await listOrdersWithTimeline()
+    return all.find((o) => o.id === id) ?? null
+  }
+
+  const [orders, webhookEvents] = await Promise.all([
+    getSyncedTransactions(),
+    getEvents().catch(() => []),
+  ])
+  const order = orders.find((o) => o.id === id)
+  if (!order) return null
+
+  return { ...order, timeline: buildTimeline(order, webhookEvents.map(toWebhookEvent)) }
+}
+
 // ─── Subscriptions ───────────────────────────────────────────────────────────
 
 export async function listPlans(): Promise<BillingPlan[]> {
