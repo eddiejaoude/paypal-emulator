@@ -12,7 +12,9 @@ import {
 } from '@/lib/env'
 import { CopyButton } from '@/components/dashboard/settings-copy'
 import { ResetButton } from '@/components/dashboard/settings-reset'
+import { SyncSettingsForm } from '@/components/dashboard/settings-sync'
 import { getEventCount } from '@/lib/webhook-store'
+import { getConfig, getAllSyncMeta } from '@/lib/sync-store'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -100,8 +102,14 @@ function CredentialRow({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default async function SettingsPage() {
-  // Safe to call even before npm install — getEventCount handles missing DB gracefully
-  const eventCount = await getEventCount().catch(() => 0)
+  // Safe to call even before npm install — all catch(() => ...) below
+  const [eventCount, syncDaysStr, syncMeta] = await Promise.all([
+    getEventCount().catch(() => 0),
+    getConfig('sync_days', '7').catch(() => '7'),
+    getAllSyncMeta().catch(() => []),
+  ])
+  const syncDays      = parseInt(syncDaysStr, 10)
+  const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null)
   const credentialsOk = hasCredentials()
   const environment   = getEnvironment()
   const apiBase       = getApiBase()
@@ -355,14 +363,25 @@ export default async function SettingsPage() {
             </div>
           </section>
 
+          {/* Sync configuration */}
+          <section>
+            <SectionLabel
+              title="Sync configuration"
+              description="Control how Studio fetches data from the PayPal API."
+            />
+            <SyncSettingsForm currentDays={syncDays} hasSyncedData={hasSyncedData} />
+          </section>
+
           {/* Danger zone */}
           <section>
             <SectionLabel
               title="Danger zone"
               description="Destructive actions. Cannot be undone."
             />
-            <div className="rounded-lg border border-red-900/30 bg-zinc-900 px-4 py-4">
-              <ResetButton eventCount={eventCount} />
+            <div className="rounded-lg border border-red-900/30 bg-zinc-900 divide-y divide-red-900/20">
+              <div className="px-4 py-4">
+                <ResetButton eventCount={eventCount} />
+              </div>
             </div>
           </section>
 

@@ -1,15 +1,30 @@
 /**
- * PayPal API client
+ * PayPal data layer — checks SQLite sync store first, falls back to mock data.
  *
- * Currently returns mock data. Replace each function body with a real
- * fetch call once you're ready to wire up the API.
+ * This is the only file dashboard pages call. The sync vs. mock decision
+ * is transparent to components — they always call the same functions here.
  *
- * All functions are async so swapping in real API calls requires no
- * changes to the calling components.
+ * Data flow:
+ *   1. Developer opens Studio for the first time → mock data (no SQLite rows)
+ *   2. Developer enters credentials + clicks Sync → syncAll() fills SQLite
+ *   3. These functions detect filled tables → return real data
+ *   4. Developer clicks "Load mock data" in Settings → tables cleared → mock again
+ *
+ * Real PayPal API calls live in lib/paypal-api.ts (used by sync Server Actions).
+ * lib/sync-store.ts handles all SQLite read/write for synced data.
  */
 
-import { getApiBase } from '@/lib/env'
-import type { Order, BillingPlan, Subscriber, WebhookEvent, WebhookEndpoint, ApiLog, OrderWithTimeline, HealthCheck } from '@/types'
+import type {
+  Order,
+  BillingPlan,
+  Subscriber,
+  WebhookEvent,
+  WebhookEndpoint,
+  ApiLog,
+  OrderWithTimeline,
+  HealthCheck,
+  DashboardStats,
+} from '@/types'
 import {
   mockOrders,
   mockPlans,
@@ -21,61 +36,83 @@ import {
   mockOrderTimelines,
   mockHealthChecks,
 } from '@/lib/mock'
-
-// ─── Auth ────────────────────────────────────────────────────────────────────
-
-/** Exchange client credentials for a bearer token. */
-export async function getAccessToken(): Promise<string> {
-  // TODO: replace with real call
-  // const base = getApiBase()
-  // const res = await fetch(`${base}/v1/oauth2/token`, {
-  //   method: 'POST',
-  //   headers: {
-  //     Authorization: `Basic ${Buffer.from(`${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`).toString('base64')}`,
-  //     'Content-Type': 'application/x-www-form-urlencoded',
-  //   },
-  //   body: 'grant_type=client_credentials',
-  // })
-  // const data = await res.json()
-  // return data.access_token
-  void getApiBase()
-  return 'mock-access-token'
-}
+import {
+  hasSyncedTransactions,
+  getSyncedTransactions,
+  hasSyncedPlans,
+  getSyncedPlans,
+  hasSyncedWebhookEndpoints,
+  getSyncedWebhookEndpoints,
+} from '@/lib/sync-store'
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
 export async function listOrders(): Promise<Order[]> {
+  if (await hasSyncedTransactions().catch(() => false)) {
+    return getSyncedTransactions()
+  }
   return mockOrders
 }
 
 export async function getOrder(id: string): Promise<Order | null> {
-  return mockOrders.find((o) => o.id === id) ?? null
+  const orders = await listOrders()
+  return orders.find((o) => o.id === id) ?? null
 }
 
 // ─── Subscriptions ───────────────────────────────────────────────────────────
 
 export async function listPlans(): Promise<BillingPlan[]> {
+  if (await hasSyncedPlans().catch(() => false)) {
+    return getSyncedPlans()
+  }
   return mockPlans
 }
 
+/**
+ * Subscribers — PayPal has no "list all subscribers" endpoint.
+ * Synced plans return subscriber counts but not individual subscriber records.
+ * This stays as mock until subscription webhooks (BILLING.SUBSCRIPTION.*)
+ * populate a future subscribers table via the proxy.
+ */
 export async function listSubscribers(): Promise<Subscriber[]> {
   return mockSubscribers
 }
 
 // ─── Webhooks ────────────────────────────────────────────────────────────────
 
+/** Returns mock webhook events — live events come in via the webhook proxy. */
 export async function listWebhookEvents(): Promise<WebhookEvent[]> {
   return mockWebhookEvents
 }
 
 export async function listWebhookEndpoints(): Promise<WebhookEndpoint[]> {
+  if (await hasSyncedWebhookEndpoints().catch(() => false)) {
+    return getSyncedWebhookEndpoints()
+  }
   return mockWebhookEndpoints
 }
 
 // ─── Stats ───────────────────────────────────────────────────────────────────
 
-export async function getDashboardStats() {
-  return mockStats
+/**
+ * Compute dashboard stats from live synced data where available,
+ * falling back to mock stats for any unsupported dimension.
+ */
+export async function getDashboardStats(): Promise<DashboardStats> {
+  const hasTx = await hasSyncedTransactions().catch(() => false)
+  if (!hasTx) return mockStats
+
+  const orders = await getSyncedTransactions()
+  const totalRevenue      = orders.reduce((s, o) => s + (o.status === 'COMPLETED' ? o.amount : 0), 0)
+  const successfulOrders  = orders.filter((o) => o.status === 'COMPLETED').length
+  const currency          = orders[0]?.currency ?? 'USD'
+
+  return {
+    ...mockStats,
+    totalRevenue,
+    successfulOrders,
+    currency,
+  }
 }
 
 // ─── API Logs ─────────────────────────────────────────────────────────────────
@@ -87,7 +124,8 @@ export async function listApiLogs(): Promise<ApiLog[]> {
 // ─── Order timelines ─────────────────────────────────────────────────────────
 
 export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
-  return mockOrders.map((order) => ({
+  const orders = await listOrders()
+  return orders.map((order) => ({
     ...order,
     timeline: mockOrderTimelines[order.id] ?? [],
   }))

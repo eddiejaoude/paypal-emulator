@@ -1,0 +1,70 @@
+import { NextResponse } from 'next/server'
+import type { SyncMeta, SyncDataType } from '@/lib/sync-store'
+
+/**
+ * GET /api/studio/sync-status
+ *
+ * Returns sync metadata for all four data types plus a computed global status.
+ * Polled by SyncIndicator every 60 seconds and after any sync operation.
+ *
+ * Stays as an API Route (not Server Action) because it's called from a
+ * client-side setInterval — same reason as the health check endpoint.
+ */
+
+export interface SyncStatus {
+  meta:         SyncMeta[]
+  globalStatus: 'never' | 'stale' | 'recent'
+  syncDays:     number
+}
+
+// Thresholds (same values used in SyncIndicator for consistent colouring)
+const STALE_MS = 60 * 60 * 1000       // 1 hour  → green below, orange above
+const RED_MS   = 24 * 60 * 60 * 1000  // 24 hours → red above
+
+function computeGlobalStatus(
+  meta: SyncMeta[],
+): SyncStatus['globalStatus'] {
+  const now = Date.now()
+  let neverCount = 0
+  let staleCount = 0
+
+  for (const m of meta) {
+    if (!m.lastSynced) {
+      neverCount++
+      continue
+    }
+    const age = now - new Date(m.lastSynced).getTime()
+    if (age > RED_MS)   neverCount++
+    else if (age > STALE_MS) staleCount++
+  }
+
+  if (neverCount > 0)  return 'never'
+  if (staleCount > 0)  return 'stale'
+  return 'recent'
+}
+
+// Re-export SyncDataType so callers can import it from this module
+export type { SyncDataType }
+
+export async function GET(): Promise<NextResponse<SyncStatus>> {
+  try {
+    const { getAllSyncMeta, getConfig } = await import('@/lib/sync-store')
+    const [meta, syncDaysStr] = await Promise.all([
+      getAllSyncMeta(),
+      getConfig('sync_days', '7'),
+    ])
+
+    return NextResponse.json({
+      meta,
+      globalStatus: computeGlobalStatus(meta),
+      syncDays:     parseInt(syncDaysStr, 10),
+    })
+  } catch {
+    // DB not ready yet (before npm install or first boot) — return safe defaults
+    return NextResponse.json({
+      meta:         [],
+      globalStatus: 'never',
+      syncDays:     7,
+    })
+  }
+}

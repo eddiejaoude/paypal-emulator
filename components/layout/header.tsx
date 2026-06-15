@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { mockOrders, mockWebhookEvents, mockSubscribers } from '@/lib/mock'
 import type { ForwardTargetHealth } from '@/app/api/health/forward-target/route'
+import { SyncIndicator } from '@/components/layout/sync-indicator'
 
 // ─── Page titles ─────────────────────────────────────────────────────────────
 
@@ -481,6 +482,9 @@ export function Header() {
               <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">K</kbd>
             </span>
           </button>
+
+          {/* Sync status indicator */}
+          <SyncIndicator />
 
           {/* App reachability indicator */}
           <AppIndicator />
