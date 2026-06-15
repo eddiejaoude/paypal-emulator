@@ -27,6 +27,7 @@ import {
   clearAllSyncedData,
   getConfig,
   setConfig,
+  addSyncRun,
   type SyncDataType,
 } from '@/lib/sync-store'
 
@@ -53,6 +54,9 @@ async function getSyncDays(): Promise<number> {
  * On success, all dashboard pages re-render with live data.
  */
 export async function syncAll(): Promise<SyncResult> {
+  const runId     = `run-${Date.now()}`
+  const startedAt = new Date().toISOString()
+
   try {
     const [token, days] = await Promise.all([
       getPayPalToken(),
@@ -79,23 +83,41 @@ export async function syncAll(): Promise<SyncResult> {
       setSyncMeta('webhook_events', events.length),
     ])
 
+    const counts = {
+      transactions:       transactions.length,
+      plans:              plans.length,
+      webhook_endpoints:  endpoints.length,
+      webhook_events:     events.length,
+    }
+
+    // Record this sync run in history
+    await addSyncRun({
+      id:         runId,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      success:    true,
+      error:      null,
+      counts,
+    })
+
     // Re-render all dashboard pages so they pick up the synced data
     revalidatePath('/dashboard', 'layout')
 
-    return {
-      success: true,
-      counts: {
-        transactions:       transactions.length,
-        plans:              plans.length,
-        webhook_endpoints:  endpoints.length,
-        webhook_events:     events.length,
-      },
-    }
+    return { success: true, counts }
   } catch (err) {
-    return {
-      success: false,
-      error:   err instanceof Error ? err.message : 'Sync failed',
-    }
+    const error = err instanceof Error ? err.message : 'Sync failed'
+
+    // Record the failure
+    await addSyncRun({
+      id:         runId,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      success:    false,
+      error,
+      counts:     {},
+    }).catch(() => undefined)
+
+    return { success: false, error }
   }
 }
 

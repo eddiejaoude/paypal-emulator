@@ -3,6 +3,7 @@
 import { Fragment, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import type { OrderWithTimeline, OrderTimelineEvent } from '@/types'
+import { fmtCurrency, fmtDateTimeMedium, fmtTimeWithSeconds } from '@/lib/format'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -60,10 +61,7 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
                     {ev.label}
                   </span>
                   <span className="flex-shrink-0 font-mono text-xs text-zinc-600">
-                    {new Intl.DateTimeFormat('en-US', {
-                      month: 'short', day: 'numeric',
-                      hour: '2-digit', minute: '2-digit', second: '2-digit',
-                    }).format(new Date(ev.timestamp))}
+                    {fmtTimeWithSeconds(ev.timestamp)}
                   </span>
                 </div>
                 {ev.detail && (
@@ -84,16 +82,6 @@ interface Props {
   orders: OrderWithTimeline[]
 }
 
-function fmt(amount: number, currency: string) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
-}
-
-function fmtDate(iso: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  }).format(new Date(iso))
-}
 
 export function OrdersClient({ orders }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -160,12 +148,12 @@ export function OrdersClient({ orders }: Props) {
                         <span className="font-mono text-xs text-zinc-500">{order.intent}</span>
                       </td>
                       <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                        {fmt(order.amount, order.currency)}
+                        {fmtCurrency(order.amount, order.currency)}
                       </td>
                       <td className="px-5 py-4">
                         <Badge status={order.status} />
                       </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtDate(order.createdAt)}</td>
+                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtDateTimeMedium(order.createdAt)}</td>
                     </tr>
 
                     {/* Expanded timeline */}

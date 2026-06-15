@@ -1,6 +1,80 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { getForwardUrl } from '@/lib/env'
 import { addEvent, addAttempt, getEvent, type ReceivedEvent } from '@/lib/webhook-store'
+import { upsertSubscriber, updateSubscriberStatus } from '@/lib/sync-store'
+import type { Subscriber } from '@/types'
+
+// ─── Real-time event processor ────────────────────────────────────────────────
+
+/**
+ * Parse incoming PayPal webhook events and update the relevant SQLite tables.
+ * This keeps subscribers and order status current without a manual sync.
+ *
+ * Called fire-and-forget after addEvent() — errors are swallowed so they
+ * never affect the 200 response back to PayPal.
+ */
+async function processWebhookEvent(eventType: string, rawBody: string): Promise<void> {
+  let payload: Record<string, unknown>
+  try {
+    payload = JSON.parse(rawBody) as Record<string, unknown>
+  } catch {
+    return // malformed — nothing to process
+  }
+
+  const resource = payload.resource as Record<string, unknown> | undefined
+  if (!resource) return
+
+  // ── Billing subscription events ──────────────────────────────────────────
+
+  if (eventType.startsWith('BILLING.SUBSCRIPTION.')) {
+    const subId = String(resource.id ?? '')
+    if (!subId) return
+
+    // Extract subscriber email
+    const subscriber = resource.subscriber as Record<string, unknown> | undefined
+    const email = String(subscriber?.email_address ?? '')
+
+    // Extract next billing date
+    const billingInfo = resource.billing_info as Record<string, unknown> | undefined
+    const nextBillingDate = String(billingInfo?.next_billing_time ?? '—')
+
+    // Extract plan details from the plan link or id
+    const planId   = String(resource.plan_id ?? '')
+    const planName = String((resource.plan as Record<string, unknown>)?.name ?? planId)
+
+    // Extract amount from billing_info.last_payment or plan override
+    const lastPayment = billingInfo?.last_payment as Record<string, unknown> | undefined
+    const amountObj   = lastPayment?.amount as Record<string, unknown> | undefined
+    const amount      = parseFloat(String(amountObj?.value ?? '0'))
+    const currency    = String(amountObj?.currency_code ?? 'USD')
+
+    const createdAt   = String(resource.create_time ?? new Date().toISOString())
+
+    switch (eventType) {
+      case 'BILLING.SUBSCRIPTION.ACTIVATED':
+      case 'BILLING.SUBSCRIPTION.RE_ACTIVATED': {
+        const sub: Subscriber = {
+          id: subId, planId, planName, email,
+          status: 'ACTIVE', nextBillingDate, amount, currency, createdAt,
+        }
+        await upsertSubscriber(sub)
+        break
+      }
+      case 'BILLING.SUBSCRIPTION.CANCELLED':
+        await updateSubscriberStatus(subId, 'CANCELLED')
+        break
+      case 'BILLING.SUBSCRIPTION.SUSPENDED':
+        await updateSubscriberStatus(subId, 'SUSPENDED')
+        break
+      case 'BILLING.SUBSCRIPTION.PAYMENT.COMPLETED':
+        await updateSubscriberStatus(subId, 'ACTIVE', nextBillingDate)
+        break
+      case 'BILLING.SUBSCRIPTION.PAYMENT.FAILED':
+        await updateSubscriberStatus(subId, 'SUSPENDED')
+        break
+    }
+  }
+}
 
 /**
  * PayPal Studio webhook proxy.
@@ -87,6 +161,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Persist to SQLite — survives server restarts
   await addEvent(event)
+
+  // Process the event to keep other tables up to date in real time.
+  // Errors here are non-fatal — the event is already stored.
+  processWebhookEvent(eventType, rawBody).catch(() => undefined)
 
   return NextResponse.json({ received: true }, { status: 200 })
 }

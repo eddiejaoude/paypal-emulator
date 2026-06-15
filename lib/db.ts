@@ -106,6 +106,34 @@ export async function ensureSchema(): Promise<void> {
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )`,
+
+      // Subscribers — populated in real time from BILLING.SUBSCRIPTION.* webhook events.
+      // PayPal has no list-all-subscribers endpoint; this table is the only source of truth.
+      `CREATE TABLE IF NOT EXISTS subscribers (
+        id                TEXT PRIMARY KEY,
+        plan_id           TEXT NOT NULL DEFAULT '',
+        plan_name         TEXT NOT NULL DEFAULT '',
+        email             TEXT NOT NULL DEFAULT '',
+        status            TEXT NOT NULL DEFAULT 'ACTIVE',
+        next_billing_date TEXT NOT NULL DEFAULT '—',
+        amount            REAL NOT NULL DEFAULT 0,
+        currency          TEXT NOT NULL DEFAULT 'USD',
+        created_at        TEXT NOT NULL,
+        raw               TEXT NOT NULL DEFAULT '{}'
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_sub_plan_id    ON subscribers (plan_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_sub_created_at ON subscribers (created_at DESC)`,
+
+      // Sync run history — one row per syncAll() call, shown on the Sync History page.
+      `CREATE TABLE IF NOT EXISTS sync_runs (
+        id          TEXT PRIMARY KEY,
+        started_at  TEXT NOT NULL,
+        finished_at TEXT,
+        success     INTEGER NOT NULL DEFAULT 1,
+        error       TEXT,
+        counts      TEXT NOT NULL DEFAULT '{}'
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_sr_started_at ON sync_runs (started_at DESC)`,
     ],
     'write',
   )

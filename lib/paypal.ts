@@ -24,6 +24,7 @@ import type {
   WebhookEndpoint,
   WebhookDeliveryAttempt,
   ApiLog,
+  OrderTimelineEvent,
   OrderWithTimeline,
   HealthCheck,
   DashboardStats,
@@ -46,6 +47,8 @@ import {
   getSyncedPlans,
   hasSyncedWebhookEndpoints,
   getSyncedWebhookEndpoints,
+  hasSubscribers,
+  getSubscribers,
 } from '@/lib/sync-store'
 import { getEvents, type ReceivedEvent } from '@/lib/webhook-store'
 import { getPayPalToken } from '@/lib/paypal-api'
@@ -55,6 +58,7 @@ import {
   hasForwardUrl,
   getForwardUrl,
 } from '@/lib/env'
+import { fmtCurrency } from '@/lib/format'
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
@@ -81,11 +85,16 @@ export async function listPlans(): Promise<BillingPlan[]> {
 
 /**
  * Subscribers — PayPal has no "list all subscribers" endpoint.
- * Individual subscription records are not available via sync; they arrive via
- * BILLING.SUBSCRIPTION.* webhooks through the tunnel proxy.
- * Returns mock only before first sync — empty list after sync.
+ * Records are written to SQLite in real time as BILLING.SUBSCRIPTION.*
+ * webhook events arrive through the tunnel proxy.
+ *
+ * Falls back to mock data only before the first sync and before any
+ * subscription webhooks have been received.
  */
 export async function listSubscribers(): Promise<Subscriber[]> {
+  if (await hasSubscribers().catch(() => false)) {
+    return getSubscribers()
+  }
   if (await hasSynced().catch(() => false)) return []
   return mockSubscribers
 }
@@ -206,11 +215,109 @@ export async function listApiLogs(): Promise<ApiLog[]> {
 
 // ─── Order timelines ─────────────────────────────────────────────────────────
 
+/**
+ * Build a payment timeline for an order from its status + matching webhook events.
+ *
+ * PayPal's Transaction Search API doesn't include per-event timestamps, so we
+ * synthesise the key events from the final status and enrich with any webhook
+ * events whose resourceId matches the order/capture ID.
+ */
+function buildTimeline(
+  order: Order,
+  allWebhookEvents: ReturnType<typeof toWebhookEvent>[],
+): OrderTimelineEvent[] {
+  const events: OrderTimelineEvent[] = []
+
+  // 1. Order created — always present
+  events.push({
+    label:     'Order created',
+    detail:    `Intent: ${order.intent} · ${fmtCurrency(order.amount, order.currency)}`,
+    timestamp: order.createdAt,
+    type:      'info',
+  })
+
+  // 2. Status-derived events (best approximation without per-event timestamps)
+  if (order.status === 'COMPLETED') {
+    events.push({
+      label:     'Payment captured',
+      detail:    `${fmtCurrency(order.amount, order.currency)} captured`,
+      timestamp: order.createdAt,
+      type:      'success',
+    })
+  } else if (order.status === 'REFUNDED') {
+    events.push({
+      label:     'Payment captured',
+      detail:    `${fmtCurrency(order.amount, order.currency)} captured`,
+      timestamp: order.createdAt,
+      type:      'success',
+    })
+    events.push({
+      label:     'Refund issued',
+      detail:    `Full refund of ${fmtCurrency(order.amount, order.currency)}`,
+      timestamp: order.createdAt,
+      type:      'error',
+    })
+  } else if (order.status === 'VOIDED') {
+    events.push({
+      label:     'Authorization voided',
+      detail:    'Voided before capture',
+      timestamp: order.createdAt,
+      type:      'error',
+    })
+  } else if (order.status === 'DECLINED') {
+    events.push({
+      label:     'Capture failed',
+      detail:    'Card declined by issuer',
+      timestamp: order.createdAt,
+      type:      'error',
+    })
+  } else if (order.status === 'PENDING') {
+    events.push({
+      label:     'Awaiting payer approval',
+      timestamp: order.createdAt,
+      type:      'info',
+    })
+  }
+
+  // 3. Enrich with matching webhook events received via the tunnel
+  const related = allWebhookEvents.filter((e) => e.resourceId === order.id)
+  for (const we of related) {
+    const latency = we.attempts[0]?.latencyMs
+    events.push({
+      label:     'Webhook fired',
+      detail:    `${we.type} → ${we.status}${latency ? ` (${latency}ms)` : ''}`,
+      timestamp: we.timestamp,
+      type:      'webhook',
+    })
+  }
+
+  return events.sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  )
+}
+
 export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
-  const orders = await listOrders()
+  const synced = await hasSyncedTransactions().catch(() => false)
+
+  // Pre-sync: return mock orders with their pre-baked mock timelines
+  if (!synced) {
+    const orders = await listOrders()
+    return orders.map((order) => ({
+      ...order,
+      timeline: mockOrderTimelines[order.id] ?? [],
+    }))
+  }
+
+  // Post-sync: build real timelines from order status + received webhook events
+  const [orders, webhookEvents] = await Promise.all([
+    getSyncedTransactions(),
+    getEvents().catch(() => []),
+  ])
+  const mappedEvents = webhookEvents.map(toWebhookEvent)
+
   return orders.map((order) => ({
     ...order,
-    timeline: mockOrderTimelines[order.id] ?? [],
+    timeline: buildTimeline(order, mappedEvents),
   }))
 }
 

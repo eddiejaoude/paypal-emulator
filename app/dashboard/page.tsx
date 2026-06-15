@@ -1,16 +1,7 @@
 import { getDashboardStats, listOrders, listWebhookEvents } from '@/lib/paypal'
 import { StatCard } from '@/components/ui/stat-card'
 import { Badge } from '@/components/ui/badge'
-
-function fmt(amount: number, currency: string) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
-}
-
-function fmtDate(iso: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(iso))
-}
+import { fmtCurrency, fmtDateTimeShort } from '@/lib/format'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -72,7 +63,7 @@ export default async function OverviewPage() {
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Total Revenue"
-          value={fmt(stats.totalRevenue, stats.currency)}
+          value={fmtCurrency(stats.totalRevenue, stats.currency)}
           sub="All time"
           icon={<IconDollar />}
         />
@@ -115,7 +106,7 @@ export default async function OverviewPage() {
                 </div>
                 <div className="flex items-center gap-4">
                   <span className="font-mono text-sm font-medium text-zinc-200">
-                    {fmt(order.amount, order.currency)}
+                    {fmtCurrency(order.amount, order.currency)}
                   </span>
                   <Badge status={order.status} />
                 </div>
@@ -140,7 +131,7 @@ export default async function OverviewPage() {
                   <p className="mt-0.5 font-mono text-xs text-zinc-500">{event.resourceId}</p>
                 </div>
                 <div className="flex items-center gap-4">
-                  <span className="text-xs text-zinc-500">{fmtDate(event.timestamp)}</span>
+                  <span className="text-xs text-zinc-500">{fmtDateTimeShort(event.timestamp)}</span>
                   <Badge status={event.status} />
                 </div>
               </li>

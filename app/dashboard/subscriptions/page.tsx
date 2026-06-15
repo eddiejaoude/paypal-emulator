@@ -1,15 +1,11 @@
 import { listPlans, listSubscribers } from '@/lib/paypal'
 import { Badge } from '@/components/ui/badge'
+import { fmtCurrency, fmtDate } from '@/lib/format'
 
-function fmt(amount: number, currency: string) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
-}
-
-function fmtDate(iso: string) {
+// '—' is the sentinel for "no billing date yet" — guard before parsing
+function fmtNextBillingDate(iso: string): string {
   if (iso === '—') return '—'
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-  }).format(new Date(iso))
+  return fmtDate(iso)
 }
 
 function intervalLabel(interval: string, count: number) {
@@ -63,7 +59,7 @@ export default async function SubscriptionsPage() {
 
               <div className="mt-4 flex items-baseline gap-1">
                 <span className="font-mono text-2xl font-semibold text-zinc-50">
-                  {fmt(plan.price, plan.currency)}
+                  {fmtCurrency(plan.price, plan.currency)}
                 </span>
                 <span className="text-sm text-zinc-500">
                   {intervalLabel(plan.interval, plan.intervalCount)}
@@ -94,7 +90,7 @@ export default async function SubscriptionsPage() {
               <p className="mt-1 text-xs text-zinc-600">{plan.description}</p>
               <div className="mt-4 flex items-baseline gap-1">
                 <span className="font-mono text-2xl font-semibold text-zinc-500">
-                  {fmt(plan.price, plan.currency)}
+                  {fmtCurrency(plan.price, plan.currency)}
                 </span>
                 <span className="text-sm text-zinc-600">
                   {intervalLabel(plan.interval, plan.intervalCount)}
@@ -132,13 +128,13 @@ export default async function SubscriptionsPage() {
                     <td className="px-5 py-4 text-zinc-400">{sub.email}</td>
                     <td className="px-5 py-4 text-xs text-zinc-500">{sub.planName}</td>
                     <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                      {fmt(sub.amount, sub.currency)}
+                      {fmtCurrency(sub.amount, sub.currency)}
                     </td>
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-500">
-                      {fmtDate(sub.nextBillingDate)}
+                      {fmtNextBillingDate(sub.nextBillingDate)}
                     </td>
                   </tr>
                 ))}

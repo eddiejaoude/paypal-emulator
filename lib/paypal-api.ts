@@ -224,6 +224,30 @@ export async function fetchPayPalWebhookEndpoints(
   }))
 }
 
+/**
+ * Delete a registered webhook endpoint from the PayPal app.
+ * Called from the Studio webhooks page to clean up orphaned tunnel endpoints.
+ */
+export async function deletePayPalWebhookEndpoint(
+  token: string,
+  webhookId: string,
+): Promise<void> {
+  const res = await fetch(
+    `${getApiBase()}/v1/notifications/webhooks/${webhookId}`,
+    {
+      method:  'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      cache:   'no-store',
+    },
+  )
+
+  // 204 = deleted, 404 = already gone — both are acceptable
+  if (!res.ok && res.status !== 404) {
+    const text = await res.text()
+    throw new Error(`Webhook delete failed (${res.status}): ${text}`)
+  }
+}
+
 // ─── Webhook Events ───────────────────────────────────────────────────────────
 
 interface PayPalWebhookEvent {

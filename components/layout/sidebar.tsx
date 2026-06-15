@@ -93,7 +93,7 @@ const navItems = [
   { href: '/dashboard/orders',        label: 'Orders',        icon: <IconOrders /> },
   { href: '/dashboard/subscriptions', label: 'Subscriptions', icon: <IconSubscriptions /> },
   { href: '/dashboard/webhooks',      label: 'Webhooks',      icon: <IconWebhooks /> },
-  { href: '/dashboard/logs',          label: 'API Logs',      icon: <IconLogs /> },
+  { href: '/dashboard/logs',          label: 'Sync History',  icon: <IconLogs /> },
   { href: '/dashboard/health',        label: 'Health',        icon: <IconHealth /> },
   { href: '/dashboard/sandbox',       label: 'Sandbox',       icon: <IconSandbox /> },
 ]

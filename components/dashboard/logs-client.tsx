@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from 'react'
 import type { ApiLog } from '@/types'
+import { fmtTimeWithSeconds } from '@/lib/format'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -47,13 +48,6 @@ function statusColor(code: number): string {
   if (code >= 200 && code < 300) return 'text-green-400'
   if (code >= 400 && code < 500) return 'text-amber-400'
   return 'text-red-400'
-}
-
-function fmtTime(iso: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).format(new Date(iso))
 }
 
 function buildCurl(log: ApiLog): string {
@@ -239,7 +233,7 @@ export function LogsClient({ logs }: Props) {
                         {log.latencyMs}ms
                       </td>
                       <td className="px-5 py-4 text-xs text-zinc-600">
-                        {fmtTime(log.timestamp)}
+                        {fmtTimeWithSeconds(log.timestamp)}
                       </td>
                     </tr>
 

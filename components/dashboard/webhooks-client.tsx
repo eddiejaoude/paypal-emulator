@@ -1,8 +1,10 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useTransition } from 'react'
 import { Badge } from '@/components/ui/badge'
 import type { WebhookEvent, WebhookEndpoint, WebhookDeliveryAttempt } from '@/types'
+import type { DeleteWebhookResult } from '@/app/actions/webhook'
+import { fmtTimeWithSeconds } from '@/lib/format'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -50,14 +52,24 @@ function IconRefresh() {
   )
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function fmtTime(iso: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).format(new Date(iso))
+function IconTrash() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M2 4h12M5 4V2.5A1.5 1.5 0 0 1 6.5 1h3A1.5 1.5 0 0 1 11 2.5V4M6 7v5M10 7v5M3 4l1 9.5A1.5 1.5 0 0 0 5.5 15h5a1.5 1.5 0 0 0 1.5-1.5L13 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
 }
+
+function IconShield() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M8 1.5L2 4v4c0 3.5 2.5 5.5 6 6 3.5-.5 6-2.5 6-6V4L8 1.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M5.5 8l1.5 1.5L10.5 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function httpStatusColor(status: number): string {
   if (status >= 200 && status < 300) return 'text-green-400'
@@ -94,7 +106,7 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
             {a.error && (
               <p className="mt-1 text-xs text-red-400 truncate">{a.error}</p>
             )}
-            <p className="mt-0.5 text-xs text-zinc-600">{fmtTime(a.timestamp)}</p>
+            <p className="mt-0.5 text-xs text-zinc-600">{fmtTimeWithSeconds(a.timestamp)}</p>
           </div>
         </div>
       ))}
@@ -196,7 +208,7 @@ function EventDrawer({
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-600">Received</p>
-              <p className="mt-1 text-xs text-zinc-300">{fmtTime(event.timestamp)}</p>
+              <p className="mt-1 text-xs text-zinc-300">{fmtTimeWithSeconds(event.timestamp)}</p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-600">Retries</p>
@@ -265,15 +277,112 @@ function EventDrawer({
   )
 }
 
+// ─── Endpoint card with delete ────────────────────────────────────────────────
+
+interface EndpointCardProps {
+  endpoint:             WebhookEndpoint
+  isActive:             boolean
+  onDelete:             (id: string) => Promise<DeleteWebhookResult>
+}
+
+function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
+  const [isPending, startTransition] = useTransition()
+  const [error, setError]            = useState<string | null>(null)
+  const [deleted, setDeleted]        = useState(false)
+
+  if (deleted) return null
+
+  function handleDelete() {
+    setError(null)
+    startTransition(async () => {
+      const result = await onDelete(endpoint.id)
+      if (result.success) {
+        setDeleted(true)
+      } else {
+        setError(result.error ?? 'Delete failed')
+      }
+    })
+  }
+
+  return (
+    <div
+      className={`rounded-lg border bg-zinc-900 p-5 transition-opacity ${
+        isPending ? 'opacity-50' : ''
+      } ${isActive ? 'border-blue-800' : 'border-zinc-800'}`}
+    >
+      {/* Header row */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="shrink-0 text-zinc-500"><IconLink /></span>
+          <p className="min-w-0 truncate font-mono text-sm text-zinc-200">{endpoint.url}</p>
+        </div>
+
+        {/* Active badge OR delete button */}
+        {isActive ? (
+          <span className="flex shrink-0 items-center gap-1.5 rounded border border-blue-800 bg-blue-950/60 px-2 py-0.5 text-xs font-medium text-blue-400">
+            <IconShield />
+            Active tunnel
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={isPending}
+            title="Delete this endpoint from PayPal"
+            className="shrink-0 rounded p-1.5 text-zinc-600 transition-colors hover:bg-red-950 hover:text-red-400 disabled:cursor-wait disabled:opacity-50"
+          >
+            <IconTrash />
+          </button>
+        )}
+      </div>
+
+      {/* Event type chips */}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {endpoint.events.map((evt) => (
+          <span
+            key={evt}
+            className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
+          >
+            {evt}
+          </span>
+        ))}
+      </div>
+
+      {/* Footer */}
+      <div className="mt-3 flex items-center justify-between">
+        <p className="font-mono text-xs text-zinc-600">{endpoint.id}</p>
+        {isActive && (
+          <p className="text-xs text-zinc-600">Stop the tunnel to remove this endpoint.</p>
+        )}
+      </div>
+
+      {/* Error message */}
+      {error && (
+        <p className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
 // ─── Main client component ────────────────────────────────────────────────────
 
 interface Props {
-  events: WebhookEvent[]
-  endpoints: WebhookEndpoint[]
-  deliveryRate: number
+  events:                  WebhookEvent[]
+  endpoints:               WebhookEndpoint[]
+  deliveryRate:            number
+  activeTunnelWebhookId:   string | null
+  onDeleteEndpoint:        (id: string) => Promise<DeleteWebhookResult>
 }
 
-export function WebhooksClient({ events, endpoints, deliveryRate }: Props) {
+export function WebhooksClient({
+  events,
+  endpoints,
+  deliveryRate,
+  activeTunnelWebhookId,
+  onDeleteEndpoint,
+}: Props) {
   const [selected, setSelected] = useState<WebhookEvent | null>(null)
   const closeDrawer = useCallback(() => setSelected(null), [])
 
@@ -291,13 +400,15 @@ export function WebhooksClient({ events, endpoints, deliveryRate }: Props) {
               Registered endpoints and recent delivery events.
             </p>
           </div>
-          <button
-            type="button"
-            className="cursor-not-allowed rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 opacity-50 transition-colors"
-            title="Coming soon — wires up to Webhooks Management v1 API"
+          <a
+            href="https://developer.paypal.com/dashboard/applications"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+            title="Register a new endpoint in the PayPal Developer Dashboard"
           >
-            Add endpoint
-          </button>
+            Add endpoint ↗
+          </a>
         </div>
 
         {/* Stats */}
@@ -320,30 +431,35 @@ export function WebhooksClient({ events, endpoints, deliveryRate }: Props) {
 
         {/* Endpoints */}
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
-            Endpoints ({endpoints.length})
-          </h2>
-          <div className="space-y-3">
-            {endpoints.map((ep) => (
-              <div key={ep.id} className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
-                <div className="flex items-center gap-2">
-                  <span className="text-zinc-500"><IconLink /></span>
-                  <p className="font-mono text-sm text-zinc-200">{ep.url}</p>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {ep.events.map((evt) => (
-                    <span
-                      key={evt}
-                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
-                    >
-                      {evt}
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-3 font-mono text-xs text-zinc-600">{ep.id}</p>
-              </div>
-            ))}
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+              Endpoints ({endpoints.length})
+            </h2>
+            {activeTunnelWebhookId && (
+              <span className="text-xs text-zinc-600">
+                Active tunnel endpoint is protected and cannot be deleted.
+              </span>
+            )}
           </div>
+          {endpoints.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-10 text-center">
+              <p className="text-sm text-zinc-500">No endpoints registered.</p>
+              <p className="mt-1 text-xs text-zinc-600">
+                Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {endpoints.map((ep) => (
+                <EndpointCard
+                  key={ep.id}
+                  endpoint={ep}
+                  isActive={ep.id === activeTunnelWebhookId}
+                  onDelete={onDeleteEndpoint}
+                />
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Event feed */}
@@ -388,7 +504,7 @@ export function WebhooksClient({ events, endpoints, deliveryRate }: Props) {
                           {event.retries}
                         </span>
                       </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtTime(event.timestamp)}</td>
+                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtTimeWithSeconds(event.timestamp)}</td>
                       <td className="px-5 py-4">
                         <span className="text-xs text-zinc-600 group-hover:text-zinc-400">
                           <IconChevron open={false} />

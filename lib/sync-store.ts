@@ -8,7 +8,7 @@
  */
 
 import { db, ensureSchema } from './db'
-import type { Order, BillingPlan, WebhookEndpoint } from '@/types'
+import type { Order, BillingPlan, WebhookEndpoint, Subscriber } from '@/types'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -230,12 +230,139 @@ export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
   )
 }
 
+/** Remove a single endpoint from the local cache (after deleting it in PayPal). */
+export async function removeWebhookEndpoint(id: string): Promise<void> {
+  await ensureSchema()
+  await db.execute({
+    sql:  `DELETE FROM synced_webhook_endpoints WHERE id = ?`,
+    args: [id],
+  })
+}
+
+// ─── Subscribers ─────────────────────────────────────────────────────────────
+//
+// Populated in real time from BILLING.SUBSCRIPTION.* webhook events.
+// PayPal has no list-all-subscribers API so this table is the only source.
+
+export async function getSubscribers(): Promise<Subscriber[]> {
+  await ensureSchema()
+  const result = await db.execute(
+    `SELECT * FROM subscribers ORDER BY created_at DESC`,
+  )
+  return result.rows.map(
+    (row): Subscriber => ({
+      id:              String(row.id),
+      planId:          String(row.plan_id),
+      planName:        String(row.plan_name),
+      email:           String(row.email),
+      status:          String(row.status) as Subscriber['status'],
+      nextBillingDate: String(row.next_billing_date),
+      amount:          Number(row.amount),
+      currency:        String(row.currency),
+      createdAt:       String(row.created_at),
+    }),
+  )
+}
+
+export async function hasSubscribers(): Promise<boolean> {
+  await ensureSchema()
+  const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`)
+  return result.rows.length > 0
+}
+
+/** Insert or update a subscriber record from a webhook event. */
+export async function upsertSubscriber(sub: Subscriber): Promise<void> {
+  await ensureSchema()
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO subscribers
+            (id, plan_id, plan_name, email, status, next_billing_date,
+             amount, currency, created_at, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      sub.id, sub.planId, sub.planName, sub.email, sub.status,
+      sub.nextBillingDate, sub.amount, sub.currency, sub.createdAt,
+      JSON.stringify(sub),
+    ],
+  })
+}
+
+/** Update the status (and optionally next billing date) of an existing subscriber. */
+export async function updateSubscriberStatus(
+  id: string,
+  status: Subscriber['status'],
+  nextBillingDate?: string,
+): Promise<void> {
+  await ensureSchema()
+  if (nextBillingDate) {
+    await db.execute({
+      sql:  `UPDATE subscribers SET status = ?, next_billing_date = ? WHERE id = ?`,
+      args: [status, nextBillingDate, id],
+    })
+  } else {
+    await db.execute({
+      sql:  `UPDATE subscribers SET status = ? WHERE id = ?`,
+      args: [status, id],
+    })
+  }
+}
+
+export async function clearSubscribers(): Promise<void> {
+  await ensureSchema()
+  await db.execute(`DELETE FROM subscribers`)
+}
+
+// ─── Sync run history ─────────────────────────────────────────────────────────
+
+export interface SyncRun {
+  id:         string
+  startedAt:  string
+  finishedAt: string | null
+  success:    boolean
+  error:      string | null
+  counts:     Partial<Record<SyncDataType, number>>
+}
+
+export async function addSyncRun(run: SyncRun): Promise<void> {
+  await ensureSchema()
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO sync_runs
+            (id, started_at, finished_at, success, error, counts)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    args: [
+      run.id,
+      run.startedAt,
+      run.finishedAt,
+      run.success ? 1 : 0,
+      run.error,
+      JSON.stringify(run.counts),
+    ],
+  })
+}
+
+export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
+  await ensureSchema()
+  const result = await db.execute({
+    sql:  `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
+    args: [limit],
+  })
+  return result.rows.map(
+    (row): SyncRun => ({
+      id:         String(row.id),
+      startedAt:  String(row.started_at),
+      finishedAt: row.finished_at ? String(row.finished_at) : null,
+      success:    Number(row.success) === 1,
+      error:      row.error ? String(row.error) : null,
+      counts:     JSON.parse(String(row.counts)) as Partial<Record<SyncDataType, number>>,
+    }),
+  )
+}
+
 // ─── Clear all ────────────────────────────────────────────────────────────────
 
 /**
  * Wipe all synced PayPal data + sync timestamps.
  * Pages automatically return to mock data after this.
- * Does NOT touch webhook_events (received events stay intact).
+ * Does NOT touch webhook_events, subscribers, or sync_runs.
  */
 export async function clearAllSyncedData(): Promise<void> {
   await ensureSchema()
@@ -244,6 +371,7 @@ export async function clearAllSyncedData(): Promise<void> {
       `DELETE FROM synced_transactions`,
       `DELETE FROM synced_plans`,
       `DELETE FROM synced_webhook_endpoints`,
+      `DELETE FROM subscribers`,
       `DELETE FROM sync_meta`,
     ],
     'write',
