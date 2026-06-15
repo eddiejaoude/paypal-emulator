@@ -134,6 +134,16 @@ export interface TunnelState {
   error:     string | null
 }
 
+// Customer — derived by joining Orders + Subscribers on email
+export interface Customer {
+  email: string
+  orders: Order[]
+  subscriptions: Subscriber[]
+  totalSpend: number   // sum of COMPLETED order amounts
+  currency: string
+  firstSeen: string    // earliest createdAt across orders + subscriptions
+}
+
 // Overview stats
 export interface DashboardStats {
   totalRevenue: number

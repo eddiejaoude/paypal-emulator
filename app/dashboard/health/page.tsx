@@ -1,7 +1,8 @@
 import { getHealthChecks } from '@/lib/paypal'
 import type { HealthCheck, HealthStatus } from '@/types'
+import { IconExternal, IconWarn } from '@/components/ui/icons'
 
-// ─── Icons ───────────────────────────────────────────────────────────────────
+// ─── Icons (local — not shared) ──────────────────────────────────────────────
 
 function IconPass() {
   return (
@@ -12,29 +13,11 @@ function IconPass() {
   )
 }
 
-function IconWarn() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 2L14.5 13H1.5L8 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M8 6v3M8 11v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 function IconFail() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
       <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
       <path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IconExternal() {
-  return (
-    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M7 3H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M10 2h4v4M14 2L8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

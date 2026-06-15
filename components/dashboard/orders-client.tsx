@@ -1,22 +1,11 @@
 'use client'
 
 import { Fragment, useState } from 'react'
+import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import type { OrderWithTimeline, OrderTimelineEvent } from '@/types'
 import { fmtCurrency, fmtDateTimeMedium, fmtTimeWithSeconds } from '@/lib/format'
-
-// ─── Icons ───────────────────────────────────────────────────────────────────
-
-function IconChevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden
-      className={`transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
-    >
-      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
+import { IconChevron } from '@/components/ui/icons'
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
@@ -143,7 +132,15 @@ export function OrdersClient({ orders }: Props) {
                       <td className="px-5 py-4">
                         <span className="font-mono text-xs font-medium text-zinc-300">{order.id}</span>
                       </td>
-                      <td className="px-5 py-4 text-zinc-400">{order.customer}</td>
+                      <td className="px-5 py-4">
+                        <Link
+                          href={`/dashboard/customers/${encodeURIComponent(order.customer)}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-zinc-400 hover:text-blue-400 transition-colors"
+                        >
+                          {order.customer}
+                        </Link>
+                      </td>
                       <td className="px-5 py-4">
                         <span className="font-mono text-xs text-zinc-500">{order.intent}</span>
                       </td>

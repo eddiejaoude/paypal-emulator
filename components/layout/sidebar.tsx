@@ -72,6 +72,16 @@ function IconSandbox() {
   )
 }
 
+function IconCustomers() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="6" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M1 13c0-2.21 2.239-4 5-4s5 1.79 5 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M11.5 8.5a2.5 2.5 0 0 0 0-5M15 13c0-2 -1.5-3.5-3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function IconSettings() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -92,6 +102,7 @@ const navItems = [
   { href: '/dashboard',               label: 'Overview',      icon: <IconOverview /> },
   { href: '/dashboard/orders',        label: 'Orders',        icon: <IconOrders /> },
   { href: '/dashboard/subscriptions', label: 'Subscriptions', icon: <IconSubscriptions /> },
+  { href: '/dashboard/customers',     label: 'Customers',     icon: <IconCustomers /> },
   { href: '/dashboard/webhooks',      label: 'Webhooks',      icon: <IconWebhooks /> },
   { href: '/dashboard/logs',          label: 'Sync History',  icon: <IconLogs /> },
   { href: '/dashboard/health',        label: 'Health',        icon: <IconHealth /> },

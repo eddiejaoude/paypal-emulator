@@ -13,6 +13,7 @@
  *   fmtDateTimeFull     — "Jan 5, 2025, 2:30:00 PM"   (year + seconds)
  *   fmtCurrency         — "$1,234.56"
  *   fmtDuration         — "1.2s" | "850ms"
+ *   httpStatusClass     — Tailwind text colour for an HTTP status code
  */
 
 /** "Jan 5, 2025" — date only, no time. */
@@ -64,4 +65,17 @@ export function fmtDuration(startedAt: string, finishedAt: string | null): strin
   if (!finishedAt) return '—'
   const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime()
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
+}
+
+/**
+ * Returns a Tailwind text-colour class for an HTTP status code.
+ *   2xx → green  |  4xx → amber  |  everything else → red
+ *
+ * Replaces the duplicated httpStatusColor / statusColor helpers that were
+ * scattered across webhooks-client.tsx and logs-client.tsx.
+ */
+export function httpStatusClass(code: number): string {
+  if (code >= 200 && code < 300) return 'text-green-400'
+  if (code >= 400 && code < 500) return 'text-amber-400'
+  return 'text-red-400'
 }

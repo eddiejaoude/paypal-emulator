@@ -15,32 +15,15 @@ import { ResetButton } from '@/components/dashboard/settings-reset'
 import { SyncSettingsForm } from '@/components/dashboard/settings-sync'
 import { getEventCount } from '@/lib/webhook-store'
 import { getConfig, getAllSyncMeta } from '@/lib/sync-store'
+import { IconExternal, IconWarn } from '@/components/ui/icons'
 
-// ─── Icons ───────────────────────────────────────────────────────────────────
+// ─── Icons (local — not shared) ──────────────────────────────────────────────
 
 function IconCheck() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
       <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
       <path d="M5 8l2 2 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-function IconWarn() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 2L14.5 13H1.5L8 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M8 6v3M8 11v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IconExternal() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M7 3H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M10 2h4v4M14 2L8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -91,7 +74,7 @@ function CredentialRow({
               : 'border-red-900/50 bg-red-950/40 text-red-400'
           }`}
         >
-          {configured ? <IconCheck /> : <IconWarn />}
+          {configured ? <IconCheck /> : <IconWarn size={12} />}
           {configured ? 'Set' : 'Missing'}
         </span>
       </div>
@@ -165,7 +148,7 @@ export default async function SettingsPage() {
       {/* ── Credentials incomplete banner ──────────────────────────────── */}
       {!credentialsOk && (
         <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
-          <span className="mt-0.5 text-amber-400"><IconWarn /></span>
+          <span className="mt-0.5 text-amber-400"><IconWarn size={12} /></span>
           <div>
             <p className="text-xs font-medium text-amber-300">Credentials incomplete</p>
             <p className="mt-0.5 text-xs text-zinc-500">
@@ -356,7 +339,7 @@ export default async function SettingsPage() {
                     <p className="mt-0.5 text-xs text-zinc-600">{link.sub}</p>
                   </div>
                   <span className="flex-shrink-0 text-zinc-600 ml-2">
-                    <IconExternal />
+                    <IconExternal size={11} />
                   </span>
                 </a>
               ))}

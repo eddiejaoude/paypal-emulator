@@ -8,6 +8,8 @@ import type { ForwardTargetHealth } from '@/app/api/health/forward-target/route'
 import { SyncIndicator } from '@/components/layout/sync-indicator'
 import type { TunnelState } from '@/types'
 import { getTunnelStatus, startTunnel, stopTunnel } from '@/app/actions/tunnel'
+import { syncAll } from '@/app/actions/sync'
+import { IconX } from '@/components/ui/icons'
 
 // ─── Page titles ─────────────────────────────────────────────────────────────
 
@@ -15,6 +17,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard':               'Overview',
   '/dashboard/orders':        'Orders',
   '/dashboard/subscriptions': 'Subscriptions',
+  '/dashboard/customers':     'Customers',
   '/dashboard/webhooks':      'Webhooks',
   '/dashboard/sandbox':       'Sandbox',
   '/dashboard/logs':          'API Logs',
@@ -37,14 +40,6 @@ function IconTunnel() {
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
       <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       <path d="M8 2v12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="2 2" />
-    </svg>
-  )
-}
-
-function IconX() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   )
 }
@@ -254,6 +249,8 @@ function TunnelToggle() {
   const [isPending, startTransition]  = useTransition()
   const [showDetails, setShowDetails] = useState(false)
   const detailsRef                    = useRef<HTMLDivElement>(null)
+  // Tracks the active phase so the button label stays meaningful throughout the full flow
+  const [syncPhase, setSyncPhase]     = useState<'idle' | 'connecting' | 'syncing' | 'stopping'>('idle')
 
   // Restore state if tunnel was already running (e.g. after page navigation)
   useEffect(() => {
@@ -264,17 +261,27 @@ function TunnelToggle() {
   }, [])
 
   function handleStart() {
+    setSyncPhase('connecting')
     startTransition(async () => {
       const state = await startTunnel()
       setTunnel(state)
+      // Auto-sync all data once the tunnel is live so the dashboard shows fresh data
+      if (state.active) {
+        setSyncPhase('syncing')
+        await syncAll()
+        window.dispatchEvent(new Event('paypal:synced'))
+      }
+      setSyncPhase('idle')
     })
   }
 
   function handleStop() {
     setShowDetails(false)
+    setSyncPhase('stopping')
     startTransition(async () => {
       const state = await stopTunnel()
       setTunnel(state)
+      setSyncPhase('idle')
     })
   }
 
@@ -312,14 +319,22 @@ function TunnelToggle() {
             : active
               ? 'border-green-800 bg-green-950 text-green-400 hover:bg-green-900'
               : isPending
-                ? 'cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500'
+                ? syncPhase === 'syncing'
+                  ? 'cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400'
+                  : 'cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500'
                 : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
         }`}
       >
         {isPending ? (
           <>
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-            {active ? 'Stopping…' : 'Connecting…'}
+            <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${
+              syncPhase === 'syncing' ? 'bg-blue-400' : 'bg-amber-400'
+            }`} />
+            {syncPhase === 'syncing'
+              ? 'Syncing data…'
+              : syncPhase === 'stopping'
+                ? 'Stopping…'
+                : 'Connecting…'}
           </>
         ) : error ? (
           <>
@@ -504,7 +519,8 @@ function AppIndicator() {
 export function Header() {
   const pathname = usePathname()
   const [searchOpen, setSearchOpen] = useState(false)
-  const title = PAGE_TITLES[pathname] ?? 'Dashboard'
+  const title = PAGE_TITLES[pathname]
+    ?? (pathname.startsWith('/dashboard/customers/') ? 'Customer' : 'Dashboard')
 
   const openSearch = useCallback(() => setSearchOpen(true), [])
   const closeSearch = useCallback(() => setSearchOpen(false), [])

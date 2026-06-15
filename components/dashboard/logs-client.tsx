@@ -2,38 +2,8 @@
 
 import { Fragment, useState } from 'react'
 import type { ApiLog } from '@/types'
-import { fmtTimeWithSeconds } from '@/lib/format'
-
-// ─── Icons ───────────────────────────────────────────────────────────────────
-
-function IconChevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden
-      className={`transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
-    >
-      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-function IconCopy() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="5" y="5" width="9" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  )
-}
-
-function IconExternal() {
-  return (
-    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M7 3H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M10 2h4v4M14 2L8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
+import { fmtTimeWithSeconds, httpStatusClass } from '@/lib/format'
+import { IconChevron, IconCopy, IconExternal } from '@/components/ui/icons'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -42,12 +12,6 @@ const METHOD_COLORS: Record<string, string> = {
   POST:   'text-blue-400 border-blue-900/50 bg-blue-950/40',
   PATCH:  'text-amber-400 border-amber-900/50 bg-amber-950/40',
   DELETE: 'text-red-400 border-red-900/50 bg-red-950/40',
-}
-
-function statusColor(code: number): string {
-  if (code >= 200 && code < 300) return 'text-green-400'
-  if (code >= 400 && code < 500) return 'text-amber-400'
-  return 'text-red-400'
 }
 
 function buildCurl(log: ApiLog): string {
@@ -225,7 +189,7 @@ export function LogsClient({ logs }: Props) {
                         )}
                       </td>
                       <td className="px-5 py-4">
-                        <span className={`font-mono text-xs font-semibold ${statusColor(log.status)}`}>
+                        <span className={`font-mono text-xs font-semibold ${httpStatusClass(log.status)}`}>
                           {log.status}
                         </span>
                       </td>

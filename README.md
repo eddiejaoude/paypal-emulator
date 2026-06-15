@@ -112,22 +112,22 @@ studio/
 
 ## Features
 
-| Feature | Status |
-|---------|--------|
-| Credential setup + environment toggle (Sandbox / Live) | ✅ |
-| One-click sync from PayPal API | ✅ |
-| Overview dashboard with live stats | ✅ |
-| Orders list with expandable payment timeline | ✅ |
-| Billing plans + subscriber list | ✅ |
-| Webhook event feed + payload inspector drawer | ✅ |
-| Webhook endpoint viewer | ✅ |
-| Webhook event resend (replay to all endpoints) | ✅ |
-| API request log with error explainer + cURL copy | ✅ |
-| Integration health check (7 checks) | ✅ |
-| Global Cmd+K search across orders, events, subscribers | ✅ |
-| Local tunnel (auto-register webhook URL with PayPal) | ✅ |
-| Sandbox test card reference | ✅ |
-| Mock data fallback (pre-sync UX) | ✅ |
+| Feature                                                | Status |
+| ------------------------------------------------------ | ------ |
+| Credential setup + environment toggle (Sandbox / Live) | ✅     |
+| One-click sync from PayPal API                         | ✅     |
+| Overview dashboard with live stats                     | ✅     |
+| Orders list with expandable payment timeline           | ✅     |
+| Billing plans + subscriber list                        | ✅     |
+| Webhook event feed + payload inspector drawer          | ✅     |
+| Webhook endpoint viewer                                | ✅     |
+| Webhook event resend (replay to all endpoints)         | ✅     |
+| API request log with error explainer + cURL copy       | ✅     |
+| Integration health check (7 checks)                    | ✅     |
+| Global Cmd+K search across orders, events, subscribers | ✅     |
+| Local tunnel (auto-register webhook URL with PayPal)   | ✅     |
+| Sandbox test card reference                            | ✅     |
+| Mock data fallback (pre-sync UX)                       | ✅     |
 
 ---
 
@@ -146,14 +146,14 @@ No external database. No auth service. Credentials stay on your machine in `.env
 
 ## PayPal API reference
 
-| Feature | API |
-|---------|-----|
-| One-off payments | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/) |
+| Feature             | API                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| One-off payments    | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/)                         |
 | Transaction history | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/) |
-| Recurring billing | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/) |
-| Webhook events | [Webhooks Management v1](https://developer.paypal.com/docs/api/webhooks/v1/) |
-| Disputes | [Disputes v1](https://developer.paypal.com/docs/api/customer-disputes/v1/) |
-| Payouts | [Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/) |
+| Recurring billing   | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/)           |
+| Webhook events      | [Webhooks Management v1](https://developer.paypal.com/docs/api/webhooks/v1/)          |
+| Disputes            | [Disputes v1](https://developer.paypal.com/docs/api/customer-disputes/v1/)            |
+| Payouts             | [Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/)        |
 
 ---
 

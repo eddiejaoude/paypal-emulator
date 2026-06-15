@@ -4,42 +4,15 @@ import { useState, useEffect, useCallback, useTransition } from 'react'
 import { Badge } from '@/components/ui/badge'
 import type { WebhookEvent, WebhookEndpoint, WebhookDeliveryAttempt } from '@/types'
 import type { DeleteWebhookResult } from '@/app/actions/webhook'
-import { fmtTimeWithSeconds } from '@/lib/format'
+import { fmtTimeWithSeconds, httpStatusClass } from '@/lib/format'
+import { IconChevron, IconCopy, IconX } from '@/components/ui/icons'
 
-// ─── Icons ───────────────────────────────────────────────────────────────────
-
-function IconX() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IconChevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden
-      className={`transition-transform ${open ? 'rotate-90' : ''}`}
-    >
-      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
+// ─── Icons (local — not shared elsewhere) ────────────────────────────────────
 
 function IconLink() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
       <path d="M6 4H4a4 4 0 0 0 0 8h2M10 4h2a4 4 0 0 1 0 8h-2M5 8h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IconCopy() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="5" y="5" width="9" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   )
 }
@@ -69,14 +42,6 @@ function IconShield() {
   )
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function httpStatusColor(status: number): string {
-  if (status >= 200 && status < 300) return 'text-green-400'
-  if (status >= 400 && status < 500) return 'text-amber-400'
-  return 'text-red-400'
-}
-
 // ─── Delivery attempt timeline ────────────────────────────────────────────────
 
 function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
@@ -97,7 +62,7 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
           {/* Content */}
           <div className="flex-1 min-w-0 pb-2">
             <div className="flex items-center justify-between">
-              <span className={`font-mono text-xs font-semibold ${httpStatusColor(a.httpStatus)}`}>
+              <span className={`font-mono text-xs font-semibold ${httpStatusClass(a.httpStatus)}`}>
                 HTTP {a.httpStatus}
               </span>
               <span className="font-mono text-xs text-zinc-600">{a.latencyMs}ms</span>

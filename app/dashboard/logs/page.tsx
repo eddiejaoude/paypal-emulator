@@ -1,24 +1,13 @@
 import { getSyncRuns, getAllSyncMeta } from '@/lib/sync-store'
 import type { SyncRun, SyncDataType } from '@/lib/sync-store'
 import { fmtDateTimeFull, fmtDuration } from '@/lib/format'
+import { StatCard } from '@/components/ui/stat-card'
 
 const DATA_TYPE_LABELS: Record<SyncDataType, string> = {
   transactions:      'Transactions',
   plans:             'Plans',
   webhook_endpoints: 'Webhook endpoints',
   webhook_events:    'Webhook events',
-}
-
-// ─── Stat cards ──────────────────────────────────────────────────────────────
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-      <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">{value}</p>
-      <p className="mt-1 text-xs text-zinc-600">{sub}</p>
-    </div>
-  )
 }
 
 // ─── Run row ─────────────────────────────────────────────────────────────────

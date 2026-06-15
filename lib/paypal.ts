@@ -28,6 +28,7 @@ import type {
   OrderWithTimeline,
   HealthCheck,
   DashboardStats,
+  Customer,
 } from '@/types'
 import {
   mockOrders,
@@ -97,6 +98,80 @@ export async function listSubscribers(): Promise<Subscriber[]> {
   }
   if (await hasSynced().catch(() => false)) return []
   return mockSubscribers
+}
+
+// ─── Customers ───────────────────────────────────────────────────────────────
+
+/**
+ * Derive a customer list by joining orders and subscribers on email.
+ * Sorted newest-first by firstSeen date.
+ */
+export async function listCustomers(): Promise<Customer[]> {
+  const [orders, subscribers] = await Promise.all([listOrders(), listSubscribers()])
+  const map = new Map<string, Customer>()
+
+  for (const order of orders) {
+    const existing = map.get(order.customer)
+    if (existing) {
+      existing.orders.push(order)
+      if (order.status === 'COMPLETED') existing.totalSpend += order.amount
+      if (new Date(order.createdAt) < new Date(existing.firstSeen)) {
+        existing.firstSeen = order.createdAt
+      }
+    } else {
+      map.set(order.customer, {
+        email: order.customer,
+        orders: [order],
+        subscriptions: [],
+        totalSpend: order.status === 'COMPLETED' ? order.amount : 0,
+        currency: order.currency,
+        firstSeen: order.createdAt,
+      })
+    }
+  }
+
+  for (const sub of subscribers) {
+    const existing = map.get(sub.email)
+    if (existing) {
+      existing.subscriptions.push(sub)
+      if (new Date(sub.createdAt) < new Date(existing.firstSeen)) {
+        existing.firstSeen = sub.createdAt
+      }
+    } else {
+      map.set(sub.email, {
+        email: sub.email,
+        orders: [],
+        subscriptions: [sub],
+        totalSpend: 0,
+        currency: sub.currency,
+        firstSeen: sub.createdAt,
+      })
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(b.firstSeen).getTime() - new Date(a.firstSeen).getTime(),
+  )
+}
+
+export async function getCustomer(email: string): Promise<Customer | null> {
+  const [orders, subscribers] = await Promise.all([listOrders(), listSubscribers()])
+  const customerOrders = orders.filter((o) => o.customer === email)
+  const customerSubs   = subscribers.filter((s) => s.email === email)
+  if (customerOrders.length === 0 && customerSubs.length === 0) return null
+
+  const totalSpend = customerOrders
+    .filter((o) => o.status === 'COMPLETED')
+    .reduce((s, o) => s + o.amount, 0)
+
+  const allDates = [
+    ...customerOrders.map((o) => o.createdAt),
+    ...customerSubs.map((s) => s.createdAt),
+  ]
+  const firstSeen = [...allDates].sort()[0]
+  const currency  = customerOrders[0]?.currency ?? customerSubs[0]?.currency ?? 'USD'
+
+  return { email, orders: customerOrders, subscriptions: customerSubs, totalSpend, currency, firstSeen }
 }
 
 // ─── Webhooks ────────────────────────────────────────────────────────────────

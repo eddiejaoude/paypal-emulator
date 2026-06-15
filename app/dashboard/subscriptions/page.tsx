@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { listPlans, listSubscribers } from '@/lib/paypal'
 import { Badge } from '@/components/ui/badge'
 import { fmtCurrency, fmtDate } from '@/lib/format'
@@ -125,7 +126,14 @@ export default async function SubscriptionsPage() {
                     <td className="px-5 py-4">
                       <span className="font-mono text-xs font-medium text-zinc-300">{sub.id}</span>
                     </td>
-                    <td className="px-5 py-4 text-zinc-400">{sub.email}</td>
+                    <td className="px-5 py-4">
+                      <Link
+                        href={`/dashboard/customers/${encodeURIComponent(sub.email)}`}
+                        className="text-zinc-400 hover:text-blue-400 transition-colors"
+                      >
+                        {sub.email}
+                      </Link>
+                    </td>
                     <td className="px-5 py-4 text-xs text-zinc-500">{sub.planName}</td>
                     <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
                       {fmtCurrency(sub.amount, sub.currency)}

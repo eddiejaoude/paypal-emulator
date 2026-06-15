@@ -92,6 +92,13 @@ export function SyncIndicator() {
     return () => clearInterval(id)
   }, [fetchStatus])
 
+  // Re-fetch when the tunnel auto-sync fires (dispatched by header.tsx after syncAll)
+  useEffect(() => {
+    function onSynced() { void fetchStatus() }
+    window.addEventListener('paypal:synced', onSynced)
+    return () => window.removeEventListener('paypal:synced', onSynced)
+  }, [fetchStatus])
+
   // Close dropdown when clicking outside
   useEffect(() => {
     function onDown(e: MouseEvent) {
