@@ -1,0 +1,358 @@
+import Link from 'next/link'
+import {
+  hasCredentials,
+  hasSecret,
+  getMaskedClientId,
+  getMaskedSecret,
+  getEnvironment,
+  getApiBase,
+  getClientId,
+  getForwardUrl,
+  hasForwardUrl,
+} from '@/lib/env'
+import { CopyButton } from '@/components/dashboard/settings-copy'
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+
+function IconCheck() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M5 8l2 2 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function IconWarn() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M8 2L14.5 13H1.5L8 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M8 6v3M8 11v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconExternal() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M7 3H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M10 2h4v4M14 2L8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function IconWizard() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M8 1l1.5 3.5L13 6l-3.5 1.5L8 11l-1.5-3.5L3 6l3.5-1.5L8 1Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M3 11l.75 1.75L5.5 13l-1.75.75L3 15l-.75-1.75L.5 13l1.75-.75L3 11Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ─── Shared sub-components ────────────────────────────────────────────────────
+
+function SectionLabel({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="mb-3">
+      <h2 className="text-sm font-semibold text-zinc-200">{title}</h2>
+      <p className="mt-0.5 text-xs text-zinc-500">{description}</p>
+    </div>
+  )
+}
+
+function CredentialRow({
+  label,
+  value,
+  configured,
+  note,
+}: {
+  label: string
+  value: string
+  configured: boolean
+  note?: string
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-zinc-800 px-4 py-3.5 last:border-0">
+      <div className="min-w-0">
+        <p className="font-mono text-xs font-medium text-zinc-400">{label}</p>
+        {note && <p className="mt-0.5 text-xs text-zinc-600">{note}</p>}
+      </div>
+      <div className="flex flex-shrink-0 items-center gap-2.5">
+        <span className="font-mono text-xs text-zinc-300">{value}</span>
+        <span
+          className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${
+            configured
+              ? 'border-green-900/50 bg-green-950/40 text-green-400'
+              : 'border-red-900/50 bg-red-950/40 text-red-400'
+          }`}
+        >
+          {configured ? <IconCheck /> : <IconWarn />}
+          {configured ? 'Set' : 'Missing'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
+export default function SettingsPage() {
+  const credentialsOk = hasCredentials()
+  const environment   = getEnvironment()
+  const apiBase       = getApiBase()
+  const maskedId      = getMaskedClientId()
+  const maskedSecret  = getMaskedSecret()
+  const rawId         = getClientId()
+  const forwardUrl    = getForwardUrl()
+  const forwardSet    = hasForwardUrl()
+
+  const envSnapshot = [
+    `PAYPAL_CLIENT_ID=${maskedId || '<not set>'}`,
+    `PAYPAL_CLIENT_SECRET=${maskedSecret || '<not set>'}`,
+    `PAYPAL_ENVIRONMENT=${environment}`,
+    `STUDIO_FORWARD_URL=${forwardUrl || '<not set — optional>'}`,
+  ].join('\n')
+
+  const curlSnippet =
+    `curl -X POST ${apiBase}/v1/oauth2/token \\\n` +
+    `  -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \\\n` +
+    `  -d "grant_type=client_credentials"`
+
+  const resources = [
+    { label: 'Developer Dashboard',     href: 'https://developer.paypal.com/dashboard',                            sub: 'Apps, credentials, webhooks' },
+    { label: 'Orders v2 API',           href: 'https://developer.paypal.com/docs/api/orders/v2/',                  sub: 'One-off payment creation & capture' },
+    { label: 'Subscriptions v1 API',    href: 'https://developer.paypal.com/docs/api/subscriptions/v1/',           sub: 'Plans, billing cycles, subscribers' },
+    { label: 'Webhooks Management',     href: 'https://developer.paypal.com/docs/api/webhooks/v1/',                sub: 'Register endpoints, list event types' },
+    { label: 'Webhook event names',     href: 'https://developer.paypal.com/api/rest/webhooks/event-names/',       sub: 'Full list of subscribable events' },
+    { label: 'Sandbox test accounts',   href: 'https://developer.paypal.com/dashboard/accounts',                   sub: 'Buyer & seller sandbox accounts' },
+    { label: 'Idempotency reference',   href: 'https://developer.paypal.com/api/rest/reference/idempotency/',      sub: 'Prevent duplicate charges on retry' },
+    { label: 'Error codes reference',   href: 'https://developer.paypal.com/api/rest/reference/orders/v2/errors/', sub: 'Full list of API error codes' },
+  ]
+
+  return (
+    <div className="flex flex-col gap-6 p-8">
+
+      {/* ── Page header ───────────────────────────────────────────────── */}
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-50">Settings</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Credentials, environment config, and developer references.
+          </p>
+        </div>
+        <Link
+          href="/setup"
+          className="flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+        >
+          <IconWizard />
+          Re-run setup
+        </Link>
+      </div>
+
+      {/* ── Credentials incomplete banner ──────────────────────────────── */}
+      {!credentialsOk && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
+          <span className="mt-0.5 text-amber-400"><IconWarn /></span>
+          <div>
+            <p className="text-xs font-medium text-amber-300">Credentials incomplete</p>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              One or more required env vars are missing. PayPal API calls will fail.{' '}
+              <Link href="/setup" className="text-amber-400 hover:underline">Run the setup wizard →</Link>
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Status bar ────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+          <p className="text-xs text-zinc-500">Client ID</p>
+          <p className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">{maskedId || '—'}</p>
+          <p className="mt-1 text-xs text-zinc-600">First 6 · last 4 chars</p>
+        </div>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+          <p className="text-xs text-zinc-500">Client Secret</p>
+          <p className={`mt-2 font-mono text-sm font-semibold ${hasSecret() ? 'text-green-400' : 'text-red-400'}`}>
+            {hasSecret() ? 'Configured' : 'Not set'}
+          </p>
+          <p className="mt-1 text-xs text-zinc-600">Never displayed</p>
+        </div>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+          <p className="text-xs text-zinc-500">Environment</p>
+          <p className={`mt-2 font-mono text-sm font-semibold ${environment === 'live' ? 'text-green-400' : 'text-amber-400'}`}>
+            {environment}
+          </p>
+          <p className="mt-1 font-mono text-xs text-zinc-600 truncate">{apiBase}</p>
+        </div>
+      </div>
+
+      {/* ── Two-column main content ────────────────────────────────────── */}
+      <div className="grid grid-cols-5 gap-6 items-start">
+
+        {/* Left column — credentials detail + env snapshot + webhook config */}
+        <div className="col-span-3 flex flex-col gap-6">
+
+          {/* Credentials detail */}
+          <section>
+            <SectionLabel
+              title="Credentials"
+              description="Read from .env.local — restart the dev server after any changes."
+            />
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+              <CredentialRow
+                label="PAYPAL_CLIENT_ID"
+                value={maskedId || '—'}
+                configured={!!rawId}
+                note="First 6 and last 4 characters shown"
+              />
+              <CredentialRow
+                label="PAYPAL_CLIENT_SECRET"
+                value={hasSecret() ? maskedSecret : '—'}
+                configured={hasSecret()}
+                note="Never displayed — only presence is checked"
+              />
+              <CredentialRow
+                label="PAYPAL_ENVIRONMENT"
+                value={environment}
+                configured
+                note={`API base: ${apiBase}`}
+              />
+              <CredentialRow
+                label="STUDIO_FORWARD_URL"
+                value={forwardUrl || '—'}
+                configured={forwardSet}
+                note={forwardSet ? 'Studio proxies received webhooks to this address' : 'Optional — set to forward webhooks to your local app'}
+              />
+            </div>
+          </section>
+
+          {/* .env.local snapshot */}
+          <section>
+            <SectionLabel
+              title=".env.local snapshot"
+              description="Your current config with secrets masked. Safe to paste in a GitHub issue or Slack."
+            />
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+              <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
+                <span className="font-mono text-xs text-zinc-600">.env.local</span>
+                <CopyButton text={envSnapshot} label="Copy" />
+              </div>
+              <pre className="px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 select-all">
+                {envSnapshot}
+              </pre>
+            </div>
+          </section>
+
+          {/* Test credentials */}
+          <section>
+            <SectionLabel
+              title="Test your credentials"
+              description="Run this in your terminal to confirm your keys can exchange for an access token."
+            />
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+              <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
+                <span className="font-mono text-xs text-zinc-600">Terminal</span>
+                <CopyButton text={curlSnippet} label="Copy cURL" />
+              </div>
+              <pre className="overflow-x-auto px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre">
+                {curlSnippet}
+              </pre>
+              <div className="border-t border-zinc-800 px-4 py-3">
+                <p className="text-xs text-zinc-600">
+                  A 200 returns <span className="font-mono text-zinc-400">{'{"access_token":"..."}'}</span>.
+                  {' '}A 401 means your credentials are wrong.
+                </p>
+              </div>
+            </div>
+          </section>
+
+        </div>
+
+        {/* Right column — webhook config + resources */}
+        <div className="col-span-2 flex flex-col gap-6">
+
+          {/* Webhook configuration */}
+          <section>
+            <SectionLabel
+              title="Webhook proxy"
+              description="PayPal sends events to Studio, which stores them and forwards to your app."
+            />
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+              {/* Step 1 — Studio receives */}
+              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
+                <div>
+                  <p className="font-mono text-xs font-medium text-zinc-400">Studio receives at</p>
+                  <p className="mt-0.5 text-xs text-zinc-600">Registered with PayPal via Cloudflare tunnel</p>
+                </div>
+                <div className="flex flex-shrink-0 items-center gap-2">
+                  <span className="font-mono text-xs text-zinc-300">/api/webhooks/paypal</span>
+                  <CopyButton text="/api/webhooks/paypal" />
+                </div>
+              </div>
+
+              {/* Step 2 — Studio forwards */}
+              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
+                <div>
+                  <p className="font-mono text-xs font-medium text-zinc-400">Studio forwards to</p>
+                  <p className="mt-0.5 text-xs text-zinc-600">
+                    {forwardSet ? 'STUDIO_FORWARD_URL in .env.local' : 'Not configured — events are stored but not forwarded'}
+                  </p>
+                </div>
+                {forwardSet ? (
+                  <div className="flex flex-shrink-0 items-center gap-2">
+                    <span className="font-mono text-xs text-zinc-300 break-all text-right max-w-[160px]">{forwardUrl}</span>
+                    <CopyButton text={forwardUrl} />
+                  </div>
+                ) : (
+                  <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-500">
+                    optional
+                  </span>
+                )}
+              </div>
+
+              {/* Info note */}
+              <div className="px-4 py-3">
+                <p className="text-xs text-zinc-600">
+                  Studio stores every event regardless — use the{' '}
+                  <Link href="/dashboard/webhooks" className="text-zinc-500 hover:text-zinc-300 underline underline-offset-2">
+                    Webhooks page
+                  </Link>{' '}
+                  to inspect payloads and retry delivery to your app without involving PayPal.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Resources */}
+          <section>
+            <SectionLabel
+              title="Resources"
+              description="The PayPal docs you'll reach for most during development."
+            />
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 divide-y divide-zinc-800">
+              {resources.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-zinc-800/60"
+                >
+                  <div>
+                    <p className="text-xs font-medium text-zinc-300">{link.label}</p>
+                    <p className="mt-0.5 text-xs text-zinc-600">{link.sub}</p>
+                  </div>
+                  <span className="flex-shrink-0 text-zinc-600 ml-2">
+                    <IconExternal />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  )
+}

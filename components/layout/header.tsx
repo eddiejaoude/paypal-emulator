@@ -1,0 +1,497 @@
+'use client'
+
+import { useEffect, useRef, useState, useCallback } from 'react'
+import { usePathname } from 'next/navigation'
+import Link from 'next/link'
+import { mockOrders, mockWebhookEvents, mockSubscribers } from '@/lib/mock'
+import type { ForwardTargetHealth } from '@/app/api/health/forward-target/route'
+
+// ─── Page titles ─────────────────────────────────────────────────────────────
+
+const PAGE_TITLES: Record<string, string> = {
+  '/dashboard':               'Overview',
+  '/dashboard/orders':        'Orders',
+  '/dashboard/subscriptions': 'Subscriptions',
+  '/dashboard/webhooks':      'Webhooks',
+  '/dashboard/sandbox':       'Sandbox',
+  '/dashboard/logs':          'API Logs',
+  '/dashboard/health':        'Health Check',
+}
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+
+function IconSearch() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10 10l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconTunnel() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M8 2v12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="2 2" />
+    </svg>
+  )
+}
+
+function IconX() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconArrow() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ─── Search overlay ───────────────────────────────────────────────────────────
+
+type SearchResult =
+  | { type: 'order'; id: string; label: string; sub: string; href: string }
+  | { type: 'event'; id: string; label: string; sub: string; href: string }
+  | { type: 'subscriber'; id: string; label: string; sub: string; href: string }
+
+function buildSearchIndex(): SearchResult[] {
+  const results: SearchResult[] = []
+
+  for (const o of mockOrders) {
+    results.push({
+      type: 'order',
+      id: o.id,
+      label: o.id,
+      sub: `${o.customer} · $${o.amount} · ${o.status}`,
+      href: '/dashboard/orders',
+    })
+  }
+  for (const e of mockWebhookEvents) {
+    results.push({
+      type: 'event',
+      id: e.id,
+      label: e.type,
+      sub: `${e.resourceId} · ${e.status}`,
+      href: '/dashboard/webhooks',
+    })
+  }
+  for (const s of mockSubscribers) {
+    results.push({
+      type: 'subscriber',
+      id: s.id,
+      label: s.email,
+      sub: `${s.planName} · ${s.status}`,
+      href: '/dashboard/subscriptions',
+    })
+  }
+
+  return results
+}
+
+const SEARCH_INDEX = buildSearchIndex()
+
+const TYPE_LABELS: Record<string, string> = {
+  order: 'Order',
+  event: 'Webhook Event',
+  subscriber: 'Subscriber',
+}
+
+function SearchOverlay({ onClose }: { onClose: () => void }) {
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const results = query.trim().length > 0
+    ? SEARCH_INDEX.filter(
+        (r) =>
+          r.id.toLowerCase().includes(query.toLowerCase()) ||
+          r.label.toLowerCase().includes(query.toLowerCase()) ||
+          r.sub.toLowerCase().includes(query.toLowerCase()),
+      ).slice(0, 8)
+    : []
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    setActive(0)
+  }, [query])
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') { onClose(); return }
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)) }
+      if (e.key === 'ArrowUp')   { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)) }
+      if (e.key === 'Enter' && results[active]) { onClose() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [results, active, onClose])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={onClose}
+      />
+
+      {/* Panel */}
+      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl">
+        {/* Input */}
+        <div className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
+          <span className="text-zinc-500"><IconSearch /></span>
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search orders, events, subscribers..."
+            className="flex-1 bg-transparent font-mono text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+          />
+          <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-500">
+            esc
+          </kbd>
+        </div>
+
+        {/* Results */}
+        {results.length > 0 ? (
+          <ul className="max-h-80 overflow-y-auto py-2">
+            {results.map((r, i) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  onMouseEnter={() => setActive(i)}
+                  className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${
+                    i === active ? 'bg-zinc-800' : 'hover:bg-zinc-800/50'
+                  }`}
+                >
+                  <div>
+                    <span className="mr-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
+                      {TYPE_LABELS[r.type]}
+                    </span>
+                    <span className="font-mono text-sm text-zinc-200">{r.label}</span>
+                    <p className="mt-0.5 text-xs text-zinc-500">{r.sub}</p>
+                  </div>
+                  {i === active && <span className="text-zinc-600"><IconArrow /></span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : query.trim().length > 0 ? (
+          <div className="px-4 py-8 text-center text-sm text-zinc-600">
+            No results for <span className="font-mono text-zinc-400">&quot;{query}&quot;</span>
+          </div>
+        ) : (
+          <div className="px-4 py-6">
+            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-600">Quick jump</p>
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                { label: 'Orders', sub: 'One-off payments', href: '/dashboard/orders' },
+                { label: 'Webhooks', sub: 'Event feed', href: '/dashboard/webhooks' },
+                { label: 'Subscriptions', sub: 'Plans & subscribers', href: '/dashboard/subscriptions' },
+                { label: 'API Logs', sub: 'Request history', href: '/dashboard/logs' },
+              ].map((item) => (
+                <button
+                  key={item.href}
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg px-3 py-2 text-left transition-colors hover:bg-zinc-800"
+                >
+                  <p className="text-sm text-zinc-300">{item.label}</p>
+                  <p className="text-xs text-zinc-600">{item.sub}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2">
+          <span className="flex items-center gap-1 text-xs text-zinc-600">
+            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">↑</kbd>
+            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">↓</kbd>
+            navigate
+          </span>
+          <span className="flex items-center gap-1 text-xs text-zinc-600">
+            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 font-mono text-[10px]">↵</kbd>
+            open
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Tunnel toggle ────────────────────────────────────────────────────────────
+
+/**
+ * Production implementation uses Cloudflare Quick Tunnels:
+ *   cloudflared tunnel --url http://localhost:3000
+ *
+ * No account or auth needed — just the cloudflared binary.
+ * The URL is random per session (e.g. kitchen-oslo-rings.trycloudflare.com),
+ * so we call POST /v1/notifications/webhooks on every tunnel start and
+ * DELETE /v1/notifications/webhooks/{id} on stop. Auto-managed, zero config.
+ *
+ * Real flow (server action / API route):
+ *   1. spawn('cloudflared', ['tunnel', '--url', 'http://localhost:3000'])
+ *   2. parse stdout for "https://*.trycloudflare.com" via regex
+ *   3. POST to PayPal Webhooks API with that URL
+ *   4. store webhook ID in memory for cleanup
+ */
+
+// Mock — represents a fresh URL assigned by Cloudflare Quick Tunnel
+const MOCK_CF_URL = 'https://kitchen-oslo-rings-producers.trycloudflare.com'
+const MOCK_WEBHOOK_PATH = '/api/webhooks/paypal'
+
+function TunnelToggle() {
+  const [active, setActive] = useState(false)
+  const [connecting, setConnecting] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
+  const detailsRef = useRef<HTMLDivElement>(null)
+
+  function toggle() {
+    if (active) {
+      setActive(false)
+      setShowDetails(false)
+      return
+    }
+    setConnecting(true)
+    // Simulates: cloudflared startup (~1s) + PayPal webhook registration (~0.5s)
+    setTimeout(() => {
+      setConnecting(false)
+      setActive(true)
+    }, 1800)
+  }
+
+  // Close popover on outside click
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (detailsRef.current && !detailsRef.current.contains(e.target as Node)) {
+        setShowDetails(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [])
+
+  return (
+    <div className="relative" ref={detailsRef}>
+      <button
+        type="button"
+        onClick={active ? () => setShowDetails((s) => !s) : toggle}
+        disabled={connecting}
+        className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
+          active
+            ? 'border-green-800 bg-green-950 text-green-400 hover:bg-green-900'
+            : connecting
+              ? 'cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500'
+              : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+        }`}
+      >
+        {connecting ? (
+          <>
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+            Connecting…
+          </>
+        ) : active ? (
+          <>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
+            </span>
+            Tunnel active
+          </>
+        ) : (
+          <>
+            <span className="text-zinc-500"><IconTunnel /></span>
+            Enable tunnel
+          </>
+        )}
+      </button>
+
+      {/* Popover */}
+      {active && showDetails && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
+          <div className="flex items-start justify-between">
+            <p className="text-xs font-semibold text-zinc-300">Cloudflare tunnel active</p>
+            <button type="button" onClick={() => setShowDetails(false)} className="text-zinc-600 hover:text-zinc-400">
+              <IconX />
+            </button>
+          </div>
+
+          <div className="mt-3 space-y-2.5">
+            <div>
+              <p className="text-xs text-zinc-600">Public URL</p>
+              <p className="mt-0.5 font-mono text-xs text-green-400 break-all">{MOCK_CF_URL}</p>
+            </div>
+            <div>
+              <p className="text-xs text-zinc-600">Forwarding to</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-300">localhost:3000{MOCK_WEBHOOK_PATH}</p>
+            </div>
+            <div>
+              <p className="text-xs text-zinc-600">Registered with PayPal</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">{MOCK_CF_URL}{MOCK_WEBHOOK_PATH}</p>
+              <p className="mt-0.5 text-xs text-zinc-600">Webhook ID: WH-TUN-2VB21910A</p>
+            </div>
+          </div>
+
+          <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
+            <p className="text-xs text-zinc-500">
+              Cloudflare Quick Tunnels generate a new URL each session. PayPal Studio registers it automatically on start and removes it on stop — no manual setup needed.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => { setActive(false); setShowDetails(false) }}
+            className="mt-3 w-full rounded border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/50"
+          >
+            Stop tunnel + remove webhook
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── App indicator ────────────────────────────────────────────────────────────
+
+/**
+ * Shows whether STUDIO_FORWARD_URL is configured and the target dev server is
+ * reachable. Polls /api/health/forward-target every 30 s.
+ *
+ * States:
+ *   • not configured → grey chip → links to settings to configure it
+ *   • configured + reachable → green ping + host:port
+ *   • configured + unreachable → red dot + host:port + "offline" → links to settings
+ */
+function AppIndicator() {
+  const [health, setHealth] = useState<ForwardTargetHealth | null>(null)
+
+  const check = useCallback(async () => {
+    try {
+      const res = await fetch('/api/health/forward-target')
+      const data = await res.json() as ForwardTargetHealth
+      setHealth(data)
+    } catch {
+      // keep previous state on transient network error
+    }
+  }, [])
+
+  useEffect(() => {
+    void check()
+    const id = setInterval(() => void check(), 30_000)
+    return () => clearInterval(id)
+  }, [check])
+
+  if (!health) return null // first-load — avoid layout shift
+
+  if (!health.configured) {
+    return (
+      <Link
+        href="/dashboard/settings"
+        title="Set STUDIO_FORWARD_URL in settings to forward webhooks to your app"
+        className="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
+        App: not set
+      </Link>
+    )
+  }
+
+  if (health.reachable) {
+    return (
+      <div
+        title={`Forwarding webhooks to: ${health.url}`}
+        className="flex items-center gap-2 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400"
+      >
+        <span className="relative flex h-1.5 w-1.5 flex-shrink-0">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
+          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
+        </span>
+        {health.host}
+      </div>
+    )
+  }
+
+  // Configured but not reachable — link to settings so they can check/fix it
+  return (
+    <Link
+      href="/dashboard/settings"
+      title={`${health.url} is not responding — is your dev server running?`}
+      className="flex items-center gap-2 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/30"
+    >
+      <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-red-400" />
+      {health.host} · offline
+    </Link>
+  )
+}
+
+// ─── Header ───────────────────────────────────────────────────────────────────
+
+export function Header() {
+  const pathname = usePathname()
+  const [searchOpen, setSearchOpen] = useState(false)
+  const title = PAGE_TITLES[pathname] ?? 'Dashboard'
+
+  const openSearch = useCallback(() => setSearchOpen(true), [])
+  const closeSearch = useCallback(() => setSearchOpen(false), [])
+
+  // Cmd+K / Ctrl+K
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault()
+        setSearchOpen((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <>
+      <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-6">
+        {/* Left: page title */}
+        <h1 className="text-sm font-medium text-zinc-50">{title}</h1>
+
+        {/* Right: search + tunnel */}
+        <div className="flex items-center gap-2">
+          {/* Search trigger */}
+          <button
+            type="button"
+            onClick={openSearch}
+            className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+          >
+            <IconSearch />
+            <span>Search…</span>
+            <span className="flex items-center gap-0.5">
+              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">⌘</kbd>
+              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">K</kbd>
+            </span>
+          </button>
+
+          {/* App reachability indicator */}
+          <AppIndicator />
+
+          {/* Tunnel toggle */}
+          <TunnelToggle />
+        </div>
+      </header>
+
+      {/* Search overlay */}
+      {searchOpen && <SearchOverlay onClose={closeSearch} />}
+    </>
+  )
+}

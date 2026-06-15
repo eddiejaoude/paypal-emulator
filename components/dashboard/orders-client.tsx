@@ -1,0 +1,197 @@
+'use client'
+
+import { Fragment, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import type { OrderWithTimeline, OrderTimelineEvent } from '@/types'
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+
+function IconChevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden
+      className={`transition-transform duration-150 ${open ? 'rotate-90' : ''}`}
+    >
+      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ─── Timeline dot colors ──────────────────────────────────────────────────────
+
+const TIMELINE_DOT: Record<OrderTimelineEvent['type'], string> = {
+  info:    'bg-zinc-500',
+  success: 'bg-green-400',
+  error:   'bg-red-400',
+  webhook: 'bg-blue-400',
+}
+
+const TIMELINE_LABEL: Record<OrderTimelineEvent['type'], string> = {
+  info:    'text-zinc-400',
+  success: 'text-green-400',
+  error:   'text-red-400',
+  webhook: 'text-blue-400',
+}
+
+// ─── Timeline ─────────────────────────────────────────────────────────────────
+
+function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
+  return (
+    <div className="px-5 pb-5 pt-3">
+      <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
+        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+          Payment timeline
+        </p>
+        <div className="space-y-0">
+          {events.map((ev, i) => (
+            <div key={i} className="flex items-start gap-3">
+              {/* Dot + connector */}
+              <div className="flex flex-col items-center">
+                <div className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`} />
+                {i < events.length - 1 && (
+                  <div className="w-px flex-1 bg-zinc-800 mt-1" style={{ minHeight: '28px' }} />
+                )}
+              </div>
+
+              {/* Text */}
+              <div className="flex-1 min-w-0 pb-4">
+                <div className="flex items-baseline justify-between gap-4">
+                  <span className={`text-xs font-medium ${TIMELINE_LABEL[ev.type]}`}>
+                    {ev.label}
+                  </span>
+                  <span className="flex-shrink-0 font-mono text-xs text-zinc-600">
+                    {new Intl.DateTimeFormat('en-US', {
+                      month: 'short', day: 'numeric',
+                      hour: '2-digit', minute: '2-digit', second: '2-digit',
+                    }).format(new Date(ev.timestamp))}
+                  </span>
+                </div>
+                {ev.detail && (
+                  <p className="mt-0.5 font-mono text-xs text-zinc-600">{ev.detail}</p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
+
+interface Props {
+  orders: OrderWithTimeline[]
+}
+
+function fmt(amount: number, currency: string) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
+}
+
+function fmtDate(iso: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  }).format(new Date(iso))
+}
+
+export function OrdersClient({ orders }: Props) {
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+
+  function toggle(id: string) {
+    setExpandedId((prev) => (prev === id ? null : id))
+  }
+
+  return (
+    <div className="flex flex-col gap-6 p-8">
+      {/* Page header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-50">Orders</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            One-off payment orders across your integration.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="cursor-not-allowed rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 opacity-50 transition-colors"
+          title="Coming soon — wires up to Orders v2 API"
+        >
+          Create order
+        </button>
+      </div>
+
+      {/* Table */}
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                <th className="w-8 px-3 py-3.5" />
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Order ID</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Customer</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Intent</th>
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Amount</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Date</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800">
+              {orders.map((order) => {
+                const isOpen = expandedId === order.id
+                return (
+                  <Fragment key={order.id}>
+                    <tr
+                      className={`cursor-pointer transition-colors ${
+                        isOpen ? 'bg-zinc-800/60' : 'hover:bg-zinc-800/40'
+                      }`}
+                      onClick={() => toggle(order.id)}
+                    >
+                      <td className="px-3 py-4">
+                        <span className="text-zinc-500">
+                          <IconChevron open={isOpen} />
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className="font-mono text-xs font-medium text-zinc-300">{order.id}</span>
+                      </td>
+                      <td className="px-5 py-4 text-zinc-400">{order.customer}</td>
+                      <td className="px-5 py-4">
+                        <span className="font-mono text-xs text-zinc-500">{order.intent}</span>
+                      </td>
+                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                        {fmt(order.amount, order.currency)}
+                      </td>
+                      <td className="px-5 py-4">
+                        <Badge status={order.status} />
+                      </td>
+                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtDate(order.createdAt)}</td>
+                    </tr>
+
+                    {/* Expanded timeline */}
+                    {isOpen && (
+                      <tr className="bg-zinc-900/80">
+                        <td colSpan={7} className="p-0">
+                          {order.timeline.length > 0 ? (
+                            <OrderTimeline events={order.timeline} />
+                          ) : (
+                            <p className="px-5 py-4 text-xs text-zinc-600">No timeline events available.</p>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
+          <p className="text-xs text-zinc-600">{orders.length} orders · Click any row to expand timeline</p>
+          <p className="text-xs text-zinc-600">Capture, refund and void — coming soon</p>
+        </div>
+      </div>
+    </div>
+  )
+}

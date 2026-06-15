@@ -1,0 +1,203 @@
+import { getHealthChecks } from '@/lib/paypal'
+import type { HealthCheck, HealthStatus } from '@/types'
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+
+function IconPass() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M5 8l2 2 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function IconWarn() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M8 2L14.5 13H1.5L8 2Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M8 6v3M8 11v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconFail() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconExternal() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M7 3H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M10 2h4v4M14 2L8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ─── Status config ────────────────────────────────────────────────────────────
+
+const STATUS_CONFIG: Record<HealthStatus, {
+  icon: React.ReactNode
+  border: string
+  bg: string
+  iconColor: string
+  label: string
+  labelColor: string
+}> = {
+  pass: {
+    icon: <IconPass />,
+    border: 'border-green-900/40',
+    bg: 'bg-green-950/10',
+    iconColor: 'text-green-400',
+    label: 'Pass',
+    labelColor: 'text-green-400',
+  },
+  warn: {
+    icon: <IconWarn />,
+    border: 'border-amber-900/40',
+    bg: 'bg-amber-950/10',
+    iconColor: 'text-amber-400',
+    label: 'Warning',
+    labelColor: 'text-amber-400',
+  },
+  fail: {
+    icon: <IconFail />,
+    border: 'border-red-900/40',
+    bg: 'bg-red-950/10',
+    iconColor: 'text-red-400',
+    label: 'Fail',
+    labelColor: 'text-red-400',
+  },
+}
+
+// ─── Check card ───────────────────────────────────────────────────────────────
+
+function CheckCard({ check }: { check: HealthCheck }) {
+  const config = STATUS_CONFIG[check.status]
+
+  return (
+    <div className={`rounded-lg border p-5 ${config.border} ${config.bg}`}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <span className={`mt-0.5 flex-shrink-0 ${config.iconColor}`}>{config.icon}</span>
+          <div>
+            <p className="text-sm font-medium text-zinc-200">{check.label}</p>
+            <p className="mt-0.5 text-xs text-zinc-500">{check.description}</p>
+          </div>
+        </div>
+        <span className={`flex-shrink-0 rounded border px-2 py-0.5 font-mono text-xs font-semibold ${
+          check.status === 'pass' ? 'border-green-900/50 bg-green-950/40 text-green-400' :
+          check.status === 'warn' ? 'border-amber-900/50 bg-amber-950/40 text-amber-400' :
+          'border-red-900/50 bg-red-950/40 text-red-400'
+        }`}>
+          {config.label}
+        </span>
+      </div>
+
+      {check.detail && (
+        <p className="mt-3 rounded border border-zinc-800 bg-zinc-950/50 px-3 py-2 font-mono text-xs text-zinc-400">
+          {check.detail}
+        </p>
+      )}
+
+      {(check.fixUrl && check.fixLabel) && (
+        <div className="mt-3">
+          <a
+            href={check.fixUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+          >
+            {check.fixLabel}
+            <IconExternal />
+          </a>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
+export default async function HealthPage() {
+  const checks = await getHealthChecks()
+
+  const pass = checks.filter((c) => c.status === 'pass').length
+  const warn = checks.filter((c) => c.status === 'warn').length
+  const fail = checks.filter((c) => c.status === 'fail').length
+
+  const overallStatus: HealthStatus =
+    fail > 0 ? 'fail' : warn > 0 ? 'warn' : 'pass'
+
+  const overallConfig = STATUS_CONFIG[overallStatus]
+
+  return (
+    <div className="flex flex-col gap-6 p-8">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-50">Health Check</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Integration readiness checks for your PayPal setup.
+          </p>
+        </div>
+
+        {/* Overall status pill */}
+        <div className={`flex items-center gap-2 rounded-full border px-4 py-2 ${
+          overallStatus === 'pass' ? 'border-green-800 bg-green-950' :
+          overallStatus === 'warn' ? 'border-amber-800 bg-amber-950' :
+          'border-red-800 bg-red-950'
+        }`}>
+          <span className={overallConfig.iconColor}>{overallConfig.icon}</span>
+          <span className={`text-sm font-medium ${overallConfig.iconColor}`}>
+            {overallStatus === 'pass' ? 'All systems healthy' :
+             overallStatus === 'warn' ? 'Warnings detected' :
+             'Action required'}
+          </span>
+        </div>
+      </div>
+
+      {/* Summary bar */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="rounded-lg border border-green-900/30 bg-green-950/10 px-5 py-4">
+          <p className="text-xs text-zinc-500">Passing</p>
+          <p className="mt-2 font-mono text-2xl font-semibold text-green-400">{pass}</p>
+        </div>
+        <div className="rounded-lg border border-amber-900/30 bg-amber-950/10 px-5 py-4">
+          <p className="text-xs text-zinc-500">Warnings</p>
+          <p className="mt-2 font-mono text-2xl font-semibold text-amber-400">{warn}</p>
+        </div>
+        <div className="rounded-lg border border-red-900/30 bg-red-950/10 px-5 py-4">
+          <p className="text-xs text-zinc-500">Failing</p>
+          <p className={`mt-2 font-mono text-2xl font-semibold ${fail > 0 ? 'text-red-400' : 'text-zinc-500'}`}>
+            {fail}
+          </p>
+        </div>
+      </div>
+
+      {/* Checks */}
+      <div className="space-y-3">
+        {/* Failures first, then warnings, then passes */}
+        {[...checks]
+          .sort((a, b) => {
+            const order = { fail: 0, warn: 1, pass: 2 }
+            return order[a.status] - order[b.status]
+          })
+          .map((check) => (
+            <CheckCard key={check.id} check={check} />
+          ))}
+      </div>
+
+      {/* Footer note */}
+      <p className="text-xs text-zinc-600">
+        Checks run against your current environment configuration. Re-run by refreshing the page.
+        Wires up to live PayPal API calls once credentials are connected.
+      </p>
+    </div>
+  )
+}

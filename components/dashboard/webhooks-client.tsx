@@ -1,0 +1,384 @@
+'use client'
+
+import { useState, useEffect, useCallback } from 'react'
+import { Badge } from '@/components/ui/badge'
+import type { WebhookEvent, WebhookEndpoint, WebhookDeliveryAttempt } from '@/types'
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+
+function IconX() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconChevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden
+      className={`transition-transform ${open ? 'rotate-90' : ''}`}
+    >
+      <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function IconLink() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M6 4H4a4 4 0 0 0 0 8h2M10 4h2a4 4 0 0 1 0 8h-2M5 8h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconCopy() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect x="5" y="5" width="9" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
+function IconRefresh() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5M13.5 2.5v4h-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function fmtTime(iso: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).format(new Date(iso))
+}
+
+function httpStatusColor(status: number): string {
+  if (status >= 200 && status < 300) return 'text-green-400'
+  if (status >= 400 && status < 500) return 'text-amber-400'
+  return 'text-red-400'
+}
+
+// ─── Delivery attempt timeline ────────────────────────────────────────────────
+
+function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
+  return (
+    <div className="space-y-3">
+      {attempts.map((a, i) => (
+        <div key={i} className="flex items-start gap-3">
+          {/* Dot + line */}
+          <div className="flex flex-col items-center">
+            <div className={`h-2 w-2 rounded-full mt-0.5 ${
+              a.httpStatus >= 200 && a.httpStatus < 300 ? 'bg-green-400' : 'bg-red-400'
+            }`} />
+            {i < attempts.length - 1 && (
+              <div className="w-px flex-1 bg-zinc-800 mt-1 min-h-[20px]" />
+            )}
+          </div>
+
+          {/* Content */}
+          <div className="flex-1 min-w-0 pb-2">
+            <div className="flex items-center justify-between">
+              <span className={`font-mono text-xs font-semibold ${httpStatusColor(a.httpStatus)}`}>
+                HTTP {a.httpStatus}
+              </span>
+              <span className="font-mono text-xs text-zinc-600">{a.latencyMs}ms</span>
+            </div>
+            <p className="mt-0.5 font-mono text-xs text-zinc-500 truncate">{a.url}</p>
+            {a.error && (
+              <p className="mt-1 text-xs text-red-400 truncate">{a.error}</p>
+            )}
+            <p className="mt-0.5 text-xs text-zinc-600">{fmtTime(a.timestamp)}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ─── Drawer ───────────────────────────────────────────────────────────────────
+
+function EventDrawer({
+  event,
+  onClose,
+}: {
+  event: WebhookEvent
+  onClose: () => void
+}) {
+  const [copied, setCopied] = useState(false)
+  const [resent, setResent] = useState(false)
+
+  // Escape key
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  function copyPayload() {
+    navigator.clipboard.writeText(JSON.stringify(event.payload, null, 2))
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
+  function resend() {
+    // In production: POST to /api/studio/webhooks/resend with event ID
+    setResent(true)
+    setTimeout(() => setResent(false), 2000)
+  }
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 z-40 bg-black/40"
+        onClick={onClose}
+        aria-hidden
+      />
+
+      {/* Drawer panel */}
+      <aside className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+          <div>
+            <p className="font-mono text-sm font-medium text-zinc-200">{event.type}</p>
+            <p className="mt-0.5 font-mono text-xs text-zinc-600">{event.id}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <IconX />
+          </button>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {/* Meta */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-600">Status</p>
+              <div className="mt-1"><Badge status={event.status} /></div>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-600">Resource</p>
+              <p className="mt-1 font-mono text-xs text-zinc-300">{event.resourceType}</p>
+              <p className="font-mono text-xs text-zinc-500 truncate">{event.resourceId}</p>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-600">Received</p>
+              <p className="mt-1 text-xs text-zinc-300">{fmtTime(event.timestamp)}</p>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-600">Retries</p>
+              <p className={`mt-1 font-mono text-xs ${event.retries > 0 ? 'text-amber-400' : 'text-zinc-500'}`}>
+                {event.retries} {event.retries === 1 ? 'retry' : 'retries'}
+              </p>
+            </div>
+          </div>
+
+          {/* Delivery timeline */}
+          <section>
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+              Delivery attempts ({event.attempts.length})
+            </h3>
+            <AttemptTimeline attempts={event.attempts} />
+          </section>
+
+          {/* Payload */}
+          <section>
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">Payload</h3>
+              <button
+                type="button"
+                onClick={copyPayload}
+                className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+              >
+                <IconCopy />
+                {copied ? 'Copied!' : 'Copy JSON'}
+              </button>
+            </div>
+            <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300">
+              {JSON.stringify(event.payload, null, 2)}
+            </pre>
+          </section>
+        </div>
+
+        {/* Footer actions */}
+        <div className="border-t border-zinc-800 px-5 py-4">
+          <button
+            type="button"
+            onClick={resend}
+            className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors ${
+              resent
+                ? 'border border-green-800 bg-green-950 text-green-400'
+                : 'border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50'
+            }`}
+          >
+            <IconRefresh />
+            {resent ? 'Queued for resend!' : 'Resend event'}
+          </button>
+          <p className="mt-2 text-center text-xs text-zinc-600">
+            Replays the payload to all registered endpoints for this event type.
+          </p>
+        </div>
+      </aside>
+    </>
+  )
+}
+
+// ─── Main client component ────────────────────────────────────────────────────
+
+interface Props {
+  events: WebhookEvent[]
+  endpoints: WebhookEndpoint[]
+  deliveryRate: number
+}
+
+export function WebhooksClient({ events, endpoints, deliveryRate }: Props) {
+  const [selected, setSelected] = useState<WebhookEvent | null>(null)
+  const closeDrawer = useCallback(() => setSelected(null), [])
+
+  const delivered = events.filter((e) => e.status === 'DELIVERED').length
+  const failed    = events.filter((e) => e.status === 'FAILED').length
+
+  return (
+    <>
+      <div className="flex flex-col gap-8 p-8">
+        {/* Page header */}
+        <div className="flex items-start justify-between">
+          <div>
+            <h1 className="text-xl font-semibold text-zinc-50">Webhooks</h1>
+            <p className="mt-1 text-sm text-zinc-500">
+              Registered endpoints and recent delivery events.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="cursor-not-allowed rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 opacity-50 transition-colors"
+            title="Coming soon — wires up to Webhooks Management v1 API"
+          >
+            Add endpoint
+          </button>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-3 gap-4">
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+            <p className="text-xs text-zinc-500">Total Events</p>
+            <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">{events.length}</p>
+          </div>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+            <p className="text-xs text-zinc-500">Delivered</p>
+            <p className="mt-2 font-mono text-2xl font-semibold text-green-400">{delivered}</p>
+          </div>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+            <p className="text-xs text-zinc-500">Failed</p>
+            <p className={`mt-2 font-mono text-2xl font-semibold ${failed > 0 ? 'text-red-400' : 'text-zinc-50'}`}>
+              {failed}
+            </p>
+          </div>
+        </div>
+
+        {/* Endpoints */}
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+            Endpoints ({endpoints.length})
+          </h2>
+          <div className="space-y-3">
+            {endpoints.map((ep) => (
+              <div key={ep.id} className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+                <div className="flex items-center gap-2">
+                  <span className="text-zinc-500"><IconLink /></span>
+                  <p className="font-mono text-sm text-zinc-200">{ep.url}</p>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {ep.events.map((evt) => (
+                    <span
+                      key={evt}
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
+                    >
+                      {evt}
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-3 font-mono text-xs text-zinc-600">{ep.id}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Event feed */}
+        <section>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+              Event Feed
+            </h2>
+            <span className="text-xs text-zinc-600">{deliveryRate}% delivery rate</span>
+          </div>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-zinc-800">
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Event type</th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Resource ID</th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Retries</th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Timestamp</th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800">
+                  {events.map((event) => (
+                    <tr
+                      key={event.id}
+                      className="cursor-pointer transition-colors hover:bg-zinc-800/60"
+                      onClick={() => setSelected(event)}
+                    >
+                      <td className="px-5 py-4">
+                        <span className="font-mono text-xs font-medium text-zinc-300">{event.type}</span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className="font-mono text-xs text-zinc-500">{event.resourceId}</span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <Badge status={event.status} />
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className={`font-mono text-xs ${event.retries > 0 ? 'text-amber-400' : 'text-zinc-600'}`}>
+                          {event.retries}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtTime(event.timestamp)}</td>
+                      <td className="px-5 py-4">
+                        <span className="text-xs text-zinc-600 group-hover:text-zinc-400">
+                          <IconChevron open={false} />
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-zinc-800 px-5 py-3">
+              <p className="text-xs text-zinc-600">Click any event to inspect payload and delivery history.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Drawer */}
+      {selected && <EventDrawer event={selected} onClose={closeDrawer} />}
+    </>
+  )
+}

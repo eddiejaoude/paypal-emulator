@@ -1,0 +1,156 @@
+import { listPlans, listSubscribers } from '@/lib/paypal'
+import { Badge } from '@/components/ui/badge'
+
+function fmt(amount: number, currency: string) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
+}
+
+function fmtDate(iso: string) {
+  if (iso === '—') return '—'
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  }).format(new Date(iso))
+}
+
+function intervalLabel(interval: string, count: number) {
+  if (count === 1) return `/ ${interval.toLowerCase()}`
+  return `/ ${count} ${interval.toLowerCase()}s`
+}
+
+export default async function SubscriptionsPage() {
+  const [plans, subscribers] = await Promise.all([listPlans(), listSubscribers()])
+
+  const activePlans = plans.filter((p) => p.status === 'ACTIVE')
+  const inactivePlans = plans.filter((p) => p.status === 'INACTIVE')
+
+  return (
+    <div className="flex flex-col gap-8 p-8">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-50">Subscriptions</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Billing plans and active subscribers.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50 cursor-not-allowed opacity-50"
+          title="Coming soon — wires up to Subscriptions v1 API"
+        >
+          Create plan
+        </button>
+      </div>
+
+      {/* Plans */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+          Billing Plans
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {activePlans.map((plan) => (
+            <div
+              key={plan.id}
+              className="rounded-lg border border-zinc-800 bg-zinc-900 p-5 transition-colors hover:border-zinc-700"
+            >
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="font-medium text-zinc-100">{plan.name}</p>
+                  <p className="mt-0.5 text-xs text-zinc-500">{plan.description}</p>
+                </div>
+                <Badge status={plan.status} />
+              </div>
+
+              <div className="mt-4 flex items-baseline gap-1">
+                <span className="font-mono text-2xl font-semibold text-zinc-50">
+                  {fmt(plan.price, plan.currency)}
+                </span>
+                <span className="text-sm text-zinc-500">
+                  {intervalLabel(plan.interval, plan.intervalCount)}
+                </span>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between border-t border-zinc-800 pt-4">
+                <p className="text-xs text-zinc-500">
+                  <span className="font-mono font-medium text-zinc-300">
+                    {plan.subscribers.toLocaleString()}
+                  </span>{' '}
+                  subscribers
+                </p>
+                <p className="font-mono text-xs text-zinc-600">{plan.id}</p>
+              </div>
+            </div>
+          ))}
+
+          {inactivePlans.map((plan) => (
+            <div
+              key={plan.id}
+              className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-5 opacity-50"
+            >
+              <div className="flex items-start justify-between">
+                <p className="font-medium text-zinc-400">{plan.name}</p>
+                <Badge status={plan.status} />
+              </div>
+              <p className="mt-1 text-xs text-zinc-600">{plan.description}</p>
+              <div className="mt-4 flex items-baseline gap-1">
+                <span className="font-mono text-2xl font-semibold text-zinc-500">
+                  {fmt(plan.price, plan.currency)}
+                </span>
+                <span className="text-sm text-zinc-600">
+                  {intervalLabel(plan.interval, plan.intervalCount)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Subscribers */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+          Subscribers
+        </h2>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Subscription ID</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Email</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Plan</th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Amount</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Next billing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {subscribers.map((sub) => (
+                  <tr key={sub.id} className="transition-colors hover:bg-zinc-800/40">
+                    <td className="px-5 py-4">
+                      <span className="font-mono text-xs font-medium text-zinc-300">{sub.id}</span>
+                    </td>
+                    <td className="px-5 py-4 text-zinc-400">{sub.email}</td>
+                    <td className="px-5 py-4 text-xs text-zinc-500">{sub.planName}</td>
+                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                      {fmt(sub.amount, sub.currency)}
+                    </td>
+                    <td className="px-5 py-4">
+                      <Badge status={sub.status} />
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-500">
+                      {fmtDate(sub.nextBillingDate)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
+            <p className="text-xs text-zinc-600">{subscribers.length} subscribers</p>
+            <p className="text-xs text-zinc-600">Suspend / cancel — coming soon</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
