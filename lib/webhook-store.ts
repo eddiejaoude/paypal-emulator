@@ -1,10 +1,11 @@
+import type { Row } from '@libsql/client'
+import { db, ensureSchema } from './db'
+
 /**
- * In-memory store for webhook events received through the PayPal Studio proxy.
+ * Webhook event store — backed by .studio/events.db (SQLite via libsql).
  *
- * Resets on server restart — intentional for a local dev tool. If you need
- * persistence across restarts, swap the array for a SQLite file or similar.
- *
- * Max 200 events to prevent unbounded memory growth.
+ * All functions are async. Data survives server restarts.
+ * Max 200 events returned per query — sufficient for local dev use.
  */
 
 export interface ForwardAttempt {
@@ -26,35 +27,99 @@ export interface ReceivedEvent {
   rawBody: string
   /** Whether Studio successfully forwarded this to STUDIO_FORWARD_URL. */
   forwarded: boolean
-  /** One entry per forward attempt (initial + any retries from the UI). */
+  /** One entry per forward attempt (initial + any retries triggered from the UI). */
   attempts: ForwardAttempt[]
 }
 
-const MAX_EVENTS = 200
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
-// Module-level — persists for the lifetime of the dev server process.
-const store: ReceivedEvent[] = []
-
-export function addEvent(event: ReceivedEvent): void {
-  store.unshift(event)
-  if (store.length > MAX_EVENTS) store.length = MAX_EVENTS
-}
-
-export function getEvents(): ReceivedEvent[] {
-  return store
-}
-
-export function getEvent(id: string): ReceivedEvent | undefined {
-  return store.find((e) => e.id === id)
-}
-
-export function addAttempt(id: string, attempt: ForwardAttempt): void {
-  const event = store.find((e) => e.id === id)
-  if (event) {
-    event.attempts.push(attempt)
-    // Update forwarded flag if this attempt succeeded
-    if (attempt.status !== null && attempt.status < 500) {
-      event.forwarded = true
-    }
+function rowToEvent(row: Row): ReceivedEvent {
+  return {
+    id:          String(row.id),
+    type:        String(row.type),
+    receivedAt:  String(row.received_at),
+    headers:     JSON.parse(String(row.headers))  as Record<string, string>,
+    rawBody:     String(row.raw_body),
+    forwarded:   Number(row.forwarded) === 1,
+    attempts:    JSON.parse(String(row.attempts)) as ForwardAttempt[],
   }
+}
+
+// ─── Store API ────────────────────────────────────────────────────────────────
+
+/** Insert or replace a received event. */
+export async function addEvent(event: ReceivedEvent): Promise<void> {
+  await ensureSchema()
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO webhook_events
+            (id, type, received_at, headers, raw_body, forwarded, attempts)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      event.id,
+      event.type,
+      event.receivedAt,
+      JSON.stringify(event.headers),
+      event.rawBody,
+      event.forwarded ? 1 : 0,
+      JSON.stringify(event.attempts),
+    ],
+  })
+}
+
+/** Return the 200 most recent events, newest first. */
+export async function getEvents(): Promise<ReceivedEvent[]> {
+  await ensureSchema()
+  const result = await db.execute(
+    `SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT 200`,
+  )
+  return result.rows.map(rowToEvent)
+}
+
+/** Return a single event by its transmission ID. */
+export async function getEvent(id: string): Promise<ReceivedEvent | undefined> {
+  await ensureSchema()
+  const result = await db.execute({
+    sql:  `SELECT * FROM webhook_events WHERE id = ? LIMIT 1`,
+    args: [id],
+  })
+  return result.rows[0] ? rowToEvent(result.rows[0]) : undefined
+}
+
+/** Return the total number of stored events. */
+export async function getEventCount(): Promise<number> {
+  await ensureSchema()
+  const result = await db.execute(`SELECT COUNT(*) as count FROM webhook_events`)
+  return Number(result.rows[0]?.count ?? 0)
+}
+
+/** Delete all stored events — used by the settings reset button. */
+export async function clearAllEvents(): Promise<void> {
+  await ensureSchema()
+  await db.execute(`DELETE FROM webhook_events`)
+}
+
+/**
+ * Append a forward attempt to an existing event.
+ * Also flips `forwarded = true` if the attempt returned a non-5xx status.
+ */
+export async function addAttempt(id: string, attempt: ForwardAttempt): Promise<void> {
+  await ensureSchema()
+
+  // Load current attempts so we can append
+  const result = await db.execute({
+    sql:  `SELECT attempts, forwarded FROM webhook_events WHERE id = ? LIMIT 1`,
+    args: [id],
+  })
+  if (!result.rows[0]) return
+
+  const current = JSON.parse(String(result.rows[0].attempts)) as ForwardAttempt[]
+  current.push(attempt)
+
+  const wasForwarded = Number(result.rows[0].forwarded) === 1
+  const nowForwarded = wasForwarded || (attempt.status !== null && attempt.status < 500)
+
+  await db.execute({
+    sql:  `UPDATE webhook_events SET attempts = ?, forwarded = ? WHERE id = ?`,
+    args: [JSON.stringify(current), nowForwarded ? 1 : 0, id],
+  })
 }

@@ -1,16 +1,16 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { getForwardUrl } from '@/lib/env'
-import { addEvent, addAttempt, type ReceivedEvent } from '@/lib/webhook-store'
+import { addEvent, addAttempt, getEvent, type ReceivedEvent } from '@/lib/webhook-store'
 
 /**
  * PayPal Studio webhook proxy.
  *
  * PayPal sends events here (via the Cloudflare tunnel). Studio:
- *   1. Stores the raw payload + headers
+ *   1. Stores the raw payload + headers in .studio/events.db (persisted)
  *   2. If STUDIO_FORWARD_URL is set, forwards to the developer's local app
  *   3. Logs every attempt (status + latency) for the Webhooks UI
  *   4. Always returns 200 to PayPal so PayPal doesn't retry at us —
- *      retries from Studio are UI-driven and handled via the retry endpoint.
+ *      retries from Studio are UI-driven and handled via the PUT endpoint.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const rawBody = await req.text()
@@ -59,7 +59,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           'paypal-transmission-time': headers['paypal-transmission-time'] ?? '',
           'paypal-cert-url':          headers['paypal-cert-url']          ?? '',
           'paypal-auth-algo':         headers['paypal-auth-algo']         ?? '',
-          // Let the app know this came through Studio
           'x-studio-forwarded': '1',
         },
         body: rawBody,
@@ -86,25 +85,25 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
   }
 
-  addEvent(event)
+  // Persist to SQLite — survives server restarts
+  await addEvent(event)
 
   return NextResponse.json({ received: true }, { status: 200 })
 }
 
 /**
- * Retry endpoint — POSTs a stored event's payload to STUDIO_FORWARD_URL again.
- * Called from the Webhooks UI retry button.
+ * Retry endpoint — re-sends a stored event's payload to STUDIO_FORWARD_URL.
+ * Called from the Webhooks UI retry button. Does not involve PayPal at all.
  *
  * Body: { eventId: string }
  */
 export async function PUT(req: NextRequest): Promise<NextResponse> {
-  const { getEvent } = await import('@/lib/webhook-store')
   const body = await req.json() as { eventId?: string }
   if (!body.eventId) {
     return NextResponse.json({ error: 'Missing eventId' }, { status: 400 })
   }
 
-  const event = getEvent(body.eventId)
+  const event = await getEvent(body.eventId)
   if (!event) {
     return NextResponse.json({ error: 'Event not found' }, { status: 404 })
   }
@@ -142,7 +141,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
       status: fwdRes.status,
       latencyMs: Date.now() - start,
     }
-    addAttempt(body.eventId, attempt)
+    await addAttempt(body.eventId, attempt)
     return NextResponse.json({ ok: true, attempt })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error'
@@ -153,7 +152,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
       latencyMs: Date.now() - start,
       error: message.includes('abort') ? 'Request timed out after 5s' : message,
     }
-    addAttempt(body.eventId, attempt)
+    await addAttempt(body.eventId, attempt)
     return NextResponse.json({ ok: false, attempt }, { status: 502 })
   }
 }

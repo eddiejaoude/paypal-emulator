@@ -11,6 +11,8 @@ import {
   hasForwardUrl,
 } from '@/lib/env'
 import { CopyButton } from '@/components/dashboard/settings-copy'
+import { ResetButton } from '@/components/dashboard/settings-reset'
+import { getEventCount } from '@/lib/webhook-store'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -97,7 +99,9 @@ function CredentialRow({
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  // Safe to call even before npm install — getEventCount handles missing DB gracefully
+  const eventCount = await getEventCount().catch(() => 0)
   const credentialsOk = hasCredentials()
   const environment   = getEnvironment()
   const apiBase       = getApiBase()
@@ -348,6 +352,17 @@ export default function SettingsPage() {
                   </span>
                 </a>
               ))}
+            </div>
+          </section>
+
+          {/* Danger zone */}
+          <section>
+            <SectionLabel
+              title="Danger zone"
+              description="Destructive actions. Cannot be undone."
+            />
+            <div className="rounded-lg border border-red-900/30 bg-zinc-900 px-4 py-4">
+              <ResetButton eventCount={eventCount} />
             </div>
           </section>
 
