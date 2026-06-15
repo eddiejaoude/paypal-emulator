@@ -2,6 +2,32 @@ import Link from 'next/link'
 import { listCustomers } from '@/lib/paypal'
 import { fmtCurrency, fmtDate } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
+import type { Customer } from '@/types'
+
+/** Two-letter initials from an email address. */
+function getInitials(email: string): string {
+  const name  = email.split('@')[0]
+  const parts = name.split(/[._-]/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return name.slice(0, 2).toUpperCase()
+}
+
+/** Latest date across all orders + subscriptions. */
+function getLastActive(customer: Customer): string {
+  const dates = [
+    ...customer.orders.map((o) => o.createdAt),
+    ...customer.subscriptions.map((s) => s.createdAt),
+  ]
+  return dates.sort().at(-1) ?? customer.firstSeen
+}
+
+/** Readable subscription summary: plan name(s) or "None". */
+function subSummary(customer: Customer): string {
+  const active = customer.subscriptions.filter((s) => s.status === 'ACTIVE')
+  if (active.length === 0) return '—'
+  if (active.length === 1) return active[0].planName
+  return active.map((s) => s.planName).join(', ')
+}
 
 export default async function CustomersPage() {
   const customers = await listCustomers()
@@ -30,45 +56,77 @@ export default async function CustomersPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Email</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Customer</th>
                   <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Orders</th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Subscriptions</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Active plan</th>
                   <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Total spend</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">First seen</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Last active</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {customers.map((customer) => {
-                  const hasActiveSub = customer.subscriptions.some(
-                    (s) => s.status === 'ACTIVE',
-                  )
+                  const hasActiveSub = customer.subscriptions.some((s) => s.status === 'ACTIVE')
+                  const lastActive   = getLastActive(customer)
+                  const planSummary  = subSummary(customer)
+                  const completedCount = customer.orders.filter((o) => o.status === 'COMPLETED').length
+
                   return (
                     <tr
                       key={customer.email}
                       className="transition-colors hover:bg-zinc-800/40"
                     >
+                      {/* Customer: avatar + email */}
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2">
-                          <Link
-                            href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
-                            className="font-medium text-zinc-200 hover:text-blue-400 transition-colors"
-                          >
-                            {customer.email}
-                          </Link>
-                          {hasActiveSub && <Badge status="ACTIVE" />}
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-zinc-700 text-xs font-semibold text-zinc-200 select-none">
+                            {getInitials(customer.email)}
+                          </div>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
+                              className="block font-medium text-zinc-200 hover:text-blue-400 transition-colors truncate"
+                            >
+                              {customer.email}
+                            </Link>
+                            <p className="text-[11px] text-zinc-600 mt-0.5">
+                              {completedCount} completed · since {fmtDate(customer.firstSeen)}
+                            </p>
+                          </div>
+                          {hasActiveSub && (
+                            <div className="flex-shrink-0">
+                              <Badge status="ACTIVE" />
+                            </div>
+                          )}
                         </div>
                       </td>
-                      <td className="px-5 py-4 text-right font-mono text-zinc-400">
-                        {customer.orders.length}
+
+                      {/* Orders */}
+                      <td className="px-5 py-4 text-right">
+                        <span className="font-mono text-zinc-300">{customer.orders.length}</span>
+                        {customer.orders.length > 0 && (
+                          <p className="text-[11px] text-zinc-600 mt-0.5 text-right">
+                            {completedCount} done
+                          </p>
+                        )}
                       </td>
-                      <td className="px-5 py-4 text-right font-mono text-zinc-400">
-                        {customer.subscriptions.length}
+
+                      {/* Active plan */}
+                      <td className="px-5 py-4 max-w-[180px]">
+                        {planSummary === '—' ? (
+                          <span className="text-zinc-600">—</span>
+                        ) : (
+                          <span className="text-xs text-zinc-300 line-clamp-2">{planSummary}</span>
+                        )}
                       </td>
+
+                      {/* Total spend */}
                       <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
                         {fmtCurrency(customer.totalSpend, customer.currency)}
                       </td>
+
+                      {/* Last active */}
                       <td className="px-5 py-4 text-xs text-zinc-500">
-                        {fmtDate(customer.firstSeen)}
+                        {fmtDate(lastActive)}
                       </td>
                     </tr>
                   )

@@ -248,6 +248,154 @@ export async function deletePayPalWebhookEndpoint(
   }
 }
 
+// ─── Sandbox — Orders v2 ─────────────────────────────────────────────────────
+
+interface PayPalOrderLink { rel: string; href: string; method?: string }
+
+interface PayPalOrderResponse {
+  id:      string
+  status:  string
+  links?:  PayPalOrderLink[]
+}
+
+/** Create a new order via the Orders v2 API. */
+export async function createPayPalOrder(
+  token:    string,
+  amount:   string,
+  currency: string,
+  intent:   'CAPTURE' | 'AUTHORIZE',
+): Promise<{ raw: unknown; orderId: string; approveUrl: string | null }> {
+  const body = {
+    intent,
+    purchase_units: [{ amount: { currency_code: currency, value: amount } }],
+  }
+
+  const res = await fetch(`${getApiBase()}/v2/checkout/orders`, {
+    method:  'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body:    JSON.stringify(body),
+    cache:   'no-store',
+  })
+
+  const rawText = await res.text()
+  const raw = (rawText.trim() ? JSON.parse(rawText) : {}) as PayPalOrderResponse
+  if (!res.ok) throw new Error(`Create order failed (${res.status}): ${rawText}`)
+
+  const approveUrl = raw.links?.find((l) => l.rel === 'approve')?.href ?? null
+  return { raw, orderId: raw.id, approveUrl }
+}
+
+/** Capture an approved order via the Orders v2 API. */
+export async function capturePayPalOrder(
+  token:   string,
+  orderId: string,
+): Promise<{ raw: unknown }> {
+  const res = await fetch(`${getApiBase()}/v2/checkout/orders/${orderId}/capture`, {
+    method:  'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    cache:   'no-store',
+  })
+
+  const rawText = await res.text()
+  const raw = rawText.trim() ? JSON.parse(rawText) : {}
+  if (!res.ok) throw new Error(`Capture failed (${res.status}): ${rawText}`)
+  return { raw }
+}
+
+// ─── Sandbox — Subscriptions v2 ──────────────────────────────────────────────
+
+interface PayPalSubscriptionResponse {
+  id:     string
+  status: string
+  links?: PayPalOrderLink[]
+}
+
+/** Create a new subscription against an existing billing plan. */
+export async function createPayPalSubscription(
+  token:      string,
+  planId:     string,
+  email:      string,
+  givenName:  string,
+  surname:    string,
+): Promise<{ raw: unknown; subscriptionId: string; approveUrl: string | null }> {
+  const body = {
+    plan_id:    planId,
+    subscriber: {
+      name:          { given_name: givenName, surname },
+      email_address: email,
+    },
+    application_context: {
+      return_url: 'https://example.com/return',
+      cancel_url: 'https://example.com/cancel',
+    },
+  }
+
+  const res = await fetch(`${getApiBase()}/v2/billing/subscriptions`, {
+    method:  'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body:    JSON.stringify(body),
+    cache:   'no-store',
+  })
+
+  const rawText = await res.text()
+  const raw = (rawText.trim() ? JSON.parse(rawText) : {}) as PayPalSubscriptionResponse
+  if (!res.ok) throw new Error(`Create subscription failed (${res.status}): ${rawText}`)
+
+  const approveUrl = raw.links?.find((l) => l.rel === 'approve')?.href ?? null
+  return { raw, subscriptionId: raw.id, approveUrl }
+}
+
+// ─── Sandbox — Webhook simulation ─────────────────────────────────────────────
+
+const WEBHOOK_RESOURCE_MAP: Record<string, { resource_type: string; resource_version: string }> = {
+  'PAYMENT.CAPTURE.COMPLETED':           { resource_type: 'capture',       resource_version: '2.0' },
+  'PAYMENT.CAPTURE.DENIED':              { resource_type: 'capture',       resource_version: '2.0' },
+  'PAYMENT.CAPTURE.REFUNDED':            { resource_type: 'capture',       resource_version: '2.0' },
+  'CHECKOUT.ORDER.APPROVED':             { resource_type: 'checkout-order', resource_version: '2.0' },
+  'BILLING.SUBSCRIPTION.ACTIVATED':      { resource_type: 'subscription',  resource_version: '5.0' },
+  'BILLING.SUBSCRIPTION.CANCELLED':      { resource_type: 'subscription',  resource_version: '5.0' },
+  'BILLING.SUBSCRIPTION.SUSPENDED':      { resource_type: 'subscription',  resource_version: '5.0' },
+  'BILLING.SUBSCRIPTION.PAYMENT.FAILED': { resource_type: 'subscription',  resource_version: '5.0' },
+  'PAYMENT.SALE.COMPLETED':             { resource_type: 'sale',           resource_version: '1.0' },
+}
+
+/**
+ * Ask PayPal to deliver a simulated webhook event to the registered endpoint.
+ * Uses /v1/notifications/simulate-event — requires a registered webhook ID.
+ */
+export async function simulatePayPalWebhook(
+  token:     string,
+  webhookId: string,
+  eventType: string,
+): Promise<{ raw: unknown }> {
+  const resource = WEBHOOK_RESOURCE_MAP[eventType]
+    ?? { resource_type: 'capture', resource_version: '2.0' }
+
+  const body = {
+    webhook_id:       webhookId,
+    event_type:       eventType,
+    resource_type:    resource.resource_type,
+    resource_version: resource.resource_version,
+  }
+
+  const res = await fetch(`${getApiBase()}/v1/notifications/simulate-event`, {
+    method:  'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body:    JSON.stringify(body),
+    cache:   'no-store',
+  })
+
+  // PayPal returns 202 with no body on success
+  const raw = res.status === 202
+    ? { message: 'Webhook event simulated — PayPal is delivering it to your endpoint.' }
+    : await res.json()
+
+  if (!res.ok && res.status !== 202) {
+    throw new Error(`Simulate webhook failed (${res.status}): ${JSON.stringify(raw)}`)
+  }
+  return { raw }
+}
+
 // ─── Webhook Events ───────────────────────────────────────────────────────────
 
 interface PayPalWebhookEvent {

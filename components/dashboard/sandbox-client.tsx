@@ -1,0 +1,701 @@
+'use client'
+
+import React, { useState, useTransition } from 'react'
+import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from '@/types'
+import type { SandboxResult, SandboxResource } from '@/app/actions/sandbox'
+import type { SimulatableEvent } from '@/app/dashboard/sandbox/page'
+import {
+  sandboxCreateOrder,
+  sandboxCaptureOrder,
+  sandboxCreateSubscription,
+  sandboxSimulateWebhook,
+  sandboxFireMockWebhook,
+} from '@/app/actions/sandbox'
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+interface Props {
+  plans:       BillingPlan[]
+  endpoints:   WebhookEndpoint[]
+  events:      readonly SimulatableEvent[]
+  forwardUrl:  string
+  orders:      Order[]
+  subscribers: Subscriber[]
+}
+
+// ─── Resource picker helpers ──────────────────────────────────────────────────
+
+/** Payment events use an order resource; subscription events use a subscription. */
+function getResourceCategory(eventType: string): 'order' | 'subscription' {
+  return eventType.startsWith('BILLING.SUBSCRIPTION.') ? 'subscription' : 'order'
+}
+
+interface ResourceOption {
+  value: string   // resource id
+  label: string   // display label in the select
+  data:  SandboxResource
+}
+
+function buildResourceOptions(
+  category:    'order' | 'subscription',
+  orders:      Order[],
+  subscribers: Subscriber[],
+): ResourceOption[] {
+  if (category === 'order') {
+    return orders.map((o): ResourceOption => ({
+      value: o.id,
+      label: `…${o.id.slice(-10)}  ·  ${o.customer.length > 28 ? o.customer.slice(0, 28) + '…' : o.customer}  ·  ${o.currency} ${o.amount.toFixed(2)}`,
+      data:  {
+        id:       o.id,
+        type:     'order',
+        amount:   o.amount,
+        currency: o.currency,
+        customer: o.customer,
+        status:   o.status,
+      },
+    }))
+  }
+
+  return subscribers.map((s): ResourceOption => ({
+    value: s.id,
+    label: `…${s.id.slice(-10)}  ·  ${s.email.length > 28 ? s.email.slice(0, 28) + '…' : s.email}  ·  ${s.planName}`,
+    data:  {
+      id:       s.id,
+      type:     'subscription',
+      amount:   s.amount,
+      currency: s.currency,
+      customer: s.email,
+      planId:   s.planId,
+      planName: s.planName,
+      status:   s.status,
+    },
+  }))
+}
+
+// ─── Shared UI pieces ─────────────────────────────────────────────────────────
+
+function Label({ children }: { children: React.ReactNode }) {
+  return (
+    <label className="block text-xs font-medium text-zinc-400">{children}</label>
+  )
+}
+
+function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...props}
+      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-colors focus:border-zinc-500 focus:ring-0 ${props.className ?? ''}`}
+    />
+  )
+}
+
+function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select
+      {...props}
+      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 outline-none transition-colors focus:border-zinc-500 ${props.className ?? ''}`}
+    />
+  )
+}
+
+function SubmitButton({
+  pending,
+  label,
+  pendingLabel,
+}: {
+  pending: boolean
+  label: string
+  pendingLabel: string
+}) {
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className="flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+    >
+      {pending && (
+        <svg
+          width="12" height="12" viewBox="0 0 16 16" fill="none"
+          aria-hidden className="animate-spin"
+        >
+          <path d="M14 8A6 6 0 1 1 8 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M8 2l2.5 2.5L8 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+      {pending ? pendingLabel : label}
+    </button>
+  )
+}
+
+// ─── Response viewer ──────────────────────────────────────────────────────────
+
+function ResponseViewer({ result }: { result: SandboxResult | null }) {
+  const [reqOpen, setReqOpen] = useState(false)
+
+  if (!result) {
+    return (
+      <div className="flex h-full min-h-[160px] items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40">
+        <p className="text-xs text-zinc-700">Response will appear here</p>
+      </div>
+    )
+  }
+
+  const statusText = result.statusCode
+    ? `${result.statusCode} ${result.statusCode === 201 ? 'Created' : result.statusCode === 202 ? 'Accepted' : result.statusCode === 200 ? 'OK' : 'Error'}`
+    : result.success ? 'OK' : 'Error'
+
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-950 text-xs">
+      {/* Endpoint + status bar */}
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="flex-shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">
+            {result.method}
+          </span>
+          <span className="truncate font-mono text-zinc-500">{result.endpoint}</span>
+        </div>
+        <span className={`flex-shrink-0 font-mono font-semibold ${result.success ? 'text-green-400' : 'text-red-400'}`}>
+          {statusText}
+        </span>
+      </div>
+
+      {/* Meta chips (orderId, approveUrl, etc.) */}
+      {result.meta && Object.entries(result.meta).length > 0 && (
+        <div className="flex flex-wrap gap-2 border-b border-zinc-800 px-4 py-2.5">
+          {Object.entries(result.meta).map(([k, v]) => (
+            <div key={k} className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1">
+              <span className="text-zinc-500">{k}:</span>
+              {k === 'approveUrl' ? (
+                <a
+                  href={v}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="max-w-[240px] truncate font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                >
+                  Open approval page ↗
+                </a>
+              ) : (
+                <span className="font-mono text-zinc-200">{v}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Error */}
+      {result.error && (
+        <div className="border-b border-zinc-800 bg-red-950/20 px-4 py-3">
+          <p className="font-mono text-red-400">{result.error}</p>
+        </div>
+      )}
+
+      {/* Request (collapsible) */}
+      {result.requestBody != null && (
+        <div className="border-b border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setReqOpen((o) => !o)}
+            className="flex w-full items-center justify-between px-4 py-2 text-zinc-600 hover:text-zinc-400"
+          >
+            <span>Request body</span>
+            <span className="font-mono">{reqOpen ? '−' : '+'}</span>
+          </button>
+          {reqOpen && (
+            <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-500">
+              {JSON.stringify(result.requestBody, null, 2)}
+            </pre>
+          )}
+        </div>
+      )}
+
+      {/* Response */}
+      {result.responseBody != null && (
+        <pre className="max-h-64 overflow-auto px-4 py-3 font-mono text-zinc-300 leading-relaxed">
+          {JSON.stringify(result.responseBody, null, 2)}
+        </pre>
+      )}
+    </div>
+  )
+}
+
+// ─── Section wrapper ──────────────────────────────────────────────────────────
+
+function SandboxSection({
+  title,
+  description,
+  children,
+  result,
+}: {
+  title:       string
+  description: string
+  children:    React.ReactNode
+  result:      SandboxResult | null
+}) {
+  return (
+    <section className="rounded-lg border border-zinc-800 bg-zinc-900">
+      <div className="border-b border-zinc-800 px-5 py-4">
+        <p className="text-sm font-semibold text-zinc-100">{title}</p>
+        <p className="mt-0.5 text-xs text-zinc-500">{description}</p>
+      </div>
+      <div className="grid gap-5 p-5 lg:grid-cols-2">
+        <div className="flex flex-col gap-4">{children}</div>
+        <ResponseViewer result={result} />
+      </div>
+    </section>
+  )
+}
+
+// ─── Orders section ───────────────────────────────────────────────────────────
+
+function OrdersSection() {
+  const [createResult, setCreateResult] = useState<SandboxResult | null>(null)
+  const [captureResult, setCaptureResult] = useState<SandboxResult | null>(null)
+  const [captureOrderId, setCaptureOrderId] = useState('')
+  const [activeResult, setActiveResult] = useState<SandboxResult | null>(null)
+
+  const [amount,   setAmount]   = useState('10.00')
+  const [currency, setCurrency] = useState('USD')
+  const [intent,   setIntent]   = useState<'CAPTURE' | 'AUTHORIZE'>('CAPTURE')
+
+  const [createPending, startCreate] = useTransition()
+  const [capturePending, startCapture] = useTransition()
+
+  function handleCreate(e: React.FormEvent) {
+    e.preventDefault()
+    startCreate(async () => {
+      const res = await sandboxCreateOrder(amount, currency, intent)
+      setCreateResult(res)
+      setActiveResult(res)
+      // Auto-fill the order ID for the capture step
+      if (res.success && res.meta?.orderId) {
+        setCaptureOrderId(res.meta.orderId)
+      }
+    })
+  }
+
+  function handleCapture(e: React.FormEvent) {
+    e.preventDefault()
+    startCapture(async () => {
+      const res = await sandboxCaptureOrder(captureOrderId)
+      setCaptureResult(res)
+      setActiveResult(res)
+    })
+  }
+
+  return (
+    <SandboxSection
+      title="Orders"
+      description="Create and capture payments via the Orders v2 API. The typical flow: create → buyer approves → capture."
+      result={activeResult}
+    >
+      {/* Step 1: Create */}
+      <div>
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
+          Step 1 — Create order
+        </p>
+        <form onSubmit={handleCreate} className="flex flex-col gap-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>Amount</Label>
+              <Input
+                type="text"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="10.00"
+                required
+              />
+            </div>
+            <div>
+              <Label>Currency</Label>
+              <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                {['USD', 'EUR', 'GBP', 'CAD', 'AUD'].map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div>
+            <Label>Intent</Label>
+            <Select
+              value={intent}
+              onChange={(e) => setIntent(e.target.value as 'CAPTURE' | 'AUTHORIZE')}
+            >
+              <option value="CAPTURE">CAPTURE — charge immediately on approval</option>
+              <option value="AUTHORIZE">AUTHORIZE — reserve funds, capture later</option>
+            </Select>
+          </div>
+          <div>
+            <SubmitButton
+              pending={createPending}
+              label="POST /v2/checkout/orders"
+              pendingLabel="Creating order…"
+            />
+            {createResult?.success && createResult.meta?.approveUrl && (
+              <p className="mt-2 text-xs text-zinc-500">
+                Order created. Have your sandbox buyer{' '}
+                <a
+                  href={createResult.meta.approveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                >
+                  approve it
+                </a>{' '}
+                then capture below.
+              </p>
+            )}
+          </div>
+        </form>
+      </div>
+
+      {/* Divider */}
+      <div className="border-t border-zinc-800/60" />
+
+      {/* Step 2: Capture */}
+      <div>
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
+          Step 2 — Capture order
+        </p>
+        <form onSubmit={handleCapture} className="flex flex-col gap-3">
+          <div>
+            <Label>Order ID</Label>
+            <Input
+              type="text"
+              value={captureOrderId}
+              onChange={(e) => setCaptureOrderId(e.target.value)}
+              placeholder="5O190127TN364715T"
+              required
+            />
+          </div>
+          <SubmitButton
+            pending={capturePending}
+            label="POST /v2/checkout/orders/{id}/capture"
+            pendingLabel="Capturing…"
+          />
+        </form>
+        {captureResult && !captureResult.success && (
+          <p className="mt-2 text-xs text-amber-500">
+            Capture requires the order to be in APPROVED status. Make sure your sandbox buyer has
+            approved the order first.
+          </p>
+        )}
+      </div>
+    </SandboxSection>
+  )
+}
+
+// ─── Subscriptions section ────────────────────────────────────────────────────
+
+function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
+  const [result, setResult] = useState<SandboxResult | null>(null)
+  const [planId,     setPlanId]     = useState(plans[0]?.id ?? '')
+  const [email,      setEmail]      = useState('sb-buyer@personal.example.com')
+  const [givenName,  setGivenName]  = useState('Test')
+  const [surname,    setSurname]    = useState('Buyer')
+
+  const [pending, startTransition] = useTransition()
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    startTransition(async () => {
+      const res = await sandboxCreateSubscription(planId, email, givenName, surname)
+      setResult(res)
+    })
+  }
+
+  if (plans.length === 0) {
+    return (
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900">
+        <div className="border-b border-zinc-800 px-5 py-4">
+          <p className="text-sm font-semibold text-zinc-100">Subscriptions</p>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Create a subscription against an existing billing plan.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 px-5 py-6">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+          <p className="text-xs text-zinc-500">
+            No active billing plans found. Sync your PayPal data first, or create a plan in the{' '}
+            <a
+              href="https://developer.paypal.com/dashboard/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-400 underline underline-offset-2 hover:text-zinc-200"
+            >
+              PayPal Developer Dashboard
+            </a>
+            .
+          </p>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <SandboxSection
+      title="Subscriptions"
+      description="Create a subscription against a billing plan. Buyer approval is required before activation."
+      result={result}
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+        <div>
+          <Label>Billing plan</Label>
+          <Select value={planId} onChange={(e) => setPlanId(e.target.value)}>
+            {plans.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} — {p.id}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <Label>Subscriber email</Label>
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>First name</Label>
+            <Input
+              value={givenName}
+              onChange={(e) => setGivenName(e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <Label>Last name</Label>
+            <Input
+              value={surname}
+              onChange={(e) => setSurname(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+        <div>
+          <SubmitButton
+            pending={pending}
+            label="POST /v2/billing/subscriptions"
+            pendingLabel="Creating subscription…"
+          />
+          {result?.success && result.meta?.approveUrl && (
+            <p className="mt-2 text-xs text-zinc-500">
+              Subscription created. Have your sandbox buyer{' '}
+              <a
+                href={result.meta.approveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+              >
+                approve it
+              </a>{' '}
+              to activate.
+            </p>
+          )}
+        </div>
+      </form>
+    </SandboxSection>
+  )
+}
+
+// ─── Webhook simulator section ────────────────────────────────────────────────
+
+function WebhookSection({
+  endpoints,
+  events,
+  forwardUrl,
+  orders,
+  subscribers,
+}: {
+  endpoints:   WebhookEndpoint[]
+  events:      readonly SimulatableEvent[]
+  forwardUrl:  string
+  orders:      Order[]
+  subscribers: Subscriber[]
+}) {
+  const [result,     setResult]     = useState<SandboxResult | null>(null)
+  const [eventType,  setEventType]  = useState<string>(events[0]?.value ?? '')
+  const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? '')
+
+  const [mockPending, startMock] = useTransition()
+  const [pingPending, startPing] = useTransition()
+
+  // Resource picker — always shown, always feeds real data into the mock payload
+  const resourceCategory = getResourceCategory(eventType)
+  const resourceOptions  = buildResourceOptions(resourceCategory, orders, subscribers)
+  const [selectedResourceId, setSelectedResourceId] = useState<string>(resourceOptions[0]?.value ?? '')
+
+  const hasEndpoint = endpoints.length > 0
+  const hasForward  = !!forwardUrl
+
+  function handleEventTypeChange(newType: string) {
+    setEventType(newType)
+    if (getResourceCategory(newType) !== resourceCategory) {
+      const newOptions = buildResourceOptions(getResourceCategory(newType), orders, subscribers)
+      setSelectedResourceId(newOptions[0]?.value ?? '')
+    }
+  }
+
+  // Primary: direct mock POST seeded with real resource data
+  function handleMockSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    startMock(async () => {
+      const resource = resourceOptions.find((o) => o.value === selectedResourceId)?.data
+      setResult(await sandboxFireMockWebhook(eventType, resource))
+    })
+  }
+
+  // Secondary: ask PayPal to ping the registered endpoint (tests delivery + signatures)
+  function handlePing(e: React.FormEvent) {
+    e.preventDefault()
+    startPing(async () => {
+      setResult(await sandboxSimulateWebhook(endpointId, eventType))
+    })
+  }
+
+  return (
+    <SandboxSection
+      title="Webhook Simulator"
+      description="Fire a test event seeded with real data from Studio — your handler gets a payload it can actually look up."
+      result={result}
+    >
+      <div className="flex flex-col gap-5">
+
+        {/* ── Primary: mock event with real data ── */}
+        <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
+          {/* Event type */}
+          <div>
+            <Label>Event type</Label>
+            <Select value={eventType} onChange={(e) => handleEventTypeChange(e.target.value)}>
+              {events.map((ev) => (
+                <option key={ev.value} value={ev.value}>{ev.value}</option>
+              ))}
+            </Select>
+          </div>
+
+          {/* Resource picker */}
+          <div>
+            <Label>
+              {resourceCategory === 'order' ? 'Order' : 'Subscription'}{' '}
+              <span className="text-zinc-600">— embedded in payload</span>
+            </Label>
+            {resourceOptions.length > 0 ? (
+              <>
+                <Select
+                  value={selectedResourceId}
+                  onChange={(e) => setSelectedResourceId(e.target.value)}
+                >
+                  {resourceOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </Select>
+                <p className="mt-1.5 text-[11px] text-zinc-600">
+                  Payload will include this {resourceCategory === 'order'
+                    ? "order's ID, amount, and customer email"
+                    : "subscription's ID, plan ID, and subscriber email"}.
+                </p>
+              </>
+            ) : (
+              <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+                <p className="text-xs text-zinc-500">
+                  No {resourceCategory === 'order' ? 'orders' : 'subscriptions'} in Studio yet —
+                  a mock resource ID will be used. Sync your PayPal data to pick a real one.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Send button */}
+          <div>
+            <SubmitButton
+              pending={mockPending}
+              label="Send mock event"
+              pendingLabel="Sending…"
+            />
+            {hasForward ? (
+              <p className="mt-1.5 text-[11px] text-zinc-600">
+                POSTing directly to <span className="font-mono">{forwardUrl}</span>
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-amber-600">
+                Set <code className="font-mono">STUDIO_FORWARD_URL</code> in your .env so Studio
+                knows where to deliver this event.
+              </p>
+            )}
+          </div>
+        </form>
+
+        {/* ── Secondary: PayPal endpoint ping ── */}
+        {hasEndpoint && (
+          <>
+            <div className="border-t border-zinc-800/60" />
+            <form onSubmit={handlePing} className="flex flex-col gap-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
+                  Test endpoint reachability
+                </p>
+                <p className="mt-1 text-[11px] text-zinc-600">
+                  Ask PayPal to deliver a simulated event to your registered endpoint. Useful for
+                  verifying webhook signature validation end-to-end. PayPal generates the payload —
+                  resource IDs won't match Studio data.
+                </p>
+              </div>
+              <div>
+                <Label>Registered endpoint</Label>
+                <Select value={endpointId} onChange={(e) => setEndpointId(e.target.value)}>
+                  {endpoints.map((ep) => (
+                    <option key={ep.id} value={ep.id}>{ep.url}</option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <button
+                  type="submit"
+                  disabled={pingPending}
+                  className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
+                >
+                  {pingPending && (
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden className="animate-spin">
+                      <path d="M14 8A6 6 0 1 1 8 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                      <path d="M8 2l2.5 2.5L8 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                  {pingPending ? 'Pinging…' : 'Ping endpoint via PayPal →'}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </div>
+    </SandboxSection>
+  )
+}
+
+// ─── Root component ───────────────────────────────────────────────────────────
+
+export function SandboxClient({ plans, endpoints, events, forwardUrl, orders, subscribers }: Props) {
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-center gap-2">
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+          API Tester
+        </p>
+        <span className="rounded border border-blue-900/50 bg-blue-950/30 px-2 py-0.5 text-[10px] font-medium text-blue-400">
+          Live calls
+        </span>
+      </div>
+      <OrdersSection />
+      <SubscriptionsSection plans={plans} />
+      <WebhookSection
+        endpoints={endpoints}
+        events={events}
+        forwardUrl={forwardUrl}
+        orders={orders}
+        subscribers={subscribers}
+      />
+    </div>
+  )
+}
