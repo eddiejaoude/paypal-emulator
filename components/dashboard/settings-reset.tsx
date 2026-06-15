@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { resetAllData } from '@/app/dashboard/settings/actions'
 
 interface Props {
   eventCount: number
@@ -10,17 +10,13 @@ interface Props {
 type State = 'idle' | 'confirming' | 'loading' | 'done'
 
 export function ResetButton({ eventCount }: Props) {
-  const router = useRouter()
   const [state, setState] = useState<State>('idle')
 
   async function handleConfirm() {
     setState('loading')
     try {
-      await fetch('/api/studio/reset', { method: 'DELETE' })
+      await resetAllData() // Server Action — revalidatePath handles the refresh
       setState('done')
-      // Refresh server component data (event count etc.)
-      router.refresh()
-      // Reset back to idle after a moment so button is usable again
       setTimeout(() => setState('idle'), 3000)
     } catch {
       setState('idle')
@@ -31,8 +27,8 @@ export function ResetButton({ eventCount }: Props) {
     return (
       <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-4 py-3">
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden>
-          <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" className="stroke-green-500" />
-          <path d="M5 8l2 2 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="stroke-green-500" />
+          <circle cx="8" cy="8" r="7" stroke="#4ade80" strokeWidth="1.5" />
+          <path d="M5 8l2 2 4-4" stroke="#4ade80" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <p className="text-xs text-green-400">All data cleared.</p>
       </div>
@@ -45,7 +41,9 @@ export function ResetButton({ eventCount }: Props) {
         <p className="text-xs font-medium text-red-300">
           This will permanently delete{' '}
           <span className="font-semibold">
-            {eventCount === 0 ? 'all data' : `${eventCount} webhook event${eventCount !== 1 ? 's' : ''}`}
+            {eventCount === 0
+              ? 'all data'
+              : `${eventCount} webhook event${eventCount !== 1 ? 's' : ''}`}
           </span>
           . It cannot be undone.
         </p>
