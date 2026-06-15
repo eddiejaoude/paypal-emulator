@@ -36,7 +36,7 @@ PAYPAL_ENVIRONMENT=sandbox
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). If no credentials are configured, the setup wizard will guide you through the process.
+Open [localhost:2999](http://localhost:2999). If no credentials are configured, the setup wizard will guide you through the process.
 
 ---
 

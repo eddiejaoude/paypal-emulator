@@ -50,7 +50,7 @@ export function getClientId(): string {
 /**
  * Returns the URL Studio forwards received PayPal webhooks to.
  * Optional — if unset, Studio still receives and logs events but doesn't forward.
- * Example: http://localhost:3001/api/webhooks/paypal
+ * Example: http://localhost:3000/api/webhooks/paypal (your app on the default port)
  */
 export function getForwardUrl(): string {
   return process.env.STUDIO_FORWARD_URL ?? ''

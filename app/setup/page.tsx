@@ -306,7 +306,7 @@ function Step3({ clientId, clientSecret, environment }: { clientId: string; clie
           'Paste the snippet above',
           'Stop your dev server (Ctrl+C)',
           'Run npm run dev again',
-          'Visit localhost:3000 — setup is complete',
+          'Visit localhost:2999 — setup is complete',
         ].map((step, i) => (
           <li key={i} className="flex items-center gap-3 text-sm text-zinc-400">
             <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-zinc-800 text-xs text-zinc-600">

@@ -236,7 +236,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
 
 /**
  * Production implementation uses Cloudflare Quick Tunnels:
- *   cloudflared tunnel --url http://localhost:3000
+ *   cloudflared tunnel --url http://localhost:2999
  *
  * No account or auth needed — just the cloudflared binary.
  * The URL is random per session (e.g. kitchen-oslo-rings.trycloudflare.com),
@@ -244,7 +244,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
  * DELETE /v1/notifications/webhooks/{id} on stop. Auto-managed, zero config.
  *
  * Real flow (server action / API route):
- *   1. spawn('cloudflared', ['tunnel', '--url', 'http://localhost:3000'])
+ *   1. spawn('cloudflared', ['tunnel', '--url', 'http://localhost:2999'])
  *   2. parse stdout for "https://*.trycloudflare.com" via regex
  *   3. POST to PayPal Webhooks API with that URL
  *   4. store webhook ID in memory for cleanup
@@ -337,7 +337,7 @@ function TunnelToggle() {
             </div>
             <div>
               <p className="text-xs text-zinc-600">Forwarding to</p>
-              <p className="mt-0.5 font-mono text-xs text-zinc-300">localhost:3000{MOCK_WEBHOOK_PATH}</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-300">localhost:2999{MOCK_WEBHOOK_PATH}</p>
             </div>
             <div>
               <p className="text-xs text-zinc-600">Registered with PayPal</p>
