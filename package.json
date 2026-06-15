@@ -6,10 +6,12 @@
     "dev": "next dev -p 2999",
     "build": "next build",
     "start": "next start -p 2999",
-    "lint": "eslint"
+    "lint": "eslint",
+    "postinstall": "node scripts/postinstall.cjs"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",
+    "cloudflared": "^0.7.1",
     "next": "16.2.9",
     "react": "19.2.4",
     "react-dom": "19.2.4"

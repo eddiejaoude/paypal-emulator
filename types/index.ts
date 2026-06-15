@@ -126,6 +126,14 @@ export interface AppCredentials {
   environment: PayPalEnvironment
 }
 
+// Cloudflare tunnel state
+export interface TunnelState {
+  active:    boolean
+  url:       string | null
+  webhookId: string | null
+  error:     string | null
+}
+
 // Overview stats
 export interface DashboardStats {
   totalRevenue: number

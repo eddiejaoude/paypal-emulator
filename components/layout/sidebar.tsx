@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { mockOrders, mockWebhookEvents, mockSubscribers } from '@/lib/mock'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -101,82 +100,17 @@ const navItems = [
 
 // ─── Activity feed ────────────────────────────────────────────────────────────
 
-type ActivityItem = {
-  id: string
-  label: string
-  sub: string
-  href: string
+export type ActivityItem = {
+  id:        string
+  label:     string
+  sub:       string
+  href:      string
   timestamp: string
-  dot: string   // tailwind bg colour class
+  dot:       string   // tailwind bg colour class
 }
-
-function buildActivity(): ActivityItem[] {
-  const items: ActivityItem[] = []
-
-  for (const o of mockOrders) {
-    const dotColor =
-      o.status === 'COMPLETED' ? 'bg-green-400' :
-      o.status === 'DECLINED'  ? 'bg-red-400'   :
-      o.status === 'REFUNDED'  ? 'bg-amber-400'  :
-      o.status === 'VOIDED'    ? 'bg-zinc-500'   :
-      'bg-amber-400'
-
-    items.push({
-      id: `order-${o.id}`,
-      label: o.id,
-      sub: `${o.customer.split('@')[0]} · $${o.amount}`,
-      href: '/dashboard/orders',
-      timestamp: o.createdAt,
-      dot: dotColor,
-    })
-  }
-
-  for (const e of mockWebhookEvents) {
-    const dotColor =
-      e.status === 'DELIVERED' ? 'bg-blue-400'  :
-      e.status === 'FAILED'    ? 'bg-red-400'   :
-      'bg-amber-400'
-
-    // Shorten the event type for display: PAYMENT.CAPTURE.COMPLETED → capture.completed
-    const shortType = e.type.split('.').slice(1).join('.').toLowerCase()
-
-    items.push({
-      id: `webhook-${e.id}`,
-      label: shortType,
-      sub: e.resourceId,
-      href: '/dashboard/webhooks',
-      timestamp: e.timestamp,
-      dot: dotColor,
-    })
-  }
-
-  for (const s of mockSubscribers) {
-    const dotColor =
-      s.status === 'ACTIVE'    ? 'bg-green-400' :
-      s.status === 'SUSPENDED' ? 'bg-amber-400' :
-      s.status === 'CANCELLED' ? 'bg-zinc-500'  :
-      'bg-amber-400'
-
-    items.push({
-      id: `sub-${s.id}`,
-      label: s.email.split('@')[0],
-      sub: s.planName,
-      href: '/dashboard/subscriptions',
-      timestamp: s.createdAt,
-      dot: dotColor,
-    })
-  }
-
-  // Sort newest first, take top 6
-  return items
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, 6)
-}
-
-const ACTIVITY = buildActivity()
 
 function timeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime()
+  const diffMs   = Date.now() - new Date(iso).getTime()
   const diffMins = Math.floor(diffMs / 60000)
   if (diffMins < 60) return `${diffMins}m ago`
   const diffHrs = Math.floor(diffMins / 60)
@@ -184,38 +118,42 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diffHrs / 24)}d ago`
 }
 
-function ActivityFeed() {
+function ActivityFeed({ items }: { items: ActivityItem[] }) {
   return (
     <div className="border-t border-zinc-800 px-2 py-3">
       <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-700">
         Activity
       </p>
-      <ul className="space-y-0.5">
-        {ACTIVITY.map((item) => (
-          <li key={item.id}>
-            <Link
-              href={item.href}
-              className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-zinc-900"
-            >
-              {/* Status dot */}
-              <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`} />
+      {items.length === 0 ? (
+        <p className="px-2 text-xs text-zinc-700">No recent activity.</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {items.map((item) => (
+            <li key={item.id}>
+              <Link
+                href={item.href}
+                className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-zinc-900"
+              >
+                {/* Status dot */}
+                <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`} />
 
-              {/* Text */}
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
-                  {item.label}
-                </p>
-                <p className="truncate text-xs text-zinc-600">{item.sub}</p>
-              </div>
+                {/* Text */}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
+                    {item.label}
+                  </p>
+                  <p className="truncate text-xs text-zinc-600">{item.sub}</p>
+                </div>
 
-              {/* Time */}
-              <span className="flex-shrink-0 text-xs text-zinc-700 group-hover:text-zinc-500">
-                {timeAgo(item.timestamp)}
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+                {/* Time */}
+                <span className="flex-shrink-0 text-xs text-zinc-700 group-hover:text-zinc-500">
+                  {timeAgo(item.timestamp)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -223,10 +161,11 @@ function ActivityFeed() {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface SidebarProps {
-  environment?: 'sandbox' | 'live'
+  environment?:   'sandbox' | 'live'
+  activityItems?: ActivityItem[]
 }
 
-export function Sidebar({ environment = 'sandbox' }: SidebarProps) {
+export function Sidebar({ environment = 'sandbox', activityItems = [] }: SidebarProps) {
   const pathname = usePathname()
 
   return (
@@ -277,7 +216,7 @@ export function Sidebar({ environment = 'sandbox' }: SidebarProps) {
 
       {/* Activity feed */}
       <div className="flex-1 overflow-y-auto">
-        <ActivityFeed />
+        <ActivityFeed items={activityItems} />
       </div>
 
       {/* Footer */}

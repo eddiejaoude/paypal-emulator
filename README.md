@@ -1,22 +1,20 @@
 # PayPal Studio
 
-A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal — run it alongside your app during development to manage orders, subscriptions, webhooks, and sandbox tooling without leaving your terminal.
+A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal — run it alongside your app to inspect orders, subscriptions, webhooks, and sandbox tooling without leaving your terminal.
 
 ---
 
 ## Getting started
 
-### 1. Clone or copy this project
+### 1. Clone or copy the project
 
 ```bash
-git clone <your-repo-url>
-cd studio
+git clone <your-repo-url> paypal-studio
+cd paypal-studio
 npm install
 ```
 
 ### 2. Add your credentials
-
-Copy the example env file and fill in your PayPal app credentials:
 
 ```bash
 cp .env.example .env.local
@@ -25,10 +23,10 @@ cp .env.example .env.local
 ```env
 PAYPAL_CLIENT_ID=your_client_id_here
 PAYPAL_CLIENT_SECRET=your_client_secret_here
-PAYPAL_ENVIRONMENT=sandbox
+PAYPAL_ENVIRONMENT=sandbox   # or "live"
 ```
 
-**Where to find these:** [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → Apps & Credentials → your app.
+Get your credentials at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → Apps & Credentials → your app.
 
 ### 3. Start the dev server
 
@@ -36,7 +34,33 @@ PAYPAL_ENVIRONMENT=sandbox
 npm run dev
 ```
 
-Open [localhost:2999](http://localhost:2999). If no credentials are configured, the setup wizard will guide you through the process.
+Open [localhost:2999](http://localhost:2999). On first run you'll see a "Viewing mock data" banner — click **Sync** in the header to pull your live data from PayPal.
+
+---
+
+## How sync works
+
+Studio fetches data from the PayPal REST API and writes it to a local SQLite database at `.studio/events.db`. This file is gitignored and persists across restarts so the dashboard loads instantly without hitting the API every time.
+
+To reset and re-sync from scratch:
+
+```bash
+rm -rf .studio
+```
+
+Then click **Sync** in the header.
+
+---
+
+## Tunnel (webhook testing)
+
+The header includes a **Tunnel** toggle that spins up a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/cloudflared/connections/connect-apps/do-more-with-tunnels/trycloudflare/) via the bundled `cloudflared` binary — no Cloudflare account needed. When active, it:
+
+1. Opens a public HTTPS URL pointing at `localhost:2999`
+2. Registers that URL as a PayPal webhook endpoint
+3. Shows incoming webhook events in real time on the Webhooks page
+
+The `cloudflared` binary is downloaded automatically during `npm install` — no manual system install required.
 
 ---
 
@@ -45,100 +69,78 @@ Open [localhost:2999](http://localhost:2999). If no credentials are configured, 
 ```
 studio/
 ├── app/
-│   ├── setup/          # First-run setup wizard
+│   ├── actions/
+│   │   ├── sync.ts         # Server Actions: syncAll, getSyncStatus
+│   │   └── tunnel.ts       # Server Actions: startTunnel, stopTunnel
 │   └── dashboard/
-│       ├── page.tsx            # Overview
-│       ├── orders/             # One-off payments + timeline view
-│       ├── subscriptions/      # Plans + subscribers
-│       ├── webhooks/           # Event feed, drawer inspector, resend
-│       ├── logs/               # API request log with error explainer
-│       ├── health/             # Integration health check
-│       └── sandbox/            # Test tools + card numbers
+│       ├── layout.tsx      # Auth guard, mock data banner, activity feed
+│       ├── page.tsx        # Overview with stats
+│       ├── orders/         # One-off payments + expandable timeline
+│       ├── subscriptions/  # Billing plans + subscriber list
+│       ├── webhooks/       # Event feed, payload inspector, resend
+│       ├── logs/           # API request log + cURL copy
+│       ├── health/         # 7-point integration health check
+│       ├── sandbox/        # Test card numbers + sandbox tools
+│       └── settings/       # Credentials, sync controls, env toggle
 ├── components/
 │   ├── layout/
-│   │   ├── sidebar.tsx
-│   │   └── header.tsx          # Cmd+K search + tunnel toggle
+│   │   ├── sidebar.tsx     # Nav + live activity feed
+│   │   └── header.tsx      # Sync button, tunnel toggle, Cmd+K search
 │   ├── dashboard/
-│   │   ├── webhooks-client.tsx # Drawer + resend (client)
-│   │   ├── orders-client.tsx   # Expandable timeline rows (client)
-│   │   └── logs-client.tsx     # Log rows + cURL copy (client)
+│   │   ├── webhooks-client.tsx
+│   │   ├── orders-client.tsx
+│   │   └── logs-client.tsx
 │   └── ui/
-│       ├── badge.tsx           # Status badges
-│       └── stat-card.tsx       # Metric cards
+│       ├── badge.tsx
+│       └── stat-card.tsx
 ├── lib/
-│   ├── env.ts          # Credential checking (server-only)
-│   ├── mock.ts         # Mock data (replace with real API calls)
-│   └── paypal.ts       # PayPal API client (stubbed, ready to wire up)
+│   ├── db.ts               # LibSQL (SQLite) singleton
+│   ├── env.ts              # Credential helpers (server-only)
+│   ├── paypal.ts           # Data layer — reads from SQLite after sync
+│   ├── paypal-api.ts       # PayPal REST API client (real HTTP calls)
+│   ├── sync-store.ts       # SQLite read/write + sync_meta tracking
+│   ├── tunnel.ts           # cloudflared process manager
+│   ├── webhook-store.ts    # Tunnel event persistence
+│   └── mock.ts             # Fallback mock data (pre-sync only)
+├── scripts/
+│   └── postinstall.cjs     # Downloads cloudflared binary on npm install
 └── types/
-    └── index.ts        # Shared TypeScript types
+    └── index.ts            # Shared TypeScript types
 ```
 
 ---
 
-## Wiring up real API calls
+## Features
 
-All data fetching goes through `lib/paypal.ts`. Each function is async and currently returns mock data — swap in real `fetch` calls without touching any component.
-
-```ts
-// lib/paypal.ts — example of wiring up a real call
-export async function listOrders(): Promise<Order[]> {
-  const token = await getAccessToken()
-  const base  = getApiBase()
-
-  const res = await fetch(`${base}/v2/checkout/orders`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-
-  const data = await res.json()
-  return data.purchase_units ?? []
-}
-```
-
----
-
-## Feature roadmap
-
-Features are ordered by developer impact — what you need on day one vs. what can wait.
-
-| # | Feature | Category | Status |
-|---|---------|----------|--------|
-| 1 | Credential setup wizard | Setup | 🎭 UI only |
-| 2 | Dashboard overview with stats | Overview | 🎭 UI only |
-| 3 | Orders list with expandable payment timeline | Payments | 🎭 UI only |
-| 4 | Subscriptions: plans + subscribers | Subscriptions | 🎭 UI only |
-| 5 | Webhook event feed + payload inspector drawer | Webhooks | 🎭 UI only |
-| 6 | Webhook endpoint viewer | Webhooks | 🎭 UI only |
-| 7 | Webhook resend (replay to all endpoints) | Webhooks | 🎭 UI only |
-| 8 | API request log with error explainer + cURL copy | Dev Tools | 🎭 UI only |
-| 9 | Integration health check (7 checks) | Dev Tools | 🎭 UI only |
-| 10 | Global Cmd+K search across orders, events, subscribers | Dev Tools | 🎭 UI only |
-| 11 | Local tunnel toggle in header (auto-register with PayPal) | Dev Tools | 🎭 UI only |
-| 12 | Sandbox test card reference | Sandbox | ✅ Done |
-| 13 | Environment toggle (Sandbox ↔ Live) | Setup | 🔜 Planned |
-| 14 | Capture / refund a payment | Payments | 🔜 Planned |
-| 15 | Subscriber suspend / cancel | Subscriptions | 🔜 Planned |
-| 16 | Add / delete webhook endpoint | Webhooks | 🔜 Planned |
-| 17 | Webhook event simulator | Dev Tools | 🔜 Planned |
-| 18 | Test payment generator (one click) | Dev Tools | 🔜 Planned |
-| 19 | Transaction search + filters | Payments | 🔜 Planned |
-| 20 | Dispute viewer | Payments | 🔜 Planned |
-
-**Status key:**
-- ✅ Done — fully implemented
-- 🎭 UI only — designed with mock data, ready to wire up
-- 🔜 Planned — scoped for a future release
+| Feature | Status |
+|---------|--------|
+| Credential setup + environment toggle (Sandbox / Live) | ✅ |
+| One-click sync from PayPal API | ✅ |
+| Overview dashboard with live stats | ✅ |
+| Orders list with expandable payment timeline | ✅ |
+| Billing plans + subscriber list | ✅ |
+| Webhook event feed + payload inspector drawer | ✅ |
+| Webhook endpoint viewer | ✅ |
+| Webhook event resend (replay to all endpoints) | ✅ |
+| API request log with error explainer + cURL copy | ✅ |
+| Integration health check (7 checks) | ✅ |
+| Global Cmd+K search across orders, events, subscribers | ✅ |
+| Local tunnel (auto-register webhook URL with PayPal) | ✅ |
+| Sandbox test card reference | ✅ |
+| Mock data fallback (pre-sync UX) | ✅ |
 
 ---
 
 ## Tech stack
 
-- [Next.js 16](https://nextjs.org) — App Router, Server Components
+- [Next.js 16](https://nextjs.org) — App Router, Server Components, Server Actions
 - [React 19](https://react.dev)
-- [TypeScript 5](https://typescriptlang.org)
+- [TypeScript 5](https://typescriptlang.org) — strict mode
 - [Tailwind CSS v4](https://tailwindcss.com)
-- [Geist](https://vercel.com/font) — sans + mono
+- [@libsql/client](https://github.com/tursodatabase/libsql-client-ts) — local SQLite via LibSQL
+- [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, auto-downloaded on install
 
-No database. No external auth. Credentials stay on your machine.
+No external database. No auth service. Credentials stay on your machine in `.env.local`.
 
 ---
 
@@ -147,8 +149,20 @@ No database. No external auth. Credentials stay on your machine.
 | Feature | API |
 |---------|-----|
 | One-off payments | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/) |
+| Transaction history | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/) |
 | Recurring billing | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/) |
 | Webhook events | [Webhooks Management v1](https://developer.paypal.com/docs/api/webhooks/v1/) |
-| Transaction history | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/) |
 | Disputes | [Disputes v1](https://developer.paypal.com/docs/api/customer-disputes/v1/) |
 | Payouts | [Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/) |
+
+---
+
+## Roadmap
+
+- [ ] Capture / refund a payment
+- [ ] Subscriber suspend / cancel
+- [ ] Add / delete webhook endpoint
+- [ ] Webhook event simulator
+- [ ] Test payment generator (one click)
+- [ ] Transaction search + filters
+- [ ] Dispute viewer

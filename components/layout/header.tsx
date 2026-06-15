@@ -1,11 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { mockOrders, mockWebhookEvents, mockSubscribers } from '@/lib/mock'
 import type { ForwardTargetHealth } from '@/app/api/health/forward-target/route'
 import { SyncIndicator } from '@/components/layout/sync-indicator'
+import type { TunnelState } from '@/types'
+import { getTunnelStatus, startTunnel, stopTunnel } from '@/app/actions/tunnel'
 
 // ─── Page titles ─────────────────────────────────────────────────────────────
 
@@ -235,44 +237,50 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
 
 // ─── Tunnel toggle ────────────────────────────────────────────────────────────
 
+const WEBHOOK_PATH = '/api/webhooks/paypal'
+
 /**
- * Production implementation uses Cloudflare Quick Tunnels:
- *   cloudflared tunnel --url http://localhost:2999
+ * Spawns a Cloudflare Quick Tunnel via the `startTunnel` server action, which:
+ *   1. Runs `cloudflared tunnel --url http://localhost:2999`
+ *   2. Parses stdout/stderr for the trycloudflare.com URL
+ *   3. Registers the URL as a PayPal webhook (if credentials are set)
+ *   4. Stores the webhook ID for cleanup on stop
  *
- * No account or auth needed — just the cloudflared binary.
- * The URL is random per session (e.g. kitchen-oslo-rings.trycloudflare.com),
- * so we call POST /v1/notifications/webhooks on every tunnel start and
- * DELETE /v1/notifications/webhooks/{id} on stop. Auto-managed, zero config.
- *
- * Real flow (server action / API route):
- *   1. spawn('cloudflared', ['tunnel', '--url', 'http://localhost:2999'])
- *   2. parse stdout for "https://*.trycloudflare.com" via regex
- *   3. POST to PayPal Webhooks API with that URL
- *   4. store webhook ID in memory for cleanup
+ * Requires cloudflared to be installed:
+ *   brew install cloudflare/cloudflare/cloudflared
  */
-
-// Mock — represents a fresh URL assigned by Cloudflare Quick Tunnel
-const MOCK_CF_URL = 'https://kitchen-oslo-rings-producers.trycloudflare.com'
-const MOCK_WEBHOOK_PATH = '/api/webhooks/paypal'
-
 function TunnelToggle() {
-  const [active, setActive] = useState(false)
-  const [connecting, setConnecting] = useState(false)
+  const [tunnel, setTunnel]           = useState<TunnelState>({ active: false, url: null, webhookId: null, error: null })
+  const [isPending, startTransition]  = useTransition()
   const [showDetails, setShowDetails] = useState(false)
-  const detailsRef = useRef<HTMLDivElement>(null)
+  const detailsRef                    = useRef<HTMLDivElement>(null)
 
-  function toggle() {
-    if (active) {
-      setActive(false)
-      setShowDetails(false)
-      return
-    }
-    setConnecting(true)
-    // Simulates: cloudflared startup (~1s) + PayPal webhook registration (~0.5s)
-    setTimeout(() => {
-      setConnecting(false)
-      setActive(true)
-    }, 1800)
+  // Restore state if tunnel was already running (e.g. after page navigation)
+  useEffect(() => {
+    startTransition(async () => {
+      const state = await getTunnelStatus()
+      setTunnel(state)
+    })
+  }, [])
+
+  function handleStart() {
+    startTransition(async () => {
+      const state = await startTunnel()
+      setTunnel(state)
+    })
+  }
+
+  function handleStop() {
+    setShowDetails(false)
+    startTransition(async () => {
+      const state = await stopTunnel()
+      setTunnel(state)
+    })
+  }
+
+  function dismissError() {
+    setTunnel((s) => ({ ...s, error: null }))
+    setShowDetails(false)
   }
 
   // Close popover on outside click
@@ -286,24 +294,37 @@ function TunnelToggle() {
     return () => document.removeEventListener('mousedown', handleClick)
   }, [])
 
+  const { active, url, webhookId, error } = tunnel
+
   return (
     <div className="relative" ref={detailsRef}>
       <button
         type="button"
-        onClick={active ? () => setShowDetails((s) => !s) : toggle}
-        disabled={connecting}
+        onClick={
+          active || error
+            ? () => setShowDetails((s) => !s)
+            : handleStart
+        }
+        disabled={isPending}
         className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
-          active
-            ? 'border-green-800 bg-green-950 text-green-400 hover:bg-green-900'
-            : connecting
-              ? 'cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500'
-              : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+          error
+            ? 'border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50'
+            : active
+              ? 'border-green-800 bg-green-950 text-green-400 hover:bg-green-900'
+              : isPending
+                ? 'cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500'
+                : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
         }`}
       >
-        {connecting ? (
+        {isPending ? (
           <>
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-            Connecting…
+            {active ? 'Stopping…' : 'Connecting…'}
+          </>
+        ) : error ? (
+          <>
+            <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+            Tunnel error
           </>
         ) : active ? (
           <>
@@ -321,8 +342,8 @@ function TunnelToggle() {
         )}
       </button>
 
-      {/* Popover */}
-      {active && showDetails && (
+      {/* Active tunnel details popover */}
+      {active && showDetails && url && (
         <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
           <div className="flex items-start justify-between">
             <p className="text-xs font-semibold text-zinc-300">Cloudflare tunnel active</p>
@@ -334,32 +355,71 @@ function TunnelToggle() {
           <div className="mt-3 space-y-2.5">
             <div>
               <p className="text-xs text-zinc-600">Public URL</p>
-              <p className="mt-0.5 font-mono text-xs text-green-400 break-all">{MOCK_CF_URL}</p>
+              <p className="mt-0.5 font-mono text-xs text-green-400 break-all">{url}</p>
             </div>
             <div>
               <p className="text-xs text-zinc-600">Forwarding to</p>
-              <p className="mt-0.5 font-mono text-xs text-zinc-300">localhost:2999{MOCK_WEBHOOK_PATH}</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-300">localhost:2999{WEBHOOK_PATH}</p>
             </div>
             <div>
               <p className="text-xs text-zinc-600">Registered with PayPal</p>
-              <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">{MOCK_CF_URL}{MOCK_WEBHOOK_PATH}</p>
-              <p className="mt-0.5 text-xs text-zinc-600">Webhook ID: WH-TUN-2VB21910A</p>
+              {webhookId ? (
+                <>
+                  <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">{url}{WEBHOOK_PATH}</p>
+                  <p className="mt-0.5 font-mono text-xs text-zinc-600">ID: {webhookId}</p>
+                </>
+              ) : (
+                <p className="mt-0.5 text-xs text-zinc-600">
+                  Not registered — add PayPal credentials to auto-register on start.
+                </p>
+              )}
             </div>
           </div>
 
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
             <p className="text-xs text-zinc-500">
-              Cloudflare Quick Tunnels generate a new URL each session. PayPal Studio registers it automatically on start and removes it on stop — no manual setup needed.
+              Quick Tunnels generate a new URL each session. Studio registers it with PayPal on start and removes it on stop.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => { setActive(false); setShowDetails(false) }}
-            className="mt-3 w-full rounded border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/50"
+            onClick={handleStop}
+            disabled={isPending}
+            className="mt-3 w-full rounded border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/50 disabled:cursor-wait disabled:opacity-50"
           >
             Stop tunnel + remove webhook
           </button>
+        </div>
+      )}
+
+      {/* Error popover */}
+      {error && showDetails && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
+          <div className="flex items-start justify-between">
+            <p className="text-xs font-semibold text-red-400">Tunnel error</p>
+            <button type="button" onClick={() => setShowDetails(false)} className="text-zinc-600 hover:text-zinc-400">
+              <IconX />
+            </button>
+          </div>
+          <p className="mt-2 font-mono text-xs text-zinc-400 break-words">{error}</p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => { dismissError(); handleStart() }}
+              disabled={isPending}
+              className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={dismissError}
+              className="flex-1 rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
     </div>

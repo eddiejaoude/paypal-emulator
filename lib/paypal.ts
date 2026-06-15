@@ -12,6 +12,7 @@
  *
  * Real PayPal API calls live in lib/paypal-api.ts (used by sync Server Actions).
  * lib/sync-store.ts handles all SQLite read/write for synced data.
+ * lib/webhook-store.ts holds events received via the tunnel proxy.
  */
 
 import type {
@@ -19,7 +20,9 @@ import type {
   BillingPlan,
   Subscriber,
   WebhookEvent,
+  WebhookDeliveryStatus,
   WebhookEndpoint,
+  WebhookDeliveryAttempt,
   ApiLog,
   OrderWithTimeline,
   HealthCheck,
@@ -34,9 +37,9 @@ import {
   mockStats,
   mockApiLogs,
   mockOrderTimelines,
-  mockHealthChecks,
 } from '@/lib/mock'
 import {
+  hasSynced,
   hasSyncedTransactions,
   getSyncedTransactions,
   hasSyncedPlans,
@@ -44,6 +47,14 @@ import {
   hasSyncedWebhookEndpoints,
   getSyncedWebhookEndpoints,
 } from '@/lib/sync-store'
+import { getEvents, type ReceivedEvent } from '@/lib/webhook-store'
+import { getPayPalToken } from '@/lib/paypal-api'
+import {
+  hasCredentials,
+  getEnvironment,
+  hasForwardUrl,
+  getForwardUrl,
+} from '@/lib/env'
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
@@ -70,18 +81,70 @@ export async function listPlans(): Promise<BillingPlan[]> {
 
 /**
  * Subscribers — PayPal has no "list all subscribers" endpoint.
- * Synced plans return subscriber counts but not individual subscriber records.
- * This stays as mock until subscription webhooks (BILLING.SUBSCRIPTION.*)
- * populate a future subscribers table via the proxy.
+ * Individual subscription records are not available via sync; they arrive via
+ * BILLING.SUBSCRIPTION.* webhooks through the tunnel proxy.
+ * Returns mock only before first sync — empty list after sync.
  */
 export async function listSubscribers(): Promise<Subscriber[]> {
+  if (await hasSynced().catch(() => false)) return []
   return mockSubscribers
 }
 
 // ─── Webhooks ────────────────────────────────────────────────────────────────
 
-/** Returns mock webhook events — live events come in via the webhook proxy. */
+/**
+ * Map a stored ReceivedEvent (from the tunnel proxy) to the WebhookEvent
+ * shape used by the UI. Parses rawBody to extract payload + resource details.
+ */
+function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
+  let payload: Record<string, unknown> = {}
+  let resourceType = ''
+  let resourceId = ''
+
+  try {
+    payload = JSON.parse(e.rawBody) as Record<string, unknown>
+    resourceType = String(payload.resource_type ?? '')
+    const resource = payload.resource as Record<string, unknown> | undefined
+    resourceId = String(resource?.id ?? '')
+  } catch {
+    // malformed body — leave fields empty
+  }
+
+  const status: WebhookDeliveryStatus = e.forwarded
+    ? 'DELIVERED'
+    : e.attempts.length > 0
+      ? 'FAILED'
+      : 'PENDING'
+
+  const attempts: WebhookDeliveryAttempt[] = e.attempts.map((a) => ({
+    timestamp: a.timestamp,
+    httpStatus: a.status ?? 0,
+    latencyMs: a.latencyMs,
+    url: a.targetUrl,
+    error: a.error,
+  }))
+
+  return {
+    id: e.id,
+    type: e.type,
+    status,
+    resourceId,
+    resourceType,
+    timestamp: e.receivedAt,
+    retries: Math.max(0, e.attempts.length - 1),
+    payload,
+    attempts,
+  }
+}
+
+/**
+ * Returns events received via the tunnel proxy from SQLite.
+ * Falls back to mock events only before first sync — empty list after sync.
+ */
 export async function listWebhookEvents(): Promise<WebhookEvent[]> {
+  const stored = await getEvents().catch(() => [])
+  if (stored.length > 0) return stored.map(toWebhookEvent)
+  if (await hasSynced().catch(() => false)) return []
   return mockWebhookEvents
 }
 
@@ -99,25 +162,45 @@ export async function listWebhookEndpoints(): Promise<WebhookEndpoint[]> {
  * falling back to mock stats for any unsupported dimension.
  */
 export async function getDashboardStats(): Promise<DashboardStats> {
-  const hasTx = await hasSyncedTransactions().catch(() => false)
-  if (!hasTx) return mockStats
+  const [synced, hasTx, hasPl, webhookEvents] = await Promise.all([
+    hasSynced().catch(() => false),
+    hasSyncedTransactions().catch(() => false),
+    hasSyncedPlans().catch(() => false),
+    getEvents().catch(() => []),
+  ])
 
-  const orders = await getSyncedTransactions()
-  const totalRevenue      = orders.reduce((s, o) => s + (o.status === 'COMPLETED' ? o.amount : 0), 0)
-  const successfulOrders  = orders.filter((o) => o.status === 'COMPLETED').length
-  const currency          = orders[0]?.currency ?? 'USD'
+  // Before any sync — return full mock stats
+  if (!synced) return mockStats
 
-  return {
-    ...mockStats,
-    totalRevenue,
-    successfulOrders,
-    currency,
-  }
+  // Compute webhook success rate from the last 30 received tunnel events
+  const recent = webhookEvents.slice(0, 30)
+  const webhookSuccessRate = recent.length > 0
+    ? Math.round((recent.filter((e) => e.forwarded).length / recent.length) * 100)
+    : 0
+
+  // Revenue + order count from synced transactions
+  const orders           = hasTx ? await getSyncedTransactions() : []
+  const totalRevenue     = orders.reduce((s, o) => s + (o.status === 'COMPLETED' ? o.amount : 0), 0)
+  const successfulOrders = orders.filter((o) => o.status === 'COMPLETED').length
+  const currency         = orders[0]?.currency ?? 'USD'
+
+  // Active subscription count from synced plans (PayPal doesn't expose per-sub counts via API)
+  const plans                = hasPl ? await getSyncedPlans() : []
+  const activeSubscriptions  = plans
+    .filter((p) => p.status === 'ACTIVE')
+    .reduce((s, p) => s + p.subscribers, 0)
+
+  return { totalRevenue, successfulOrders, activeSubscriptions, webhookSuccessRate, currency }
 }
 
 // ─── API Logs ─────────────────────────────────────────────────────────────────
 
+/**
+ * API logs are generated at runtime in your application — Studio does not
+ * intercept or store them. Returns mock only before first sync.
+ */
 export async function listApiLogs(): Promise<ApiLog[]> {
+  if (await hasSynced().catch(() => false)) return []
   return mockApiLogs
 }
 
@@ -133,6 +216,138 @@ export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
 
 // ─── Health checks ───────────────────────────────────────────────────────────
 
+/**
+ * Run real integration health checks against the current environment.
+ * Re-runs on every page load — refresh the page to re-check.
+ */
 export async function getHealthChecks(): Promise<HealthCheck[]> {
-  return mockHealthChecks
+  const checks: HealthCheck[] = []
+  const credOk = hasCredentials()
+  const env    = getEnvironment()
+
+  // 1. Credentials
+  checks.push({
+    id:          'credentials',
+    label:       'Credentials configured',
+    description: 'PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are present in your environment.',
+    status:      credOk ? 'pass' : 'fail',
+    detail:      credOk
+      ? `Client ID detected · Environment: ${env}`
+      : 'Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to your .env file.',
+    fixUrl:   credOk ? undefined : '/dashboard/settings',
+    fixLabel: credOk ? undefined : 'Open Settings',
+  })
+
+  // 2. Environment
+  checks.push({
+    id:          'environment',
+    label:       env === 'sandbox' ? 'Sandbox environment active' : 'Live environment active',
+    description: env === 'sandbox'
+      ? 'Confirms you are running against the sandbox API — safe for development.'
+      : 'You are running against the live PayPal API. Real money will be processed.',
+    status: env === 'sandbox' ? 'pass' : 'warn',
+    detail: env === 'sandbox'
+      ? 'PAYPAL_ENVIRONMENT=sandbox · Safe for development'
+      : 'PAYPAL_ENVIRONMENT=live · Real transactions will be processed',
+  })
+
+  if (!credOk) return checks // can't verify anything else without credentials
+
+  // 3. OAuth token / API reachability
+  let tokenOk      = false
+  let tokenLatency = 0
+  try {
+    const start = Date.now()
+    await getPayPalToken()
+    tokenLatency = Date.now() - start
+    tokenOk = true
+  } catch {
+    // failed — detail below
+  }
+
+  checks.push({
+    id:          'api-auth',
+    label:       'PayPal API authentication',
+    description: 'Verifies that your credentials can obtain a valid OAuth access token.',
+    status:      tokenOk ? 'pass' : 'fail',
+    detail:      tokenOk
+      ? `Token exchange succeeded in ${tokenLatency}ms`
+      : 'Token exchange failed — check your Client ID and Secret are correct.',
+    fixUrl:   tokenOk ? undefined : 'https://developer.paypal.com/api/rest/#link-getclientidandclientsecret',
+    fixLabel: tokenOk ? undefined : 'PayPal credentials guide',
+  })
+
+  // 4. Webhook endpoints (requires prior sync)
+  const hasEndpoints = await hasSyncedWebhookEndpoints().catch(() => false)
+
+  if (hasEndpoints) {
+    const endpoints = await getSyncedWebhookEndpoints().catch(() => [])
+    const allEvents     = endpoints.flatMap((ep) => ep.events)
+    const criticalEvents = ['PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.DENIED']
+    const missing       = criticalEvents.filter((e) => !allEvents.includes(e))
+
+    checks.push({
+      id:          'webhook-endpoints',
+      label:       'Webhook endpoints registered',
+      description: 'At least one webhook endpoint is registered with your PayPal app.',
+      status:      endpoints.length > 0 ? 'pass' : 'warn',
+      detail:      `${endpoints.length} endpoint${endpoints.length !== 1 ? 's' : ''} registered`,
+    })
+
+    checks.push({
+      id:          'critical-events',
+      label:       'Critical event types subscribed',
+      description: 'Endpoints should subscribe to PAYMENT.CAPTURE.COMPLETED and PAYMENT.CAPTURE.DENIED at minimum.',
+      status:      missing.length === 0 ? 'pass' : 'warn',
+      detail:      missing.length === 0
+        ? 'All critical event types are subscribed'
+        : `Missing on registered endpoints: ${missing.join(', ')}`,
+      fixUrl:   missing.length > 0 ? 'https://developer.paypal.com/api/rest/webhooks/event-names/' : undefined,
+      fixLabel: missing.length > 0 ? 'View all event names' : undefined,
+    })
+  } else {
+    checks.push({
+      id:          'webhook-endpoints',
+      label:       'Webhook endpoints (not synced)',
+      description: 'Sync your PayPal data to verify registered webhook endpoints.',
+      status:      'warn',
+      detail:      'Click Sync in the header to check your registered endpoints.',
+    })
+  }
+
+  // 5. Recent webhook delivery success rate (from tunnel proxy events)
+  const recentEvents = await getEvents().catch(() => [])
+  if (recentEvents.length > 0) {
+    const sample  = recentEvents.slice(0, 10)
+    const failed  = sample.filter((e) => !e.forwarded && e.attempts.length > 0)
+    const rate    = Math.round(((sample.length - failed.length) / sample.length) * 100)
+
+    checks.push({
+      id:          'webhook-delivery',
+      label:       'Recent webhook deliveries',
+      description: 'Checks that your last 10 received events were forwarded successfully.',
+      status:      failed.length === 0 ? 'pass' : failed.length <= 2 ? 'warn' : 'fail',
+      detail:      failed.length === 0
+        ? `All ${sample.length} recent events forwarded successfully`
+        : `${failed.length} failed in last ${sample.length} events · ${rate}% success rate`,
+      fixUrl:   failed.length > 0 ? '/dashboard/webhooks' : undefined,
+      fixLabel: failed.length > 0 ? 'View in Webhooks' : undefined,
+    })
+  }
+
+  // 6. Forward URL
+  const fwdConfigured = hasForwardUrl()
+  checks.push({
+    id:          'forward-url',
+    label:       'Webhook forward target',
+    description: 'STUDIO_FORWARD_URL tells Studio where to forward received PayPal webhooks.',
+    status:      fwdConfigured ? 'pass' : 'warn',
+    detail:      fwdConfigured
+      ? `Forwarding to: ${getForwardUrl()}`
+      : 'Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.',
+    fixUrl:   fwdConfigured ? undefined : '/dashboard/settings',
+    fixLabel: fwdConfigured ? undefined : 'Open Settings',
+  })
+
+  return checks
 }

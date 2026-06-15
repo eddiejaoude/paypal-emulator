@@ -7,7 +7,6 @@ import type {
   DashboardStats,
   ApiLog,
   OrderWithTimeline,
-  HealthCheck,
 } from '@/types'
 
 export const mockStats: DashboardStats = {
@@ -566,62 +565,3 @@ export const mockOrderTimelines: Record<string, OrderWithTimeline['timeline']> =
   ],
 }
 
-// ─── Health Checks ────────────────────────────────────────────────────────────
-
-export const mockHealthChecks: HealthCheck[] = [
-  {
-    id: 'credentials',
-    label: 'Credentials configured',
-    description: 'PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are present in your environment.',
-    status: 'pass',
-    detail: 'Client ID detected · Environment: Sandbox',
-  },
-  {
-    id: 'webhook-endpoint',
-    label: 'Webhook endpoint registered',
-    description: 'At least one webhook endpoint is registered with your PayPal app.',
-    status: 'pass',
-    detail: '2 endpoints registered',
-  },
-  {
-    id: 'critical-events',
-    label: 'Critical event types subscribed',
-    description: 'Your endpoints should subscribe to PAYMENT.CAPTURE.COMPLETED and PAYMENT.CAPTURE.DENIED at a minimum.',
-    status: 'warn',
-    detail: 'PAYMENT.CAPTURE.DENIED not subscribed on paypal-refunds endpoint — failed captures will be missed.',
-    fixUrl: 'https://developer.paypal.com/api/rest/webhooks/event-names/',
-    fixLabel: 'View all event names',
-  },
-  {
-    id: 'webhook-delivery',
-    label: 'Recent webhook deliveries succeeding',
-    description: 'Checks that your last 10 webhook events were delivered successfully.',
-    status: 'warn',
-    detail: '1 failed delivery in last 10 events (WH-9GH01234567 · 3 retries exhausted)',
-    fixUrl: '/dashboard/webhooks',
-    fixLabel: 'View in Webhooks',
-  },
-  {
-    id: 'idempotency',
-    label: 'Idempotency keys on order creation',
-    description: 'POST /v2/checkout/orders should include a PayPal-Request-Id header to prevent duplicate charges on retries.',
-    status: 'fail',
-    detail: 'No PayPal-Request-Id header detected in recent order creation calls.',
-    fixUrl: 'https://developer.paypal.com/api/rest/reference/idempotency/',
-    fixLabel: 'Learn about idempotency',
-  },
-  {
-    id: 'environment',
-    label: 'Sandbox environment active',
-    description: 'Confirms you are running against the sandbox API, not live.',
-    status: 'pass',
-    detail: 'PAYPAL_ENVIRONMENT=sandbox · Safe for development',
-  },
-  {
-    id: 'token-expiry',
-    label: 'Access token refresh working',
-    description: 'Verifies that token exchange is succeeding and tokens are being refreshed before expiry.',
-    status: 'pass',
-    detail: 'Last token issued 8 minutes ago · Expires in ~23 minutes',
-  },
-]

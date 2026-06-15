@@ -104,6 +104,8 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
 
 // ─── Drawer ───────────────────────────────────────────────────────────────────
 
+type ResendState = 'idle' | 'pending' | 'success' | 'error'
+
 function EventDrawer({
   event,
   onClose,
@@ -111,8 +113,9 @@ function EventDrawer({
   event: WebhookEvent
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState(false)
-  const [resent, setResent] = useState(false)
+  const [copied, setCopied]           = useState(false)
+  const [resendState, setResendState] = useState<ResendState>('idle')
+  const [resendError, setResendError] = useState('')
 
   // Escape key
   useEffect(() => {
@@ -129,10 +132,27 @@ function EventDrawer({
     setTimeout(() => setCopied(false), 1500)
   }
 
-  function resend() {
-    // In production: POST to /api/studio/webhooks/resend with event ID
-    setResent(true)
-    setTimeout(() => setResent(false), 2000)
+  async function resend() {
+    setResendState('pending')
+    setResendError('')
+    try {
+      const res = await fetch('/api/webhooks/paypal', {
+        method:  'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ eventId: event.id }),
+      })
+      if (res.ok) {
+        setResendState('success')
+      } else {
+        const data = await res.json() as { error?: string }
+        setResendError(data.error ?? 'Retry failed')
+        setResendState('error')
+      }
+    } catch {
+      setResendError('Network error')
+      setResendState('error')
+    }
+    setTimeout(() => setResendState('idle'), 3000)
   }
 
   return (
@@ -217,18 +237,27 @@ function EventDrawer({
         <div className="border-t border-zinc-800 px-5 py-4">
           <button
             type="button"
-            onClick={resend}
-            className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors ${
-              resent
+            onClick={() => void resend()}
+            disabled={resendState === 'pending'}
+            className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
+              resendState === 'success'
                 ? 'border border-green-800 bg-green-950 text-green-400'
-                : 'border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50'
+                : resendState === 'error'
+                  ? 'border border-red-800 bg-red-950 text-red-400'
+                  : 'border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50'
             }`}
           >
             <IconRefresh />
-            {resent ? 'Queued for resend!' : 'Resend event'}
+            {resendState === 'success'
+              ? 'Forwarded!'
+              : resendState === 'error'
+                ? resendError
+                : resendState === 'pending'
+                  ? 'Forwarding…'
+                  : 'Retry forward'}
           </button>
           <p className="mt-2 text-center text-xs text-zinc-600">
-            Replays the payload to all registered endpoints for this event type.
+            Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL).
           </p>
         </div>
       </aside>

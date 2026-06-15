@@ -1,8 +1,9 @@
 import Link from 'next/link'
-import { Sidebar } from '@/components/layout/sidebar'
+import { Sidebar, type ActivityItem } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
 import { getEnvironment, hasCredentials } from '@/lib/env'
 import { getAllSyncMeta } from '@/lib/sync-store'
+import { listOrders, listWebhookEvents, listSubscribers } from '@/lib/paypal'
 
 // ─── Mock data alert ──────────────────────────────────────────────────────────
 
@@ -84,9 +85,54 @@ export default async function DashboardLayout({
       ? 'never-synced'
       : 'synced'
 
+  // Build activity feed from real data (falls back to mock before first sync)
+  const [orders, webhookEvents, subscribers] = await Promise.all([
+    listOrders().catch(() => []),
+    listWebhookEvents().catch(() => []),
+    listSubscribers().catch(() => []),
+  ])
+
+  const activityItems: ActivityItem[] = [
+    ...orders.map((o): ActivityItem => ({
+      id:        `order-${o.id}`,
+      label:     o.id,
+      sub:       `${o.customer.split('@')[0]} · $${o.amount}`,
+      href:      '/dashboard/orders',
+      timestamp: o.createdAt,
+      dot:       o.status === 'COMPLETED' ? 'bg-green-400'
+               : o.status === 'DECLINED'  ? 'bg-red-400'
+               : o.status === 'REFUNDED'  ? 'bg-amber-400'
+               : o.status === 'VOIDED'    ? 'bg-zinc-500'
+               : 'bg-amber-400',
+    })),
+    ...webhookEvents.map((e): ActivityItem => ({
+      id:        `webhook-${e.id}`,
+      label:     e.type.split('.').slice(1).join('.').toLowerCase(),
+      sub:       e.resourceId,
+      href:      '/dashboard/webhooks',
+      timestamp: e.timestamp,
+      dot:       e.status === 'DELIVERED' ? 'bg-blue-400'
+               : e.status === 'FAILED'    ? 'bg-red-400'
+               : 'bg-amber-400',
+    })),
+    ...subscribers.map((s): ActivityItem => ({
+      id:        `sub-${s.id}`,
+      label:     s.email.split('@')[0],
+      sub:       s.planName,
+      href:      '/dashboard/subscriptions',
+      timestamp: s.createdAt,
+      dot:       s.status === 'ACTIVE'    ? 'bg-green-400'
+               : s.status === 'SUSPENDED' ? 'bg-amber-400'
+               : s.status === 'CANCELLED' ? 'bg-zinc-500'
+               : 'bg-amber-400',
+    })),
+  ]
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    .slice(0, 6)
+
   return (
     <div className="flex h-full">
-      <Sidebar environment={environment} />
+      <Sidebar environment={environment} activityItems={activityItems} />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
         <MockDataAlert state={mockState} />

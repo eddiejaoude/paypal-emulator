@@ -65,6 +65,15 @@ export async function setSyncMeta(
   })
 }
 
+/** Returns true if at least one sync has ever been completed. */
+export async function hasSynced(): Promise<boolean> {
+  await ensureSchema()
+  const result = await db.execute(
+    `SELECT 1 FROM sync_meta WHERE last_synced IS NOT NULL LIMIT 1`,
+  )
+  return result.rows.length > 0
+}
+
 /** Wipe all sync timestamps — pages return to mock data. */
 export async function clearSyncMeta(): Promise<void> {
   await ensureSchema()
@@ -97,9 +106,9 @@ export async function setConfig(key: string, value: string): Promise<void> {
 export async function hasSyncedTransactions(): Promise<boolean> {
   await ensureSchema()
   const result = await db.execute(
-    `SELECT COUNT(*) as count FROM synced_transactions`,
+    `SELECT last_synced FROM sync_meta WHERE data_type = 'transactions' LIMIT 1`,
   )
-  return Number(result.rows[0]?.count ?? 0) > 0
+  return result.rows.length > 0 && result.rows[0].last_synced !== null
 }
 
 export async function replaceTransactions(orders: Order[]): Promise<void> {
@@ -137,8 +146,10 @@ export async function getSyncedTransactions(): Promise<Order[]> {
 
 export async function hasSyncedPlans(): Promise<boolean> {
   await ensureSchema()
-  const result = await db.execute(`SELECT COUNT(*) as count FROM synced_plans`)
-  return Number(result.rows[0]?.count ?? 0) > 0
+  const result = await db.execute(
+    `SELECT last_synced FROM sync_meta WHERE data_type = 'plans' LIMIT 1`,
+  )
+  return result.rows.length > 0 && result.rows[0].last_synced !== null
 }
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
@@ -185,9 +196,9 @@ export async function getSyncedPlans(): Promise<BillingPlan[]> {
 export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
   await ensureSchema()
   const result = await db.execute(
-    `SELECT COUNT(*) as count FROM synced_webhook_endpoints`,
+    `SELECT last_synced FROM sync_meta WHERE data_type = 'webhook_endpoints' LIMIT 1`,
   )
-  return Number(result.rows[0]?.count ?? 0) > 0
+  return result.rows.length > 0 && result.rows[0].last_synced !== null
 }
 
 export async function replaceWebhookEndpoints(
