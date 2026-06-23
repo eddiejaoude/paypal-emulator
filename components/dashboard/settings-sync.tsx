@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { updateSyncDays, loadMockData } from '@/app/actions/sync'
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
+  const router = useRouter()
   const [days, setDays]                       = useState(currentDays)
   const [saved, setSaved]                     = useState(false)
   const [mockState, setMockState]             = useState<'idle' | 'confirming' | 'loading' | 'done'>('idle')
@@ -30,6 +32,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   async function handleLoadMock() {
     setMockState('loading')
     await loadMockData()
+    router.refresh()
     setMockState('done')
     setTimeout(() => setMockState('idle'), 3000)
   }

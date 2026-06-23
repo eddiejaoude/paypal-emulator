@@ -12,6 +12,7 @@
  */
 
 import { revalidatePath } from 'next/cache'
+import { eventBus, REFRESH_UI } from '@/lib/event-bus'
 import {
   getPayPalToken,
   fetchPayPalTransactions,
@@ -102,6 +103,7 @@ export async function syncAll(): Promise<SyncResult> {
 
     // Re-render all dashboard pages so they pick up the synced data
     revalidatePath('/dashboard', 'layout')
+    eventBus.emit(REFRESH_UI)
 
     return { success: true, counts }
   } catch (err) {
@@ -138,6 +140,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await setSyncMeta('transactions', items.length)
         revalidatePath('/dashboard/orders')
         revalidatePath('/dashboard')
+        eventBus.emit(REFRESH_UI)
         return { success: true, counts: { transactions: items.length } }
       }
       case 'plans': {
@@ -146,6 +149,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await setSyncMeta('plans', items.length)
         revalidatePath('/dashboard/subscriptions')
         revalidatePath('/dashboard')
+        eventBus.emit(REFRESH_UI)
         return { success: true, counts: { plans: items.length } }
       }
       case 'webhook_endpoints': {
@@ -153,11 +157,13 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await replaceWebhookEndpoints(items)
         await setSyncMeta('webhook_endpoints', items.length)
         revalidatePath('/dashboard/webhooks')
+        eventBus.emit(REFRESH_UI)
         return { success: true, counts: { webhook_endpoints: items.length } }
       }
       case 'webhook_events': {
         const items = await fetchPayPalWebhookEvents(token)
         await setSyncMeta('webhook_events', items.length)
+        eventBus.emit(REFRESH_UI)
         return { success: true, counts: { webhook_events: items.length } }
       }
     }
@@ -176,6 +182,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
 export async function loadMockData(): Promise<void> {
   await clearAllSyncedData()
   revalidatePath('/dashboard', 'layout')
+  eventBus.emit(REFRESH_UI)
 }
 
 /**

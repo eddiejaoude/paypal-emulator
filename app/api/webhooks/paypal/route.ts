@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { getForwardUrl } from '@/lib/env'
 import { addEvent, addAttempt, getEvent, type ReceivedEvent } from '@/lib/webhook-store'
 import { upsertSubscriber, updateSubscriberStatus } from '@/lib/sync-store'
+import { eventBus, WEBHOOK_RECEIVED } from '@/lib/event-bus'
 import type { Subscriber } from '@/types'
 
 // ─── Real-time event processor ────────────────────────────────────────────────
@@ -161,6 +162,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Persist to SQLite — survives server restarts
   await addEvent(event)
+
+  // Notify all connected SSE clients so the UI updates without polling
+  eventBus.emit(WEBHOOK_RECEIVED)
 
   // Process the event to keep other tables up to date in real time.
   // Errors here are non-fatal — the event is already stored.

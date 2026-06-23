@@ -1,8 +1,10 @@
 'use client'
 
 import { useState, useEffect, useCallback, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
-import type { WebhookEvent, WebhookEndpoint, WebhookDeliveryAttempt } from '@/types'
+import { CopyButton } from '@/components/ui/copy-button'
+import type { WebhookEvent, WebhookEndpoint, WebhookDeliveryAttempt, WebhookDeliveryStatus } from '@/types'
 import type { DeleteWebhookResult } from '@/app/actions/webhook'
 import { fmtTimeWithSeconds, httpStatusClass } from '@/lib/format'
 import { IconChevron, IconCopy, IconX } from '@/components/ui/icons'
@@ -90,6 +92,7 @@ function EventDrawer({
   event: WebhookEvent
   onClose: () => void
 }) {
+  const router                        = useRouter()
   const [copied, setCopied]           = useState(false)
   const [resendState, setResendState] = useState<ResendState>('idle')
   const [resendError, setResendError] = useState('')
@@ -129,6 +132,8 @@ function EventDrawer({
       setResendError('Network error')
       setResendState('error')
     }
+    // Re-fetch server data so the drawer reflects the new attempt and status
+    router.refresh()
     setTimeout(() => setResendState('idle'), 3000)
   }
 
@@ -242,6 +247,25 @@ function EventDrawer({
   )
 }
 
+// ─── Status badge with tooltip ────────────────────────────────────────────────
+
+const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
+  DELIVERED: 'Studio forwarded the event and your endpoint returned 2xx.',
+  FAILED:    'Delivery failed — endpoint returned an error or timed out.',
+  PENDING:   'Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).',
+}
+
+function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
+  return (
+    <span className="group relative inline-block">
+      <Badge status={status} />
+      <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 w-max max-w-52 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100">
+        {STATUS_TOOLTIPS[status]}
+      </span>
+    </span>
+  )
+}
+
 // ─── Endpoint card with delete ────────────────────────────────────────────────
 
 interface EndpointCardProps {
@@ -273,18 +297,19 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
     <div
       className={`rounded-lg border bg-zinc-900 p-5 transition-opacity ${
         isPending ? 'opacity-50' : ''
-      } ${isActive ? 'border-blue-800' : 'border-zinc-800'}`}
+      } ${isActive ? 'border-green-800' : 'border-zinc-800'}`}
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="shrink-0 text-zinc-500"><IconLink /></span>
           <p className="min-w-0 truncate font-mono text-sm text-zinc-200">{endpoint.url}</p>
+          <CopyButton text={endpoint.url} label="Copy URL" />
         </div>
 
         {/* Active badge OR delete button */}
         {isActive ? (
-          <span className="flex shrink-0 items-center gap-1.5 rounded border border-blue-800 bg-blue-950/60 px-2 py-0.5 text-xs font-medium text-blue-400">
+          <span className="flex shrink-0 items-center gap-1.5 rounded border border-green-800 bg-green-950/60 px-2 py-0.5 text-xs font-medium text-green-400">
             <IconShield />
             Active tunnel
           </span>
@@ -350,6 +375,15 @@ export function WebhooksClient({
 }: Props) {
   const [selected, setSelected] = useState<WebhookEvent | null>(null)
   const closeDrawer = useCallback(() => setSelected(null), [])
+
+  // When server events refresh (after a retry or SSE push), keep the open
+  // drawer in sync so the new attempt and updated status appear immediately.
+  useEffect(() => {
+    setSelected((prev) => {
+      if (!prev) return prev
+      return events.find((e) => e.id === prev.id) ?? prev
+    })
+  }, [events])
 
   const delivered = events.filter((e) => e.status === 'DELIVERED').length
   const failed    = events.filter((e) => e.status === 'FAILED').length
@@ -462,7 +496,7 @@ export function WebhooksClient({
                         <span className="font-mono text-xs text-zinc-500">{event.resourceId}</span>
                       </td>
                       <td className="px-5 py-4">
-                        <Badge status={event.status} />
+                        <StatusCell status={event.status} />
                       </td>
                       <td className="px-5 py-4">
                         <span className={`font-mono text-xs ${event.retries > 0 ? 'text-amber-400' : 'text-zinc-600'}`}>

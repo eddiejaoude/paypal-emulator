@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { resetAllData } from '@/app/dashboard/settings/actions'
 
 interface Props {
@@ -10,12 +11,14 @@ interface Props {
 type State = 'idle' | 'confirming' | 'loading' | 'done'
 
 export function ResetButton({ eventCount }: Props) {
+  const router = useRouter()
   const [state, setState] = useState<State>('idle')
 
   async function handleConfirm() {
     setState('loading')
     try {
-      await resetAllData() // Server Action — revalidatePath handles the refresh
+      await resetAllData()
+      router.refresh()
       setState('done')
       setTimeout(() => setState('idle'), 3000)
     } catch {

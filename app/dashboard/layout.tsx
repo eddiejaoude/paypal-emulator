@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Sidebar, type ActivityItem } from '@/components/layout/sidebar'
 import { Header } from '@/components/layout/header'
-import { getEnvironment, hasCredentials } from '@/lib/env'
+import { getEnvironment, hasCredentials, getClientId, hasSecret, hasForwardUrl } from '@/lib/env'
 import { getAllSyncMeta } from '@/lib/sync-store'
 import { listOrders, listWebhookEvents, listSubscribers } from '@/lib/paypal'
 
@@ -73,6 +73,10 @@ export default async function DashboardLayout({
   const environment   = getEnvironment()
   const credentialsOk = hasCredentials()
 
+  // Mirror the four CredentialRow items shown on the Settings page
+  const credSet   = [!!getClientId(), hasSecret(), true /* PAYPAL_ENVIRONMENT always set */, hasForwardUrl()].filter(Boolean).length
+  const credTotal = 4
+
   // Only hit the DB if credentials are present — avoids errors on first boot
   const syncMeta      = credentialsOk
     ? await getAllSyncMeta().catch(() => [])
@@ -132,7 +136,7 @@ export default async function DashboardLayout({
 
   return (
     <div className="flex h-full">
-      <Sidebar environment={environment} activityItems={activityItems} />
+      <Sidebar environment={environment} activityItems={activityItems} credSet={credSet} credTotal={credTotal} />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
         <MockDataAlert state={mockState} />

@@ -72,6 +72,17 @@ function IconSandbox() {
   )
 }
 
+function IconAccounts() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <circle cx="8" cy="5.5" r="2.5" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M2 13.5c0-2.485 2.686-4.5 6-4.5s6 2.015 6 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="12" cy="5.5" r="1.5" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M14 11c1 .5 1.5 1.2 1.5 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function IconCustomers() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -107,6 +118,7 @@ const navItems = [
   { href: '/dashboard/logs',          label: 'Sync History',  icon: <IconLogs /> },
   { href: '/dashboard/health',        label: 'Health',        icon: <IconHealth /> },
   { href: '/dashboard/sandbox',       label: 'Sandbox',       icon: <IconSandbox /> },
+  { href: '/dashboard/accounts',      label: 'Accounts',      icon: <IconAccounts /> },
 ]
 
 // ─── Activity feed ────────────────────────────────────────────────────────────
@@ -174,9 +186,11 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
 interface SidebarProps {
   environment?:   'sandbox' | 'live'
   activityItems?: ActivityItem[]
+  credSet?:       number
+  credTotal?:     number
 }
 
-export function Sidebar({ environment = 'sandbox', activityItems = [] }: SidebarProps) {
+export function Sidebar({ environment = 'sandbox', activityItems = [], credSet = 0, credTotal = 4 }: SidebarProps) {
   const pathname = usePathname()
 
   return (
@@ -249,13 +263,22 @@ export function Sidebar({ environment = 'sandbox', activityItems = [] }: Sidebar
           </span>
         </div>
 
-        {/* Settings link */}
+        {/* Settings link with credential status badge */}
         <Link
           href="/dashboard/settings"
           className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
         >
           <IconSettings />
           Settings
+          <span className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+            credSet === credTotal
+              ? 'border-green-900 bg-green-950 text-green-400'
+              : credSet >= Math.ceil(credTotal / 2)
+                ? 'border-amber-900 bg-amber-950 text-amber-400'
+                : 'border-red-900 bg-red-950 text-red-400'
+          }`}>
+            {credSet}/{credTotal}
+          </span>
         </Link>
       </div>
     </aside>

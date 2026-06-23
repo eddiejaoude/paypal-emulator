@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, useCallback, useTransition } from 'react'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { mockOrders, mockWebhookEvents, mockSubscribers } from '@/lib/mock'
 import type { ForwardTargetHealth } from '@/app/api/health/forward-target/route'
@@ -518,12 +518,21 @@ function AppIndicator() {
 
 export function Header() {
   const pathname = usePathname()
+  const router   = useRouter()
   const [searchOpen, setSearchOpen] = useState(false)
   const title = PAGE_TITLES[pathname]
     ?? (pathname.startsWith('/dashboard/customers/') ? 'Customer' : 'Dashboard')
 
   const openSearch = useCallback(() => setSearchOpen(true), [])
   const closeSearch = useCallback(() => setSearchOpen(false), [])
+
+  // SSE — re-render server components whenever a webhook arrives
+  useEffect(() => {
+    const es = new EventSource('/api/studio/stream')
+    es.onmessage = () => router.refresh()
+    es.onerror   = () => {} // browser reconnects automatically after ~3 s
+    return () => es.close()
+  }, [router])
 
   // Cmd+K / Ctrl+K
   useEffect(() => {

@@ -8,6 +8,8 @@ import {
   simulatePayPalWebhook,
 } from '@/lib/paypal-api'
 import { getForwardUrl } from '@/lib/env'
+import { addEvent, type ReceivedEvent } from '@/lib/webhook-store'
+import { eventBus, WEBHOOK_RECEIVED } from '@/lib/event-bus'
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -332,19 +334,46 @@ export async function sandboxFireMockWebhook(
     }],
   }
 
+  const transmissionId = `MOCK-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  const mockHeaders: Record<string, string> = {
+    'content-type':             'application/json',
+    'paypal-transmission-id':   transmissionId,
+    'paypal-auth-algo':         'SHA256withRSA',
+    'paypal-cert-url':          'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42',
+    'paypal-transmission-time': now,
+    'x-studio-mock':            '1',
+  }
+
+  const start = Date.now()
+  let attempt: ReceivedEvent['attempts'][number]
+
   try {
     const res = await fetch(forwardUrl, {
       method:  'POST',
-      headers: {
-        'Content-Type':             'application/json',
-        'paypal-transmission-id':   `MOCK-${Date.now()}`,
-        'paypal-auth-algo':         'SHA256withRSA',
-        'paypal-cert-url':          'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42',
-        'paypal-transmission-time': now,
-      },
-      body:  JSON.stringify(requestBody),
-      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...mockHeaders },
+      body:    JSON.stringify(requestBody),
+      cache:   'no-store',
     })
+
+    attempt = {
+      timestamp: new Date().toISOString(),
+      targetUrl: forwardUrl,
+      status:    res.status,
+      latencyMs: Date.now() - start,
+    }
+
+    // Store in Studio's webhook event feed so it's visible alongside real events
+    const studioEvent: ReceivedEvent = {
+      id:         eventId,
+      type:       eventType,
+      receivedAt: now,
+      headers:    mockHeaders,
+      rawBody:    JSON.stringify(requestBody),
+      forwarded:  res.ok,
+      attempts:   [attempt],
+    }
+    await addEvent(studioEvent).catch(() => undefined)
+    eventBus.emit(WEBHOOK_RECEIVED)
 
     return {
       success:      res.ok,
@@ -363,6 +392,27 @@ export async function sandboxFireMockWebhook(
       }),
     }
   } catch (err) {
+    attempt = {
+      timestamp: new Date().toISOString(),
+      targetUrl: forwardUrl,
+      status:    null,
+      latencyMs: Date.now() - start,
+      error:     err instanceof Error ? err.message : 'Unknown error',
+    }
+
+    // Still store the failed delivery attempt so the developer can see what happened
+    const studioEvent: ReceivedEvent = {
+      id:         eventId,
+      type:       eventType,
+      receivedAt: now,
+      headers:    mockHeaders,
+      rawBody:    JSON.stringify(requestBody),
+      forwarded:  false,
+      attempts:   [attempt],
+    }
+    await addEvent(studioEvent).catch(() => undefined)
+    eventBus.emit(WEBHOOK_RECEIVED)
+
     return {
       success:     false,
       endpoint:    forwardUrl,

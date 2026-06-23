@@ -9,6 +9,7 @@
  *   Billing Plans:       /v1/billing/plans
  *   Webhook Endpoints:   /v1/notifications/webhooks
  *   Webhook Events:      /v1/notifications/webhooks-events
+ *   Sandbox Accounts:    /v1/customer/sandbox/accounts
  */
 
 import { getApiBase } from '@/lib/env'
@@ -246,6 +247,54 @@ export async function deletePayPalWebhookEndpoint(
     const text = await res.text()
     throw new Error(`Webhook delete failed (${res.status}): ${text}`)
   }
+}
+
+// ─── Sandbox — Account management ────────────────────────────────────────────
+
+export interface SandboxAccount {
+  accountId: string
+  email:     string
+  type:      'BUSINESS' | 'PERSONAL'
+  name:      string
+  currency?: string
+  country?:  string
+}
+
+/**
+ * Fetch the sandbox test accounts linked to this app.
+ * Passwords are never returned by the API — direct the developer to the portal.
+ * Returns [] if the API call fails or returns no accounts.
+ */
+export async function fetchPayPalSandboxAccounts(
+  token: string,
+): Promise<SandboxAccount[]> {
+  const res = await fetch(`${getApiBase()}/v1/customer/sandbox/accounts`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache:   'no-store',
+  })
+
+  if (!res.ok) return []
+
+  const data = await res.json() as {
+    accounts?: Array<{
+      account_id?:    string
+      email_address?: string
+      account_type?:  string
+      given_name?:    string
+      surname?:       string
+      currency_code?: string
+      country_code?:  string
+    }>
+  }
+
+  return (data.accounts ?? []).map((a) => ({
+    accountId: a.account_id ?? '',
+    email:     a.email_address ?? '',
+    type:      (a.account_type as 'BUSINESS' | 'PERSONAL') ?? 'PERSONAL',
+    name:      [a.given_name, a.surname].filter(Boolean).join(' '),
+    currency:  a.currency_code,
+    country:   a.country_code,
+  }))
 }
 
 // ─── Sandbox — Orders v2 ─────────────────────────────────────────────────────

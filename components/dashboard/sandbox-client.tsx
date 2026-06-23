@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from '@/types'
 import type { SandboxResult, SandboxResource } from '@/app/actions/sandbox'
 import type { SimulatableEvent } from '@/app/dashboard/sandbox/page'
@@ -248,6 +249,7 @@ function SandboxSection({
 // ─── Orders section ───────────────────────────────────────────────────────────
 
 function OrdersSection() {
+  const router = useRouter()
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null)
   const [captureResult, setCaptureResult] = useState<SandboxResult | null>(null)
   const [captureOrderId, setCaptureOrderId] = useState('')
@@ -270,6 +272,7 @@ function OrdersSection() {
       if (res.success && res.meta?.orderId) {
         setCaptureOrderId(res.meta.orderId)
       }
+      if (res.success) router.refresh()
     })
   }
 
@@ -279,6 +282,7 @@ function OrdersSection() {
       const res = await sandboxCaptureOrder(captureOrderId)
       setCaptureResult(res)
       setActiveResult(res)
+      if (res.success) router.refresh()
     })
   }
 
@@ -387,6 +391,7 @@ function OrdersSection() {
 // ─── Subscriptions section ────────────────────────────────────────────────────
 
 function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
+  const router = useRouter()
   const [result, setResult] = useState<SandboxResult | null>(null)
   const [planId,     setPlanId]     = useState(plans[0]?.id ?? '')
   const [email,      setEmail]      = useState('sb-buyer@personal.example.com')
@@ -400,6 +405,7 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
     startTransition(async () => {
       const res = await sandboxCreateSubscription(planId, email, givenName, surname)
       setResult(res)
+      if (res.success) router.refresh()
     })
   }
 
