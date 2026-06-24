@@ -51,7 +51,7 @@ import {
   hasSubscribers,
   getSubscribers,
 } from '@/lib/sync-store'
-import { getEvents, type ReceivedEvent } from '@/lib/webhook-store'
+import { getEvents, isMockEvent, type ReceivedEvent } from '@/lib/webhook-store'
 import { getPayPalToken } from '@/lib/paypal-api'
 import {
   hasCredentials,
@@ -346,12 +346,26 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
 
 /**
  * Returns events received via the tunnel proxy from SQLite.
- * Falls back to mock events only before first sync — empty list after sync.
+ *
+ * Once real data is synced, the seeded mock events from `loadMockData()` are
+ * dropped — otherwise they linger in the store (sync never touches received
+ * events) and, because they carry "now"-relative timestamps, dominate the
+ * sidebar Activity feed and Webhooks page, masking real data.
+ *
+ * Mode summary:
+ *   • before first sync → seeded mock events, else the static mock fallback
+ *   • after a real sync → only genuinely-received tunnel events (mock seeds hidden)
  */
 export async function listWebhookEvents(): Promise<WebhookEvent[]> {
-  const stored = await getEvents().catch(() => [])
+  const [stored, synced] = await Promise.all([
+    getEvents().catch(() => []),
+    hasSynced().catch(() => false),
+  ])
+
+  if (synced) {
+    return stored.filter((e) => !isMockEvent(e)).map(toWebhookEvent)
+  }
   if (stored.length > 0) return stored.map(toWebhookEvent)
-  if (await hasSynced().catch(() => false)) return []
   return mockWebhookEvents
 }
 

@@ -33,6 +33,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
     setMockState('loading')
     await loadMockData()
     router.refresh()
+    window.dispatchEvent(new Event('paypal:synced'))
     setMockState('done')
     setTimeout(() => setMockState('idle'), 3000)
   }

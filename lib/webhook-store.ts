@@ -31,6 +31,18 @@ export interface ReceivedEvent {
   attempts: ForwardAttempt[]
 }
 
+/**
+ * Sample received events seeded by `loadMockData()` use this id prefix so they
+ * can be told apart from genuinely-received tunnel events. They represent mock
+ * data and must not leak into the UI once real data has been synced.
+ */
+export const MOCK_EVENT_ID_PREFIX = 'MOCK-RCV-'
+
+/** True for seeded mock events (not real tunnel deliveries). */
+export function isMockEvent(event: Pick<ReceivedEvent, 'id'>): boolean {
+  return event.id.startsWith(MOCK_EVENT_ID_PREFIX)
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function rowToEvent(row: Row): ReceivedEvent {

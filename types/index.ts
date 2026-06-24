@@ -152,3 +152,13 @@ export interface DashboardStats {
   webhookSuccessRate: number
   currency: string
 }
+
+// Sidebar activity feed item
+export interface ActivityItem {
+  id:        string
+  label:     string
+  sub:       string
+  href:      string
+  timestamp: string
+  dot:       string   // tailwind bg colour class
+}

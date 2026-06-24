@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import type { ActivityItem } from '@/types'
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -123,15 +125,6 @@ const navItems = [
 
 // ─── Activity feed ────────────────────────────────────────────────────────────
 
-export type ActivityItem = {
-  id:        string
-  label:     string
-  sub:       string
-  href:      string
-  timestamp: string
-  dot:       string   // tailwind bg colour class
-}
-
 function timeAgo(iso: string): string {
   const diffMs   = Date.now() - new Date(iso).getTime()
   const diffMins = Math.floor(diffMs / 60000)
@@ -141,7 +134,36 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diffHrs / 24)}d ago`
 }
 
-function ActivityFeed({ items }: { items: ActivityItem[] }) {
+function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
+  const [items, setItems] = useState<ActivityItem[]>(initialItems)
+
+  // Adopt fresh server-rendered data when the layout re-renders with new items
+  // (e.g. after router.refresh()). Done during render — React's recommended way
+  // to reset state from a changed prop, without a setState-in-effect cascade.
+  const [serverKey, setServerKey] = useState(() => JSON.stringify(initialItems))
+  const nextKey = JSON.stringify(initialItems)
+  if (nextKey !== serverKey) {
+    setServerKey(nextKey)
+    setItems(initialItems)
+  }
+
+  // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
+  // SSE listener dispatches it for every sync + received webhook, and the
+  // "Load mock data" action dispatches it directly — so this single listener
+  // keeps the sidebar in step without a full page reload.
+  useEffect(() => {
+    const refetch = async () => {
+      try {
+        const res = await fetch('/api/studio/activity', { cache: 'no-store' })
+        if (res.ok) setItems(await res.json() as ActivityItem[])
+      } catch {
+        // keep current items on transient error
+      }
+    }
+    window.addEventListener('paypal:synced', refetch)
+    return () => window.removeEventListener('paypal:synced', refetch)
+  }, [])
+
   return (
     <div className="border-t border-zinc-800 px-2 py-3">
       <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-700">
@@ -157,18 +179,13 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
                 href={item.href}
                 className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-zinc-900"
               >
-                {/* Status dot */}
                 <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`} />
-
-                {/* Text */}
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
                     {item.label}
                   </p>
                   <p className="truncate text-xs text-zinc-600">{item.sub}</p>
                 </div>
-
-                {/* Time */}
                 <span className="flex-shrink-0 text-xs text-zinc-700 group-hover:text-zinc-500">
                   {timeAgo(item.timestamp)}
                 </span>
@@ -184,13 +201,13 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface SidebarProps {
-  environment?:   'sandbox' | 'live'
+  environment?:  'sandbox' | 'live'
+  credSet?:      number
+  credTotal?:    number
   activityItems?: ActivityItem[]
-  credSet?:       number
-  credTotal?:     number
 }
 
-export function Sidebar({ environment = 'sandbox', activityItems = [], credSet = 0, credTotal = 4 }: SidebarProps) {
+export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, activityItems = [] }: SidebarProps) {
   const pathname = usePathname()
 
   return (
@@ -241,7 +258,7 @@ export function Sidebar({ environment = 'sandbox', activityItems = [], credSet =
 
       {/* Activity feed */}
       <div className="flex-1 overflow-y-auto">
-        <ActivityFeed items={activityItems} />
+        <ActivityFeed initialItems={activityItems} />
       </div>
 
       {/* Footer */}
