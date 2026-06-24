@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
-import { getCustomer } from '@/lib/paypal'
+import { getCustomer, getCustomerTimeline, type CustomerTimelineEvent } from '@/lib/paypal'
 import { fmtCurrency, fmtDate, fmtDateTimeMedium } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { StatCard } from '@/components/ui/stat-card'
@@ -9,7 +9,32 @@ interface PageProps {
   params: Promise<{ slug: string }>
 }
 
-/** Two-letter initials from an email address — "john.doe@…" → "JD". */
+// ─── Timeline colours ──────────────────────────────────────────────────────────
+
+const DOT: Record<CustomerTimelineEvent['color'], string> = {
+  green: 'bg-green-400',
+  red:   'bg-red-400',
+  amber: 'bg-amber-400',
+  blue:  'bg-blue-400',
+  zinc:  'bg-zinc-500',
+}
+
+const LABEL: Record<CustomerTimelineEvent['color'], string> = {
+  green: 'text-green-400',
+  red:   'text-red-400',
+  amber: 'text-amber-400',
+  blue:  'text-blue-400',
+  zinc:  'text-zinc-400',
+}
+
+const KIND_PILL: Record<CustomerTimelineEvent['kind'], string> = {
+  order:        'border-zinc-800   bg-zinc-900   text-zinc-500',
+  subscription: 'border-blue-900/60  bg-blue-950/30  text-blue-500',
+  webhook:      'border-purple-900/60 bg-purple-950/30 text-purple-500',
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
 function getInitials(email: string): string {
   const name  = email.split('@')[0]
   const parts = name.split(/[._-]/).filter(Boolean)
@@ -17,7 +42,6 @@ function getInitials(email: string): string {
   return name.slice(0, 2).toUpperCase()
 }
 
-/** Latest date across all orders + subscriptions for this customer. */
 function getLastActive(customer: Awaited<ReturnType<typeof getCustomer>>): string | null {
   if (!customer) return null
   const dates = [
@@ -27,12 +51,16 @@ function getLastActive(customer: Awaited<ReturnType<typeof getCustomer>>): strin
   return dates.sort().at(-1) ?? null
 }
 
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
 export default async function CustomerDetailPage({ params }: PageProps) {
   const { slug } = await params
   const email    = decodeURIComponent(slug)
   const customer = await getCustomer(email)
 
   if (!customer) notFound()
+
+  const timeline = await getCustomerTimeline(customer)
 
   const activeSubscriptions = customer.subscriptions.filter((s) => s.status === 'ACTIVE')
   const completedOrders     = customer.orders.filter((o) => o.status === 'COMPLETED')
@@ -46,6 +74,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
   return (
     <div className="flex flex-col gap-8 p-8">
+
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-zinc-600">
         <Link href="/dashboard/customers" className="hover:text-zinc-400 transition-colors">
@@ -57,7 +86,6 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Header */}
       <div className="flex items-start gap-5">
-        {/* Avatar */}
         <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full bg-zinc-700 text-base font-semibold text-zinc-100 select-none">
           {initials}
         </div>
@@ -75,9 +103,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             )}
           </p>
 
-          {/* Quick info row */}
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
-            {/* Email as mailto */}
             <a
               href={`mailto:${email}`}
               className="flex items-center gap-1.5 text-zinc-500 hover:text-zinc-300 transition-colors"
@@ -89,12 +115,13 @@ export default async function CustomerDetailPage({ params }: PageProps) {
               {email}
             </a>
 
-            {/* Active plan names */}
             {activePlanNames.length > 0 && (
               <span className="flex items-center gap-1.5 text-zinc-500">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden>
-                  <path d="M8 1L10.09 5.26L14.83 5.99L11.41 9.32L12.18 14.07L8 11.87L3.82 14.07L4.59 9.32L1.17 5.99L5.91 5.26L8 1Z"
-                    stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                  <path
+                    d="M8 1L10.09 5.26L14.83 5.99L11.41 9.32L12.18 14.07L8 11.87L3.82 14.07L4.59 9.32L1.17 5.99L5.91 5.26L8 1Z"
+                    stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"
+                  />
                 </svg>
                 {activePlanNames.join(', ')}
               </span>
@@ -129,6 +156,86 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         />
       </div>
 
+      {/* Timeline */}
+      <section>
+        <div className="mb-4 flex items-center gap-3">
+          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+            Timeline
+          </h2>
+          <span className="font-mono text-[10px] text-zinc-700">{timeline.length} events</span>
+        </div>
+
+        {timeline.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-8 text-center">
+            <p className="text-sm text-zinc-500">No timeline events yet.</p>
+            <p className="mt-1 text-xs text-zinc-600">
+              Events appear here once orders, subscriptions, or webhooks are linked to this customer.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-6">
+            <div className="space-y-0">
+              {timeline.map((ev, i) => (
+                <div key={ev.id} className="flex items-start gap-4">
+
+                  {/* Dot + connector */}
+                  <div className="flex flex-col items-center">
+                    <div className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${DOT[ev.color]}`} />
+                    {i < timeline.length - 1 && (
+                      <div
+                        className="w-px flex-1 bg-zinc-800 mt-1.5"
+                        style={{ minHeight: '40px' }}
+                      />
+                    )}
+                  </div>
+
+                  {/* Content */}
+                  <div className="flex-1 min-w-0 pb-5">
+                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Kind pill */}
+                        <span className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${KIND_PILL[ev.kind]}`}>
+                          {ev.kind}
+                        </span>
+
+                        {/* Label — link if href present */}
+                        {ev.href ? (
+                          <Link
+                            href={ev.href}
+                            className={`text-sm font-medium transition-colors hover:underline ${LABEL[ev.color]} ${ev.kind === 'webhook' ? 'font-mono text-xs' : ''}`}
+                          >
+                            {ev.label}
+                          </Link>
+                        ) : (
+                          <span className={`text-sm font-medium ${LABEL[ev.color]} ${ev.kind === 'webhook' ? 'font-mono text-xs' : ''}`}>
+                            {ev.label}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Timestamp */}
+                      <span
+                        className="flex-shrink-0 font-mono text-[11px] text-zinc-600"
+                        title={ev.timestamp}
+                      >
+                        {fmtDateTimeMedium(ev.timestamp)}
+                      </span>
+                    </div>
+
+                    {/* Detail */}
+                    {ev.detail && (
+                      <p className="mt-0.5 font-mono text-xs text-zinc-600 truncate" title={ev.detail}>
+                        {ev.detail}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Orders */}
       <section>
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
@@ -156,7 +263,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     <tr key={order.id} className="transition-colors hover:bg-zinc-800/40">
                       <td className="px-5 py-4">
                         <Link
-                          href={`/dashboard/orders?id=${order.id}`}
+                          href={`/dashboard/orders/${order.id}`}
                           className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
                           title={order.id}
                         >
@@ -261,6 +368,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           </div>
         )}
       </section>
+
     </div>
   )
 }

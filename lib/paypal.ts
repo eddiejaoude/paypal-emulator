@@ -193,6 +193,110 @@ export async function getCustomer(email: string): Promise<Customer | null> {
   return { email, orders: customerOrders, subscriptions: customerSubs, totalSpend, currency, firstSeen }
 }
 
+// ─── Customer timeline ────────────────────────────────────────────────────────
+
+export interface CustomerTimelineEvent {
+  id:        string
+  kind:      'order' | 'subscription' | 'webhook'
+  label:     string
+  detail?:   string
+  timestamp: string
+  color:     'green' | 'red' | 'amber' | 'blue' | 'zinc'
+  href?:     string
+}
+
+/**
+ * Build a unified chronological timeline for a customer from all data sources:
+ * orders (with final status), subscriptions, and webhook events whose resourceId
+ * matches any of the customer's order or subscription IDs.
+ *
+ * Returns events newest-first so the developer sees recent activity immediately.
+ */
+export async function getCustomerTimeline(customer: Customer): Promise<CustomerTimelineEvent[]> {
+  const webhookEvents = await listWebhookEvents().catch(() => [])
+  const events: CustomerTimelineEvent[] = []
+
+  // Orders — one timeline entry per order reflecting its final status
+  for (const order of customer.orders) {
+    const color: CustomerTimelineEvent['color'] =
+      order.status === 'COMPLETED' ? 'green' :
+      order.status === 'DECLINED'  ? 'red'   :
+      order.status === 'REFUNDED'  ? 'amber' :
+      order.status === 'VOIDED'    ? 'zinc'  : 'amber'
+
+    const label =
+      order.status === 'COMPLETED' ? 'Payment captured'     :
+      order.status === 'DECLINED'  ? 'Payment declined'     :
+      order.status === 'REFUNDED'  ? 'Refund issued'        :
+      order.status === 'VOIDED'    ? 'Authorization voided' :
+      'Order pending approval'
+
+    events.push({
+      id:        `order-${order.id}`,
+      kind:      'order',
+      label,
+      detail:    `${fmtCurrency(order.amount, order.currency)} · ${order.id}`,
+      timestamp: order.createdAt,
+      color,
+      href:      `/dashboard/orders/${order.id}`,
+    })
+  }
+
+  // Subscriptions — one entry per subscription reflecting its current status
+  for (const sub of customer.subscriptions) {
+    const color: CustomerTimelineEvent['color'] =
+      sub.status === 'ACTIVE'    ? 'green' :
+      sub.status === 'SUSPENDED' ? 'amber' : 'zinc'
+
+    const label =
+      sub.status === 'ACTIVE'    ? 'Subscription active'    :
+      sub.status === 'SUSPENDED' ? 'Subscription suspended' :
+      sub.status === 'CANCELLED' ? 'Subscription cancelled' :
+      'Subscription created'
+
+    events.push({
+      id:        `sub-${sub.id}`,
+      kind:      'subscription',
+      label,
+      detail:    `${sub.planName} · ${fmtCurrency(sub.amount, sub.currency)}/period · ${sub.id}`,
+      timestamp: sub.createdAt,
+      color,
+      href:      '/dashboard/subscriptions',
+    })
+  }
+
+  // Webhook events — match by resourceId against the customer's order and subscription IDs
+  const orderIds = new Set(customer.orders.map((o) => o.id))
+  const subIds   = new Set(customer.subscriptions.map((s) => s.id))
+
+  for (const we of webhookEvents) {
+    if (!orderIds.has(we.resourceId) && !subIds.has(we.resourceId)) continue
+
+    const color: CustomerTimelineEvent['color'] =
+      we.status === 'DELIVERED' ? 'blue' :
+      we.status === 'FAILED'    ? 'red'  : 'zinc'
+
+    const deliveryDetail =
+      we.status === 'DELIVERED'
+        ? `Delivered${we.attempts[0]?.latencyMs != null ? ` · ${we.attempts[0].latencyMs}ms` : ''}`
+        : we.status === 'FAILED' ? 'Delivery failed' : 'Pending'
+
+    events.push({
+      id:        `webhook-${we.id}`,
+      kind:      'webhook',
+      label:     we.type,
+      detail:    deliveryDetail,
+      timestamp: we.timestamp,
+      color,
+      href:      '/dashboard/webhooks',
+    })
+  }
+
+  return events.sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+  )
+}
+
 // ─── Webhooks ────────────────────────────────────────────────────────────────
 
 /**

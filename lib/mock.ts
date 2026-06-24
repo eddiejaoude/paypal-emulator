@@ -90,6 +90,54 @@ export const mockOrders: Order[] = [
     createdAt: '2026-06-11T08:02:18Z',
     intent: 'CAPTURE',
   },
+  // sarah.chen — three historical orders before her subscription, showing
+  // the common journey: one-time buyer → repeat → declined → subscriber
+  {
+    id: 'ORD-7A1C4J',
+    status: 'COMPLETED',
+    amount: 49.00,
+    currency: 'USD',
+    customer: 'sarah.chen@email.com',
+    createdAt: '2026-01-22T10:14:33Z',
+    intent: 'CAPTURE',
+  },
+  {
+    id: 'ORD-2R5P8M',
+    status: 'COMPLETED',
+    amount: 149.99,
+    currency: 'USD',
+    customer: 'sarah.chen@email.com',
+    createdAt: '2026-03-08T16:42:19Z',
+    intent: 'CAPTURE',
+  },
+  {
+    id: 'ORD-6D3K9N',
+    status: 'DECLINED',
+    amount: 299.00,
+    currency: 'USD',
+    customer: 'sarah.chen@email.com',
+    createdAt: '2026-04-01T09:05:44Z',
+    intent: 'CAPTURE',
+  },
+  // elena.kozlov — two additional orders: a small one, then one that was refunded
+  {
+    id: 'ORD-4F7L2Q',
+    status: 'COMPLETED',
+    amount: 59.00,
+    currency: 'USD',
+    customer: 'elena.kozlov@email.com',
+    createdAt: '2026-02-10T11:30:22Z',
+    intent: 'CAPTURE',
+  },
+  {
+    id: 'ORD-8H5T3Y',
+    status: 'REFUNDED',
+    amount: 199.00,
+    currency: 'USD',
+    customer: 'elena.kozlov@email.com',
+    createdAt: '2026-04-18T14:22:07Z',
+    intent: 'CAPTURE',
+  },
 ]
 
 export const mockPlans: BillingPlan[] = [
@@ -187,6 +235,18 @@ export const mockSubscribers: Subscriber[] = [
     amount: 9.00,
     currency: 'USD',
     createdAt: '2026-03-10T16:00:00Z',
+  },
+  // elena.kozlov upgraded to Pro Monthly after two one-time purchases
+  {
+    id: 'I-EK2JK7MNPX41',
+    planId: 'P-7K23456789',
+    planName: 'Pro Monthly',
+    email: 'elena.kozlov@email.com',
+    status: 'ACTIVE',
+    nextBillingDate: '2026-07-12T00:00:00Z',
+    amount: 29.00,
+    currency: 'USD',
+    createdAt: '2026-05-12T08:20:00Z',
   },
 ]
 
@@ -387,6 +447,260 @@ export const mockWebhookEvents: WebhookEvent[] = [
       },
     },
   },
+
+  // ── sarah.chen@email.com — full 5-month history ───────────────────────────
+
+  // Jan order captured successfully
+  {
+    id: 'WH-6MN78901234',
+    type: 'PAYMENT.CAPTURE.COMPLETED',
+    status: 'DELIVERED',
+    resourceId: 'ORD-7A1C4J',
+    resourceType: 'capture',
+    timestamp: '2026-01-22T10:14:35Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-01-22T10:14:36Z', httpStatus: 200, latencyMs: 203, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-6MN78901234', event_type: 'PAYMENT.CAPTURE.COMPLETED',
+      create_time: '2026-01-22T10:14:35Z', resource_type: 'capture',
+      resource: { id: 'ORD-7A1C4J', status: 'COMPLETED', amount: { value: '49.00', currency_code: 'USD' } },
+    },
+  },
+  // Mar order captured successfully
+  {
+    id: 'WH-7NO89012345',
+    type: 'PAYMENT.CAPTURE.COMPLETED',
+    status: 'DELIVERED',
+    resourceId: 'ORD-2R5P8M',
+    resourceType: 'capture',
+    timestamp: '2026-03-08T16:42:22Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-03-08T16:42:23Z', httpStatus: 200, latencyMs: 156, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-7NO89012345', event_type: 'PAYMENT.CAPTURE.COMPLETED',
+      create_time: '2026-03-08T16:42:22Z', resource_type: 'capture',
+      resource: { id: 'ORD-2R5P8M', status: 'COMPLETED', amount: { value: '149.99', currency_code: 'USD' } },
+    },
+  },
+  // Apr order declined
+  {
+    id: 'WH-8OP90123456',
+    type: 'PAYMENT.CAPTURE.DENIED',
+    status: 'DELIVERED',
+    resourceId: 'ORD-6D3K9N',
+    resourceType: 'capture',
+    timestamp: '2026-04-01T09:05:46Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-04-01T09:05:47Z', httpStatus: 200, latencyMs: 189, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-8OP90123456', event_type: 'PAYMENT.CAPTURE.DENIED',
+      create_time: '2026-04-01T09:05:46Z', resource_type: 'capture',
+      resource: { id: 'ORD-6D3K9N', status: 'DECLINED', amount: { value: '299.00', currency_code: 'USD' } },
+    },
+  },
+  // May — subscription activated after she signs up
+  {
+    id: 'WH-9PQ01234567',
+    type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+    status: 'DELIVERED',
+    resourceId: 'I-BW452GLLEP1G',
+    resourceType: 'subscription',
+    timestamp: '2026-05-14T09:30:05Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-05-14T09:30:06Z', httpStatus: 200, latencyMs: 141, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-9PQ01234567', event_type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+      create_time: '2026-05-14T09:30:05Z', resource_type: 'subscription',
+      resource: { id: 'I-BW452GLLEP1G', status: 'ACTIVE', plan_id: 'P-7K23456789', subscriber: { email_address: 'sarah.chen@email.com' } },
+    },
+  },
+  // Jun — first successful billing cycle payment
+  {
+    id: 'WH-0QR12345678',
+    type: 'BILLING.SUBSCRIPTION.PAYMENT.COMPLETED',
+    status: 'DELIVERED',
+    resourceId: 'I-BW452GLLEP1G',
+    resourceType: 'subscription',
+    timestamp: '2026-06-14T09:30:11Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-06-14T09:30:12Z', httpStatus: 200, latencyMs: 167, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-0QR12345678', event_type: 'BILLING.SUBSCRIPTION.PAYMENT.COMPLETED',
+      create_time: '2026-06-14T09:30:11Z', resource_type: 'subscription',
+      resource: {
+        id: 'I-BW452GLLEP1G', status: 'ACTIVE', plan_id: 'P-7K23456789',
+        subscriber: { email_address: 'sarah.chen@email.com' },
+        billing_info: { last_payment: { amount: { value: '29.00', currency_code: 'USD' }, time: '2026-06-14T09:30:11Z' } },
+      },
+    },
+  },
+
+  // ── elena.kozlov@email.com — two orders then upgrades to subscription ─────
+
+  // Feb small order
+  {
+    id: 'WH-1RS23456789',
+    type: 'PAYMENT.CAPTURE.COMPLETED',
+    status: 'DELIVERED',
+    resourceId: 'ORD-4F7L2Q',
+    resourceType: 'capture',
+    timestamp: '2026-02-10T11:30:25Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-02-10T11:30:26Z', httpStatus: 200, latencyMs: 214, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-1RS23456789', event_type: 'PAYMENT.CAPTURE.COMPLETED',
+      create_time: '2026-02-10T11:30:25Z', resource_type: 'capture',
+      resource: { id: 'ORD-4F7L2Q', status: 'COMPLETED', amount: { value: '59.00', currency_code: 'USD' } },
+    },
+  },
+  // Apr order refunded
+  {
+    id: 'WH-2ST34567890',
+    type: 'PAYMENT.CAPTURE.REFUNDED',
+    status: 'DELIVERED',
+    resourceId: 'ORD-8H5T3Y',
+    resourceType: 'capture',
+    timestamp: '2026-04-21T10:08:44Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-04-21T10:08:45Z', httpStatus: 200, latencyMs: 198, url: 'https://yourapp.com/api/webhooks/paypal-refunds' },
+    ],
+    payload: {
+      id: 'WH-2ST34567890', event_type: 'PAYMENT.CAPTURE.REFUNDED',
+      create_time: '2026-04-21T10:08:44Z', resource_type: 'refund',
+      resource: { id: 'ORD-8H5T3Y', status: 'COMPLETED', amount: { value: '199.00', currency_code: 'USD' } },
+    },
+  },
+  // May subscription created after two purchases
+  {
+    id: 'WH-3TU45678901',
+    type: 'BILLING.SUBSCRIPTION.CREATED',
+    status: 'DELIVERED',
+    resourceId: 'I-EK2JK7MNPX41',
+    resourceType: 'subscription',
+    timestamp: '2026-05-12T08:20:03Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-05-12T08:20:04Z', httpStatus: 200, latencyMs: 132, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-3TU45678901', event_type: 'BILLING.SUBSCRIPTION.CREATED',
+      create_time: '2026-05-12T08:20:03Z', resource_type: 'subscription',
+      resource: { id: 'I-EK2JK7MNPX41', status: 'ACTIVE', plan_id: 'P-7K23456789', subscriber: { email_address: 'elena.kozlov@email.com' } },
+    },
+  },
+  // Jun order captured
+  {
+    id: 'WH-4UV56789012',
+    type: 'PAYMENT.CAPTURE.COMPLETED',
+    status: 'DELIVERED',
+    resourceId: 'ORD-9K8J3W',
+    resourceType: 'capture',
+    timestamp: '2026-06-12T20:05:36Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-06-12T20:05:37Z', httpStatus: 200, latencyMs: 174, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-4UV56789012', event_type: 'PAYMENT.CAPTURE.COMPLETED',
+      create_time: '2026-06-12T20:05:36Z', resource_type: 'capture',
+      resource: { id: 'ORD-9K8J3W', status: 'COMPLETED', amount: { value: '199.00', currency_code: 'USD' } },
+    },
+  },
+
+  // ── marcus.obi@email.com — subscription activated then payment fails ──────
+
+  {
+    id: 'WH-5VW67890123',
+    type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+    status: 'DELIVERED',
+    resourceId: 'I-KX8Y7MMAJL0W',
+    resourceType: 'subscription',
+    timestamp: '2026-04-01T14:00:05Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-04-01T14:00:06Z', httpStatus: 200, latencyMs: 159, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-5VW67890123', event_type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+      create_time: '2026-04-01T14:00:05Z', resource_type: 'subscription',
+      resource: { id: 'I-KX8Y7MMAJL0W', status: 'ACTIVE', plan_id: 'P-3M89123456', subscriber: { email_address: 'marcus.obi@email.com' } },
+    },
+  },
+  {
+    id: 'WH-6WX78901234',
+    type: 'BILLING.SUBSCRIPTION.PAYMENT.FAILED',
+    status: 'DELIVERED',
+    resourceId: 'I-KX8Y7MMAJL0W',
+    resourceType: 'subscription',
+    timestamp: '2026-05-01T14:00:09Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-05-01T14:00:10Z', httpStatus: 200, latencyMs: 222, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-6WX78901234', event_type: 'BILLING.SUBSCRIPTION.PAYMENT.FAILED',
+      create_time: '2026-05-01T14:00:09Z', resource_type: 'subscription',
+      resource: {
+        id: 'I-KX8Y7MMAJL0W', status: 'SUSPENDED', plan_id: 'P-3M89123456',
+        subscriber: { email_address: 'marcus.obi@email.com' },
+        billing_info: { failed_payments_count: 1, outstanding_balance: { currency_code: 'USD', value: '9.00' } },
+      },
+    },
+  },
+
+  // ── priya.sharma@email.com — activated, missed payment, cancelled ─────────
+
+  {
+    id: 'WH-7XY89012345',
+    type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+    status: 'DELIVERED',
+    resourceId: 'I-PA2G8N7KQ4RT',
+    resourceType: 'subscription',
+    timestamp: '2026-03-10T16:00:05Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-03-10T16:00:06Z', httpStatus: 200, latencyMs: 148, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-7XY89012345', event_type: 'BILLING.SUBSCRIPTION.ACTIVATED',
+      create_time: '2026-03-10T16:00:05Z', resource_type: 'subscription',
+      resource: { id: 'I-PA2G8N7KQ4RT', status: 'ACTIVE', plan_id: 'P-3M89123456', subscriber: { email_address: 'priya.sharma@email.com' } },
+    },
+  },
+  {
+    id: 'WH-8YZ90123456',
+    type: 'BILLING.SUBSCRIPTION.PAYMENT.FAILED',
+    status: 'DELIVERED',
+    resourceId: 'I-PA2G8N7KQ4RT',
+    resourceType: 'subscription',
+    timestamp: '2026-05-10T16:00:07Z',
+    retries: 0,
+    attempts: [
+      { timestamp: '2026-05-10T16:00:08Z', httpStatus: 200, latencyMs: 193, url: 'https://yourapp.com/api/webhooks/paypal' },
+    ],
+    payload: {
+      id: 'WH-8YZ90123456', event_type: 'BILLING.SUBSCRIPTION.PAYMENT.FAILED',
+      create_time: '2026-05-10T16:00:07Z', resource_type: 'subscription',
+      resource: {
+        id: 'I-PA2G8N7KQ4RT', status: 'SUSPENDED', plan_id: 'P-3M89123456',
+        subscriber: { email_address: 'priya.sharma@email.com' },
+        billing_info: { failed_payments_count: 2, outstanding_balance: { currency_code: 'USD', value: '9.00' } },
+      },
+    },
+  },
 ]
 
 // ─── API Request Logs ─────────────────────────────────────────────────────────
@@ -562,6 +876,35 @@ export const mockOrderTimelines: Record<string, OrderWithTimeline['timeline']> =
     { label: 'Payer approved', detail: 'amira.hassan@email.com approved via PayPal', timestamp: '2026-06-11T10:17:52Z', type: 'info' },
     { label: 'Capture failed', detail: 'INSTRUMENT_DECLINED — card refused by issuer', timestamp: '2026-06-11T10:17:55Z', type: 'error' },
     { label: 'Webhook fired', detail: 'PAYMENT.CAPTURE.DENIED → DELIVERED (143ms)', timestamp: '2026-06-11T10:17:56Z', type: 'webhook' },
+  ],
+  'ORD-7A1C4J': [
+    { label: 'Order created', detail: 'Intent: CAPTURE · $49.00 USD', timestamp: '2026-01-22T10:14:33Z', type: 'info' },
+    { label: 'Payer approved', detail: 'sarah.chen@email.com approved via PayPal', timestamp: '2026-01-22T10:14:34Z', type: 'info' },
+    { label: 'Payment captured', detail: '$49.00 captured', timestamp: '2026-01-22T10:14:35Z', type: 'success' },
+    { label: 'Webhook fired', detail: 'PAYMENT.CAPTURE.COMPLETED → DELIVERED (203ms)', timestamp: '2026-01-22T10:14:36Z', type: 'webhook' },
+  ],
+  'ORD-2R5P8M': [
+    { label: 'Order created', detail: 'Intent: CAPTURE · $149.99 USD', timestamp: '2026-03-08T16:42:19Z', type: 'info' },
+    { label: 'Payer approved', detail: 'sarah.chen@email.com approved via PayPal', timestamp: '2026-03-08T16:42:21Z', type: 'info' },
+    { label: 'Payment captured', detail: '$149.99 captured', timestamp: '2026-03-08T16:42:22Z', type: 'success' },
+    { label: 'Webhook fired', detail: 'PAYMENT.CAPTURE.COMPLETED → DELIVERED (156ms)', timestamp: '2026-03-08T16:42:23Z', type: 'webhook' },
+  ],
+  'ORD-6D3K9N': [
+    { label: 'Order created', detail: 'Intent: CAPTURE · $299.00 USD', timestamp: '2026-04-01T09:05:44Z', type: 'info' },
+    { label: 'Payer approved', detail: 'sarah.chen@email.com approved via PayPal', timestamp: '2026-04-01T09:05:45Z', type: 'info' },
+    { label: 'Capture failed', detail: 'INSTRUMENT_DECLINED — card refused by issuer', timestamp: '2026-04-01T09:05:46Z', type: 'error' },
+    { label: 'Webhook fired', detail: 'PAYMENT.CAPTURE.DENIED → DELIVERED (189ms)', timestamp: '2026-04-01T09:05:47Z', type: 'webhook' },
+  ],
+  'ORD-4F7L2Q': [
+    { label: 'Order created', detail: 'Intent: CAPTURE · $59.00 USD', timestamp: '2026-02-10T11:30:22Z', type: 'info' },
+    { label: 'Payment captured', detail: '$59.00 captured', timestamp: '2026-02-10T11:30:25Z', type: 'success' },
+    { label: 'Webhook fired', detail: 'PAYMENT.CAPTURE.COMPLETED → DELIVERED (214ms)', timestamp: '2026-02-10T11:30:26Z', type: 'webhook' },
+  ],
+  'ORD-8H5T3Y': [
+    { label: 'Order created', detail: 'Intent: CAPTURE · $199.00 USD', timestamp: '2026-04-18T14:22:07Z', type: 'info' },
+    { label: 'Payment captured', detail: '$199.00 captured', timestamp: '2026-04-18T14:22:09Z', type: 'success' },
+    { label: 'Refund issued', detail: 'Full refund of $199.00 · Customer request', timestamp: '2026-04-21T10:08:44Z', type: 'error' },
+    { label: 'Webhook fired', detail: 'PAYMENT.CAPTURE.REFUNDED → DELIVERED (198ms)', timestamp: '2026-04-21T10:08:45Z', type: 'webhook' },
   ],
 }
 
