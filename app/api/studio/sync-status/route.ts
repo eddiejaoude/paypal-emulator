@@ -24,22 +24,22 @@ const RED_MS   = 24 * 60 * 60 * 1000  // 24 hours → red above
 function computeGlobalStatus(
   meta: SyncMeta[],
 ): SyncStatus['globalStatus'] {
-  const now = Date.now()
+  const now   = Date.now()
+  const total = meta.length
   let neverCount = 0
   let staleCount = 0
 
   for (const m of meta) {
-    if (!m.lastSynced) {
-      neverCount++
-      continue
-    }
+    if (!m.lastSynced) { neverCount++; continue }
     const age = now - new Date(m.lastSynced).getTime()
-    if (age > RED_MS)   neverCount++
+    if (age > RED_MS)        neverCount++
     else if (age > STALE_MS) staleCount++
   }
 
-  if (neverCount > 0)  return 'never'
-  if (staleCount > 0)  return 'stale'
+  // All types unseen → red; some missing or stale → amber; all fresh → green
+  if (neverCount === total) return 'never'
+  if (neverCount > 0)       return 'stale'  // partial sync
+  if (staleCount > 0)       return 'stale'
   return 'recent'
 }
 

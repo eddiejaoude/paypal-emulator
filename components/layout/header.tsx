@@ -526,11 +526,15 @@ export function Header() {
   const openSearch = useCallback(() => setSearchOpen(true), [])
   const closeSearch = useCallback(() => setSearchOpen(false), [])
 
-  // SSE — re-render server components whenever a webhook arrives
+  // SSE — re-render server components whenever a webhook or UI refresh signal arrives
   useEffect(() => {
     const es = new EventSource('/api/studio/stream')
-    es.onmessage = () => router.refresh()
-    es.onerror   = () => {} // browser reconnects automatically after ~3 s
+    es.onmessage = () => {
+      router.refresh()
+      // Let SyncIndicator know to re-fetch its status (covers loadMockData + all sync ops)
+      window.dispatchEvent(new Event('paypal:synced'))
+    }
+    es.onerror = () => {} // browser reconnects automatically after ~3 s
     return () => es.close()
   }, [router])
 

@@ -13,6 +13,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { eventBus, REFRESH_UI } from '@/lib/event-bus'
+import { addEvent, clearAllEvents, type ReceivedEvent } from '@/lib/webhook-store'
 import {
   getPayPalToken,
   fetchPayPalTransactions,
@@ -175,12 +176,102 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   }
 }
 
+// ─── Mock received-webhook events for the event feed ─────────────────────────
+
+const now = new Date()
+function daysAgo(d: number, h = 0, m = 0) {
+  return new Date(now.getTime() - (d * 86_400 + h * 3_600 + m * 60) * 1000).toISOString()
+}
+
+function mockHeaders(id: string, t: string): Record<string, string> {
+  return {
+    'content-type':             'application/json',
+    'paypal-transmission-id':   id,
+    'paypal-auth-algo':         'SHA256withRSA',
+    'paypal-cert-url':          'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42',
+    'paypal-transmission-time': t,
+  }
+}
+
+const MOCK_RECEIVED_EVENTS: ReceivedEvent[] = [
+  {
+    id:         'MOCK-RCV-001',
+    type:       'PAYMENT.CAPTURE.COMPLETED',
+    receivedAt: daysAgo(0, 2),
+    headers:    mockHeaders('MOCK-RCV-001', daysAgo(0, 2)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-001', event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { id: 'ORD-2R5P8M', status: 'COMPLETED', amount: { value: '149.99', currency_code: 'USD' } } }),
+    forwarded:  true,
+    attempts:   [{ timestamp: daysAgo(0, 2), targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 200, latencyMs: 38 }],
+  },
+  {
+    id:         'MOCK-RCV-002',
+    type:       'BILLING.SUBSCRIPTION.ACTIVATED',
+    receivedAt: daysAgo(1, 3),
+    headers:    mockHeaders('MOCK-RCV-002', daysAgo(1, 3)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-002', event_type: 'BILLING.SUBSCRIPTION.ACTIVATED', resource: { id: 'I-SC2JK7MNPX38', status: 'ACTIVE', plan_id: 'P-PRO-MONTHLY' } }),
+    forwarded:  true,
+    attempts:   [{ timestamp: daysAgo(1, 3), targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 200, latencyMs: 55 }],
+  },
+  {
+    id:         'MOCK-RCV-003',
+    type:       'PAYMENT.CAPTURE.DENIED',
+    receivedAt: daysAgo(2, 1),
+    headers:    mockHeaders('MOCK-RCV-003', daysAgo(2, 1)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-003', event_type: 'PAYMENT.CAPTURE.DENIED', resource: { id: 'ORD-6D3K9N', status: 'DECLINED', amount: { value: '299.00', currency_code: 'USD' } } }),
+    forwarded:  false,
+    attempts:   [{ timestamp: daysAgo(2, 1), targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 500, latencyMs: 120, error: 'Internal Server Error' }],
+  },
+  {
+    id:         'MOCK-RCV-004',
+    type:       'BILLING.SUBSCRIPTION.PAYMENT.COMPLETED',
+    receivedAt: daysAgo(3, 4),
+    headers:    mockHeaders('MOCK-RCV-004', daysAgo(3, 4)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-004', event_type: 'BILLING.SUBSCRIPTION.PAYMENT.COMPLETED', resource: { id: 'I-SC2JK7MNPX38', plan_id: 'P-PRO-MONTHLY', billing_info: { last_payment: { amount: { value: '49.00', currency_code: 'USD' } } } } }),
+    forwarded:  true,
+    attempts:   [{ timestamp: daysAgo(3, 4), targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 200, latencyMs: 44 }],
+  },
+  {
+    id:         'MOCK-RCV-005',
+    type:       'CHECKOUT.ORDER.APPROVED',
+    receivedAt: daysAgo(4, 2),
+    headers:    mockHeaders('MOCK-RCV-005', daysAgo(4, 2)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-005', event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: 'ORD-7A1C4J', status: 'APPROVED', purchase_units: [{ amount: { value: '49.00', currency_code: 'USD' } }] } }),
+    forwarded:  true,
+    attempts:   [{ timestamp: daysAgo(4, 2), targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 200, latencyMs: 61 }],
+  },
+  {
+    id:         'MOCK-RCV-006',
+    type:       'PAYMENT.CAPTURE.REFUNDED',
+    receivedAt: daysAgo(5, 1),
+    headers:    mockHeaders('MOCK-RCV-006', daysAgo(5, 1)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-006', event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { id: 'ORD-8H5T3Y', status: 'REFUNDED', amount: { value: '199.00', currency_code: 'USD' } } }),
+    forwarded:  true,
+    attempts:   [{ timestamp: daysAgo(5, 1), targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 200, latencyMs: 29 }],
+  },
+  {
+    id:         'MOCK-RCV-007',
+    type:       'BILLING.SUBSCRIPTION.CANCELLED',
+    receivedAt: daysAgo(6, 5),
+    headers:    mockHeaders('MOCK-RCV-007', daysAgo(6, 5)),
+    rawBody:    JSON.stringify({ id: 'MOCK-RCV-007', event_type: 'BILLING.SUBSCRIPTION.CANCELLED', resource: { id: 'I-MO6VC9Q3PX22', status: 'CANCELLED', plan_id: 'P-STARTER-MONTHLY' } }),
+    forwarded:  true,
+    attempts:   [
+      { timestamp: daysAgo(6, 5),         targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 503, latencyMs: 3000, error: 'Service Unavailable' },
+      { timestamp: daysAgo(6, 4, 59),     targetUrl: 'http://localhost:3000/api/webhooks/paypal', status: 200, latencyMs: 41 },
+    ],
+  },
+]
+
 /**
  * Clear all synced data — all dashboard pages return to mock data.
- * Webhook events received via the proxy are NOT cleared.
+ * Also seeds the webhook event feed with sample received events.
  */
 export async function loadMockData(): Promise<void> {
   await clearAllSyncedData()
+  await clearAllEvents()
+  for (const event of MOCK_RECEIVED_EVENTS) {
+    await addEvent(event).catch(() => undefined)
+  }
   revalidatePath('/dashboard', 'layout')
   eventBus.emit(REFRESH_UI)
 }
