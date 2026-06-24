@@ -100,6 +100,7 @@ export async function syncAll(): Promise<SyncResult> {
       success:    true,
       error:      null,
       counts,
+      kind:       'sync',
     })
 
     // Re-render all dashboard pages so they pick up the synced data
@@ -118,6 +119,7 @@ export async function syncAll(): Promise<SyncResult> {
       success:    false,
       error,
       counts:     {},
+      kind:       'sync',
     }).catch(() => undefined)
 
     return { success: false, error }
@@ -128,6 +130,9 @@ export async function syncAll(): Promise<SyncResult> {
  * Sync a single data type. Useful when only one section needs refreshing.
  */
 export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
+  const runId    = `run-${Date.now()}`
+  const startedAt = new Date().toISOString()
+
   try {
     const [token, days] = await Promise.all([
       getPayPalToken(),
@@ -139,6 +144,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalTransactions(token, days)
         await replaceTransactions(items)
         await setSyncMeta('transactions', items.length)
+        await addSyncRun({ id: runId, startedAt, finishedAt: new Date().toISOString(), success: true, error: null, counts: { transactions: items.length }, kind: 'sync' })
         revalidatePath('/dashboard/orders')
         revalidatePath('/dashboard')
         eventBus.emit(REFRESH_UI)
@@ -148,6 +154,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalPlans(token)
         await replacePlans(items)
         await setSyncMeta('plans', items.length)
+        await addSyncRun({ id: runId, startedAt, finishedAt: new Date().toISOString(), success: true, error: null, counts: { plans: items.length }, kind: 'sync' })
         revalidatePath('/dashboard/subscriptions')
         revalidatePath('/dashboard')
         eventBus.emit(REFRESH_UI)
@@ -157,6 +164,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalWebhookEndpoints(token)
         await replaceWebhookEndpoints(items)
         await setSyncMeta('webhook_endpoints', items.length)
+        await addSyncRun({ id: runId, startedAt, finishedAt: new Date().toISOString(), success: true, error: null, counts: { webhook_endpoints: items.length }, kind: 'sync' })
         revalidatePath('/dashboard/webhooks')
         eventBus.emit(REFRESH_UI)
         return { success: true, counts: { webhook_endpoints: items.length } }
@@ -164,15 +172,15 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
       case 'webhook_events': {
         const items = await fetchPayPalWebhookEvents(token)
         await setSyncMeta('webhook_events', items.length)
+        await addSyncRun({ id: runId, startedAt, finishedAt: new Date().toISOString(), success: true, error: null, counts: { webhook_events: items.length }, kind: 'sync' })
         eventBus.emit(REFRESH_UI)
         return { success: true, counts: { webhook_events: items.length } }
       }
     }
   } catch (err) {
-    return {
-      success: false,
-      error:   err instanceof Error ? err.message : 'Sync failed',
-    }
+    const error = err instanceof Error ? err.message : 'Sync failed'
+    await addSyncRun({ id: runId, startedAt, finishedAt: new Date().toISOString(), success: false, error, counts: { [type]: 0 } as Partial<Record<SyncDataType, number>>, kind: 'sync' }).catch(() => undefined)
+    return { success: false, error }
   }
 }
 
@@ -267,11 +275,21 @@ const MOCK_RECEIVED_EVENTS: ReceivedEvent[] = [
  * Also seeds the webhook event feed with sample received events.
  */
 export async function loadMockData(): Promise<void> {
+  const startedAt = new Date().toISOString()
   await clearAllSyncedData()
   await clearAllEvents()
   for (const event of MOCK_RECEIVED_EVENTS) {
     await addEvent(event).catch(() => undefined)
   }
+  await addSyncRun({
+    id:         `mock-${Date.now()}`,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    success:    true,
+    error:      null,
+    counts:     {},
+    kind:       'mock_load',
+  })
   revalidatePath('/dashboard', 'layout')
   eventBus.emit(REFRESH_UI)
 }

@@ -124,18 +124,25 @@ export async function ensureSchema(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_sub_plan_id    ON subscribers (plan_id)`,
       `CREATE INDEX IF NOT EXISTS idx_sub_created_at ON subscribers (created_at DESC)`,
 
-      // Sync run history — one row per syncAll() call, shown on the Sync History page.
+      // Sync run history — one row per syncAll() / loadMockData() call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,
         started_at  TEXT NOT NULL,
         finished_at TEXT,
         success     INTEGER NOT NULL DEFAULT 1,
         error       TEXT,
-        counts      TEXT NOT NULL DEFAULT '{}'
+        counts      TEXT NOT NULL DEFAULT '{}',
+        kind        TEXT NOT NULL DEFAULT 'sync'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_sr_started_at ON sync_runs (started_at DESC)`,
     ],
     'write',
   )
+  // Migration: add 'kind' column to any existing sync_runs table created before this change
+  try {
+    await db.execute(`ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`)
+  } catch {
+    // Column already exists — no-op
+  }
   schemaInitialised = true
 }

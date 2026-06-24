@@ -13,18 +13,27 @@ const DATA_TYPE_LABELS: Record<SyncDataType, string> = {
 // ─── Run row ─────────────────────────────────────────────────────────────────
 
 function RunRow({ run }: { run: SyncRun }) {
-  const total = Object.values(run.counts).reduce((s, n) => s + (n ?? 0), 0)
+  const isMock  = run.kind === 'mock_load'
+  const total   = Object.values(run.counts).reduce((s, n) => s + (n ?? 0), 0)
+  const hasReal = !isMock && Object.keys(run.counts).length > 0
+
   return (
     <tr className="transition-colors hover:bg-zinc-800/40">
       <td className="px-5 py-4">
         <div className="flex items-center gap-2">
           <span
             className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
-              run.success ? 'bg-green-400' : 'bg-red-400'
+              isMock        ? 'bg-violet-400'
+              : run.success ? 'bg-green-400'
+              :               'bg-red-400'
             }`}
           />
-          <span className={`text-xs font-medium ${run.success ? 'text-green-400' : 'text-red-400'}`}>
-            {run.success ? 'Success' : 'Failed'}
+          <span className={`text-xs font-medium ${
+            isMock        ? 'text-violet-400'
+            : run.success ? 'text-green-400'
+            :               'text-red-400'
+          }`}>
+            {isMock ? 'Mock data' : run.success ? 'Success' : 'Failed'}
           </span>
         </div>
       </td>
@@ -33,7 +42,11 @@ function RunRow({ run }: { run: SyncRun }) {
         {fmtDuration(run.startedAt, run.finishedAt)}
       </td>
       <td className="px-5 py-4">
-        {run.success ? (
+        {isMock ? (
+          <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 font-mono text-xs text-violet-400">
+            Sample data loaded
+          </span>
+        ) : run.success && hasReal ? (
           <div className="flex flex-wrap gap-2">
             {(Object.entries(run.counts) as [SyncDataType, number][]).map(([type, count]) => (
               <span
@@ -47,6 +60,8 @@ function RunRow({ run }: { run: SyncRun }) {
               Total: {total}
             </span>
           </div>
+        ) : run.success ? (
+          <span className="font-mono text-xs text-zinc-600">—</span>
         ) : (
           <span className="font-mono text-xs text-red-400">{run.error ?? 'Unknown error'}</span>
         )}

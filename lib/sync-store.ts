@@ -320,14 +320,15 @@ export interface SyncRun {
   success:    boolean
   error:      string | null
   counts:     Partial<Record<SyncDataType, number>>
+  kind:       'sync' | 'mock_load'
 }
 
 export async function addSyncRun(run: SyncRun): Promise<void> {
   await ensureSchema()
   await db.execute({
     sql: `INSERT OR REPLACE INTO sync_runs
-            (id, started_at, finished_at, success, error, counts)
-          VALUES (?, ?, ?, ?, ?, ?)`,
+            (id, started_at, finished_at, success, error, counts, kind)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
     args: [
       run.id,
       run.startedAt,
@@ -335,6 +336,7 @@ export async function addSyncRun(run: SyncRun): Promise<void> {
       run.success ? 1 : 0,
       run.error,
       JSON.stringify(run.counts),
+      run.kind,
     ],
   })
 }
@@ -353,6 +355,7 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
       success:    Number(row.success) === 1,
       error:      row.error ? String(row.error) : null,
       counts:     JSON.parse(String(row.counts)) as Partial<Record<SyncDataType, number>>,
+      kind:       (row.kind as 'sync' | 'mock_load' | null) ?? 'sync',
     }),
   )
 }
