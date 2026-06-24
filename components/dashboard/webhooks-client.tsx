@@ -1,47 +1,80 @@
-'use client'
+"use client";
 
-import { useState, useEffect, useCallback, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
-import { Badge } from '@/components/ui/badge'
-import { CopyButton } from '@/components/ui/copy-button'
-import type { WebhookEvent, WebhookEndpoint, WebhookDeliveryAttempt, WebhookDeliveryStatus } from '@/types'
-import type { DeleteWebhookResult } from '@/app/actions/webhook'
-import { fmtTimeWithSeconds, httpStatusClass } from '@/lib/format'
-import { IconChevron, IconCopy, IconX } from '@/components/ui/icons'
+import { useState, useEffect, useCallback, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { CopyButton } from "@/components/ui/copy-button";
+import type {
+  WebhookEvent,
+  WebhookEndpoint,
+  WebhookDeliveryAttempt,
+  WebhookDeliveryStatus,
+} from "@/types";
+import type { DeleteWebhookResult } from "@/app/actions/webhook";
+import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
 
 // ─── Icons (local — not shared elsewhere) ────────────────────────────────────
 
 function IconLink() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M6 4H4a4 4 0 0 0 0 8h2M10 4h2a4 4 0 0 1 0 8h-2M5 8h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M6 4H4a4 4 0 0 0 0 8h2M10 4h2a4 4 0 0 1 0 8h-2M5 8h6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconRefresh() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5M13.5 2.5v4h-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M13.5 8A5.5 5.5 0 1 1 8 2.5M13.5 2.5v4h-4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconTrash() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M2 4h12M5 4V2.5A1.5 1.5 0 0 1 6.5 1h3A1.5 1.5 0 0 1 11 2.5V4M6 7v5M10 7v5M3 4l1 9.5A1.5 1.5 0 0 0 5.5 15h5a1.5 1.5 0 0 0 1.5-1.5L13 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M2 4h12M5 4V2.5A1.5 1.5 0 0 1 6.5 1h3A1.5 1.5 0 0 1 11 2.5V4M6 7v5M10 7v5M3 4l1 9.5A1.5 1.5 0 0 0 5.5 15h5a1.5 1.5 0 0 0 1.5-1.5L13 4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconShield() {
   return (
     <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 1.5L2 4v4c0 3.5 2.5 5.5 6 6 3.5-.5 6-2.5 6-6V4L8 1.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M5.5 8l1.5 1.5L10.5 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M8 1.5L2 4v4c0 3.5 2.5 5.5 6 6 3.5-.5 6-2.5 6-6V4L8 1.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M5.5 8l1.5 1.5L10.5 6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 // ─── Delivery attempt timeline ────────────────────────────────────────────────
@@ -53,9 +86,13 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
         <div key={i} className="flex items-start gap-3">
           {/* Dot + line */}
           <div className="flex flex-col items-center">
-            <div className={`h-2 w-2 rounded-full mt-0.5 ${
-              a.httpStatus >= 200 && a.httpStatus < 300 ? 'bg-green-400' : 'bg-red-400'
-            }`} />
+            <div
+              className={`h-2 w-2 rounded-full mt-0.5 ${
+                a.httpStatus >= 200 && a.httpStatus < 300
+                  ? "bg-green-400"
+                  : "bg-red-400"
+              }`}
+            />
             {i < attempts.length - 1 && (
               <div className="w-px flex-1 bg-zinc-800 mt-1 min-h-[20px]" />
             )}
@@ -64,77 +101,85 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
           {/* Content */}
           <div className="flex-1 min-w-0 pb-2">
             <div className="flex items-center justify-between">
-              <span className={`font-mono text-xs font-semibold ${httpStatusClass(a.httpStatus)}`}>
+              <span
+                className={`font-mono text-xs font-semibold ${httpStatusClass(a.httpStatus)}`}
+              >
                 HTTP {a.httpStatus}
               </span>
-              <span className="font-mono text-xs text-zinc-600">{a.latencyMs}ms</span>
+              <span className="font-mono text-xs text-zinc-600">
+                {a.latencyMs}ms
+              </span>
             </div>
-            <p className="mt-0.5 font-mono text-xs text-zinc-500 truncate">{a.url}</p>
+            <p className="mt-0.5 font-mono text-xs text-zinc-500 truncate">
+              {a.url}
+            </p>
             {a.error && (
               <p className="mt-1 text-xs text-red-400 truncate">{a.error}</p>
             )}
-            <p className="mt-0.5 text-xs text-zinc-600">{fmtTimeWithSeconds(a.timestamp)}</p>
+            <p className="mt-0.5 text-xs text-zinc-600">
+              {fmtTimeWithSeconds(a.timestamp)}
+            </p>
           </div>
         </div>
       ))}
     </div>
-  )
+  );
 }
 
 // ─── Drawer ───────────────────────────────────────────────────────────────────
 
-type ResendState = 'idle' | 'pending' | 'success' | 'error'
+type ResendState = "idle" | "pending" | "success" | "error";
 
 function EventDrawer({
   event,
   onClose,
 }: {
-  event: WebhookEvent
-  onClose: () => void
+  event: WebhookEvent;
+  onClose: () => void;
 }) {
-  const router                        = useRouter()
-  const [copied, setCopied]           = useState(false)
-  const [resendState, setResendState] = useState<ResendState>('idle')
-  const [resendError, setResendError] = useState('')
+  const router = useRouter();
+  const [copied, setCopied] = useState(false);
+  const [resendState, setResendState] = useState<ResendState>("idle");
+  const [resendError, setResendError] = useState("");
 
   // Escape key
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
+      if (e.key === "Escape") onClose();
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   function copyPayload() {
-    navigator.clipboard.writeText(JSON.stringify(event.payload, null, 2))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    navigator.clipboard.writeText(JSON.stringify(event.payload, null, 2));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   }
 
   async function resend() {
-    setResendState('pending')
-    setResendError('')
+    setResendState("pending");
+    setResendError("");
     try {
-      const res = await fetch('/api/webhooks/paypal', {
-        method:  'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ eventId: event.id }),
-      })
+      const res = await fetch("/api/webhooks/paypal", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId: event.id }),
+      });
       if (res.ok) {
-        setResendState('success')
+        setResendState("success");
       } else {
-        const data = await res.json() as { error?: string }
-        setResendError(data.error ?? 'Retry failed')
-        setResendState('error')
+        const data = (await res.json()) as { error?: string };
+        setResendError(data.error ?? "Retry failed");
+        setResendState("error");
       }
     } catch {
-      setResendError('Network error')
-      setResendState('error')
+      setResendError("Network error");
+      setResendState("error");
     }
     // Re-fetch server data so the drawer reflects the new attempt and status
-    router.refresh()
-    setTimeout(() => setResendState('idle'), 3000)
+    router.refresh();
+    setTimeout(() => setResendState("idle"), 3000);
   }
 
   return (
@@ -151,7 +196,9 @@ function EventDrawer({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
           <div>
-            <p className="font-mono text-sm font-medium text-zinc-200">{event.type}</p>
+            <p className="font-mono text-sm font-medium text-zinc-200">
+              {event.type}
+            </p>
             <p className="mt-0.5 font-mono text-xs text-zinc-600">{event.id}</p>
           </div>
           <button
@@ -169,21 +216,31 @@ function EventDrawer({
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-600">Status</p>
-              <div className="mt-1"><Badge status={event.status} /></div>
+              <div className="mt-1">
+                <Badge status={event.status} />
+              </div>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-600">Resource</p>
-              <p className="mt-1 font-mono text-xs text-zinc-300">{event.resourceType}</p>
-              <p className="font-mono text-xs text-zinc-500 truncate">{event.resourceId}</p>
+              <p className="mt-1 font-mono text-xs text-zinc-300">
+                {event.resourceType}
+              </p>
+              <p className="font-mono text-xs text-zinc-500 truncate">
+                {event.resourceId}
+              </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-600">Received</p>
-              <p className="mt-1 text-xs text-zinc-300">{fmtTimeWithSeconds(event.timestamp)}</p>
+              <p className="mt-1 text-xs text-zinc-300">
+                {fmtTimeWithSeconds(event.timestamp)}
+              </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-600">Retries</p>
-              <p className={`mt-1 font-mono text-xs ${event.retries > 0 ? 'text-amber-400' : 'text-zinc-500'}`}>
-                {event.retries} {event.retries === 1 ? 'retry' : 'retries'}
+              <p
+                className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
+              >
+                {event.retries} {event.retries === 1 ? "retry" : "retries"}
               </p>
             </div>
           </div>
@@ -199,14 +256,16 @@ function EventDrawer({
           {/* Payload */}
           <section>
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">Payload</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+                Payload
+              </h3>
               <button
                 type="button"
                 onClick={copyPayload}
                 className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
               >
                 <IconCopy />
-                {copied ? 'Copied!' : 'Copy JSON'}
+                {copied ? "Copied!" : "Copy JSON"}
               </button>
             </div>
             <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300">
@@ -220,40 +279,41 @@ function EventDrawer({
           <button
             type="button"
             onClick={() => void resend()}
-            disabled={resendState === 'pending'}
+            disabled={resendState === "pending"}
             className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
-              resendState === 'success'
-                ? 'border border-green-800 bg-green-950 text-green-400'
-                : resendState === 'error'
-                  ? 'border border-red-800 bg-red-950 text-red-400'
-                  : 'border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50'
+              resendState === "success"
+                ? "border border-green-800 bg-green-950 text-green-400"
+                : resendState === "error"
+                  ? "border border-red-800 bg-red-950 text-red-400"
+                  : "border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50"
             }`}
           >
             <IconRefresh />
-            {resendState === 'success'
-              ? 'Forwarded!'
-              : resendState === 'error'
+            {resendState === "success"
+              ? "Forwarded!"
+              : resendState === "error"
                 ? resendError
-                : resendState === 'pending'
-                  ? 'Forwarding…'
-                  : 'Retry forward'}
+                : resendState === "pending"
+                  ? "Forwarding…"
+                  : "Retry forward"}
           </button>
           <p className="mt-2 text-center text-xs text-zinc-600">
-            Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL).
+            Re-sends the raw payload to your configured forward target
+            (STUDIO_FORWARD_URL).
           </p>
         </div>
       </aside>
     </>
-  )
+  );
 }
 
 // ─── Status badge with tooltip ────────────────────────────────────────────────
 
 const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
-  DELIVERED: 'Studio forwarded the event and your endpoint returned 2xx.',
-  FAILED:    'Delivery failed — endpoint returned an error or timed out.',
-  PENDING:   'Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).',
-}
+  DELIVERED: "Studio forwarded the event and your endpoint returned 2xx.",
+  FAILED: "Delivery failed — endpoint returned an error or timed out.",
+  PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
+};
 
 function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
   return (
@@ -263,47 +323,51 @@ function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
         {STATUS_TOOLTIPS[status]}
       </span>
     </span>
-  )
+  );
 }
 
 // ─── Endpoint card with delete ────────────────────────────────────────────────
 
 interface EndpointCardProps {
-  endpoint:             WebhookEndpoint
-  isActive:             boolean
-  onDelete:             (id: string) => Promise<DeleteWebhookResult>
+  endpoint: WebhookEndpoint;
+  isActive: boolean;
+  onDelete: (id: string) => Promise<DeleteWebhookResult>;
 }
 
 function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
-  const [isPending, startTransition] = useTransition()
-  const [error, setError]            = useState<string | null>(null)
-  const [deleted, setDeleted]        = useState(false)
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
 
-  if (deleted) return null
+  if (deleted) return null;
 
   function handleDelete() {
-    setError(null)
+    setError(null);
     startTransition(async () => {
-      const result = await onDelete(endpoint.id)
+      const result = await onDelete(endpoint.id);
       if (result.success) {
-        setDeleted(true)
+        setDeleted(true);
       } else {
-        setError(result.error ?? 'Delete failed')
+        setError(result.error ?? "Delete failed");
       }
-    })
+    });
   }
 
   return (
     <div
       className={`rounded-lg border bg-zinc-900 p-5 transition-opacity ${
-        isPending ? 'opacity-50' : ''
-      } ${isActive ? 'border-green-800' : 'border-zinc-800'}`}
+        isPending ? "opacity-50" : ""
+      } ${isActive ? "border-green-800" : "border-zinc-800"}`}
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 text-zinc-500"><IconLink /></span>
-          <p className="min-w-0 truncate font-mono text-sm text-zinc-200">{endpoint.url}</p>
+          <span className="shrink-0 text-zinc-500">
+            <IconLink />
+          </span>
+          <p className="min-w-0 truncate font-mono text-sm text-zinc-200">
+            {endpoint.url}
+          </p>
           <CopyButton text={endpoint.url} label="Copy URL" />
         </div>
 
@@ -342,7 +406,9 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
       <div className="mt-3 flex items-center justify-between">
         <p className="font-mono text-xs text-zinc-600">{endpoint.id}</p>
         {isActive && (
-          <p className="text-xs text-zinc-600">Stop the tunnel to remove this endpoint.</p>
+          <p className="text-xs text-zinc-600">
+            Stop the tunnel to remove this endpoint.
+          </p>
         )}
       </div>
 
@@ -353,17 +419,17 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
         </p>
       )}
     </div>
-  )
+  );
 }
 
 // ─── Main client component ────────────────────────────────────────────────────
 
 interface Props {
-  events:                  WebhookEvent[]
-  endpoints:               WebhookEndpoint[]
-  deliveryRate:            number
-  activeTunnelWebhookId:   string | null
-  onDeleteEndpoint:        (id: string) => Promise<DeleteWebhookResult>
+  events: WebhookEvent[];
+  endpoints: WebhookEndpoint[];
+  deliveryRate: number;
+  activeTunnelWebhookId: string | null;
+  onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
 }
 
 export function WebhooksClient({
@@ -373,20 +439,19 @@ export function WebhooksClient({
   activeTunnelWebhookId,
   onDeleteEndpoint,
 }: Props) {
-  const [selected, setSelected] = useState<WebhookEvent | null>(null)
-  const closeDrawer = useCallback(() => setSelected(null), [])
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const closeDrawer = useCallback(() => setSelectedId(null), []);
 
-  // When server events refresh (after a retry or SSE push), keep the open
-  // drawer in sync so the new attempt and updated status appear immediately.
-  useEffect(() => {
-    setSelected((prev) => {
-      if (!prev) return prev
-      return events.find((e) => e.id === prev.id) ?? prev
-    })
-  }, [events])
+  // Derive the selected event from the latest `events` rather than storing a
+  // snapshot. When server events refresh (after a retry or SSE push), the open
+  // drawer stays in sync — the new attempt and updated status appear
+  // immediately without a state-syncing effect.
+  const selected = selectedId
+    ? (events.find((e) => e.id === selectedId) ?? null)
+    : null;
 
-  const delivered = events.filter((e) => e.status === 'DELIVERED').length
-  const failed    = events.filter((e) => e.status === 'FAILED').length
+  const delivered = events.filter((e) => e.status === "DELIVERED").length;
+  const failed = events.filter((e) => e.status === "FAILED").length;
 
   return (
     <>
@@ -414,15 +479,21 @@ export function WebhooksClient({
         <div className="grid grid-cols-3 gap-4">
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
             <p className="text-xs text-zinc-500">Total Events</p>
-            <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">{events.length}</p>
+            <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
+              {events.length}
+            </p>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
             <p className="text-xs text-zinc-500">Delivered</p>
-            <p className="mt-2 font-mono text-2xl font-semibold text-green-400">{delivered}</p>
+            <p className="mt-2 font-mono text-2xl font-semibold text-green-400">
+              {delivered}
+            </p>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
             <p className="text-xs text-zinc-500">Failed</p>
-            <p className={`mt-2 font-mono text-2xl font-semibold ${failed > 0 ? 'text-red-400' : 'text-zinc-50'}`}>
+            <p
+              className={`mt-2 font-mono text-2xl font-semibold ${failed > 0 ? "text-red-400" : "text-zinc-50"}`}
+            >
               {failed}
             </p>
           </div>
@@ -444,7 +515,8 @@ export function WebhooksClient({
             <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-10 text-center">
               <p className="text-sm text-zinc-500">No endpoints registered.</p>
               <p className="mt-1 text-xs text-zinc-600">
-                Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard.
+                Start the tunnel to auto-register one, or add one via the PayPal
+                Developer Dashboard.
               </p>
             </div>
           ) : (
@@ -467,18 +539,30 @@ export function WebhooksClient({
             <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
               Event Feed
             </h2>
-            <span className="text-xs text-zinc-600">{deliveryRate}% delivery rate</span>
+            <span className="text-xs text-zinc-600">
+              {deliveryRate}% delivery rate
+            </span>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-800">
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Event type</th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Resource ID</th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Retries</th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Timestamp</th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                      Event type
+                    </th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                      Resource ID
+                    </th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                      Status
+                    </th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                      Retries
+                    </th>
+                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                      Timestamp
+                    </th>
                     <th className="px-5 py-3.5 text-left font-medium text-zinc-500" />
                   </tr>
                 </thead>
@@ -487,23 +571,31 @@ export function WebhooksClient({
                     <tr
                       key={event.id}
                       className="cursor-pointer transition-colors hover:bg-zinc-800/60"
-                      onClick={() => setSelected(event)}
+                      onClick={() => setSelectedId(event.id)}
                     >
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs font-medium text-zinc-300">{event.type}</span>
+                        <span className="font-mono text-xs font-medium text-zinc-300">
+                          {event.type}
+                        </span>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs text-zinc-500">{event.resourceId}</span>
+                        <span className="font-mono text-xs text-zinc-500">
+                          {event.resourceId}
+                        </span>
                       </td>
                       <td className="px-5 py-4">
                         <StatusCell status={event.status} />
                       </td>
                       <td className="px-5 py-4">
-                        <span className={`font-mono text-xs ${event.retries > 0 ? 'text-amber-400' : 'text-zinc-600'}`}>
+                        <span
+                          className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-600"}`}
+                        >
                           {event.retries}
                         </span>
                       </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtTimeWithSeconds(event.timestamp)}</td>
+                      <td className="px-5 py-4 text-xs text-zinc-500">
+                        {fmtTimeWithSeconds(event.timestamp)}
+                      </td>
                       <td className="px-5 py-4">
                         <span className="text-xs text-zinc-600 group-hover:text-zinc-400">
                           <IconChevron open={false} />
@@ -515,7 +607,9 @@ export function WebhooksClient({
               </table>
             </div>
             <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-600">Click any event to inspect payload and delivery history.</p>
+              <p className="text-xs text-zinc-600">
+                Click any event to inspect payload and delivery history.
+              </p>
             </div>
           </div>
         </section>
@@ -524,5 +618,5 @@ export function WebhooksClient({
       {/* Drawer */}
       {selected && <EventDrawer event={selected} onClose={closeDrawer} />}
     </>
-  )
+  );
 }

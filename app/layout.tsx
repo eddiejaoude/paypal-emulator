@@ -1,23 +1,23 @@
-import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
-import './globals.css'
+import type { Metadata } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
+import "./globals.css";
 
 const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-})
+  variable: "--font-geist-sans",
+  subsets: ["latin"],
+});
 
 const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
-})
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
 
 export const metadata: Metadata = {
-  title: 'PayPal Studio',
-  description: 'Local developer dashboard for PayPal integrations',
+  title: "PayPal Studio",
+  description: "Local developer dashboard for PayPal integrations",
   // icon.tsx generates the >_ favicon — suppress the static favicon.ico
-  icons: { icon: '/icon' },
-}
+  icons: { icon: "/icon" },
+};
 
 export default function RootLayout({
   children,
@@ -31,5 +31,5 @@ export default function RootLayout({
         {children}
       </body>
     </html>
-  )
+  );
 }

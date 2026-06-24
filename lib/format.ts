@@ -18,53 +18,72 @@
 
 /** "Jan 5, 2025" — date only, no time. */
 export function fmtDate(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-  }).format(new Date(iso))
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(iso));
 }
 
 /** "Jan 5, 2:30 PM" — no year, no seconds. Used on the overview dashboard. */
 export function fmtDateTimeShort(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  }).format(new Date(iso))
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
 }
 
 /** "Jan 5, 2025, 2:30 PM" — year included, no seconds. Used in orders table. */
 export function fmtDateTimeMedium(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  }).format(new Date(iso))
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
 }
 
 /** "Jan 5, 2:30:00 PM" — seconds included, no year. Used in event/webhook feeds. */
 export function fmtTimeWithSeconds(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).format(new Date(iso))
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(iso));
 }
 
 /** "Jan 5, 2025, 2:30:00 PM" — full timestamp with year and seconds. Used in sync history. */
 export function fmtDateTimeFull(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).format(new Date(iso))
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(iso));
 }
 
 /** "$1,234.56" — localized currency. */
 export function fmtCurrency(amount: number, currency: string): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
+    amount,
+  );
 }
 
 /** "1.2s" | "850ms" — elapsed time between two ISO strings. */
-export function fmtDuration(startedAt: string, finishedAt: string | null): string {
-  if (!finishedAt) return '—'
-  const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime()
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
+export function fmtDuration(
+  startedAt: string,
+  finishedAt: string | null,
+): string {
+  if (!finishedAt) return "—";
+  const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime();
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
 /**
@@ -75,7 +94,7 @@ export function fmtDuration(startedAt: string, finishedAt: string | null): strin
  * scattered across webhooks-client.tsx and logs-client.tsx.
  */
 export function httpStatusClass(code: number): string {
-  if (code >= 200 && code < 300) return 'text-green-400'
-  if (code >= 400 && code < 500) return 'text-amber-400'
-  return 'text-red-400'
+  if (code >= 200 && code < 300) return "text-green-400";
+  if (code >= 400 && code < 500) return "text-amber-400";
+  return "text-red-400";
 }

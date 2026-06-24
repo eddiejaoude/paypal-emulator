@@ -1,138 +1,198 @@
-'use client'
+"use client";
 
-import { useEffect, useRef, useState, useCallback, useTransition } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { mockOrders, mockWebhookEvents, mockSubscribers } from '@/lib/mock'
-import type { ForwardTargetHealth } from '@/app/api/health/forward-target/route'
-import { SyncIndicator } from '@/components/layout/sync-indicator'
-import type { TunnelState } from '@/types'
-import { getTunnelStatus, startTunnel, stopTunnel } from '@/app/actions/tunnel'
-import { syncAll } from '@/app/actions/sync'
-import { IconX } from '@/components/ui/icons'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+  useTransition,
+} from "react";
+import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
+import { mockOrders, mockWebhookEvents, mockSubscribers } from "@/lib/mock";
+import type { ForwardTargetHealth } from "@/app/api/health/forward-target/route";
+import { SyncIndicator } from "@/components/layout/sync-indicator";
+import type { TunnelState } from "@/types";
+import { getTunnelStatus, startTunnel, stopTunnel } from "@/app/actions/tunnel";
+import { syncAll } from "@/app/actions/sync";
+import { IconX } from "@/components/ui/icons";
 
 // ─── Page titles ─────────────────────────────────────────────────────────────
 
 const PAGE_TITLES: Record<string, string> = {
-  '/dashboard':               'Overview',
-  '/dashboard/orders':        'Orders',
-  '/dashboard/subscriptions': 'Subscriptions',
-  '/dashboard/customers':     'Customers',
-  '/dashboard/webhooks':      'Webhooks',
-  '/dashboard/sandbox':       'Sandbox',
-  '/dashboard/logs':          'API Logs',
-  '/dashboard/health':        'Health Check',
-}
+  "/dashboard": "Overview",
+  "/dashboard/orders": "Orders",
+  "/dashboard/subscriptions": "Subscriptions",
+  "/dashboard/customers": "Customers",
+  "/dashboard/webhooks": "Webhooks",
+  "/dashboard/sandbox": "Sandbox",
+  "/dashboard/logs": "API Logs",
+  "/dashboard/health": "Health Check",
+};
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
 function IconSearch() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M10 10l3.5 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle
+        cx="6.5"
+        cy="6.5"
+        r="4.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M10 10l3.5 3.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconTunnel() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M8 2v12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeDasharray="2 2" />
+      <path
+        d="M2 4h12M2 8h12M2 12h12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 2v12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeDasharray="2 2"
+      />
     </svg>
-  )
+  );
 }
 
 function IconArrow() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M3 8h10M9 4l4 4-4 4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 // ─── Search overlay ───────────────────────────────────────────────────────────
 
 type SearchResult =
-  | { type: 'order'; id: string; label: string; sub: string; href: string }
-  | { type: 'event'; id: string; label: string; sub: string; href: string }
-  | { type: 'subscriber'; id: string; label: string; sub: string; href: string }
+  | { type: "order"; id: string; label: string; sub: string; href: string }
+  | { type: "event"; id: string; label: string; sub: string; href: string }
+  | {
+      type: "subscriber";
+      id: string;
+      label: string;
+      sub: string;
+      href: string;
+    };
 
 function buildSearchIndex(): SearchResult[] {
-  const results: SearchResult[] = []
+  const results: SearchResult[] = [];
 
   for (const o of mockOrders) {
     results.push({
-      type: 'order',
+      type: "order",
       id: o.id,
       label: o.id,
       sub: `${o.customer} · $${o.amount} · ${o.status}`,
-      href: '/dashboard/orders',
-    })
+      href: "/dashboard/orders",
+    });
   }
   for (const e of mockWebhookEvents) {
     results.push({
-      type: 'event',
+      type: "event",
       id: e.id,
       label: e.type,
       sub: `${e.resourceId} · ${e.status}`,
-      href: '/dashboard/webhooks',
-    })
+      href: "/dashboard/webhooks",
+    });
   }
   for (const s of mockSubscribers) {
     results.push({
-      type: 'subscriber',
+      type: "subscriber",
       id: s.id,
       label: s.email,
       sub: `${s.planName} · ${s.status}`,
-      href: '/dashboard/subscriptions',
-    })
+      href: "/dashboard/subscriptions",
+    });
   }
 
-  return results
+  return results;
 }
 
-const SEARCH_INDEX = buildSearchIndex()
+const SEARCH_INDEX = buildSearchIndex();
 
 const TYPE_LABELS: Record<string, string> = {
-  order: 'Order',
-  event: 'Webhook Event',
-  subscriber: 'Subscriber',
-}
+  order: "Order",
+  event: "Webhook Event",
+  subscriber: "Subscriber",
+};
 
 function SearchOverlay({ onClose }: { onClose: () => void }) {
-  const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const results = query.trim().length > 0
-    ? SEARCH_INDEX.filter(
-        (r) =>
-          r.id.toLowerCase().includes(query.toLowerCase()) ||
-          r.label.toLowerCase().includes(query.toLowerCase()) ||
-          r.sub.toLowerCase().includes(query.toLowerCase()),
-      ).slice(0, 8)
-    : []
+  const results = useMemo(
+    () =>
+      query.trim().length > 0
+        ? SEARCH_INDEX.filter(
+            (r) =>
+              r.id.toLowerCase().includes(query.toLowerCase()) ||
+              r.label.toLowerCase().includes(query.toLowerCase()) ||
+              r.sub.toLowerCase().includes(query.toLowerCase()),
+          ).slice(0, 8)
+        : [],
+    [query],
+  );
+
+  // Reset the highlighted result whenever the query changes. Adjusting state
+  // during render (instead of in an effect) avoids an extra render pass.
+  const [prevQuery, setPrevQuery] = useState(query);
+  if (query !== prevQuery) {
+    setPrevQuery(query);
+    setActive(0);
+  }
 
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
-
-  useEffect(() => {
-    setActive(0)
-  }, [query])
+    inputRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') { onClose(); return }
-      if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)) }
-      if (e.key === 'ArrowUp')   { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)) }
-      if (e.key === 'Enter' && results[active]) { onClose() }
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActive((a) => Math.min(a + 1, results.length - 1));
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActive((a) => Math.max(a - 1, 0));
+      }
+      if (e.key === "Enter" && results[active]) {
+        onClose();
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [results, active, onClose])
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [results, active, onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
@@ -146,7 +206,9 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
       <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl">
         {/* Input */}
         <div className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
-          <span className="text-zinc-500"><IconSearch /></span>
+          <span className="text-zinc-500">
+            <IconSearch />
+          </span>
           <input
             ref={inputRef}
             type="text"
@@ -170,34 +232,59 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                   onClick={onClose}
                   onMouseEnter={() => setActive(i)}
                   className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${
-                    i === active ? 'bg-zinc-800' : 'hover:bg-zinc-800/50'
+                    i === active ? "bg-zinc-800" : "hover:bg-zinc-800/50"
                   }`}
                 >
                   <div>
                     <span className="mr-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
                       {TYPE_LABELS[r.type]}
                     </span>
-                    <span className="font-mono text-sm text-zinc-200">{r.label}</span>
+                    <span className="font-mono text-sm text-zinc-200">
+                      {r.label}
+                    </span>
                     <p className="mt-0.5 text-xs text-zinc-500">{r.sub}</p>
                   </div>
-                  {i === active && <span className="text-zinc-600"><IconArrow /></span>}
+                  {i === active && (
+                    <span className="text-zinc-600">
+                      <IconArrow />
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
           </ul>
         ) : query.trim().length > 0 ? (
           <div className="px-4 py-8 text-center text-sm text-zinc-600">
-            No results for <span className="font-mono text-zinc-400">&quot;{query}&quot;</span>
+            No results for{" "}
+            <span className="font-mono text-zinc-400">&quot;{query}&quot;</span>
           </div>
         ) : (
           <div className="px-4 py-6">
-            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-600">Quick jump</p>
+            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-600">
+              Quick jump
+            </p>
             <div className="grid grid-cols-2 gap-1">
               {[
-                { label: 'Orders', sub: 'One-off payments', href: '/dashboard/orders' },
-                { label: 'Webhooks', sub: 'Event feed', href: '/dashboard/webhooks' },
-                { label: 'Subscriptions', sub: 'Plans & subscribers', href: '/dashboard/subscriptions' },
-                { label: 'API Logs', sub: 'Request history', href: '/dashboard/logs' },
+                {
+                  label: "Orders",
+                  sub: "One-off payments",
+                  href: "/dashboard/orders",
+                },
+                {
+                  label: "Webhooks",
+                  sub: "Event feed",
+                  href: "/dashboard/webhooks",
+                },
+                {
+                  label: "Subscriptions",
+                  sub: "Plans & subscribers",
+                  href: "/dashboard/subscriptions",
+                },
+                {
+                  label: "API Logs",
+                  sub: "Request history",
+                  href: "/dashboard/logs",
+                },
               ].map((item) => (
                 <button
                   key={item.href}
@@ -216,23 +303,29 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
         {/* Footer */}
         <div className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2">
           <span className="flex items-center gap-1 text-xs text-zinc-600">
-            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">↑</kbd>
-            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">↓</kbd>
+            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">
+              ↑
+            </kbd>
+            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">
+              ↓
+            </kbd>
             navigate
           </span>
           <span className="flex items-center gap-1 text-xs text-zinc-600">
-            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 font-mono text-[10px]">↵</kbd>
+            <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 font-mono text-[10px]">
+              ↵
+            </kbd>
             open
           </span>
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 // ─── Tunnel toggle ────────────────────────────────────────────────────────────
 
-const WEBHOOK_PATH = '/api/webhooks/paypal'
+const WEBHOOK_PATH = "/api/webhooks/paypal";
 
 /**
  * Spawns a Cloudflare Quick Tunnel via the `startTunnel` server action, which:
@@ -245,96 +338,106 @@ const WEBHOOK_PATH = '/api/webhooks/paypal'
  *   brew install cloudflare/cloudflare/cloudflared
  */
 function TunnelToggle() {
-  const [tunnel, setTunnel]           = useState<TunnelState>({ active: false, url: null, webhookId: null, error: null })
-  const [isPending, startTransition]  = useTransition()
-  const [showDetails, setShowDetails] = useState(false)
-  const detailsRef                    = useRef<HTMLDivElement>(null)
+  const [tunnel, setTunnel] = useState<TunnelState>({
+    active: false,
+    url: null,
+    webhookId: null,
+    error: null,
+  });
+  const [isPending, startTransition] = useTransition();
+  const [showDetails, setShowDetails] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
   // Tracks the active phase so the button label stays meaningful throughout the full flow
-  const [syncPhase, setSyncPhase]     = useState<'idle' | 'connecting' | 'syncing' | 'stopping'>('idle')
+  const [syncPhase, setSyncPhase] = useState<
+    "idle" | "connecting" | "syncing" | "stopping"
+  >("idle");
 
   // Restore state if tunnel was already running (e.g. after page navigation)
   useEffect(() => {
     startTransition(async () => {
-      const state = await getTunnelStatus()
-      setTunnel(state)
-    })
-  }, [])
+      const state = await getTunnelStatus();
+      setTunnel(state);
+    });
+  }, []);
 
   function handleStart() {
-    setSyncPhase('connecting')
+    setSyncPhase("connecting");
     startTransition(async () => {
-      const state = await startTunnel()
-      setTunnel(state)
+      const state = await startTunnel();
+      setTunnel(state);
       // Auto-sync all data once the tunnel is live so the dashboard shows fresh data
       if (state.active) {
-        setSyncPhase('syncing')
-        await syncAll()
-        window.dispatchEvent(new Event('paypal:synced'))
+        setSyncPhase("syncing");
+        await syncAll();
+        window.dispatchEvent(new Event("paypal:synced"));
       }
-      setSyncPhase('idle')
-    })
+      setSyncPhase("idle");
+    });
   }
 
   function handleStop() {
-    setShowDetails(false)
-    setSyncPhase('stopping')
+    setShowDetails(false);
+    setSyncPhase("stopping");
     startTransition(async () => {
-      const state = await stopTunnel()
-      setTunnel(state)
-      setSyncPhase('idle')
-    })
+      const state = await stopTunnel();
+      setTunnel(state);
+      setSyncPhase("idle");
+    });
   }
 
   function dismissError() {
-    setTunnel((s) => ({ ...s, error: null }))
-    setShowDetails(false)
+    setTunnel((s) => ({ ...s, error: null }));
+    setShowDetails(false);
   }
 
   // Close popover on outside click
   useEffect(() => {
     function handleClick(e: MouseEvent) {
-      if (detailsRef.current && !detailsRef.current.contains(e.target as Node)) {
-        setShowDetails(false)
+      if (
+        detailsRef.current &&
+        !detailsRef.current.contains(e.target as Node)
+      ) {
+        setShowDetails(false);
       }
     }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [])
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
 
-  const { active, url, webhookId, error } = tunnel
+  const { active, url, webhookId, error } = tunnel;
 
   return (
     <div className="relative" ref={detailsRef}>
       <button
         type="button"
         onClick={
-          active || error
-            ? () => setShowDetails((s) => !s)
-            : handleStart
+          active || error ? () => setShowDetails((s) => !s) : handleStart
         }
         disabled={isPending}
         className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
           error
-            ? 'border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50'
+            ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
             : active
-              ? 'border-green-800 bg-green-950 text-green-400 hover:bg-green-900'
+              ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
               : isPending
-                ? syncPhase === 'syncing'
-                  ? 'cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400'
-                  : 'cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500'
-                : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                ? syncPhase === "syncing"
+                  ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
+                  : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
+                : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
         }`}
       >
         {isPending ? (
           <>
-            <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${
-              syncPhase === 'syncing' ? 'bg-blue-400' : 'bg-amber-400'
-            }`} />
-            {syncPhase === 'syncing'
-              ? 'Syncing data…'
-              : syncPhase === 'stopping'
-                ? 'Stopping…'
-                : 'Connecting…'}
+            <span
+              className={`h-1.5 w-1.5 animate-pulse rounded-full ${
+                syncPhase === "syncing" ? "bg-blue-400" : "bg-amber-400"
+              }`}
+            />
+            {syncPhase === "syncing"
+              ? "Syncing data…"
+              : syncPhase === "stopping"
+                ? "Stopping…"
+                : "Connecting…"}
           </>
         ) : error ? (
           <>
@@ -351,7 +454,9 @@ function TunnelToggle() {
           </>
         ) : (
           <>
-            <span className="text-zinc-500"><IconTunnel /></span>
+            <span className="text-zinc-500">
+              <IconTunnel />
+            </span>
             Enable tunnel
           </>
         )}
@@ -361,8 +466,14 @@ function TunnelToggle() {
       {active && showDetails && url && (
         <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
           <div className="flex items-start justify-between">
-            <p className="text-xs font-semibold text-zinc-300">Cloudflare tunnel active</p>
-            <button type="button" onClick={() => setShowDetails(false)} className="text-zinc-600 hover:text-zinc-400">
+            <p className="text-xs font-semibold text-zinc-300">
+              Cloudflare tunnel active
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDetails(false)}
+              className="text-zinc-600 hover:text-zinc-400"
+            >
               <IconX />
             </button>
           </div>
@@ -370,22 +481,32 @@ function TunnelToggle() {
           <div className="mt-3 space-y-2.5">
             <div>
               <p className="text-xs text-zinc-600">Public URL</p>
-              <p className="mt-0.5 font-mono text-xs text-green-400 break-all">{url}</p>
+              <p className="mt-0.5 font-mono text-xs text-green-400 break-all">
+                {url}
+              </p>
             </div>
             <div>
               <p className="text-xs text-zinc-600">Forwarding to</p>
-              <p className="mt-0.5 font-mono text-xs text-zinc-300">localhost:2999{WEBHOOK_PATH}</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-300">
+                localhost:2999{WEBHOOK_PATH}
+              </p>
             </div>
             <div>
               <p className="text-xs text-zinc-600">Registered with PayPal</p>
               {webhookId ? (
                 <>
-                  <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">{url}{WEBHOOK_PATH}</p>
-                  <p className="mt-0.5 font-mono text-xs text-zinc-600">ID: {webhookId}</p>
+                  <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">
+                    {url}
+                    {WEBHOOK_PATH}
+                  </p>
+                  <p className="mt-0.5 font-mono text-xs text-zinc-600">
+                    ID: {webhookId}
+                  </p>
                 </>
               ) : (
                 <p className="mt-0.5 text-xs text-zinc-600">
-                  Not registered — add PayPal credentials to auto-register on start.
+                  Not registered — add PayPal credentials to auto-register on
+                  start.
                 </p>
               )}
             </div>
@@ -393,7 +514,8 @@ function TunnelToggle() {
 
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
             <p className="text-xs text-zinc-500">
-              Quick Tunnels generate a new URL each session. Studio registers it with PayPal on start and removes it on stop.
+              Quick Tunnels generate a new URL each session. Studio registers it
+              with PayPal on start and removes it on stop.
             </p>
           </div>
 
@@ -413,15 +535,24 @@ function TunnelToggle() {
         <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
           <div className="flex items-start justify-between">
             <p className="text-xs font-semibold text-red-400">Tunnel error</p>
-            <button type="button" onClick={() => setShowDetails(false)} className="text-zinc-600 hover:text-zinc-400">
+            <button
+              type="button"
+              onClick={() => setShowDetails(false)}
+              className="text-zinc-600 hover:text-zinc-400"
+            >
               <IconX />
             </button>
           </div>
-          <p className="mt-2 font-mono text-xs text-zinc-400 break-words">{error}</p>
+          <p className="mt-2 font-mono text-xs text-zinc-400 break-words">
+            {error}
+          </p>
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              onClick={() => { dismissError(); handleStart() }}
+              onClick={() => {
+                dismissError();
+                handleStart();
+              }}
               disabled={isPending}
               className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait"
             >
@@ -438,7 +569,7 @@ function TunnelToggle() {
         </div>
       )}
     </div>
-  )
+  );
 }
 
 // ─── App indicator ────────────────────────────────────────────────────────────
@@ -453,25 +584,29 @@ function TunnelToggle() {
  *   • configured + unreachable → red dot + host:port + "offline" → links to settings
  */
 function AppIndicator() {
-  const [health, setHealth] = useState<ForwardTargetHealth | null>(null)
+  const [health, setHealth] = useState<ForwardTargetHealth | null>(null);
 
   const check = useCallback(async () => {
     try {
-      const res = await fetch('/api/health/forward-target')
-      const data = await res.json() as ForwardTargetHealth
-      setHealth(data)
+      const res = await fetch("/api/health/forward-target");
+      const data = (await res.json()) as ForwardTargetHealth;
+      setHealth(data);
     } catch {
       // keep previous state on transient network error
     }
-  }, [])
+  }, []);
 
   useEffect(() => {
-    void check()
-    const id = setInterval(() => void check(), 30_000)
-    return () => clearInterval(id)
-  }, [check])
+    // `check` only calls setState after an `await`, so there is no synchronous
+    // state update / cascading render here — this is a standard poll-on-mount,
+    // not the anti-pattern the rule targets.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void check();
+    const id = setInterval(() => void check(), 30_000);
+    return () => clearInterval(id);
+  }, [check]);
 
-  if (!health) return null // first-load — avoid layout shift
+  if (!health) return null; // first-load — avoid layout shift
 
   if (!health.configured) {
     return (
@@ -483,7 +618,7 @@ function AppIndicator() {
         <span className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
         App: not set
       </Link>
-    )
+    );
   }
 
   if (health.reachable) {
@@ -498,7 +633,7 @@ function AppIndicator() {
         </span>
         {health.host}
       </div>
-    )
+    );
   }
 
   // Configured but not reachable — link to settings so they can check/fix it
@@ -511,44 +646,45 @@ function AppIndicator() {
       <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-red-400" />
       {health.host} · offline
     </Link>
-  )
+  );
 }
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
 export function Header() {
-  const pathname = usePathname()
-  const router   = useRouter()
-  const [searchOpen, setSearchOpen] = useState(false)
-  const title = PAGE_TITLES[pathname]
-    ?? (pathname.startsWith('/dashboard/customers/') ? 'Customer' : 'Dashboard')
+  const pathname = usePathname();
+  const router = useRouter();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const title =
+    PAGE_TITLES[pathname] ??
+    (pathname.startsWith("/dashboard/customers/") ? "Customer" : "Dashboard");
 
-  const openSearch = useCallback(() => setSearchOpen(true), [])
-  const closeSearch = useCallback(() => setSearchOpen(false), [])
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   // SSE — re-render server components whenever a webhook or UI refresh signal arrives
   useEffect(() => {
-    const es = new EventSource('/api/studio/stream')
+    const es = new EventSource("/api/studio/stream");
     es.onmessage = () => {
-      router.refresh()
+      router.refresh();
       // Let SyncIndicator know to re-fetch its status (covers loadMockData + all sync ops)
-      window.dispatchEvent(new Event('paypal:synced'))
-    }
-    es.onerror = () => {} // browser reconnects automatically after ~3 s
-    return () => es.close()
-  }, [router])
+      window.dispatchEvent(new Event("paypal:synced"));
+    };
+    es.onerror = () => {}; // browser reconnects automatically after ~3 s
+    return () => es.close();
+  }, [router]);
 
   // Cmd+K / Ctrl+K
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault()
-        setSearchOpen((o) => !o)
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <>
@@ -567,8 +703,12 @@ export function Header() {
             <IconSearch />
             <span>Search…</span>
             <span className="flex items-center gap-0.5">
-              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">⌘</kbd>
-              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">K</kbd>
+              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">
+                ⌘
+              </kbd>
+              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">
+                K
+              </kbd>
             </span>
           </button>
 
@@ -586,5 +726,5 @@ export function Header() {
       {/* Search overlay */}
       {searchOpen && <SearchOverlay onClose={closeSearch} />}
     </>
-  )
+  );
 }

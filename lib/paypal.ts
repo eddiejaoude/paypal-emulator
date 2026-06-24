@@ -29,7 +29,7 @@ import type {
   HealthCheck,
   DashboardStats,
   Customer,
-} from '@/types'
+} from "@/types";
 import {
   mockOrders,
   mockPlans,
@@ -39,7 +39,7 @@ import {
   mockStats,
   mockApiLogs,
   mockOrderTimelines,
-} from '@/lib/mock'
+} from "@/lib/mock";
 import {
   hasSynced,
   hasSyncedTransactions,
@@ -50,57 +50,66 @@ import {
   getSyncedWebhookEndpoints,
   hasSubscribers,
   getSubscribers,
-} from '@/lib/sync-store'
-import { getEvents, isMockEvent, type ReceivedEvent } from '@/lib/webhook-store'
-import { getPayPalToken } from '@/lib/paypal-api'
+} from "@/lib/sync-store";
+import {
+  getEvents,
+  isMockEvent,
+  type ReceivedEvent,
+} from "@/lib/webhook-store";
+import { getPayPalToken } from "@/lib/paypal-api";
 import {
   hasCredentials,
   getEnvironment,
   hasForwardUrl,
   getForwardUrl,
-} from '@/lib/env'
-import { fmtCurrency } from '@/lib/format'
+} from "@/lib/env";
+import { fmtCurrency } from "@/lib/format";
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
 export async function listOrders(): Promise<Order[]> {
   if (await hasSyncedTransactions().catch(() => false)) {
-    return getSyncedTransactions()
+    return getSyncedTransactions();
   }
-  return mockOrders
+  return mockOrders;
 }
 
 export async function getOrder(id: string): Promise<Order | null> {
-  const orders = await listOrders()
-  return orders.find((o) => o.id === id) ?? null
+  const orders = await listOrders();
+  return orders.find((o) => o.id === id) ?? null;
 }
 
-export async function getOrderWithTimeline(id: string): Promise<OrderWithTimeline | null> {
-  const synced = await hasSyncedTransactions().catch(() => false)
+export async function getOrderWithTimeline(
+  id: string,
+): Promise<OrderWithTimeline | null> {
+  const synced = await hasSyncedTransactions().catch(() => false);
 
   if (!synced) {
     // Pre-sync: search mock orders with their pre-baked timelines
-    const all = await listOrdersWithTimeline()
-    return all.find((o) => o.id === id) ?? null
+    const all = await listOrdersWithTimeline();
+    return all.find((o) => o.id === id) ?? null;
   }
 
   const [orders, webhookEvents] = await Promise.all([
     getSyncedTransactions(),
     getEvents().catch(() => []),
-  ])
-  const order = orders.find((o) => o.id === id)
-  if (!order) return null
+  ]);
+  const order = orders.find((o) => o.id === id);
+  if (!order) return null;
 
-  return { ...order, timeline: buildTimeline(order, webhookEvents.map(toWebhookEvent)) }
+  return {
+    ...order,
+    timeline: buildTimeline(order, webhookEvents.map(toWebhookEvent)),
+  };
 }
 
 // ─── Subscriptions ───────────────────────────────────────────────────────────
 
 export async function listPlans(): Promise<BillingPlan[]> {
   if (await hasSyncedPlans().catch(() => false)) {
-    return getSyncedPlans()
+    return getSyncedPlans();
   }
-  return mockPlans
+  return mockPlans;
 }
 
 /**
@@ -113,10 +122,10 @@ export async function listPlans(): Promise<BillingPlan[]> {
  */
 export async function listSubscribers(): Promise<Subscriber[]> {
   if (await hasSubscribers().catch(() => false)) {
-    return getSubscribers()
+    return getSubscribers();
   }
-  if (await hasSynced().catch(() => false)) return []
-  return mockSubscribers
+  if (await hasSynced().catch(() => false)) return [];
+  return mockSubscribers;
 }
 
 // ─── Customers ───────────────────────────────────────────────────────────────
@@ -126,35 +135,38 @@ export async function listSubscribers(): Promise<Subscriber[]> {
  * Sorted newest-first by firstSeen date.
  */
 export async function listCustomers(): Promise<Customer[]> {
-  const [orders, subscribers] = await Promise.all([listOrders(), listSubscribers()])
-  const map = new Map<string, Customer>()
+  const [orders, subscribers] = await Promise.all([
+    listOrders(),
+    listSubscribers(),
+  ]);
+  const map = new Map<string, Customer>();
 
   for (const order of orders) {
-    const existing = map.get(order.customer)
+    const existing = map.get(order.customer);
     if (existing) {
-      existing.orders.push(order)
-      if (order.status === 'COMPLETED') existing.totalSpend += order.amount
+      existing.orders.push(order);
+      if (order.status === "COMPLETED") existing.totalSpend += order.amount;
       if (new Date(order.createdAt) < new Date(existing.firstSeen)) {
-        existing.firstSeen = order.createdAt
+        existing.firstSeen = order.createdAt;
       }
     } else {
       map.set(order.customer, {
         email: order.customer,
         orders: [order],
         subscriptions: [],
-        totalSpend: order.status === 'COMPLETED' ? order.amount : 0,
+        totalSpend: order.status === "COMPLETED" ? order.amount : 0,
         currency: order.currency,
         firstSeen: order.createdAt,
-      })
+      });
     }
   }
 
   for (const sub of subscribers) {
-    const existing = map.get(sub.email)
+    const existing = map.get(sub.email);
     if (existing) {
-      existing.subscriptions.push(sub)
+      existing.subscriptions.push(sub);
       if (new Date(sub.createdAt) < new Date(existing.firstSeen)) {
-        existing.firstSeen = sub.createdAt
+        existing.firstSeen = sub.createdAt;
       }
     } else {
       map.set(sub.email, {
@@ -164,45 +176,56 @@ export async function listCustomers(): Promise<Customer[]> {
         totalSpend: 0,
         currency: sub.currency,
         firstSeen: sub.createdAt,
-      })
+      });
     }
   }
 
   return Array.from(map.values()).sort(
     (a, b) => new Date(b.firstSeen).getTime() - new Date(a.firstSeen).getTime(),
-  )
+  );
 }
 
 export async function getCustomer(email: string): Promise<Customer | null> {
-  const [orders, subscribers] = await Promise.all([listOrders(), listSubscribers()])
-  const customerOrders = orders.filter((o) => o.customer === email)
-  const customerSubs   = subscribers.filter((s) => s.email === email)
-  if (customerOrders.length === 0 && customerSubs.length === 0) return null
+  const [orders, subscribers] = await Promise.all([
+    listOrders(),
+    listSubscribers(),
+  ]);
+  const customerOrders = orders.filter((o) => o.customer === email);
+  const customerSubs = subscribers.filter((s) => s.email === email);
+  if (customerOrders.length === 0 && customerSubs.length === 0) return null;
 
   const totalSpend = customerOrders
-    .filter((o) => o.status === 'COMPLETED')
-    .reduce((s, o) => s + o.amount, 0)
+    .filter((o) => o.status === "COMPLETED")
+    .reduce((s, o) => s + o.amount, 0);
 
   const allDates = [
     ...customerOrders.map((o) => o.createdAt),
     ...customerSubs.map((s) => s.createdAt),
-  ]
-  const firstSeen = [...allDates].sort()[0]
-  const currency  = customerOrders[0]?.currency ?? customerSubs[0]?.currency ?? 'USD'
+  ];
+  const firstSeen = [...allDates].sort()[0];
+  const currency =
+    customerOrders[0]?.currency ?? customerSubs[0]?.currency ?? "USD";
 
-  return { email, orders: customerOrders, subscriptions: customerSubs, totalSpend, currency, firstSeen }
+  return {
+    email,
+    orders: customerOrders,
+    subscriptions: customerSubs,
+    totalSpend,
+    currency,
+    firstSeen,
+  };
 }
 
 // ─── Customer timeline ────────────────────────────────────────────────────────
 
 export interface CustomerTimelineEvent {
-  id:        string
-  kind:      'order' | 'subscription' | 'webhook'
-  label:     string
-  detail?:   string
-  timestamp: string
-  color:     'green' | 'red' | 'amber' | 'blue' | 'zinc'
-  href?:     string
+  id: string;
+  kind: "order" | "subscription" | "webhook";
+  label: string;
+  detail?: string;
+  timestamp: string;
+  color: "green" | "red" | "amber" | "blue" | "zinc";
+  href?: string;
 }
 
 /**
@@ -212,89 +235,111 @@ export interface CustomerTimelineEvent {
  *
  * Returns events newest-first so the developer sees recent activity immediately.
  */
-export async function getCustomerTimeline(customer: Customer): Promise<CustomerTimelineEvent[]> {
-  const webhookEvents = await listWebhookEvents().catch(() => [])
-  const events: CustomerTimelineEvent[] = []
+export async function getCustomerTimeline(
+  customer: Customer,
+): Promise<CustomerTimelineEvent[]> {
+  const webhookEvents = await listWebhookEvents().catch(() => []);
+  const events: CustomerTimelineEvent[] = [];
 
   // Orders — one timeline entry per order reflecting its final status
   for (const order of customer.orders) {
-    const color: CustomerTimelineEvent['color'] =
-      order.status === 'COMPLETED' ? 'green' :
-      order.status === 'DECLINED'  ? 'red'   :
-      order.status === 'REFUNDED'  ? 'amber' :
-      order.status === 'VOIDED'    ? 'zinc'  : 'amber'
+    const color: CustomerTimelineEvent["color"] =
+      order.status === "COMPLETED"
+        ? "green"
+        : order.status === "DECLINED"
+          ? "red"
+          : order.status === "REFUNDED"
+            ? "amber"
+            : order.status === "VOIDED"
+              ? "zinc"
+              : "amber";
 
     const label =
-      order.status === 'COMPLETED' ? 'Payment captured'     :
-      order.status === 'DECLINED'  ? 'Payment declined'     :
-      order.status === 'REFUNDED'  ? 'Refund issued'        :
-      order.status === 'VOIDED'    ? 'Authorization voided' :
-      'Order pending approval'
+      order.status === "COMPLETED"
+        ? "Payment captured"
+        : order.status === "DECLINED"
+          ? "Payment declined"
+          : order.status === "REFUNDED"
+            ? "Refund issued"
+            : order.status === "VOIDED"
+              ? "Authorization voided"
+              : "Order pending approval";
 
     events.push({
-      id:        `order-${order.id}`,
-      kind:      'order',
+      id: `order-${order.id}`,
+      kind: "order",
       label,
-      detail:    `${fmtCurrency(order.amount, order.currency)} · ${order.id}`,
+      detail: `${fmtCurrency(order.amount, order.currency)} · ${order.id}`,
       timestamp: order.createdAt,
       color,
-      href:      `/dashboard/orders/${order.id}`,
-    })
+      href: `/dashboard/orders/${order.id}`,
+    });
   }
 
   // Subscriptions — one entry per subscription reflecting its current status
   for (const sub of customer.subscriptions) {
-    const color: CustomerTimelineEvent['color'] =
-      sub.status === 'ACTIVE'    ? 'green' :
-      sub.status === 'SUSPENDED' ? 'amber' : 'zinc'
+    const color: CustomerTimelineEvent["color"] =
+      sub.status === "ACTIVE"
+        ? "green"
+        : sub.status === "SUSPENDED"
+          ? "amber"
+          : "zinc";
 
     const label =
-      sub.status === 'ACTIVE'    ? 'Subscription active'    :
-      sub.status === 'SUSPENDED' ? 'Subscription suspended' :
-      sub.status === 'CANCELLED' ? 'Subscription cancelled' :
-      'Subscription created'
+      sub.status === "ACTIVE"
+        ? "Subscription active"
+        : sub.status === "SUSPENDED"
+          ? "Subscription suspended"
+          : sub.status === "CANCELLED"
+            ? "Subscription cancelled"
+            : "Subscription created";
 
     events.push({
-      id:        `sub-${sub.id}`,
-      kind:      'subscription',
+      id: `sub-${sub.id}`,
+      kind: "subscription",
       label,
-      detail:    `${sub.planName} · ${fmtCurrency(sub.amount, sub.currency)}/period · ${sub.id}`,
+      detail: `${sub.planName} · ${fmtCurrency(sub.amount, sub.currency)}/period · ${sub.id}`,
       timestamp: sub.createdAt,
       color,
-      href:      '/dashboard/subscriptions',
-    })
+      href: "/dashboard/subscriptions",
+    });
   }
 
   // Webhook events — match by resourceId against the customer's order and subscription IDs
-  const orderIds = new Set(customer.orders.map((o) => o.id))
-  const subIds   = new Set(customer.subscriptions.map((s) => s.id))
+  const orderIds = new Set(customer.orders.map((o) => o.id));
+  const subIds = new Set(customer.subscriptions.map((s) => s.id));
 
   for (const we of webhookEvents) {
-    if (!orderIds.has(we.resourceId) && !subIds.has(we.resourceId)) continue
+    if (!orderIds.has(we.resourceId) && !subIds.has(we.resourceId)) continue;
 
-    const color: CustomerTimelineEvent['color'] =
-      we.status === 'DELIVERED' ? 'blue' :
-      we.status === 'FAILED'    ? 'red'  : 'zinc'
+    const color: CustomerTimelineEvent["color"] =
+      we.status === "DELIVERED"
+        ? "blue"
+        : we.status === "FAILED"
+          ? "red"
+          : "zinc";
 
     const deliveryDetail =
-      we.status === 'DELIVERED'
-        ? `Delivered${we.attempts[0]?.latencyMs != null ? ` · ${we.attempts[0].latencyMs}ms` : ''}`
-        : we.status === 'FAILED' ? 'Delivery failed' : 'Pending'
+      we.status === "DELIVERED"
+        ? `Delivered${we.attempts[0]?.latencyMs != null ? ` · ${we.attempts[0].latencyMs}ms` : ""}`
+        : we.status === "FAILED"
+          ? "Delivery failed"
+          : "Pending";
 
     events.push({
-      id:        `webhook-${we.id}`,
-      kind:      'webhook',
-      label:     we.type,
-      detail:    deliveryDetail,
+      id: `webhook-${we.id}`,
+      kind: "webhook",
+      label: we.type,
+      detail: deliveryDetail,
       timestamp: we.timestamp,
       color,
-      href:      '/dashboard/webhooks',
-    })
+      href: "/dashboard/webhooks",
+    });
   }
 
   return events.sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-  )
+  );
 }
 
 // ─── Webhooks ────────────────────────────────────────────────────────────────
@@ -304,24 +349,24 @@ export async function getCustomerTimeline(customer: Customer): Promise<CustomerT
  * shape used by the UI. Parses rawBody to extract payload + resource details.
  */
 function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
-  let payload: Record<string, unknown> = {}
-  let resourceType = ''
-  let resourceId = ''
+  let payload: Record<string, unknown> = {};
+  let resourceType = "";
+  let resourceId = "";
 
   try {
-    payload = JSON.parse(e.rawBody) as Record<string, unknown>
-    resourceType = String(payload.resource_type ?? '')
-    const resource = payload.resource as Record<string, unknown> | undefined
-    resourceId = String(resource?.id ?? '')
+    payload = JSON.parse(e.rawBody) as Record<string, unknown>;
+    resourceType = String(payload.resource_type ?? "");
+    const resource = payload.resource as Record<string, unknown> | undefined;
+    resourceId = String(resource?.id ?? "");
   } catch {
     // malformed body — leave fields empty
   }
 
   const status: WebhookDeliveryStatus = e.forwarded
-    ? 'DELIVERED'
+    ? "DELIVERED"
     : e.attempts.length > 0
-      ? 'FAILED'
-      : 'PENDING'
+      ? "FAILED"
+      : "PENDING";
 
   const attempts: WebhookDeliveryAttempt[] = e.attempts.map((a) => ({
     timestamp: a.timestamp,
@@ -329,7 +374,7 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     latencyMs: a.latencyMs,
     url: a.targetUrl,
     error: a.error,
-  }))
+  }));
 
   return {
     id: e.id,
@@ -341,7 +386,7 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     retries: Math.max(0, e.attempts.length - 1),
     payload,
     attempts,
-  }
+  };
 }
 
 /**
@@ -360,20 +405,20 @@ export async function listWebhookEvents(): Promise<WebhookEvent[]> {
   const [stored, synced] = await Promise.all([
     getEvents().catch(() => []),
     hasSynced().catch(() => false),
-  ])
+  ]);
 
   if (synced) {
-    return stored.filter((e) => !isMockEvent(e)).map(toWebhookEvent)
+    return stored.filter((e) => !isMockEvent(e)).map(toWebhookEvent);
   }
-  if (stored.length > 0) return stored.map(toWebhookEvent)
-  return mockWebhookEvents
+  if (stored.length > 0) return stored.map(toWebhookEvent);
+  return mockWebhookEvents;
 }
 
 export async function listWebhookEndpoints(): Promise<WebhookEndpoint[]> {
   if (await hasSyncedWebhookEndpoints().catch(() => false)) {
-    return getSyncedWebhookEndpoints()
+    return getSyncedWebhookEndpoints();
   }
-  return mockWebhookEndpoints
+  return mockWebhookEndpoints;
 }
 
 // ─── Stats ───────────────────────────────────────────────────────────────────
@@ -388,30 +433,44 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     hasSyncedTransactions().catch(() => false),
     hasSyncedPlans().catch(() => false),
     getEvents().catch(() => []),
-  ])
+  ]);
 
   // Before any sync — return full mock stats
-  if (!synced) return mockStats
+  if (!synced) return mockStats;
 
   // Compute webhook success rate from the last 30 received tunnel events
-  const recent = webhookEvents.slice(0, 30)
-  const webhookSuccessRate = recent.length > 0
-    ? Math.round((recent.filter((e) => e.forwarded).length / recent.length) * 100)
-    : 0
+  const recent = webhookEvents.slice(0, 30);
+  const webhookSuccessRate =
+    recent.length > 0
+      ? Math.round(
+          (recent.filter((e) => e.forwarded).length / recent.length) * 100,
+        )
+      : 0;
 
   // Revenue + order count from synced transactions
-  const orders           = hasTx ? await getSyncedTransactions() : []
-  const totalRevenue     = orders.reduce((s, o) => s + (o.status === 'COMPLETED' ? o.amount : 0), 0)
-  const successfulOrders = orders.filter((o) => o.status === 'COMPLETED').length
-  const currency         = orders[0]?.currency ?? 'USD'
+  const orders = hasTx ? await getSyncedTransactions() : [];
+  const totalRevenue = orders.reduce(
+    (s, o) => s + (o.status === "COMPLETED" ? o.amount : 0),
+    0,
+  );
+  const successfulOrders = orders.filter(
+    (o) => o.status === "COMPLETED",
+  ).length;
+  const currency = orders[0]?.currency ?? "USD";
 
   // Active subscription count from synced plans (PayPal doesn't expose per-sub counts via API)
-  const plans                = hasPl ? await getSyncedPlans() : []
-  const activeSubscriptions  = plans
-    .filter((p) => p.status === 'ACTIVE')
-    .reduce((s, p) => s + p.subscribers, 0)
+  const plans = hasPl ? await getSyncedPlans() : [];
+  const activeSubscriptions = plans
+    .filter((p) => p.status === "ACTIVE")
+    .reduce((s, p) => s + p.subscribers, 0);
 
-  return { totalRevenue, successfulOrders, activeSubscriptions, webhookSuccessRate, currency }
+  return {
+    totalRevenue,
+    successfulOrders,
+    activeSubscriptions,
+    webhookSuccessRate,
+    currency,
+  };
 }
 
 // ─── API Logs ─────────────────────────────────────────────────────────────────
@@ -421,8 +480,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
  * intercept or store them. Returns mock only before first sync.
  */
 export async function listApiLogs(): Promise<ApiLog[]> {
-  if (await hasSynced().catch(() => false)) return []
-  return mockApiLogs
+  if (await hasSynced().catch(() => false)) return [];
+  return mockApiLogs;
 }
 
 // ─── Order timelines ─────────────────────────────────────────────────────────
@@ -438,99 +497,99 @@ function buildTimeline(
   order: Order,
   allWebhookEvents: ReturnType<typeof toWebhookEvent>[],
 ): OrderTimelineEvent[] {
-  const events: OrderTimelineEvent[] = []
+  const events: OrderTimelineEvent[] = [];
 
   // 1. Order created — always present
   events.push({
-    label:     'Order created',
-    detail:    `Intent: ${order.intent} · ${fmtCurrency(order.amount, order.currency)}`,
+    label: "Order created",
+    detail: `Intent: ${order.intent} · ${fmtCurrency(order.amount, order.currency)}`,
     timestamp: order.createdAt,
-    type:      'info',
-  })
+    type: "info",
+  });
 
   // 2. Status-derived events (best approximation without per-event timestamps)
-  if (order.status === 'COMPLETED') {
+  if (order.status === "COMPLETED") {
     events.push({
-      label:     'Payment captured',
-      detail:    `${fmtCurrency(order.amount, order.currency)} captured`,
+      label: "Payment captured",
+      detail: `${fmtCurrency(order.amount, order.currency)} captured`,
       timestamp: order.createdAt,
-      type:      'success',
-    })
-  } else if (order.status === 'REFUNDED') {
+      type: "success",
+    });
+  } else if (order.status === "REFUNDED") {
     events.push({
-      label:     'Payment captured',
-      detail:    `${fmtCurrency(order.amount, order.currency)} captured`,
+      label: "Payment captured",
+      detail: `${fmtCurrency(order.amount, order.currency)} captured`,
       timestamp: order.createdAt,
-      type:      'success',
-    })
+      type: "success",
+    });
     events.push({
-      label:     'Refund issued',
-      detail:    `Full refund of ${fmtCurrency(order.amount, order.currency)}`,
+      label: "Refund issued",
+      detail: `Full refund of ${fmtCurrency(order.amount, order.currency)}`,
       timestamp: order.createdAt,
-      type:      'error',
-    })
-  } else if (order.status === 'VOIDED') {
+      type: "error",
+    });
+  } else if (order.status === "VOIDED") {
     events.push({
-      label:     'Authorization voided',
-      detail:    'Voided before capture',
+      label: "Authorization voided",
+      detail: "Voided before capture",
       timestamp: order.createdAt,
-      type:      'error',
-    })
-  } else if (order.status === 'DECLINED') {
+      type: "error",
+    });
+  } else if (order.status === "DECLINED") {
     events.push({
-      label:     'Capture failed',
-      detail:    'Card declined by issuer',
+      label: "Capture failed",
+      detail: "Card declined by issuer",
       timestamp: order.createdAt,
-      type:      'error',
-    })
-  } else if (order.status === 'PENDING') {
+      type: "error",
+    });
+  } else if (order.status === "PENDING") {
     events.push({
-      label:     'Awaiting payer approval',
+      label: "Awaiting payer approval",
       timestamp: order.createdAt,
-      type:      'info',
-    })
+      type: "info",
+    });
   }
 
   // 3. Enrich with matching webhook events received via the tunnel
-  const related = allWebhookEvents.filter((e) => e.resourceId === order.id)
+  const related = allWebhookEvents.filter((e) => e.resourceId === order.id);
   for (const we of related) {
-    const latency = we.attempts[0]?.latencyMs
+    const latency = we.attempts[0]?.latencyMs;
     events.push({
-      label:     'Webhook fired',
-      detail:    `${we.type} → ${we.status}${latency ? ` (${latency}ms)` : ''}`,
+      label: "Webhook fired",
+      detail: `${we.type} → ${we.status}${latency ? ` (${latency}ms)` : ""}`,
       timestamp: we.timestamp,
-      type:      'webhook',
-    })
+      type: "webhook",
+    });
   }
 
   return events.sort(
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
-  )
+  );
 }
 
 export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
-  const synced = await hasSyncedTransactions().catch(() => false)
+  const synced = await hasSyncedTransactions().catch(() => false);
 
   // Pre-sync: return mock orders with their pre-baked mock timelines
   if (!synced) {
-    const orders = await listOrders()
+    const orders = await listOrders();
     return orders.map((order) => ({
       ...order,
       timeline: mockOrderTimelines[order.id] ?? [],
-    }))
+    }));
   }
 
   // Post-sync: build real timelines from order status + received webhook events
   const [orders, webhookEvents] = await Promise.all([
     getSyncedTransactions(),
     getEvents().catch(() => []),
-  ])
-  const mappedEvents = webhookEvents.map(toWebhookEvent)
+  ]);
+  const mappedEvents = webhookEvents.map(toWebhookEvent);
 
   return orders.map((order) => ({
     ...order,
     timeline: buildTimeline(order, mappedEvents),
-  }))
+  }));
 }
 
 // ─── Health checks ───────────────────────────────────────────────────────────
@@ -540,133 +599,158 @@ export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
  * Re-runs on every page load — refresh the page to re-check.
  */
 export async function getHealthChecks(): Promise<HealthCheck[]> {
-  const checks: HealthCheck[] = []
-  const credOk = hasCredentials()
-  const env    = getEnvironment()
+  const checks: HealthCheck[] = [];
+  const credOk = hasCredentials();
+  const env = getEnvironment();
 
   // 1. Credentials
   checks.push({
-    id:          'credentials',
-    label:       'Credentials configured',
-    description: 'PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are present in your environment.',
-    status:      credOk ? 'pass' : 'fail',
-    detail:      credOk
+    id: "credentials",
+    label: "Credentials configured",
+    description:
+      "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are present in your environment.",
+    status: credOk ? "pass" : "fail",
+    detail: credOk
       ? `Client ID detected · Environment: ${env}`
-      : 'Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to your .env file.',
-    fixUrl:   credOk ? undefined : '/dashboard/settings',
-    fixLabel: credOk ? undefined : 'Open Settings',
-  })
+      : "Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to your .env file.",
+    fixUrl: credOk ? undefined : "/dashboard/settings",
+    fixLabel: credOk ? undefined : "Open Settings",
+  });
 
   // 2. Environment
   checks.push({
-    id:          'environment',
-    label:       env === 'sandbox' ? 'Sandbox environment active' : 'Live environment active',
-    description: env === 'sandbox'
-      ? 'Confirms you are running against the sandbox API — safe for development.'
-      : 'You are running against the live PayPal API. Real money will be processed.',
-    status: env === 'sandbox' ? 'pass' : 'warn',
-    detail: env === 'sandbox'
-      ? 'PAYPAL_ENVIRONMENT=sandbox · Safe for development'
-      : 'PAYPAL_ENVIRONMENT=live · Real transactions will be processed',
-  })
+    id: "environment",
+    label:
+      env === "sandbox"
+        ? "Sandbox environment active"
+        : "Live environment active",
+    description:
+      env === "sandbox"
+        ? "Confirms you are running against the sandbox API — safe for development."
+        : "You are running against the live PayPal API. Real money will be processed.",
+    status: env === "sandbox" ? "pass" : "warn",
+    detail:
+      env === "sandbox"
+        ? "PAYPAL_ENVIRONMENT=sandbox · Safe for development"
+        : "PAYPAL_ENVIRONMENT=live · Real transactions will be processed",
+  });
 
-  if (!credOk) return checks // can't verify anything else without credentials
+  if (!credOk) return checks; // can't verify anything else without credentials
 
   // 3. OAuth token / API reachability
-  let tokenOk      = false
-  let tokenLatency = 0
+  let tokenOk = false;
+  let tokenLatency = 0;
   try {
-    const start = Date.now()
-    await getPayPalToken()
-    tokenLatency = Date.now() - start
-    tokenOk = true
+    const start = Date.now();
+    await getPayPalToken();
+    tokenLatency = Date.now() - start;
+    tokenOk = true;
   } catch {
     // failed — detail below
   }
 
   checks.push({
-    id:          'api-auth',
-    label:       'PayPal API authentication',
-    description: 'Verifies that your credentials can obtain a valid OAuth access token.',
-    status:      tokenOk ? 'pass' : 'fail',
-    detail:      tokenOk
+    id: "api-auth",
+    label: "PayPal API authentication",
+    description:
+      "Verifies that your credentials can obtain a valid OAuth access token.",
+    status: tokenOk ? "pass" : "fail",
+    detail: tokenOk
       ? `Token exchange succeeded in ${tokenLatency}ms`
-      : 'Token exchange failed — check your Client ID and Secret are correct.',
-    fixUrl:   tokenOk ? undefined : 'https://developer.paypal.com/api/rest/#link-getclientidandclientsecret',
-    fixLabel: tokenOk ? undefined : 'PayPal credentials guide',
-  })
+      : "Token exchange failed — check your Client ID and Secret are correct.",
+    fixUrl: tokenOk
+      ? undefined
+      : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",
+    fixLabel: tokenOk ? undefined : "PayPal credentials guide",
+  });
 
   // 4. Webhook endpoints (requires prior sync)
-  const hasEndpoints = await hasSyncedWebhookEndpoints().catch(() => false)
+  const hasEndpoints = await hasSyncedWebhookEndpoints().catch(() => false);
 
   if (hasEndpoints) {
-    const endpoints = await getSyncedWebhookEndpoints().catch(() => [])
-    const allEvents     = endpoints.flatMap((ep) => ep.events)
-    const criticalEvents = ['PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.CAPTURE.DENIED']
-    const missing       = criticalEvents.filter((e) => !allEvents.includes(e))
+    const endpoints = await getSyncedWebhookEndpoints().catch(() => []);
+    const allEvents = endpoints.flatMap((ep) => ep.events);
+    const criticalEvents = [
+      "PAYMENT.CAPTURE.COMPLETED",
+      "PAYMENT.CAPTURE.DENIED",
+    ];
+    const missing = criticalEvents.filter((e) => !allEvents.includes(e));
 
     checks.push({
-      id:          'webhook-endpoints',
-      label:       'Webhook endpoints registered',
-      description: 'At least one webhook endpoint is registered with your PayPal app.',
-      status:      endpoints.length > 0 ? 'pass' : 'warn',
-      detail:      `${endpoints.length} endpoint${endpoints.length !== 1 ? 's' : ''} registered`,
-    })
+      id: "webhook-endpoints",
+      label: "Webhook endpoints registered",
+      description:
+        "At least one webhook endpoint is registered with your PayPal app.",
+      status: endpoints.length > 0 ? "pass" : "warn",
+      detail: `${endpoints.length} endpoint${endpoints.length !== 1 ? "s" : ""} registered`,
+    });
 
     checks.push({
-      id:          'critical-events',
-      label:       'Critical event types subscribed',
-      description: 'Endpoints should subscribe to PAYMENT.CAPTURE.COMPLETED and PAYMENT.CAPTURE.DENIED at minimum.',
-      status:      missing.length === 0 ? 'pass' : 'warn',
-      detail:      missing.length === 0
-        ? 'All critical event types are subscribed'
-        : `Missing on registered endpoints: ${missing.join(', ')}`,
-      fixUrl:   missing.length > 0 ? 'https://developer.paypal.com/api/rest/webhooks/event-names/' : undefined,
-      fixLabel: missing.length > 0 ? 'View all event names' : undefined,
-    })
+      id: "critical-events",
+      label: "Critical event types subscribed",
+      description:
+        "Endpoints should subscribe to PAYMENT.CAPTURE.COMPLETED and PAYMENT.CAPTURE.DENIED at minimum.",
+      status: missing.length === 0 ? "pass" : "warn",
+      detail:
+        missing.length === 0
+          ? "All critical event types are subscribed"
+          : `Missing on registered endpoints: ${missing.join(", ")}`,
+      fixUrl:
+        missing.length > 0
+          ? "https://developer.paypal.com/api/rest/webhooks/event-names/"
+          : undefined,
+      fixLabel: missing.length > 0 ? "View all event names" : undefined,
+    });
   } else {
     checks.push({
-      id:          'webhook-endpoints',
-      label:       'Webhook endpoints (not synced)',
-      description: 'Sync your PayPal data to verify registered webhook endpoints.',
-      status:      'warn',
-      detail:      'Click Sync in the header to check your registered endpoints.',
-    })
+      id: "webhook-endpoints",
+      label: "Webhook endpoints (not synced)",
+      description:
+        "Sync your PayPal data to verify registered webhook endpoints.",
+      status: "warn",
+      detail: "Click Sync in the header to check your registered endpoints.",
+    });
   }
 
   // 5. Recent webhook delivery success rate (from tunnel proxy events)
-  const recentEvents = await getEvents().catch(() => [])
+  const recentEvents = await getEvents().catch(() => []);
   if (recentEvents.length > 0) {
-    const sample  = recentEvents.slice(0, 10)
-    const failed  = sample.filter((e) => !e.forwarded && e.attempts.length > 0)
-    const rate    = Math.round(((sample.length - failed.length) / sample.length) * 100)
+    const sample = recentEvents.slice(0, 10);
+    const failed = sample.filter((e) => !e.forwarded && e.attempts.length > 0);
+    const rate = Math.round(
+      ((sample.length - failed.length) / sample.length) * 100,
+    );
 
     checks.push({
-      id:          'webhook-delivery',
-      label:       'Recent webhook deliveries',
-      description: 'Checks that your last 10 received events were forwarded successfully.',
-      status:      failed.length === 0 ? 'pass' : failed.length <= 2 ? 'warn' : 'fail',
-      detail:      failed.length === 0
-        ? `All ${sample.length} recent events forwarded successfully`
-        : `${failed.length} failed in last ${sample.length} events · ${rate}% success rate`,
-      fixUrl:   failed.length > 0 ? '/dashboard/webhooks' : undefined,
-      fixLabel: failed.length > 0 ? 'View in Webhooks' : undefined,
-    })
+      id: "webhook-delivery",
+      label: "Recent webhook deliveries",
+      description:
+        "Checks that your last 10 received events were forwarded successfully.",
+      status:
+        failed.length === 0 ? "pass" : failed.length <= 2 ? "warn" : "fail",
+      detail:
+        failed.length === 0
+          ? `All ${sample.length} recent events forwarded successfully`
+          : `${failed.length} failed in last ${sample.length} events · ${rate}% success rate`,
+      fixUrl: failed.length > 0 ? "/dashboard/webhooks" : undefined,
+      fixLabel: failed.length > 0 ? "View in Webhooks" : undefined,
+    });
   }
 
   // 6. Forward URL
-  const fwdConfigured = hasForwardUrl()
+  const fwdConfigured = hasForwardUrl();
   checks.push({
-    id:          'forward-url',
-    label:       'Webhook forward target',
-    description: 'STUDIO_FORWARD_URL tells Studio where to forward received PayPal webhooks.',
-    status:      fwdConfigured ? 'pass' : 'warn',
-    detail:      fwdConfigured
+    id: "forward-url",
+    label: "Webhook forward target",
+    description:
+      "STUDIO_FORWARD_URL tells Studio where to forward received PayPal webhooks.",
+    status: fwdConfigured ? "pass" : "warn",
+    detail: fwdConfigured
       ? `Forwarding to: ${getForwardUrl()}`
-      : 'Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.',
-    fixUrl:   fwdConfigured ? undefined : '/dashboard/settings',
-    fixLabel: fwdConfigured ? undefined : 'Open Settings',
-  })
+      : "Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.",
+    fixUrl: fwdConfigured ? undefined : "/dashboard/settings",
+    fixLabel: fwdConfigured ? undefined : "Open Settings",
+  });
 
-  return checks
+  return checks;
 }

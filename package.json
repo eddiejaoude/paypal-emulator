@@ -7,6 +7,9 @@
     "build": "next build",
     "start": "next start -p 2999",
     "lint": "eslint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky",
     "postinstall": "node scripts/postinstall.cjs"
   },
   "dependencies": {
@@ -23,6 +26,8 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
+    "husky": "^9.1.7",
+    "prettier": "3.8.4",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

@@ -1,21 +1,21 @@
-'use client'
+"use client";
 
-import { useRouter } from 'next/navigation'
+import { useRouter } from "next/navigation";
 
 interface Props {
-  href: string
-  children: React.ReactNode
-  className?: string
+  href: string;
+  children: React.ReactNode;
+  className?: string;
 }
 
 export function ClickableTr({ href, children, className }: Props) {
-  const router = useRouter()
+  const router = useRouter();
   return (
     <tr
-      className={`cursor-pointer ${className ?? ''}`}
+      className={`cursor-pointer ${className ?? ""}`}
       onClick={() => router.push(href)}
     >
       {children}
     </tr>
-  )
+  );
 }

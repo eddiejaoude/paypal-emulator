@@ -1,103 +1,111 @@
-'use client'
+"use client";
 
-import React, { useState, useTransition } from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from '@/types'
-import type { SandboxResult, SandboxResource } from '@/app/actions/sandbox'
-import type { SimulatableEvent } from '@/app/dashboard/sandbox/page'
+import React, { useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from "@/types";
+import type { SandboxResult, SandboxResource } from "@/app/actions/sandbox";
+import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
   sandboxCreateSubscription,
   sandboxSimulateWebhook,
   sandboxFireMockWebhook,
-} from '@/app/actions/sandbox'
+} from "@/app/actions/sandbox";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Props {
-  plans:       BillingPlan[]
-  endpoints:   WebhookEndpoint[]
-  events:      readonly SimulatableEvent[]
-  forwardUrl:  string
-  orders:      Order[]
-  subscribers: Subscriber[]
+  plans: BillingPlan[];
+  endpoints: WebhookEndpoint[];
+  events: readonly SimulatableEvent[];
+  forwardUrl: string;
+  orders: Order[];
+  subscribers: Subscriber[];
 }
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
 
 /** Payment events use an order resource; subscription events use a subscription. */
-function getResourceCategory(eventType: string): 'order' | 'subscription' {
-  return eventType.startsWith('BILLING.SUBSCRIPTION.') ? 'subscription' : 'order'
+function getResourceCategory(eventType: string): "order" | "subscription" {
+  return eventType.startsWith("BILLING.SUBSCRIPTION.")
+    ? "subscription"
+    : "order";
 }
 
 interface ResourceOption {
-  value: string   // resource id
-  label: string   // display label in the select
-  data:  SandboxResource
+  value: string; // resource id
+  label: string; // display label in the select
+  data: SandboxResource;
 }
 
 function buildResourceOptions(
-  category:    'order' | 'subscription',
-  orders:      Order[],
+  category: "order" | "subscription",
+  orders: Order[],
   subscribers: Subscriber[],
 ): ResourceOption[] {
-  if (category === 'order') {
-    return orders.map((o): ResourceOption => ({
-      value: o.id,
-      label: `…${o.id.slice(-10)}  ·  ${o.customer.length > 28 ? o.customer.slice(0, 28) + '…' : o.customer}  ·  ${o.currency} ${o.amount.toFixed(2)}`,
-      data:  {
-        id:       o.id,
-        type:     'order',
-        amount:   o.amount,
-        currency: o.currency,
-        customer: o.customer,
-        status:   o.status,
-      },
-    }))
+  if (category === "order") {
+    return orders.map(
+      (o): ResourceOption => ({
+        value: o.id,
+        label: `…${o.id.slice(-10)}  ·  ${o.customer.length > 28 ? o.customer.slice(0, 28) + "…" : o.customer}  ·  ${o.currency} ${o.amount.toFixed(2)}`,
+        data: {
+          id: o.id,
+          type: "order",
+          amount: o.amount,
+          currency: o.currency,
+          customer: o.customer,
+          status: o.status,
+        },
+      }),
+    );
   }
 
-  return subscribers.map((s): ResourceOption => ({
-    value: s.id,
-    label: `…${s.id.slice(-10)}  ·  ${s.email.length > 28 ? s.email.slice(0, 28) + '…' : s.email}  ·  ${s.planName}`,
-    data:  {
-      id:       s.id,
-      type:     'subscription',
-      amount:   s.amount,
-      currency: s.currency,
-      customer: s.email,
-      planId:   s.planId,
-      planName: s.planName,
-      status:   s.status,
-    },
-  }))
+  return subscribers.map(
+    (s): ResourceOption => ({
+      value: s.id,
+      label: `…${s.id.slice(-10)}  ·  ${s.email.length > 28 ? s.email.slice(0, 28) + "…" : s.email}  ·  ${s.planName}`,
+      data: {
+        id: s.id,
+        type: "subscription",
+        amount: s.amount,
+        currency: s.currency,
+        customer: s.email,
+        planId: s.planId,
+        planName: s.planName,
+        status: s.status,
+      },
+    }),
+  );
 }
 
 // ─── Shared UI pieces ─────────────────────────────────────────────────────────
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
-    <label className="block text-xs font-medium text-zinc-400">{children}</label>
-  )
+    <label className="block text-xs font-medium text-zinc-400">
+      {children}
+    </label>
+  );
 }
 
 function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-colors focus:border-zinc-500 focus:ring-0 ${props.className ?? ''}`}
+      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-colors focus:border-zinc-500 focus:ring-0 ${props.className ?? ""}`}
     />
-  )
+  );
 }
 
 function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       {...props}
-      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 outline-none transition-colors focus:border-zinc-500 ${props.className ?? ''}`}
+      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 outline-none transition-colors focus:border-zinc-500 ${props.className ?? ""}`}
     />
-  )
+  );
 }
 
 function SubmitButton({
@@ -105,9 +113,9 @@ function SubmitButton({
   label,
   pendingLabel,
 }: {
-  pending: boolean
-  label: string
-  pendingLabel: string
+  pending: boolean;
+  label: string;
+  pendingLabel: string;
 }) {
   return (
     <button
@@ -117,34 +125,51 @@ function SubmitButton({
     >
       {pending && (
         <svg
-          width="12" height="12" viewBox="0 0 16 16" fill="none"
-          aria-hidden className="animate-spin"
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden
+          className="animate-spin"
         >
-          <path d="M14 8A6 6 0 1 1 8 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M8 2l2.5 2.5L8 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M14 8A6 6 0 1 1 8 2"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M8 2l2.5 2.5L8 7"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       )}
       {pending ? pendingLabel : label}
     </button>
-  )
+  );
 }
 
 // ─── Response viewer ──────────────────────────────────────────────────────────
 
 function ResponseViewer({ result }: { result: SandboxResult | null }) {
-  const [reqOpen, setReqOpen] = useState(false)
+  const [reqOpen, setReqOpen] = useState(false);
 
   if (!result) {
     return (
       <div className="flex h-full min-h-[160px] items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40">
         <p className="text-xs text-zinc-700">Response will appear here</p>
       </div>
-    )
+    );
   }
 
   const statusText = result.statusCode
-    ? `${result.statusCode} ${result.statusCode === 201 ? 'Created' : result.statusCode === 202 ? 'Accepted' : result.statusCode === 200 ? 'OK' : 'Error'}`
-    : result.success ? 'OK' : 'Error'
+    ? `${result.statusCode} ${result.statusCode === 201 ? "Created" : result.statusCode === 202 ? "Accepted" : result.statusCode === 200 ? "OK" : "Error"}`
+    : result.success
+      ? "OK"
+      : "Error";
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950 text-xs">
@@ -154,9 +179,13 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
           <span className="flex-shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">
             {result.method}
           </span>
-          <span className="truncate font-mono text-zinc-500">{result.endpoint}</span>
+          <span className="truncate font-mono text-zinc-500">
+            {result.endpoint}
+          </span>
         </div>
-        <span className={`flex-shrink-0 font-mono font-semibold ${result.success ? 'text-green-400' : 'text-red-400'}`}>
+        <span
+          className={`flex-shrink-0 font-mono font-semibold ${result.success ? "text-green-400" : "text-red-400"}`}
+        >
           {statusText}
         </span>
       </div>
@@ -165,9 +194,12 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
       {result.meta && Object.entries(result.meta).length > 0 && (
         <div className="flex flex-wrap gap-2 border-b border-zinc-800 px-4 py-2.5">
           {Object.entries(result.meta).map(([k, v]) => (
-            <div key={k} className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1">
+            <div
+              key={k}
+              className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1"
+            >
               <span className="text-zinc-500">{k}:</span>
-              {k === 'approveUrl' ? (
+              {k === "approveUrl" ? (
                 <a
                   href={v}
                   target="_blank"
@@ -176,14 +208,14 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
                 >
                   Open approval page ↗
                 </a>
-              ) : k === 'orderId' ? (
+              ) : k === "orderId" ? (
                 <Link
                   href={`/dashboard/orders/${v}`}
                   className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                 >
                   {v} →
                 </Link>
-              ) : k === 'subscriptionId' ? (
+              ) : k === "subscriptionId" ? (
                 <Link
                   href={`/dashboard/subscriptions#${v}`}
                   className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
@@ -214,7 +246,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
             className="flex w-full items-center justify-between px-4 py-2 text-zinc-600 hover:text-zinc-400"
           >
             <span>Request body</span>
-            <span className="font-mono">{reqOpen ? '−' : '+'}</span>
+            <span className="font-mono">{reqOpen ? "−" : "+"}</span>
           </button>
           {reqOpen && (
             <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-500">
@@ -231,7 +263,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
         </pre>
       )}
     </div>
-  )
+  );
 }
 
 // ─── Section wrapper ──────────────────────────────────────────────────────────
@@ -242,10 +274,10 @@ function SandboxSection({
   children,
   result,
 }: {
-  title:       string
-  description: string
-  children:    React.ReactNode
-  result:      SandboxResult | null
+  title: string;
+  description: string;
+  children: React.ReactNode;
+  result: SandboxResult | null;
 }) {
   return (
     <section className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -258,47 +290,49 @@ function SandboxSection({
         <ResponseViewer result={result} />
       </div>
     </section>
-  )
+  );
 }
 
 // ─── Orders section ───────────────────────────────────────────────────────────
 
 function OrdersSection() {
-  const router = useRouter()
-  const [createResult, setCreateResult] = useState<SandboxResult | null>(null)
-  const [captureResult, setCaptureResult] = useState<SandboxResult | null>(null)
-  const [captureOrderId, setCaptureOrderId] = useState('')
-  const [activeResult, setActiveResult] = useState<SandboxResult | null>(null)
+  const router = useRouter();
+  const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
+  const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
+    null,
+  );
+  const [captureOrderId, setCaptureOrderId] = useState("");
+  const [activeResult, setActiveResult] = useState<SandboxResult | null>(null);
 
-  const [amount,   setAmount]   = useState('10.00')
-  const [currency, setCurrency] = useState('USD')
-  const [intent,   setIntent]   = useState<'CAPTURE' | 'AUTHORIZE'>('CAPTURE')
+  const [amount, setAmount] = useState("10.00");
+  const [currency, setCurrency] = useState("USD");
+  const [intent, setIntent] = useState<"CAPTURE" | "AUTHORIZE">("CAPTURE");
 
-  const [createPending, startCreate] = useTransition()
-  const [capturePending, startCapture] = useTransition()
+  const [createPending, startCreate] = useTransition();
+  const [capturePending, startCapture] = useTransition();
 
   function handleCreate(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     startCreate(async () => {
-      const res = await sandboxCreateOrder(amount, currency, intent)
-      setCreateResult(res)
-      setActiveResult(res)
+      const res = await sandboxCreateOrder(amount, currency, intent);
+      setCreateResult(res);
+      setActiveResult(res);
       // Auto-fill the order ID for the capture step
       if (res.success && res.meta?.orderId) {
-        setCaptureOrderId(res.meta.orderId)
+        setCaptureOrderId(res.meta.orderId);
       }
-      if (res.success) router.refresh()
-    })
+      if (res.success) router.refresh();
+    });
   }
 
   function handleCapture(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     startCapture(async () => {
-      const res = await sandboxCaptureOrder(captureOrderId)
-      setCaptureResult(res)
-      setActiveResult(res)
-      if (res.success) router.refresh()
-    })
+      const res = await sandboxCaptureOrder(captureOrderId);
+      setCaptureResult(res);
+      setActiveResult(res);
+      if (res.success) router.refresh();
+    });
   }
 
   return (
@@ -326,9 +360,14 @@ function OrdersSection() {
             </div>
             <div>
               <Label>Currency</Label>
-              <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                {['USD', 'EUR', 'GBP', 'CAD', 'AUD'].map((c) => (
-                  <option key={c} value={c}>{c}</option>
+              <Select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+              >
+                {["USD", "EUR", "GBP", "CAD", "AUD"].map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
               </Select>
             </div>
@@ -337,10 +376,16 @@ function OrdersSection() {
             <Label>Intent</Label>
             <Select
               value={intent}
-              onChange={(e) => setIntent(e.target.value as 'CAPTURE' | 'AUTHORIZE')}
+              onChange={(e) =>
+                setIntent(e.target.value as "CAPTURE" | "AUTHORIZE")
+              }
             >
-              <option value="CAPTURE">CAPTURE — charge immediately on approval</option>
-              <option value="AUTHORIZE">AUTHORIZE — reserve funds, capture later</option>
+              <option value="CAPTURE">
+                CAPTURE — charge immediately on approval
+              </option>
+              <option value="AUTHORIZE">
+                AUTHORIZE — reserve funds, capture later
+              </option>
             </Select>
           </div>
           <div>
@@ -351,7 +396,7 @@ function OrdersSection() {
             />
             {createResult?.success && createResult.meta?.approveUrl && (
               <p className="mt-2 text-xs text-zinc-500">
-                Order created. Have your sandbox buyer{' '}
+                Order created. Have your sandbox buyer{" "}
                 <a
                   href={createResult.meta.approveUrl}
                   target="_blank"
@@ -359,7 +404,7 @@ function OrdersSection() {
                   className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
                 >
                   approve it
-                </a>{' '}
+                </a>{" "}
                 then capture below.
               </p>
             )}
@@ -394,34 +439,39 @@ function OrdersSection() {
         </form>
         {captureResult && !captureResult.success && (
           <p className="mt-2 text-xs text-amber-500">
-            Capture requires the order to be in APPROVED status. Make sure your sandbox buyer has
-            approved the order first.
+            Capture requires the order to be in APPROVED status. Make sure your
+            sandbox buyer has approved the order first.
           </p>
         )}
       </div>
     </SandboxSection>
-  )
+  );
 }
 
 // ─── Subscriptions section ────────────────────────────────────────────────────
 
 function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
-  const router = useRouter()
-  const [result, setResult] = useState<SandboxResult | null>(null)
-  const [planId,     setPlanId]     = useState(plans[0]?.id ?? '')
-  const [email,      setEmail]      = useState('sb-buyer@personal.example.com')
-  const [givenName,  setGivenName]  = useState('Test')
-  const [surname,    setSurname]    = useState('Buyer')
+  const router = useRouter();
+  const [result, setResult] = useState<SandboxResult | null>(null);
+  const [planId, setPlanId] = useState(plans[0]?.id ?? "");
+  const [email, setEmail] = useState("sb-buyer@personal.example.com");
+  const [givenName, setGivenName] = useState("Test");
+  const [surname, setSurname] = useState("Buyer");
 
-  const [pending, startTransition] = useTransition()
+  const [pending, startTransition] = useTransition();
 
   function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     startTransition(async () => {
-      const res = await sandboxCreateSubscription(planId, email, givenName, surname)
-      setResult(res)
-      if (res.success) router.refresh()
-    })
+      const res = await sandboxCreateSubscription(
+        planId,
+        email,
+        givenName,
+        surname,
+      );
+      setResult(res);
+      if (res.success) router.refresh();
+    });
   }
 
   if (plans.length === 0) {
@@ -436,7 +486,8 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
         <div className="flex items-center gap-3 px-5 py-6">
           <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
           <p className="text-xs text-zinc-500">
-            No active billing plans found. Sync your PayPal data first, or create a plan in the{' '}
+            No active billing plans found. Sync your PayPal data first, or
+            create a plan in the{" "}
             <a
               href="https://developer.paypal.com/dashboard/"
               target="_blank"
@@ -449,7 +500,7 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
           </p>
         </div>
       </section>
-    )
+    );
   }
 
   return (
@@ -504,7 +555,7 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
           />
           {result?.success && result.meta?.approveUrl && (
             <p className="mt-2 text-xs text-zinc-500">
-              Subscription created. Have your sandbox buyer{' '}
+              Subscription created. Have your sandbox buyer{" "}
               <a
                 href={result.meta.approveUrl}
                 target="_blank"
@@ -512,14 +563,14 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
                 className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
               >
                 approve it
-              </a>{' '}
+              </a>{" "}
               to activate.
             </p>
           )}
         </div>
       </form>
     </SandboxSection>
-  )
+  );
 }
 
 // ─── Webhook simulator section ────────────────────────────────────────────────
@@ -531,50 +582,62 @@ function WebhookSection({
   orders,
   subscribers,
 }: {
-  endpoints:   WebhookEndpoint[]
-  events:      readonly SimulatableEvent[]
-  forwardUrl:  string
-  orders:      Order[]
-  subscribers: Subscriber[]
+  endpoints: WebhookEndpoint[];
+  events: readonly SimulatableEvent[];
+  forwardUrl: string;
+  orders: Order[];
+  subscribers: Subscriber[];
 }) {
-  const [result,     setResult]     = useState<SandboxResult | null>(null)
-  const [eventType,  setEventType]  = useState<string>(events[0]?.value ?? '')
-  const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? '')
+  const [result, setResult] = useState<SandboxResult | null>(null);
+  const [eventType, setEventType] = useState<string>(events[0]?.value ?? "");
+  const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? "");
 
-  const [mockPending, startMock] = useTransition()
-  const [pingPending, startPing] = useTransition()
+  const [mockPending, startMock] = useTransition();
+  const [pingPending, startPing] = useTransition();
 
   // Resource picker — always shown, always feeds real data into the mock payload
-  const resourceCategory = getResourceCategory(eventType)
-  const resourceOptions  = buildResourceOptions(resourceCategory, orders, subscribers)
-  const [selectedResourceId, setSelectedResourceId] = useState<string>(resourceOptions[0]?.value ?? '')
+  const resourceCategory = getResourceCategory(eventType);
+  const resourceOptions = buildResourceOptions(
+    resourceCategory,
+    orders,
+    subscribers,
+  );
+  const [selectedResourceId, setSelectedResourceId] = useState<string>(
+    resourceOptions[0]?.value ?? "",
+  );
 
-  const hasEndpoint = endpoints.length > 0
-  const hasForward  = !!forwardUrl
+  const hasEndpoint = endpoints.length > 0;
+  const hasForward = !!forwardUrl;
 
   function handleEventTypeChange(newType: string) {
-    setEventType(newType)
+    setEventType(newType);
     if (getResourceCategory(newType) !== resourceCategory) {
-      const newOptions = buildResourceOptions(getResourceCategory(newType), orders, subscribers)
-      setSelectedResourceId(newOptions[0]?.value ?? '')
+      const newOptions = buildResourceOptions(
+        getResourceCategory(newType),
+        orders,
+        subscribers,
+      );
+      setSelectedResourceId(newOptions[0]?.value ?? "");
     }
   }
 
   // Primary: direct mock POST seeded with real resource data
   function handleMockSubmit(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     startMock(async () => {
-      const resource = resourceOptions.find((o) => o.value === selectedResourceId)?.data
-      setResult(await sandboxFireMockWebhook(eventType, resource))
-    })
+      const resource = resourceOptions.find(
+        (o) => o.value === selectedResourceId,
+      )?.data;
+      setResult(await sandboxFireMockWebhook(eventType, resource));
+    });
   }
 
   // Secondary: ask PayPal to ping the registered endpoint (tests delivery + signatures)
   function handlePing(e: React.FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     startPing(async () => {
-      setResult(await sandboxSimulateWebhook(endpointId, eventType))
-    })
+      setResult(await sandboxSimulateWebhook(endpointId, eventType));
+    });
   }
 
   return (
@@ -584,15 +647,19 @@ function WebhookSection({
       result={result}
     >
       <div className="flex flex-col gap-5">
-
         {/* ── Primary: mock event with real data ── */}
         <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
           {/* Event type */}
           <div>
             <Label>Event type</Label>
-            <Select value={eventType} onChange={(e) => handleEventTypeChange(e.target.value)}>
+            <Select
+              value={eventType}
+              onChange={(e) => handleEventTypeChange(e.target.value)}
+            >
               {events.map((ev) => (
-                <option key={ev.value} value={ev.value}>{ev.value}</option>
+                <option key={ev.value} value={ev.value}>
+                  {ev.value}
+                </option>
               ))}
             </Select>
           </div>
@@ -600,7 +667,7 @@ function WebhookSection({
           {/* Resource picker */}
           <div>
             <Label>
-              {resourceCategory === 'order' ? 'Order' : 'Subscription'}{' '}
+              {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
               <span className="text-zinc-600">— embedded in payload</span>
             </Label>
             {resourceOptions.length > 0 ? (
@@ -610,20 +677,25 @@ function WebhookSection({
                   onChange={(e) => setSelectedResourceId(e.target.value)}
                 >
                   {resourceOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
                   ))}
                 </Select>
                 <p className="mt-1.5 text-[11px] text-zinc-600">
-                  Payload will include this {resourceCategory === 'order'
+                  Payload will include this{" "}
+                  {resourceCategory === "order"
                     ? "order's ID, amount, and customer email"
-                    : "subscription's ID, plan ID, and subscriber email"}.
+                    : "subscription's ID, plan ID, and subscriber email"}
+                  .
                 </p>
               </>
             ) : (
               <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
                 <p className="text-xs text-zinc-500">
-                  No {resourceCategory === 'order' ? 'orders' : 'subscriptions'} in Studio yet —
-                  a mock resource ID will be used. Sync your PayPal data to pick a real one.
+                  No {resourceCategory === "order" ? "orders" : "subscriptions"}{" "}
+                  in Studio yet — a mock resource ID will be used. Sync your
+                  PayPal data to pick a real one.
                 </p>
               </div>
             )}
@@ -638,12 +710,13 @@ function WebhookSection({
             />
             {hasForward ? (
               <p className="mt-1.5 text-[11px] text-zinc-600">
-                POSTing directly to <span className="font-mono">{forwardUrl}</span>
+                POSTing directly to{" "}
+                <span className="font-mono">{forwardUrl}</span>
               </p>
             ) : (
               <p className="mt-1.5 text-[11px] text-amber-600">
-                Set <code className="font-mono">STUDIO_FORWARD_URL</code> in your .env so Studio
-                knows where to deliver this event.
+                Set <code className="font-mono">STUDIO_FORWARD_URL</code> in
+                your .env so Studio knows where to deliver this event.
               </p>
             )}
           </div>
@@ -659,16 +732,22 @@ function WebhookSection({
                   Test endpoint reachability
                 </p>
                 <p className="mt-1 text-[11px] text-zinc-600">
-                  Ask PayPal to deliver a simulated event to your registered endpoint. Useful for
-                  verifying webhook signature validation end-to-end. PayPal generates the payload —
-                  resource IDs won't match Studio data.
+                  Ask PayPal to deliver a simulated event to your registered
+                  endpoint. Useful for verifying webhook signature validation
+                  end-to-end. PayPal generates the payload — resource IDs
+                  won&apos;t match Studio data.
                 </p>
               </div>
               <div>
                 <Label>Registered endpoint</Label>
-                <Select value={endpointId} onChange={(e) => setEndpointId(e.target.value)}>
+                <Select
+                  value={endpointId}
+                  onChange={(e) => setEndpointId(e.target.value)}
+                >
                   {endpoints.map((ep) => (
-                    <option key={ep.id} value={ep.id}>{ep.url}</option>
+                    <option key={ep.id} value={ep.id}>
+                      {ep.url}
+                    </option>
                   ))}
                 </Select>
               </div>
@@ -679,12 +758,30 @@ function WebhookSection({
                   className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
                 >
                   {pingPending && (
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden className="animate-spin">
-                      <path d="M14 8A6 6 0 1 1 8 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                      <path d="M8 2l2.5 2.5L8 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      aria-hidden
+                      className="animate-spin"
+                    >
+                      <path
+                        d="M14 8A6 6 0 1 1 8 2"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M8 2l2.5 2.5L8 7"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
                     </svg>
                   )}
-                  {pingPending ? 'Pinging…' : 'Ping endpoint via PayPal →'}
+                  {pingPending ? "Pinging…" : "Ping endpoint via PayPal →"}
                 </button>
               </div>
             </form>
@@ -692,12 +789,19 @@ function WebhookSection({
         )}
       </div>
     </SandboxSection>
-  )
+  );
 }
 
 // ─── Root component ───────────────────────────────────────────────────────────
 
-export function SandboxClient({ plans, endpoints, events, forwardUrl, orders, subscribers }: Props) {
+export function SandboxClient({
+  plans,
+  endpoints,
+  events,
+  forwardUrl,
+  orders,
+  subscribers,
+}: Props) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-2">
@@ -718,5 +822,5 @@ export function SandboxClient({ plans, endpoints, events, forwardUrl, orders, su
         subscribers={subscribers}
       />
     </div>
-  )
+  );
 }

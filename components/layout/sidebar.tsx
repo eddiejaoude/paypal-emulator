@@ -1,98 +1,229 @@
-'use client'
+"use client";
 
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
-import type { ActivityItem } from '@/types'
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { ActivityItem } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
 function IconOverview() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="1" y="1" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="9" y="1" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="1" y="9" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="9" y="9" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+      <rect
+        x="1"
+        y="1"
+        width="6"
+        height="6"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="9"
+        y="1"
+        width="6"
+        height="6"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="1"
+        y="9"
+        width="6"
+        height="6"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <rect
+        x="9"
+        y="9"
+        width="6"
+        height="6"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
     </svg>
-  )
+  );
 }
 
 function IconOrders() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="1" y="4" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M5 4V3a3 3 0 0 1 6 0v1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M5 9h6M5 11.5h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <rect
+        x="1"
+        y="4"
+        width="14"
+        height="10"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M5 4V3a3 3 0 0 1 6 0v1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M5 9h6M5 11.5h3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconSubscriptions() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M14 8A6 6 0 1 1 8 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M8 2l2.5 2.5L8 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M8 8v.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path
+        d="M14 8A6 6 0 1 1 8 2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 2l2.5 2.5L8 7"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 8v.01"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconWebhooks() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 1v4M8 11v4M1 8h4M11 8h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M8 1v4M8 11v4M1 8h4M11 8h4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
       <circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5" />
     </svg>
-  )
+  );
 }
 
 function IconLogs() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="1" y="2" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M4 6h8M4 8.5h5M4 11h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <rect
+        x="1"
+        y="2"
+        width="14"
+        height="12"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M4 6h8M4 8.5h5M4 11h6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconHealth() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 14s-6-3.5-6-8a6 6 0 0 1 12 0c0 4.5-6 8-6 8Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M5.5 8h1.5l1-2 1.5 4 1-2H12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M8 14s-6-3.5-6-8a6 6 0 0 1 12 0c0 4.5-6 8-6 8Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M5.5 8h1.5l1-2 1.5 4 1-2H12"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconSandbox() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M6 1h4v5.5l2.5 7.5H3.5L6 6.5V1Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M4.5 10.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M6 1h4v5.5l2.5 7.5H3.5L6 6.5V1Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M4.5 10.5h7"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconAccounts() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
       <circle cx="8" cy="5.5" r="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M2 13.5c0-2.485 2.686-4.5 6-4.5s6 2.015 6 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="12" cy="5.5" r="1.5" stroke="currentColor" strokeWidth="1.2" />
-      <path d="M14 11c1 .5 1.5 1.2 1.5 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+      <path
+        d="M2 13.5c0-2.485 2.686-4.5 6-4.5s6 2.015 6 4.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <circle
+        cx="12"
+        cy="5.5"
+        r="1.5"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+      <path
+        d="M14 11c1 .5 1.5 1.2 1.5 2"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconCustomers() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
       <circle cx="6" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M1 13c0-2.21 2.239-4 5-4s5 1.79 5 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M11.5 8.5a2.5 2.5 0 0 0 0-5M15 13c0-2 -1.5-3.5-3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M1 13c0-2.21 2.239-4 5-4s5 1.79 5 4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M11.5 8.5a2.5 2.5 0 0 0 0-5M15 13c0-2 -1.5-3.5-3.5-3.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconSettings() {
@@ -106,45 +237,51 @@ function IconSettings() {
         strokeLinecap="round"
       />
     </svg>
-  )
+  );
 }
 
 // ─── Nav config ──────────────────────────────────────────────────────────────
 
 const navItems = [
-  { href: '/dashboard',               label: 'Overview',      icon: <IconOverview /> },
-  { href: '/dashboard/orders',        label: 'Orders',        icon: <IconOrders /> },
-  { href: '/dashboard/subscriptions', label: 'Subscriptions', icon: <IconSubscriptions /> },
-  { href: '/dashboard/customers',     label: 'Customers',     icon: <IconCustomers /> },
-  { href: '/dashboard/webhooks',      label: 'Webhooks',      icon: <IconWebhooks /> },
-  { href: '/dashboard/logs',          label: 'Sync History',  icon: <IconLogs /> },
-  { href: '/dashboard/health',        label: 'Health',        icon: <IconHealth /> },
-  { href: '/dashboard/sandbox',       label: 'Sandbox',       icon: <IconSandbox /> },
-  { href: '/dashboard/accounts',      label: 'Accounts',      icon: <IconAccounts /> },
-]
+  { href: "/dashboard", label: "Overview", icon: <IconOverview /> },
+  { href: "/dashboard/orders", label: "Orders", icon: <IconOrders /> },
+  {
+    href: "/dashboard/subscriptions",
+    label: "Subscriptions",
+    icon: <IconSubscriptions />,
+  },
+  { href: "/dashboard/customers", label: "Customers", icon: <IconCustomers /> },
+  { href: "/dashboard/webhooks", label: "Webhooks", icon: <IconWebhooks /> },
+  { href: "/dashboard/logs", label: "Sync History", icon: <IconLogs /> },
+  { href: "/dashboard/health", label: "Health", icon: <IconHealth /> },
+  { href: "/dashboard/sandbox", label: "Sandbox", icon: <IconSandbox /> },
+  { href: "/dashboard/accounts", label: "Accounts", icon: <IconAccounts /> },
+];
 
 // ─── Activity feed ────────────────────────────────────────────────────────────
 
 function timeAgo(iso: string): string {
-  const diffMs   = Date.now() - new Date(iso).getTime()
-  const diffMins = Math.floor(diffMs / 60000)
-  if (diffMins < 60) return `${diffMins}m ago`
-  const diffHrs = Math.floor(diffMins / 60)
-  if (diffHrs < 24) return `${diffHrs}h ago`
-  return `${Math.floor(diffHrs / 24)}d ago`
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHrs = Math.floor(diffMins / 60);
+  if (diffHrs < 24) return `${diffHrs}h ago`;
+  return `${Math.floor(diffHrs / 24)}d ago`;
 }
 
 function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
-  const [items, setItems] = useState<ActivityItem[]>(initialItems)
+  const [items, setItems] = useState<ActivityItem[]>(initialItems);
 
   // Adopt fresh server-rendered data when the layout re-renders with new items
   // (e.g. after router.refresh()). Done during render — React's recommended way
   // to reset state from a changed prop, without a setState-in-effect cascade.
-  const [serverKey, setServerKey] = useState(() => JSON.stringify(initialItems))
-  const nextKey = JSON.stringify(initialItems)
+  const [serverKey, setServerKey] = useState(() =>
+    JSON.stringify(initialItems),
+  );
+  const nextKey = JSON.stringify(initialItems);
   if (nextKey !== serverKey) {
-    setServerKey(nextKey)
-    setItems(initialItems)
+    setServerKey(nextKey);
+    setItems(initialItems);
   }
 
   // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
@@ -154,15 +291,15 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
   useEffect(() => {
     const refetch = async () => {
       try {
-        const res = await fetch('/api/studio/activity', { cache: 'no-store' })
-        if (res.ok) setItems(await res.json() as ActivityItem[])
+        const res = await fetch("/api/studio/activity", { cache: "no-store" });
+        if (res.ok) setItems((await res.json()) as ActivityItem[]);
       } catch {
         // keep current items on transient error
       }
-    }
-    window.addEventListener('paypal:synced', refetch)
-    return () => window.removeEventListener('paypal:synced', refetch)
-  }, [])
+    };
+    window.addEventListener("paypal:synced", refetch);
+    return () => window.removeEventListener("paypal:synced", refetch);
+  }, []);
 
   return (
     <div className="border-t border-zinc-800 px-2 py-3">
@@ -179,7 +316,9 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
                 href={item.href}
                 className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-zinc-900"
               >
-                <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`} />
+                <span
+                  className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`}
+                />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
                     {item.label}
@@ -195,20 +334,25 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
         </ul>
       )}
     </div>
-  )
+  );
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface SidebarProps {
-  environment?:  'sandbox' | 'live'
-  credSet?:      number
-  credTotal?:    number
-  activityItems?: ActivityItem[]
+  environment?: "sandbox" | "live";
+  credSet?: number;
+  credTotal?: number;
+  activityItems?: ActivityItem[];
 }
 
-export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, activityItems = [] }: SidebarProps) {
-  const pathname = usePathname()
+export function Sidebar({
+  environment = "sandbox",
+  credSet = 0,
+  credTotal = 4,
+  activityItems = [],
+}: SidebarProps) {
+  const pathname = usePathname();
 
   return (
     <aside className="flex h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950">
@@ -216,9 +360,26 @@ export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, a
       <div className="flex h-14 items-center gap-2.5 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded bg-zinc-800 border border-zinc-700">
           {/* >_ terminal prompt — neutral dev tool mark, no trademark conflicts */}
-          <svg width="14" height="10" viewBox="0 0 14 10" fill="none" aria-label="PayPal Studio">
-            <path d="M1 2l3.5 3L1 8" stroke="#e4e4e7" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M7 8h6" stroke="#e4e4e7" strokeWidth="1.5" strokeLinecap="round" />
+          <svg
+            width="14"
+            height="10"
+            viewBox="0 0 14 10"
+            fill="none"
+            aria-label="PayPal Studio"
+          >
+            <path
+              d="M1 2l3.5 3L1 8"
+              stroke="#e4e4e7"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M7 8h6"
+              stroke="#e4e4e7"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
           </svg>
         </div>
         <span className="text-sm font-semibold tracking-tight text-zinc-50">
@@ -231,9 +392,9 @@ export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, a
         <ul className="space-y-0.5">
           {navItems.map(({ href, label, icon }) => {
             const isActive =
-              href === '/dashboard'
-                ? pathname === '/dashboard'
-                : pathname.startsWith(href)
+              href === "/dashboard"
+                ? pathname === "/dashboard"
+                : pathname.startsWith(href);
 
             return (
               <li key={href}>
@@ -241,17 +402,17 @@ export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, a
                   href={href}
                   className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors ${
                     isActive
-                      ? 'bg-zinc-800 text-zinc-50'
-                      : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                      ? "bg-zinc-800 text-zinc-50"
+                      : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
                   }`}
                 >
-                  <span className={isActive ? 'text-zinc-50' : 'text-zinc-500'}>
+                  <span className={isActive ? "text-zinc-50" : "text-zinc-500"}>
                     {icon}
                   </span>
                   {label}
                 </Link>
               </li>
-            )
+            );
           })}
         </ul>
       </nav>
@@ -268,15 +429,15 @@ export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, a
           <span className="text-xs text-zinc-500">Environment</span>
           <span
             className={`flex items-center gap-1.5 font-mono text-xs font-medium ${
-              environment === 'live' ? 'text-green-400' : 'text-amber-400'
+              environment === "live" ? "text-green-400" : "text-amber-400"
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                environment === 'live' ? 'bg-green-400' : 'bg-amber-400'
+                environment === "live" ? "bg-green-400" : "bg-amber-400"
               }`}
             />
-            {environment === 'live' ? 'Live' : 'Sandbox'}
+            {environment === "live" ? "Live" : "Sandbox"}
           </span>
         </div>
 
@@ -287,17 +448,19 @@ export function Sidebar({ environment = 'sandbox', credSet = 0, credTotal = 4, a
         >
           <IconSettings />
           Settings
-          <span className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-            credSet === credTotal
-              ? 'border-green-900 bg-green-950 text-green-400'
-              : credSet >= Math.ceil(credTotal / 2)
-                ? 'border-amber-900 bg-amber-950 text-amber-400'
-                : 'border-red-900 bg-red-950 text-red-400'
-          }`}>
+          <span
+            className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+              credSet === credTotal
+                ? "border-green-900 bg-green-950 text-green-400"
+                : credSet >= Math.ceil(credTotal / 2)
+                  ? "border-amber-900 bg-amber-950 text-amber-400"
+                  : "border-red-900 bg-red-950 text-red-400"
+            }`}
+          >
             {credSet}/{credTotal}
           </span>
         </Link>
       </div>
     </aside>
-  )
+  );
 }

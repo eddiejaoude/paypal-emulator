@@ -1,58 +1,65 @@
-import { notFound } from 'next/navigation'
-import Link from 'next/link'
-import { getOrderWithTimeline } from '@/lib/paypal'
-import { fmtCurrency, fmtDateTimeMedium, fmtTimeWithSeconds } from '@/lib/format'
-import { Badge } from '@/components/ui/badge'
-import { StatCard } from '@/components/ui/stat-card'
-import type { OrderTimelineEvent } from '@/types'
-import { CopyButton } from '@/components/ui/copy-button'
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { getOrderWithTimeline } from "@/lib/paypal";
+import {
+  fmtCurrency,
+  fmtDateTimeMedium,
+  fmtTimeWithSeconds,
+} from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { StatCard } from "@/components/ui/stat-card";
+import type { OrderTimelineEvent } from "@/types";
+import { CopyButton } from "@/components/ui/copy-button";
 
 interface PageProps {
-  params: Promise<{ id: string }>
+  params: Promise<{ id: string }>;
 }
 
 // ─── Timeline colors ──────────────────────────────────────────────────────────
 
-const TIMELINE_DOT: Record<OrderTimelineEvent['type'], string> = {
-  info:    'bg-zinc-500',
-  success: 'bg-green-400',
-  error:   'bg-red-400',
-  webhook: 'bg-blue-400',
-}
+const TIMELINE_DOT: Record<OrderTimelineEvent["type"], string> = {
+  info: "bg-zinc-500",
+  success: "bg-green-400",
+  error: "bg-red-400",
+  webhook: "bg-blue-400",
+};
 
-const TIMELINE_LABEL: Record<OrderTimelineEvent['type'], string> = {
-  info:    'text-zinc-300',
-  success: 'text-green-400',
-  error:   'text-red-400',
-  webhook: 'text-blue-400',
-}
+const TIMELINE_LABEL: Record<OrderTimelineEvent["type"], string> = {
+  info: "text-zinc-300",
+  success: "text-green-400",
+  error: "text-red-400",
+  webhook: "text-blue-400",
+};
 
-const TIMELINE_DETAIL: Record<OrderTimelineEvent['type'], string> = {
-  info:    'text-zinc-500',
-  success: 'text-zinc-500',
-  error:   'text-zinc-500',
-  webhook: 'text-zinc-500',
-}
+const TIMELINE_DETAIL: Record<OrderTimelineEvent["type"], string> = {
+  info: "text-zinc-500",
+  success: "text-zinc-500",
+  error: "text-zinc-500",
+  webhook: "text-zinc-500",
+};
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default async function OrderDetailPage({ params }: PageProps) {
-  const { id } = await params
-  const order   = await getOrderWithTimeline(id)
+  const { id } = await params;
+  const order = await getOrderWithTimeline(id);
 
-  if (!order) notFound()
+  if (!order) notFound();
 
   // Truncated ID for display in breadcrumb / header
-  const shortId = order.id.length > 18
-    ? `${order.id.slice(0, 10)}…${order.id.slice(-6)}`
-    : order.id
+  const shortId =
+    order.id.length > 18
+      ? `${order.id.slice(0, 10)}…${order.id.slice(-6)}`
+      : order.id;
 
   return (
     <div className="flex flex-col gap-8 p-8">
-
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-zinc-600">
-        <Link href="/dashboard/orders" className="hover:text-zinc-400 transition-colors">
+        <Link
+          href="/dashboard/orders"
+          className="hover:text-zinc-400 transition-colors"
+        >
           Orders
         </Link>
         <span>/</span>
@@ -62,13 +69,15 @@ export default async function OrderDetailPage({ params }: PageProps) {
       {/* Header */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-mono text-lg font-semibold text-zinc-50 break-all">{order.id}</h1>
+          <h1 className="font-mono text-lg font-semibold text-zinc-50 break-all">
+            {order.id}
+          </h1>
           <Badge status={order.status} />
           <CopyButton text={order.id} />
         </div>
         <p className="text-sm text-zinc-500">
           {fmtDateTimeMedium(order.createdAt)}
-          {' · '}
+          {" · "}
           <Link
             href={`/dashboard/customers/${encodeURIComponent(order.customer)}`}
             className="text-zinc-400 hover:text-blue-400 transition-colors"
@@ -83,16 +92,24 @@ export default async function OrderDetailPage({ params }: PageProps) {
         <StatCard
           label="Amount"
           value={fmtCurrency(order.amount, order.currency)}
-          sub={order.status === 'COMPLETED' ? 'Captured' : order.status.toLowerCase()}
+          sub={
+            order.status === "COMPLETED"
+              ? "Captured"
+              : order.status.toLowerCase()
+          }
         />
         <StatCard
           label="Intent"
           value={order.intent}
-          sub={order.intent === 'CAPTURE' ? 'Charge immediately' : 'Authorize then capture'}
+          sub={
+            order.intent === "CAPTURE"
+              ? "Charge immediately"
+              : "Authorize then capture"
+          }
         />
         <StatCard
           label="Customer"
-          value={order.customer.split('@')[0]}
+          value={order.customer.split("@")[0]}
           sub={order.customer}
         />
       </div>
@@ -121,14 +138,19 @@ export default async function OrderDetailPage({ params }: PageProps) {
                       className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
                     />
                     {i < order.timeline.length - 1 && (
-                      <div className="w-px flex-1 bg-zinc-800 mt-1.5" style={{ minHeight: '36px' }} />
+                      <div
+                        className="w-px flex-1 bg-zinc-800 mt-1.5"
+                        style={{ minHeight: "36px" }}
+                      />
                     )}
                   </div>
 
                   {/* Content */}
                   <div className="flex-1 min-w-0 pb-6">
                     <div className="flex items-baseline justify-between gap-4">
-                      <span className={`text-sm font-medium ${TIMELINE_LABEL[ev.type]}`}>
+                      <span
+                        className={`text-sm font-medium ${TIMELINE_LABEL[ev.type]}`}
+                      >
                         {ev.label}
                       </span>
                       <span className="flex-shrink-0 font-mono text-xs text-zinc-600">
@@ -136,7 +158,9 @@ export default async function OrderDetailPage({ params }: PageProps) {
                       </span>
                     </div>
                     {ev.detail && (
-                      <p className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}>
+                      <p
+                        className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}
+                      >
                         {ev.detail}
                       </p>
                     )}
@@ -147,7 +171,6 @@ export default async function OrderDetailPage({ params }: PageProps) {
           </div>
         )}
       </section>
-
     </div>
-  )
+  );
 }

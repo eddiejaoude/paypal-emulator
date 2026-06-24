@@ -1,24 +1,27 @@
-import Link from 'next/link'
-import { listPlans, listSubscribers } from '@/lib/paypal'
-import { Badge } from '@/components/ui/badge'
-import { fmtCurrency, fmtDate } from '@/lib/format'
+import Link from "next/link";
+import { listPlans, listSubscribers } from "@/lib/paypal";
+import { Badge } from "@/components/ui/badge";
+import { fmtCurrency, fmtDate } from "@/lib/format";
 
 // '—' is the sentinel for "no billing date yet" — guard before parsing
 function fmtNextBillingDate(iso: string): string {
-  if (iso === '—') return '—'
-  return fmtDate(iso)
+  if (iso === "—") return "—";
+  return fmtDate(iso);
 }
 
 function intervalLabel(interval: string, count: number) {
-  if (count === 1) return `/ ${interval.toLowerCase()}`
-  return `/ ${count} ${interval.toLowerCase()}s`
+  if (count === 1) return `/ ${interval.toLowerCase()}`;
+  return `/ ${count} ${interval.toLowerCase()}s`;
 }
 
 export default async function SubscriptionsPage() {
-  const [plans, subscribers] = await Promise.all([listPlans(), listSubscribers()])
+  const [plans, subscribers] = await Promise.all([
+    listPlans(),
+    listSubscribers(),
+  ]);
 
-  const activePlans = plans.filter((p) => p.status === 'ACTIVE')
-  const inactivePlans = plans.filter((p) => p.status === 'INACTIVE')
+  const activePlans = plans.filter((p) => p.status === "ACTIVE");
+  const inactivePlans = plans.filter((p) => p.status === "INACTIVE");
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -53,7 +56,9 @@ export default async function SubscriptionsPage() {
               <div className="flex items-start justify-between">
                 <div>
                   <p className="font-medium text-zinc-100">{plan.name}</p>
-                  <p className="mt-0.5 text-xs text-zinc-500">{plan.description}</p>
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    {plan.description}
+                  </p>
                 </div>
                 <Badge status={plan.status} />
               </div>
@@ -71,7 +76,7 @@ export default async function SubscriptionsPage() {
                 <p className="text-xs text-zinc-500">
                   <span className="font-mono font-medium text-zinc-300">
                     {plan.subscribers.toLocaleString()}
-                  </span>{' '}
+                  </span>{" "}
                   subscribers
                 </p>
                 <p className="font-mono text-xs text-zinc-600">{plan.id}</p>
@@ -112,19 +117,37 @@ export default async function SubscriptionsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Subscription ID</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Email</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Plan</th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Amount</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Next billing</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Subscription ID
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Email
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Plan
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                    Amount
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Status
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Next billing
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {subscribers.map((sub) => (
-                  <tr key={sub.id} id={sub.id} className="transition-colors hover:bg-zinc-800/40 scroll-mt-16">
+                  <tr
+                    key={sub.id}
+                    id={sub.id}
+                    className="transition-colors hover:bg-zinc-800/40 scroll-mt-16"
+                  >
                     <td className="px-5 py-4">
-                      <span className="font-mono text-xs font-medium text-zinc-300">{sub.id}</span>
+                      <span className="font-mono text-xs font-medium text-zinc-300">
+                        {sub.id}
+                      </span>
                     </td>
                     <td className="px-5 py-4">
                       <Link
@@ -134,7 +157,9 @@ export default async function SubscriptionsPage() {
                         {sub.email}
                       </Link>
                     </td>
-                    <td className="px-5 py-4 text-xs text-zinc-500">{sub.planName}</td>
+                    <td className="px-5 py-4 text-xs text-zinc-500">
+                      {sub.planName}
+                    </td>
                     <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
                       {fmtCurrency(sub.amount, sub.currency)}
                     </td>
@@ -150,11 +175,15 @@ export default async function SubscriptionsPage() {
             </table>
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">{subscribers.length} subscribers</p>
-            <p className="text-xs text-zinc-600">Suspend / cancel — coming soon</p>
+            <p className="text-xs text-zinc-600">
+              {subscribers.length} subscribers
+            </p>
+            <p className="text-xs text-zinc-600">
+              Suspend / cancel — coming soon
+            </p>
           </div>
         </div>
       </section>
     </div>
-  )
+  );
 }

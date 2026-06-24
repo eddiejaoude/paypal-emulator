@@ -1,69 +1,77 @@
-import { listPlans, listWebhookEndpoints, listOrders, listSubscribers } from '@/lib/paypal'
-import { getEnvironment, hasCredentials, getForwardUrl } from '@/lib/env'
-import { SandboxClient } from '@/components/dashboard/sandbox-client'
+import {
+  listPlans,
+  listWebhookEndpoints,
+  listOrders,
+  listSubscribers,
+} from "@/lib/paypal";
+import { getEnvironment, hasCredentials, getForwardUrl } from "@/lib/env";
+import { SandboxClient } from "@/components/dashboard/sandbox-client";
 
 // PayPal event types available for simulation
 export const SIMULATABLE_EVENTS = [
-  { value: 'PAYMENT.CAPTURE.COMPLETED',           label: 'Payment Capture Completed' },
-  { value: 'PAYMENT.CAPTURE.DENIED',              label: 'Payment Capture Denied' },
-  { value: 'PAYMENT.CAPTURE.REFUNDED',            label: 'Payment Capture Refunded' },
-  { value: 'CHECKOUT.ORDER.APPROVED',             label: 'Checkout Order Approved' },
-  { value: 'BILLING.SUBSCRIPTION.ACTIVATED',      label: 'Subscription Activated' },
-  { value: 'BILLING.SUBSCRIPTION.CANCELLED',      label: 'Subscription Cancelled' },
-  { value: 'BILLING.SUBSCRIPTION.SUSPENDED',      label: 'Subscription Suspended' },
-  { value: 'BILLING.SUBSCRIPTION.PAYMENT.FAILED', label: 'Subscription Payment Failed' },
-  { value: 'PAYMENT.SALE.COMPLETED',              label: 'Sale Completed' },
-] as const
+  { value: "PAYMENT.CAPTURE.COMPLETED", label: "Payment Capture Completed" },
+  { value: "PAYMENT.CAPTURE.DENIED", label: "Payment Capture Denied" },
+  { value: "PAYMENT.CAPTURE.REFUNDED", label: "Payment Capture Refunded" },
+  { value: "CHECKOUT.ORDER.APPROVED", label: "Checkout Order Approved" },
+  { value: "BILLING.SUBSCRIPTION.ACTIVATED", label: "Subscription Activated" },
+  { value: "BILLING.SUBSCRIPTION.CANCELLED", label: "Subscription Cancelled" },
+  { value: "BILLING.SUBSCRIPTION.SUSPENDED", label: "Subscription Suspended" },
+  {
+    value: "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
+    label: "Subscription Payment Failed",
+  },
+  { value: "PAYMENT.SALE.COMPLETED", label: "Sale Completed" },
+] as const;
 
-export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number]
+export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
 
 const sandboxAccounts = [
   {
-    type: 'Business',
-    email: 'sb-merchant@business.example.com',
-    note: 'Receives payments in your integration',
+    type: "Business",
+    email: "sb-merchant@business.example.com",
+    note: "Receives payments in your integration",
   },
   {
-    type: 'Personal',
-    email: 'sb-buyer@personal.example.com',
-    note: 'Makes payments in your integration — use this to approve orders/subscriptions',
+    type: "Personal",
+    email: "sb-buyer@personal.example.com",
+    note: "Makes payments in your integration — use this to approve orders/subscriptions",
   },
-]
+];
 
 const testCards = [
   {
-    label: 'Successful payment',
-    description: 'Card that completes successfully',
-    value: '4111 1111 1111 1111',
-    tag: 'VISA',
+    label: "Successful payment",
+    description: "Card that completes successfully",
+    value: "4111 1111 1111 1111",
+    tag: "VISA",
   },
   {
-    label: 'Insufficient funds',
-    description: 'Triggers a DECLINED response',
-    value: '4000 0000 0000 0002',
-    tag: 'VISA',
+    label: "Insufficient funds",
+    description: "Triggers a DECLINED response",
+    value: "4000 0000 0000 0002",
+    tag: "VISA",
   },
   {
-    label: 'Authentication required',
-    description: 'Triggers 3D Secure / payer action flow',
-    value: '4868 7191 3660 8704',
-    tag: 'VISA',
+    label: "Authentication required",
+    description: "Triggers 3D Secure / payer action flow",
+    value: "4868 7191 3660 8704",
+    tag: "VISA",
   },
-]
+];
 
 export default async function SandboxPage() {
-  const env        = getEnvironment()
-  const hasCredits = hasCredentials()
-  const forwardUrl = getForwardUrl()
+  const env = getEnvironment();
+  const hasCredits = hasCredentials();
+  const forwardUrl = getForwardUrl();
 
   const [plans, endpoints, orders, subscribers] = await Promise.all([
     listPlans().catch(() => []),
     listWebhookEndpoints().catch(() => []),
     listOrders().catch(() => []),
     listSubscribers().catch(() => []),
-  ])
+  ]);
 
-  const activePlans = plans.filter((p) => p.status === 'ACTIVE')
+  const activePlans = plans.filter((p) => p.status === "ACTIVE");
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -71,21 +79,26 @@ export default async function SandboxPage() {
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sandbox</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Fire real PayPal API calls and simulate webhook events without leaving Studio.
+          Fire real PayPal API calls and simulate webhook events without leaving
+          Studio.
         </p>
       </div>
 
       {/* Live mode warning */}
-      {env === 'live' && (
+      {env === "live" && (
         <div className="flex items-start gap-3 rounded-lg border border-red-900/60 bg-red-950/30 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-red-400" />
           <div>
-            <p className="text-sm font-medium text-red-300">Live environment active</p>
+            <p className="text-sm font-medium text-red-300">
+              Live environment active
+            </p>
             <p className="mt-0.5 text-xs text-red-500">
-              Actions on this page will create real orders and subscriptions against your live
-              PayPal account. Set{' '}
-              <code className="font-mono text-red-400">PAYPAL_ENVIRONMENT=sandbox</code> in your
-              .env for safe testing.
+              Actions on this page will create real orders and subscriptions
+              against your live PayPal account. Set{" "}
+              <code className="font-mono text-red-400">
+                PAYPAL_ENVIRONMENT=sandbox
+              </code>{" "}
+              in your .env for safe testing.
             </p>
           </div>
         </div>
@@ -96,26 +109,36 @@ export default async function SandboxPage() {
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/30 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
           <div>
-            <p className="text-sm font-medium text-amber-300">Credentials required</p>
+            <p className="text-sm font-medium text-amber-300">
+              Credentials required
+            </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Add <code className="font-mono text-amber-400">PAYPAL_CLIENT_ID</code> and{' '}
-              <code className="font-mono text-amber-400">PAYPAL_CLIENT_SECRET</code> to your .env
-              to use the API tester.
+              Add{" "}
+              <code className="font-mono text-amber-400">PAYPAL_CLIENT_ID</code>{" "}
+              and{" "}
+              <code className="font-mono text-amber-400">
+                PAYPAL_CLIENT_SECRET
+              </code>{" "}
+              to your .env to use the API tester.
             </p>
           </div>
         </div>
       )}
 
       {/* Sandbox environment badge */}
-      {env === 'sandbox' && (
+      {env === "sandbox" && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
           <div>
-            <p className="text-sm font-medium text-amber-300">Sandbox environment active</p>
+            <p className="text-sm font-medium text-amber-300">
+              Sandbox environment active
+            </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Transactions here are simulated — no real money moves. Switch{' '}
-              <code className="font-mono text-amber-400">PAYPAL_ENVIRONMENT=live</code> when
-              you're ready to go live.
+              Transactions here are simulated — no real money moves. Switch{" "}
+              <code className="font-mono text-amber-400">
+                PAYPAL_ENVIRONMENT=live
+              </code>{" "}
+              when you&apos;re ready to go live.
             </p>
           </div>
         </div>
@@ -140,14 +163,19 @@ export default async function SandboxPage() {
         </h2>
         <div className="grid gap-4 sm:grid-cols-2">
           {sandboxAccounts.map((account) => (
-            <div key={account.type} className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+            <div
+              key={account.type}
+              className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
+            >
               <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
                 {account.type}
               </span>
-              <p className="mt-3 font-mono text-sm text-zinc-200">{account.email}</p>
+              <p className="mt-3 font-mono text-sm text-zinc-200">
+                {account.email}
+              </p>
               <p className="mt-1 text-xs text-zinc-500">{account.note}</p>
               <p className="mt-4 text-xs text-zinc-600">
-                Manage at{' '}
+                Manage at{" "}
                 <a
                   href="https://developer.paypal.com/dashboard/accounts"
                   target="_blank"
@@ -171,19 +199,32 @@ export default async function SandboxPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Scenario</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Card number</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Network</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Scenario
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Card number
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Network
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
               {testCards.map((tc) => (
-                <tr key={tc.label} className="transition-colors hover:bg-zinc-800/40">
+                <tr
+                  key={tc.label}
+                  className="transition-colors hover:bg-zinc-800/40"
+                >
                   <td className="px-5 py-4">
                     <p className="font-medium text-zinc-300">{tc.label}</p>
-                    <p className="mt-0.5 text-xs text-zinc-500">{tc.description}</p>
+                    <p className="mt-0.5 text-xs text-zinc-500">
+                      {tc.description}
+                    </p>
                   </td>
-                  <td className="px-5 py-4 font-mono text-sm text-zinc-200">{tc.value}</td>
+                  <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                    {tc.value}
+                  </td>
                   <td className="px-5 py-4">
                     <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
                       {tc.tag}
@@ -195,7 +236,7 @@ export default async function SandboxPage() {
           </table>
           <div className="border-t border-zinc-800 px-5 py-3">
             <p className="text-xs text-zinc-600">
-              Use any future expiry date and any 3-digit CVV. Full list at{' '}
+              Use any future expiry date and any 3-digit CVV. Full list at{" "}
               <a
                 href="https://developer.paypal.com/tools/sandbox/card-testing/"
                 target="_blank"
@@ -209,5 +250,5 @@ export default async function SandboxPage() {
         </div>
       </section>
     </div>
-  )
+  );
 }

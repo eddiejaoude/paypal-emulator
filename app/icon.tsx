@@ -1,7 +1,7 @@
-import { ImageResponse } from 'next/og'
+import { ImageResponse } from "next/og";
 
-export const size = { width: 32, height: 32 }
-export const contentType = 'image/png'
+export const size = { width: 32, height: 32 };
+export const contentType = "image/png";
 
 /**
  * Generates the favicon as a PNG.
@@ -12,43 +12,36 @@ export const contentType = 'image/png'
  */
 export default function Icon() {
   return new ImageResponse(
-    (
-      <div
-        style={{
-          width: 32,
-          height: 32,
-          background: '#18181b',
-          borderRadius: 7,
-          border: '1.5px solid #3f3f46',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <svg
-          width="20"
-          height="14"
-          viewBox="0 0 20 14"
-          fill="none"
-        >
-          {/* > chevron */}
-          <path
-            d="M1 1.5L6.5 7L1 12.5"
-            stroke="#e4e4e7"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {/* _ underline */}
-          <path
-            d="M9.5 12.5H19"
-            stroke="#e4e4e7"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-    ),
+    <div
+      style={{
+        width: 32,
+        height: 32,
+        background: "#18181b",
+        borderRadius: 7,
+        border: "1.5px solid #3f3f46",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <svg width="20" height="14" viewBox="0 0 20 14" fill="none">
+        {/* > chevron */}
+        <path
+          d="M1 1.5L6.5 7L1 12.5"
+          stroke="#e4e4e7"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* _ underline */}
+        <path
+          d="M9.5 12.5H19"
+          stroke="#e4e4e7"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>,
     size,
-  )
+  );
 }

@@ -1,9 +1,9 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import Link from 'next/link'
+import { useState } from "react";
+import Link from "next/link";
 
-const TOTAL_STEPS = 4
+const TOTAL_STEPS = 4;
 
 function StepIndicator({ current }: { current: number }) {
   return (
@@ -13,10 +13,10 @@ function StepIndicator({ current }: { current: number }) {
           <div
             className={`h-1.5 w-6 rounded-full transition-all duration-300 ${
               i < current
-                ? 'bg-zinc-50'
+                ? "bg-zinc-50"
                 : i === current
-                  ? 'bg-zinc-400'
-                  : 'bg-zinc-800'
+                  ? "bg-zinc-400"
+                  : "bg-zinc-800"
             }`}
           />
         </div>
@@ -25,32 +25,57 @@ function StepIndicator({ current }: { current: number }) {
         {current + 1} / {TOTAL_STEPS}
       </span>
     </div>
-  )
+  );
 }
 
 function IconExternal() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M6 2H2v12h12V10M14 2H9m5 0v5m-6-4 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M6 2H2v12h12V10M14 2H9m5 0v5m-6-4 6 6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconCopy() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="5" y="5" width="9" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <rect
+        x="5"
+        y="5"
+        width="9"
+        height="9"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 
 function IconCheck() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M3 8l4 4 6-7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M3 8l4 4 6-7"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 
 // ─── Steps ───────────────────────────────────────────────────────────────────
@@ -63,19 +88,39 @@ function Step0() {
           Welcome to PayPal Studio
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
-          A local developer dashboard for managing your PayPal integration — orders, subscriptions,
-          webhooks, and sandbox tooling, all in one place.
+          A local developer dashboard for managing your PayPal integration —
+          orders, subscriptions, webhooks, and sandbox tooling, all in one
+          place.
         </p>
       </div>
 
       <div className="space-y-3">
         {[
-          { icon: '⬡', label: 'Orders', desc: 'View and manage one-off payment orders' },
-          { icon: '◎', label: 'Subscriptions', desc: 'Manage billing plans and subscribers' },
-          { icon: '⬤', label: 'Webhooks', desc: 'Monitor event delivery and endpoints' },
-          { icon: '⬡', label: 'Sandbox tools', desc: 'Test cards, accounts, and simulators' },
+          {
+            icon: "⬡",
+            label: "Orders",
+            desc: "View and manage one-off payment orders",
+          },
+          {
+            icon: "◎",
+            label: "Subscriptions",
+            desc: "Manage billing plans and subscribers",
+          },
+          {
+            icon: "⬤",
+            label: "Webhooks",
+            desc: "Monitor event delivery and endpoints",
+          },
+          {
+            icon: "⬡",
+            label: "Sandbox tools",
+            desc: "Test cards, accounts, and simulators",
+          },
         ].map((item) => (
-          <div key={item.label} className="flex items-center gap-4 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
+          <div
+            key={item.label}
+            className="flex items-center gap-4 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
+          >
             <span className="text-lg text-zinc-600">{item.icon}</span>
             <div>
               <p className="text-sm font-medium text-zinc-200">{item.label}</p>
@@ -86,10 +131,11 @@ function Step0() {
       </div>
 
       <p className="text-xs text-zinc-600">
-        This setup takes about 2 minutes. You&apos;ll need a PayPal Developer account.
+        This setup takes about 2 minutes. You&apos;ll need a PayPal Developer
+        account.
       </p>
     </div>
-  )
+  );
 }
 
 function Step1() {
@@ -100,30 +146,30 @@ function Step1() {
           Create a PayPal app
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
-          PayPal Studio needs an app to authenticate API requests. You&apos;ll create one (or use
-          an existing one) in the PayPal Developer Dashboard.
+          PayPal Studio needs an app to authenticate API requests. You&apos;ll
+          create one (or use an existing one) in the PayPal Developer Dashboard.
         </p>
       </div>
 
       <ol className="space-y-4">
         {[
           {
-            step: '1',
-            text: 'Go to the PayPal Developer Dashboard',
-            link: 'https://developer.paypal.com/dashboard/',
-            linkLabel: 'developer.paypal.com/dashboard',
+            step: "1",
+            text: "Go to the PayPal Developer Dashboard",
+            link: "https://developer.paypal.com/dashboard/",
+            linkLabel: "developer.paypal.com/dashboard",
           },
           {
-            step: '2',
-            text: 'Select Apps & Credentials from the sidebar',
+            step: "2",
+            text: "Select Apps & Credentials from the sidebar",
           },
           {
-            step: '3',
+            step: "3",
             text: 'Click Create App — give it a name like "PayPal Studio"',
           },
           {
-            step: '4',
-            text: 'Leave the type as Merchant and click Create App',
+            step: "4",
+            text: "Leave the type as Merchant and click Create App",
           },
         ].map((item) => (
           <div key={item.step} className="flex gap-4">
@@ -148,7 +194,7 @@ function Step1() {
         ))}
       </ol>
     </div>
-  )
+  );
 }
 
 function Step2({
@@ -159,14 +205,14 @@ function Step2({
   environment,
   setEnvironment,
 }: {
-  clientId: string
-  setClientId: (v: string) => void
-  clientSecret: string
-  setClientSecret: (v: string) => void
-  environment: string
-  setEnvironment: (v: string) => void
+  clientId: string;
+  setClientId: (v: string) => void;
+  clientSecret: string;
+  setClientSecret: (v: string) => void;
+  environment: string;
+  setEnvironment: (v: string) => void;
 }) {
-  const [showSecret, setShowSecret] = useState(false)
+  const [showSecret, setShowSecret] = useState(false);
 
   return (
     <div className="space-y-6">
@@ -175,8 +221,10 @@ function Step2({
           Copy your credentials
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
-          From your app page in the Developer Dashboard, copy the Client ID and Client Secret.
-          Paste them here — we&apos;ll build your <code className="font-mono text-zinc-300">.env</code> file in the next step.
+          From your app page in the Developer Dashboard, copy the Client ID and
+          Client Secret. Paste them here — we&apos;ll build your{" "}
+          <code className="font-mono text-zinc-300">.env</code> file in the next
+          step.
         </p>
       </div>
 
@@ -187,24 +235,25 @@ function Step2({
             Environment
           </label>
           <div className="flex gap-2">
-            {(['sandbox', 'live'] as const).map((env) => (
+            {(["sandbox", "live"] as const).map((env) => (
               <button
                 key={env}
                 type="button"
                 onClick={() => setEnvironment(env)}
                 className={`flex-1 rounded-md border px-4 py-2.5 text-sm font-medium transition-colors ${
                   environment === env
-                    ? 'border-zinc-500 bg-zinc-800 text-zinc-50'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                    ? "border-zinc-500 bg-zinc-800 text-zinc-50"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
                 }`}
               >
-                {env === 'sandbox' ? '🧪 Sandbox' : '🚀 Live'}
+                {env === "sandbox" ? "🧪 Sandbox" : "🚀 Live"}
               </button>
             ))}
           </div>
-          {environment === 'live' && (
+          {environment === "live" && (
             <p className="mt-1.5 text-xs text-amber-500">
-              Using Live means real money moves. Start with Sandbox if you&apos;re still building.
+              Using Live means real money moves. Start with Sandbox if
+              you&apos;re still building.
             </p>
           )}
         </div>
@@ -230,7 +279,7 @@ function Step2({
           </label>
           <div className="relative">
             <input
-              type={showSecret ? 'text' : 'password'}
+              type={showSecret ? "text" : "password"}
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
               placeholder="EeFfGgHhIi..."
@@ -241,7 +290,7 @@ function Step2({
               onClick={() => setShowSecret(!showSecret)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-600 hover:text-zinc-400"
             >
-              {showSecret ? 'Hide' : 'Show'}
+              {showSecret ? "Hide" : "Show"}
             </button>
           </div>
         </div>
@@ -251,23 +300,31 @@ function Step2({
         These are only used locally. They&apos;ll never leave your machine.
       </p>
     </div>
-  )
+  );
 }
 
-function Step3({ clientId, clientSecret, environment }: { clientId: string; clientSecret: string; environment: string }) {
-  const [copied, setCopied] = useState(false)
+function Step3({
+  clientId,
+  clientSecret,
+  environment,
+}: {
+  clientId: string;
+  clientSecret: string;
+  environment: string;
+}) {
+  const [copied, setCopied] = useState(false);
 
   const envContent = [
-    `PAYPAL_CLIENT_ID=${clientId || 'YOUR_CLIENT_ID'}`,
-    `PAYPAL_CLIENT_SECRET=${clientSecret || 'YOUR_CLIENT_SECRET'}`,
+    `PAYPAL_CLIENT_ID=${clientId || "YOUR_CLIENT_ID"}`,
+    `PAYPAL_CLIENT_SECRET=${clientSecret || "YOUR_CLIENT_SECRET"}`,
     `PAYPAL_ENVIRONMENT=${environment}`,
-  ].join('\n')
+  ].join("\n");
 
   function handleCopy() {
     navigator.clipboard.writeText(envContent).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    })
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
   }
 
   return (
@@ -277,8 +334,9 @@ function Step3({ clientId, clientSecret, environment }: { clientId: string; clie
           Add to your .env file
         </h2>
         <p className="mt-2 text-sm text-zinc-400">
-          Create a <code className="font-mono text-zinc-300">.env.local</code> file in the root
-          of this project and paste the following. Then restart your dev server.
+          Create a <code className="font-mono text-zinc-300">.env.local</code>{" "}
+          file in the root of this project and paste the following. Then restart
+          your dev server.
         </p>
       </div>
 
@@ -292,7 +350,7 @@ function Step3({ clientId, clientSecret, environment }: { clientId: string; clie
             className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300"
           >
             {copied ? <IconCheck /> : <IconCopy />}
-            {copied ? 'Copied!' : 'Copy'}
+            {copied ? "Copied!" : "Copy"}
           </button>
         </div>
         <pre className="overflow-x-auto p-4 font-mono text-sm leading-6 text-zinc-300">
@@ -302,11 +360,11 @@ function Step3({ clientId, clientSecret, environment }: { clientId: string; clie
 
       <ol className="space-y-3">
         {[
-          'Create .env.local in the project root',
-          'Paste the snippet above',
-          'Stop your dev server (Ctrl+C)',
-          'Run npm run dev again',
-          'Visit localhost:2999 — setup is complete',
+          "Create .env.local in the project root",
+          "Paste the snippet above",
+          "Stop your dev server (Ctrl+C)",
+          "Run npm run dev again",
+          "Visit localhost:2999 — setup is complete",
         ].map((step, i) => (
           <li key={i} className="flex items-center gap-3 text-sm text-zinc-400">
             <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-zinc-800 text-xs text-zinc-600">
@@ -319,26 +377,27 @@ function Step3({ clientId, clientSecret, environment }: { clientId: string; clie
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
         <p className="text-xs text-zinc-500">
-          <span className="font-medium text-zinc-400">Why restart?</span>{' '}
-          Next.js reads environment variables at startup. A restart is needed to pick up changes to{' '}
-          <code className="font-mono">.env.local</code>.
+          <span className="font-medium text-zinc-400">Why restart?</span>{" "}
+          Next.js reads environment variables at startup. A restart is needed to
+          pick up changes to <code className="font-mono">.env.local</code>.
         </p>
       </div>
     </div>
-  )
+  );
 }
 
 // ─── Main wizard ─────────────────────────────────────────────────────────────
 
 export default function SetupPage() {
-  const [step, setStep]           = useState(0)
-  const [clientId, setClientId]   = useState('')
-  const [clientSecret, setClientSecret] = useState('')
-  const [environment, setEnvironment]   = useState('sandbox')
+  const [step, setStep] = useState(0);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [environment, setEnvironment] = useState("sandbox");
 
   function canProceed() {
-    if (step === 2) return clientId.trim().length > 0 && clientSecret.trim().length > 0
-    return true
+    if (step === 2)
+      return clientId.trim().length > 0 && clientSecret.trim().length > 0;
+    return true;
   }
 
   return (
@@ -349,12 +408,24 @@ export default function SetupPage() {
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-6 w-6 items-center justify-center rounded bg-zinc-50">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-label="PayPal Studio">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-label="PayPal Studio"
+              >
                 <path d="M7 4h7a6 6 0 0 1 0 12H9l-2 8H4L7 4Z" fill="#09090b" />
-                <path d="M10 10h4a3 3 0 0 1 0 6h-3l-1 4H7l3-10Z" fill="#09090b" opacity="0.4" />
+                <path
+                  d="M10 10h4a3 3 0 0 1 0 6h-3l-1 4H7l3-10Z"
+                  fill="#09090b"
+                  opacity="0.4"
+                />
               </svg>
             </div>
-            <span className="text-sm font-semibold text-zinc-50">PayPal Studio</span>
+            <span className="text-sm font-semibold text-zinc-50">
+              PayPal Studio
+            </span>
           </div>
           <StepIndicator current={step} />
         </div>
@@ -374,7 +445,11 @@ export default function SetupPage() {
             />
           )}
           {step === 3 && (
-            <Step3 clientId={clientId} clientSecret={clientSecret} environment={environment} />
+            <Step3
+              clientId={clientId}
+              clientSecret={clientSecret}
+              environment={environment}
+            />
           )}
 
           {/* Navigation */}
@@ -409,13 +484,16 @@ export default function SetupPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-zinc-700">
-          You can skip setup and{' '}
-          <Link href="/dashboard" className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300">
+          You can skip setup and{" "}
+          <Link
+            href="/dashboard"
+            className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+          >
             go straight to the dashboard
-          </Link>{' '}
+          </Link>{" "}
           if you&apos;ve already configured your .env.
         </p>
       </div>
     </div>
-  )
+  );
 }

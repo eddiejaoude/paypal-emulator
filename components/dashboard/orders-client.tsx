@@ -1,27 +1,31 @@
-'use client'
+"use client";
 
-import { Fragment, useState } from 'react'
-import Link from 'next/link'
-import { Badge } from '@/components/ui/badge'
-import type { OrderWithTimeline, OrderTimelineEvent } from '@/types'
-import { fmtCurrency, fmtDateTimeMedium, fmtTimeWithSeconds } from '@/lib/format'
-import { IconChevron } from '@/components/ui/icons'
+import { Fragment, useState } from "react";
+import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import type { OrderWithTimeline, OrderTimelineEvent } from "@/types";
+import {
+  fmtCurrency,
+  fmtDateTimeMedium,
+  fmtTimeWithSeconds,
+} from "@/lib/format";
+import { IconChevron } from "@/components/ui/icons";
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
-const TIMELINE_DOT: Record<OrderTimelineEvent['type'], string> = {
-  info:    'bg-zinc-500',
-  success: 'bg-green-400',
-  error:   'bg-red-400',
-  webhook: 'bg-blue-400',
-}
+const TIMELINE_DOT: Record<OrderTimelineEvent["type"], string> = {
+  info: "bg-zinc-500",
+  success: "bg-green-400",
+  error: "bg-red-400",
+  webhook: "bg-blue-400",
+};
 
-const TIMELINE_LABEL: Record<OrderTimelineEvent['type'], string> = {
-  info:    'text-zinc-400',
-  success: 'text-green-400',
-  error:   'text-red-400',
-  webhook: 'text-blue-400',
-}
+const TIMELINE_LABEL: Record<OrderTimelineEvent["type"], string> = {
+  info: "text-zinc-400",
+  success: "text-green-400",
+  error: "text-red-400",
+  webhook: "text-blue-400",
+};
 
 // ─── Timeline ─────────────────────────────────────────────────────────────────
 
@@ -37,16 +41,23 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
             <div key={i} className="flex items-start gap-3">
               {/* Dot + connector */}
               <div className="flex flex-col items-center">
-                <div className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`} />
+                <div
+                  className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
+                />
                 {i < events.length - 1 && (
-                  <div className="w-px flex-1 bg-zinc-800 mt-1" style={{ minHeight: '28px' }} />
+                  <div
+                    className="w-px flex-1 bg-zinc-800 mt-1"
+                    style={{ minHeight: "28px" }}
+                  />
                 )}
               </div>
 
               {/* Text */}
               <div className="flex-1 min-w-0 pb-4">
                 <div className="flex items-baseline justify-between gap-4">
-                  <span className={`text-xs font-medium ${TIMELINE_LABEL[ev.type]}`}>
+                  <span
+                    className={`text-xs font-medium ${TIMELINE_LABEL[ev.type]}`}
+                  >
                     {ev.label}
                   </span>
                   <span className="flex-shrink-0 font-mono text-xs text-zinc-600">
@@ -54,7 +65,9 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
                   </span>
                 </div>
                 {ev.detail && (
-                  <p className="mt-0.5 font-mono text-xs text-zinc-600">{ev.detail}</p>
+                  <p className="mt-0.5 font-mono text-xs text-zinc-600">
+                    {ev.detail}
+                  </p>
                 )}
               </div>
             </div>
@@ -62,21 +75,20 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
 interface Props {
-  orders: OrderWithTimeline[]
+  orders: OrderWithTimeline[];
 }
 
-
 export function OrdersClient({ orders }: Props) {
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   function toggle(id: string) {
-    setExpandedId((prev) => (prev === id ? null : id))
+    setExpandedId((prev) => (prev === id ? null : id));
   }
 
   return (
@@ -105,22 +117,34 @@ export function OrdersClient({ orders }: Props) {
             <thead>
               <tr className="border-b border-zinc-800">
                 <th className="w-8 px-3 py-3.5" />
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Order ID</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Customer</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Intent</th>
-                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Amount</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Date</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Order ID
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Customer
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Intent
+                </th>
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  Amount
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Status
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Date
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
               {orders.map((order) => {
-                const isOpen = expandedId === order.id
+                const isOpen = expandedId === order.id;
                 return (
                   <Fragment key={order.id}>
                     <tr
                       className={`cursor-pointer transition-colors ${
-                        isOpen ? 'bg-zinc-800/60' : 'hover:bg-zinc-800/40'
+                        isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
                       }`}
                       onClick={() => toggle(order.id)}
                     >
@@ -151,7 +175,9 @@ export function OrdersClient({ orders }: Props) {
                         </Link>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs text-zinc-500">{order.intent}</span>
+                        <span className="font-mono text-xs text-zinc-500">
+                          {order.intent}
+                        </span>
                       </td>
                       <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
                         {fmtCurrency(order.amount, order.currency)}
@@ -159,7 +185,9 @@ export function OrdersClient({ orders }: Props) {
                       <td className="px-5 py-4">
                         <Badge status={order.status} />
                       </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">{fmtDateTimeMedium(order.createdAt)}</td>
+                      <td className="px-5 py-4 text-xs text-zinc-500">
+                        {fmtDateTimeMedium(order.createdAt)}
+                      </td>
                     </tr>
 
                     {/* Expanded timeline */}
@@ -169,23 +197,29 @@ export function OrdersClient({ orders }: Props) {
                           {order.timeline.length > 0 ? (
                             <OrderTimeline events={order.timeline} />
                           ) : (
-                            <p className="px-5 py-4 text-xs text-zinc-600">No timeline events available.</p>
+                            <p className="px-5 py-4 text-xs text-zinc-600">
+                              No timeline events available.
+                            </p>
                           )}
                         </td>
                       </tr>
                     )}
                   </Fragment>
-                )
+                );
               })}
             </tbody>
           </table>
         </div>
 
         <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-600">{orders.length} orders · Click any row to expand timeline</p>
-          <p className="text-xs text-zinc-600">Capture, refund and void — coming soon</p>
+          <p className="text-xs text-zinc-600">
+            {orders.length} orders · Click any row to expand timeline
+          </p>
+          <p className="text-xs text-zinc-600">
+            Capture, refund and void — coming soon
+          </p>
         </div>
       </div>
     </div>
-  )
+  );
 }

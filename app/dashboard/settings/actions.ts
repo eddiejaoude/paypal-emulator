@@ -1,8 +1,8 @@
-'use server'
+"use server";
 
-import { revalidatePath } from 'next/cache'
-import { clearAllEvents } from '@/lib/webhook-store'
-import { eventBus, REFRESH_UI } from '@/lib/event-bus'
+import { revalidatePath } from "next/cache";
+import { clearAllEvents } from "@/lib/webhook-store";
+import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 
 /**
  * Server Action — wipes all stored webhook events.
@@ -12,7 +12,7 @@ import { eventBus, REFRESH_UI } from '@/lib/event-bus'
  * pick up the change via SSE without needing a manual reload.
  */
 export async function resetAllData(): Promise<void> {
-  await clearAllEvents()
-  revalidatePath('/dashboard', 'layout')
-  eventBus.emit(REFRESH_UI)
+  await clearAllEvents();
+  revalidatePath("/dashboard", "layout");
+  eventBus.emit(REFRESH_UI);
 }

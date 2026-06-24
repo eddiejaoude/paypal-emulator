@@ -1,45 +1,55 @@
-import type { OrderStatus, SubscriptionStatus, WebhookDeliveryStatus, PlanStatus } from '@/types'
+import type {
+  OrderStatus,
+  SubscriptionStatus,
+  WebhookDeliveryStatus,
+  PlanStatus,
+} from "@/types";
 
-type BadgeVariant = OrderStatus | SubscriptionStatus | WebhookDeliveryStatus | PlanStatus
+type BadgeVariant =
+  | OrderStatus
+  | SubscriptionStatus
+  | WebhookDeliveryStatus
+  | PlanStatus;
 
 const variantStyles: Record<string, string> = {
   // Orders
-  COMPLETED: 'bg-green-950 text-green-400 border-green-900',
-  PENDING:   'bg-amber-950 text-amber-400 border-amber-900',
-  VOIDED:    'bg-zinc-800 text-zinc-400 border-zinc-700',
-  REFUNDED:  'bg-blue-950 text-blue-400 border-blue-900',
-  DECLINED:  'bg-red-950 text-red-400 border-red-900',
+  COMPLETED: "bg-green-950 text-green-400 border-green-900",
+  PENDING: "bg-amber-950 text-amber-400 border-amber-900",
+  VOIDED: "bg-zinc-800 text-zinc-400 border-zinc-700",
+  REFUNDED: "bg-blue-950 text-blue-400 border-blue-900",
+  DECLINED: "bg-red-950 text-red-400 border-red-900",
   // Subscriptions
-  ACTIVE:    'bg-green-950 text-green-400 border-green-900',
-  SUSPENDED: 'bg-amber-950 text-amber-400 border-amber-900',
-  CANCELLED: 'bg-zinc-800 text-zinc-400 border-zinc-700',
-  INACTIVE:  'bg-zinc-800 text-zinc-400 border-zinc-700',
+  ACTIVE: "bg-green-950 text-green-400 border-green-900",
+  SUSPENDED: "bg-amber-950 text-amber-400 border-amber-900",
+  CANCELLED: "bg-zinc-800 text-zinc-400 border-zinc-700",
+  INACTIVE: "bg-zinc-800 text-zinc-400 border-zinc-700",
   // Webhooks
-  DELIVERED: 'bg-green-950 text-green-400 border-green-900',
-  FAILED:    'bg-red-950 text-red-400 border-red-900',
-}
+  DELIVERED: "bg-green-950 text-green-400 border-green-900",
+  FAILED: "bg-red-950 text-red-400 border-red-900",
+};
 
 const dotStyles: Record<string, string> = {
-  COMPLETED: 'bg-green-400',
-  PENDING:   'bg-amber-400',
-  VOIDED:    'bg-zinc-400',
-  REFUNDED:  'bg-blue-400',
-  DECLINED:  'bg-red-400',
-  ACTIVE:    'bg-green-400',
-  SUSPENDED: 'bg-amber-400',
-  CANCELLED: 'bg-zinc-400',
-  INACTIVE:  'bg-zinc-400',
-  DELIVERED: 'bg-green-400',
-  FAILED:    'bg-red-400',
-}
+  COMPLETED: "bg-green-400",
+  PENDING: "bg-amber-400",
+  VOIDED: "bg-zinc-400",
+  REFUNDED: "bg-blue-400",
+  DECLINED: "bg-red-400",
+  ACTIVE: "bg-green-400",
+  SUSPENDED: "bg-amber-400",
+  CANCELLED: "bg-zinc-400",
+  INACTIVE: "bg-zinc-400",
+  DELIVERED: "bg-green-400",
+  FAILED: "bg-red-400",
+};
 
 interface BadgeProps {
-  status: BadgeVariant
+  status: BadgeVariant;
 }
 
 export function Badge({ status }: BadgeProps) {
-  const style = variantStyles[status] ?? 'bg-zinc-800 text-zinc-400 border-zinc-700'
-  const dot   = dotStyles[status] ?? 'bg-zinc-400'
+  const style =
+    variantStyles[status] ?? "bg-zinc-800 text-zinc-400 border-zinc-700";
+  const dot = dotStyles[status] ?? "bg-zinc-400";
 
   return (
     <span
@@ -48,5 +58,5 @@ export function Badge({ status }: BadgeProps) {
       <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
       {status}
     </span>
-  )
+  );
 }

@@ -1,37 +1,37 @@
-'use client'
+"use client";
 
-import { Fragment, useState } from 'react'
-import type { ApiLog } from '@/types'
-import { fmtTimeWithSeconds, httpStatusClass } from '@/lib/format'
-import { IconChevron, IconCopy, IconExternal } from '@/components/ui/icons'
+import { Fragment, useState } from "react";
+import type { ApiLog } from "@/types";
+import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { IconChevron, IconCopy, IconExternal } from "@/components/ui/icons";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const METHOD_COLORS: Record<string, string> = {
-  GET:    'text-green-400 border-green-900/50 bg-green-950/40',
-  POST:   'text-blue-400 border-blue-900/50 bg-blue-950/40',
-  PATCH:  'text-amber-400 border-amber-900/50 bg-amber-950/40',
-  DELETE: 'text-red-400 border-red-900/50 bg-red-950/40',
-}
+  GET: "text-green-400 border-green-900/50 bg-green-950/40",
+  POST: "text-blue-400 border-blue-900/50 bg-blue-950/40",
+  PATCH: "text-amber-400 border-amber-900/50 bg-amber-950/40",
+  DELETE: "text-red-400 border-red-900/50 bg-red-950/40",
+};
 
 function buildCurl(log: ApiLog): string {
-  const base = 'https://api-m.sandbox.paypal.com'
-  const method = log.method === 'GET' ? '' : ` \\\n  -X ${log.method}`
+  const base = "https://api-m.sandbox.paypal.com";
+  const method = log.method === "GET" ? "" : ` \\\n  -X ${log.method}`;
   const body = log.requestBody
     ? ` \\\n  -H 'Content-Type: application/json' \\\n  -d '${JSON.stringify(log.requestBody)}'`
-    : ''
-  return `curl${method} \\\n  -H 'Authorization: Bearer $TOKEN' \\\n  '${base}${log.endpoint}'${body}`
+    : "";
+  return `curl${method} \\\n  -H 'Authorization: Bearer $TOKEN' \\\n  '${base}${log.endpoint}'${body}`;
 }
 
 // ─── Expanded row ─────────────────────────────────────────────────────────────
 
 function LogDetail({ log }: { log: ApiLog }) {
-  const [copiedCurl, setCopiedCurl] = useState(false)
+  const [copiedCurl, setCopiedCurl] = useState(false);
 
   function copyCurl() {
-    navigator.clipboard.writeText(buildCurl(log))
-    setCopiedCurl(true)
-    setTimeout(() => setCopiedCurl(false), 1500)
+    navigator.clipboard.writeText(buildCurl(log));
+    setCopiedCurl(true);
+    setTimeout(() => setCopiedCurl(false), 1500);
   }
 
   return (
@@ -42,8 +42,12 @@ function LogDetail({ log }: { log: ApiLog }) {
           <div className="rounded-lg border border-red-900/40 bg-red-950/20 p-4">
             <div className="flex items-start justify-between">
               <div>
-                <p className="font-mono text-xs font-semibold text-red-400">{log.error.name}</p>
-                <p className="mt-0.5 text-xs text-zinc-500">{log.error.message}</p>
+                <p className="font-mono text-xs font-semibold text-red-400">
+                  {log.error.name}
+                </p>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  {log.error.message}
+                </p>
               </div>
               {log.error.docsUrl && (
                 <a
@@ -57,8 +61,12 @@ function LogDetail({ log }: { log: ApiLog }) {
               )}
             </div>
             <div className="mt-3 rounded border border-red-900/30 bg-red-950/30 px-3 py-2.5">
-              <p className="text-xs font-medium text-zinc-300">What went wrong</p>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-400">{log.error.plain}</p>
+              <p className="text-xs font-medium text-zinc-300">
+                What went wrong
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                {log.error.plain}
+              </p>
             </div>
           </div>
         ) : log.requestBody ? (
@@ -88,27 +96,29 @@ function LogDetail({ log }: { log: ApiLog }) {
           className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
         >
           <IconCopy />
-          {copiedCurl ? 'Copied!' : 'Copy as cURL'}
+          {copiedCurl ? "Copied!" : "Copy as cURL"}
         </button>
       </div>
     </div>
-  )
+  );
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
 interface Props {
-  logs: ApiLog[]
+  logs: ApiLog[];
 }
 
 export function LogsClient({ logs }: Props) {
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const errorCount = logs.filter((l) => l.error).length
-  const avgLatency = Math.round(logs.reduce((s, l) => s + l.latencyMs, 0) / logs.length)
+  const errorCount = logs.filter((l) => l.error).length;
+  const avgLatency = Math.round(
+    logs.reduce((s, l) => s + l.latencyMs, 0) / logs.length,
+  );
 
   function toggle(id: string) {
-    setExpandedId((prev) => (prev === id ? null : id))
+    setExpandedId((prev) => (prev === id ? null : id));
   }
 
   return (
@@ -117,7 +127,8 @@ export function LogsClient({ logs }: Props) {
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">API Logs</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Outbound PayPal API requests with response details and error explainers.
+          Outbound PayPal API requests with response details and error
+          explainers.
         </p>
       </div>
 
@@ -125,17 +136,23 @@ export function LogsClient({ logs }: Props) {
       <div className="grid grid-cols-3 gap-4">
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
           <p className="text-xs text-zinc-500">Total Requests</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">{logs.length}</p>
+          <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
+            {logs.length}
+          </p>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
           <p className="text-xs text-zinc-500">Errors</p>
-          <p className={`mt-2 font-mono text-2xl font-semibold ${errorCount > 0 ? 'text-red-400' : 'text-zinc-50'}`}>
+          <p
+            className={`mt-2 font-mono text-2xl font-semibold ${errorCount > 0 ? "text-red-400" : "text-zinc-50"}`}
+          >
             {errorCount}
           </p>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
           <p className="text-xs text-zinc-500">Avg Latency</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">{avgLatency}ms</p>
+          <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
+            {avgLatency}ms
+          </p>
         </div>
       </div>
 
@@ -146,17 +163,27 @@ export function LogsClient({ logs }: Props) {
             <thead>
               <tr className="border-b border-zinc-800">
                 <th className="w-8 px-3 py-3.5" />
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Method</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Endpoint</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Status</th>
-                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Latency</th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Time</th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Method
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Endpoint
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Status
+                </th>
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  Latency
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Time
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
               {logs.map((log) => {
-                const isOpen = expandedId === log.id
-                const isError = !!log.error
+                const isOpen = expandedId === log.id;
+                const isError = !!log.error;
 
                 return (
                   <Fragment key={log.id}>
@@ -164,11 +191,11 @@ export function LogsClient({ logs }: Props) {
                       className={`cursor-pointer transition-colors ${
                         isError
                           ? isOpen
-                            ? 'bg-red-950/30'
-                            : 'bg-red-950/10 hover:bg-red-950/20'
+                            ? "bg-red-950/30"
+                            : "bg-red-950/10 hover:bg-red-950/20"
                           : isOpen
-                            ? 'bg-zinc-800/60'
-                            : 'hover:bg-zinc-800/40'
+                            ? "bg-zinc-800/60"
+                            : "hover:bg-zinc-800/40"
                       }`}
                       onClick={() => toggle(log.id)}
                     >
@@ -178,18 +205,26 @@ export function LogsClient({ logs }: Props) {
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <span className={`rounded border px-1.5 py-0.5 font-mono text-xs font-semibold ${METHOD_COLORS[log.method] ?? ''}`}>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-xs font-semibold ${METHOD_COLORS[log.method] ?? ""}`}
+                        >
                           {log.method}
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs text-zinc-300">{log.endpoint}</span>
+                        <span className="font-mono text-xs text-zinc-300">
+                          {log.endpoint}
+                        </span>
                         {isError && (
-                          <span className="ml-2 font-mono text-xs text-red-400">{log.error?.name}</span>
+                          <span className="ml-2 font-mono text-xs text-red-400">
+                            {log.error?.name}
+                          </span>
                         )}
                       </td>
                       <td className="px-5 py-4">
-                        <span className={`font-mono text-xs font-semibold ${httpStatusClass(log.status)}`}>
+                        <span
+                          className={`font-mono text-xs font-semibold ${httpStatusClass(log.status)}`}
+                        >
                           {log.status}
                         </span>
                       </td>
@@ -210,17 +245,18 @@ export function LogsClient({ logs }: Props) {
                       </tr>
                     )}
                   </Fragment>
-                )
+                );
               })}
             </tbody>
           </table>
         </div>
         <div className="border-t border-zinc-800 px-5 py-3">
           <p className="text-xs text-zinc-600">
-            Click any row to inspect request / response · Red rows have PayPal error codes with plain-English explanations.
+            Click any row to inspect request / response · Red rows have PayPal
+            error codes with plain-English explanations.
           </p>
         </div>
       </div>
     </div>
-  )
+  );
 }

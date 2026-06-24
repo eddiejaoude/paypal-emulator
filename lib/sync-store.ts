@@ -7,49 +7,49 @@
  *   - clearAllSyncedData() returns pages to mock mode
  */
 
-import { db, ensureSchema } from './db'
-import type { Order, BillingPlan, WebhookEndpoint, Subscriber } from '@/types'
+import { db, ensureSchema } from "./db";
+import type { Order, BillingPlan, WebhookEndpoint, Subscriber } from "@/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type SyncDataType =
-  | 'transactions'
-  | 'plans'
-  | 'webhook_endpoints'
-  | 'webhook_events'
+  | "transactions"
+  | "plans"
+  | "webhook_endpoints"
+  | "webhook_events";
 
 export interface SyncMeta {
-  dataType: SyncDataType
-  lastSynced: string | null
-  recordCount: number
+  dataType: SyncDataType;
+  lastSynced: string | null;
+  recordCount: number;
 }
 
 // ─── Sync metadata ────────────────────────────────────────────────────────────
 
 const ALL_TYPES: SyncDataType[] = [
-  'transactions',
-  'plans',
-  'webhook_endpoints',
-  'webhook_events',
-]
+  "transactions",
+  "plans",
+  "webhook_endpoints",
+  "webhook_events",
+];
 
 /** Returns sync status for all four data types, including never-synced ones. */
 export async function getAllSyncMeta(): Promise<SyncMeta[]> {
-  await ensureSchema()
-  const result = await db.execute(`SELECT * FROM sync_meta`)
-  const map = new Map<string, SyncMeta>()
+  await ensureSchema();
+  const result = await db.execute(`SELECT * FROM sync_meta`);
+  const map = new Map<string, SyncMeta>();
   for (const row of result.rows) {
-    const dt = String(row.data_type) as SyncDataType
+    const dt = String(row.data_type) as SyncDataType;
     map.set(dt, {
       dataType: dt,
       lastSynced: row.last_synced ? String(row.last_synced) : null,
       recordCount: Number(row.record_count),
-    })
+    });
   }
   // Ensure all four types are always returned, even if never synced
   return ALL_TYPES.map(
     (t) => map.get(t) ?? { dataType: t, lastSynced: null, recordCount: 0 },
-  )
+  );
 }
 
 /** Upsert a sync record for a data type, stamping the current time. */
@@ -57,104 +57,116 @@ export async function setSyncMeta(
   dataType: SyncDataType,
   recordCount: number,
 ): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO sync_meta (data_type, last_synced, record_count)
           VALUES (?, ?, ?)`,
     args: [dataType, new Date().toISOString(), recordCount],
-  })
+  });
 }
 
 /** Returns true if at least one sync has ever been completed. */
 export async function hasSynced(): Promise<boolean> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT 1 FROM sync_meta WHERE last_synced IS NOT NULL LIMIT 1`,
-  )
-  return result.rows.length > 0
+  );
+  return result.rows.length > 0;
 }
 
 /** Wipe all sync timestamps — pages return to mock data. */
 export async function clearSyncMeta(): Promise<void> {
-  await ensureSchema()
-  await db.execute(`DELETE FROM sync_meta`)
+  await ensureSchema();
+  await db.execute(`DELETE FROM sync_meta`);
 }
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 /** Read a studio config value, returning defaultValue if not set. */
-export async function getConfig(key: string, defaultValue: string): Promise<string> {
-  await ensureSchema()
+export async function getConfig(
+  key: string,
+  defaultValue: string,
+): Promise<string> {
+  await ensureSchema();
   const result = await db.execute({
-    sql:  `SELECT value FROM studio_config WHERE key = ? LIMIT 1`,
+    sql: `SELECT value FROM studio_config WHERE key = ? LIMIT 1`,
     args: [key],
-  })
-  return result.rows[0] ? String(result.rows[0].value) : defaultValue
+  });
+  return result.rows[0] ? String(result.rows[0].value) : defaultValue;
 }
 
 /** Upsert a studio config key/value pair. */
 export async function setConfig(key: string, value: string): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   await db.execute({
-    sql:  `INSERT OR REPLACE INTO studio_config (key, value) VALUES (?, ?)`,
+    sql: `INSERT OR REPLACE INTO studio_config (key, value) VALUES (?, ?)`,
     args: [key, value],
-  })
+  });
 }
 
 // ─── Transactions ─────────────────────────────────────────────────────────────
 
 export async function hasSyncedTransactions(): Promise<boolean> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'transactions' LIMIT 1`,
-  )
-  return result.rows.length > 0 && result.rows[0].last_synced !== null
+  );
+  return result.rows.length > 0 && result.rows[0].last_synced !== null;
 }
 
 export async function replaceTransactions(orders: Order[]): Promise<void> {
-  await ensureSchema()
-  await db.execute(`DELETE FROM synced_transactions`)
+  await ensureSchema();
+  await db.execute(`DELETE FROM synced_transactions`);
   for (const o of orders) {
     await db.execute({
       sql: `INSERT INTO synced_transactions
               (id, status, amount, currency, customer, created_at, intent, raw)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [o.id, o.status, o.amount, o.currency, o.customer, o.createdAt, o.intent, JSON.stringify(o)],
-    })
+      args: [
+        o.id,
+        o.status,
+        o.amount,
+        o.currency,
+        o.customer,
+        o.createdAt,
+        o.intent,
+        JSON.stringify(o),
+      ],
+    });
   }
 }
 
 export async function getSyncedTransactions(): Promise<Order[]> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT * FROM synced_transactions ORDER BY created_at DESC`,
-  )
+  );
   return result.rows.map(
     (row): Order => ({
-      id:        String(row.id),
-      status:    String(row.status)  as Order['status'],
-      amount:    Number(row.amount),
-      currency:  String(row.currency),
-      customer:  String(row.customer),
+      id: String(row.id),
+      status: String(row.status) as Order["status"],
+      amount: Number(row.amount),
+      currency: String(row.currency),
+      customer: String(row.customer),
       createdAt: String(row.created_at),
-      intent:    String(row.intent)  as Order['intent'],
+      intent: String(row.intent) as Order["intent"],
     }),
-  )
+  );
 }
 
 // ─── Plans ────────────────────────────────────────────────────────────────────
 
 export async function hasSyncedPlans(): Promise<boolean> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'plans' LIMIT 1`,
-  )
-  return result.rows.length > 0 && result.rows[0].last_synced !== null
+  );
+  return result.rows.length > 0 && result.rows[0].last_synced !== null;
 }
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
-  await ensureSchema()
-  await db.execute(`DELETE FROM synced_plans`)
+  await ensureSchema();
+  await db.execute(`DELETE FROM synced_plans`);
   for (const p of plans) {
     await db.execute({
       sql: `INSERT INTO synced_plans
@@ -162,81 +174,95 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
                interval_unit, interval_count, subscribers, status, created_at, raw)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
-        p.id, p.name, p.description, p.price, p.currency,
-        p.interval, p.intervalCount, p.subscribers, p.status, p.createdAt,
+        p.id,
+        p.name,
+        p.description,
+        p.price,
+        p.currency,
+        p.interval,
+        p.intervalCount,
+        p.subscribers,
+        p.status,
+        p.createdAt,
         JSON.stringify(p),
       ],
-    })
+    });
   }
 }
 
 export async function getSyncedPlans(): Promise<BillingPlan[]> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT * FROM synced_plans ORDER BY created_at DESC`,
-  )
+  );
   return result.rows.map(
     (row): BillingPlan => ({
-      id:            String(row.id),
-      name:          String(row.name),
-      description:   String(row.description),
-      price:         Number(row.price),
-      currency:      String(row.currency),
-      interval:      String(row.interval_unit) as BillingPlan['interval'],
+      id: String(row.id),
+      name: String(row.name),
+      description: String(row.description),
+      price: Number(row.price),
+      currency: String(row.currency),
+      interval: String(row.interval_unit) as BillingPlan["interval"],
       intervalCount: Number(row.interval_count),
-      subscribers:   Number(row.subscribers),
-      status:        String(row.status) as BillingPlan['status'],
-      createdAt:     String(row.created_at),
+      subscribers: Number(row.subscribers),
+      status: String(row.status) as BillingPlan["status"],
+      createdAt: String(row.created_at),
     }),
-  )
+  );
 }
 
 // ─── Webhook endpoints ────────────────────────────────────────────────────────
 
 export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'webhook_endpoints' LIMIT 1`,
-  )
-  return result.rows.length > 0 && result.rows[0].last_synced !== null
+  );
+  return result.rows.length > 0 && result.rows[0].last_synced !== null;
 }
 
 export async function replaceWebhookEndpoints(
   endpoints: WebhookEndpoint[],
 ): Promise<void> {
-  await ensureSchema()
-  await db.execute(`DELETE FROM synced_webhook_endpoints`)
+  await ensureSchema();
+  await db.execute(`DELETE FROM synced_webhook_endpoints`);
   for (const e of endpoints) {
     await db.execute({
       sql: `INSERT INTO synced_webhook_endpoints (id, url, events, created_at, raw)
             VALUES (?, ?, ?, ?, ?)`,
-      args: [e.id, e.url, JSON.stringify(e.events), e.createdAt, JSON.stringify(e)],
-    })
+      args: [
+        e.id,
+        e.url,
+        JSON.stringify(e.events),
+        e.createdAt,
+        JSON.stringify(e),
+      ],
+    });
   }
 }
 
 export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT * FROM synced_webhook_endpoints ORDER BY created_at DESC`,
-  )
+  );
   return result.rows.map(
     (row): WebhookEndpoint => ({
-      id:        String(row.id),
-      url:       String(row.url),
-      events:    JSON.parse(String(row.events)) as string[],
+      id: String(row.id),
+      url: String(row.url),
+      events: JSON.parse(String(row.events)) as string[],
       createdAt: String(row.created_at),
     }),
-  )
+  );
 }
 
 /** Remove a single endpoint from the local cache (after deleting it in PayPal). */
 export async function removeWebhookEndpoint(id: string): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   await db.execute({
-    sql:  `DELETE FROM synced_webhook_endpoints WHERE id = ?`,
+    sql: `DELETE FROM synced_webhook_endpoints WHERE id = ?`,
     args: [id],
-  })
+  });
 }
 
 // ─── Subscribers ─────────────────────────────────────────────────────────────
@@ -245,86 +271,93 @@ export async function removeWebhookEndpoint(id: string): Promise<void> {
 // PayPal has no list-all-subscribers API so this table is the only source.
 
 export async function getSubscribers(): Promise<Subscriber[]> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute(
     `SELECT * FROM subscribers ORDER BY created_at DESC`,
-  )
+  );
   return result.rows.map(
     (row): Subscriber => ({
-      id:              String(row.id),
-      planId:          String(row.plan_id),
-      planName:        String(row.plan_name),
-      email:           String(row.email),
-      status:          String(row.status) as Subscriber['status'],
+      id: String(row.id),
+      planId: String(row.plan_id),
+      planName: String(row.plan_name),
+      email: String(row.email),
+      status: String(row.status) as Subscriber["status"],
       nextBillingDate: String(row.next_billing_date),
-      amount:          Number(row.amount),
-      currency:        String(row.currency),
-      createdAt:       String(row.created_at),
+      amount: Number(row.amount),
+      currency: String(row.currency),
+      createdAt: String(row.created_at),
     }),
-  )
+  );
 }
 
 export async function hasSubscribers(): Promise<boolean> {
-  await ensureSchema()
-  const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`)
-  return result.rows.length > 0
+  await ensureSchema();
+  const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);
+  return result.rows.length > 0;
 }
 
 /** Insert or update a subscriber record from a webhook event. */
 export async function upsertSubscriber(sub: Subscriber): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
              amount, currency, created_at, raw)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
-      sub.id, sub.planId, sub.planName, sub.email, sub.status,
-      sub.nextBillingDate, sub.amount, sub.currency, sub.createdAt,
+      sub.id,
+      sub.planId,
+      sub.planName,
+      sub.email,
+      sub.status,
+      sub.nextBillingDate,
+      sub.amount,
+      sub.currency,
+      sub.createdAt,
       JSON.stringify(sub),
     ],
-  })
+  });
 }
 
 /** Update the status (and optionally next billing date) of an existing subscriber. */
 export async function updateSubscriberStatus(
   id: string,
-  status: Subscriber['status'],
+  status: Subscriber["status"],
   nextBillingDate?: string,
 ): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   if (nextBillingDate) {
     await db.execute({
-      sql:  `UPDATE subscribers SET status = ?, next_billing_date = ? WHERE id = ?`,
+      sql: `UPDATE subscribers SET status = ?, next_billing_date = ? WHERE id = ?`,
       args: [status, nextBillingDate, id],
-    })
+    });
   } else {
     await db.execute({
-      sql:  `UPDATE subscribers SET status = ? WHERE id = ?`,
+      sql: `UPDATE subscribers SET status = ? WHERE id = ?`,
       args: [status, id],
-    })
+    });
   }
 }
 
 export async function clearSubscribers(): Promise<void> {
-  await ensureSchema()
-  await db.execute(`DELETE FROM subscribers`)
+  await ensureSchema();
+  await db.execute(`DELETE FROM subscribers`);
 }
 
 // ─── Sync run history ─────────────────────────────────────────────────────────
 
 export interface SyncRun {
-  id:         string
-  startedAt:  string
-  finishedAt: string | null
-  success:    boolean
-  error:      string | null
-  counts:     Partial<Record<SyncDataType, number>>
-  kind:       'sync' | 'mock_load'
+  id: string;
+  startedAt: string;
+  finishedAt: string | null;
+  success: boolean;
+  error: string | null;
+  counts: Partial<Record<SyncDataType, number>>;
+  kind: "sync" | "mock_load";
 }
 
 export async function addSyncRun(run: SyncRun): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO sync_runs
             (id, started_at, finished_at, success, error, counts, kind)
@@ -338,26 +371,28 @@ export async function addSyncRun(run: SyncRun): Promise<void> {
       JSON.stringify(run.counts),
       run.kind,
     ],
-  })
+  });
 }
 
 export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
-  await ensureSchema()
+  await ensureSchema();
   const result = await db.execute({
-    sql:  `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
+    sql: `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
     args: [limit],
-  })
+  });
   return result.rows.map(
     (row): SyncRun => ({
-      id:         String(row.id),
-      startedAt:  String(row.started_at),
+      id: String(row.id),
+      startedAt: String(row.started_at),
       finishedAt: row.finished_at ? String(row.finished_at) : null,
-      success:    Number(row.success) === 1,
-      error:      row.error ? String(row.error) : null,
-      counts:     JSON.parse(String(row.counts)) as Partial<Record<SyncDataType, number>>,
-      kind:       (row.kind as 'sync' | 'mock_load' | null) ?? 'sync',
+      success: Number(row.success) === 1,
+      error: row.error ? String(row.error) : null,
+      counts: JSON.parse(String(row.counts)) as Partial<
+        Record<SyncDataType, number>
+      >,
+      kind: (row.kind as "sync" | "mock_load" | null) ?? "sync",
     }),
-  )
+  );
 }
 
 // ─── Clear all ────────────────────────────────────────────────────────────────
@@ -368,7 +403,7 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
  * Does NOT touch webhook_events, subscribers, or sync_runs.
  */
 export async function clearAllSyncedData(): Promise<void> {
-  await ensureSchema()
+  await ensureSchema();
   await db.batch(
     [
       `DELETE FROM synced_transactions`,
@@ -377,6 +412,6 @@ export async function clearAllSyncedData(): Promise<void> {
       `DELETE FROM subscribers`,
       `DELETE FROM sync_meta`,
     ],
-    'write',
-  )
+    "write",
+  );
 }

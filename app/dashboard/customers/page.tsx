@@ -1,16 +1,16 @@
-import Link from 'next/link'
-import { listCustomers } from '@/lib/paypal'
-import { fmtCurrency, fmtDate } from '@/lib/format'
-import { Badge } from '@/components/ui/badge'
-import { ClickableTr } from '@/components/ui/clickable-tr'
-import type { Customer } from '@/types'
+import Link from "next/link";
+import { listCustomers } from "@/lib/paypal";
+import { fmtCurrency, fmtDate } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { ClickableTr } from "@/components/ui/clickable-tr";
+import type { Customer } from "@/types";
 
 /** Two-letter initials from an email address. */
 function getInitials(email: string): string {
-  const name  = email.split('@')[0]
-  const parts = name.split(/[._-]/).filter(Boolean)
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
-  return name.slice(0, 2).toUpperCase()
+  const name = email.split("@")[0];
+  const parts = name.split(/[._-]/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
 }
 
 /** Latest date across all orders + subscriptions. */
@@ -18,20 +18,20 @@ function getLastActive(customer: Customer): string {
   const dates = [
     ...customer.orders.map((o) => o.createdAt),
     ...customer.subscriptions.map((s) => s.createdAt),
-  ]
-  return dates.sort().at(-1) ?? customer.firstSeen
+  ];
+  return dates.sort().at(-1) ?? customer.firstSeen;
 }
 
 /** Readable subscription summary: plan name(s) or "None". */
 function subSummary(customer: Customer): string {
-  const active = customer.subscriptions.filter((s) => s.status === 'ACTIVE')
-  if (active.length === 0) return '—'
-  if (active.length === 1) return active[0].planName
-  return active.map((s) => s.planName).join(', ')
+  const active = customer.subscriptions.filter((s) => s.status === "ACTIVE");
+  if (active.length === 0) return "—";
+  if (active.length === 1) return active[0].planName;
+  return active.map((s) => s.planName).join(", ");
 }
 
 export default async function CustomersPage() {
-  const customers = await listCustomers()
+  const customers = await listCustomers();
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -57,19 +57,33 @@ export default async function CustomersPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Customer</th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Orders</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Active plan</th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">Total spend</th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">Last active</th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Customer
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                    Orders
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Active plan
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                    Total spend
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Last active
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {customers.map((customer) => {
-                  const hasActiveSub = customer.subscriptions.some((s) => s.status === 'ACTIVE')
-                  const lastActive   = getLastActive(customer)
-                  const planSummary  = subSummary(customer)
-                  const completedCount = customer.orders.filter((o) => o.status === 'COMPLETED').length
+                  const hasActiveSub = customer.subscriptions.some(
+                    (s) => s.status === "ACTIVE",
+                  );
+                  const lastActive = getLastActive(customer);
+                  const planSummary = subSummary(customer);
+                  const completedCount = customer.orders.filter(
+                    (o) => o.status === "COMPLETED",
+                  ).length;
 
                   return (
                     <ClickableTr
@@ -91,7 +105,8 @@ export default async function CustomersPage() {
                               {customer.email}
                             </Link>
                             <p className="text-[11px] text-zinc-600 mt-0.5">
-                              {completedCount} completed · since {fmtDate(customer.firstSeen)}
+                              {completedCount} completed · since{" "}
+                              {fmtDate(customer.firstSeen)}
                             </p>
                           </div>
                           {hasActiveSub && (
@@ -104,7 +119,9 @@ export default async function CustomersPage() {
 
                       {/* Orders */}
                       <td className="px-5 py-4 text-right">
-                        <span className="font-mono text-zinc-300">{customer.orders.length}</span>
+                        <span className="font-mono text-zinc-300">
+                          {customer.orders.length}
+                        </span>
                         {customer.orders.length > 0 && (
                           <p className="text-[11px] text-zinc-600 mt-0.5 text-right">
                             {completedCount} done
@@ -114,10 +131,12 @@ export default async function CustomersPage() {
 
                       {/* Active plan */}
                       <td className="px-5 py-4 max-w-[180px]">
-                        {planSummary === '—' ? (
+                        {planSummary === "—" ? (
                           <span className="text-zinc-600">—</span>
                         ) : (
-                          <span className="text-xs text-zinc-300 line-clamp-2">{planSummary}</span>
+                          <span className="text-xs text-zinc-300 line-clamp-2">
+                            {planSummary}
+                          </span>
                         )}
                       </td>
 
@@ -131,16 +150,18 @@ export default async function CustomersPage() {
                         {fmtDate(lastActive)}
                       </td>
                     </ClickableTr>
-                  )
+                  );
                 })}
               </tbody>
             </table>
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">{customers.length} customers</p>
+            <p className="text-xs text-zinc-600">
+              {customers.length} customers
+            </p>
           </div>
         </div>
       )}
     </div>
-  )
+  );
 }

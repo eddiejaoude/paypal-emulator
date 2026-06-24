@@ -1,0 +1,15 @@
+# Build output
+.next/
+out/
+build/
+
+# Dependencies
+node_modules/
+
+# PayPal Studio local data
+.studio/
+
+# Generated / lockfiles
+package-lock.json
+next-env.d.ts
+*.tsbuildinfo

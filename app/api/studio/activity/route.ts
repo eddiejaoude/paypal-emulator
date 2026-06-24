@@ -1,8 +1,8 @@
-import { NextResponse } from 'next/server'
-import { getActivityItems } from '@/lib/activity'
-import type { ActivityItem } from '@/types'
+import { NextResponse } from "next/server";
+import { getActivityItems } from "@/lib/activity";
+import type { ActivityItem } from "@/types";
 
-export const dynamic = 'force-dynamic'
+export const dynamic = "force-dynamic";
 
 /**
  * Activity feed endpoint — the sidebar re-fetches this whenever a
@@ -11,8 +11,8 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET(): Promise<NextResponse<ActivityItem[]>> {
   try {
-    return NextResponse.json(await getActivityItems())
+    return NextResponse.json(await getActivityItems());
   } catch {
-    return NextResponse.json([])
+    return NextResponse.json([]);
   }
 }

@@ -1,4 +1,4 @@
-'use server'
+"use server";
 
 /**
  * Webhook management Server Actions.
@@ -7,14 +7,14 @@
  * local SQLite cache. Protects the currently-active tunnel endpoint by ID.
  */
 
-import { revalidatePath } from 'next/cache'
-import { getPayPalToken, deletePayPalWebhookEndpoint } from '@/lib/paypal-api'
-import { removeWebhookEndpoint } from '@/lib/sync-store'
-import { getTunnelState }         from '@/lib/tunnel'
+import { revalidatePath } from "next/cache";
+import { getPayPalToken, deletePayPalWebhookEndpoint } from "@/lib/paypal-api";
+import { removeWebhookEndpoint } from "@/lib/sync-store";
+import { getTunnelState } from "@/lib/tunnel";
 
 export interface DeleteWebhookResult {
-  success: boolean
-  error?:  string
+  success: boolean;
+  error?: string;
 }
 
 /**
@@ -29,24 +29,24 @@ export async function deleteWebhookEndpoint(
   id: string,
 ): Promise<DeleteWebhookResult> {
   // Safety check — never allow deleting the active tunnel endpoint
-  const tunnelState = getTunnelState()
+  const tunnelState = getTunnelState();
   if (tunnelState.webhookId === id) {
     return {
       success: false,
-      error:   'Cannot delete the active tunnel endpoint. Stop the tunnel first.',
-    }
+      error: "Cannot delete the active tunnel endpoint. Stop the tunnel first.",
+    };
   }
 
   try {
-    const token = await getPayPalToken()
-    await deletePayPalWebhookEndpoint(token, id)
-    await removeWebhookEndpoint(id)
-    revalidatePath('/dashboard/webhooks')
-    return { success: true }
+    const token = await getPayPalToken();
+    await deletePayPalWebhookEndpoint(token, id);
+    await removeWebhookEndpoint(id);
+    revalidatePath("/dashboard/webhooks");
+    return { success: true };
   } catch (err) {
     return {
       success: false,
-      error:   err instanceof Error ? err.message : 'Delete failed',
-    }
+      error: err instanceof Error ? err.message : "Delete failed",
+    };
   }
 }

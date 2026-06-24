@@ -1,19 +1,18 @@
-import { listWebhookEvents, listWebhookEndpoints } from '@/lib/paypal'
-import { getTunnelStatus }                          from '@/app/actions/tunnel'
-import { deleteWebhookEndpoint }                    from '@/app/actions/webhook'
-import { WebhooksClient }                           from '@/components/dashboard/webhooks-client'
+import { listWebhookEvents, listWebhookEndpoints } from "@/lib/paypal";
+import { getTunnelStatus } from "@/app/actions/tunnel";
+import { deleteWebhookEndpoint } from "@/app/actions/webhook";
+import { WebhooksClient } from "@/components/dashboard/webhooks-client";
 
 export default async function WebhooksPage() {
   const [events, endpoints, tunnelState] = await Promise.all([
     listWebhookEvents(),
     listWebhookEndpoints(),
     getTunnelStatus(),
-  ])
+  ]);
 
-  const delivered = events.filter((e) => e.status === 'DELIVERED').length
-  const deliveryRate = events.length > 0
-    ? Math.round((delivered / events.length) * 100)
-    : 0
+  const delivered = events.filter((e) => e.status === "DELIVERED").length;
+  const deliveryRate =
+    events.length > 0 ? Math.round((delivered / events.length) * 100) : 0;
 
   return (
     <WebhooksClient
@@ -23,5 +22,5 @@ export default async function WebhooksPage() {
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
     />
-  )
+  );
 }

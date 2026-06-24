@@ -1,54 +1,56 @@
-'use client'
+"use client";
 
-import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
-import { updateSyncDays, loadMockData } from '@/app/actions/sync'
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { updateSyncDays, loadMockData } from "@/app/actions/sync";
 
 interface Props {
-  currentDays:    number
-  hasSyncedData:  boolean
+  currentDays: number;
+  hasSyncedData: boolean;
 }
 
 export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
-  const router = useRouter()
-  const [days, setDays]                       = useState(currentDays)
-  const [saved, setSaved]                     = useState(false)
-  const [mockState, setMockState]             = useState<'idle' | 'confirming' | 'loading' | 'done'>('idle')
-  const [isPending, startTransition]          = useTransition()
+  const router = useRouter();
+  const [days, setDays] = useState(currentDays);
+  const [saved, setSaved] = useState(false);
+  const [mockState, setMockState] = useState<
+    "idle" | "confirming" | "loading" | "done"
+  >("idle");
+  const [isPending, startTransition] = useTransition();
 
   function handleDaysChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setDays(Number(e.target.value))
-    setSaved(false)
+    setDays(Number(e.target.value));
+    setSaved(false);
   }
 
   function handleSaveDays() {
     startTransition(async () => {
-      await updateSyncDays(days)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 3000)
-    })
+      await updateSyncDays(days);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    });
   }
 
   async function handleLoadMock() {
-    setMockState('loading')
-    await loadMockData()
-    router.refresh()
-    window.dispatchEvent(new Event('paypal:synced'))
-    setMockState('done')
-    setTimeout(() => setMockState('idle'), 3000)
+    setMockState("loading");
+    await loadMockData();
+    router.refresh();
+    window.dispatchEvent(new Event("paypal:synced"));
+    setMockState("done");
+    setTimeout(() => setMockState("idle"), 3000);
   }
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900 divide-y divide-zinc-800">
-
       {/* Sync window */}
       <div className="px-4 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-zinc-300">Sync window</p>
             <p className="mt-0.5 text-xs text-zinc-600">
-              How many days back to fetch transactions on sync. Plans and webhook endpoints
-              are always fetched in full regardless of this setting.
+              How many days back to fetch transactions on sync. Plans and
+              webhook endpoints are always fetched in full regardless of this
+              setting.
             </p>
           </div>
           <div className="flex flex-shrink-0 items-center gap-2">
@@ -67,36 +69,50 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               disabled={isPending || days === currentDays}
               className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {saved ? 'Saved ✓' : 'Save'}
+              {saved ? "Saved ✓" : "Save"}
             </button>
           </div>
         </div>
         <p className="mt-2 text-[10px] text-zinc-700">
-          PayPal Transaction Search supports up to 31 days per request. For longer windows,
-          Studio will paginate automatically up to 365 days.
+          PayPal Transaction Search supports up to 31 days per request. For
+          longer windows, Studio will paginate automatically up to 365 days.
         </p>
       </div>
 
       {/* Load mock data */}
       <div className="px-4 py-4">
-        {mockState === 'done' ? (
+        {mockState === "done" ? (
           <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-3 py-2.5">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden
+            >
               <circle cx="8" cy="8" r="7" stroke="#4ade80" strokeWidth="1.5" />
-              <path d="M5 8l2 2 4-4" stroke="#4ade80" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              <path
+                d="M5 8l2 2 4-4"
+                stroke="#4ade80"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </svg>
-            <p className="text-xs text-green-400">Mock data restored. Dashboard is showing sample data.</p>
+            <p className="text-xs text-green-400">
+              Mock data restored. Dashboard is showing sample data.
+            </p>
           </div>
-        ) : mockState === 'confirming' ? (
+        ) : mockState === "confirming" ? (
           <div className="rounded-md border border-amber-900/40 bg-amber-950/20 px-3 py-3">
             <p className="text-xs text-amber-300">
-              This will clear all synced PayPal data. Pages will return to showing
-              mock/sample data until you sync again.
+              This will clear all synced PayPal data. Pages will return to
+              showing mock/sample data until you sync again.
             </p>
             <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setMockState('idle')}
+                onClick={() => setMockState("idle")}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700"
               >
                 Cancel
@@ -113,24 +129,26 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
         ) : (
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-zinc-300">Restore mock data</p>
+              <p className="text-xs font-medium text-zinc-300">
+                Restore mock data
+              </p>
               <p className="mt-0.5 text-xs text-zinc-600">
                 {hasSyncedData
-                  ? 'Clear synced data so the dashboard shows sample data again.'
-                  : 'No synced data — dashboard already showing sample data.'}
+                  ? "Clear synced data so the dashboard shows sample data again."
+                  : "No synced data — dashboard already showing sample data."}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setMockState('confirming')}
-              disabled={!hasSyncedData || mockState === 'loading'}
+              onClick={() => setMockState("confirming")}
+              disabled={!hasSyncedData || mockState === "loading"}
               className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {mockState === 'loading' ? 'Clearing…' : 'Load mock data'}
+              {mockState === "loading" ? "Clearing…" : "Load mock data"}
             </button>
           </div>
         )}
       </div>
     </div>
-  )
+  );
 }

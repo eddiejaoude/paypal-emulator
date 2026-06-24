@@ -1,12 +1,12 @@
-import { NextResponse } from 'next/server'
-import { getForwardUrl } from '@/lib/env'
+import { NextResponse } from "next/server";
+import { getForwardUrl } from "@/lib/env";
 
 export interface ForwardTargetHealth {
-  configured: boolean
-  url: string | null
+  configured: boolean;
+  url: string | null;
   /** Just the host:port portion — safe to display in the nav. */
-  host: string | null
-  reachable: boolean | null
+  host: string | null;
+  reachable: boolean | null;
 }
 
 /**
@@ -17,33 +17,48 @@ export interface ForwardTargetHealth {
  * route only accepts POST and would return 405. Any response = server is up.
  */
 export async function GET(): Promise<NextResponse<ForwardTargetHealth>> {
-  const forwardUrl = getForwardUrl()
+  const forwardUrl = getForwardUrl();
 
   if (!forwardUrl) {
-    return NextResponse.json({ configured: false, url: null, host: null, reachable: null })
+    return NextResponse.json({
+      configured: false,
+      url: null,
+      host: null,
+      reachable: null,
+    });
   }
 
-  let origin: string
-  let host: string
+  let origin: string;
+  let host: string;
   try {
-    const parsed = new URL(forwardUrl)
-    origin = parsed.origin
-    host = parsed.host // e.g. "localhost:3001"
+    const parsed = new URL(forwardUrl);
+    origin = parsed.origin;
+    host = parsed.host; // e.g. "localhost:3001"
   } catch {
-    return NextResponse.json({ configured: true, url: forwardUrl, host: forwardUrl, reachable: false })
+    return NextResponse.json({
+      configured: true,
+      url: forwardUrl,
+      host: forwardUrl,
+      reachable: false,
+    });
   }
 
-  let reachable = false
+  let reachable = false;
   try {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 2_000)
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2_000);
     // Any response (even 404) means the server is running
-    await fetch(origin, { method: 'GET', signal: controller.signal })
-    clearTimeout(timeoutId)
-    reachable = true
+    await fetch(origin, { method: "GET", signal: controller.signal });
+    clearTimeout(timeoutId);
+    reachable = true;
   } catch {
-    reachable = false
+    reachable = false;
   }
 
-  return NextResponse.json({ configured: true, url: forwardUrl, host, reachable })
+  return NextResponse.json({
+    configured: true,
+    url: forwardUrl,
+    host,
+    reachable,
+  });
 }

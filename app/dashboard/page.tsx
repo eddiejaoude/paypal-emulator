@@ -1,41 +1,75 @@
-import Link from 'next/link'
-import { getDashboardStats, listOrders, listWebhookEvents } from '@/lib/paypal'
-import { StatCard } from '@/components/ui/stat-card'
-import { Badge } from '@/components/ui/badge'
-import { fmtCurrency, fmtDateTimeShort } from '@/lib/format'
+import Link from "next/link";
+import { getDashboardStats, listOrders, listWebhookEvents } from "@/lib/paypal";
+import { StatCard } from "@/components/ui/stat-card";
+import { Badge } from "@/components/ui/badge";
+import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
 function IconDollar() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 1v14M5 3.5h4.5a2.5 2.5 0 0 1 0 5H6a2.5 2.5 0 0 0 0 5H11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M8 1v14M5 3.5h4.5a2.5 2.5 0 0 1 0 5H6a2.5 2.5 0 0 0 0 5H11"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 function IconOrders() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect x="1" y="4" width="14" height="10" rx="2" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M5 4V3a3 3 0 0 1 6 0v1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <rect
+        x="1"
+        y="4"
+        width="14"
+        height="10"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M5 4V3a3 3 0 0 1 6 0v1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
-  )
+  );
 }
 function IconSubs() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M14 8A6 6 0 1 1 8 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M8 2l2.5 2.5L8 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M14 8A6 6 0 1 1 8 2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 2l2.5 2.5L8 7"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
-  )
+  );
 }
 function IconWebhook() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M8 1v4M8 11v4M1 8h4M11 8h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M8 1v4M8 11v4M1 8h4M11 8h4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
       <circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5" />
     </svg>
-  )
+  );
 }
 
 // ─── Page ────────────────────────────────────────────────────────────────────
@@ -45,10 +79,10 @@ export default async function OverviewPage() {
     getDashboardStats(),
     listOrders(),
     listWebhookEvents(),
-  ])
+  ]);
 
-  const recentOrders = orders.slice(0, 5)
-  const recentEvents = events.slice(0, 5)
+  const recentOrders = orders.slice(0, 5);
+  const recentEvents = events.slice(0, 5);
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -97,9 +131,12 @@ export default async function OverviewPage() {
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <h2 className="text-sm font-medium text-zinc-50">Recent Orders</h2>
-            <a href="/dashboard/orders" className="text-xs text-zinc-500 transition-colors hover:text-zinc-300">
+            <Link
+              href="/dashboard/orders"
+              className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+            >
               View all →
-            </a>
+            </Link>
           </div>
           <ul className="divide-y divide-zinc-800">
             {recentOrders.map((order) => (
@@ -109,8 +146,12 @@ export default async function OverviewPage() {
                   className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                 >
                   <div>
-                    <p className="font-mono text-xs font-medium text-zinc-300">{order.id}</p>
-                    <p className="mt-0.5 text-xs text-zinc-500">{order.customer}</p>
+                    <p className="font-mono text-xs font-medium text-zinc-300">
+                      {order.id}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-500">
+                      {order.customer}
+                    </p>
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="font-mono text-sm font-medium text-zinc-200">
@@ -128,7 +169,10 @@ export default async function OverviewPage() {
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <h2 className="text-sm font-medium text-zinc-50">Webhook Events</h2>
-            <a href="/dashboard/webhooks" className="text-xs text-zinc-500 transition-colors hover:text-zinc-300">
+            <a
+              href="/dashboard/webhooks"
+              className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+            >
               View all →
             </a>
           </div>
@@ -140,11 +184,17 @@ export default async function OverviewPage() {
                   className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                 >
                   <div>
-                    <p className="font-mono text-xs font-medium text-zinc-300">{event.type}</p>
-                    <p className="mt-0.5 font-mono text-xs text-zinc-500">{event.resourceId}</p>
+                    <p className="font-mono text-xs font-medium text-zinc-300">
+                      {event.type}
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs text-zinc-500">
+                      {event.resourceId}
+                    </p>
                   </div>
                   <div className="flex items-center gap-4">
-                    <span className="text-xs text-zinc-500">{fmtDateTimeShort(event.timestamp)}</span>
+                    <span className="text-xs text-zinc-500">
+                      {fmtDateTimeShort(event.timestamp)}
+                    </span>
                     <Badge status={event.status} />
                   </div>
                 </Link>
@@ -154,5 +204,5 @@ export default async function OverviewPage() {
         </div>
       </div>
     </div>
-  )
+  );
 }

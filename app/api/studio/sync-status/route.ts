@@ -1,5 +1,5 @@
-import { NextResponse } from 'next/server'
-import type { SyncMeta, SyncDataType } from '@/lib/sync-store'
+import { NextResponse } from "next/server";
+import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
 
 /**
  * GET /api/studio/sync-status
@@ -12,59 +12,60 @@ import type { SyncMeta, SyncDataType } from '@/lib/sync-store'
  */
 
 export interface SyncStatus {
-  meta:         SyncMeta[]
-  globalStatus: 'never' | 'stale' | 'recent'
-  syncDays:     number
+  meta: SyncMeta[];
+  globalStatus: "never" | "stale" | "recent";
+  syncDays: number;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
-const STALE_MS = 60 * 60 * 1000       // 1 hour  → green below, orange above
-const RED_MS   = 24 * 60 * 60 * 1000  // 24 hours → red above
+const STALE_MS = 60 * 60 * 1000; // 1 hour  → green below, orange above
+const RED_MS = 24 * 60 * 60 * 1000; // 24 hours → red above
 
-function computeGlobalStatus(
-  meta: SyncMeta[],
-): SyncStatus['globalStatus'] {
-  const now   = Date.now()
-  const total = meta.length
-  let neverCount = 0
-  let staleCount = 0
+function computeGlobalStatus(meta: SyncMeta[]): SyncStatus["globalStatus"] {
+  const now = Date.now();
+  const total = meta.length;
+  let neverCount = 0;
+  let staleCount = 0;
 
   for (const m of meta) {
-    if (!m.lastSynced) { neverCount++; continue }
-    const age = now - new Date(m.lastSynced).getTime()
-    if (age > RED_MS)        neverCount++
-    else if (age > STALE_MS) staleCount++
+    if (!m.lastSynced) {
+      neverCount++;
+      continue;
+    }
+    const age = now - new Date(m.lastSynced).getTime();
+    if (age > RED_MS) neverCount++;
+    else if (age > STALE_MS) staleCount++;
   }
 
   // All types unseen → red; some missing or stale → amber; all fresh → green
-  if (neverCount === total) return 'never'
-  if (neverCount > 0)       return 'stale'  // partial sync
-  if (staleCount > 0)       return 'stale'
-  return 'recent'
+  if (neverCount === total) return "never";
+  if (neverCount > 0) return "stale"; // partial sync
+  if (staleCount > 0) return "stale";
+  return "recent";
 }
 
 // Re-export SyncDataType so callers can import it from this module
-export type { SyncDataType }
+export type { SyncDataType };
 
 export async function GET(): Promise<NextResponse<SyncStatus>> {
   try {
-    const { getAllSyncMeta, getConfig } = await import('@/lib/sync-store')
+    const { getAllSyncMeta, getConfig } = await import("@/lib/sync-store");
     const [meta, syncDaysStr] = await Promise.all([
       getAllSyncMeta(),
-      getConfig('sync_days', '7'),
-    ])
+      getConfig("sync_days", "7"),
+    ]);
 
     return NextResponse.json({
       meta,
       globalStatus: computeGlobalStatus(meta),
-      syncDays:     parseInt(syncDaysStr, 10),
-    })
+      syncDays: parseInt(syncDaysStr, 10),
+    });
   } catch {
     // DB not ready yet (before npm install or first boot) — return safe defaults
     return NextResponse.json({
-      meta:         [],
-      globalStatus: 'never',
-      syncDays:     7,
-    })
+      meta: [],
+      globalStatus: "never",
+      syncDays: 7,
+    });
   }
 }

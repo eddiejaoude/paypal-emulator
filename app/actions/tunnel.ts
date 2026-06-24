@@ -1,4 +1,4 @@
-'use server'
+"use server";
 
 /**
  * Server Actions for Cloudflare Quick Tunnel lifecycle management.
@@ -8,44 +8,44 @@
  * getTunnelStatus — returns current state (used on mount to restore UI)
  */
 
-import { getApiBase, hasCredentials } from '@/lib/env'
-import { getPayPalToken } from '@/lib/paypal-api'
-import type { TunnelState } from '@/types'
+import { getApiBase, hasCredentials } from "@/lib/env";
+import { getPayPalToken } from "@/lib/paypal-api";
+import type { TunnelState } from "@/types";
 import {
   startCloudflared,
   stopCloudflared,
   getTunnelState,
   setTunnelWebhookId,
-} from '@/lib/tunnel'
+} from "@/lib/tunnel";
 
-const WEBHOOK_PATH = '/api/webhooks/paypal'
+const WEBHOOK_PATH = "/api/webhooks/paypal";
 
 export async function getTunnelStatus(): Promise<TunnelState> {
-  return getTunnelState()
+  return getTunnelState();
 }
 
 export async function startTunnel(): Promise<TunnelState> {
   try {
-    const url = await startCloudflared()
+    const url = await startCloudflared();
 
     // Register a catch-all webhook with PayPal so events flow into the tunnel
     if (hasCredentials()) {
       try {
-        const token = await getPayPalToken()
-        const res   = await fetch(`${getApiBase()}/v1/notifications/webhooks`, {
-          method:  'POST',
+        const token = await getPayPalToken();
+        const res = await fetch(`${getApiBase()}/v1/notifications/webhooks`, {
+          method: "POST",
           headers: {
-            Authorization:  `Bearer ${token}`,
-            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            url:         `${url}${WEBHOOK_PATH}`,
-            event_types: [{ name: '*' }],
+            url: `${url}${WEBHOOK_PATH}`,
+            event_types: [{ name: "*" }],
           }),
-        })
+        });
         if (res.ok) {
-          const data = await res.json() as { id: string }
-          setTunnelWebhookId(data.id)
+          const data = (await res.json()) as { id: string };
+          setTunnelWebhookId(data.id);
         }
       } catch {
         // PayPal registration failed — tunnel still works, user can register manually
@@ -55,25 +55,28 @@ export async function startTunnel(): Promise<TunnelState> {
     // startCloudflared already wrote the error to tunnel state
   }
 
-  return getTunnelState()
+  return getTunnelState();
 }
 
 export async function stopTunnel(): Promise<TunnelState> {
-  const state = getTunnelState()
+  const state = getTunnelState();
 
   // Best-effort: delete the PayPal webhook before killing the process
   if (state.webhookId && hasCredentials()) {
     try {
-      const token = await getPayPalToken()
-      await fetch(`${getApiBase()}/v1/notifications/webhooks/${state.webhookId}`, {
-        method:  'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const token = await getPayPalToken();
+      await fetch(
+        `${getApiBase()}/v1/notifications/webhooks/${state.webhookId}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
     } catch {
       // Don't block stop if PayPal API is unreachable
     }
   }
 
-  stopCloudflared()
-  return getTunnelState()
+  stopCloudflared();
+  return getTunnelState();
 }
