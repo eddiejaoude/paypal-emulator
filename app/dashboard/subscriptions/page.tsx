@@ -122,7 +122,7 @@ export default async function SubscriptionsPage() {
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {subscribers.map((sub) => (
-                  <tr key={sub.id} className="transition-colors hover:bg-zinc-800/40">
+                  <tr key={sub.id} id={sub.id} className="transition-colors hover:bg-zinc-800/40 scroll-mt-16">
                     <td className="px-5 py-4">
                       <span className="font-mono text-xs font-medium text-zinc-300">{sub.id}</span>
                     </td>

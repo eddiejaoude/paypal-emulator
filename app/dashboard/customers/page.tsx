@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { listCustomers } from '@/lib/paypal'
 import { fmtCurrency, fmtDate } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
+import { ClickableTr } from '@/components/ui/clickable-tr'
 import type { Customer } from '@/types'
 
 /** Two-letter initials from an email address. */
@@ -71,8 +72,9 @@ export default async function CustomersPage() {
                   const completedCount = customer.orders.filter((o) => o.status === 'COMPLETED').length
 
                   return (
-                    <tr
+                    <ClickableTr
                       key={customer.email}
+                      href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
                       className="transition-colors hover:bg-zinc-800/40"
                     >
                       {/* Customer: avatar + email */}
@@ -128,7 +130,7 @@ export default async function CustomersPage() {
                       <td className="px-5 py-4 text-xs text-zinc-500">
                         {fmtDate(lastActive)}
                       </td>
-                    </tr>
+                    </ClickableTr>
                   )
                 })}
               </tbody>

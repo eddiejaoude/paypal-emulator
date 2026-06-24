@@ -330,11 +330,15 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                   {customer.subscriptions.map((sub) => (
                     <tr key={sub.id} className="transition-colors hover:bg-zinc-800/40">
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs font-medium text-zinc-300" title={sub.id}>
+                        <Link
+                          href={`/dashboard/subscriptions#${sub.id}`}
+                          className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
+                          title={sub.id}
+                        >
                           {sub.id.length > 20
                             ? `${sub.id.slice(0, 8)}…${sub.id.slice(-6)}`
                             : sub.id}
-                        </span>
+                        </Link>
                       </td>
                       <td className="px-5 py-4">
                         <div>

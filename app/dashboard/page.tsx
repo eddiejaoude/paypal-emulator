@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { getDashboardStats, listOrders, listWebhookEvents } from '@/lib/paypal'
 import { StatCard } from '@/components/ui/stat-card'
 import { Badge } from '@/components/ui/badge'
@@ -72,18 +73,21 @@ export default async function OverviewPage() {
           value={stats.successfulOrders.toLocaleString()}
           sub="Captured payments"
           icon={<IconOrders />}
+          href="/dashboard/orders"
         />
         <StatCard
           label="Active Subscriptions"
           value={stats.activeSubscriptions.toLocaleString()}
           sub="Across all plans"
           icon={<IconSubs />}
+          href="/dashboard/subscriptions"
         />
         <StatCard
           label="Webhook Success"
           value={`${stats.webhookSuccessRate}%`}
           sub="Last 30 days"
           icon={<IconWebhook />}
+          href="/dashboard/webhooks"
         />
       </div>
 
@@ -99,17 +103,22 @@ export default async function OverviewPage() {
           </div>
           <ul className="divide-y divide-zinc-800">
             {recentOrders.map((order) => (
-              <li key={order.id} className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40">
-                <div>
-                  <p className="font-mono text-xs font-medium text-zinc-300">{order.id}</p>
-                  <p className="mt-0.5 text-xs text-zinc-500">{order.customer}</p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <span className="font-mono text-sm font-medium text-zinc-200">
-                    {fmtCurrency(order.amount, order.currency)}
-                  </span>
-                  <Badge status={order.status} />
-                </div>
+              <li key={order.id}>
+                <Link
+                  href={`/dashboard/orders/${order.id}`}
+                  className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
+                >
+                  <div>
+                    <p className="font-mono text-xs font-medium text-zinc-300">{order.id}</p>
+                    <p className="mt-0.5 text-xs text-zinc-500">{order.customer}</p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <span className="font-mono text-sm font-medium text-zinc-200">
+                      {fmtCurrency(order.amount, order.currency)}
+                    </span>
+                    <Badge status={order.status} />
+                  </div>
+                </Link>
               </li>
             ))}
           </ul>
@@ -125,15 +134,20 @@ export default async function OverviewPage() {
           </div>
           <ul className="divide-y divide-zinc-800">
             {recentEvents.map((event) => (
-              <li key={event.id} className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40">
-                <div>
-                  <p className="font-mono text-xs font-medium text-zinc-300">{event.type}</p>
-                  <p className="mt-0.5 font-mono text-xs text-zinc-500">{event.resourceId}</p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <span className="text-xs text-zinc-500">{fmtDateTimeShort(event.timestamp)}</span>
-                  <Badge status={event.status} />
-                </div>
+              <li key={event.id}>
+                <Link
+                  href="/dashboard/webhooks"
+                  className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
+                >
+                  <div>
+                    <p className="font-mono text-xs font-medium text-zinc-300">{event.type}</p>
+                    <p className="mt-0.5 font-mono text-xs text-zinc-500">{event.resourceId}</p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <span className="text-xs text-zinc-500">{fmtDateTimeShort(event.timestamp)}</span>
+                    <Badge status={event.status} />
+                  </div>
+                </Link>
               </li>
             ))}
           </ul>

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useTransition } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from '@/types'
 import type { SandboxResult, SandboxResource } from '@/app/actions/sandbox'
@@ -175,6 +176,20 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
                 >
                   Open approval page ↗
                 </a>
+              ) : k === 'orderId' ? (
+                <Link
+                  href={`/dashboard/orders/${v}`}
+                  className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                >
+                  {v} →
+                </Link>
+              ) : k === 'subscriptionId' ? (
+                <Link
+                  href={`/dashboard/subscriptions#${v}`}
+                  className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                >
+                  {v} →
+                </Link>
               ) : (
                 <span className="font-mono text-zinc-200">{v}</span>
               )}
