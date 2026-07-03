@@ -24,6 +24,7 @@ import {
   replaceWebhookEndpoints,
   upsertSubscriber,
   setSyncMeta,
+  setDataSource,
   getSyncedTransactions,
   addSyncRun,
 } from "@/lib/sync-store";
@@ -80,9 +81,10 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
       id: "MOCK-RCV-001",
       event_type: "PAYMENT.CAPTURE.COMPLETED",
       resource: {
-        id: "ORD-8F3K2P",
+        id: "CAP-8F3K2P",
         status: "COMPLETED",
         amount: { value: "149.99", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: "ORD-8F3K2P" } },
       },
     }),
     forwarded: true,
@@ -114,9 +116,10 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
       id: "MOCK-RCV-003",
       event_type: "PAYMENT.CAPTURE.DENIED",
       resource: {
-        id: "ORD-2M9X7Q",
+        id: "CAP-2M9X7Q",
         status: "DECLINED",
         amount: { value: "79.00", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: "ORD-2M9X7Q" } },
       },
     }),
     forwarded: false,
@@ -175,9 +178,10 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
       id: "MOCK-RCV-006",
       event_type: "PAYMENT.CAPTURE.REFUNDED",
       resource: {
-        id: "ORD-5V2N8Y",
+        id: "CAP-5V2N8Y",
         status: "REFUNDED",
         amount: { value: "89.00", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: "ORD-5V2N8Y" } },
       },
     }),
     forwarded: true,
@@ -259,6 +263,14 @@ export async function seedOfflineData(): Promise<void> {
     },
     kind: "mock_load",
   }).catch(() => undefined);
+
+  // Mark the store as holding sample data. Without this, a developer who
+  // played offline and then added credentials would see the seeded rows
+  // presented as freshly-synced real data (seeding stamps sync_meta), and the
+  // first real sync couldn't tell it needs to purge the sample subscribers
+  // and events. "mock" keeps Studio in offline mode — with the explicit
+  // "Sync real data" CTA — until the developer pulls their live data.
+  await setDataSource("mock");
 
   eventBus.emit(REFRESH_UI);
 }

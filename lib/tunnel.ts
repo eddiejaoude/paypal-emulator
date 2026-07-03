@@ -26,7 +26,13 @@ function getGlobal(): TunnelGlobal {
   if (!globalThis.__studioTunnel) {
     globalThis.__studioTunnel = {
       instance: null,
-      state: { active: false, url: null, webhookId: null, error: null },
+      state: {
+        active: false,
+        url: null,
+        webhookId: null,
+        error: null,
+        webhookError: null,
+      },
     };
   }
   return globalThis.__studioTunnel;
@@ -40,6 +46,16 @@ export function getTunnelState(): TunnelState {
 /** Stores the PayPal webhook ID so it can be deleted on stop. */
 export function setTunnelWebhookId(webhookId: string): void {
   getGlobal().state.webhookId = webhookId;
+  getGlobal().state.webhookError = null;
+}
+
+/**
+ * Records why PayPal webhook registration failed (e.g. the 10-webhooks-per-app
+ * limit). The tunnel itself may still be up — this must be surfaced in the UI
+ * or the developer waits for events that will never arrive.
+ */
+export function setTunnelWebhookError(message: string): void {
+  getGlobal().state.webhookError = message;
 }
 
 /**
@@ -81,6 +97,7 @@ export function startCloudflared(): Promise<string> {
         url: null,
         webhookId: null,
         error: err.message,
+        webhookError: null,
       };
       reject(err);
     });
@@ -94,6 +111,7 @@ export function startCloudflared(): Promise<string> {
           url: null,
           webhookId: null,
           error: "Tunnel process exited unexpectedly",
+          webhookError: null,
         };
       }
       g.instance = null;
@@ -106,5 +124,11 @@ export function stopCloudflared(): void {
   const g = getGlobal();
   g.instance?.stop();
   g.instance = null;
-  g.state = { active: false, url: null, webhookId: null, error: null };
+  g.state = {
+    active: false,
+    url: null,
+    webhookId: null,
+    error: null,
+    webhookError: null,
+  };
 }

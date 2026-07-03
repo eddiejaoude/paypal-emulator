@@ -1,7 +1,9 @@
 // PayPal order status types
+// APPROVED = buyer approved, awaiting capture (set by the emulator's /approve)
 export type OrderStatus =
   | "COMPLETED"
   | "PENDING"
+  | "APPROVED"
   | "VOIDED"
   | "REFUNDED"
   | "DECLINED";
@@ -74,6 +76,12 @@ export interface WebhookEvent {
   status: WebhookDeliveryStatus;
   resourceId: string;
   resourceType: string;
+  /**
+   * Order id from resource.supplementary_data.related_ids.order_id.
+   * Capture events carry the capture id in resourceId, so this is how an
+   * event ties back to the order it belongs to.
+   */
+  relatedOrderId?: string;
   timestamp: string;
   retries: number;
   payload: Record<string, unknown>;
@@ -141,6 +149,8 @@ export interface TunnelState {
   url: string | null;
   webhookId: string | null;
   error: string | null;
+  /** Why PayPal webhook registration failed (tunnel itself may still be up). */
+  webhookError: string | null;
 }
 
 // Customer — derived by joining Orders + Subscribers on email

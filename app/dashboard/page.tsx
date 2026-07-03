@@ -139,6 +139,11 @@ export default async function OverviewPage() {
             </Link>
           </div>
           <ul className="divide-y divide-zinc-800">
+            {recentOrders.length === 0 && (
+              <li className="px-5 py-10 text-center">
+                <p className="text-sm text-zinc-500">No orders yet.</p>
+              </li>
+            )}
             {recentOrders.map((order) => (
               <li key={order.id}>
                 <Link
@@ -177,6 +182,11 @@ export default async function OverviewPage() {
             </a>
           </div>
           <ul className="divide-y divide-zinc-800">
+            {recentEvents.length === 0 && (
+              <li className="px-5 py-10 text-center">
+                <p className="text-sm text-zinc-500">No events received yet.</p>
+              </li>
+            )}
             {recentEvents.map((event) => (
               <li key={event.id}>
                 <Link

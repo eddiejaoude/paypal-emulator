@@ -10,6 +10,7 @@ import {
   fmtTimeWithSeconds,
 } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
+import { EmptyRow } from "@/components/ui/empty-state";
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
@@ -138,6 +139,13 @@ export function OrdersClient({ orders }: Props) {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
+              {orders.length === 0 && (
+                <EmptyRow
+                  colSpan={7}
+                  message="No orders yet."
+                  hint="Create one from the Sandbox page or sync your PayPal data."
+                />
+              )}
               {orders.map((order) => {
                 const isOpen = expandedId === order.id;
                 return (

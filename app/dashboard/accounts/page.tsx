@@ -6,6 +6,7 @@ import {
 import { getEnvironment, hasCredentials } from "@/lib/env";
 import { CopyButton } from "@/components/ui/copy-button";
 import { IconExternal } from "@/components/ui/icons";
+import { EmptyPanel } from "@/components/ui/empty-state";
 
 // ─── Account card ─────────────────────────────────────────────────────────────
 
@@ -163,15 +164,10 @@ export default async function AccountsPage() {
         hasCreds &&
         env === "sandbox" &&
         accounts.length === 0 && (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-6 text-center">
-            <p className="text-sm text-zinc-400">
-              No sandbox accounts returned by the API.
-            </p>
-            <p className="mt-1 text-xs text-zinc-600">
-              Your accounts are managed in the PayPal developer portal — see the
-              link below.
-            </p>
-          </div>
+          <EmptyPanel
+            message="No sandbox accounts returned by the API."
+            hint="Your accounts are managed in the PayPal developer portal — see the link below."
+          />
         )}
 
       {/* Password note */}

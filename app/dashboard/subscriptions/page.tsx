@@ -2,6 +2,7 @@ import Link from "next/link";
 import { listPlans, listSubscribers } from "@/lib/paypal";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDate } from "@/lib/format";
+import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
 // '—' is the sentinel for "no billing date yet" — guard before parsing
 function fmtNextBillingDate(iso: string): string {
@@ -47,6 +48,12 @@ export default async function SubscriptionsPage() {
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
           Billing Plans
         </h2>
+        {plans.length === 0 && (
+          <EmptyPanel
+            message="No billing plans yet."
+            hint="Create plans in the PayPal dashboard and sync — or load sample data to explore."
+          />
+        )}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {activePlans.map((plan) => (
             <div
@@ -138,6 +145,13 @@ export default async function SubscriptionsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
+                {subscribers.length === 0 && (
+                  <EmptyRow
+                    colSpan={6}
+                    message="No subscribers yet."
+                    hint="Subscribers appear here in real time as subscription webhook events arrive."
+                  />
+                )}
                 {subscribers.map((sub) => (
                   <tr
                     key={sub.id}

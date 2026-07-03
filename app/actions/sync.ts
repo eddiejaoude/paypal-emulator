@@ -16,6 +16,7 @@ import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import {
   addEvent,
   clearAllEvents,
+  clearMockEvents,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
 import {
@@ -31,11 +32,13 @@ import {
   replaceWebhookEndpoints,
   setSyncMeta,
   clearAllSyncedData,
+  clearSubscribers,
   getConfig,
   setConfig,
   addSyncRun,
   getDataSource,
   setDataSource,
+  type DataSource,
   type SyncDataType,
 } from "@/lib/sync-store";
 import { forcedOfflineByEnv } from "@/lib/env";
@@ -51,10 +54,39 @@ export interface SyncResult {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+/**
+ * PayPal's Transaction Search API rejects date ranges over 31 days, so the
+ * window is clamped on read too — a larger value persisted by an older
+ * build would otherwise make every sync fail with a 400.
+ */
+const MAX_SYNC_DAYS = 31;
+
 async function getSyncDays(): Promise<number> {
   const raw = await getConfig("sync_days", "7");
   const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : 7;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_SYNC_DAYS) : 7;
+}
+
+/**
+ * A successful real sync replaces the synced_* tables outright, but two more
+ * stores hold offline-mode artifacts sync has nothing to replace them with:
+ *
+ *   subscribers    — seeded samples + emulator-created rows. Genuine rows only
+ *                    ever arrive via webhooks AFTER real mode starts, so before
+ *                    the first real sync every row in there is fake.
+ *   webhook_events — seeded MOCK-RCV-* samples and emulator/simulator-fired
+ *                    WH-MOCK-* deliveries from offline play.
+ *
+ * Wipe both when this sync is the exit from mock/offline (prevSource anything
+ * but "real"). Once in real mode, subsequent syncs must NOT touch subscribers —
+ * they accumulate from real webhooks and there is no PayPal API to refetch them.
+ */
+async function purgeMockArtifactsOnFirstRealSync(
+  prevSource: DataSource | null,
+): Promise<void> {
+  if (prevSource === "real") return;
+  await clearSubscribers();
+  await clearMockEvents();
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -103,6 +135,10 @@ export async function syncAll(): Promise<SyncResult> {
       ),
       setSyncMeta("webhook_events", events.length),
     ]);
+
+    // Leaving mock mode: remove the sample subscribers and synthetic events
+    // that a table replace can't reach, so no mock rows sit next to real data.
+    await purgeMockArtifactsOnFirstRealSync(prevSource);
 
     const counts = {
       transactions: transactions.length,
@@ -176,6 +212,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalTransactions(token, days);
         await replaceTransactions(items);
         await setSyncMeta("transactions", items.length);
+        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -194,6 +231,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalPlans(token);
         await replacePlans(items);
         await setSyncMeta("plans", items.length);
+        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -212,6 +250,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalWebhookEndpoints(token);
         await replaceWebhookEndpoints(items);
         await setSyncMeta("webhook_endpoints", items.length);
+        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -228,6 +267,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
       case "webhook_events": {
         const items = await fetchPayPalWebhookEvents(token);
         await setSyncMeta("webhook_events", items.length);
+        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -490,9 +530,10 @@ export async function loadMockData(): Promise<void> {
 /**
  * Update the sync window (number of days to fetch on next sync).
  * Stored in SQLite so it persists across restarts without .env changes.
+ * Capped at 31 days — the Transaction Search API's maximum range per request.
  */
 export async function updateSyncDays(days: number): Promise<void> {
-  const clamped = Math.max(1, Math.min(365, days));
+  const clamped = Math.max(1, Math.min(MAX_SYNC_DAYS, days));
   await setConfig("sync_days", String(clamped));
   revalidatePath("/dashboard/settings");
 }

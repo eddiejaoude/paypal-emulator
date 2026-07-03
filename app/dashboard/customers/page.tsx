@@ -3,6 +3,7 @@ import { listCustomers } from "@/lib/paypal";
 import { fmtCurrency, fmtDate } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
+import { EmptyRow } from "@/components/ui/empty-state";
 import type { Customer } from "@/types";
 
 /** Two-letter initials from an email address. */
@@ -43,125 +44,121 @@ export default async function CustomersPage() {
         </p>
       </div>
 
-      {/* Table */}
-      {customers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-12 text-center">
-          <p className="text-sm text-zinc-500">No customers yet.</p>
-          <p className="mt-1 text-xs text-zinc-600">
-            Sync your PayPal data to populate this list.
-          </p>
-        </div>
-      ) : (
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                    Customer
-                  </th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
-                    Orders
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                    Active plan
-                  </th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
-                    Total spend
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                    Last active
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {customers.map((customer) => {
-                  const hasActiveSub = customer.subscriptions.some(
-                    (s) => s.status === "ACTIVE",
-                  );
-                  const lastActive = getLastActive(customer);
-                  const planSummary = subSummary(customer);
-                  const completedCount = customer.orders.filter(
-                    (o) => o.status === "COMPLETED",
-                  ).length;
+      {/* Table — always rendered; an EmptyRow fills it when there's no data */}
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Customer
+                </th>
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  Orders
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Active plan
+                </th>
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  Total spend
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  Last active
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800">
+              {customers.length === 0 && (
+                <EmptyRow
+                  colSpan={5}
+                  message="No customers yet."
+                  hint="Sync your PayPal data to populate this list."
+                />
+              )}
+              {customers.map((customer) => {
+                const hasActiveSub = customer.subscriptions.some(
+                  (s) => s.status === "ACTIVE",
+                );
+                const lastActive = getLastActive(customer);
+                const planSummary = subSummary(customer);
+                const completedCount = customer.orders.filter(
+                  (o) => o.status === "COMPLETED",
+                ).length;
 
-                  return (
-                    <ClickableTr
-                      key={customer.email}
-                      href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
-                      className="transition-colors hover:bg-zinc-800/40"
-                    >
-                      {/* Customer: avatar + email */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-zinc-700 text-xs font-semibold text-zinc-200 select-none">
-                            {getInitials(customer.email)}
-                          </div>
-                          <div className="min-w-0">
-                            <Link
-                              href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
-                              className="block font-medium text-zinc-200 hover:text-blue-400 transition-colors truncate"
-                            >
-                              {customer.email}
-                            </Link>
-                            <p className="text-[11px] text-zinc-600 mt-0.5">
-                              {completedCount} completed · since{" "}
-                              {fmtDate(customer.firstSeen)}
-                            </p>
-                          </div>
-                          {hasActiveSub && (
-                            <div className="flex-shrink-0">
-                              <Badge status="ACTIVE" />
-                            </div>
-                          )}
+                return (
+                  <ClickableTr
+                    key={customer.email}
+                    href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    {/* Customer: avatar + email */}
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-zinc-700 text-xs font-semibold text-zinc-200 select-none">
+                          {getInitials(customer.email)}
                         </div>
-                      </td>
-
-                      {/* Orders */}
-                      <td className="px-5 py-4 text-right">
-                        <span className="font-mono text-zinc-300">
-                          {customer.orders.length}
-                        </span>
-                        {customer.orders.length > 0 && (
-                          <p className="text-[11px] text-zinc-600 mt-0.5 text-right">
-                            {completedCount} done
+                        <div className="min-w-0">
+                          <Link
+                            href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
+                            className="block font-medium text-zinc-200 hover:text-blue-400 transition-colors truncate"
+                          >
+                            {customer.email}
+                          </Link>
+                          <p className="text-[11px] text-zinc-600 mt-0.5">
+                            {completedCount} completed · since{" "}
+                            {fmtDate(customer.firstSeen)}
                           </p>
+                        </div>
+                        {hasActiveSub && (
+                          <div className="flex-shrink-0">
+                            <Badge status="ACTIVE" />
+                          </div>
                         )}
-                      </td>
+                      </div>
+                    </td>
 
-                      {/* Active plan */}
-                      <td className="px-5 py-4 max-w-[180px]">
-                        {planSummary === "—" ? (
-                          <span className="text-zinc-600">—</span>
-                        ) : (
-                          <span className="text-xs text-zinc-300 line-clamp-2">
-                            {planSummary}
-                          </span>
-                        )}
-                      </td>
+                    {/* Orders */}
+                    <td className="px-5 py-4 text-right">
+                      <span className="font-mono text-zinc-300">
+                        {customer.orders.length}
+                      </span>
+                      {customer.orders.length > 0 && (
+                        <p className="text-[11px] text-zinc-600 mt-0.5 text-right">
+                          {completedCount} done
+                        </p>
+                      )}
+                    </td>
 
-                      {/* Total spend */}
-                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                        {fmtCurrency(customer.totalSpend, customer.currency)}
-                      </td>
+                    {/* Active plan */}
+                    <td className="px-5 py-4 max-w-[180px]">
+                      {planSummary === "—" ? (
+                        <span className="text-zinc-600">—</span>
+                      ) : (
+                        <span className="text-xs text-zinc-300 line-clamp-2">
+                          {planSummary}
+                        </span>
+                      )}
+                    </td>
 
-                      {/* Last active */}
-                      <td className="px-5 py-4 text-xs text-zinc-500">
-                        {fmtDate(lastActive)}
-                      </td>
-                    </ClickableTr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">
-              {customers.length} customers
-            </p>
-          </div>
+                    {/* Total spend */}
+                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                      {fmtCurrency(customer.totalSpend, customer.currency)}
+                    </td>
+
+                    {/* Last active */}
+                    <td className="px-5 py-4 text-xs text-zinc-500">
+                      {fmtDate(lastActive)}
+                    </td>
+                  </ClickableTr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      )}
+        <div className="border-t border-zinc-800 px-5 py-3">
+          <p className="text-xs text-zinc-600">{customers.length} customers</p>
+        </div>
+      </div>
     </div>
   );
 }

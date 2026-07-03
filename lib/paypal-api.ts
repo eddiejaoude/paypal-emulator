@@ -118,6 +118,16 @@ export async function fetchPayPalTransactions(
 
   if (!res.ok) {
     const text = await res.text();
+    // Transaction Search is an opt-in app feature; a 403 here almost always
+    // means it was never enabled, not that the credentials are wrong.
+    if (res.status === 403) {
+      throw new Error(
+        "Transaction Search is not enabled for this app (403). Enable the " +
+          '"Transaction Search" feature on your app at developer.paypal.com → ' +
+          "Apps & Credentials, wait a few minutes, then sync again. " +
+          `PayPal response: ${text}`,
+      );
+    }
     throw new Error(`Transaction fetch failed (${res.status}): ${text}`);
   }
 
@@ -166,7 +176,12 @@ export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
   const res = await fetch(
     `${await getApiBase()}/v1/billing/plans?page_size=20&page=1&status=ACTIVE`,
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        // Without this the list returns minimal plan objects with no
+        // billing_cycles — every plan would sync with a $0 price.
+        Prefer: "return=representation",
+      },
       cache: "no-store",
     },
   );
@@ -384,7 +399,9 @@ export async function capturePayPalOrder(
   return { raw };
 }
 
-// ─── Sandbox — Subscriptions v2 ──────────────────────────────────────────────
+// ─── Sandbox — Subscriptions v1 ──────────────────────────────────────────────
+// The Subscriptions API only exists as v1 (/v1/billing/subscriptions) —
+// there is no v2, even though Orders is v2.
 
 interface PayPalSubscriptionResponse {
   id: string;
@@ -416,7 +433,7 @@ export async function createPayPalSubscription(
     },
   };
 
-  const res = await fetch(`${await getApiBase()}/v2/billing/subscriptions`, {
+  const res = await fetch(`${await getApiBase()}/v1/billing/subscriptions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -561,17 +578,25 @@ export async function fetchPayPalWebhookEvents(
 
   const data = (await res.json()) as { events?: PayPalWebhookEvent[] };
 
-  return (data.events ?? []).map(
-    (e): WebhookEvent => ({
+  return (data.events ?? []).map((e): WebhookEvent => {
+    // Capture events carry the order id in supplementary_data.related_ids —
+    // resource.id is the capture id.
+    const supp = e.resource.supplementary_data as
+      | Record<string, unknown>
+      | undefined;
+    const related = supp?.related_ids as Record<string, unknown> | undefined;
+
+    return {
       id: e.id,
       type: e.event_type,
       status: "DELIVERED",
       resourceId: String((e.resource as Record<string, unknown>).id ?? e.id),
       resourceType: e.resource_type,
+      relatedOrderId: related?.order_id ? String(related.order_id) : undefined,
       timestamp: e.create_time,
       retries: 0,
       payload: e.resource,
       attempts: [],
-    }),
-  );
+    };
+  });
 }

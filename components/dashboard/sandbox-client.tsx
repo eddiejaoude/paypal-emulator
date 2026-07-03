@@ -550,7 +550,7 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
         <div>
           <SubmitButton
             pending={pending}
-            label="POST /v2/billing/subscriptions"
+            label="POST /v1/billing/subscriptions"
             pendingLabel="Creating subscription…"
           />
           {result?.success && result.meta?.approveUrl && (

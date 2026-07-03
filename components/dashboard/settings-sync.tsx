@@ -57,7 +57,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
             <input
               type="number"
               min={1}
-              max={365}
+              max={31}
               value={days}
               onChange={handleDaysChange}
               className="w-16 rounded border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-center font-mono text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
@@ -74,8 +74,9 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
           </div>
         </div>
         <p className="mt-2 text-[10px] text-zinc-700">
-          PayPal Transaction Search supports up to 31 days per request. For
-          longer windows, Studio will paginate automatically up to 365 days.
+          Maximum 31 days — PayPal&apos;s Transaction Search API rejects longer
+          date ranges. Note: transaction data can lag up to ~3 hours behind real
+          time.
         </p>
       </div>
 

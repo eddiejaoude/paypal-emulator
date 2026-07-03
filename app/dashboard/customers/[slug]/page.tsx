@@ -8,6 +8,7 @@ import {
 import { fmtCurrency, fmtDate, fmtDateTimeMedium } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
+import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -212,13 +213,10 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         </div>
 
         {timeline.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-8 text-center">
-            <p className="text-sm text-zinc-500">No timeline events yet.</p>
-            <p className="mt-1 text-xs text-zinc-600">
-              Events appear here once orders, subscriptions, or webhooks are
-              linked to this customer.
-            </p>
-          </div>
+          <EmptyPanel
+            message="No timeline events yet."
+            hint="Events appear here once orders, subscriptions, or webhooks are linked to this customer."
+          />
         ) : (
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-6">
             <div className="space-y-0">
@@ -296,87 +294,87 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
           Orders
         </h2>
-        {customer.orders.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-8 text-center">
-            <p className="text-sm text-zinc-500">No orders.</p>
-          </div>
-        ) : (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800">
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Order ID
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Status
-                    </th>
-                    <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
-                      Amount
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Intent
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Date
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {customer.orders.map((order) => (
-                    <tr
-                      key={order.id}
-                      className="transition-colors hover:bg-zinc-800/40"
-                    >
-                      <td className="px-5 py-4">
-                        <Link
-                          href={`/dashboard/orders/${order.id}`}
-                          className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                          title={order.id}
-                        >
-                          {order.id.length > 20
-                            ? `${order.id.slice(0, 8)}…${order.id.slice(-6)}`
-                            : order.id}
-                        </Link>
-                      </td>
-                      <td className="px-5 py-4">
-                        <Badge status={order.status} />
-                      </td>
-                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                        {fmtCurrency(order.amount, order.currency)}
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400">
-                          {order.intent}
-                        </span>
-                      </td>
-                      <td
-                        className="px-5 py-4 text-xs text-zinc-500"
-                        title={fmtDateTimeMedium(order.createdAt)}
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Order ID
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Status
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                    Amount
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Intent
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Date
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {customer.orders.length === 0 && (
+                  <EmptyRow
+                    colSpan={5}
+                    message="No orders for this customer yet."
+                  />
+                )}
+                {customer.orders.map((order) => (
+                  <tr
+                    key={order.id}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4">
+                      <Link
+                        href={`/dashboard/orders/${order.id}`}
+                        className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
+                        title={order.id}
                       >
-                        {fmtDate(order.createdAt)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-600">
-                {customer.orders.length} orders
-              </p>
-              {customer.totalSpend > 0 && (
-                <p className="text-xs text-zinc-600">
-                  Total:{" "}
-                  <span className="text-zinc-400">
-                    {fmtCurrency(customer.totalSpend, customer.currency)}
-                  </span>
-                </p>
-              )}
-            </div>
+                        {order.id.length > 20
+                          ? `${order.id.slice(0, 8)}…${order.id.slice(-6)}`
+                          : order.id}
+                      </Link>
+                    </td>
+                    <td className="px-5 py-4">
+                      <Badge status={order.status} />
+                    </td>
+                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                      {fmtCurrency(order.amount, order.currency)}
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400">
+                        {order.intent}
+                      </span>
+                    </td>
+                    <td
+                      className="px-5 py-4 text-xs text-zinc-500"
+                      title={fmtDateTimeMedium(order.createdAt)}
+                    >
+                      {fmtDate(order.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
+          <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
+            <p className="text-xs text-zinc-600">
+              {customer.orders.length} orders
+            </p>
+            {customer.totalSpend > 0 && (
+              <p className="text-xs text-zinc-600">
+                Total:{" "}
+                <span className="text-zinc-400">
+                  {fmtCurrency(customer.totalSpend, customer.currency)}
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Subscriptions */}
@@ -384,92 +382,92 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
           Subscriptions
         </h2>
-        {customer.subscriptions.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-8 text-center">
-            <p className="text-sm text-zinc-500">No subscriptions.</p>
-          </div>
-        ) : (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800">
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Subscription ID
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Plan
-                    </th>
-                    <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
-                      Amount
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Status
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Started
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Next billing
-                    </th>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Subscription ID
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Plan
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                    Amount
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Status
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Started
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Next billing
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {customer.subscriptions.length === 0 && (
+                  <EmptyRow
+                    colSpan={6}
+                    message="No subscriptions for this customer yet."
+                  />
+                )}
+                {customer.subscriptions.map((sub) => (
+                  <tr
+                    key={sub.id}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4">
+                      <Link
+                        href={`/dashboard/subscriptions#${sub.id}`}
+                        className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
+                        title={sub.id}
+                      >
+                        {sub.id.length > 20
+                          ? `${sub.id.slice(0, 8)}…${sub.id.slice(-6)}`
+                          : sub.id}
+                      </Link>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div>
+                        <p className="text-xs font-medium text-zinc-300">
+                          {sub.planName}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-zinc-600">
+                          {sub.planId}
+                        </p>
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                      {fmtCurrency(sub.amount, sub.currency)}
+                    </td>
+                    <td className="px-5 py-4">
+                      <Badge status={sub.status} />
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-500">
+                      {fmtDate(sub.createdAt)}
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-500">
+                      {sub.nextBillingDate === "—"
+                        ? "—"
+                        : fmtDate(sub.nextBillingDate)}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {customer.subscriptions.map((sub) => (
-                    <tr
-                      key={sub.id}
-                      className="transition-colors hover:bg-zinc-800/40"
-                    >
-                      <td className="px-5 py-4">
-                        <Link
-                          href={`/dashboard/subscriptions#${sub.id}`}
-                          className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                          title={sub.id}
-                        >
-                          {sub.id.length > 20
-                            ? `${sub.id.slice(0, 8)}…${sub.id.slice(-6)}`
-                            : sub.id}
-                        </Link>
-                      </td>
-                      <td className="px-5 py-4">
-                        <div>
-                          <p className="text-xs font-medium text-zinc-300">
-                            {sub.planName}
-                          </p>
-                          <p className="mt-0.5 font-mono text-[10px] text-zinc-600">
-                            {sub.planId}
-                          </p>
-                        </div>
-                      </td>
-                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                        {fmtCurrency(sub.amount, sub.currency)}
-                      </td>
-                      <td className="px-5 py-4">
-                        <Badge status={sub.status} />
-                      </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">
-                        {fmtDate(sub.createdAt)}
-                      </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">
-                        {sub.nextBillingDate === "—"
-                          ? "—"
-                          : fmtDate(sub.nextBillingDate)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-600">
-                {customer.subscriptions.length} subscription
-                {customer.subscriptions.length !== 1 ? "s" : ""}
-                {activeSubscriptions.length > 0 &&
-                  ` · ${activeSubscriptions.length} active`}
-              </p>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
+          <div className="border-t border-zinc-800 px-5 py-3">
+            <p className="text-xs text-zinc-600">
+              {customer.subscriptions.length} subscription
+              {customer.subscriptions.length !== 1 ? "s" : ""}
+              {activeSubscriptions.length > 0 &&
+                ` · ${activeSubscriptions.length} active`}
+            </p>
+          </div>
+        </div>
       </section>
     </div>
   );

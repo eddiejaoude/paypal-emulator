@@ -253,7 +253,9 @@ export async function getCustomerTimeline(
             ? "amber"
             : order.status === "VOIDED"
               ? "zinc"
-              : "amber";
+              : order.status === "APPROVED"
+                ? "blue"
+                : "amber";
 
     const label =
       order.status === "COMPLETED"
@@ -264,7 +266,9 @@ export async function getCustomerTimeline(
             ? "Refund issued"
             : order.status === "VOIDED"
               ? "Authorization voided"
-              : "Order pending approval";
+              : order.status === "APPROVED"
+                ? "Order approved — awaiting capture"
+                : "Order pending approval";
 
     events.push({
       id: `order-${order.id}`,
@@ -306,12 +310,16 @@ export async function getCustomerTimeline(
     });
   }
 
-  // Webhook events — match by resourceId against the customer's order and subscription IDs
+  // Webhook events — match against the customer's order and subscription IDs.
+  // Capture events reference the order via relatedOrderId, not resourceId.
   const orderIds = new Set(customer.orders.map((o) => o.id));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
 
   for (const we of webhookEvents) {
-    if (!orderIds.has(we.resourceId) && !subIds.has(we.resourceId)) continue;
+    const matchesOrder =
+      orderIds.has(we.resourceId) ||
+      (we.relatedOrderId !== undefined && orderIds.has(we.relatedOrderId));
+    if (!matchesOrder && !subIds.has(we.resourceId)) continue;
 
     const color: CustomerTimelineEvent["color"] =
       we.status === "DELIVERED"
@@ -346,6 +354,21 @@ export async function getCustomerTimeline(
 // ─── Webhooks ────────────────────────────────────────────────────────────────
 
 /**
+ * Pull the order id out of a capture resource. Real PayPal capture webhooks
+ * put the CAPTURE id in resource.id and the order id in
+ * resource.supplementary_data.related_ids.order_id (the emulator mirrors this).
+ */
+function extractRelatedOrderId(
+  resource: Record<string, unknown> | undefined,
+): string | undefined {
+  const supp = resource?.supplementary_data as
+    | Record<string, unknown>
+    | undefined;
+  const related = supp?.related_ids as Record<string, unknown> | undefined;
+  return related?.order_id ? String(related.order_id) : undefined;
+}
+
+/**
  * Map a stored ReceivedEvent (from the tunnel proxy) to the WebhookEvent
  * shape used by the UI. Parses rawBody to extract payload + resource details.
  */
@@ -353,12 +376,14 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
   let payload: Record<string, unknown> = {};
   let resourceType = "";
   let resourceId = "";
+  let relatedOrderId: string | undefined;
 
   try {
     payload = JSON.parse(e.rawBody) as Record<string, unknown>;
     resourceType = String(payload.resource_type ?? "");
     const resource = payload.resource as Record<string, unknown> | undefined;
     resourceId = String(resource?.id ?? "");
+    relatedOrderId = extractRelatedOrderId(resource);
   } catch {
     // malformed body — leave fields empty
   }
@@ -383,6 +408,7 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     status,
     resourceId,
     resourceType,
+    relatedOrderId,
     timestamp: e.receivedAt,
     retries: Math.max(0, e.attempts.length - 1),
     payload,
@@ -550,6 +576,13 @@ function buildTimeline(
       timestamp: order.createdAt,
       type: "error",
     });
+  } else if (order.status === "APPROVED") {
+    events.push({
+      label: "Approved by buyer",
+      detail: "Awaiting capture",
+      timestamp: order.createdAt,
+      type: "info",
+    });
   } else if (order.status === "PENDING") {
     events.push({
       label: "Awaiting payer approval",
@@ -558,8 +591,11 @@ function buildTimeline(
     });
   }
 
-  // 3. Enrich with matching webhook events received via the tunnel
-  const related = allWebhookEvents.filter((e) => e.resourceId === order.id);
+  // 3. Enrich with matching webhook events received via the tunnel.
+  // Capture events reference the order via relatedOrderId, not resourceId.
+  const related = allWebhookEvents.filter(
+    (e) => e.resourceId === order.id || e.relatedOrderId === order.id,
+  );
   for (const we of related) {
     const latency = we.attempts[0]?.latencyMs;
     events.push({

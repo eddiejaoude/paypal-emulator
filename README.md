@@ -33,9 +33,9 @@ PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock
 ```
 
-The emulator is **stateful**: an order you create is stored, can be captured and refunded, shows up live in Studio's Orders tab, and capturing it fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
+The emulator is **stateful** and follows the real Orders flow: an order you create is stored, must be **approved** (open its `approve` link — offline that approves instantly) before it can be captured — capturing an unapproved order returns the same `422 ORDER_NOT_APPROVED` real PayPal sends. A captured order can be refunded by its capture id, everything shows up live in Studio's Orders tab, and capturing fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
 
-> **Sample data implies offline.** Clicking **Load sample data** puts Studio in offline mode even when real credentials are set, so a demo never fires a real API call. Open the sync menu (top-right) and click **Sync real data** (with credentials present) to switch back to your live PayPal data.
+> **Sample data implies offline.** Clicking **Load sample data** puts Studio in offline mode even when real credentials are set, so a demo never fires a real API call. Open the sync menu (top-right) and click **Sync real data** (with credentials present) to switch back to your live PayPal data. Syncing removes every sample record — including sample subscribers and events — and disables the emulator until you load sample data again.
 
 **How offline mode reads at a glance:**
 

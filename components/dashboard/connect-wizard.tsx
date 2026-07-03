@@ -260,11 +260,14 @@ export async function POST(req: Request) {
   const event = await req.json();
 
   switch (event.event_type) {
-    case "PAYMENT.CAPTURE.COMPLETED":
-      // event.resource.id is the SAME order id you stored at create time,
-      // so this lookup hits a real row in your database.
-      await markOrderPaid(event.resource.id);
+    case "PAYMENT.CAPTURE.COMPLETED": {
+      // resource.id is the CAPTURE id — the order id you stored at create
+      // time arrives in supplementary_data. PayPal and the emulator agree.
+      const orderId =
+        event.resource.supplementary_data?.related_ids?.order_id;
+      await markOrderPaid(orderId, { captureId: event.resource.id });
       break;
+    }
     case "BILLING.SUBSCRIPTION.ACTIVATED":
       await activateSubscription(event.resource.id);
       break;
@@ -473,9 +476,15 @@ PAYPAL_ENVIRONMENT=sandbox`;
           />
 
           <p className="text-xs text-zinc-500">
-            Because the payload carries the same resource id you stored, your
-            lookups resolve exactly as they will in production. Signature
-            verification also passes — the emulator answers{" "}
+            The payload has PayPal&apos;s production shape: the capture id in{" "}
+            <code className="font-mono text-zinc-400">resource.id</code> and
+            your order id in{" "}
+            <code className="font-mono text-zinc-400">
+              supplementary_data.related_ids.order_id
+            </code>{" "}
+            — so lookups built offline keep resolving after you switch to the
+            real sandbox. Signature verification also passes — the emulator
+            answers{" "}
             <code className="font-mono text-zinc-400">
               verify-webhook-signature
             </code>{" "}

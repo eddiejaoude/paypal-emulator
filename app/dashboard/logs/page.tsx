@@ -2,6 +2,7 @@ import { getSyncRuns, getAllSyncMeta } from "@/lib/sync-store";
 import type { SyncRun, SyncDataType } from "@/lib/sync-store";
 import { fmtDateTimeFull, fmtDuration } from "@/lib/format";
 import { StatCard } from "@/components/ui/stat-card";
+import { EmptyRow } from "@/components/ui/empty-state";
 
 const DATA_TYPE_LABELS: Record<SyncDataType, string> = {
   transactions: "Transactions",
@@ -161,48 +162,43 @@ export default async function SyncHistoryPage() {
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
           Run history
         </h2>
-        {runs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-12 text-center">
-            <p className="text-sm text-zinc-500">No sync runs yet.</p>
-            <p className="mt-1 text-xs text-zinc-600">
-              Click <span className="font-mono text-zinc-500">Sync</span> in the
-              header to fetch your first batch of PayPal data.
-            </p>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Status
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Started
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Duration
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Result
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {runs.length === 0 && (
+                  <EmptyRow
+                    colSpan={4}
+                    message="No sync runs yet."
+                    hint="Click Sync in the header to fetch your first batch of PayPal data."
+                  />
+                )}
+                {runs.map((run) => (
+                  <RunRow key={run.id} run={run} />
+                ))}
+              </tbody>
+            </table>
           </div>
-        ) : (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800">
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Status
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Started
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Duration
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Result
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {runs.map((run) => (
-                    <RunRow key={run.id} run={run} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-600">
-                {runs.length} runs recorded
-              </p>
-            </div>
+          <div className="border-t border-zinc-800 px-5 py-3">
+            <p className="text-xs text-zinc-600">{runs.length} runs recorded</p>
           </div>
-        )}
+        </div>
       </section>
     </div>
   );

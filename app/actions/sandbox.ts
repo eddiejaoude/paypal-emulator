@@ -138,7 +138,7 @@ export async function sandboxCreateSubscription(
     revalidatePath("/dashboard", "layout");
     return {
       success: true,
-      endpoint: "/v2/billing/subscriptions",
+      endpoint: "/v1/billing/subscriptions",
       method: "POST",
       requestBody,
       responseBody: raw,
@@ -151,7 +151,7 @@ export async function sandboxCreateSubscription(
   } catch (err) {
     return {
       success: false,
-      endpoint: "/v2/billing/subscriptions",
+      endpoint: "/v1/billing/subscriptions",
       method: "POST",
       requestBody,
       error: err instanceof Error ? err.message : "Unknown error",

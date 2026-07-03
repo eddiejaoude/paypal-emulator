@@ -13,6 +13,7 @@ import type {
 import type { DeleteWebhookResult } from "@/app/actions/webhook";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
+import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
 // ─── Icons (local — not shared elsewhere) ────────────────────────────────────
 
@@ -512,13 +513,10 @@ export function WebhooksClient({
             )}
           </div>
           {endpoints.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-10 text-center">
-              <p className="text-sm text-zinc-500">No endpoints registered.</p>
-              <p className="mt-1 text-xs text-zinc-600">
-                Start the tunnel to auto-register one, or add one via the PayPal
-                Developer Dashboard.
-              </p>
-            </div>
+            <EmptyPanel
+              message="No endpoints registered."
+              hint="Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard."
+            />
           ) : (
             <div className="space-y-3">
               {endpoints.map((ep) => (
@@ -567,6 +565,13 @@ export function WebhooksClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800">
+                  {events.length === 0 && (
+                    <EmptyRow
+                      colSpan={6}
+                      message="No events received yet."
+                      hint="Start the tunnel or fire a test event from the Sandbox page."
+                    />
+                  )}
                   {events.map((event) => (
                     <tr
                       key={event.id}

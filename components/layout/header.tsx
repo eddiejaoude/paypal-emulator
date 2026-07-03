@@ -334,8 +334,8 @@ const WEBHOOK_PATH = "/api/webhooks/paypal";
  *   3. Registers the URL as a PayPal webhook (if credentials are set)
  *   4. Stores the webhook ID for cleanup on stop
  *
- * Requires cloudflared to be installed:
- *   brew install cloudflare/cloudflare/cloudflared
+ * The cloudflared binary is downloaded automatically by the postinstall
+ * script — no system install required.
  */
 function TunnelToggle() {
   const [tunnel, setTunnel] = useState<TunnelState>({
@@ -343,6 +343,7 @@ function TunnelToggle() {
     url: null,
     webhookId: null,
     error: null,
+    webhookError: null,
   });
   const [isPending, startTransition] = useTransition();
   const [showDetails, setShowDetails] = useState(false);
@@ -404,7 +405,7 @@ function TunnelToggle() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const { active, url, webhookId, error } = tunnel;
+  const { active, url, webhookId, error, webhookError } = tunnel;
 
   return (
     <div className="relative" ref={detailsRef}>
@@ -503,6 +504,11 @@ function TunnelToggle() {
                     ID: {webhookId}
                   </p>
                 </>
+              ) : webhookError ? (
+                <p className="mt-0.5 text-xs text-red-400 break-words">
+                  {webhookError} — PayPal events will not reach this tunnel
+                  until registration succeeds.
+                </p>
               ) : (
                 <p className="mt-0.5 text-xs text-zinc-600">
                   Not registered — add PayPal credentials to auto-register on

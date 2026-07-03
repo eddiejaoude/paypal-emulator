@@ -38,9 +38,31 @@ export interface ReceivedEvent {
  */
 export const MOCK_EVENT_ID_PREFIX = "MOCK-RCV-";
 
+/**
+ * Envelope id prefix for events fired by the emulator / Sandbox simulator
+ * (see buildWebhookEnvelope). Distinct from MOCK_EVENT_ID_PREFIX: these are
+ * synthetic deliveries the developer triggered, not seeded samples.
+ */
+export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
+
 /** True for seeded mock events (not real tunnel deliveries). */
 export function isMockEvent(event: Pick<ReceivedEvent, "id">): boolean {
   return event.id.startsWith(MOCK_EVENT_ID_PREFIX);
+}
+
+/**
+ * Delete every synthetic event — seeded samples AND emulator/simulator-fired
+ * deliveries — keeping only genuine tunnel events. Called when a real sync
+ * exits mock mode, so offline artifacts don't linger in the event feed or
+ * skew the dashboard's delivery stats. Events fired from the Sandbox later,
+ * while in real mode, are unaffected (they're created after this runs).
+ */
+export async function clearMockEvents(): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `DELETE FROM webhook_events WHERE id LIKE ? OR id LIKE ?`,
+    args: [`${MOCK_EVENT_ID_PREFIX}%`, `${MOCK_DELIVERY_ID_PREFIX}%`],
+  });
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

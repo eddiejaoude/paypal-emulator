@@ -14,6 +14,7 @@
 
 import {
   addEvent,
+  MOCK_DELIVERY_ID_PREFIX,
   type ReceivedEvent,
   type ForwardAttempt,
 } from "@/lib/webhook-store";
@@ -42,6 +43,19 @@ export interface EmulatorResource {
   planId?: string;
   planName?: string;
   status?: string;
+  /** Capture id for PAYMENT.CAPTURE.* events (defaults to captureIdFor(id)). */
+  captureId?: string;
+}
+
+/**
+ * Derive the capture id for an emulator order. Real PayPal capture webhooks
+ * carry the CAPTURE id in resource.id — not the order id — so the emulator
+ * must do the same or handlers built offline break on real sandbox. Deriving
+ * it from the order id (ORD-X → CAP-X) keeps refund-by-capture-id resolvable.
+ * Non-emulator ids (real synced transaction ids ARE capture ids) pass through.
+ */
+export function captureIdFor(orderId: string): string {
+  return orderId.startsWith("ORD-") ? `CAP-${orderId.slice(4)}` : orderId;
 }
 
 // ─── Payload builders ───────────────────────────────────────────────────────────
@@ -159,10 +173,14 @@ export function buildResourcePayload(
       ? "REFUNDED"
       : "COMPLETED";
 
+  // Faithful to real PayPal: resource.id is the CAPTURE id, and the order id
+  // travels in supplementary_data.related_ids.order_id.
+  const captureId = resource?.captureId ?? captureIdFor(id);
+
   return {
     resourceType: "capture",
     payload: {
-      id,
+      id: captureId,
       status: captureStatus,
       amount: { value: amount.toFixed(2), currency_code: currency },
       ...(captureStatus === "COMPLETED" && {
@@ -175,10 +193,13 @@ export function buildResourcePayload(
           },
         },
       }),
+      ...(captureId !== id && {
+        supplementary_data: { related_ids: { order_id: id } },
+      }),
       links: [
         {
           rel: "self",
-          href: `https://api.sandbox.paypal.com/v2/payments/captures/${id}`,
+          href: `https://api.sandbox.paypal.com/v2/payments/captures/${captureId}`,
           method: "GET",
         },
       ],
@@ -220,7 +241,7 @@ export function buildWebhookEnvelope(
   resource?: EmulatorResource,
 ): WebhookEnvelope {
   const now = new Date().toISOString();
-  const eventId = `WH-MOCK-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const eventId = `${MOCK_DELIVERY_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const { resourceType, payload } = buildResourcePayload(eventType, resource);
 
   return {

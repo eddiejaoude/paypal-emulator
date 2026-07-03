@@ -45,7 +45,9 @@ export async function getActivityItems(): Promise<ActivityItem[]> {
                 ? "bg-amber-400"
                 : o.status === "VOIDED"
                   ? "bg-zinc-500"
-                  : "bg-amber-400",
+                  : o.status === "APPROVED"
+                    ? "bg-sky-400"
+                    : "bg-amber-400",
       }),
     ),
     ...webhookEvents.map(

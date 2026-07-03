@@ -13,6 +13,7 @@
 import { NextResponse } from "next/server";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
+import { isOffline } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -49,6 +50,23 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
 }
 
 async function handle(req: Request): Promise<NextResponse> {
+  // The emulator writes orders and subscribers into the same tables as synced
+  // PayPal data, so serving it while Studio shows real data would mix fake
+  // records into it. Refuse with a clear pointer instead.
+  if (!(await isOffline())) {
+    return NextResponse.json(
+      {
+        name: "STUDIO_EMULATOR_DISABLED",
+        message:
+          "Studio is showing real PayPal data, so the emulator is disabled " +
+          "to keep sample records out of it. Point your app at PayPal's " +
+          "sandbox (see the Connect tab), or load sample data in Studio's " +
+          "settings to switch back to offline mode.",
+      },
+      { status: 409, headers: CORS_HEADERS },
+    );
+  }
+
   // Make sure sample data exists even if the dashboard was never opened.
   await ensureOfflineSeed().catch(() => undefined);
 
@@ -58,6 +76,7 @@ async function handle(req: Request): Promise<NextResponse> {
     req.method,
     segments,
     body,
+    new URL(req.url).searchParams,
   );
 
   return NextResponse.json(payload, { status, headers: CORS_HEADERS });

@@ -8,6 +8,7 @@ import {
 } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
+import { EmptyPanel } from "@/components/ui/empty-state";
 import type { OrderTimelineEvent } from "@/types";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -121,12 +122,10 @@ export default async function OrderDetailPage({ params }: PageProps) {
         </h2>
 
         {order.timeline.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 px-5 py-8 text-center">
-            <p className="text-sm text-zinc-500">No timeline events yet.</p>
-            <p className="mt-1 text-xs text-zinc-600">
-              Sync your PayPal data to populate the timeline.
-            </p>
-          </div>
+          <EmptyPanel
+            message="No timeline events yet."
+            hint="Sync your PayPal data to populate the timeline."
+          />
         ) : (
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-6">
             <div className="space-y-0">

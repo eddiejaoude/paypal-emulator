@@ -20,6 +20,7 @@ import {
 } from "@/lib/sync-store";
 import {
   buildWebhookEnvelope,
+  captureIdFor,
   deliverWebhookToApp,
   type EmulatorResource,
 } from "@/lib/emulator/events";
@@ -77,6 +78,20 @@ function notFound(message: string): EmulatorResponse {
     body: {
       name: "RESOURCE_NOT_FOUND",
       message,
+      debug_id: `mock-${randomId(12)}`,
+    },
+  };
+}
+
+/** PayPal-shaped 422 business-validation error. */
+function unprocessable(issue: string, description: string): EmulatorResponse {
+  return {
+    status: 422,
+    body: {
+      name: "UNPROCESSABLE_ENTITY",
+      details: [{ issue, description }],
+      message:
+        "The requested action could not be performed, semantically incorrect, or failed business validation.",
       debug_id: `mock-${randomId(12)}`,
     },
   };
@@ -144,7 +159,15 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   const order = await getTransactionById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
-  const wireStatus = order.status === "COMPLETED" ? "COMPLETED" : "CREATED";
+  // Refunds live on the capture in real PayPal — the order stays COMPLETED.
+  const wireStatus =
+    order.status === "COMPLETED" || order.status === "REFUNDED"
+      ? "COMPLETED"
+      : order.status === "APPROVED"
+        ? "APPROVED"
+        : order.status === "VOIDED"
+          ? "VOIDED"
+          : "CREATED";
   return {
     status: 200,
     body: {
@@ -167,8 +190,26 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
   const order = await getTransactionById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
+  // Real PayPal refuses to capture an order the buyer hasn't approved, and a
+  // create → capture flow with no approval step fails 100% of the time on
+  // sandbox — so the emulator enforces the same rule rather than teaching it.
+  if (order.status === "PENDING") {
+    return unprocessable(
+      "ORDER_NOT_APPROVED",
+      `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first — offline, visiting it approves instantly.`,
+    );
+  }
+  if (order.status !== "APPROVED") {
+    return unprocessable(
+      "ORDER_ALREADY_CAPTURED",
+      `Order ${id} cannot be captured — its status is ${order.status}.`,
+    );
+  }
+
   await setTransactionStatus(id, "COMPLETED");
-  const captureId = `CAP-${randomId(8)}`;
+  // Deterministic (ORD-X → CAP-X) so the capture id returned here, the one in
+  // the webhook payload, and the one accepted by the refund endpoint all agree.
+  const captureId = captureIdFor(order.id);
   const value = order.amount.toFixed(2);
 
   // Drive the developer's webhook handler, exactly like a real capture would.
@@ -178,6 +219,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     amount: order.amount,
     currency: order.currency,
     customer: order.customer,
+    captureId,
   });
 
   return {
@@ -207,29 +249,37 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
 async function handleRefundCapture(
   captureId: string,
 ): Promise<EmulatorResponse> {
-  // captureId here is the order id for simplicity in the emulator.
-  const order = await getTransactionById(captureId);
-  if (order) {
-    await setTransactionStatus(order.id, "REFUNDED");
-    await fireWebhook("PAYMENT.CAPTURE.REFUNDED", {
-      id: order.id,
-      type: "order",
-      amount: order.amount,
-      currency: order.currency,
-      customer: order.customer,
-    });
+  // Captures are issued as CAP-<suffix> derived from ORD-<suffix>, so the id a
+  // real integration passes (from the capture response or webhook) maps
+  // straight back to the order. A bare order id is accepted too.
+  const orderId = captureId.startsWith("CAP-")
+    ? `ORD-${captureId.slice(4)}`
+    : captureId;
+  const order = await getTransactionById(orderId);
+  if (!order) {
+    // Real PayPal 404s an unknown capture id rather than faking success.
+    return notFound(`Capture ${captureId} not found`);
   }
+
+  await setTransactionStatus(order.id, "REFUNDED");
+  await fireWebhook("PAYMENT.CAPTURE.REFUNDED", {
+    id: order.id,
+    type: "order",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+    captureId: captureIdFor(order.id),
+  });
+
   return {
     status: 201,
     body: {
       id: `REF-${randomId(8)}`,
       status: "COMPLETED",
-      amount: order
-        ? {
-            currency_code: order.currency,
-            value: order.amount.toFixed(2),
-          }
-        : undefined,
+      amount: {
+        currency_code: order.currency,
+        value: order.amount.toFixed(2),
+      },
     },
   };
 }
@@ -334,6 +384,59 @@ async function handleListPlans(): Promise<EmulatorResponse> {
   };
 }
 
+// ─── Buyer approval ────────────────────────────────────────────────────────────
+
+/**
+ * Simulates the buyer approving an order. Offline there is no checkout UI, so
+ * visiting the approve link (the `rel: "approve"` link on the create response)
+ * flips the order to APPROVED — after which capture works, mirroring the real
+ * create → approve → capture flow.
+ */
+async function handleApprove(token: string): Promise<EmulatorResponse> {
+  if (!token) {
+    return notFound(
+      "Missing token — expected /approve?token=<order or subscription id>",
+    );
+  }
+
+  // Subscriptions are activated on creation in the emulator.
+  if (token.startsWith("I-")) {
+    return {
+      status: 200,
+      body: {
+        message: `Offline mode: subscription ${token} is already active — approval is automatic.`,
+      },
+    };
+  }
+
+  const order = await getTransactionById(token);
+  if (!order) return notFound(`Order ${token} not found`);
+
+  if (order.status === "PENDING") {
+    await setTransactionStatus(order.id, "APPROVED");
+    return {
+      status: 200,
+      body: {
+        message: `Buyer approval simulated — order ${order.id} is APPROVED. Call POST /v2/checkout/orders/${order.id}/capture next, exactly like production.`,
+      },
+    };
+  }
+  if (order.status === "APPROVED") {
+    return {
+      status: 200,
+      body: {
+        message: `Order ${order.id} is already approved — capture it next.`,
+      },
+    };
+  }
+  return {
+    status: 200,
+    body: {
+      message: `Order ${order.id} is ${order.status} — nothing to approve.`,
+    },
+  };
+}
+
 // ─── Webhook signature verification ─────────────────────────────────────────────
 
 function handleVerifyWebhookSignature(): EmulatorResponse {
@@ -345,12 +448,14 @@ function handleVerifyWebhookSignature(): EmulatorResponse {
 
 /**
  * Route an emulator request. `segments` is the path after /api/mock,
- * e.g. ["v2","checkout","orders"].
+ * e.g. ["v2","checkout","orders"]. `query` carries the URL's search params
+ * (used by the buyer-approval redirect).
  */
 export async function handleEmulatorRequest(
   method: string,
   segments: string[],
   body: Json,
+  query: URLSearchParams = new URLSearchParams(),
 ): Promise<EmulatorResponse> {
   const path = segments.join("/");
 
@@ -391,10 +496,11 @@ export async function handleEmulatorRequest(
     return handleRefundCapture(segments[3]);
   }
 
-  // Subscriptions (v1 and v2 both accepted)
+  // Subscriptions — v1 only, exactly like the real API. Accepting v2 here
+  // would train integrations on a path that 404s against real PayPal.
   if (
     method === "POST" &&
-    (segments[0] === "v1" || segments[0] === "v2") &&
+    segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
     segments.length === 3
@@ -403,7 +509,7 @@ export async function handleEmulatorRequest(
   }
   if (
     method === "GET" &&
-    (segments[0] === "v1" || segments[0] === "v2") &&
+    segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
     segments.length === 4
@@ -429,15 +535,9 @@ export async function handleEmulatorRequest(
     return handleVerifyWebhookSignature();
   }
 
-  // Friendly note for the approval redirect (no buyer UI offline)
+  // Buyer approval — visiting the approve link approves the order
   if (method === "GET" && path === "approve") {
-    return {
-      status: 200,
-      body: {
-        message:
-          "Offline mode: there is no buyer approval screen. Your order/subscription is already approved — call capture (orders) next.",
-      },
-    };
+    return handleApprove(query.get("token") ?? "");
   }
 
   return notFound(`No mock handler for ${method} /${path}`);
