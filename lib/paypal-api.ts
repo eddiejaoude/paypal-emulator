@@ -546,6 +546,59 @@ export async function simulatePayPalWebhook(
   return { raw };
 }
 
+// ─── Webhook signature verification ───────────────────────────────────────────
+
+/**
+ * Ask PayPal whether a received webhook delivery is genuine, via
+ * POST /v1/notifications/verify-webhook-signature.
+ *
+ * `webhookId` must be the id of the endpoint PayPal delivered to — for Studio
+ * that's the tunnel's auto-registered webhook. Returns null when the check
+ * couldn't be performed (malformed body, API error) as opposed to FAILURE,
+ * which is a definitive "this signature does not verify".
+ */
+export async function verifyPayPalWebhookSignature(
+  token: string,
+  webhookId: string,
+  headers: Record<string, string>,
+  rawBody: string,
+): Promise<"SUCCESS" | "FAILURE" | null> {
+  let webhookEvent: unknown;
+  try {
+    webhookEvent = JSON.parse(rawBody);
+  } catch {
+    return null;
+  }
+
+  const res = await fetch(
+    `${await getApiBase()}/v1/notifications/verify-webhook-signature`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        auth_algo: headers["paypal-auth-algo"] ?? "",
+        cert_url: headers["paypal-cert-url"] ?? "",
+        transmission_id: headers["paypal-transmission-id"] ?? "",
+        transmission_sig: headers["paypal-transmission-sig"] ?? "",
+        transmission_time: headers["paypal-transmission-time"] ?? "",
+        webhook_id: webhookId,
+        webhook_event: webhookEvent,
+      }),
+      cache: "no-store",
+    },
+  );
+
+  if (!res.ok) return null;
+
+  const data = (await res.json()) as { verification_status?: string };
+  if (data.verification_status === "SUCCESS") return "SUCCESS";
+  if (data.verification_status === "FAILURE") return "FAILURE";
+  return null;
+}
+
 // ─── Webhook Events ───────────────────────────────────────────────────────────
 
 interface PayPalWebhookEvent {
@@ -580,11 +633,13 @@ export async function fetchPayPalWebhookEvents(
 
   return (data.events ?? []).map((e): WebhookEvent => {
     // Capture events carry the order id in supplementary_data.related_ids —
-    // resource.id is the capture id.
+    // resource.id is the capture id. Sale events (subscription payments)
+    // reference their subscription via billing_agreement_id.
     const supp = e.resource.supplementary_data as
       | Record<string, unknown>
       | undefined;
     const related = supp?.related_ids as Record<string, unknown> | undefined;
+    const agreementId = e.resource.billing_agreement_id;
 
     return {
       id: e.id,
@@ -593,6 +648,7 @@ export async function fetchPayPalWebhookEvents(
       resourceId: String((e.resource as Record<string, unknown>).id ?? e.id),
       resourceType: e.resource_type,
       relatedOrderId: related?.order_id ? String(related.order_id) : undefined,
+      relatedSubscriptionId: agreementId ? String(agreementId) : undefined,
       timestamp: e.create_time,
       retries: 0,
       payload: e.resource,

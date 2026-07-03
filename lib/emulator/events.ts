@@ -143,20 +143,29 @@ export function buildResourcePayload(
     };
   }
 
-  // ── Sale (legacy v1 API) ──────────────────────────────────────────────────
+  // ── Sale (v1 resource) — how subscription payments arrive ─────────────────
+  //
+  // Real PayPal delivers successful subscription billing as
+  // PAYMENT.SALE.COMPLETED with the subscription id in billing_agreement_id.
+  // The sale gets its own id — handlers must look up the subscription via
+  // billing_agreement_id, exactly like production.
   if (eventType === "PAYMENT.SALE.COMPLETED") {
+    const isSubscription = resource?.type === "subscription";
+    const saleId = isSubscription ? `SALE-${id.replace(/^I-/, "")}` : id;
     return {
       resourceType: "sale",
       payload: {
-        id,
+        id: saleId,
         state: "completed",
         amount: { total: amount.toFixed(2), currency },
         payment_mode: "INSTANT_TRANSFER",
-        parent_payment: id,
+        ...(isSubscription
+          ? { billing_agreement_id: id }
+          : { parent_payment: id }),
         links: [
           {
             rel: "self",
-            href: `https://api.sandbox.paypal.com/v1/payments/sale/${id}`,
+            href: `https://api.sandbox.paypal.com/v1/payments/sale/${saleId}`,
             method: "GET",
           },
         ],
@@ -319,6 +328,15 @@ export async function applyLifecycleTransition(
     }
     if (eventType === "BILLING.SUBSCRIPTION.SUSPENDED") {
       await updateSubscriberStatus(resource.id, "SUSPENDED");
+      return;
+    }
+    // A completed subscription payment implies the subscription is active —
+    // mirrors the webhook route's handling of real PAYMENT.SALE.COMPLETED.
+    if (
+      eventType === "PAYMENT.SALE.COMPLETED" &&
+      resource.type === "subscription"
+    ) {
+      await updateSubscriberStatus(resource.id, "ACTIVE");
       return;
     }
   } catch {

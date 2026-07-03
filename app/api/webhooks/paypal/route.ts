@@ -1,13 +1,16 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { getForwardUrl } from "@/lib/env";
+import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
 import {
   addEvent,
   addAttempt,
   getEvent,
+  type EventVerification,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
 import { upsertSubscriber, updateSubscriberStatus } from "@/lib/sync-store";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import { getTunnelState } from "@/lib/tunnel";
+import { getPayPalToken, verifyPayPalWebhookSignature } from "@/lib/paypal-api";
 import type { Subscriber } from "@/types";
 
 // ─── Real-time event processor ────────────────────────────────────────────────
@@ -70,8 +73,9 @@ async function processWebhookEvent(
     const createdAt = String(resource.create_time ?? new Date().toISOString());
 
     switch (eventType) {
+      // Note the hyphen in RE-ACTIVATED — that's PayPal's actual event name.
       case "BILLING.SUBSCRIPTION.ACTIVATED":
-      case "BILLING.SUBSCRIPTION.RE_ACTIVATED": {
+      case "BILLING.SUBSCRIPTION.RE-ACTIVATED": {
         const sub: Subscriber = {
           id: subId,
           planId,
@@ -92,13 +96,22 @@ async function processWebhookEvent(
       case "BILLING.SUBSCRIPTION.SUSPENDED":
         await updateSubscriberStatus(subId, "SUSPENDED");
         break;
-      case "BILLING.SUBSCRIPTION.PAYMENT.COMPLETED":
-        await updateSubscriberStatus(subId, "ACTIVE", nextBillingDate);
-        break;
       case "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
         await updateSubscriberStatus(subId, "SUSPENDED");
         break;
     }
+    return;
+  }
+
+  // ── Subscription payments ─────────────────────────────────────────────────
+  //
+  // Successful subscription billing arrives as PAYMENT.SALE.COMPLETED (a v1
+  // sale resource), NOT as a BILLING.SUBSCRIPTION.* event. The sale carries
+  // its subscription id in billing_agreement_id; a completed payment means
+  // the subscription is active.
+  if (eventType === "PAYMENT.SALE.COMPLETED") {
+    const subId = String(resource.billing_agreement_id ?? "");
+    if (subId) await updateSubscriberStatus(subId, "ACTIVE");
   }
 }
 
@@ -133,6 +146,29 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const transmissionId =
     req.headers.get("paypal-transmission-id") ?? `studio-${Date.now()}`;
 
+  // Verify the delivery signature with PayPal. Needs the id of the endpoint
+  // PayPal delivered to — the tunnel's auto-registered webhook. Verification
+  // is advisory: failures never block storing or forwarding (the developer's
+  // app does its own verification via the passed-through headers), but a
+  // FAILURE result is surfaced in the UI and stops Studio acting on the data.
+  let verification: EventVerification = "unverified";
+  const tunnelWebhookId = getTunnelState().webhookId;
+  if (tunnelWebhookId && hasCredentials() && !(await isOffline())) {
+    try {
+      const token = await getPayPalToken();
+      const status = await verifyPayPalWebhookSignature(
+        token,
+        tunnelWebhookId,
+        headers,
+        rawBody,
+      );
+      if (status === "SUCCESS") verification = "verified";
+      else if (status === "FAILURE") verification = "failed";
+    } catch {
+      // Verification unavailable — leave as "unverified"
+    }
+  }
+
   const event: ReceivedEvent = {
     id: transmissionId,
     type: eventType,
@@ -141,6 +177,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     rawBody,
     forwarded: false,
     attempts: [],
+    verification,
   };
 
   // Forward to developer's app if configured
@@ -162,6 +199,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           "paypal-cert-url": headers["paypal-cert-url"] ?? "",
           "paypal-auth-algo": headers["paypal-auth-algo"] ?? "",
           "x-studio-forwarded": "1",
+          "x-studio-signature-verification": verification,
         },
         body: rawBody,
         signal: controller.signal,
@@ -196,8 +234,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   eventBus.emit(WEBHOOK_RECEIVED);
 
   // Process the event to keep other tables up to date in real time.
-  // Errors here are non-fatal — the event is already stored.
-  processWebhookEvent(eventType, rawBody).catch(() => undefined);
+  // Errors here are non-fatal — the event is already stored. Skipped when the
+  // signature definitively failed: a forged event must not mutate Studio data.
+  if (verification !== "failed") {
+    processWebhookEvent(eventType, rawBody).catch(() => undefined);
+  }
 
   return NextResponse.json({ received: true }, { status: 200 });
 }
@@ -245,6 +286,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
         "paypal-auth-algo": event.headers["paypal-auth-algo"] ?? "",
         "x-studio-forwarded": "1",
         "x-studio-retry": "1",
+        "x-studio-signature-verification": event.verification ?? "unverified",
       },
       body: event.rawBody,
       signal: controller.signal,

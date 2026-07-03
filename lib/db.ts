@@ -45,13 +45,14 @@ export async function ensureSchema(): Promise<void> {
     [
       // Received webhook events + forward attempt log
       `CREATE TABLE IF NOT EXISTS webhook_events (
-        id          TEXT PRIMARY KEY,
-        type        TEXT NOT NULL,
-        received_at TEXT NOT NULL,
-        headers     TEXT NOT NULL DEFAULT '{}',
-        raw_body    TEXT NOT NULL DEFAULT '',
-        forwarded   INTEGER NOT NULL DEFAULT 0,
-        attempts    TEXT NOT NULL DEFAULT '[]'
+        id           TEXT PRIMARY KEY,
+        type         TEXT NOT NULL,
+        received_at  TEXT NOT NULL,
+        headers      TEXT NOT NULL DEFAULT '{}',
+        raw_body     TEXT NOT NULL DEFAULT '',
+        forwarded    INTEGER NOT NULL DEFAULT 0,
+        attempts     TEXT NOT NULL DEFAULT '[]',
+        verification TEXT NOT NULL DEFAULT 'unverified'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -141,6 +142,14 @@ export async function ensureSchema(): Promise<void> {
   try {
     await db.execute(
       `ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`,
+    );
+  } catch {
+    // Column already exists — no-op
+  }
+  // Migration: signature verification result on received webhook events
+  try {
+    await db.execute(
+      `ALTER TABLE webhook_events ADD COLUMN verification TEXT NOT NULL DEFAULT 'unverified'`,
     );
   } catch {
     // Column already exists — no-op

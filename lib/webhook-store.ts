@@ -17,6 +17,15 @@ export interface ForwardAttempt {
   error?: string;
 }
 
+/**
+ * Signature verification result for a received event:
+ *   verified   — PayPal's verify-webhook-signature API returned SUCCESS
+ *   failed     — the API returned FAILURE: treat the payload as untrusted
+ *   unverified — could not verify (offline, no credentials, tunnel webhook id
+ *                unknown, or the verification call itself errored)
+ */
+export type EventVerification = "verified" | "failed" | "unverified";
+
 export interface ReceivedEvent {
   /** PayPal-Transmission-Id header — unique per delivery attempt. */
   id: string;
@@ -29,6 +38,8 @@ export interface ReceivedEvent {
   forwarded: boolean;
   /** One entry per forward attempt (initial + any retries triggered from the UI). */
   attempts: ForwardAttempt[];
+  /** Signature verification result. Optional on write; defaults to "unverified". */
+  verification?: EventVerification;
 }
 
 /**
@@ -68,6 +79,7 @@ export async function clearMockEvents(): Promise<void> {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function rowToEvent(row: Row): ReceivedEvent {
+  const v = String(row.verification ?? "");
   return {
     id: String(row.id),
     type: String(row.type),
@@ -76,6 +88,10 @@ function rowToEvent(row: Row): ReceivedEvent {
     rawBody: String(row.raw_body),
     forwarded: Number(row.forwarded) === 1,
     attempts: JSON.parse(String(row.attempts)) as ForwardAttempt[],
+    verification:
+      v === "verified" || v === "failed"
+        ? (v as EventVerification)
+        : "unverified",
   };
 }
 
@@ -86,8 +102,8 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
   await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO webhook_events
-            (id, type, received_at, headers, raw_body, forwarded, attempts)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       event.id,
       event.type,
@@ -96,6 +112,7 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
       event.rawBody,
       event.forwarded ? 1 : 0,
       JSON.stringify(event.attempts),
+      event.verification ?? "unverified",
     ],
   });
 }

@@ -133,20 +133,24 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
       },
     ],
   },
+  // Subscription payments arrive as PAYMENT.SALE.COMPLETED (a v1 sale) with
+  // the subscription id in billing_agreement_id — there is no
+  // BILLING.SUBSCRIPTION.PAYMENT.COMPLETED event in PayPal's catalogue.
   {
     id: "MOCK-RCV-004",
-    type: "BILLING.SUBSCRIPTION.PAYMENT.COMPLETED",
+    type: "PAYMENT.SALE.COMPLETED",
     receivedAt: daysAgo(3, 4),
     headers: seedHeaders("MOCK-RCV-004", daysAgo(3, 4)),
     rawBody: JSON.stringify({
       id: "MOCK-RCV-004",
-      event_type: "BILLING.SUBSCRIPTION.PAYMENT.COMPLETED",
+      event_type: "PAYMENT.SALE.COMPLETED",
+      resource_type: "sale",
       resource: {
-        id: "I-BW452GLLEP1G",
-        plan_id: "P-7K23456789",
-        billing_info: {
-          last_payment: { amount: { value: "29.00", currency_code: "USD" } },
-        },
+        id: "SALE-BW452GLLEP1G",
+        state: "completed",
+        amount: { total: "29.00", currency: "USD" },
+        billing_agreement_id: "I-BW452GLLEP1G",
+        payment_mode: "INSTANT_TRANSFER",
       },
     }),
     forwarded: true,

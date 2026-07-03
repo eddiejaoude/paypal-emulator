@@ -311,7 +311,8 @@ export async function getCustomerTimeline(
   }
 
   // Webhook events — match against the customer's order and subscription IDs.
-  // Capture events reference the order via relatedOrderId, not resourceId.
+  // Capture events reference the order via relatedOrderId, and sale events
+  // reference their subscription via relatedSubscriptionId, not resourceId.
   const orderIds = new Set(customer.orders.map((o) => o.id));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
 
@@ -319,7 +320,11 @@ export async function getCustomerTimeline(
     const matchesOrder =
       orderIds.has(we.resourceId) ||
       (we.relatedOrderId !== undefined && orderIds.has(we.relatedOrderId));
-    if (!matchesOrder && !subIds.has(we.resourceId)) continue;
+    const matchesSub =
+      subIds.has(we.resourceId) ||
+      (we.relatedSubscriptionId !== undefined &&
+        subIds.has(we.relatedSubscriptionId));
+    if (!matchesOrder && !matchesSub) continue;
 
     const color: CustomerTimelineEvent["color"] =
       we.status === "DELIVERED"
@@ -377,6 +382,7 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
   let resourceType = "";
   let resourceId = "";
   let relatedOrderId: string | undefined;
+  let relatedSubscriptionId: string | undefined;
 
   try {
     payload = JSON.parse(e.rawBody) as Record<string, unknown>;
@@ -384,6 +390,10 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     const resource = payload.resource as Record<string, unknown> | undefined;
     resourceId = String(resource?.id ?? "");
     relatedOrderId = extractRelatedOrderId(resource);
+    // Sale events (subscription payments) reference their subscription here
+    relatedSubscriptionId = resource?.billing_agreement_id
+      ? String(resource.billing_agreement_id)
+      : undefined;
   } catch {
     // malformed body — leave fields empty
   }
@@ -409,6 +419,8 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     resourceId,
     resourceType,
     relatedOrderId,
+    relatedSubscriptionId,
+    verification: e.verification ?? "unverified",
     timestamp: e.receivedAt,
     retries: Math.max(0, e.attempts.length - 1),
     payload,

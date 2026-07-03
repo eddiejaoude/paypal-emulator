@@ -15,6 +15,16 @@ import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
+/**
+ * Synthetic events — seeded samples and emulator/simulator deliveries — are
+ * never PayPal-signed, so showing them as "unverified" would just be noise.
+ * Prefixes mirror lib/webhook-store (a server-only module this client
+ * component can't import).
+ */
+function isSyntheticEvent(id: string): boolean {
+  return id.startsWith("MOCK-RCV-") || id.startsWith("WH-MOCK-");
+}
+
 // ─── Icons (local — not shared elsewhere) ────────────────────────────────────
 
 function IconLink() {
@@ -242,6 +252,26 @@ function EventDrawer({
                 className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
               >
                 {event.retries} {event.retries === 1 ? "retry" : "retries"}
+              </p>
+            </div>
+            <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-600">Signature</p>
+              <p
+                className={`mt-1 text-xs ${
+                  event.verification === "verified"
+                    ? "text-green-400"
+                    : event.verification === "failed"
+                      ? "text-red-400"
+                      : "text-zinc-500"
+                }`}
+              >
+                {event.verification === "verified"
+                  ? "Verified — PayPal confirmed this delivery's signature."
+                  : event.verification === "failed"
+                    ? "FAILED — the signature did not verify. Treat this payload as untrusted; Studio did not act on it."
+                    : isSyntheticEvent(event.id)
+                      ? "Synthetic event (sample or simulator) — not PayPal-signed."
+                      : "Not verified — needs credentials and an active tunnel-registered webhook."}
               </p>
             </div>
           </div>
@@ -582,6 +612,20 @@ export function WebhooksClient({
                         <span className="font-mono text-xs font-medium text-zinc-300">
                           {event.type}
                         </span>
+                        {event.verification === "failed" && (
+                          <span className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400">
+                            invalid signature
+                          </span>
+                        )}
+                        {event.verification === "unverified" &&
+                          !isSyntheticEvent(event.id) && (
+                            <span
+                              className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-500"
+                              title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
+                            >
+                              unverified
+                            </span>
+                          )}
                       </td>
                       <td className="px-5 py-4">
                         <span className="font-mono text-xs text-zinc-500">

@@ -82,6 +82,14 @@ export interface WebhookEvent {
    * event ties back to the order it belongs to.
    */
   relatedOrderId?: string;
+  /**
+   * Subscription id from resource.billing_agreement_id — how a
+   * PAYMENT.SALE.COMPLETED (subscription payment) ties back to its
+   * subscription.
+   */
+  relatedSubscriptionId?: string;
+  /** Signature verification result (only set for events Studio received). */
+  verification?: "verified" | "failed" | "unverified";
   timestamp: string;
   retries: number;
   payload: Record<string, unknown>;

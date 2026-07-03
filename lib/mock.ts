@@ -265,7 +265,7 @@ export const mockWebhookEndpoints: WebhookEndpoint[] = [
   {
     id: "WH-9XY44837DB152890P",
     url: "https://yourapp.com/api/webhooks/paypal-refunds",
-    events: ["PAYMENT.CAPTURE.REFUNDED", "PAYMENT.REFUND.COMPLETED"],
+    events: ["PAYMENT.CAPTURE.REFUNDED", "PAYMENT.CAPTURE.REVERSED"],
     createdAt: "2026-03-05T14:30:00Z",
   },
 ];
@@ -619,13 +619,16 @@ export const mockWebhookEvents: WebhookEvent[] = [
       },
     },
   },
-  // Jun — first successful billing cycle payment
+  // Jun — first successful billing cycle payment. Subscription payments
+  // arrive as PAYMENT.SALE.COMPLETED (a v1 sale) with the subscription id
+  // in billing_agreement_id.
   {
     id: "WH-0QR12345678",
-    type: "BILLING.SUBSCRIPTION.PAYMENT.COMPLETED",
+    type: "PAYMENT.SALE.COMPLETED",
     status: "DELIVERED",
-    resourceId: "I-BW452GLLEP1G",
-    resourceType: "subscription",
+    resourceId: "SALE-BW452GLLEP1G",
+    resourceType: "sale",
+    relatedSubscriptionId: "I-BW452GLLEP1G",
     timestamp: "2026-06-14T09:30:11Z",
     retries: 0,
     attempts: [
@@ -638,20 +641,15 @@ export const mockWebhookEvents: WebhookEvent[] = [
     ],
     payload: {
       id: "WH-0QR12345678",
-      event_type: "BILLING.SUBSCRIPTION.PAYMENT.COMPLETED",
+      event_type: "PAYMENT.SALE.COMPLETED",
       create_time: "2026-06-14T09:30:11Z",
-      resource_type: "subscription",
+      resource_type: "sale",
       resource: {
-        id: "I-BW452GLLEP1G",
-        status: "ACTIVE",
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "sarah.chen@email.com" },
-        billing_info: {
-          last_payment: {
-            amount: { value: "29.00", currency_code: "USD" },
-            time: "2026-06-14T09:30:11Z",
-          },
-        },
+        id: "SALE-BW452GLLEP1G",
+        state: "completed",
+        amount: { total: "29.00", currency: "USD" },
+        billing_agreement_id: "I-BW452GLLEP1G",
+        payment_mode: "INSTANT_TRANSFER",
       },
     },
   },

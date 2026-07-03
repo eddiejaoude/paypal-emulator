@@ -9,6 +9,8 @@ interface Props {
   mode: StudioMode;
   mockUrl: string;
   forwardUrl: string;
+  /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
+  tunnelWebhookId: string | null;
 }
 
 // ─── Minimal syntax highlighter ───────────────────────────────────────────────
@@ -159,7 +161,12 @@ const STEPS = [
 
 type Lang = "sdk" | "fetch" | "action";
 
-export function ConnectWizard({ mode, mockUrl, forwardUrl }: Props) {
+export function ConnectWizard({
+  mode,
+  mockUrl,
+  forwardUrl,
+  tunnelWebhookId,
+}: Props) {
   const [step, setStep] = useState(0);
   const [lang, setLang] = useState<Lang>("sdk");
 
@@ -256,6 +263,8 @@ export async function finishCheckout(orderId: string) {
 STUDIO_FORWARD_URL=${forward}`;
 
   const webhookHandler = `// app/api/webhooks/paypal/route.ts — your handler
+// In production, verify each delivery first: POST the forwarded paypal-*
+// headers + your webhook id to /v1/notifications/verify-webhook-signature.
 export async function POST(req: Request) {
   const event = await req.json();
 
@@ -490,6 +499,46 @@ PAYPAL_ENVIRONMENT=sandbox`;
             </code>{" "}
             with <code className="font-mono text-zinc-400">SUCCESS</code>.
           </p>
+
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+            <p className="font-medium text-zinc-200">
+              Verifying forwarded events
+            </p>
+            <p className="mt-1.5">
+              Studio forwards PayPal&apos;s{" "}
+              <code className="font-mono text-zinc-300">paypal-*</code>{" "}
+              verification headers untouched. To verify a forwarded delivery,
+              call{" "}
+              <code className="font-mono text-zinc-300">
+                verify-webhook-signature
+              </code>{" "}
+              with those headers plus the webhook id of the endpoint PayPal
+              delivered to — with the tunnel running, that&apos;s Studio&apos;s
+              auto-registered webhook:
+            </p>
+            {tunnelWebhookId ? (
+              <div className="mt-2 flex items-center gap-2">
+                <code className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-200">
+                  {tunnelWebhookId}
+                </code>
+                <CopyButton text={tunnelWebhookId} label="Copy" />
+              </div>
+            ) : (
+              <p className="mt-2 text-zinc-600">
+                Start the tunnel (with credentials set) and its webhook id
+                appears here — it&apos;s also shown in the tunnel popover in the
+                header.
+              </p>
+            )}
+            <p className="mt-2 text-zinc-600">
+              Studio also verifies every incoming delivery itself and stamps the
+              result on the forwarded request as{" "}
+              <code className="font-mono text-zinc-500">
+                x-studio-signature-verification
+              </code>{" "}
+              (verified / failed / unverified).
+            </p>
+          </div>
         </div>
       )}
 

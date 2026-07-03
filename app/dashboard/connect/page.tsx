@@ -1,5 +1,9 @@
 import { getMode, getMockPublicUrl, getForwardUrl } from "@/lib/env";
+import { getTunnelState } from "@/lib/tunnel";
 import { ConnectWizard } from "@/components/dashboard/connect-wizard";
+
+// The tunnel webhook id lives in server memory — never prerender it stale.
+export const dynamic = "force-dynamic";
 
 export default async function ConnectPage() {
   return (
@@ -18,6 +22,7 @@ export default async function ConnectPage() {
         mode={await getMode()}
         mockUrl={getMockPublicUrl()}
         forwardUrl={getForwardUrl()}
+        tunnelWebhookId={getTunnelState().webhookId}
       />
     </div>
   );
