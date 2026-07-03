@@ -3,8 +3,15 @@ import { getTunnelStatus } from "@/app/actions/tunnel";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
 import { WebhooksClient } from "@/components/dashboard/webhooks-client";
 
-export default async function WebhooksPage() {
-  const [events, endpoints, tunnelState] = await Promise.all([
+export default async function WebhooksPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ event?: string }>;
+}) {
+  // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
+  // search results). Reading searchParams also keeps this page dynamic.
+  const [{ event }, events, endpoints, tunnelState] = await Promise.all([
+    searchParams,
     listWebhookEvents(),
     listWebhookEndpoints(),
     getTunnelStatus(),
@@ -21,6 +28,7 @@ export default async function WebhooksPage() {
       deliveryRate={deliveryRate}
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
+      initialEventId={event ?? null}
     />
   );
 }

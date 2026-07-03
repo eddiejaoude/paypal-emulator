@@ -4,6 +4,7 @@ import { fmtCurrency, fmtDate } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import type { Customer } from "@/types";
 
 /** Two-letter initials from an email address. */
@@ -31,8 +32,17 @@ function subSummary(customer: Customer): string {
   return active.map((s) => s.planName).join(", ");
 }
 
-export default async function CustomersPage() {
-  const customers = await listCustomers();
+export default async function CustomersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ missing?: string }>;
+}) {
+  // ?missing=<email> — set when a customer detail page redirected here
+  // because its records vanished (sync or sample/real mode switch).
+  const [{ missing }, customers] = await Promise.all([
+    searchParams,
+    listCustomers(),
+  ]);
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -43,6 +53,8 @@ export default async function CustomersPage() {
           All customers derived from orders and subscriptions.
         </p>
       </div>
+
+      {missing && <MissingRecordNotice id={missing} />}
 
       {/* Table — always rendered; an EmptyRow fills it when there's no data */}
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getOrderWithTimeline } from "@/lib/paypal";
 import {
@@ -45,7 +45,11 @@ export default async function OrderDetailPage({ params }: PageProps) {
   const { id } = await params;
   const order = await getOrderWithTimeline(id);
 
-  if (!order) notFound();
+  // A sync or mock/real mode switch can remove the record this page shows
+  // (samples purged on real sync, real rows wiped by "Load mock data"). The
+  // page re-renders in place via router.refresh(), so a 404 would strand the
+  // user — send them to the list with a note instead.
+  if (!order) redirect(`/dashboard/orders?missing=${encodeURIComponent(id)}`);
 
   // Truncated ID for display in breadcrumb / header
   const shortId =

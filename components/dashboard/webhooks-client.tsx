@@ -461,6 +461,8 @@ interface Props {
   deliveryRate: number;
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
+  /** Event to preselect in the drawer (from ?event= deep links). */
+  initialEventId?: string | null;
 }
 
 export function WebhooksClient({
@@ -469,8 +471,9 @@ export function WebhooksClient({
   deliveryRate,
   activeTunnelWebhookId,
   onDeleteEndpoint,
+  initialEventId = null,
 }: Props) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
   // Derive the selected event from the latest `events` rather than storing a

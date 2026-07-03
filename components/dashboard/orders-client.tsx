@@ -11,6 +11,7 @@ import {
 } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
@@ -83,9 +84,11 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
 
 interface Props {
   orders: OrderWithTimeline[];
+  /** Order id that no longer exists — shown as a notice (from ?missing=). */
+  missingId?: string | null;
 }
 
-export function OrdersClient({ orders }: Props) {
+export function OrdersClient({ orders, missingId = null }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   function toggle(id: string) {
@@ -110,6 +113,8 @@ export function OrdersClient({ orders }: Props) {
           Create order
         </button>
       </div>
+
+      {missingId && <MissingRecordNotice id={missingId} />}
 
       {/* Table */}
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">

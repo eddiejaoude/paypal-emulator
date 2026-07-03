@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
   getCustomer,
@@ -65,7 +65,11 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   const email = decodeURIComponent(slug);
   const customer = await getCustomer(email);
 
-  if (!customer) notFound();
+  // A sync or mock/real mode switch can remove this customer's records —
+  // redirect to the list with a note rather than stranding the user on a 404.
+  if (!customer) {
+    redirect(`/dashboard/customers?missing=${encodeURIComponent(email)}`);
+  }
 
   const timeline = await getCustomerTimeline(customer);
 

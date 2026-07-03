@@ -10,7 +10,7 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { mockOrders, mockWebhookEvents, mockSubscribers } from "@/lib/mock";
+import type { SearchItem } from "@/app/api/studio/search/route";
 import type { ForwardTargetHealth } from "@/app/api/health/forward-target/route";
 import { SyncIndicator } from "@/components/layout/sync-indicator";
 import type { TunnelState } from "@/types";
@@ -89,53 +89,6 @@ function IconArrow() {
 
 // ─── Search overlay ───────────────────────────────────────────────────────────
 
-type SearchResult =
-  | { type: "order"; id: string; label: string; sub: string; href: string }
-  | { type: "event"; id: string; label: string; sub: string; href: string }
-  | {
-      type: "subscriber";
-      id: string;
-      label: string;
-      sub: string;
-      href: string;
-    };
-
-function buildSearchIndex(): SearchResult[] {
-  const results: SearchResult[] = [];
-
-  for (const o of mockOrders) {
-    results.push({
-      type: "order",
-      id: o.id,
-      label: o.id,
-      sub: `${o.customer} · $${o.amount} · ${o.status}`,
-      href: "/dashboard/orders",
-    });
-  }
-  for (const e of mockWebhookEvents) {
-    results.push({
-      type: "event",
-      id: e.id,
-      label: e.type,
-      sub: `${e.resourceId} · ${e.status}`,
-      href: "/dashboard/webhooks",
-    });
-  }
-  for (const s of mockSubscribers) {
-    results.push({
-      type: "subscriber",
-      id: s.id,
-      label: s.email,
-      sub: `${s.planName} · ${s.status}`,
-      href: "/dashboard/subscriptions",
-    });
-  }
-
-  return results;
-}
-
-const SEARCH_INDEX = buildSearchIndex();
-
 const TYPE_LABELS: Record<string, string> = {
   order: "Order",
   event: "Webhook Event",
@@ -143,21 +96,50 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 function SearchOverlay({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  // null while loading — the index is fetched fresh on every open so results
+  // always match the data on screen (synced real data, or samples offline).
+  const [index, setIndex] = useState<SearchItem[] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/studio/search")
+      .then((res) => res.json() as Promise<SearchItem[]>)
+      .then((items) => {
+        if (!cancelled) setIndex(items);
+      })
+      .catch(() => {
+        if (!cancelled) setIndex([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const go = useCallback(
+    (href: string) => {
+      onClose();
+      router.push(href);
+    },
+    [onClose, router],
+  );
 
   const results = useMemo(
     () =>
-      query.trim().length > 0
-        ? SEARCH_INDEX.filter(
-            (r) =>
-              r.id.toLowerCase().includes(query.toLowerCase()) ||
-              r.label.toLowerCase().includes(query.toLowerCase()) ||
-              r.sub.toLowerCase().includes(query.toLowerCase()),
-          ).slice(0, 8)
+      query.trim().length > 0 && index
+        ? index
+            .filter(
+              (r) =>
+                r.id.toLowerCase().includes(query.toLowerCase()) ||
+                r.label.toLowerCase().includes(query.toLowerCase()) ||
+                r.sub.toLowerCase().includes(query.toLowerCase()),
+            )
+            .slice(0, 8)
         : [],
-    [query],
+    [query, index],
   );
 
   // Reset the highlighted result whenever the query changes. Adjusting state
@@ -187,12 +169,13 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
         setActive((a) => Math.max(a - 1, 0));
       }
       if (e.key === "Enter" && results[active]) {
-        onClose();
+        e.preventDefault();
+        go(results[active].href);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [results, active, onClose]);
+  }, [results, active, onClose, go]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh]">
@@ -229,7 +212,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
               <li key={r.id}>
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => go(r.href)}
                   onMouseEnter={() => setActive(i)}
                   className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${
                     i === active ? "bg-zinc-800" : "hover:bg-zinc-800/50"
@@ -255,8 +238,16 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
           </ul>
         ) : query.trim().length > 0 ? (
           <div className="px-4 py-8 text-center text-sm text-zinc-600">
-            No results for{" "}
-            <span className="font-mono text-zinc-400">&quot;{query}&quot;</span>
+            {index === null ? (
+              "Loading your data…"
+            ) : (
+              <>
+                No results for{" "}
+                <span className="font-mono text-zinc-400">
+                  &quot;{query}&quot;
+                </span>
+              </>
+            )}
           </div>
         ) : (
           <div className="px-4 py-6">
@@ -289,7 +280,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                 <button
                   key={item.href}
                   type="button"
-                  onClick={onClose}
+                  onClick={() => go(item.href)}
                   className="rounded-lg px-3 py-2 text-left transition-colors hover:bg-zinc-800"
                 >
                   <p className="text-sm text-zinc-300">{item.label}</p>
