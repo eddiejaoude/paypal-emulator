@@ -178,8 +178,9 @@ export function OrdersClient({ orders }: Props) {
                           href={`/dashboard/customers/${encodeURIComponent(order.customer)}`}
                           onClick={(e) => e.stopPropagation()}
                           className="text-zinc-400 hover:text-blue-400 transition-colors"
+                          title={order.customer}
                         >
-                          {order.customer}
+                          {order.customerName ?? order.customer}
                         </Link>
                       </td>
                       <td className="px-5 py-4">

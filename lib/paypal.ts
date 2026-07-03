@@ -474,10 +474,9 @@ export async function listWebhookEndpoints(): Promise<WebhookEndpoint[]> {
  * falling back to mock stats for any unsupported dimension.
  */
 export async function getDashboardStats(): Promise<DashboardStats> {
-  const [synced, hasTx, hasPl, webhookEvents] = await Promise.all([
+  const [synced, hasTx, webhookEvents] = await Promise.all([
     hasSynced().catch(() => false),
     hasSyncedTransactions().catch(() => false),
-    hasSyncedPlans().catch(() => false),
     getEvents().catch(() => []),
   ]);
 
@@ -504,11 +503,13 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   ).length;
   const currency = orders[0]?.currency ?? "USD";
 
-  // Active subscription count from synced plans (PayPal doesn't expose per-sub counts via API)
-  const plans = hasPl ? await getSyncedPlans() : [];
-  const activeSubscriptions = plans
-    .filter((p) => p.status === "ACTIVE")
-    .reduce((s, p) => s + p.subscribers, 0);
+  // Active subscription count from the subscribers table — the only real
+  // source. PayPal's plans API has no per-plan subscriber count (sync stores
+  // 0 there), so summing plans[].subscribers would always show 0.
+  const subscribers = await getSubscribers().catch(() => []);
+  const activeSubscriptions = subscribers.filter(
+    (s) => s.status === "ACTIVE",
+  ).length;
 
   return {
     totalRevenue,

@@ -24,6 +24,14 @@ export default async function SubscriptionsPage() {
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
   const inactivePlans = plans.filter((p) => p.status === "INACTIVE");
 
+  // Live per-plan counts from the subscribers table — PayPal's plans API has
+  // no subscriber count (sync stores 0), so plan.subscribers can't be trusted.
+  const activeByPlan = new Map<string, number>();
+  for (const s of subscribers) {
+    if (s.status !== "ACTIVE") continue;
+    activeByPlan.set(s.planId, (activeByPlan.get(s.planId) ?? 0) + 1);
+  }
+
   return (
     <div className="flex flex-col gap-8 p-8">
       {/* Header */}
@@ -82,9 +90,10 @@ export default async function SubscriptionsPage() {
               <div className="mt-4 flex items-center justify-between border-t border-zinc-800 pt-4">
                 <p className="text-xs text-zinc-500">
                   <span className="font-mono font-medium text-zinc-300">
-                    {plan.subscribers.toLocaleString()}
+                    {(activeByPlan.get(plan.id) ?? 0).toLocaleString()}
                   </span>{" "}
-                  subscribers
+                  active subscriber
+                  {(activeByPlan.get(plan.id) ?? 0) !== 1 ? "s" : ""}
                 </p>
                 <p className="font-mono text-xs text-zinc-600">{plan.id}</p>
               </div>

@@ -13,7 +13,15 @@ export interface Order {
   status: OrderStatus;
   amount: number;
   currency: string;
+  /**
+   * Customer identity — the payer's email wherever one exists. This is the
+   * join key for the Customers page (subscribers key on email) and the
+   * /dashboard/customers/[slug] URL, so it must never hold a display name
+   * when an email is available.
+   */
   customer: string;
+  /** Payer's display name, when the API provided one. Presentation only. */
+  customerName?: string;
   createdAt: string;
   intent: "CAPTURE" | "AUTHORIZE";
 }

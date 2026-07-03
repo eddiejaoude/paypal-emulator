@@ -147,7 +147,11 @@ export async function fetchPayPalTransactions(
       status: mapTransactionStatus(info.transaction_status),
       amount: parseFloat(info.transaction_amount.value),
       currency: info.transaction_amount.currency_code,
-      customer: name || payer?.email_address || "Unknown",
+      // customer is the identity/join key — subscribers key on email, so a
+      // name here would split one person into two "customers". The name is
+      // kept separately for display.
+      customer: payer?.email_address || name || "Unknown",
+      customerName: name || undefined,
       createdAt: info.transaction_initiation_date,
       intent: "CAPTURE",
     };

@@ -64,16 +64,18 @@ export async function ensureSchema(): Promise<void> {
         record_count INTEGER NOT NULL DEFAULT 0
       )`,
 
-      // Synced PayPal transactions (used by Orders page)
+      // Synced PayPal transactions (used by Orders page).
+      // customer = payer email (identity/join key); customer_name = display name.
       `CREATE TABLE IF NOT EXISTS synced_transactions (
-        id         TEXT PRIMARY KEY,
-        status     TEXT NOT NULL,
-        amount     REAL NOT NULL,
-        currency   TEXT NOT NULL,
-        customer   TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL,
-        intent     TEXT NOT NULL DEFAULT 'CAPTURE',
-        raw        TEXT NOT NULL DEFAULT '{}'
+        id            TEXT PRIMARY KEY,
+        status        TEXT NOT NULL,
+        amount        REAL NOT NULL,
+        currency      TEXT NOT NULL,
+        customer      TEXT NOT NULL DEFAULT '',
+        customer_name TEXT NOT NULL DEFAULT '',
+        created_at    TEXT NOT NULL,
+        intent        TEXT NOT NULL DEFAULT 'CAPTURE',
+        raw           TEXT NOT NULL DEFAULT '{}'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
 
@@ -150,6 +152,14 @@ export async function ensureSchema(): Promise<void> {
   try {
     await db.execute(
       `ALTER TABLE webhook_events ADD COLUMN verification TEXT NOT NULL DEFAULT 'unverified'`,
+    );
+  } catch {
+    // Column already exists — no-op
+  }
+  // Migration: payer display name split out of the customer identity column
+  try {
+    await db.execute(
+      `ALTER TABLE synced_transactions ADD COLUMN customer_name TEXT NOT NULL DEFAULT ''`,
     );
   } catch {
     // Column already exists — no-op

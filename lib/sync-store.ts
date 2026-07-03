@@ -140,14 +140,15 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
   for (const o of orders) {
     await db.execute({
       sql: `INSERT INTO synced_transactions
-              (id, status, amount, currency, customer, created_at, intent, raw)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              (id, status, amount, currency, customer, customer_name, created_at, intent, raw)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         o.id,
         o.status,
         o.amount,
         o.currency,
         o.customer,
+        o.customerName ?? "",
         o.createdAt,
         o.intent,
         JSON.stringify(o),
@@ -168,6 +169,7 @@ export async function getSyncedTransactions(): Promise<Order[]> {
       amount: Number(row.amount),
       currency: String(row.currency),
       customer: String(row.customer),
+      customerName: row.customer_name ? String(row.customer_name) : undefined,
       createdAt: String(row.created_at),
       intent: String(row.intent) as Order["intent"],
     }),
@@ -183,14 +185,15 @@ export async function insertTransaction(order: Order): Promise<void> {
   await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_transactions
-            (id, status, amount, currency, customer, created_at, intent, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, status, amount, currency, customer, customer_name, created_at, intent, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       order.id,
       order.status,
       order.amount,
       order.currency,
       order.customer,
+      order.customerName ?? "",
       order.createdAt,
       order.intent,
       JSON.stringify(order),
@@ -213,6 +216,7 @@ export async function getTransactionById(id: string): Promise<Order | null> {
     amount: Number(row.amount),
     currency: String(row.currency),
     customer: String(row.customer),
+    customerName: row.customer_name ? String(row.customer_name) : undefined,
     createdAt: String(row.created_at),
     intent: String(row.intent) as Order["intent"],
   };
