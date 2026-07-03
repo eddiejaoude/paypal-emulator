@@ -15,6 +15,10 @@ export interface SyncStatus {
   meta: SyncMeta[];
   globalStatus: "never" | "stale" | "recent";
   syncDays: number;
+  /** Operating mode — "offline" means the data shown is the local sample set. */
+  mode: "offline" | "sandbox" | "live";
+  /** Whether PayPal credentials are present (drives the "switch to live" copy). */
+  hasCredentials: boolean;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
@@ -50,15 +54,19 @@ export type { SyncDataType };
 export async function GET(): Promise<NextResponse<SyncStatus>> {
   try {
     const { getAllSyncMeta, getConfig } = await import("@/lib/sync-store");
-    const [meta, syncDaysStr] = await Promise.all([
+    const { getMode, hasCredentials } = await import("@/lib/env");
+    const [meta, syncDaysStr, mode] = await Promise.all([
       getAllSyncMeta(),
       getConfig("sync_days", "7"),
+      getMode(),
     ]);
 
     return NextResponse.json({
       meta,
       globalStatus: computeGlobalStatus(meta),
       syncDays: parseInt(syncDaysStr, 10),
+      mode,
+      hasCredentials: hasCredentials(),
     });
   } catch {
     // DB not ready yet (before npm install or first boot) — return safe defaults
@@ -66,6 +74,8 @@ export async function GET(): Promise<NextResponse<SyncStatus>> {
       meta: [],
       globalStatus: "never",
       syncDays: 7,
+      mode: "offline",
+      hasCredentials: false,
     });
   }
 }

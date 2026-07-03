@@ -4,8 +4,15 @@ import {
   listOrders,
   listSubscribers,
 } from "@/lib/paypal";
-import { getEnvironment, hasCredentials, getForwardUrl } from "@/lib/env";
+import {
+  getEnvironment,
+  hasCredentials,
+  getForwardUrl,
+  isOffline,
+  getMockPublicUrl,
+} from "@/lib/env";
 import { SandboxClient } from "@/components/dashboard/sandbox-client";
+import Link from "next/link";
 
 // PayPal event types available for simulation
 export const SIMULATABLE_EVENTS = [
@@ -62,6 +69,8 @@ const testCards = [
 export default async function SandboxPage() {
   const env = getEnvironment();
   const hasCredits = hasCredentials();
+  const offline = await isOffline();
+  const mockUrl = getMockPublicUrl();
   const forwardUrl = getForwardUrl();
 
   const [plans, endpoints, orders, subscribers] = await Promise.all([
@@ -84,8 +93,33 @@ export default async function SandboxPage() {
         </p>
       </div>
 
+      {/* Offline mode banner */}
+      {offline && (
+        <div className="flex items-start gap-3 rounded-lg border border-violet-900/50 bg-violet-950/20 px-5 py-4">
+          <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
+          <div>
+            <p className="text-sm font-medium text-violet-300">
+              Offline mode — running against the built-in emulator
+            </p>
+            <p className="mt-0.5 text-xs text-violet-500/90">
+              Every call here hits Studio&apos;s local mock at{" "}
+              <code className="font-mono text-violet-400">{mockUrl}</code>. No
+              PayPal account or internet needed. Point your own app at the same
+              URL from the{" "}
+              <Link
+                href="/dashboard/connect"
+                className="underline underline-offset-2 hover:text-violet-300"
+              >
+                Connect
+              </Link>{" "}
+              tab.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Live mode warning */}
-      {env === "live" && (
+      {!offline && env === "live" && (
         <div className="flex items-start gap-3 rounded-lg border border-red-900/60 bg-red-950/30 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-red-400" />
           <div>
@@ -105,7 +139,7 @@ export default async function SandboxPage() {
       )}
 
       {/* No credentials warning */}
-      {!hasCredits && (
+      {!offline && !hasCredits && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/30 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
           <div>
@@ -126,7 +160,7 @@ export default async function SandboxPage() {
       )}
 
       {/* Sandbox environment badge */}
-      {env === "sandbox" && (
+      {!offline && env === "sandbox" && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
           <div>
@@ -145,7 +179,7 @@ export default async function SandboxPage() {
       )}
 
       {/* Interactive API tester */}
-      {hasCredits && (
+      {(hasCredits || offline) && (
         <SandboxClient
           plans={activePlans}
           endpoints={endpoints}

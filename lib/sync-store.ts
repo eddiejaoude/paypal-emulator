@@ -104,6 +104,26 @@ export async function setConfig(key: string, value: string): Promise<void> {
   });
 }
 
+// ─── Data source ────────────────────────────────────────────────────────────
+//
+// Which dataset the dashboard + emulator are pointed at. "mock" forces offline
+// behaviour even when credentials are present (so loading sample data never
+// fires real API calls); "real" means use the live PayPal credentials. Unset
+// falls back to credential-based detection.
+
+export type DataSource = "mock" | "real";
+
+/** Returns the persisted data source, or null if it has never been set. */
+export async function getDataSource(): Promise<DataSource | null> {
+  const v = await getConfig("data_source", "");
+  return v === "mock" || v === "real" ? v : null;
+}
+
+/** Persist the active data source. */
+export async function setDataSource(value: DataSource): Promise<void> {
+  await setConfig("data_source", value);
+}
+
 // ─── Transactions ─────────────────────────────────────────────────────────────
 
 export async function hasSyncedTransactions(): Promise<boolean> {
@@ -152,6 +172,62 @@ export async function getSyncedTransactions(): Promise<Order[]> {
       intent: String(row.intent) as Order["intent"],
     }),
   );
+}
+
+/**
+ * Insert (or replace) a single transaction without wiping the table.
+ * Used by the offline emulator so orders created via the developer's SDK
+ * appear in Studio alongside the seeded sample data.
+ */
+export async function insertTransaction(order: Order): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO synced_transactions
+            (id, status, amount, currency, customer, created_at, intent, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      order.id,
+      order.status,
+      order.amount,
+      order.currency,
+      order.customer,
+      order.createdAt,
+      order.intent,
+      JSON.stringify(order),
+    ],
+  });
+}
+
+/** Look up a single transaction by id, or null if it doesn't exist. */
+export async function getTransactionById(id: string): Promise<Order | null> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT * FROM synced_transactions WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    status: String(row.status) as Order["status"],
+    amount: Number(row.amount),
+    currency: String(row.currency),
+    customer: String(row.customer),
+    createdAt: String(row.created_at),
+    intent: String(row.intent) as Order["intent"],
+  };
+}
+
+/** Update the status of a stored transaction (e.g. PENDING → COMPLETED). */
+export async function setTransactionStatus(
+  id: string,
+  status: Order["status"],
+): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `UPDATE synced_transactions SET status = ? WHERE id = ?`,
+    args: [status, id],
+  });
 }
 
 // ─── Plans ────────────────────────────────────────────────────────────────────

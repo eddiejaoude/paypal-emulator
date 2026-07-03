@@ -4,14 +4,44 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 > **Local only.** Studio runs on your machine and talks directly to PayPal's API. Nothing is deployed to the cloud.
 
+> **Works with zero setup.** Clone, `npm install`, `npm run dev`. With no credentials, Studio runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
+
 ---
 
 ## What it does
 
+- **Runs fully offline** with a built-in PayPal API emulator and a complete seeded dataset, so you can build with no PayPal account and no internet
 - **Syncs your PayPal data** (orders, billing plans, subscribers, webhook endpoints) into a local SQLite database and shows it in a clean dashboard
 - **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
 - **Lets you fire real API calls** from the Sandbox page — create orders, create subscriptions, and simulate webhook events seeded with your actual data
+
+---
+
+## Run offline (no PayPal account)
+
+Leave `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` blank (the default) and Studio boots in **offline mode**:
+
+- The dashboard is populated with a complete sample dataset (orders, plans, subscribers, webhooks).
+- A local **PayPal API emulator** is served at `http://localhost:2999/api/mock`.
+- Point your own app's server-side integration at that URL and build a full create → capture → webhook flow with no account.
+
+```env
+# .env in YOUR app — point it at Studio's emulator
+PAYPAL_API_BASE=http://localhost:2999/api/mock
+PAYPAL_CLIENT_ID=studio-mock
+PAYPAL_CLIENT_SECRET=studio-mock
+```
+
+The emulator is **stateful**: an order you create is stored, can be captured and refunded, shows up live in Studio's Orders tab, and capturing it fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
+
+> **Sample data implies offline.** Clicking **Load sample data** puts Studio in offline mode even when real credentials are set, so a demo never fires a real API call. Open the sync menu (top-right) and click **Sync real data** (with credentials present) to switch back to your live PayPal data.
+
+**How offline mode reads at a glance:**
+
+- The environment badge and sync chip turn **violet** and read **Offline** / **Mock data**, so sample data is never mistaken for a fresh sync of real data. Per-type syncs are paused.
+- The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
+- The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production) and provides a drop-in fetch client for talking to the emulator offline.
 
 ---
 
@@ -124,6 +154,10 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 | Feature                                                    | Status |
 | ---------------------------------------------------------- | ------ |
+| Offline mode — built-in PayPal API emulator, no account    | ✅     |
+| Stateful emulator (create → capture → refund → webhook)    | ✅     |
+| Auto-seeded sample dataset across every table              | ✅     |
+| Connect wizard — SDK snippets + one-variable go-live       | ✅     |
 | Credential setup + sandbox / live environment toggle       | ✅     |
 | One-click sync from PayPal API                             | ✅     |
 | Overview dashboard with live stats                         | ✅     |

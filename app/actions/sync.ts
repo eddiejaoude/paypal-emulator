@@ -34,8 +34,12 @@ import {
   getConfig,
   setConfig,
   addSyncRun,
+  getDataSource,
+  setDataSource,
   type SyncDataType,
 } from "@/lib/sync-store";
+import { forcedOfflineByEnv } from "@/lib/env";
+import { seedOfflineData } from "@/lib/emulator/seed";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -62,6 +66,22 @@ async function getSyncDays(): Promise<number> {
 export async function syncAll(): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
   const startedAt = new Date().toISOString();
+
+  // No reachable PayPal account (no credentials) → reload the sample dataset
+  // and stay offline. "Sync" here just refreshes the samples.
+  if (forcedOfflineByEnv()) {
+    await seedOfflineData();
+    revalidatePath("/dashboard", "layout");
+    eventBus.emit(REFRESH_UI);
+    return { success: true, counts: {} };
+  }
+
+  // Credentials are present. Pulling real data is the exit from mock mode, so
+  // flip the source to "real" BEFORE calling PayPal — otherwise getApiBase and
+  // getPayPalToken would still resolve to the emulator. Revert on failure so a
+  // transient error doesn't strand the developer out of their working samples.
+  const prevSource = await getDataSource();
+  await setDataSource("real");
 
   try {
     const [token, days] = await Promise.all([getPayPalToken(), getSyncDays()]);
@@ -110,6 +130,9 @@ export async function syncAll(): Promise<SyncResult> {
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
 
+    // Failed to reach PayPal — if we came from mock mode, stay offline.
+    if (prevSource === "mock") await setDataSource("mock");
+
     // Record the failure
     await addSyncRun({
       id: runId,
@@ -131,6 +154,19 @@ export async function syncAll(): Promise<SyncResult> {
 export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
   const startedAt = new Date().toISOString();
+
+  // No credentials → just refresh the offline samples.
+  if (forcedOfflineByEnv()) {
+    await seedOfflineData();
+    revalidatePath("/dashboard", "layout");
+    eventBus.emit(REFRESH_UI);
+    return { success: true, counts: { [type]: 0 } as SyncResult["counts"] };
+  }
+
+  // Pulling real data exits mock mode (see syncAll). Flip first so the API
+  // client resolves to PayPal, not the emulator; revert on failure.
+  const prevSource = await getDataSource();
+  await setDataSource("real");
 
   try {
     const [token, days] = await Promise.all([getPayPalToken(), getSyncDays()]);
@@ -207,6 +243,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
+    if (prevSource === "mock") await setDataSource("mock");
     await addSyncRun({
       id: runId,
       startedAt,
@@ -422,8 +459,12 @@ const MOCK_RECEIVED_EVENTS: ReceivedEvent[] = [
 ];
 
 /**
- * Clear all synced data — all dashboard pages return to mock data.
- * Also seeds the webhook event feed with sample received events.
+ * Load sample data and force offline mode.
+ *
+ * Sets the data source to "mock" so Studio behaves exactly as it would with no
+ * credentials — every call hits the emulator — even when real keys are present.
+ * The layout's seed step repopulates the tables; clicking Sync (with
+ * credentials) switches back to live data.
  */
 export async function loadMockData(): Promise<void> {
   const startedAt = new Date().toISOString();
@@ -432,6 +473,7 @@ export async function loadMockData(): Promise<void> {
   for (const event of MOCK_RECEIVED_EVENTS) {
     await addEvent(event).catch(() => undefined);
   }
+  await setDataSource("mock");
   await addSyncRun({
     id: `mock-${Date.now()}`,
     startedAt,

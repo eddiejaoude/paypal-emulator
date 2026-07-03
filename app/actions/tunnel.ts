@@ -32,17 +32,20 @@ export async function startTunnel(): Promise<TunnelState> {
     if (hasCredentials()) {
       try {
         const token = await getPayPalToken();
-        const res = await fetch(`${getApiBase()}/v1/notifications/webhooks`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
+        const res = await fetch(
+          `${await getApiBase()}/v1/notifications/webhooks`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              url: `${url}${WEBHOOK_PATH}`,
+              event_types: [{ name: "*" }],
+            }),
           },
-          body: JSON.stringify({
-            url: `${url}${WEBHOOK_PATH}`,
-            event_types: [{ name: "*" }],
-          }),
-        });
+        );
         if (res.ok) {
           const data = (await res.json()) as { id: string };
           setTunnelWebhookId(data.id);
@@ -66,7 +69,7 @@ export async function stopTunnel(): Promise<TunnelState> {
     try {
       const token = await getPayPalToken();
       await fetch(
-        `${getApiBase()}/v1/notifications/webhooks/${state.webhookId}`,
+        `${await getApiBase()}/v1/notifications/webhooks/${state.webhookId}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${token}` },

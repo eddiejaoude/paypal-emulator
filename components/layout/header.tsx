@@ -608,15 +608,41 @@ function AppIndicator() {
 
   if (!health) return null; // first-load — avoid layout shift
 
+  // Forward glyph: an arrow delivering into your app (the vertical bar).
+  const glyph = (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden
+      className="flex-shrink-0"
+    >
+      <path
+        d="M2 8h7M6 4.5 9.5 8 6 11.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M13 3.5v9"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+
   if (!health.configured) {
     return (
       <Link
         href="/dashboard/settings"
-        title="Set STUDIO_FORWARD_URL in settings to forward webhooks to your app"
-        className="flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+        title="Webhook forwarding is off. Set STUDIO_FORWARD_URL to deliver incoming PayPal webhook events to your app's handler. Click to configure."
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
       >
-        <span className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
-        App: not set
+        {glyph}
+        Webhooks: off
       </Link>
     );
   }
@@ -624,14 +650,11 @@ function AppIndicator() {
   if (health.reachable) {
     return (
       <div
-        title={`Forwarding webhooks to: ${health.url}`}
-        className="flex items-center gap-2 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400"
+        title={`Forwarding incoming PayPal webhook events to ${health.url}. Your dev server is responding.`}
+        className="flex items-center gap-1.5 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400"
       >
-        <span className="relative flex h-1.5 w-1.5 flex-shrink-0">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
-        </span>
-        {health.host}
+        {glyph}
+        <span className="text-green-500/90">Webhooks →</span> {health.host}
       </div>
     );
   }
@@ -640,11 +663,11 @@ function AppIndicator() {
   return (
     <Link
       href="/dashboard/settings"
-      title={`${health.url} is not responding — is your dev server running?`}
-      className="flex items-center gap-2 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/30"
+      title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
+      className="flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/30"
     >
-      <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-red-400" />
-      {health.host} · offline
+      {glyph}
+      {health.host} · unreachable
     </Link>
   );
 }

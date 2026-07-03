@@ -1,0 +1,444 @@
+/**
+ * PayPal API emulator — the request handlers behind /api/mock/*.
+ *
+ * These mirror the PayPal REST endpoints a server-side integration actually
+ * calls (OAuth, Orders v2, Subscriptions, webhook verification) and are backed
+ * by Studio's SQLite store, so state is real: a created order can be fetched,
+ * captured, and refunded, and each transition is reflected in the dashboard.
+ *
+ * Capturing an order or creating a subscription also fires the matching webhook
+ * to STUDIO_FORWARD_URL, so a developer's create → capture flow drives their
+ * webhook handler end to end with no PayPal account and no internet.
+ */
+
+import {
+  insertTransaction,
+  getTransactionById,
+  setTransactionStatus,
+  getSyncedPlans,
+  upsertSubscriber,
+} from "@/lib/sync-store";
+import {
+  buildWebhookEnvelope,
+  deliverWebhookToApp,
+  type EmulatorResource,
+} from "@/lib/emulator/events";
+import { getForwardUrl, getMockPublicUrl } from "@/lib/env";
+import type { Order, Subscriber } from "@/types";
+
+export interface EmulatorResponse {
+  status: number;
+  body: unknown;
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+type Json = Record<string, unknown>;
+
+function asObject(value: unknown): Json {
+  return value && typeof value === "object" ? (value as Json) : {};
+}
+
+function randomId(length: number): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function selfLink(href: string, rel = "self", method = "GET") {
+  return { href, rel, method };
+}
+
+/** Deliver a webhook to the developer's app if a forward URL is configured. */
+async function fireWebhook(
+  eventType: string,
+  resource: EmulatorResource,
+): Promise<void> {
+  const forwardUrl = getForwardUrl();
+  if (!forwardUrl) return;
+  try {
+    const envelope = buildWebhookEnvelope(eventType, resource);
+    await deliverWebhookToApp(forwardUrl, envelope);
+  } catch {
+    // Never let webhook delivery failures break the API response.
+  }
+}
+
+function notFound(message: string): EmulatorResponse {
+  return {
+    status: 404,
+    body: {
+      name: "RESOURCE_NOT_FOUND",
+      message,
+      debug_id: `mock-${randomId(12)}`,
+    },
+  };
+}
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
+function handleToken(): EmulatorResponse {
+  return {
+    status: 200,
+    body: {
+      scope: "https://uri.paypal.com/services/payments/payment",
+      access_token: `OFFLINE-${randomId(24)}`,
+      token_type: "Bearer",
+      app_id: "APP-STUDIO-OFFLINE",
+      expires_in: 32400,
+      nonce: nowIso(),
+    },
+  };
+}
+
+// ─── Orders v2 ─────────────────────────────────────────────────────────────────
+
+async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
+  const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
+  const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
+  const firstUnit = asObject(units[0]);
+  const amountObj = asObject(firstUnit.amount);
+  const value = typeof amountObj.value === "string" ? amountObj.value : "10.00";
+  const currency =
+    typeof amountObj.currency_code === "string"
+      ? amountObj.currency_code
+      : "USD";
+
+  const id = `ORD-${randomId(6)}`;
+  const order: Order = {
+    id,
+    status: "PENDING", // created, not yet captured
+    amount: parseFloat(value) || 0,
+    currency,
+    customer: "buyer@personal.example.com",
+    createdAt: nowIso(),
+    intent,
+  };
+  await insertTransaction(order);
+
+  const base = getMockPublicUrl();
+  return {
+    status: 201,
+    body: {
+      id,
+      status: "CREATED",
+      intent,
+      purchase_units: [{ amount: { currency_code: currency, value } }],
+      links: [
+        selfLink(`${base}/v2/checkout/orders/${id}`),
+        selfLink(`${base}/approve?token=${id}`, "approve", "GET"),
+        selfLink(`${base}/v2/checkout/orders/${id}/capture`, "capture", "POST"),
+      ],
+    },
+  };
+}
+
+async function handleGetOrder(id: string): Promise<EmulatorResponse> {
+  const order = await getTransactionById(id);
+  if (!order) return notFound(`Order ${id} not found`);
+
+  const wireStatus = order.status === "COMPLETED" ? "COMPLETED" : "CREATED";
+  return {
+    status: 200,
+    body: {
+      id: order.id,
+      status: wireStatus,
+      intent: order.intent,
+      purchase_units: [
+        {
+          amount: {
+            currency_code: order.currency,
+            value: order.amount.toFixed(2),
+          },
+        },
+      ],
+    },
+  };
+}
+
+async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
+  const order = await getTransactionById(id);
+  if (!order) return notFound(`Order ${id} not found`);
+
+  await setTransactionStatus(id, "COMPLETED");
+  const captureId = `CAP-${randomId(8)}`;
+  const value = order.amount.toFixed(2);
+
+  // Drive the developer's webhook handler, exactly like a real capture would.
+  await fireWebhook("PAYMENT.CAPTURE.COMPLETED", {
+    id: order.id,
+    type: "order",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+  });
+
+  return {
+    status: 201,
+    body: {
+      id: order.id,
+      status: "COMPLETED",
+      purchase_units: [
+        {
+          payments: {
+            captures: [
+              {
+                id: captureId,
+                status: "COMPLETED",
+                amount: { currency_code: order.currency, value },
+                final_capture: true,
+              },
+            ],
+          },
+        },
+      ],
+      payer: { email_address: order.customer },
+    },
+  };
+}
+
+async function handleRefundCapture(
+  captureId: string,
+): Promise<EmulatorResponse> {
+  // captureId here is the order id for simplicity in the emulator.
+  const order = await getTransactionById(captureId);
+  if (order) {
+    await setTransactionStatus(order.id, "REFUNDED");
+    await fireWebhook("PAYMENT.CAPTURE.REFUNDED", {
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+    });
+  }
+  return {
+    status: 201,
+    body: {
+      id: `REF-${randomId(8)}`,
+      status: "COMPLETED",
+      amount: order
+        ? {
+            currency_code: order.currency,
+            value: order.amount.toFixed(2),
+          }
+        : undefined,
+    },
+  };
+}
+
+// ─── Subscriptions ─────────────────────────────────────────────────────────────
+
+async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
+  const planId = typeof body.plan_id === "string" ? body.plan_id : "";
+  const subscriberObj = asObject(body.subscriber);
+  const email =
+    typeof subscriberObj.email_address === "string"
+      ? subscriberObj.email_address
+      : "buyer@personal.example.com";
+
+  const plans = await getSyncedPlans().catch(() => []);
+  const plan = plans.find((p) => p.id === planId);
+  const id = `I-${randomId(12)}`;
+
+  const subscriber: Subscriber = {
+    id,
+    planId,
+    planName: plan?.name ?? "Mock Plan",
+    email,
+    status: "ACTIVE",
+    nextBillingDate: new Date(Date.now() + 30 * 86_400_000)
+      .toISOString()
+      .slice(0, 10),
+    amount: plan?.price ?? 0,
+    currency: plan?.currency ?? "USD",
+    createdAt: nowIso(),
+  };
+  await upsertSubscriber(subscriber);
+
+  await fireWebhook("BILLING.SUBSCRIPTION.ACTIVATED", {
+    id,
+    type: "subscription",
+    amount: subscriber.amount,
+    currency: subscriber.currency,
+    customer: email,
+    planId,
+    planName: subscriber.planName,
+  });
+
+  const base = getMockPublicUrl();
+  return {
+    status: 201,
+    body: {
+      id,
+      status: "ACTIVE",
+      plan_id: planId,
+      subscriber: { email_address: email },
+      links: [
+        selfLink(`${base}/v1/billing/subscriptions/${id}`),
+        selfLink(`${base}/approve?token=${id}`, "approve", "GET"),
+      ],
+    },
+  };
+}
+
+async function handleGetSubscription(id: string): Promise<EmulatorResponse> {
+  return {
+    status: 200,
+    body: {
+      id,
+      status: "ACTIVE",
+      links: [selfLink(`${getMockPublicUrl()}/v1/billing/subscriptions/${id}`)],
+    },
+  };
+}
+
+// ─── Plans ─────────────────────────────────────────────────────────────────────
+
+async function handleListPlans(): Promise<EmulatorResponse> {
+  const plans = await getSyncedPlans().catch(() => []);
+  return {
+    status: 200,
+    body: {
+      plans: plans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        status: p.status,
+        billing_cycles: [
+          {
+            tenure_type: "REGULAR",
+            frequency: {
+              interval_unit: p.interval,
+              interval_count: p.intervalCount,
+            },
+            pricing_scheme: {
+              fixed_price: {
+                value: p.price.toFixed(2),
+                currency_code: p.currency,
+              },
+            },
+          },
+        ],
+      })),
+      total_items: plans.length,
+      total_pages: 1,
+    },
+  };
+}
+
+// ─── Webhook signature verification ─────────────────────────────────────────────
+
+function handleVerifyWebhookSignature(): EmulatorResponse {
+  // Studio signs its own mock events, so verification always succeeds offline.
+  return { status: 200, body: { verification_status: "SUCCESS" } };
+}
+
+// ─── Dispatch ────────────────────────────────────────────────────────────────
+
+/**
+ * Route an emulator request. `segments` is the path after /api/mock,
+ * e.g. ["v2","checkout","orders"].
+ */
+export async function handleEmulatorRequest(
+  method: string,
+  segments: string[],
+  body: Json,
+): Promise<EmulatorResponse> {
+  const path = segments.join("/");
+
+  // OAuth
+  if (method === "POST" && path === "v1/oauth2/token") return handleToken();
+
+  // Orders v2
+  if (method === "POST" && path === "v2/checkout/orders") {
+    return handleCreateOrder(body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments[4] === "capture"
+  ) {
+    return handleCaptureOrder(segments[3]);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments.length === 4
+  ) {
+    return handleGetOrder(segments[3]);
+  }
+
+  // Refunds
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "payments" &&
+    segments[2] === "captures" &&
+    segments[4] === "refund"
+  ) {
+    return handleRefundCapture(segments[3]);
+  }
+
+  // Subscriptions (v1 and v2 both accepted)
+  if (
+    method === "POST" &&
+    (segments[0] === "v1" || segments[0] === "v2") &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 3
+  ) {
+    return handleCreateSubscription(body);
+  }
+  if (
+    method === "GET" &&
+    (segments[0] === "v1" || segments[0] === "v2") &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 4
+  ) {
+    return handleGetSubscription(segments[3]);
+  }
+
+  // Plans
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans"
+  ) {
+    return handleListPlans();
+  }
+
+  // Webhook signature verification
+  if (
+    method === "POST" &&
+    path === "v1/notifications/verify-webhook-signature"
+  ) {
+    return handleVerifyWebhookSignature();
+  }
+
+  // Friendly note for the approval redirect (no buyer UI offline)
+  if (method === "GET" && path === "approve") {
+    return {
+      status: 200,
+      body: {
+        message:
+          "Offline mode: there is no buyer approval screen. Your order/subscription is already approved — call capture (orders) next.",
+      },
+    };
+  }
+
+  return notFound(`No mock handler for ${method} /${path}`);
+}

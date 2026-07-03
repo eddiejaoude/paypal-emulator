@@ -240,10 +240,25 @@ function IconSettings() {
   );
 }
 
+function IconConnect() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M5 1v3.5M11 1v3.5M3.5 4.5h9V8a4.5 4.5 0 0 1-9 0V4.5ZM8 12.5V15"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 // ─── Nav config ──────────────────────────────────────────────────────────────
 
 const navItems = [
   { href: "/dashboard", label: "Overview", icon: <IconOverview /> },
+  { href: "/dashboard/connect", label: "Connect", icon: <IconConnect /> },
   { href: "/dashboard/orders", label: "Orders", icon: <IconOrders /> },
   {
     href: "/dashboard/subscriptions",
@@ -340,7 +355,7 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface SidebarProps {
-  environment?: "sandbox" | "live";
+  environment?: "offline" | "sandbox" | "live";
   credSet?: number;
   credTotal?: number;
   activityItems?: ActivityItem[];
@@ -429,15 +444,27 @@ export function Sidebar({
           <span className="text-xs text-zinc-500">Environment</span>
           <span
             className={`flex items-center gap-1.5 font-mono text-xs font-medium ${
-              environment === "live" ? "text-green-400" : "text-amber-400"
+              environment === "live"
+                ? "text-green-400"
+                : environment === "offline"
+                  ? "text-violet-400"
+                  : "text-amber-400"
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                environment === "live" ? "bg-green-400" : "bg-amber-400"
+                environment === "live"
+                  ? "bg-green-400"
+                  : environment === "offline"
+                    ? "bg-violet-400"
+                    : "bg-amber-400"
               }`}
             />
-            {environment === "live" ? "Live" : "Sandbox"}
+            {environment === "live"
+              ? "Live"
+              : environment === "offline"
+                ? "Offline"
+                : "Sandbox"}
           </span>
         </div>
 

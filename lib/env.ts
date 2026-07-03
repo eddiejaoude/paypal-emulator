@@ -1,4 +1,17 @@
 import type { PayPalEnvironment } from "@/types";
+import { getDataSource } from "@/lib/sync-store";
+
+/** Where Studio runs in dev — used to build the local emulator URL. */
+const DEFAULT_PORT = "2999";
+
+/**
+ * Studio's three operating modes:
+ *   offline — no credentials. Studio serves a local PayPal API emulator backed
+ *             by seeded sample data, so the developer can build with no account.
+ *   sandbox — real credentials against PayPal's sandbox.
+ *   live    — real credentials against production.
+ */
+export type StudioMode = "offline" | "sandbox" | "live";
 
 /**
  * Checks if the required PayPal credentials are present in env.
@@ -8,14 +21,65 @@ export function hasCredentials(): boolean {
   return !!(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET);
 }
 
+/**
+ * Offline is forced by the environment when there are no credentials, or when
+ * PAYPAL_ENVIRONMENT=offline is set explicitly. This check is synchronous and
+ * does not consult the database.
+ */
+export function forcedOfflineByEnv(): boolean {
+  return process.env.PAYPAL_ENVIRONMENT === "offline" || !hasCredentials();
+}
+
+/**
+ * True when Studio should run fully offline against the built-in emulator.
+ *
+ * Offline when the environment forces it (no credentials), OR when the persisted
+ * data source is "mock" — so loading sample data behaves exactly like having no
+ * credentials, even when real keys are present. Async because it reads the
+ * persisted data-source flag.
+ */
+export async function isOffline(): Promise<boolean> {
+  if (forcedOfflineByEnv()) return true;
+  return (await getDataSource()) === "mock";
+}
+
+/** Resolve the current operating mode. */
+export async function getMode(): Promise<StudioMode> {
+  if (await isOffline()) return "offline";
+  return process.env.PAYPAL_ENVIRONMENT === "live" ? "live" : "sandbox";
+}
+
 /** Returns the configured environment (defaults to sandbox for safety). */
 export function getEnvironment(): PayPalEnvironment {
   const env = process.env.PAYPAL_ENVIRONMENT;
   return env === "live" ? "live" : "sandbox";
 }
 
-/** Returns the base API URL for the current environment. */
-export function getApiBase(): string {
+/**
+ * Base URL the local emulator is served from. Used internally by Studio's own
+ * API client so it dogfoods the exact same endpoints the developer's SDK hits.
+ * 127.0.0.1 (not localhost) avoids IPv6 resolution mismatches on self-calls.
+ */
+export function getMockBaseUrl(): string {
+  return (
+    process.env.STUDIO_MOCK_URL ?? `http://127.0.0.1:${DEFAULT_PORT}/api/mock`
+  );
+}
+
+/** Human-friendly emulator URL shown in the Connect wizard and docs. */
+export function getMockPublicUrl(): string {
+  return (
+    process.env.STUDIO_MOCK_URL ?? `http://localhost:${DEFAULT_PORT}/api/mock`
+  );
+}
+
+/**
+ * Returns the base API URL for the current mode. In offline mode this points at
+ * Studio's own emulator so no network or PayPal account is required. Async
+ * because offline detection consults the persisted data-source flag.
+ */
+export async function getApiBase(): Promise<string> {
+  if (await isOffline()) return getMockBaseUrl();
   return getEnvironment() === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";

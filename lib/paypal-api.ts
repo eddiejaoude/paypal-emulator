@@ -12,7 +12,7 @@
  *   Sandbox Accounts:    /v1/customer/sandbox/accounts
  */
 
-import { getApiBase } from "@/lib/env";
+import { getApiBase, isOffline } from "@/lib/env";
 import type {
   Order,
   BillingPlan,
@@ -24,9 +24,13 @@ import type {
 
 /**
  * Exchange client credentials for a bearer token.
- * Throws if credentials are missing or the request fails.
+ * In offline mode this returns a fake token without any network call, so the
+ * rest of the client works unchanged against the local emulator.
+ * Throws if credentials are missing in a non-offline mode, or the request fails.
  */
 export async function getPayPalToken(): Promise<string> {
+  if (await isOffline()) return "OFFLINE-FAKE-TOKEN";
+
   const clientId = process.env.PAYPAL_CLIENT_ID;
   const secret = process.env.PAYPAL_CLIENT_SECRET;
   if (!clientId || !secret) {
@@ -36,7 +40,7 @@ export async function getPayPalToken(): Promise<string> {
   }
 
   const creds = Buffer.from(`${clientId}:${secret}`).toString("base64");
-  const res = await fetch(`${getApiBase()}/v1/oauth2/token`, {
+  const res = await fetch(`${await getApiBase()}/v1/oauth2/token`, {
     method: "POST",
     headers: {
       Authorization: `Basic ${creds}`,
@@ -105,7 +109,7 @@ export async function fetchPayPalTransactions(
   });
 
   const res = await fetch(
-    `${getApiBase()}/v1/reporting/transactions?${params.toString()}`,
+    `${await getApiBase()}/v1/reporting/transactions?${params.toString()}`,
     {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
@@ -160,7 +164,7 @@ interface PayPalPlan {
 /** Fetch all active billing plans from /v1/billing/plans. */
 export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
   const res = await fetch(
-    `${getApiBase()}/v1/billing/plans?page_size=20&page=1&status=ACTIVE`,
+    `${await getApiBase()}/v1/billing/plans?page_size=20&page=1&status=ACTIVE`,
     {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
@@ -213,7 +217,7 @@ interface PayPalWebhook {
 export async function fetchPayPalWebhookEndpoints(
   token: string,
 ): Promise<WebhookEndpoint[]> {
-  const res = await fetch(`${getApiBase()}/v1/notifications/webhooks`, {
+  const res = await fetch(`${await getApiBase()}/v1/notifications/webhooks`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
@@ -244,7 +248,7 @@ export async function deletePayPalWebhookEndpoint(
   webhookId: string,
 ): Promise<void> {
   const res = await fetch(
-    `${getApiBase()}/v1/notifications/webhooks/${webhookId}`,
+    `${await getApiBase()}/v1/notifications/webhooks/${webhookId}`,
     {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },
@@ -278,10 +282,13 @@ export interface SandboxAccount {
 export async function fetchPayPalSandboxAccounts(
   token: string,
 ): Promise<SandboxAccount[]> {
-  const res = await fetch(`${getApiBase()}/v1/customer/sandbox/accounts`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  const res = await fetch(
+    `${await getApiBase()}/v1/customer/sandbox/accounts`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    },
+  );
 
   if (!res.ok) return [];
 
@@ -333,7 +340,7 @@ export async function createPayPalOrder(
     purchase_units: [{ amount: { currency_code: currency, value: amount } }],
   };
 
-  const res = await fetch(`${getApiBase()}/v2/checkout/orders`, {
+  const res = await fetch(`${await getApiBase()}/v2/checkout/orders`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -360,7 +367,7 @@ export async function capturePayPalOrder(
   orderId: string,
 ): Promise<{ raw: unknown }> {
   const res = await fetch(
-    `${getApiBase()}/v2/checkout/orders/${orderId}/capture`,
+    `${await getApiBase()}/v2/checkout/orders/${orderId}/capture`,
     {
       method: "POST",
       headers: {
@@ -409,7 +416,7 @@ export async function createPayPalSubscription(
     },
   };
 
-  const res = await fetch(`${getApiBase()}/v2/billing/subscriptions`, {
+  const res = await fetch(`${await getApiBase()}/v2/billing/subscriptions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -492,15 +499,18 @@ export async function simulatePayPalWebhook(
     resource_version: resource.resource_version,
   };
 
-  const res = await fetch(`${getApiBase()}/v1/notifications/simulate-event`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
+  const res = await fetch(
+    `${await getApiBase()}/v1/notifications/simulate-event`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
     },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
+  );
 
   // PayPal returns 202 with no body on success
   const raw =
@@ -537,7 +547,7 @@ export async function fetchPayPalWebhookEvents(
   token: string,
 ): Promise<WebhookEvent[]> {
   const res = await fetch(
-    `${getApiBase()}/v1/notifications/webhooks-events?page_size=50`,
+    `${await getApiBase()}/v1/notifications/webhooks-events?page_size=50`,
     {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",

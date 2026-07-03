@@ -62,6 +62,7 @@ import {
   getEnvironment,
   hasForwardUrl,
   getForwardUrl,
+  isOffline,
 } from "@/lib/env";
 import { fmtCurrency } from "@/lib/format";
 
@@ -402,10 +403,17 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
  *   • after a real sync → only genuinely-received tunnel events (mock seeds hidden)
  */
 export async function listWebhookEvents(): Promise<WebhookEvent[]> {
-  const [stored, synced] = await Promise.all([
+  const [stored, synced, offline] = await Promise.all([
     getEvents().catch(() => []),
     hasSynced().catch(() => false),
+    isOffline().catch(() => false),
   ]);
+
+  // Offline: the seeded sample events ARE the data and reference the seeded
+  // orders/subscribers, so show them rather than hiding them as "mock".
+  if (offline) {
+    return stored.length > 0 ? stored.map(toWebhookEvent) : mockWebhookEvents;
+  }
 
   if (synced) {
     return stored.filter((e) => !isMockEvent(e)).map(toWebhookEvent);

@@ -1,0 +1,24 @@
+import { getMode, getMockPublicUrl, getForwardUrl } from "@/lib/env";
+import { ConnectWizard } from "@/components/dashboard/connect-wizard";
+
+export default async function ConnectPage() {
+  return (
+    <div className="flex flex-col gap-8 p-8">
+      {/* Header */}
+      <div>
+        <h1 className="text-xl font-semibold text-zinc-50">Connect your app</h1>
+        <p className="mt-1 text-sm text-zinc-500">
+          Point your integration at Studio&apos;s mock server and build with no
+          PayPal account. When you&apos;re ready, switch to PayPal&apos;s
+          sandbox with a single environment change.
+        </p>
+      </div>
+
+      <ConnectWizard
+        mode={await getMode()}
+        mockUrl={getMockPublicUrl()}
+        forwardUrl={getForwardUrl()}
+      />
+    </div>
+  );
+}

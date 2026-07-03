@@ -1,0 +1,386 @@
+/**
+ * Webhook event engine — shared by the offline emulator and the Sandbox page.
+ *
+ * Responsibilities:
+ *   • build PayPal-shaped resource payloads + webhook envelopes
+ *   • deliver them to the developer's app (STUDIO_FORWARD_URL)
+ *   • apply the matching lifecycle transition to Studio's SQLite store, so the
+ *     data the developer sees always agrees with the events they receive
+ *
+ * Keeping all of this in one place means a capture fired from the Sandbox page
+ * and a capture fired by the developer's own SDK against the emulator behave
+ * identically.
+ */
+
+import {
+  addEvent,
+  type ReceivedEvent,
+  type ForwardAttempt,
+} from "@/lib/webhook-store";
+import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import {
+  getTransactionById,
+  setTransactionStatus,
+  upsertSubscriber,
+  updateSubscriberStatus,
+} from "@/lib/sync-store";
+import type { Subscriber } from "@/types";
+
+// ─── Resource shape ────────────────────────────────────────────────────────────
+
+/**
+ * A real resource pulled from Studio's data, used to hydrate a webhook payload
+ * with actual IDs, amounts, and customer info so the developer's handler can do
+ * realistic lookups against records it already stored.
+ */
+export interface EmulatorResource {
+  id: string;
+  type: "order" | "subscription";
+  amount?: number;
+  currency?: string;
+  customer?: string; // order customer email / subscriber email
+  planId?: string;
+  planName?: string;
+  status?: string;
+}
+
+// ─── Payload builders ───────────────────────────────────────────────────────────
+
+/**
+ * Build a realistic PayPal-shaped resource payload for the given event type,
+ * optionally seeded with a real resource from Studio's data.
+ */
+export function buildResourcePayload(
+  eventType: string,
+  resource?: EmulatorResource,
+): { resourceType: string; payload: Record<string, unknown> } {
+  const id = resource?.id ?? `MOCK-CAP-${Date.now()}`;
+  const amount = resource?.amount ?? 10;
+  const currency = resource?.currency ?? "USD";
+  const customer = resource?.customer ?? "buyer@personal.example.com";
+
+  // ── Subscription events ──────────────────────────────────────────────────
+  if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
+    const status = eventType.includes("ACTIVATED")
+      ? "ACTIVE"
+      : eventType.includes("CANCELLED")
+        ? "CANCELLED"
+        : eventType.includes("SUSPENDED")
+          ? "SUSPENDED"
+          : (resource?.status ?? "ACTIVE");
+    return {
+      resourceType: "subscription",
+      payload: {
+        id,
+        plan_id: resource?.planId ?? "MOCK-PLAN",
+        status,
+        subscriber: {
+          email_address: customer,
+          name: { given_name: "Test", surname: "Subscriber" },
+        },
+        billing_info: {
+          outstanding_balance: { currency_code: currency, value: "0.00" },
+          next_billing_time: new Date(
+            Date.now() + 30 * 24 * 60 * 60 * 1000,
+          ).toISOString(),
+        },
+        links: [
+          {
+            rel: "self",
+            href: `https://api.sandbox.paypal.com/v1/billing/subscriptions/${id}`,
+            method: "GET",
+          },
+        ],
+      },
+    };
+  }
+
+  // ── Checkout order approved ──────────────────────────────────────────────
+  if (eventType === "CHECKOUT.ORDER.APPROVED") {
+    return {
+      resourceType: "checkout-order",
+      payload: {
+        id,
+        intent: "CAPTURE",
+        status: "APPROVED",
+        purchase_units: [
+          {
+            amount: { currency_code: currency, value: amount.toFixed(2) },
+            payee: { email_address: "merchant@business.example.com" },
+          },
+        ],
+        payer: {
+          email_address: customer,
+          name: { given_name: "Test", surname: "Buyer" },
+        },
+        links: [
+          {
+            rel: "self",
+            href: `https://api.sandbox.paypal.com/v2/checkout/orders/${id}`,
+            method: "GET",
+          },
+          {
+            rel: "capture",
+            href: `https://api.sandbox.paypal.com/v2/checkout/orders/${id}/capture`,
+            method: "POST",
+          },
+        ],
+      },
+    };
+  }
+
+  // ── Sale (legacy v1 API) ──────────────────────────────────────────────────
+  if (eventType === "PAYMENT.SALE.COMPLETED") {
+    return {
+      resourceType: "sale",
+      payload: {
+        id,
+        state: "completed",
+        amount: { total: amount.toFixed(2), currency },
+        payment_mode: "INSTANT_TRANSFER",
+        parent_payment: id,
+        links: [
+          {
+            rel: "self",
+            href: `https://api.sandbox.paypal.com/v1/payments/sale/${id}`,
+            method: "GET",
+          },
+        ],
+      },
+    };
+  }
+
+  // ── Default: PAYMENT.CAPTURE.COMPLETED / DENIED / REFUNDED ────────────────
+  const isDeclined = eventType.includes("DENIED");
+  const isRefunded = eventType.includes("REFUNDED");
+  const captureStatus = isDeclined
+    ? "DECLINED"
+    : isRefunded
+      ? "REFUNDED"
+      : "COMPLETED";
+
+  return {
+    resourceType: "capture",
+    payload: {
+      id,
+      status: captureStatus,
+      amount: { value: amount.toFixed(2), currency_code: currency },
+      ...(captureStatus === "COMPLETED" && {
+        seller_receivable_breakdown: {
+          gross_amount: { value: amount.toFixed(2), currency_code: currency },
+          paypal_fee: { value: "0.59", currency_code: currency },
+          net_amount: {
+            value: Math.max(0, amount - 0.59).toFixed(2),
+            currency_code: currency,
+          },
+        },
+      }),
+      links: [
+        {
+          rel: "self",
+          href: `https://api.sandbox.paypal.com/v2/payments/captures/${id}`,
+          method: "GET",
+        },
+      ],
+    },
+  };
+}
+
+/** Standard PayPal-style transmission headers for a simulated delivery. */
+export function buildWebhookHeaders(
+  transmissionId: string,
+  time: string,
+): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    "paypal-transmission-id": transmissionId,
+    "paypal-auth-algo": "SHA256withRSA",
+    "paypal-cert-url":
+      "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
+    "paypal-transmission-sig": "studio-mock-signature",
+    "paypal-transmission-time": time,
+    "x-studio-mock": "1",
+  };
+}
+
+export interface WebhookEnvelope {
+  id: string;
+  event_version: string;
+  create_time: string;
+  resource_type: string;
+  event_type: string;
+  summary: string;
+  resource: Record<string, unknown>;
+  links: Array<{ href: string; rel: string; method: string }>;
+}
+
+/** Build a complete PayPal webhook event envelope ready to POST to the app. */
+export function buildWebhookEnvelope(
+  eventType: string,
+  resource?: EmulatorResource,
+): WebhookEnvelope {
+  const now = new Date().toISOString();
+  const eventId = `WH-MOCK-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const { resourceType, payload } = buildResourcePayload(eventType, resource);
+
+  return {
+    id: eventId,
+    event_version: "1.0",
+    create_time: now,
+    resource_type: resourceType,
+    event_type: eventType,
+    summary: `${eventType} — mock event from PayPal Studio`,
+    resource: payload,
+    links: [
+      {
+        href: `https://api.sandbox.paypal.com/v1/notifications/webhooks-events/${eventId}`,
+        rel: "self",
+        method: "GET",
+      },
+    ],
+  };
+}
+
+// ─── Lifecycle transitions ──────────────────────────────────────────────────────
+
+/**
+ * Mutate Studio's stored data to match the event being fired, so the dashboard
+ * and the developer's app stay consistent with the webhook stream.
+ *
+ * Best-effort: a missing resource (e.g. firing a one-off event with no matching
+ * row) is silently ignored rather than throwing.
+ */
+export async function applyLifecycleTransition(
+  eventType: string,
+  resource?: EmulatorResource,
+): Promise<void> {
+  if (!resource?.id) return;
+
+  try {
+    // ── Captures move the underlying order's status ──────────────────────────
+    if (eventType === "PAYMENT.CAPTURE.COMPLETED") {
+      if (await getTransactionById(resource.id))
+        await setTransactionStatus(resource.id, "COMPLETED");
+      return;
+    }
+    if (eventType === "PAYMENT.CAPTURE.DENIED") {
+      if (await getTransactionById(resource.id))
+        await setTransactionStatus(resource.id, "DECLINED");
+      return;
+    }
+    if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
+      if (await getTransactionById(resource.id))
+        await setTransactionStatus(resource.id, "REFUNDED");
+      return;
+    }
+
+    // ── Subscription lifecycle ───────────────────────────────────────────────
+    if (eventType === "BILLING.SUBSCRIPTION.ACTIVATED") {
+      const sub: Subscriber = {
+        id: resource.id,
+        planId: resource.planId ?? "",
+        planName: resource.planName ?? "",
+        email: resource.customer ?? "",
+        status: "ACTIVE",
+        nextBillingDate: new Date(Date.now() + 30 * 86_400_000)
+          .toISOString()
+          .slice(0, 10),
+        amount: resource.amount ?? 0,
+        currency: resource.currency ?? "USD",
+        createdAt: new Date().toISOString(),
+      };
+      await upsertSubscriber(sub);
+      return;
+    }
+    if (eventType === "BILLING.SUBSCRIPTION.CANCELLED") {
+      await updateSubscriberStatus(resource.id, "CANCELLED");
+      return;
+    }
+    if (eventType === "BILLING.SUBSCRIPTION.SUSPENDED") {
+      await updateSubscriberStatus(resource.id, "SUSPENDED");
+      return;
+    }
+  } catch {
+    // Transition is a convenience — never let it break event delivery.
+  }
+}
+
+// ─── Delivery ─────────────────────────────────────────────────────────────────
+
+export interface DeliveryOutcome {
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  error?: string;
+  eventId: string;
+  targetUrl: string;
+}
+
+/**
+ * POST a webhook envelope to the developer's app, record it in Studio's event
+ * feed (so it shows alongside real tunnel events), and notify connected tabs.
+ */
+export async function deliverWebhookToApp(
+  forwardUrl: string,
+  envelope: WebhookEnvelope,
+): Promise<DeliveryOutcome> {
+  const now = new Date().toISOString();
+  const headers = buildWebhookHeaders(envelope.id, now);
+  const start = Date.now();
+
+  let attempt: ForwardAttempt;
+  let outcome: DeliveryOutcome;
+
+  try {
+    const res = await fetch(forwardUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(envelope),
+      cache: "no-store",
+    });
+    attempt = {
+      timestamp: new Date().toISOString(),
+      targetUrl: forwardUrl,
+      status: res.status,
+      latencyMs: Date.now() - start,
+    };
+    outcome = {
+      ok: res.ok,
+      status: res.status,
+      latencyMs: attempt.latencyMs,
+      eventId: envelope.id,
+      targetUrl: forwardUrl,
+    };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : "Network error";
+    attempt = {
+      timestamp: new Date().toISOString(),
+      targetUrl: forwardUrl,
+      status: null,
+      latencyMs: Date.now() - start,
+      error,
+    };
+    outcome = {
+      ok: false,
+      status: null,
+      latencyMs: attempt.latencyMs,
+      error,
+      eventId: envelope.id,
+      targetUrl: forwardUrl,
+    };
+  }
+
+  const studioEvent: ReceivedEvent = {
+    id: envelope.id,
+    type: envelope.event_type,
+    receivedAt: now,
+    headers,
+    rawBody: JSON.stringify(envelope),
+    forwarded: outcome.ok,
+    attempts: [attempt],
+  };
+  await addEvent(studioEvent).catch(() => undefined);
+  eventBus.emit(WEBHOOK_RECEIVED);
+
+  return outcome;
+}

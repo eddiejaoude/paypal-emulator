@@ -117,7 +117,7 @@ export default async function SettingsPage() {
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const credentialsOk = hasCredentials();
   const environment = getEnvironment();
-  const apiBase = getApiBase();
+  const apiBase = await getApiBase();
   const maskedId = getMaskedClientId();
   const maskedSecret = getMaskedSecret();
   const rawId = getClientId();

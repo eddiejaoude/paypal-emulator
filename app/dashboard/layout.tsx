@@ -7,13 +7,15 @@ import {
   getClientId,
   hasSecret,
   hasForwardUrl,
+  isOffline,
 } from "@/lib/env";
 import { getAllSyncMeta } from "@/lib/sync-store";
+import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems } from "@/lib/activity";
 
 // ─── Mock data alert ──────────────────────────────────────────────────────────
 
-type MockState = "no-credentials" | "never-synced" | "synced";
+type MockState = "offline" | "no-credentials" | "never-synced" | "synced";
 
 /**
  * Thin alert strip shown on every dashboard page while the developer is
@@ -24,8 +26,68 @@ type MockState = "no-credentials" | "never-synced" | "synced";
  *   never-synced   — credentials set, prompt to click Sync in the header
  *   synced         — real data loaded, nothing shown
  */
-function MockDataAlert({ state }: { state: MockState }) {
+function MockDataAlert({
+  state,
+  hasCreds,
+}: {
+  state: MockState;
+  hasCreds: boolean;
+}) {
   if (state === "synced") return null;
+
+  if (state === "offline") {
+    return (
+      <div className="flex items-center gap-3 border-b border-violet-900/30 bg-violet-950/20 px-5 py-2.5">
+        {/* Plug icon */}
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden
+          className="flex-shrink-0 text-violet-400"
+        >
+          <path
+            d="M5 1v4M11 1v4M3.5 5h9v3a4.5 4.5 0 0 1-9 0V5ZM8 12.5V15"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <p className="text-xs text-violet-300/90">
+          <span className="font-semibold">Offline mode.</span> Sample data is
+          loaded and the local PayPal emulator is running. Point your app at it
+          from{" "}
+          <Link
+            href="/dashboard/connect"
+            className="underline underline-offset-2 transition-colors hover:text-violet-200"
+          >
+            Connect
+          </Link>
+          {hasCreds ? (
+            <>
+              . You have credentials set. Open the sync menu (top-right) and
+              click{" "}
+              <span className="font-mono text-violet-200">Sync real data</span>{" "}
+              to load your live PayPal data.
+            </>
+          ) : (
+            <>
+              , or add real credentials in{" "}
+              <Link
+                href="/dashboard/settings"
+                className="underline underline-offset-2 transition-colors hover:text-violet-200"
+              >
+                Settings
+              </Link>{" "}
+              to use PayPal&apos;s sandbox.
+            </>
+          )}
+        </p>
+      </div>
+    );
+  }
 
   if (state === "no-credentials") {
     return (
@@ -113,6 +175,11 @@ export default async function DashboardLayout({
 }) {
   const environment = getEnvironment();
   const credentialsOk = hasCredentials();
+  const offline = await isOffline();
+
+  // Offline: make sure the sample dataset is loaded so every page is populated
+  // and the emulator has data to serve. Idempotent — only seeds when empty.
+  if (offline) await ensureOfflineSeed();
 
   // Mirror the four CredentialRow items shown on the Settings page
   const credSet = [
@@ -123,15 +190,18 @@ export default async function DashboardLayout({
   ].filter(Boolean).length;
   const credTotal = 4;
 
-  // Only hit the DB if credentials are present — avoids errors on first boot
-  const syncMeta = credentialsOk ? await getAllSyncMeta().catch(() => []) : [];
+  // Read sync meta when offline (seeded) or when credentials are present.
+  const syncMeta =
+    offline || credentialsOk ? await getAllSyncMeta().catch(() => []) : [];
   const neverSynced = syncMeta.every((m) => !m.lastSynced);
 
-  const mockState: MockState = !credentialsOk
-    ? "no-credentials"
-    : neverSynced
-      ? "never-synced"
-      : "synced";
+  const mockState: MockState = offline
+    ? "offline"
+    : !credentialsOk
+      ? "no-credentials"
+      : neverSynced
+        ? "never-synced"
+        : "synced";
 
   // Build the activity feed server-side so the sidebar shows current data on
   // first paint and after router.refresh(). The client re-fetches the same
@@ -141,14 +211,14 @@ export default async function DashboardLayout({
   return (
     <div className="flex h-full">
       <Sidebar
-        environment={environment}
+        environment={offline ? "offline" : environment}
         credSet={credSet}
         credTotal={credTotal}
         activityItems={activityItems}
       />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />
-        <MockDataAlert state={mockState} />
+        <MockDataAlert state={mockState} hasCreds={credentialsOk} />
         <main className="flex flex-1 flex-col overflow-auto">{children}</main>
       </div>
     </div>

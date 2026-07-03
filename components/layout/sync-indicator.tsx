@@ -165,13 +165,22 @@ export function SyncIndicator() {
 
   const globalStatus = status?.globalStatus ?? "never";
 
+  // Offline = the data on screen is the local sample set, not real synced data.
+  // It gets its own distinct (non-green) treatment so it's never mistaken for
+  // a fresh sync of real data.
+  const offline = status?.mode === "offline";
+  const hasCreds = status?.hasCredentials ?? false;
+
   const chipStyles: Record<string, string> = {
+    mock: "border-violet-800/60 bg-violet-950/40 text-violet-300 hover:bg-violet-900/40",
     never: "border-red-900/50 bg-red-950/20 text-red-400 hover:bg-red-950/30",
     stale:
       "border-amber-900/50 bg-amber-950/20 text-amber-400 hover:bg-amber-950/30",
     recent:
       "border-green-800 bg-green-950/40 text-green-400 hover:bg-green-900/30",
   };
+
+  const chipState = offline ? "mock" : globalStatus;
 
   // Find the most recent sync timestamp across all types for the chip label
   const mostRecent =
@@ -182,12 +191,18 @@ export function SyncIndicator() {
           new Date(b.lastSynced!).getTime() - new Date(a.lastSynced!).getTime(),
       )[0]?.lastSynced ?? null;
 
+  // In offline mode the full-sync action either pulls real data (credentials
+  // present) or just reloads the samples.
+  const offlineActionLabel = hasCreds ? "Sync real data" : "Reload samples";
+
   const chipLabel =
     syncing === "all"
       ? "Syncing…"
-      : globalStatus === "never"
-        ? "Sync"
-        : relativeTime(mostRecent);
+      : offline
+        ? "Mock data"
+        : globalStatus === "never"
+          ? "Sync"
+          : relativeTime(mostRecent);
 
   // ── Dot colours for per-type rows ──────────────────────────────────────────
   const dotColor: Record<string, string> = {
@@ -204,13 +219,15 @@ export function SyncIndicator() {
         onClick={() => setOpen((o) => !o)}
         disabled={syncing === "all"}
         title={
-          globalStatus === "never"
-            ? "Data not synced — click to sync with PayPal"
-            : globalStatus === "stale"
-              ? "Some data types not synced or stale — click to manage"
-              : `All data synced recently · click to manage`
+          offline
+            ? "Showing local sample data (offline mode) — click to manage"
+            : globalStatus === "never"
+              ? "Data not synced — click to sync with PayPal"
+              : globalStatus === "stale"
+                ? "Some data types not synced or stale — click to manage"
+                : `All data synced recently · click to manage`
         }
-        className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${chipStyles[globalStatus]} disabled:cursor-wait disabled:opacity-70`}
+        className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${chipStyles[chipState]} disabled:cursor-wait disabled:opacity-70`}
       >
         <IconRefresh
           className={syncing === "all" ? "animate-spin" : undefined}
@@ -236,21 +253,38 @@ export function SyncIndicator() {
           {/* Sync all row */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <div>
-              <p className="text-xs text-zinc-500">Last full sync</p>
+              <p className="text-xs text-zinc-500">
+                {offline ? "Data source" : "Last full sync"}
+              </p>
               <p className="mt-0.5 text-sm font-medium text-zinc-200">
-                {relativeTime(mostRecent)}
+                {offline ? "Sample data" : relativeTime(mostRecent)}
               </p>
             </div>
             <button
               type="button"
               onClick={handleSyncAll}
               disabled={!!syncing}
-              className="flex items-center gap-1.5 rounded border border-blue-800/60 bg-blue-950/40 px-3 py-1.5 text-xs font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+              title={
+                offline && hasCreds
+                  ? "Pull your real PayPal data and leave offline mode"
+                  : offline
+                    ? "Reload the offline sample dataset"
+                    : "Sync all data from PayPal"
+              }
+              className={`flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-50 ${
+                offline && hasCreds
+                  ? "border-green-800/60 bg-green-950/40 text-green-400 hover:bg-green-900/40"
+                  : "border-blue-800/60 bg-blue-950/40 text-blue-400 hover:bg-blue-900/40"
+              }`}
             >
               <IconRefresh
                 className={syncing === "all" ? "animate-spin" : undefined}
               />
-              {syncing === "all" ? "Syncing…" : "Sync all"}
+              {syncing === "all"
+                ? "Syncing…"
+                : offline
+                  ? offlineActionLabel
+                  : "Sync all"}
             </button>
           </div>
 
@@ -266,7 +300,9 @@ export function SyncIndicator() {
                 >
                   <div className="flex min-w-0 items-start gap-2.5">
                     <span
-                      className={`mt-1 h-1.5 w-1.5 flex-shrink-0 rounded-full ${dotColor[es]}`}
+                      className={`mt-1 h-1.5 w-1.5 flex-shrink-0 rounded-full ${
+                        offline ? "bg-violet-400" : dotColor[es]
+                      }`}
                     />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-zinc-300">
@@ -274,16 +310,20 @@ export function SyncIndicator() {
                       </p>
                       <p className="text-[10px] text-zinc-600 truncate">
                         {m.recordCount > 0 ? `${m.recordCount} records · ` : ""}
-                        {relativeTime(m.lastSynced)}
+                        {offline ? "Sample data" : relativeTime(m.lastSynced)}
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleSyncType(m.dataType)}
-                    disabled={!!syncing}
-                    title={TYPE_SUB[m.dataType]}
-                    className="ml-3 flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-40"
+                    disabled={!!syncing || offline}
+                    title={
+                      offline
+                        ? "Per-type sync is disabled in offline mode"
+                        : TYPE_SUB[m.dataType]
+                    }
+                    className="ml-3 flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {isSyncingThis ? "…" : "Sync"}
                   </button>
