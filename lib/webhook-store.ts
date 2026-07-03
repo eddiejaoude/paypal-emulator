@@ -153,7 +153,9 @@ export async function clearAllEvents(): Promise<void> {
 
 /**
  * Append a forward attempt to an existing event.
- * Also flips `forwarded = true` if the attempt returned a non-5xx status.
+ * Flips `forwarded = true` only when the attempt returned 2xx — the app
+ * accepted the event. A 4xx is the handler rejecting it, which must show as
+ * a failure. Once delivered, a later failed retry doesn't un-deliver it.
  */
 export async function addAttempt(
   id: string,
@@ -175,7 +177,8 @@ export async function addAttempt(
 
   const wasForwarded = Number(result.rows[0].forwarded) === 1;
   const nowForwarded =
-    wasForwarded || (attempt.status !== null && attempt.status < 500);
+    wasForwarded ||
+    (attempt.status !== null && attempt.status >= 200 && attempt.status < 300);
 
   await db.execute({
     sql: `UPDATE webhook_events SET attempts = ?, forwarded = ? WHERE id = ?`,

@@ -206,7 +206,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       });
 
       clearTimeout(timeoutId);
-      event.forwarded = fwdRes.status < 500;
+      // Delivered means the app ACCEPTED it (2xx). A 4xx is the handler
+      // rejecting the event — exactly what this tool exists to surface.
+      event.forwarded = fwdRes.ok;
       event.attempts.push({
         timestamp: new Date().toISOString(),
         targetUrl: forwardUrl,
