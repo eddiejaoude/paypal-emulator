@@ -57,19 +57,21 @@ function selfLink(href: string, rel = "self", method = "GET") {
   return { href, rel, method };
 }
 
-/** Deliver a webhook to the developer's app if a forward URL is configured. */
-async function fireWebhook(
-  eventType: string,
-  resource: EmulatorResource,
-): Promise<void> {
+/**
+ * Deliver a webhook to the developer's app if a forward URL is configured.
+ *
+ * Fire-and-forget, like real PayPal: the API response (capture, refund,
+ * subscription create) returns immediately and the webhook arrives
+ * asynchronously — so a slow handler never stalls the developer's API call,
+ * and integrations can't accidentally depend on webhook-before-response
+ * ordering that production won't give them.
+ */
+function fireWebhook(eventType: string, resource: EmulatorResource): void {
   const forwardUrl = getForwardUrl();
   if (!forwardUrl) return;
-  try {
-    const envelope = buildWebhookEnvelope(eventType, resource);
-    await deliverWebhookToApp(forwardUrl, envelope);
-  } catch {
-    // Never let webhook delivery failures break the API response.
-  }
+  const envelope = buildWebhookEnvelope(eventType, resource);
+  // deliverWebhookToApp records the attempt (incl. timeout) in the event feed
+  deliverWebhookToApp(forwardUrl, envelope).catch(() => undefined);
 }
 
 function notFound(message: string): EmulatorResponse {
@@ -213,7 +215,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
   const value = order.amount.toFixed(2);
 
   // Drive the developer's webhook handler, exactly like a real capture would.
-  await fireWebhook("PAYMENT.CAPTURE.COMPLETED", {
+  fireWebhook("PAYMENT.CAPTURE.COMPLETED", {
     id: order.id,
     type: "order",
     amount: order.amount,
@@ -262,7 +264,7 @@ async function handleRefundCapture(
   }
 
   await setTransactionStatus(order.id, "REFUNDED");
-  await fireWebhook("PAYMENT.CAPTURE.REFUNDED", {
+  fireWebhook("PAYMENT.CAPTURE.REFUNDED", {
     id: order.id,
     type: "order",
     amount: order.amount,
@@ -313,7 +315,7 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
   };
   await upsertSubscriber(subscriber);
 
-  await fireWebhook("BILLING.SUBSCRIPTION.ACTIVATED", {
+  fireWebhook("BILLING.SUBSCRIPTION.ACTIVATED", {
     id,
     type: "subscription",
     amount: subscriber.amount,

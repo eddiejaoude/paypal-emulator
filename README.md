@@ -55,7 +55,7 @@ cd paypal-studio
 npm install
 ```
 
-`npm install` automatically downloads the `cloudflared` binary — no system install required.
+`npm install` automatically downloads the `cloudflared` binary — no system install required. If the download fails (proxy, firewall, offline), the install still succeeds and everything except the tunnel works; retry later with `node scripts/postinstall.cjs`.
 
 ### 2. Add your credentials
 

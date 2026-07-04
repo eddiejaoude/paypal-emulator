@@ -3,6 +3,11 @@
  *
  * Runs automatically after `npm install`. Uses the cloudflared package's
  * programmatic API so we get real error messages instead of silent failures.
+ *
+ * A failed download must NOT fail the install: the tunnel is an optional
+ * feature, and everything else (offline emulator, dashboard, sandbox) works
+ * without it. Studio surfaces the missing binary with a retry hint when the
+ * tunnel is actually started.
  */
 
 "use strict";
@@ -22,9 +27,13 @@ async function main() {
     await install(bin);
     console.log(`  ✓ cloudflared installed successfully`);
   } catch (err) {
-    // Fail loudly — a missing binary means the tunnel feature is broken
-    console.error(`  ✗ cloudflared install failed: ${err.message}`);
-    process.exit(1);
+    console.warn(`  ⚠ cloudflared download failed: ${err.message}`);
+    console.warn(
+      `  ⚠ Studio still works — only the tunnel feature needs this binary.`,
+    );
+    console.warn(
+      `  ⚠ Retry later with: node scripts/postinstall.cjs (e.g. off VPN/proxy)`,
+    );
   }
 }
 

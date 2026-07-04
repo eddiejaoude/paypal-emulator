@@ -10,7 +10,8 @@
  * No Cloudflare account needed — Quick Tunnels are ephemeral and free.
  */
 
-import { Tunnel } from "cloudflared";
+import { Tunnel, bin } from "cloudflared";
+import { existsSync } from "node:fs";
 import type { TunnelState } from "@/types";
 
 interface TunnelGlobal {
@@ -60,8 +61,10 @@ export function setTunnelWebhookError(message: string): void {
 
 /**
  * Start a Cloudflare Quick Tunnel and resolve with the public URL once ready.
- * The cloudflared binary is downloaded during `npm install` via the postinstall
- * script — it is guaranteed to exist by the time this runs.
+ * The cloudflared binary is normally downloaded during `npm install`, but that
+ * download can fail (proxy, firewall, offline install) without failing the
+ * install — so check here and explain how to retry instead of surfacing a
+ * cryptic spawn ENOENT.
  */
 export function startCloudflared(): Promise<string> {
   const g = getGlobal();
@@ -69,6 +72,15 @@ export function startCloudflared(): Promise<string> {
   // Already running — return the existing URL immediately
   if (g.state.active && g.state.url) {
     return Promise.resolve(g.state.url);
+  }
+
+  if (!existsSync(bin)) {
+    const message =
+      "cloudflared binary not found — the download during npm install " +
+      "likely failed (proxy/firewall?). Run `node scripts/postinstall.cjs` " +
+      "in the studio directory to retry, then start the tunnel again.";
+    g.state.error = message;
+    return Promise.reject(new Error(message));
   }
 
   return new Promise((resolve, reject) => {

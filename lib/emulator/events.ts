@@ -371,12 +371,19 @@ export async function deliverWebhookToApp(
   let outcome: DeliveryOutcome;
 
   try {
+    // Same 5s ceiling as the tunnel proxy — a hung handler must never stall
+    // the caller (the Sandbox action, or an emulator API response).
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5_000);
+
     const res = await fetch(forwardUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(envelope),
       cache: "no-store",
+      signal: controller.signal,
     });
+    clearTimeout(timeoutId);
     attempt = {
       timestamp: new Date().toISOString(),
       targetUrl: forwardUrl,
@@ -391,7 +398,10 @@ export async function deliverWebhookToApp(
       targetUrl: forwardUrl,
     };
   } catch (err) {
-    const error = err instanceof Error ? err.message : "Network error";
+    const message = err instanceof Error ? err.message : "Network error";
+    const error = message.includes("abort")
+      ? "Request timed out after 5s"
+      : message;
     attempt = {
       timestamp: new Date().toISOString(),
       targetUrl: forwardUrl,
