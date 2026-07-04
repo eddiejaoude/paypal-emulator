@@ -89,6 +89,10 @@ function mapTransactionStatus(code: string): Order["status"] {
 /**
  * Fetch transactions from the PayPal Transaction Search API.
  * Uses /v1/reporting/transactions (Orders v2 has no list-all endpoint).
+ *
+ * Paginated: 500 per page (the API maximum), following total_pages up to a
+ * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in
+ * a dev tool, and a guard against runaway loops on a misbehaving response.
  */
 export async function fetchPayPalTransactions(
   token: string,
@@ -100,62 +104,75 @@ export async function fetchPayPalTransactions(
   // PayPal requires the timezone offset suffix, not Z
   const fmt = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "-0000");
 
-  const params = new URLSearchParams({
-    start_date: fmt(start),
-    end_date: fmt(end),
-    fields: "all",
-    page_size: "500",
-    page: "1",
-  });
+  const MAX_PAGES = 20;
+  const all: Order[] = [];
+  let page = 1;
+  let totalPages = 1;
 
-  const res = await fetch(
-    `${await getApiBase()}/v1/reporting/transactions?${params.toString()}`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    },
-  );
+  do {
+    const params = new URLSearchParams({
+      start_date: fmt(start),
+      end_date: fmt(end),
+      fields: "all",
+      page_size: "500",
+      page: String(page),
+    });
 
-  if (!res.ok) {
-    const text = await res.text();
-    // Transaction Search is an opt-in app feature; a 403 here almost always
-    // means it was never enabled, not that the credentials are wrong.
-    if (res.status === 403) {
-      throw new Error(
-        "Transaction Search is not enabled for this app (403). Enable the " +
-          '"Transaction Search" feature on your app at developer.paypal.com → ' +
-          "Apps & Credentials, wait a few minutes, then sync again. " +
-          `PayPal response: ${text}`,
-      );
+    const res = await fetch(
+      `${await getApiBase()}/v1/reporting/transactions?${params.toString()}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      },
+    );
+
+    if (!res.ok) {
+      const text = await res.text();
+      // Transaction Search is an opt-in app feature; a 403 here almost always
+      // means it was never enabled, not that the credentials are wrong.
+      if (res.status === 403) {
+        throw new Error(
+          "Transaction Search is not enabled for this app (403). Enable the " +
+            '"Transaction Search" feature on your app at developer.paypal.com → ' +
+            "Apps & Credentials, wait a few minutes, then sync again. " +
+            `PayPal response: ${text}`,
+        );
+      }
+      throw new Error(`Transaction fetch failed (${res.status}): ${text}`);
     }
-    throw new Error(`Transaction fetch failed (${res.status}): ${text}`);
-  }
 
-  const data = (await res.json()) as {
-    transaction_details?: PayPalTransactionDetail[];
-  };
-
-  return (data.transaction_details ?? []).map((d): Order => {
-    const info = d.transaction_info;
-    const payer = d.payer_info;
-    const name = payer?.payer_name
-      ? `${payer.payer_name.given_name ?? ""} ${payer.payer_name.surname ?? ""}`.trim()
-      : "";
-
-    return {
-      id: info.transaction_id,
-      status: mapTransactionStatus(info.transaction_status),
-      amount: parseFloat(info.transaction_amount.value),
-      currency: info.transaction_amount.currency_code,
-      // customer is the identity/join key — subscribers key on email, so a
-      // name here would split one person into two "customers". The name is
-      // kept separately for display.
-      customer: payer?.email_address || name || "Unknown",
-      customerName: name || undefined,
-      createdAt: info.transaction_initiation_date,
-      intent: "CAPTURE",
+    const data = (await res.json()) as {
+      transaction_details?: PayPalTransactionDetail[];
+      total_pages?: number;
     };
-  });
+    totalPages = data.total_pages ?? 1;
+
+    for (const d of data.transaction_details ?? []) {
+      const info = d.transaction_info;
+      const payer = d.payer_info;
+      const name = payer?.payer_name
+        ? `${payer.payer_name.given_name ?? ""} ${payer.payer_name.surname ?? ""}`.trim()
+        : "";
+
+      all.push({
+        id: info.transaction_id,
+        status: mapTransactionStatus(info.transaction_status),
+        amount: parseFloat(info.transaction_amount.value),
+        currency: info.transaction_amount.currency_code,
+        // customer is the identity/join key — subscribers key on email, so a
+        // name here would split one person into two "customers". The name is
+        // kept separately for display.
+        customer: payer?.email_address || name || "Unknown",
+        customerName: name || undefined,
+        createdAt: info.transaction_initiation_date,
+        intent: "CAPTURE",
+      });
+    }
+
+    page++;
+  } while (page <= totalPages && page <= MAX_PAGES);
+
+  return all;
 }
 
 // ─── Billing Plans ────────────────────────────────────────────────────────────
@@ -175,29 +192,48 @@ interface PayPalPlan {
   create_time: string;
 }
 
-/** Fetch all active billing plans from /v1/billing/plans. */
+/**
+ * Fetch all active billing plans from /v1/billing/plans.
+ *
+ * Paginated: the plans API caps page_size at 20, so anything beyond 20 plans
+ * needs the total_required=true flag (which makes PayPal return total_pages)
+ * and a page loop. Capped at 10 pages (200 plans) as a safety guard.
+ */
 export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
-  const res = await fetch(
-    `${await getApiBase()}/v1/billing/plans?page_size=20&page=1&status=ACTIVE`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        // Without this the list returns minimal plan objects with no
-        // billing_cycles — every plan would sync with a $0 price.
-        Prefer: "return=representation",
+  const MAX_PAGES = 10;
+  const collected: PayPalPlan[] = [];
+  let page = 1;
+  let totalPages = 1;
+
+  do {
+    const res = await fetch(
+      `${await getApiBase()}/v1/billing/plans?page_size=20&page=${page}&status=ACTIVE&total_required=true`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          // Without this the list returns minimal plan objects with no
+          // billing_cycles — every plan would sync with a $0 price.
+          Prefer: "return=representation",
+        },
+        cache: "no-store",
       },
-      cache: "no-store",
-    },
-  );
+    );
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Plans fetch failed (${res.status}): ${text}`);
-  }
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Plans fetch failed (${res.status}): ${text}`);
+    }
 
-  const data = (await res.json()) as { plans?: PayPalPlan[] };
+    const data = (await res.json()) as {
+      plans?: PayPalPlan[];
+      total_pages?: number;
+    };
+    collected.push(...(data.plans ?? []));
+    totalPages = data.total_pages ?? 1;
+    page++;
+  } while (page <= totalPages && page <= MAX_PAGES);
 
-  return (data.plans ?? []).map((p): BillingPlan => {
+  return collected.map((p): BillingPlan => {
     // Prefer the REGULAR billing cycle, fall back to first
     const cycle =
       p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??

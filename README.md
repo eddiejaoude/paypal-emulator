@@ -105,7 +105,7 @@ You can view and manage these at [developer.paypal.com/dashboard/accounts](https
 
 ### Syncing your data
 
-Click **Sync** in the header (or `Cmd+S`). Studio fetches your transactions, billing plans, subscribers, and webhook endpoints from the PayPal API and writes them to a local SQLite database at `.studio/events.db`.
+Click **Sync** in the header. Studio fetches your transactions, billing plans, and webhook endpoints from the PayPal API and writes them to a local SQLite database at `.studio/events.db`. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhook events arrive.
 
 The database persists across restarts so the dashboard loads instantly. To reset:
 
@@ -141,12 +141,13 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 ## Configuration
 
-| Variable               | Required | Description                                                                             |
-| ---------------------- | -------- | --------------------------------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`     | Yes      | Your PayPal app's Client ID                                                             |
-| `PAYPAL_CLIENT_SECRET` | Yes      | Your PayPal app's Client Secret                                                         |
-| `PAYPAL_ENVIRONMENT`   | No       | `sandbox` or `live`. Defaults to `sandbox`                                              |
-| `STUDIO_FORWARD_URL`   | No       | Where Studio forwards incoming webhook events. Usually your local app's webhook handler |
+| Variable               | Required | Description                                                                                                           |
+| ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_CLIENT_ID`     | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                 |
+| `PAYPAL_CLIENT_SECRET` | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                           |
+| `PAYPAL_ENVIRONMENT`   | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                       |
+| `STUDIO_FORWARD_URL`   | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler           |
+| `STUDIO_MOCK_URL`      | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock` |
 
 ---
 
@@ -184,42 +185,59 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 ```
 studio/
+├── proxy.ts                 # Host gate: tunnel traffic may only POST the webhook route
 ├── app/
 │   ├── actions/
-│   │   ├── sync.ts          # syncAll, getSyncStatus
-│   │   ├── tunnel.ts        # startTunnel, stopTunnel
-│   │   ├── webhook.ts       # resendWebhookEvent, deleteWebhookEndpoint
+│   │   ├── sync.ts          # syncAll, syncDataType, loadMockData
+│   │   ├── tunnel.ts        # startTunnel, stopTunnel (registers webhook with PayPal)
+│   │   ├── webhook.ts       # deleteWebhookEndpoint
 │   │   └── sandbox.ts       # sandboxCreateOrder, sandboxFireMockWebhook, etc.
 │   ├── api/
+│   │   ├── mock/[...path]/      # PayPal API emulator (point your app here offline)
+│   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to app
 │   │   ├── studio/sync-status/  # Polled by SyncIndicator
-│   │   └── studio/webhook/      # Receives tunnel events, forwards to app
+│   │   ├── studio/search/       # Cmd+K search index
+│   │   ├── studio/activity/     # Sidebar activity feed
+│   │   ├── studio/stream/       # SSE — pushes UI refreshes to open tabs
+│   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
+│   ├── setup/               # Optional credential wizard (offline needs none)
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
-│       ├── orders/              # One-off payments + timeline
+│       ├── connect/             # Point your app at the emulator; go-live guide
+│       ├── orders/              # One-off payments + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
 │       ├── customers/           # Customer profiles (orders + subs joined on email)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
 │       ├── sandbox/             # API tester + webhook simulator
-│       ├── health/              # Integration health checks
+│       ├── accounts/            # Sandbox buyer/seller accounts
+│       ├── health/              # Integration health checks (mode-aware)
+│       ├── logs/                # Sync run history
 │       └── settings/            # Credentials, sync controls, data management
 ├── components/
 │   ├── layout/
 │   │   ├── sidebar.tsx      # Nav + activity feed
-│   │   └── header.tsx       # Sync button, tunnel toggle, Cmd+K search
+│   │   ├── header.tsx       # Sync status, tunnel toggle, Cmd+K search
+│   │   └── sync-indicator.tsx # Per-type sync chip + menu
 │   ├── dashboard/           # Page-specific client components
-│   └── ui/                  # Badge, StatCard, shared primitives
+│   └── ui/                  # Badge, StatCard, empty states, shared primitives
 ├── lib/
-│   ├── db.ts                # LibSQL (SQLite) singleton
-│   ├── env.ts               # Credential + config helpers (server-only)
+│   ├── emulator/
+│   │   ├── handlers.ts      # Emulator request routing (orders, subscriptions, OAuth)
+│   │   ├── events.ts        # Webhook envelopes, delivery, lifecycle transitions
+│   │   └── seed.ts          # Sample dataset seeding for offline mode
+│   ├── db.ts                # LibSQL (SQLite) singleton + schema
+│   ├── env.ts               # Mode resolution (offline/sandbox/live) + config helpers
 │   ├── paypal.ts            # Data layer — reads SQLite after sync, falls back to mock
 │   ├── paypal-api.ts        # PayPal REST API client (real HTTP, used by sync + sandbox)
 │   ├── sync-store.ts        # SQLite read/write + sync_meta tracking
+│   ├── webhook-store.ts     # Received-event persistence + forward attempts
 │   ├── tunnel.ts            # cloudflared process manager
-│   ├── webhook-store.ts     # Tunnel event persistence + forwarding
+│   ├── activity.ts          # Sidebar activity feed builder
+│   ├── event-bus.ts         # In-process events → SSE stream
 │   ├── format.ts            # Date, currency, duration formatters
-│   └── mock.ts              # Fallback mock data (pre-sync only)
+│   └── mock.ts              # Static fallback sample data (pre-sync only)
 ├── scripts/
-│   └── postinstall.cjs      # Downloads cloudflared binary on npm install
+│   └── postinstall.cjs      # Downloads cloudflared binary on npm install (optional)
 └── types/
     └── index.ts             # Shared TypeScript types
 ```
@@ -258,4 +276,4 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 - [ ] Create webhook endpoint from Studio
 - [ ] Dispute viewer
 - [ ] Transaction search + date range filters
-- [ ] Pagination for large datasets
+- [ ] Table pagination in the UI (the API fetchers already paginate)
