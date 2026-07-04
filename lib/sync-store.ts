@@ -136,25 +136,30 @@ export async function hasSyncedTransactions(): Promise<boolean> {
 
 export async function replaceTransactions(orders: Order[]): Promise<void> {
   await ensureSchema();
-  await db.execute(`DELETE FROM synced_transactions`);
-  for (const o of orders) {
-    await db.execute({
-      sql: `INSERT INTO synced_transactions
-              (id, status, amount, currency, customer, customer_name, created_at, intent, raw)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [
-        o.id,
-        o.status,
-        o.amount,
-        o.currency,
-        o.customer,
-        o.customerName ?? "",
-        o.createdAt,
-        o.intent,
-        JSON.stringify(o),
-      ],
-    });
-  }
+  // One batch = one transaction: readers never see a half-replaced table,
+  // and a mid-sync failure rolls back to the previous dataset.
+  await db.batch(
+    [
+      `DELETE FROM synced_transactions`,
+      ...orders.map((o) => ({
+        sql: `INSERT INTO synced_transactions
+                (id, status, amount, currency, customer, customer_name, created_at, intent, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          o.id,
+          o.status,
+          o.amount,
+          o.currency,
+          o.customer,
+          o.customerName ?? "",
+          o.createdAt,
+          o.intent,
+          JSON.stringify(o),
+        ],
+      })),
+    ],
+    "write",
+  );
 }
 
 export async function getSyncedTransactions(): Promise<Order[]> {
@@ -246,28 +251,32 @@ export async function hasSyncedPlans(): Promise<boolean> {
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
   await ensureSchema();
-  await db.execute(`DELETE FROM synced_plans`);
-  for (const p of plans) {
-    await db.execute({
-      sql: `INSERT INTO synced_plans
-              (id, name, description, price, currency,
-               interval_unit, interval_count, subscribers, status, created_at, raw)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [
-        p.id,
-        p.name,
-        p.description,
-        p.price,
-        p.currency,
-        p.interval,
-        p.intervalCount,
-        p.subscribers,
-        p.status,
-        p.createdAt,
-        JSON.stringify(p),
-      ],
-    });
-  }
+  // Atomic swap — see replaceTransactions.
+  await db.batch(
+    [
+      `DELETE FROM synced_plans`,
+      ...plans.map((p) => ({
+        sql: `INSERT INTO synced_plans
+                (id, name, description, price, currency,
+                 interval_unit, interval_count, subscribers, status, created_at, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          p.id,
+          p.name,
+          p.description,
+          p.price,
+          p.currency,
+          p.interval,
+          p.intervalCount,
+          p.subscribers,
+          p.status,
+          p.createdAt,
+          JSON.stringify(p),
+        ],
+      })),
+    ],
+    "write",
+  );
 }
 
 export async function getSyncedPlans(): Promise<BillingPlan[]> {
@@ -305,20 +314,24 @@ export async function replaceWebhookEndpoints(
   endpoints: WebhookEndpoint[],
 ): Promise<void> {
   await ensureSchema();
-  await db.execute(`DELETE FROM synced_webhook_endpoints`);
-  for (const e of endpoints) {
-    await db.execute({
-      sql: `INSERT INTO synced_webhook_endpoints (id, url, events, created_at, raw)
-            VALUES (?, ?, ?, ?, ?)`,
-      args: [
-        e.id,
-        e.url,
-        JSON.stringify(e.events),
-        e.createdAt,
-        JSON.stringify(e),
-      ],
-    });
-  }
+  // Atomic swap — see replaceTransactions.
+  await db.batch(
+    [
+      `DELETE FROM synced_webhook_endpoints`,
+      ...endpoints.map((e) => ({
+        sql: `INSERT INTO synced_webhook_endpoints (id, url, events, created_at, raw)
+              VALUES (?, ?, ?, ?, ?)`,
+        args: [
+          e.id,
+          e.url,
+          JSON.stringify(e.events),
+          e.createdAt,
+          JSON.stringify(e),
+        ],
+      })),
+    ],
+    "write",
+  );
 }
 
 export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
@@ -478,9 +491,9 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
 // ─── Clear all ────────────────────────────────────────────────────────────────
 
 /**
- * Wipe all synced PayPal data + sync timestamps.
+ * Wipe all synced PayPal data, subscribers, and sync timestamps.
  * Pages automatically return to mock data after this.
- * Does NOT touch webhook_events, subscribers, or sync_runs.
+ * Does NOT touch webhook_events, sync_runs, or studio_config.
  */
 export async function clearAllSyncedData(): Promise<void> {
   await ensureSchema();
@@ -491,6 +504,34 @@ export async function clearAllSyncedData(): Promise<void> {
       `DELETE FROM synced_webhook_endpoints`,
       `DELETE FROM subscribers`,
       `DELETE FROM sync_meta`,
+    ],
+    "write",
+  );
+}
+
+/**
+ * Factory reset — one transaction wiping every table Studio owns, returning
+ * .studio/events.db to its first-boot state: synced data, subscribers, sync
+ * timestamps, received webhook events, sync history, and saved settings
+ * (data source flag, sync window). Backs the Settings "Reset all data"
+ * button, whose confirm promises to delete everything.
+ *
+ * After a reset, offline mode self-heals by reseeding the sample dataset on
+ * the next page load; with credentials set, Studio returns to the
+ * never-synced state.
+ */
+export async function resetAllStudioData(): Promise<void> {
+  await ensureSchema();
+  await db.batch(
+    [
+      `DELETE FROM synced_transactions`,
+      `DELETE FROM synced_plans`,
+      `DELETE FROM synced_webhook_endpoints`,
+      `DELETE FROM subscribers`,
+      `DELETE FROM sync_meta`,
+      `DELETE FROM webhook_events`,
+      `DELETE FROM sync_runs`,
+      `DELETE FROM studio_config`,
     ],
     "write",
   );

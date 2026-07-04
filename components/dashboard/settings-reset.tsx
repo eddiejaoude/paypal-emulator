@@ -49,12 +49,15 @@ export function ResetButton({ eventCount }: Props) {
       <div className="rounded-md border border-red-900/50 bg-red-950/20 px-4 py-3.5">
         <p className="text-xs font-medium text-red-300">
           This will permanently delete{" "}
-          <span className="font-semibold">
-            {eventCount === 0
-              ? "all data"
-              : `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`}
-          </span>
-          . It cannot be undone.
+          <span className="font-semibold">all local Studio data</span> — synced
+          PayPal records, subscribers,{" "}
+          {eventCount > 0
+            ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
+            : "received webhook events"}
+          , sync history, and saved settings. It cannot be undone.
+        </p>
+        <p className="mt-1 text-xs text-red-300/70">
+          In offline mode the sample dataset reloads automatically afterwards.
         </p>
         <div className="mt-3 flex items-center gap-2">
           <button
@@ -81,9 +84,11 @@ export function ResetButton({ eventCount }: Props) {
       <div>
         <p className="text-xs font-medium text-zinc-300">Reset all data</p>
         <p className="mt-0.5 text-xs text-zinc-600">
-          {eventCount === 0
-            ? "No data stored yet."
-            : `${eventCount} webhook event${eventCount !== 1 ? "s" : ""} stored locally.`}
+          Deletes synced data, subscribers,{" "}
+          {eventCount > 0
+            ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`
+            : "webhook events"}
+          , sync history, and settings.
         </p>
       </div>
       <button
