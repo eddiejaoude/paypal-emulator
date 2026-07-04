@@ -1,13 +1,12 @@
 import { redirect } from "next/navigation";
-import { hasCredentials } from "@/lib/env";
 
-// The redirect depends on the runtime environment — a static build would bake
-// the decision made at build time (e.g. always /setup if built without creds).
-export const dynamic = "force-dynamic";
-
+/**
+ * Offline-first landing: Studio always opens on the dashboard. With no
+ * credentials it runs against the built-in emulator with sample data — the
+ * offline banner points to Connect and Settings for next steps. The /setup
+ * credential wizard stays available at /setup and via Settings → "Re-run
+ * setup"; it is no longer a gate in front of the product.
+ */
 export default function Home() {
-  if (!hasCredentials()) {
-    redirect("/setup");
-  }
   redirect("/dashboard");
 }

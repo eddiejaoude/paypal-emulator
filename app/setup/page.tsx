@@ -130,9 +130,27 @@ function Step0() {
         ))}
       </div>
 
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-violet-900/40 bg-violet-950/20 px-4 py-3.5">
+        <div>
+          <p className="text-sm font-medium text-violet-200">
+            No PayPal account? Start offline.
+          </p>
+          <p className="mt-0.5 text-xs text-violet-300/70">
+            The dashboard runs fully offline against a built-in PayPal emulator
+            with sample data — build first, add credentials later.
+          </p>
+        </div>
+        <Link
+          href="/dashboard"
+          className="flex-shrink-0 rounded-md border border-violet-800/60 bg-violet-950/40 px-4 py-2 text-sm font-medium text-violet-200 transition-colors hover:bg-violet-900/40"
+        >
+          Continue offline →
+        </Link>
+      </div>
+
       <p className="text-xs text-zinc-600">
-        This setup takes about 2 minutes. You&apos;ll need a PayPal Developer
-        account.
+        Setting up credentials takes about 2 minutes and needs a PayPal
+        Developer account.
       </p>
     </div>
   );
@@ -484,14 +502,14 @@ export default function SetupPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-zinc-700">
-          You can skip setup and{" "}
+          Prefer to look around first?{" "}
           <Link
             href="/dashboard"
             className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
           >
-            go straight to the dashboard
+            Go straight to the dashboard
           </Link>{" "}
-          if you&apos;ve already configured your .env.
+          — it runs offline with sample data until you add credentials.
         </p>
       </div>
     </div>
