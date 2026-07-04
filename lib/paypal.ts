@@ -62,6 +62,8 @@ import {
   getEnvironment,
   hasForwardUrl,
   getForwardUrl,
+  getMockBaseUrl,
+  getMockPublicUrl,
   isOffline,
 } from "@/lib/env";
 import { fmtCurrency } from "@/lib/format";
@@ -652,13 +654,138 @@ export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
 // ─── Health checks ───────────────────────────────────────────────────────────
 
 /**
- * Run real integration health checks against the current environment.
+ * Recent webhook delivery success rate — genuinely local (reads Studio's own
+ * event store), so it applies in offline and online mode alike. Returns null
+ * when no events have been received yet.
+ */
+async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
+  const recentEvents = await getEvents().catch(() => []);
+  if (recentEvents.length === 0) return null;
+
+  const sample = recentEvents.slice(0, 10);
+  const failed = sample.filter((e) => !e.forwarded && e.attempts.length > 0);
+  const rate = Math.round(
+    ((sample.length - failed.length) / sample.length) * 100,
+  );
+
+  return {
+    id: "webhook-delivery",
+    label: "Recent webhook deliveries",
+    description:
+      "Checks that your last 10 received events were forwarded successfully.",
+    status: failed.length === 0 ? "pass" : failed.length <= 2 ? "warn" : "fail",
+    detail:
+      failed.length === 0
+        ? `All ${sample.length} recent events forwarded successfully`
+        : `${failed.length} failed in last ${sample.length} events · ${rate}% success rate`,
+    fixUrl: failed.length > 0 ? "/dashboard/webhooks" : undefined,
+    fixLabel: failed.length > 0 ? "View in Webhooks" : undefined,
+  };
+}
+
+/** Forward-target configuration — local, applies in every mode. */
+function forwardUrlCheck(): HealthCheck {
+  const fwdConfigured = hasForwardUrl();
+  return {
+    id: "forward-url",
+    label: "Webhook forward target",
+    description:
+      "STUDIO_FORWARD_URL tells Studio where to forward received PayPal webhooks.",
+    status: fwdConfigured ? "pass" : "warn",
+    detail: fwdConfigured
+      ? `Forwarding to: ${getForwardUrl()}`
+      : "Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.",
+    fixUrl: fwdConfigured ? undefined : "/dashboard/settings",
+    fixLabel: fwdConfigured ? undefined : "Open Settings",
+  };
+}
+
+/**
+ * Run real integration health checks against the current mode.
  * Re-runs on every page load — refresh the page to re-check.
+ *
+ * Offline gets its own honest set: the emulator's reachability is measured
+ * for real, and no check pretends to have talked to PayPal. (Previously the
+ * offline fake token made "PayPal API authentication" pass in 0ms and the
+ * environment check claimed PAYPAL_ENVIRONMENT=sandbox.)
  */
 export async function getHealthChecks(): Promise<HealthCheck[]> {
   const checks: HealthCheck[] = [];
   const credOk = hasCredentials();
   const env = getEnvironment();
+
+  if (await isOffline()) {
+    // 1. Mode — why Studio is offline
+    checks.push({
+      id: "environment",
+      label: "Offline mode active",
+      description:
+        "Studio is serving the built-in PayPal emulator with sample data. No real API calls are made.",
+      status: "pass",
+      detail: !credOk
+        ? "No credentials configured — offline is the default"
+        : process.env.PAYPAL_ENVIRONMENT === "offline"
+          ? "PAYPAL_ENVIRONMENT=offline is set"
+          : "Sample data is loaded — open the sync menu and click “Sync real data” to go online",
+    });
+
+    // 2. Emulator reachability — a real request to the same OAuth endpoint a
+    // developer's app calls, timed honestly.
+    let emulatorOk = false;
+    let emulatorLatency = 0;
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3_000);
+      const start = Date.now();
+      const res = await fetch(`${getMockBaseUrl()}/v1/oauth2/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "grant_type=client_credentials",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      emulatorLatency = Date.now() - start;
+      emulatorOk = res.ok;
+    } catch {
+      // unreachable — detail below
+    }
+
+    checks.push({
+      id: "emulator",
+      label: "PayPal API emulator",
+      description: `Verifies the local emulator answers the OAuth call your app makes (${getMockPublicUrl()}).`,
+      status: emulatorOk ? "pass" : "fail",
+      detail: emulatorOk
+        ? `Token endpoint responded in ${emulatorLatency}ms`
+        : "The emulator did not respond — restart Studio and reload this page.",
+      fixUrl: emulatorOk ? undefined : "/dashboard/connect",
+      fixLabel: emulatorOk ? undefined : "Open Connect",
+    });
+
+    // 3. Credentials — optional offline, so absence is a warn, not a fail
+    checks.push({
+      id: "credentials",
+      label: credOk
+        ? "Credentials present (not used offline)"
+        : "No credentials (not needed offline)",
+      description:
+        "Offline mode needs no PayPal account. Credentials only matter when you switch to real data.",
+      status: credOk ? "pass" : "warn",
+      detail: credOk
+        ? "Open the sync menu and click “Sync real data” to use them."
+        : "Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to .env.local to use PayPal's sandbox.",
+      fixUrl: credOk ? undefined : "/dashboard/settings",
+      fixLabel: credOk ? undefined : "Open Settings",
+    });
+
+    // 4–5. Local checks shared with online mode
+    const deliveries = await recentDeliveriesCheck();
+    if (deliveries) checks.push(deliveries);
+    checks.push(forwardUrlCheck());
+
+    return checks;
+  }
 
   // 1. Credentials
   checks.push({
@@ -770,44 +897,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
   }
 
   // 5. Recent webhook delivery success rate (from tunnel proxy events)
-  const recentEvents = await getEvents().catch(() => []);
-  if (recentEvents.length > 0) {
-    const sample = recentEvents.slice(0, 10);
-    const failed = sample.filter((e) => !e.forwarded && e.attempts.length > 0);
-    const rate = Math.round(
-      ((sample.length - failed.length) / sample.length) * 100,
-    );
-
-    checks.push({
-      id: "webhook-delivery",
-      label: "Recent webhook deliveries",
-      description:
-        "Checks that your last 10 received events were forwarded successfully.",
-      status:
-        failed.length === 0 ? "pass" : failed.length <= 2 ? "warn" : "fail",
-      detail:
-        failed.length === 0
-          ? `All ${sample.length} recent events forwarded successfully`
-          : `${failed.length} failed in last ${sample.length} events · ${rate}% success rate`,
-      fixUrl: failed.length > 0 ? "/dashboard/webhooks" : undefined,
-      fixLabel: failed.length > 0 ? "View in Webhooks" : undefined,
-    });
-  }
+  const deliveries = await recentDeliveriesCheck();
+  if (deliveries) checks.push(deliveries);
 
   // 6. Forward URL
-  const fwdConfigured = hasForwardUrl();
-  checks.push({
-    id: "forward-url",
-    label: "Webhook forward target",
-    description:
-      "STUDIO_FORWARD_URL tells Studio where to forward received PayPal webhooks.",
-    status: fwdConfigured ? "pass" : "warn",
-    detail: fwdConfigured
-      ? `Forwarding to: ${getForwardUrl()}`
-      : "Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.",
-    fixUrl: fwdConfigured ? undefined : "/dashboard/settings",
-    fixLabel: fwdConfigured ? undefined : "Open Settings",
-  });
+  checks.push(forwardUrlCheck());
 
   return checks;
 }
