@@ -168,6 +168,12 @@ function MockDataAlert({
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
+// Every dashboard page reads live local state (SQLite, env, tunnel) — none of
+// it can be baked at build time. Without this, `next build && next start`
+// would serve whatever the database held at build until a revalidate fired.
+// Applies to all child pages of /dashboard.
+export const dynamic = "force-dynamic";
+
 export default async function DashboardLayout({
   children,
 }: {
