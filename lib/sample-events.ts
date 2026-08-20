@@ -81,6 +81,12 @@ const T4 = daysAgo(3, 4);
 const T5 = daysAgo(4, 2);
 const T6 = daysAgo(5, 1);
 const T7 = daysAgo(6, 5);
+const T8 = daysAgo(2, 8);
+const T9 = daysAgo(2, 7);
+const T10 = daysAgo(0, 4);
+const T11 = daysAgo(1, 1);
+const T12 = daysAgo(5, 2);
+const T13 = daysAgo(3, 6);
 
 /** A complete, realistic set of received events covering every common type. */
 export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
@@ -239,6 +245,137 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         latencyMs: 41,
       },
     ],
+  }),
+  // A failed renewal followed by the suspension it caused — together they
+  // explain why seeded subscriber I-KX8Y7MMAJL0W shows as SUSPENDED.
+  sampleEvent({
+    id: "MOCK-RCV-008",
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+    receivedAt: T8,
+    payload: {
+      id: "MOCK-RCV-008",
+      event_type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+      resource_type: "subscription",
+      resource: {
+        id: "I-KX8Y7MMAJL0W",
+        status: "ACTIVE",
+        plan_id: "P-5G67890123",
+        subscriber: { email_address: "marcus.obi@email.com" },
+        billing_info: { failed_payments_count: 1 },
+      },
+    },
+    forwarded: true,
+    attempts: ok("MOCK-RCV-008", T8, 47),
+  }),
+  sampleEvent({
+    id: "MOCK-RCV-009",
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+    receivedAt: T9,
+    payload: {
+      id: "MOCK-RCV-009",
+      event_type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+      resource_type: "subscription",
+      resource: {
+        id: "I-KX8Y7MMAJL0W",
+        status: "SUSPENDED",
+        plan_id: "P-5G67890123",
+        subscriber: { email_address: "marcus.obi@email.com" },
+      },
+    },
+    forwarded: true,
+    attempts: ok("MOCK-RCV-009", T9, 39),
+  }),
+  // The authorization behind the seeded AUTHORIZED showcase order.
+  sampleEvent({
+    id: "MOCK-RCV-010",
+    type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
+    receivedAt: T10,
+    payload: {
+      id: "MOCK-RCV-010",
+      event_type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
+      resource_type: "authorization",
+      resource: {
+        id: "AUTH-AUTHZ1",
+        status: "CREATED",
+        amount: { value: "520.00", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: "ORD-AUTHZ1" } },
+      },
+    },
+    forwarded: true,
+    attempts: ok("MOCK-RCV-010", T10, 52),
+  }),
+  // The void behind the seeded VOIDED order ORD-4P7H5T.
+  sampleEvent({
+    id: "MOCK-RCV-013",
+    type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
+    receivedAt: T13,
+    payload: {
+      id: "MOCK-RCV-013",
+      event_type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
+      resource_type: "authorization",
+      resource: {
+        id: "AUTH-4P7H5T",
+        status: "VOIDED",
+        amount: { value: "49.99", currency_code: "USD" },
+        supplementary_data: { related_ids: { order_id: "ORD-4P7H5T" } },
+      },
+    },
+    forwarded: true,
+    attempts: ok("MOCK-RCV-013", T13, 33),
+  }),
+  // The dispute events behind the seeded dispute rows.
+  sampleEvent({
+    id: "MOCK-RCV-011",
+    type: WEBHOOK_EVENTS.DISPUTE_CREATED,
+    receivedAt: T11,
+    payload: {
+      id: "MOCK-RCV-011",
+      event_type: WEBHOOK_EVENTS.DISPUTE_CREATED,
+      resource_type: "dispute",
+      resource: {
+        id: "PP-D-SAMPLE-01",
+        dispute_id: "PP-D-SAMPLE-01",
+        reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+        status: "WAITING_FOR_SELLER_RESPONSE",
+        dispute_life_cycle_stage: "INQUIRY",
+        dispute_amount: { value: "149.99", currency_code: "USD" },
+        disputed_transactions: [
+          {
+            seller_transaction_id: "CAP-8F3K2P",
+            buyer: { email: "sarah.chen@email.com" },
+          },
+        ],
+      },
+    },
+    forwarded: true,
+    attempts: ok("MOCK-RCV-011", T11, 58),
+  }),
+  sampleEvent({
+    id: "MOCK-RCV-012",
+    type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+    receivedAt: T12,
+    payload: {
+      id: "MOCK-RCV-012",
+      event_type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+      resource_type: "dispute",
+      resource: {
+        id: "PP-D-SAMPLE-02",
+        dispute_id: "PP-D-SAMPLE-02",
+        reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
+        status: "RESOLVED",
+        dispute_life_cycle_stage: "CHARGEBACK",
+        dispute_outcome: { outcome_code: "RESOLVED_BUYER_FAVOUR" },
+        dispute_amount: { value: "89.00", currency_code: "USD" },
+        disputed_transactions: [
+          {
+            seller_transaction_id: "CAP-5V2N8Y",
+            buyer: { email: "james.park@email.com" },
+          },
+        ],
+      },
+    },
+    forwarded: true,
+    attempts: ok("MOCK-RCV-012", T12, 44),
   }),
 ];
 

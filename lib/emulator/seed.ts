@@ -91,9 +91,26 @@ export async function seedOfflineData(): Promise<void> {
     outcome: "RESOLVED_BUYER_FAVOUR",
     amount: 89.0,
     currency: "USD",
-    customer: "marcus.obi@email.com",
+    // james.park owns ORD-5V2N8Y — the buyer must match the disputed order
+    customer: "james.park@email.com",
     createdAt: new Date(Date.now() - 6 * dayMs).toISOString(),
     updatedAt: new Date(Date.now() - 5 * dayMs).toISOString(),
+  });
+  // A dispute the seller won — the payment stays captured, so all three
+  // resolution chips (needs response / buyer won / seller won) are visible.
+  await insertDispute({
+    id: "PP-D-SAMPLE-03",
+    transactionId: "CAP-1B4D6M",
+    orderId: "ORD-1B4D6M",
+    reason: "INCORRECT_AMOUNT",
+    status: "RESOLVED",
+    lifeCycleStage: "CHARGEBACK",
+    outcome: "RESOLVED_SELLER_FAVOUR",
+    amount: 59.0,
+    currency: "USD",
+    customer: "luca.bianchi@email.com",
+    createdAt: new Date(Date.now() - 4 * dayMs).toISOString(),
+    updatedAt: new Date(Date.now() - 3 * dayMs).toISOString(),
   });
 
   await addSyncRun({

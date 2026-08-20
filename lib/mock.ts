@@ -9,6 +9,11 @@ import type {
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
 
+/** Relative timestamps so the showcase rows sit at the top and never look stale. */
+function hoursAgo(h: number): string {
+  return new Date(Date.now() - h * 3_600_000).toISOString();
+}
+
 export const mockStats: DashboardStats = {
   totalRevenue: 24863.5,
   successfulOrders: 312,
@@ -18,6 +23,71 @@ export const mockStats: DashboardStats = {
 };
 
 export const mockOrders: Order[] = [
+  // ── Showcase rows (recent timestamps, so they lead the table) ────────────
+  // One order per interactive state, so every Orders-page action is
+  // clickable from the seeded data alone.
+  {
+    id: "ORD-APCAP1",
+    status: "APPROVED", // → the Capture button is live on this row
+    amount: 24.0,
+    currency: "USD",
+    customer: "daniel.wu@email.com",
+    customerName: "Daniel Wu",
+    createdAt: hoursAgo(1),
+    intent: "CAPTURE",
+  },
+  {
+    id: "ORD-APAUT1",
+    status: "APPROVED", // → the Authorize button is live on this row
+    amount: 350.0,
+    currency: "USD",
+    customer: "fatima.noor@email.com",
+    customerName: "Fatima Noor",
+    createdAt: hoursAgo(2),
+    intent: "AUTHORIZE",
+  },
+  {
+    id: "ORD-AUTHZ1",
+    status: "AUTHORIZED", // → Capture + Void buttons are live on this row
+    amount: 520.0,
+    currency: "USD",
+    customer: "acme-corp@enterprise.com",
+    customerName: "Acme Corp",
+    createdAt: hoursAgo(4),
+    intent: "AUTHORIZE",
+  },
+  {
+    id: "ORD-MAGIC1",
+    // .19 magic amount: approve it, then capture → 422 INSTRUMENT_DECLINED.
+    status: "PENDING",
+    amount: 10.19,
+    currency: "USD",
+    customer: "magic.decline@email.com",
+    customerName: "Magic: always declines",
+    createdAt: hoursAgo(6),
+    intent: "CAPTURE",
+  },
+  {
+    id: "ORD-MAGIC2",
+    // .29 magic amount: first capture 429s, the retry succeeds.
+    status: "PENDING",
+    amount: 10.29,
+    currency: "USD",
+    customer: "magic.retry@email.com",
+    customerName: "Magic: 429 then success",
+    createdAt: hoursAgo(7),
+    intent: "CAPTURE",
+  },
+  {
+    id: "ORD-EU4021",
+    status: "COMPLETED", // non-USD currency + display-name rendering
+    amount: 129.5,
+    currency: "EUR",
+    customer: "lena.fischer@email.com",
+    customerName: "Lena Fischer",
+    createdAt: hoursAgo(9),
+    intent: "CAPTURE",
+  },
   {
     id: "ORD-8F3K2P",
     status: "COMPLETED",
@@ -189,6 +259,18 @@ export const mockPlans: BillingPlan[] = [
     status: "INACTIVE",
     createdAt: "2025-06-01T10:00:00Z",
   },
+  {
+    id: "P-9W11223344",
+    name: "Snack Box Weekly",
+    description: "Weekly billing — renewal time-travel advances by 7 days",
+    price: 12.0,
+    currency: "USD",
+    interval: "WEEK",
+    intervalCount: 1,
+    subscribers: 0,
+    status: "ACTIVE",
+    createdAt: "2026-05-10T09:00:00Z",
+  },
 ];
 
 export const mockSubscribers: Subscriber[] = [
@@ -277,6 +359,78 @@ export const mockWebhookEvents: WebhookEvent[] = sampleWebhookEvents;
 
 export const mockOrderTimelines: Record<string, OrderWithTimeline["timeline"]> =
   {
+    "ORD-APCAP1": [
+      {
+        label: "Order created",
+        detail: "Intent: CAPTURE · $24.00 USD",
+        timestamp: hoursAgo(1),
+        type: "info",
+      },
+      {
+        label: "Approved by buyer",
+        detail: "Awaiting capture",
+        timestamp: hoursAgo(1),
+        type: "info",
+      },
+    ],
+    "ORD-APAUT1": [
+      {
+        label: "Order created",
+        detail: "Intent: AUTHORIZE · $350.00 USD",
+        timestamp: hoursAgo(2),
+        type: "info",
+      },
+      {
+        label: "Approved by buyer",
+        detail: "Awaiting authorization",
+        timestamp: hoursAgo(2),
+        type: "info",
+      },
+    ],
+    "ORD-AUTHZ1": [
+      {
+        label: "Order created",
+        detail: "Intent: AUTHORIZE · $520.00 USD",
+        timestamp: hoursAgo(4),
+        type: "info",
+      },
+      {
+        label: "Payment authorized",
+        detail: "Funds reserved — capture or void the authorization",
+        timestamp: hoursAgo(4),
+        type: "info",
+      },
+    ],
+    "ORD-MAGIC1": [
+      {
+        label: "Order created",
+        detail: "Intent: CAPTURE · $10.19 USD — capture always declines",
+        timestamp: hoursAgo(6),
+        type: "info",
+      },
+    ],
+    "ORD-MAGIC2": [
+      {
+        label: "Order created",
+        detail: "Intent: CAPTURE · $10.29 USD — first capture rate-limits",
+        timestamp: hoursAgo(7),
+        type: "info",
+      },
+    ],
+    "ORD-EU4021": [
+      {
+        label: "Order created",
+        detail: "Intent: CAPTURE · €129.50 EUR",
+        timestamp: hoursAgo(9),
+        type: "info",
+      },
+      {
+        label: "Payment captured",
+        detail: "€129.50 captured",
+        timestamp: hoursAgo(9),
+        type: "success",
+      },
+    ],
     "ORD-8F3K2P": [
       {
         label: "Order created",
