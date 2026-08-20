@@ -572,6 +572,33 @@ export async function voidAuthorizationById(
   return { raw: { message: "Authorization voided — funds released." } };
 }
 
+/**
+ * Refund a capture by its capture id. Offline the emulator resolves CAP-X
+ * back to its order; online the Transaction Search ids Studio syncs ARE the
+ * capture ids, so they pass straight through.
+ */
+export async function refundCaptureById(
+  token: string,
+  captureId: string,
+): Promise<{ raw: unknown }> {
+  const res = await fetch(
+    `${await getApiBase()}/v2/payments/captures/${captureId}/refund`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+
+  const rawText = await res.text();
+  const raw = rawText.trim() ? JSON.parse(rawText) : {};
+  if (!res.ok) throw new Error(`Refund failed (${res.status}): ${rawText}`);
+  return { raw };
+}
+
 // ─── Sandbox — Subscriptions v1 ──────────────────────────────────────────────
 // The Subscriptions API only exists as v1 (/v1/billing/subscriptions) —
 // there is no v2, even though Orders is v2.

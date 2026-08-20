@@ -12,6 +12,7 @@ import {
 import { IconChevron } from "@/components/ui/icons";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
+import { OrderActions } from "@/components/dashboard/order-actions";
 import { Pagination } from "@/components/ui/pagination";
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
@@ -91,6 +92,9 @@ interface Props {
   pageSize: number;
   /** Order id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
+  offline: boolean;
+  /** Hide money actions for the static pre-sync sample view. */
+  showActions: boolean;
 }
 
 export function OrdersClient({
@@ -99,6 +103,8 @@ export function OrdersClient({
   page,
   pageSize,
   missingId = null,
+  offline,
+  showActions,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -152,12 +158,17 @@ export function OrdersClient({
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                   Date
                 </th>
+                {showActions && (
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Actions
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
               {orders.length === 0 && (
                 <EmptyRow
-                  colSpan={7}
+                  colSpan={showActions ? 8 : 7}
                   message="No orders yet."
                   hint="Create one from the Sandbox page or sync your PayPal data."
                 />
@@ -222,12 +233,22 @@ export function OrdersClient({
                       <td className="px-5 py-4 text-xs text-zinc-500">
                         {fmtDateTimeMedium(order.createdAt)}
                       </td>
+                      {showActions && (
+                        <td className="px-5 py-4">
+                          <OrderActions
+                            orderId={order.id}
+                            status={order.status}
+                            intent={order.intent}
+                            offline={offline}
+                          />
+                        </td>
+                      )}
                     </tr>
 
                     {/* Expanded timeline */}
                     {isOpen && (
                       <tr className="bg-zinc-900/80">
-                        <td colSpan={7} className="p-0">
+                        <td colSpan={showActions ? 8 : 7} className="p-0">
                           {order.timeline.length > 0 ? (
                             <OrderTimeline events={order.timeline} />
                           ) : (

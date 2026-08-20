@@ -208,6 +208,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Signed mock deliveries + real offline verify endpoint      | ✅     |
 | Authorize → capture / void flow (intent AUTHORIZE)         | ✅     |
 | Buyer approval page with Approve / Cancel (onCancel flow)  | ✅     |
+| Capture / refund / authorize / void from the Orders page   | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
 | Integration health check                                   | ✅     |
@@ -332,7 +333,7 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 
 ## Roadmap
 
-- [ ] Capture / refund a payment from the Orders page
+- [x] Capture / refund a payment from the Orders page
 - [x] Subscriber suspend / cancel actions
 - [ ] Create webhook endpoint from Studio
 - [ ] Dispute viewer
