@@ -10,6 +10,7 @@
 
 import type { ReceivedEvent } from "@/lib/webhook-store";
 import { toWebhookEvent } from "@/lib/event-mapping";
+import { signWebhookDelivery } from "@/lib/emulator/signature";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { WebhookEvent } from "@/types";
 
@@ -21,13 +22,19 @@ function daysAgo(d: number, h = 0, m = 0): string {
   ).toISOString();
 }
 
-function seedHeaders(id: string, t: string): Record<string, string> {
+function seedHeaders(
+  id: string,
+  t: string,
+  rawBody: string,
+): Record<string, string> {
   return {
     "content-type": "application/json",
     "paypal-transmission-id": id,
     "paypal-auth-algo": "SHA256withRSA",
     "paypal-cert-url":
       "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
+    // Really signed — replaying a seeded event verifies against the emulator
+    "paypal-transmission-sig": signWebhookDelivery(id, t, rawBody),
     "paypal-transmission-time": t,
   };
 }
@@ -42,14 +49,46 @@ function ok(
   ];
 }
 
+/**
+ * Assemble a seeded event: the rawBody is stringified once and the headers
+ * are signed over that exact string, so replaying a seeded delivery verifies
+ * SUCCESS against the emulator like any live delivery would.
+ */
+function sampleEvent(opts: {
+  id: string;
+  type: string;
+  receivedAt: string;
+  payload: Record<string, unknown>;
+  forwarded: boolean;
+  attempts: ReceivedEvent["attempts"];
+}): ReceivedEvent {
+  const rawBody = JSON.stringify(opts.payload);
+  return {
+    id: opts.id,
+    type: opts.type,
+    receivedAt: opts.receivedAt,
+    headers: seedHeaders(opts.id, opts.receivedAt, rawBody),
+    rawBody,
+    forwarded: opts.forwarded,
+    attempts: opts.attempts,
+  };
+}
+
+const T1 = daysAgo(0, 2);
+const T2 = daysAgo(1, 3);
+const T3 = daysAgo(2, 1);
+const T4 = daysAgo(3, 4);
+const T5 = daysAgo(4, 2);
+const T6 = daysAgo(5, 1);
+const T7 = daysAgo(6, 5);
+
 /** A complete, realistic set of received events covering every common type. */
 export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
-  {
+  sampleEvent({
     id: "MOCK-RCV-001",
     type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-    receivedAt: daysAgo(0, 2),
-    headers: seedHeaders("MOCK-RCV-001", daysAgo(0, 2)),
-    rawBody: JSON.stringify({
+    receivedAt: T1,
+    payload: {
       id: "MOCK-RCV-001",
       event_type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
       resource_type: "capture",
@@ -65,16 +104,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
           net_amount: { value: "145.34", currency_code: "USD" },
         },
       },
-    }),
+    },
     forwarded: true,
-    attempts: ok("MOCK-RCV-001", daysAgo(0, 2), 38),
-  },
-  {
+    attempts: ok("MOCK-RCV-001", T1, 38),
+  }),
+  sampleEvent({
     id: "MOCK-RCV-002",
     type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
-    receivedAt: daysAgo(1, 3),
-    headers: seedHeaders("MOCK-RCV-002", daysAgo(1, 3)),
-    rawBody: JSON.stringify({
+    receivedAt: T2,
+    payload: {
       id: "MOCK-RCV-002",
       event_type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
       resource_type: "subscription",
@@ -84,16 +122,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         plan_id: "P-7K23456789",
         subscriber: { email_address: "sarah.chen@email.com" },
       },
-    }),
+    },
     forwarded: true,
-    attempts: ok("MOCK-RCV-002", daysAgo(1, 3), 55),
-  },
-  {
+    attempts: ok("MOCK-RCV-002", T2, 55),
+  }),
+  sampleEvent({
     id: "MOCK-RCV-003",
     type: WEBHOOK_EVENTS.CAPTURE_DENIED,
-    receivedAt: daysAgo(2, 1),
-    headers: seedHeaders("MOCK-RCV-003", daysAgo(2, 1)),
-    rawBody: JSON.stringify({
+    receivedAt: T3,
+    payload: {
       id: "MOCK-RCV-003",
       event_type: WEBHOOK_EVENTS.CAPTURE_DENIED,
       resource_type: "capture",
@@ -103,27 +140,26 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         amount: { value: "79.00", currency_code: "USD" },
         supplementary_data: { related_ids: { order_id: "ORD-2M9X7Q" } },
       },
-    }),
+    },
     forwarded: false,
     attempts: [
       {
-        timestamp: daysAgo(2, 1),
+        timestamp: T3,
         targetUrl: SEED_FORWARD_URL,
         status: 500,
         latencyMs: 120,
         error: "Internal Server Error",
       },
     ],
-  },
+  }),
   // Subscription payments arrive as PAYMENT.SALE.COMPLETED (a v1 sale) with
   // the subscription id in billing_agreement_id — there is no
   // BILLING.SUBSCRIPTION.PAYMENT.COMPLETED event in PayPal's catalogue.
-  {
+  sampleEvent({
     id: "MOCK-RCV-004",
     type: WEBHOOK_EVENTS.SALE_COMPLETED,
-    receivedAt: daysAgo(3, 4),
-    headers: seedHeaders("MOCK-RCV-004", daysAgo(3, 4)),
-    rawBody: JSON.stringify({
+    receivedAt: T4,
+    payload: {
       id: "MOCK-RCV-004",
       event_type: WEBHOOK_EVENTS.SALE_COMPLETED,
       resource_type: "sale",
@@ -134,16 +170,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         billing_agreement_id: "I-BW452GLLEP1G",
         payment_mode: "INSTANT_TRANSFER",
       },
-    }),
+    },
     forwarded: true,
-    attempts: ok("MOCK-RCV-004", daysAgo(3, 4), 44),
-  },
-  {
+    attempts: ok("MOCK-RCV-004", T4, 44),
+  }),
+  sampleEvent({
     id: "MOCK-RCV-005",
     type: WEBHOOK_EVENTS.ORDER_APPROVED,
-    receivedAt: daysAgo(4, 2),
-    headers: seedHeaders("MOCK-RCV-005", daysAgo(4, 2)),
-    rawBody: JSON.stringify({
+    receivedAt: T5,
+    payload: {
       id: "MOCK-RCV-005",
       event_type: WEBHOOK_EVENTS.ORDER_APPROVED,
       resource_type: "checkout-order",
@@ -152,16 +187,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         status: "APPROVED",
         purchase_units: [{ amount: { value: "299.00", currency_code: "USD" } }],
       },
-    }),
+    },
     forwarded: true,
-    attempts: ok("MOCK-RCV-005", daysAgo(4, 2), 61),
-  },
-  {
+    attempts: ok("MOCK-RCV-005", T5, 61),
+  }),
+  sampleEvent({
     id: "MOCK-RCV-006",
     type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
-    receivedAt: daysAgo(5, 1),
-    headers: seedHeaders("MOCK-RCV-006", daysAgo(5, 1)),
-    rawBody: JSON.stringify({
+    receivedAt: T6,
+    payload: {
       id: "MOCK-RCV-006",
       event_type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
       resource_type: "capture",
@@ -171,16 +205,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         amount: { value: "89.00", currency_code: "USD" },
         supplementary_data: { related_ids: { order_id: "ORD-5V2N8Y" } },
       },
-    }),
+    },
     forwarded: true,
-    attempts: ok("MOCK-RCV-006", daysAgo(5, 1), 29),
-  },
-  {
+    attempts: ok("MOCK-RCV-006", T6, 29),
+  }),
+  sampleEvent({
     id: "MOCK-RCV-007",
     type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
-    receivedAt: daysAgo(6, 5),
-    headers: seedHeaders("MOCK-RCV-007", daysAgo(6, 5)),
-    rawBody: JSON.stringify({
+    receivedAt: T7,
+    payload: {
       id: "MOCK-RCV-007",
       event_type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
       resource_type: "subscription",
@@ -189,11 +222,11 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         status: "CANCELLED",
         plan_id: "P-3M89123456",
       },
-    }),
+    },
     forwarded: true,
     attempts: [
       {
-        timestamp: daysAgo(6, 5),
+        timestamp: T7,
         targetUrl: SEED_FORWARD_URL,
         status: 503,
         latencyMs: 3000,
@@ -206,7 +239,7 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
         latencyMs: 41,
       },
     ],
-  },
+  }),
 ];
 
 /**

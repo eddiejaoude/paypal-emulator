@@ -409,7 +409,7 @@ function EventDrawer({
                   : event.verification === "failed"
                     ? "FAILED — the signature did not verify. Treat this payload as untrusted; Studio did not act on it."
                     : isSyntheticEvent(event.id)
-                      ? "Synthetic event (sample or simulator) — not PayPal-signed."
+                      ? "Synthetic event (sample or simulator) — signed with Studio\u2019s offline key; verifiable against the emulator."
                       : "Not verified — needs credentials and an active tunnel-registered webhook."}
               </p>
             </div>

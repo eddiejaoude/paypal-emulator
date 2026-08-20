@@ -31,6 +31,7 @@ import {
   sleep,
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
+import { verifyWebhookDelivery } from "@/lib/emulator/signature";
 import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
@@ -625,9 +626,26 @@ async function handleApprove(token: string): Promise<EmulatorResponse> {
 
 // ─── Webhook signature verification ─────────────────────────────────────────────
 
-function handleVerifyWebhookSignature(): EmulatorResponse {
-  // Studio signs its own mock events, so verification always succeeds offline.
-  return { status: 200, body: { verification_status: "SUCCESS" } };
+function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
+  // Studio signs every delivery with a deterministic HMAC, so this endpoint
+  // does real work: an untampered delivery verifies SUCCESS, and ANY
+  // modification — payload, transmission id, timestamp, signature — returns
+  // FAILURE, exactly like production. (webhook_id is accepted but not
+  // checked: offline has no webhook registration.) Pass the parsed body you
+  // received as webhook_event, unmodified.
+  const ok = verifyWebhookDelivery({
+    transmissionId:
+      typeof body.transmission_id === "string" ? body.transmission_id : "",
+    transmissionTime:
+      typeof body.transmission_time === "string" ? body.transmission_time : "",
+    transmissionSig:
+      typeof body.transmission_sig === "string" ? body.transmission_sig : "",
+    webhookEvent: body.webhook_event,
+  });
+  return {
+    status: 200,
+    body: { verification_status: ok ? "SUCCESS" : "FAILURE" },
+  };
 }
 
 // ─── Dispatch ────────────────────────────────────────────────────────────────
@@ -735,7 +753,7 @@ export async function handleEmulatorRequest(
     method === "POST" &&
     path === "v1/notifications/verify-webhook-signature"
   ) {
-    return handleVerifyWebhookSignature();
+    return handleVerifyWebhookSignature(body);
   }
 
   // Buyer approval — visiting the approve link approves the order

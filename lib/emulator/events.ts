@@ -25,6 +25,7 @@ import {
   updateSubscriberStatus,
 } from "@/lib/sync-store";
 import { forwardToApp } from "@/lib/forward";
+import { signWebhookDelivery } from "@/lib/emulator/signature";
 import { getForwardUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
@@ -218,10 +219,16 @@ export function buildResourcePayload(
   };
 }
 
-/** Standard PayPal-style transmission headers for a simulated delivery. */
+/**
+ * Standard PayPal-style transmission headers for a simulated delivery.
+ * The signature is a real (deterministic) HMAC over the exact rawBody —
+ * the emulator's verify-webhook-signature endpoint recomputes it, so a
+ * handler's verification code, including its rejection path, works offline.
+ */
 export function buildWebhookHeaders(
   transmissionId: string,
   time: string,
+  rawBody: string,
 ): Record<string, string> {
   return {
     "content-type": "application/json",
@@ -229,7 +236,11 @@ export function buildWebhookHeaders(
     "paypal-auth-algo": "SHA256withRSA",
     "paypal-cert-url":
       "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
-    "paypal-transmission-sig": "studio-mock-signature",
+    "paypal-transmission-sig": signWebhookDelivery(
+      transmissionId,
+      time,
+      rawBody,
+    ),
     "paypal-transmission-time": time,
     "x-studio-mock": "1",
   };
@@ -375,14 +386,16 @@ export async function deliverWebhookToApp(
   envelope: WebhookEnvelope,
 ): Promise<DeliveryOutcome> {
   const now = new Date().toISOString();
-  const headers = buildWebhookHeaders(envelope.id, now);
+  // The signature covers the exact body string that goes over the wire.
+  const rawBody = JSON.stringify(envelope);
+  const headers = buildWebhookHeaders(envelope.id, now, rawBody);
 
   // Shared client: same 5s ceiling as the tunnel proxy — a hung handler must
   // never stall the caller (the Sandbox action, or an emulator API response).
   const result = await forwardToApp(
     forwardUrl,
     { "Content-Type": "application/json", ...headers },
-    JSON.stringify(envelope),
+    rawBody,
   );
 
   const studioEvent: ReceivedEvent = {
@@ -390,7 +403,7 @@ export async function deliverWebhookToApp(
     type: envelope.event_type,
     receivedAt: now,
     headers,
-    rawBody: JSON.stringify(envelope),
+    rawBody,
     forwarded: result.ok,
     attempts: [result.attempt],
   };
@@ -425,12 +438,13 @@ export async function emitWebhook(
   }
 
   const now = new Date().toISOString();
+  const rawBody = JSON.stringify(envelope);
   const studioEvent: ReceivedEvent = {
     id: envelope.id,
     type: envelope.event_type,
     receivedAt: now,
-    headers: buildWebhookHeaders(envelope.id, now),
-    rawBody: JSON.stringify(envelope),
+    headers: buildWebhookHeaders(envelope.id, now, rawBody),
+    rawBody,
     forwarded: false,
     attempts: [],
   };

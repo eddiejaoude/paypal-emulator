@@ -51,6 +51,10 @@ The unhappy path is the hard part of a PayPal integration, so the emulator can s
 
 The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscriptions/{id}/suspend`, `/cancel`, `/activate` — with production's guards (only ACTIVE can suspend, only SUSPENDED can activate, cancel is terminal) and `204 No Content` responses, each firing the matching `BILLING.SUBSCRIPTION.*` webhook. The Subscriptions page adds per-subscriber buttons for these, plus two offline-only **time-travel** simulations: **Renew now** (fires `PAYMENT.SALE.COMPLETED` with `billing_agreement_id`, advances the next billing date by one plan interval) and **Fail payment** (fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` and suspends) — the renewal events production only produces on real time. With real credentials, the same buttons call the real Subscriptions API.
 
+### Webhook signature verification — real, even offline
+
+Every mock delivery Studio emits is **signed** with a deterministic HMAC over the exact body (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))` with the documented key `paypal-studio-offline-signing-key`), and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Your handler's verification code — including its rejection path — works offline: verify an untampered delivery and get `SUCCESS`; tamper with the payload, transmission id, or timestamp and get `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified (`webhook_id` is accepted but not checked offline).
+
 ### Idempotency — `PayPal-Request-Id`
 
 Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production: a retry with the same id returns the **original response** — no duplicate order, no duplicate webhook — marked with `x-studio-idempotent-replay: 1`. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
@@ -197,6 +201,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Webhook endpoint management (view + delete)                | ✅     |
 | Webhook event resend (replay to registered endpoints)      | ✅     |
 | Handler coverage report (per-event-type 2xx verdicts)      | ✅     |
+| Signed mock deliveries + real offline verify endpoint      | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
 | Integration health check                                   | ✅     |

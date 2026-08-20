@@ -215,16 +215,18 @@ test.describe("PayPal API emulator", () => {
     expect(res.status()).toBe(404);
   });
 
-  test("verify-webhook-signature returns SUCCESS offline", async ({
+  test("verify-webhook-signature rejects unsigned requests", async ({
     request,
   }) => {
+    // Verification is real now — see webhook-verify.spec.ts for the full
+    // signed round-trip. A request with no signature must FAIL.
     const res = await request.post(
       `${MOCK}/v1/notifications/verify-webhook-signature`,
       { data: { webhook_id: "any", webhook_event: {} } },
     );
     expect(res.status()).toBe(200);
     const body = (await res.json()) as { verification_status: string };
-    expect(body.verification_status).toBe("SUCCESS");
+    expect(body.verification_status).toBe("FAILURE");
   });
 
   test("unhandled routes return a descriptive 404", async ({ request }) => {
