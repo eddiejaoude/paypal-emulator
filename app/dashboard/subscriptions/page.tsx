@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { listPlans, listSubscribers } from "@/lib/paypal";
+import { isOffline } from "@/lib/env";
+import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDate } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
@@ -16,9 +18,10 @@ function intervalLabel(interval: string, count: number) {
 }
 
 export default async function SubscriptionsPage() {
-  const [plans, subscribers] = await Promise.all([
+  const [plans, subscribers, offline] = await Promise.all([
     listPlans(),
     listSubscribers(),
+    isOffline(),
   ]);
 
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
@@ -151,12 +154,15 @@ export default async function SubscriptionsPage() {
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                     Next billing
                   </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {subscribers.length === 0 && (
                   <EmptyRow
-                    colSpan={6}
+                    colSpan={7}
                     message="No subscribers yet."
                     hint="Subscribers appear here in real time as subscription webhook events arrive."
                   />
@@ -192,6 +198,13 @@ export default async function SubscriptionsPage() {
                     <td className="px-5 py-4 text-xs text-zinc-500">
                       {fmtNextBillingDate(sub.nextBillingDate)}
                     </td>
+                    <td className="px-5 py-4">
+                      <SubscriberActions
+                        subscriptionId={sub.id}
+                        status={sub.status}
+                        offline={offline}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -202,7 +215,9 @@ export default async function SubscriptionsPage() {
               {subscribers.length} subscribers
             </p>
             <p className="text-xs text-zinc-500">
-              Suspend / cancel — coming soon
+              {offline
+                ? "Renew / fail-payment are offline simulations — suspend, reactivate and cancel fire the same webhooks real PayPal sends"
+                : "Suspend, reactivate and cancel call the real Subscriptions API"}
             </p>
           </div>
         </div>

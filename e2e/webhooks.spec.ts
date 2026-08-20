@@ -14,14 +14,17 @@ test.describe("Webhooks page", () => {
   test("clicking an event opens the payload drawer; Escape closes it", async ({
     page,
   }) => {
+    // Earlier specs push newer events into the feed, so don't depend on any
+    // particular event being on page 1 — the first row works for the
+    // open/close mechanics.
     await page.goto("/dashboard/webhooks");
-    // Target the seeded event by id — later specs post newer capture events.
-    await page.getByRole("button", { name: /MOCK-RCV-001/ }).click();
+    await page
+      .getByRole("button", { name: /Inspect / })
+      .first()
+      .click();
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    // Payload is fetched on demand and rendered as JSON
-    await expect(dialog).toContainText("CAP-8F3K2P");
     await expect(
       dialog.getByText("Delivery attempts", { exact: false }),
     ).toBeVisible();
@@ -30,11 +33,15 @@ test.describe("Webhooks page", () => {
     await expect(dialog).not.toBeVisible();
   });
 
-  test("?event= deep link opens the drawer directly", async ({ page }) => {
+  test("?event= deep link opens the drawer with its payload", async ({
+    page,
+  }) => {
     await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("MOCK-RCV-001");
+    // Payload is fetched on demand and rendered as JSON
+    await expect(dialog).toContainText("CAP-8F3K2P");
   });
 
   test("endpoint delete asks for confirmation and can be cancelled", async ({

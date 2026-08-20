@@ -485,6 +485,32 @@ export async function getSubscribers(): Promise<Subscriber[]> {
   );
 }
 
+/** Look up a single subscriber by subscription id, or null. */
+export async function getSubscriberById(
+  id: string,
+): Promise<Subscriber | null> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT id, plan_id, plan_name, email, status, next_billing_date,
+                 amount, currency, created_at
+          FROM subscribers WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    planId: String(row.plan_id),
+    planName: String(row.plan_name),
+    email: String(row.email),
+    status: parseEnum(row.status, SUBSCRIBER_STATUSES, "PENDING"),
+    nextBillingDate: String(row.next_billing_date),
+    amount: Number(row.amount),
+    currency: String(row.currency),
+    createdAt: String(row.created_at),
+  };
+}
+
 export async function hasSubscribers(): Promise<boolean> {
   await ensureSchema();
   const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);

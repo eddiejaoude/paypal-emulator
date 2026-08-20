@@ -114,9 +114,14 @@ async function handle(req: Request): Promise<NextResponse> {
       idempotencyKey(req.method, path, requestId),
     );
     if (cached) {
+      const replayHeaders = { "x-studio-idempotent-replay": "1" };
+      // 204s carry no body — NextResponse.json would make them invalid.
+      if (cached.status === 204) {
+        return new NextResponse(null, { status: 204, headers: replayHeaders });
+      }
       return NextResponse.json(cached.body, {
         status: cached.status,
-        headers: { "x-studio-idempotent-replay": "1" },
+        headers: replayHeaders,
       });
     }
   }
@@ -149,6 +154,10 @@ async function handle(req: Request): Promise<NextResponse> {
     }
   }
 
+  // Real PayPal's subscription lifecycle actions return 204 No Content.
+  if (status === 204) {
+    return new NextResponse(null, { status: 204, headers });
+  }
   return NextResponse.json(payload, { status, headers });
 }
 

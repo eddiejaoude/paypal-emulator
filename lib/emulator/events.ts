@@ -25,6 +25,7 @@ import {
   updateSubscriberStatus,
 } from "@/lib/sync-store";
 import { forwardToApp } from "@/lib/forward";
+import { getForwardUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
 
@@ -331,6 +332,15 @@ export async function applyLifecycleTransition(
       await updateSubscriberStatus(resource.id, "SUSPENDED");
       return;
     }
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_REACTIVATED) {
+      await updateSubscriberStatus(resource.id, "ACTIVE");
+      return;
+    }
+    // Mirrors the webhook route: a failed payment suspends the subscriber.
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED) {
+      await updateSubscriberStatus(resource.id, "SUSPENDED");
+      return;
+    }
     // A completed subscription payment implies the subscription is active —
     // mirrors the webhook route's handling of real PAYMENT.SALE.COMPLETED.
     if (
@@ -395,4 +405,36 @@ export async function deliverWebhookToApp(
     eventId: envelope.id,
     targetUrl: forwardUrl,
   };
+}
+
+/**
+ * Fire a webhook envelope: deliver to STUDIO_FORWARD_URL when one is
+ * configured, otherwise just record it in Studio's event feed (status
+ * PENDING — "received but not forwarded"). The feed is the record of what
+ * happened; delivery is best-effort on top.
+ */
+export async function emitWebhook(
+  eventType: string,
+  resource?: EmulatorResource,
+): Promise<DeliveryOutcome | null> {
+  const envelope = buildWebhookEnvelope(eventType, resource);
+  const forwardUrl = getForwardUrl();
+
+  if (forwardUrl) {
+    return deliverWebhookToApp(forwardUrl, envelope);
+  }
+
+  const now = new Date().toISOString();
+  const studioEvent: ReceivedEvent = {
+    id: envelope.id,
+    type: envelope.event_type,
+    receivedAt: now,
+    headers: buildWebhookHeaders(envelope.id, now),
+    rawBody: JSON.stringify(envelope),
+    forwarded: false,
+    attempts: [],
+  };
+  await addEvent(studioEvent).catch(() => undefined);
+  eventBus.emit(WEBHOOK_RECEIVED);
+  return null;
 }

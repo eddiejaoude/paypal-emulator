@@ -548,6 +548,59 @@ export async function createPayPalSubscription(
   return { raw, subscriptionId: raw.id, approveUrl };
 }
 
+/**
+ * Subscription lifecycle actions against the real API. All three return
+ * 204 No Content on success. `reason` is required by PayPal for suspend and
+ * cancel; harmless on activate.
+ */
+async function postSubscriptionAction(
+  token: string,
+  subscriptionId: string,
+  action: "suspend" | "cancel" | "activate",
+  reason: string,
+): Promise<void> {
+  const res = await fetch(
+    `${await getApiBase()}/v1/billing/subscriptions/${subscriptionId}/${action}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ reason }),
+      cache: "no-store",
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Subscription ${action} failed (${res.status}): ${text}`);
+  }
+}
+
+export function suspendPayPalSubscription(
+  token: string,
+  subscriptionId: string,
+  reason = "Suspended from PayPal Studio",
+): Promise<void> {
+  return postSubscriptionAction(token, subscriptionId, "suspend", reason);
+}
+
+export function cancelPayPalSubscription(
+  token: string,
+  subscriptionId: string,
+  reason = "Cancelled from PayPal Studio",
+): Promise<void> {
+  return postSubscriptionAction(token, subscriptionId, "cancel", reason);
+}
+
+export function activatePayPalSubscription(
+  token: string,
+  subscriptionId: string,
+  reason = "Reactivated from PayPal Studio",
+): Promise<void> {
+  return postSubscriptionAction(token, subscriptionId, "activate", reason);
+}
+
 // ─── Sandbox — Webhook simulation ─────────────────────────────────────────────
 
 const WEBHOOK_RESOURCE_MAP: Record<

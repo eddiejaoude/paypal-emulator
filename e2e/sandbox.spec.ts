@@ -44,7 +44,11 @@ test.describe("Sandbox page", () => {
     await request.get(`/api/mock/approve?token=${orderId}`);
     await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
     await expect(page.getByText("201 Created").first()).toBeVisible();
-    await expect(page.getByText(`CAP-${orderId.slice(4)}`)).toBeVisible();
+    // Scope to the response viewer — the capture id also appears in the
+    // sidebar activity feed now that emulator events are always recorded.
+    await expect(
+      page.locator("pre").filter({ hasText: `CAP-${orderId.slice(4)}` }),
+    ).toBeVisible();
   });
 
   test("amount field rejects non-numeric input via validation", async ({

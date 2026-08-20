@@ -1,0 +1,179 @@
+import { test, expect, type APIRequestContext } from "@playwright/test";
+
+/**
+ * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
+ * (real guards, real 204s, real webhooks) and the Subscriptions page's
+ * per-subscriber actions including offline time-travel.
+ */
+
+const MOCK = "/api/mock";
+
+async function createSubscription(request: APIRequestContext): Promise<string> {
+  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+    data: {
+      plan_id: "P-7K23456789",
+      subscriber: { email_address: "lifecycle@test.example.com" },
+    },
+  });
+  expect(res.status()).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
+async function subscriptionStatus(
+  request: APIRequestContext,
+  id: string,
+): Promise<string> {
+  const res = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`);
+  expect(res.status()).toBe(200);
+  return ((await res.json()) as { status: string }).status;
+}
+
+test.describe("Emulator subscription lifecycle API", () => {
+  test("suspend → activate → cancel walks the real lifecycle with 204s", async ({
+    request,
+  }) => {
+    const id = await createSubscription(request);
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+
+    const suspend = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+    );
+    expect(suspend.status()).toBe(204);
+    expect(await subscriptionStatus(request, id)).toBe("SUSPENDED");
+
+    const activate = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/activate`,
+    );
+    expect(activate.status()).toBe(204);
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+
+    const cancel = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+    );
+    expect(cancel.status()).toBe(204);
+    expect(await subscriptionStatus(request, id)).toBe("CANCELLED");
+  });
+
+  test("status guards match real PayPal", async ({ request }) => {
+    const id = await createSubscription(request);
+
+    // Activating an ACTIVE subscription fails business validation
+    const activateActive = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/activate`,
+    );
+    expect(activateActive.status()).toBe(422);
+    const body = (await activateActive.json()) as {
+      details: Array<{ issue: string }>;
+    };
+    expect(body.details[0].issue).toBe("SUBSCRIPTION_STATUS_INVALID");
+
+    // Cancellation is terminal — nothing works afterwards
+    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/cancel`);
+    const suspendCancelled = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+    );
+    expect(suspendCancelled.status()).toBe(422);
+    const activateCancelled = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/activate`,
+    );
+    expect(activateCancelled.status()).toBe(422);
+  });
+
+  test("unknown subscription 404s; lifecycle actions honour idempotency", async ({
+    request,
+  }) => {
+    const missing = await request.post(
+      `${MOCK}/v1/billing/subscriptions/I-NOPE/suspend`,
+    );
+    expect(missing.status()).toBe(404);
+
+    // A replayed suspend returns the original 204 instead of 422ing on the
+    // already-SUSPENDED guard.
+    const id = await createSubscription(request);
+    const requestId = `e2e-sub-idem-${Date.now()}`;
+    const first = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+      { headers: { "PayPal-Request-Id": requestId } },
+    );
+    expect(first.status()).toBe(204);
+    const replay = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+      { headers: { "PayPal-Request-Id": requestId } },
+    );
+    expect(replay.status()).toBe(204);
+    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+  });
+
+  test("lifecycle actions land in the webhook event feed", async ({
+    request,
+    page,
+  }) => {
+    const id = await createSubscription(request);
+    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/suspend`);
+
+    await page.goto("/dashboard/webhooks");
+    await expect(
+      page
+        .getByRole("button", {
+          name: /Inspect BILLING\.SUBSCRIPTION\.SUSPENDED/,
+        })
+        .first(),
+    ).toBeVisible();
+  });
+});
+
+test.describe("Subscriptions page actions", () => {
+  const SARAH_ROW = 'tr[id="I-BW452GLLEP1G"]';
+
+  test("suspend and reactivate a seeded subscriber from the table", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(SARAH_ROW);
+    await expect(row).toBeVisible();
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+    await row.getByRole("button", { name: "Suspend" }).click();
+    await expect(row.getByText("SUSPENDED", { exact: true })).toBeVisible();
+
+    await row.getByRole("button", { name: "Reactivate" }).click();
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+  });
+
+  test("time-travel: renew advances the billing date, fail-payment suspends", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(SARAH_ROW);
+    const billingCell = row.locator("td").nth(5);
+    const before = await billingCell.innerText();
+
+    await row.getByRole("button", { name: "Renew now" }).click();
+    await expect(billingCell).not.toHaveText(before);
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+    await row.getByRole("button", { name: "Fail payment" }).click();
+    await expect(row.getByText("SUSPENDED", { exact: true })).toBeVisible();
+
+    // Restore for later tests
+    await row.getByRole("button", { name: "Reactivate" }).click();
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+  });
+
+  test("cancel requires confirmation and is terminal", async ({ page }) => {
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(SARAH_ROW);
+
+    // First attempt backs out
+    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(row.getByText("Cancel — no undo?")).toBeVisible();
+    await row.getByRole("button", { name: "Keep" }).click();
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+    // Confirmed cancel goes through and the row turns terminal
+    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    await row.getByRole("button", { name: "Yes, cancel" }).click();
+    await expect(row.getByText("CANCELLED", { exact: true })).toBeVisible();
+    await expect(row.getByText("cancelled", { exact: true })).toBeVisible();
+  });
+});

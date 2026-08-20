@@ -47,6 +47,10 @@ The unhappy path is the hard part of a PayPal integration, so the emulator can s
 | `.59`          | Server error        | First capture attempt returns `500` — the retry succeeds                                         |
 | `.99`          | Slow response       | Capture succeeds after an 8s delay — exercises client timeouts                                   |
 
+### Subscription lifecycle & time-travel
+
+The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscriptions/{id}/suspend`, `/cancel`, `/activate` — with production's guards (only ACTIVE can suspend, only SUSPENDED can activate, cancel is terminal) and `204 No Content` responses, each firing the matching `BILLING.SUBSCRIPTION.*` webhook. The Subscriptions page adds per-subscriber buttons for these, plus two offline-only **time-travel** simulations: **Renew now** (fires `PAYMENT.SALE.COMPLETED` with `billing_agreement_id`, advances the next billing date by one plan interval) and **Fail payment** (fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` and suspends) — the renewal events production only produces on real time. With real credentials, the same buttons call the real Subscriptions API.
+
 ### Idempotency — `PayPal-Request-Id`
 
 Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production: a retry with the same id returns the **original response** — no duplicate order, no duplicate webhook — marked with `x-studio-idempotent-replay: 1`. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
@@ -175,6 +179,8 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 | Stateful emulator (create → capture → refund → webhook)    | ✅     |
 | Failure simulation via magic amounts (declines, 429, 5xx)  | ✅     |
 | PayPal-Request-Id idempotency (retry-safe POSTs)           | ✅     |
+| Subscriber suspend / reactivate / cancel (emulator + real) | ✅     |
+| Subscription time-travel (renewals, failed payments)       | ✅     |
 | Auto-seeded sample dataset across every table              | ✅     |
 | Connect wizard — SDK snippets + one-variable go-live       | ✅     |
 | Credential setup + sandbox / live environment toggle       | ✅     |
@@ -311,7 +317,7 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 ## Roadmap
 
 - [ ] Capture / refund a payment from the Orders page
-- [ ] Subscriber suspend / cancel actions
+- [x] Subscriber suspend / cancel actions
 - [ ] Create webhook endpoint from Studio
 - [ ] Dispute viewer
 - [ ] Transaction search + date range filters

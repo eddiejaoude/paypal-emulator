@@ -1,0 +1,235 @@
+"use server";
+
+/**
+ * Subscriber lifecycle Server Actions — suspend / cancel / reactivate, plus
+ * offline-only time-travel (fire the next renewal, fail the next payment).
+ *
+ * Mode-aware:
+ *   offline — drives the emulator's own lifecycle endpoints (same guards,
+ *             same webhooks a developer's SDK would trigger), and time-travel
+ *             simulates the events only real time produces in production.
+ *   online  — calls the real Subscriptions v1 lifecycle APIs, then mirrors
+ *             the new status locally (the real webhook also arrives when the
+ *             tunnel is up — the update is idempotent). Time-travel is
+ *             refused: PayPal bills on real time.
+ */
+
+import { revalidatePath } from "next/cache";
+import { isOffline } from "@/lib/env";
+import { getSubscriberById, updateSubscriberStatus } from "@/lib/sync-store";
+import { getSyncedPlans } from "@/lib/sync-store";
+import {
+  getPayPalToken,
+  suspendPayPalSubscription,
+  cancelPayPalSubscription,
+  activatePayPalSubscription,
+} from "@/lib/paypal-api";
+import { handleEmulatorRequest } from "@/lib/emulator/handlers";
+import { emitWebhook } from "@/lib/emulator/events";
+import { WEBHOOK_EVENTS } from "@/types";
+import type { Subscriber } from "@/types";
+
+export interface SubscriberActionResult {
+  success: boolean;
+  error?: string;
+}
+
+/** Pull a human-readable error out of an emulator response body. */
+function emulatorError(body: unknown): string {
+  const b = body as {
+    message?: string;
+    details?: Array<{ description?: string }>;
+  } | null;
+  return b?.details?.[0]?.description ?? b?.message ?? "Action failed";
+}
+
+async function lifecycleAction(
+  subscriptionId: string,
+  action: "suspend" | "cancel" | "activate",
+): Promise<SubscriberActionResult> {
+  try {
+    if (await isOffline()) {
+      // Dogfood the emulator's own endpoint — same guards and webhooks a
+      // developer's SDK call would hit.
+      const res = await handleEmulatorRequest(
+        "POST",
+        ["v1", "billing", "subscriptions", subscriptionId, action],
+        {},
+      );
+      if (res.status !== 204) {
+        return { success: false, error: emulatorError(res.body) };
+      }
+    } else {
+      const token = await getPayPalToken();
+      if (action === "suspend") {
+        await suspendPayPalSubscription(token, subscriptionId);
+      } else if (action === "cancel") {
+        await cancelPayPalSubscription(token, subscriptionId);
+      } else {
+        await activatePayPalSubscription(token, subscriptionId);
+      }
+      // Mirror immediately — the real webhook (if the tunnel is up) applies
+      // the same status again, which is harmless.
+      const nextStatus =
+        action === "suspend"
+          ? "SUSPENDED"
+          : action === "cancel"
+            ? "CANCELLED"
+            : "ACTIVE";
+      await updateSubscriberStatus(subscriptionId, nextStatus);
+    }
+
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Action failed",
+    };
+  }
+}
+
+export async function suspendSubscriber(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  return lifecycleAction(subscriptionId, "suspend");
+}
+
+export async function cancelSubscriber(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  return lifecycleAction(subscriptionId, "cancel");
+}
+
+export async function reactivateSubscriber(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  return lifecycleAction(subscriptionId, "activate");
+}
+
+// ─── Time-travel (offline only) ──────────────────────────────────────────────
+
+async function requireOfflineActiveSubscriber(
+  subscriptionId: string,
+): Promise<{ sub: Subscriber } | { error: string }> {
+  if (!(await isOffline())) {
+    return {
+      error:
+        "Time-travel is offline-only — real PayPal bills on real time. " +
+        "Use the webhook simulator on the Sandbox page against real sandbox.",
+    };
+  }
+  const sub = await getSubscriberById(subscriptionId);
+  if (!sub) return { error: `Subscription ${subscriptionId} not found` };
+  if (sub.status !== "ACTIVE") {
+    return {
+      error: `Only ACTIVE subscriptions bill — this one is ${sub.status}.`,
+    };
+  }
+  return { sub };
+}
+
+/** Advance an ISO date by one plan billing interval (defaults to a month). */
+async function advanceByPlanInterval(
+  planId: string,
+  fromIso: string,
+): Promise<string> {
+  const plans = await getSyncedPlans().catch(() => []);
+  const plan = plans.find((p) => p.id === planId);
+  const base =
+    fromIso && fromIso !== "—" && !Number.isNaN(Date.parse(fromIso))
+      ? new Date(fromIso)
+      : new Date();
+
+  const count = plan?.intervalCount ?? 1;
+  switch (plan?.interval ?? "MONTH") {
+    case "DAY":
+      base.setDate(base.getDate() + count);
+      break;
+    case "WEEK":
+      base.setDate(base.getDate() + 7 * count);
+      break;
+    case "YEAR":
+      base.setFullYear(base.getFullYear() + count);
+      break;
+    default:
+      base.setMonth(base.getMonth() + count);
+  }
+  return base.toISOString().slice(0, 10);
+}
+
+/**
+ * Simulate the subscription's next billing cycle succeeding: fires
+ * PAYMENT.SALE.COMPLETED (a v1 sale referencing the subscription via
+ * billing_agreement_id, exactly like production) and advances the next
+ * billing date by one plan interval.
+ */
+export async function fireRenewal(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  if ("error" in checked) return { success: false, error: checked.error };
+  const { sub } = checked;
+
+  try {
+    const nextBilling = await advanceByPlanInterval(
+      sub.planId,
+      sub.nextBillingDate,
+    );
+    await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
+
+    await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      id: sub.id,
+      type: "subscription",
+      amount: sub.amount,
+      currency: sub.currency,
+      customer: sub.email,
+      planId: sub.planId,
+      planName: sub.planName,
+    });
+
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Renewal failed",
+    };
+  }
+}
+
+/**
+ * Simulate the next billing cycle failing: fires
+ * BILLING.SUBSCRIPTION.PAYMENT.FAILED and suspends the subscriber — the
+ * transition a webhook handler must cope with in production.
+ */
+export async function failNextPayment(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  if ("error" in checked) return { success: false, error: checked.error };
+  const { sub } = checked;
+
+  try {
+    await updateSubscriberStatus(sub.id, "SUSPENDED");
+
+    await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED, {
+      id: sub.id,
+      type: "subscription",
+      amount: sub.amount,
+      currency: sub.currency,
+      customer: sub.email,
+      planId: sub.planId,
+      planName: sub.planName,
+      status: "SUSPENDED",
+    });
+
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Simulation failed",
+    };
+  }
+}

@@ -18,11 +18,11 @@ import {
   getSyncedPlans,
   getSubscribers,
   upsertSubscriber,
+  updateSubscriberStatus,
 } from "@/lib/sync-store";
 import {
-  buildWebhookEnvelope,
   captureIdFor,
-  deliverWebhookToApp,
+  emitWebhook,
   type EmulatorResource,
 } from "@/lib/emulator/events";
 import {
@@ -31,7 +31,7 @@ import {
   sleep,
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
-import { getForwardUrl, getMockPublicUrl } from "@/lib/env";
+import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
 
@@ -68,20 +68,17 @@ function selfLink(href: string, rel = "self", method = "GET") {
 }
 
 /**
- * Deliver a webhook to the developer's app if a forward URL is configured.
+ * Fire a webhook for an emulator-side state change.
  *
  * Fire-and-forget, like real PayPal: the API response (capture, refund,
  * subscription create) returns immediately and the webhook arrives
  * asynchronously — so a slow handler never stalls the developer's API call,
  * and integrations can't accidentally depend on webhook-before-response
- * ordering that production won't give them.
+ * ordering that production won't give them. The event is recorded in
+ * Studio's feed even when no STUDIO_FORWARD_URL is configured.
  */
 function fireWebhook(eventType: string, resource: EmulatorResource): void {
-  const forwardUrl = getForwardUrl();
-  if (!forwardUrl) return;
-  const envelope = buildWebhookEnvelope(eventType, resource);
-  // deliverWebhookToApp records the attempt (incl. timeout) in the event feed
-  deliverWebhookToApp(forwardUrl, envelope).catch(() => undefined);
+  emitWebhook(eventType, resource).catch(() => undefined);
 }
 
 function notFound(message: string): EmulatorResponse {
@@ -482,6 +479,63 @@ async function handleGetSubscription(id: string): Promise<EmulatorResponse> {
   };
 }
 
+/**
+ * Suspend / cancel / activate — the real Subscriptions v1 lifecycle
+ * endpoints, with real PayPal's guards: only an ACTIVE subscription can be
+ * suspended, only a SUSPENDED one activated, and cancellation is terminal.
+ * Success is a 204 with no body, exactly like production, and the matching
+ * BILLING.SUBSCRIPTION.* webhook fires.
+ */
+async function handleSubscriptionAction(
+  id: string,
+  action: "suspend" | "cancel" | "activate",
+): Promise<EmulatorResponse> {
+  const subscribers = await getSubscribers();
+  const sub = subscribers.find((s) => s.id === id);
+  if (!sub) return notFound(`Subscription ${id} not found`);
+
+  const allowedFrom: Record<typeof action, string[]> = {
+    suspend: ["ACTIVE"],
+    cancel: ["ACTIVE", "SUSPENDED"],
+    activate: ["SUSPENDED"],
+  };
+  if (!allowedFrom[action].includes(sub.status)) {
+    return unprocessable(
+      "SUBSCRIPTION_STATUS_INVALID",
+      `Invalid subscription status for ${action.toUpperCase()} action; ` +
+        `expected ${allowedFrom[action].join(" or ")}, current status is ${sub.status}.`,
+    );
+  }
+
+  const nextStatus =
+    action === "suspend"
+      ? ("SUSPENDED" as const)
+      : action === "cancel"
+        ? ("CANCELLED" as const)
+        : ("ACTIVE" as const);
+  await updateSubscriberStatus(id, nextStatus);
+
+  const eventType =
+    action === "suspend"
+      ? WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED
+      : action === "cancel"
+        ? WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED
+        : WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED;
+  fireWebhook(eventType, {
+    id: sub.id,
+    type: "subscription",
+    amount: sub.amount,
+    currency: sub.currency,
+    customer: sub.email,
+    planId: sub.planId,
+    planName: sub.planName,
+    status: nextStatus,
+  });
+
+  // Real PayPal returns 204 No Content for all three lifecycle actions.
+  return { status: 204, body: null };
+}
+
 // ─── Plans ─────────────────────────────────────────────────────────────────────
 
 async function handleListPlans(): Promise<EmulatorResponse> {
@@ -649,6 +703,21 @@ export async function handleEmulatorRequest(
     segments.length === 4
   ) {
     return handleGetSubscription(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    (segments[4] === "suspend" ||
+      segments[4] === "cancel" ||
+      segments[4] === "activate")
+  ) {
+    return handleSubscriptionAction(
+      segments[3],
+      segments[4] as "suspend" | "cancel" | "activate",
+    );
   }
 
   // Plans
