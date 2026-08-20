@@ -49,6 +49,41 @@ const exampleAccounts = [
   },
 ];
 
+// Offline failure simulation — the cents of an order's amount select a
+// scenario (see lib/emulator/failures.ts). The offline counterpart to
+// sandbox test cards.
+const magicAmounts = [
+  {
+    example: "10.19",
+    scenario: "Instrument declined",
+    description:
+      "Capture always fails 422 INSTRUMENT_DECLINED — implement the restart-the-approval-flow recovery",
+  },
+  {
+    example: "10.09",
+    scenario: "Capture denied (async)",
+    description:
+      "Capture returns 201 but captures[0].status is DECLINED, and PAYMENT.CAPTURE.DENIED fires",
+  },
+  {
+    example: "10.29",
+    scenario: "Rate limited",
+    description:
+      "First capture attempt returns 429 RATE_LIMIT_REACHED with Retry-After — the retry succeeds",
+  },
+  {
+    example: "10.59",
+    scenario: "Server error",
+    description: "First capture attempt returns 500 — the retry succeeds",
+  },
+  {
+    example: "10.99",
+    scenario: "Slow response",
+    description:
+      "Capture succeeds after an 8s delay — exercises client timeout/abort handling",
+  },
+];
+
 const testCards = [
   {
     label: "Successful payment",
@@ -259,65 +294,136 @@ export default async function SandboxPage() {
         )}
       </section>
 
-      {/* Reference: Test cards */}
-      <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
-          Test Card Numbers
-        </h2>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-zinc-800">
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                  Scenario
-                </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                  Card number
-                </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                  Network
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800">
-              {testCards.map((tc) => (
-                <tr
-                  key={tc.label}
-                  className="transition-colors hover:bg-zinc-800/40"
-                >
-                  <td className="px-5 py-4">
-                    <p className="font-medium text-zinc-300">{tc.label}</p>
-                    <p className="mt-0.5 text-xs text-zinc-500">
-                      {tc.description}
-                    </p>
-                  </td>
-                  <td className="px-5 py-4 font-mono text-sm text-zinc-200">
-                    {tc.value}
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
-                      {tc.tag}
-                    </span>
-                  </td>
+      {/* Reference: failure simulation offline, test cards on real sandbox */}
+      {offline ? (
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            Magic Amounts — Failure Simulation
+          </h2>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Amount
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Scenario
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    What happens
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-500">
-              Use any future expiry date and any 3-digit CVV. Full list at{" "}
-              <a
-                href="https://developer.paypal.com/tools/sandbox/card-testing/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
-              >
-                developer.paypal.com/tools/sandbox/card-testing
-              </a>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {magicAmounts.map((m) => (
+                  <tr
+                    key={m.example}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                      {m.example}
+                    </td>
+                    <td className="px-5 py-4">
+                      <p className="font-medium text-zinc-300">{m.scenario}</p>
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-500">
+                      {m.description}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="border-t border-zinc-800 px-5 py-3">
+              <p className="text-xs text-zinc-500">
+                Any amount whose cents match a row above triggers that scenario
+                at capture time — create the order here or from your own app.
+                All other amounts behave normally.
+              </p>
+            </div>
+          </div>
+
+          {/* Idempotency */}
+          <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+            <p className="text-sm font-semibold text-zinc-100">
+              Idempotency —{" "}
+              <span className="font-mono text-xs">PayPal-Request-Id</span>
+            </p>
+            <p className="mt-1.5 text-xs text-zinc-500">
+              Send a{" "}
+              <code className="font-mono text-zinc-400">PayPal-Request-Id</code>{" "}
+              header on POST requests and the emulator replays the original
+              response for retries with the same id — no duplicate order, no
+              duplicate webhook. Replays carry{" "}
+              <code className="font-mono text-zinc-400">
+                x-studio-idempotent-replay: 1
+              </code>
+              . Transient failures (the 429/500 rows above) are never cached, so
+              retrying them with the same id re-executes — exactly the retry
+              loop production expects.
             </p>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : (
+        <section>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            Test Card Numbers
+          </h2>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Scenario
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Card number
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Network
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {testCards.map((tc) => (
+                  <tr
+                    key={tc.label}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4">
+                      <p className="font-medium text-zinc-300">{tc.label}</p>
+                      <p className="mt-0.5 text-xs text-zinc-500">
+                        {tc.description}
+                      </p>
+                    </td>
+                    <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                      {tc.value}
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
+                        {tc.tag}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="border-t border-zinc-800 px-5 py-3">
+              <p className="text-xs text-zinc-500">
+                Use any future expiry date and any 3-digit CVV. Full list at{" "}
+                <a
+                  href="https://developer.paypal.com/tools/sandbox/card-testing/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+                >
+                  developer.paypal.com/tools/sandbox/card-testing
+                </a>
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

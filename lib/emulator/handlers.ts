@@ -25,6 +25,12 @@ import {
   deliverWebhookToApp,
   type EmulatorResource,
 } from "@/lib/emulator/events";
+import {
+  failureScenarioFor,
+  shouldFailOnce,
+  sleep,
+  SLOW_RESPONSE_MS,
+} from "@/lib/emulator/failures";
 import { getForwardUrl, getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
@@ -32,6 +38,8 @@ import type { Order, Subscriber } from "@/types";
 export interface EmulatorResponse {
   status: number;
   body: unknown;
+  /** Extra response headers (e.g. Retry-After on a simulated 429). */
+  headers?: Record<string, string>;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -96,6 +104,35 @@ function unprocessable(issue: string, description: string): EmulatorResponse {
       details: [{ issue, description }],
       message:
         "The requested action could not be performed, semantically incorrect, or failed business validation.",
+      debug_id: `mock-${randomId(12)}`,
+    },
+  };
+}
+
+/** PayPal-shaped 429, including the Retry-After header real PayPal sends. */
+function rateLimited(): EmulatorResponse {
+  return {
+    status: 429,
+    headers: { "Retry-After": "1" },
+    body: {
+      name: "RATE_LIMIT_REACHED",
+      message:
+        "Too many requests. Blocked due to rate limiting. (Simulated by the " +
+        "magic amount ending .29 — retry with backoff; the retry will succeed.)",
+      debug_id: `mock-${randomId(12)}`,
+    },
+  };
+}
+
+/** PayPal-shaped 500. */
+function serverError(): EmulatorResponse {
+  return {
+    status: 500,
+    body: {
+      name: "INTERNAL_SERVER_ERROR",
+      message:
+        "An internal server error has occurred. (Simulated by the magic " +
+        "amount ending .59 — retry; the retry will succeed.)",
       debug_id: `mock-${randomId(12)}`,
     },
   };
@@ -210,11 +247,79 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     );
   }
 
-  await setTransactionStatus(id, "COMPLETED");
+  // ── Failure simulation (magic amounts — see lib/emulator/failures.ts) ────
+  const scenario = failureScenarioFor(order.amount);
+
+  if (scenario === "instrument_declined") {
+    // Deterministic: this amount ALWAYS declines, like Stripe's decline card.
+    // The recovery a real integration must implement is restarting the
+    // approval flow so the buyer picks another funding source.
+    return unprocessable(
+      "INSTRUMENT_DECLINED",
+      `The buyer's funding instrument declined the transaction. (Simulated: ` +
+        `amounts ending .19 always decline.) Restart the approval flow — ` +
+        `send the buyer back to approve with a different funding source — ` +
+        `or create a new order with a different amount.`,
+    );
+  }
+  if (scenario === "rate_limit" && shouldFailOnce(`capture-429:${order.id}`)) {
+    return rateLimited();
+  }
+  if (
+    scenario === "server_error" &&
+    shouldFailOnce(`capture-500:${order.id}`)
+  ) {
+    return serverError();
+  }
+  if (scenario === "slow") {
+    // Succeeds — eventually. Lets client timeout/abort handling be exercised.
+    await sleep(SLOW_RESPONSE_MS);
+  }
+
   // Deterministic (ORD-X → CAP-X) so the capture id returned here, the one in
   // the webhook payload, and the one accepted by the refund endpoint all agree.
   const captureId = captureIdFor(order.id);
   const value = order.amount.toFixed(2);
+
+  if (scenario === "capture_denied") {
+    // The capture CALL is accepted but the payment is declined — the async
+    // denial pattern: 201 with captures[0].status DECLINED, then the
+    // PAYMENT.CAPTURE.DENIED webhook.
+    await setTransactionStatus(id, "DECLINED");
+    fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, {
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId,
+    });
+
+    return {
+      status: 201,
+      body: {
+        id: order.id,
+        status: "COMPLETED",
+        purchase_units: [
+          {
+            payments: {
+              captures: [
+                {
+                  id: captureId,
+                  status: "DECLINED",
+                  amount: { currency_code: order.currency, value },
+                  final_capture: true,
+                },
+              ],
+            },
+          },
+        ],
+        payer: { email_address: order.customer },
+      },
+    };
+  }
+
+  await setTransactionStatus(id, "COMPLETED");
 
   // Drive the developer's webhook handler, exactly like a real capture would.
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {

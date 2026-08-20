@@ -35,6 +35,22 @@ PAYPAL_CLIENT_SECRET=studio-mock
 
 The emulator is **stateful** and follows the real Orders flow: an order you create is stored, must be **approved** (open its `approve` link — offline that approves instantly) before it can be captured — capturing an unapproved order returns the same `422 ORDER_NOT_APPROVED` real PayPal sends. A captured order can be refunded by its capture id, everything shows up live in Studio's Orders tab, and capturing fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
 
+### Failure simulation — magic amounts
+
+The unhappy path is the hard part of a PayPal integration, so the emulator can simulate it deterministically: the **cents** of an order's amount select a failure scenario at capture time. Any other cents value behaves normally.
+
+| Amount ends in | Scenario            | Behaviour                                                                                        |
+| -------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
+| `.19`          | Instrument declined | Capture always fails `422 INSTRUMENT_DECLINED` — implement the restart-the-approval recovery     |
+| `.09`          | Capture denied      | Capture returns `201` but the capture's status is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires |
+| `.29`          | Rate limited        | First capture attempt returns `429 RATE_LIMIT_REACHED` (+ `Retry-After`) — the retry succeeds    |
+| `.59`          | Server error        | First capture attempt returns `500` — the retry succeeds                                         |
+| `.99`          | Slow response       | Capture succeeds after an 8s delay — exercises client timeouts                                   |
+
+### Idempotency — `PayPal-Request-Id`
+
+Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production: a retry with the same id returns the **original response** — no duplicate order, no duplicate webhook — marked with `x-studio-idempotent-replay: 1`. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
+
 > **Sample data implies offline.** Clicking **Load sample data** puts Studio in offline mode even when real credentials are set, so a demo never fires a real API call. Open the sync menu (top-right) and click **Sync real data** (with credentials present) to switch back to your live PayPal data. Syncing removes every sample record — including sample subscribers and events — and disables the emulator until you load sample data again.
 
 **How offline mode reads at a glance:**
@@ -157,6 +173,8 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 | ---------------------------------------------------------- | ------ |
 | Offline mode — built-in PayPal API emulator, no account    | ✅     |
 | Stateful emulator (create → capture → refund → webhook)    | ✅     |
+| Failure simulation via magic amounts (declines, 429, 5xx)  | ✅     |
+| PayPal-Request-Id idempotency (retry-safe POSTs)           | ✅     |
 | Auto-seeded sample dataset across every table              | ✅     |
 | Connect wizard — SDK snippets + one-variable go-live       | ✅     |
 | Credential setup + sandbox / live environment toggle       | ✅     |

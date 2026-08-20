@@ -24,6 +24,40 @@ export const runtime = "nodejs";
 // creating orders, firing webhooks at STUDIO_FORWARD_URL — so browsers are
 // simply not a supported client.
 
+// ─── PayPal-Request-Id idempotency ───────────────────────────────────────────
+//
+// Real PayPal: retrying a POST with the SAME PayPal-Request-Id returns the
+// original response instead of duplicating the transaction. The emulator
+// honours that so retry logic can be proven offline: the replay returns the
+// cached {status, body} without re-executing the handler (no second order,
+// no second webhook) and is marked with x-studio-idempotent-replay: 1.
+//
+// Transient failures (429/5xx) are deliberately NOT cached — retrying those
+// with the same id must re-execute, which is exactly the recovery loop the
+// magic .29/.59 amounts exist to teach.
+
+const IDEMPOTENT_METHODS = new Set(["POST", "PATCH"]);
+const IDEMPOTENCY_CACHE_MAX = 500;
+
+interface CachedResponse {
+  status: number;
+  body: unknown;
+}
+
+const globalForIdempotency = globalThis as unknown as {
+  __studioIdempotencyCache?: Map<string, CachedResponse>;
+};
+
+function idempotencyCache(): Map<string, CachedResponse> {
+  return (globalForIdempotency.__studioIdempotencyCache ??= new Map());
+}
+
+/** Scoped per method+path, like PayPal — the same id on a different endpoint
+ *  is a different request. */
+function idempotencyKey(method: string, path: string, id: string): string {
+  return `${method} /${path} ${id}`;
+}
+
 /** Extract the path segments after /api/mock from the request URL. */
 function segmentsFrom(req: Request): string[] {
   const { pathname } = new URL(req.url);
@@ -70,15 +104,52 @@ async function handle(req: Request): Promise<NextResponse> {
   await ensureOfflineSeed().catch(() => undefined);
 
   const segments = segmentsFrom(req);
+  const path = segments.join("/");
+
+  // Idempotent replay — before executing anything.
+  const requestId = req.headers.get("paypal-request-id");
+  const idempotent = !!requestId && IDEMPOTENT_METHODS.has(req.method);
+  if (idempotent) {
+    const cached = idempotencyCache().get(
+      idempotencyKey(req.method, path, requestId),
+    );
+    if (cached) {
+      return NextResponse.json(cached.body, {
+        status: cached.status,
+        headers: { "x-studio-idempotent-replay": "1" },
+      });
+    }
+  }
+
   const body = await readBody(req);
-  const { status, body: payload } = await handleEmulatorRequest(
+  const {
+    status,
+    body: payload,
+    headers,
+  } = await handleEmulatorRequest(
     req.method,
     segments,
     body,
     new URL(req.url).searchParams,
   );
 
-  return NextResponse.json(payload, { status });
+  // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
+  // transient — a retry with the same id must re-execute.
+  if (idempotent && status !== 429 && status < 500) {
+    const cache = idempotencyCache();
+    cache.set(idempotencyKey(req.method, path, requestId), {
+      status,
+      body: payload,
+    });
+    // Bounded: evict oldest entries (Map preserves insertion order).
+    while (cache.size > IDEMPOTENCY_CACHE_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+  }
+
+  return NextResponse.json(payload, { status, headers });
 }
 
 export async function GET(req: Request): Promise<NextResponse> {
