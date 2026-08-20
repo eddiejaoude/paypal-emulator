@@ -19,6 +19,9 @@ import {
   getSubscribers,
   upsertSubscriber,
   updateSubscriberStatus,
+  getSyncedWebhookEndpoints,
+  insertWebhookEndpoint,
+  removeWebhookEndpoint,
 } from "@/lib/sync-store";
 import {
   authorizationIdFor,
@@ -896,6 +899,83 @@ async function handleApprove(
   };
 }
 
+// ─── Webhook endpoint management ─────────────────────────────────────────────
+//
+// The real Webhooks v1 management surface, so integrations that register
+// their endpoints programmatically work offline. Note: offline DELIVERY
+// still goes to STUDIO_FORWARD_URL — registered endpoints are stored and
+// listable, matching how Studio's own UI manages them.
+
+async function handleCreateWebhookEndpoint(
+  body: Json,
+): Promise<EmulatorResponse> {
+  const url = typeof body.url === "string" ? body.url : "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("bad protocol");
+    }
+  } catch {
+    return {
+      status: 400,
+      body: {
+        name: "VALIDATION_ERROR",
+        message: "url must be a valid http(s) URL.",
+        debug_id: `mock-${randomId(12)}`,
+      },
+    };
+  }
+
+  const eventTypes = Array.isArray(body.event_types)
+    ? (body.event_types as Array<{ name?: string }>)
+        .map((e) => String(e?.name ?? ""))
+        .filter(Boolean)
+    : [];
+
+  const endpoint = {
+    id: `WH-MOCK-EP-${randomId(10)}`,
+    url,
+    events: eventTypes.length > 0 ? eventTypes : ["*"],
+    createdAt: nowIso(),
+  };
+  await insertWebhookEndpoint(endpoint);
+
+  return {
+    status: 201,
+    body: {
+      id: endpoint.id,
+      url: endpoint.url,
+      event_types: endpoint.events.map((name) => ({ name })),
+    },
+  };
+}
+
+async function handleListWebhookEndpoints(): Promise<EmulatorResponse> {
+  const endpoints = await getSyncedWebhookEndpoints();
+  return {
+    status: 200,
+    body: {
+      webhooks: endpoints.map((e) => ({
+        id: e.id,
+        url: e.url,
+        event_types: e.events.map((name) => ({ name })),
+        create_time: e.createdAt,
+      })),
+    },
+  };
+}
+
+async function handleDeleteWebhookEndpoint(
+  id: string,
+): Promise<EmulatorResponse> {
+  const endpoints = await getSyncedWebhookEndpoints();
+  if (!endpoints.some((e) => e.id === id)) {
+    return notFound(`Webhook ${id} not found`);
+  }
+  await removeWebhookEndpoint(id);
+  return { status: 204, body: null };
+}
+
 // ─── Webhook signature verification ─────────────────────────────────────────────
 
 function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
@@ -1043,6 +1123,23 @@ export async function handleEmulatorRequest(
     segments[2] === "plans"
   ) {
     return handleListPlans();
+  }
+
+  // Webhook endpoint management
+  if (method === "POST" && path === "v1/notifications/webhooks") {
+    return handleCreateWebhookEndpoint(body);
+  }
+  if (method === "GET" && path === "v1/notifications/webhooks") {
+    return handleListWebhookEndpoints();
+  }
+  if (
+    method === "DELETE" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks" &&
+    segments.length === 4
+  ) {
+    return handleDeleteWebhookEndpoint(segments[3]);
   }
 
   // Webhook signature verification

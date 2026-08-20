@@ -202,7 +202,8 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Billing plans + subscriber list                            | ✅     |
 | Customer profiles (derived from orders + subscriptions)    | ✅     |
 | Webhook event feed + payload inspector                     | ✅     |
-| Webhook endpoint management (view + delete)                | ✅     |
+| Webhook endpoint management (create + view + delete)       | ✅     |
+| Orders search + date-range filters                         | ✅     |
 | Webhook event resend (replay to registered endpoints)      | ✅     |
 | Handler coverage report (per-event-type 2xx verdicts)      | ✅     |
 | Signed mock deliveries + real offline verify endpoint      | ✅     |
@@ -335,7 +336,7 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 
 - [x] Capture / refund a payment from the Orders page
 - [x] Subscriber suspend / cancel actions
-- [ ] Create webhook endpoint from Studio
+- [x] Create webhook endpoint from Studio
 - [ ] Dispute viewer
-- [ ] Transaction search + date range filters
+- [x] Transaction search + date range filters
 - [x] Table pagination in the UI

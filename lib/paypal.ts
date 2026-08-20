@@ -45,6 +45,7 @@ import {
   getTransactionById,
   getTransactionsPage,
   countTransactions,
+  type TransactionFilters,
   getTransactionAggregates,
   countActiveSubscribers,
   hasSyncedPlans,
@@ -624,25 +625,42 @@ export interface OrdersPage {
 export async function listOrdersWithTimelinePage(
   page: number,
   pageSize: number,
+  filters: TransactionFilters = {},
 ): Promise<OrdersPage> {
   const synced = await hasSyncedTransactions();
   const offset = (page - 1) * pageSize;
 
   // Pre-sync: mock orders with their pre-baked mock timelines
   if (!synced) {
+    const q = filters.q?.toLowerCase();
+    const filtered = mockOrders.filter((o) => {
+      if (
+        q &&
+        !o.id.toLowerCase().includes(q) &&
+        !o.customer.toLowerCase().includes(q) &&
+        !(o.customerName ?? "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (filters.from && o.createdAt < filters.from) return false;
+      if (filters.to && o.createdAt >= `${filters.to}T23:59:59.999Z`) {
+        return false;
+      }
+      return true;
+    });
     return {
-      orders: mockOrders.slice(offset, offset + pageSize).map((order) => ({
+      orders: filtered.slice(offset, offset + pageSize).map((order) => ({
         ...order,
         timeline: mockOrderTimelines[order.id] ?? [],
       })),
-      total: mockOrders.length,
+      total: filtered.length,
     };
   }
 
   // Post-sync: build real timelines from order status + received webhook events
   const [orders, total, webhookEvents] = await Promise.all([
-    getTransactionsPage(pageSize, offset),
-    countTransactions(),
+    getTransactionsPage(pageSize, offset, filters),
+    countTransactions(filters),
     cachedReceivedEvents(),
   ]);
   const mappedEvents = webhookEvents.map(toWebhookEvent);

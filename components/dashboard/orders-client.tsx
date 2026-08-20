@@ -13,6 +13,7 @@ import { IconChevron } from "@/components/ui/icons";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { OrderActions } from "@/components/dashboard/order-actions";
+import { OrdersFilter } from "@/components/dashboard/orders-filter";
 import { Pagination } from "@/components/ui/pagination";
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
@@ -92,6 +93,8 @@ interface Props {
   pageSize: number;
   /** Order id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
+  /** Active URL filters, preserved by pagination links. */
+  filters: { q?: string; from?: string; to?: string };
   offline: boolean;
   /** Hide money actions for the static pre-sync sample view. */
   showActions: boolean;
@@ -103,10 +106,17 @@ export function OrdersClient({
   page,
   pageSize,
   missingId = null,
+  filters,
   offline,
   showActions,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const hasFilters = !!(filters.q || filters.from || filters.to);
+  const filterParams: Record<string, string> = {
+    ...(filters.q ? { q: filters.q } : {}),
+    ...(filters.from ? { from: filters.from } : {}),
+    ...(filters.to ? { to: filters.to } : {}),
+  };
 
   function toggle(id: string) {
     setExpandedId((prev) => (prev === id ? null : id));
@@ -132,6 +142,13 @@ export function OrdersClient({
       </div>
 
       {missingId && <MissingRecordNotice id={missingId} />}
+
+      {/* Search + date filters */}
+      <OrdersFilter
+        initialQ={filters.q ?? ""}
+        initialFrom={filters.from ?? ""}
+        initialTo={filters.to ?? ""}
+      />
 
       {/* Table */}
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -169,8 +186,16 @@ export function OrdersClient({
               {orders.length === 0 && (
                 <EmptyRow
                   colSpan={showActions ? 8 : 7}
-                  message="No orders yet."
-                  hint="Create one from the Sandbox page or sync your PayPal data."
+                  message={
+                    hasFilters
+                      ? "No orders match your filters."
+                      : "No orders yet."
+                  }
+                  hint={
+                    hasFilters
+                      ? "Adjust the search or date range, or clear the filters."
+                      : "Create one from the Sandbox page or sync your PayPal data."
+                  }
                 />
               )}
               {orders.map((order) => {
@@ -271,8 +296,9 @@ export function OrdersClient({
           pageSize={pageSize}
           total={total}
           basePath="/dashboard/orders"
-          label="orders"
+          label={hasFilters ? "matching orders" : "orders"}
           hint="click a row to expand its timeline"
+          extraParams={filterParams}
         />
       </div>
     </div>

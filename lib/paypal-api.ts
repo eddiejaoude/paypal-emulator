@@ -349,6 +349,45 @@ export async function fetchPayPalWebhookEndpoints(
 }
 
 /**
+ * Register a new webhook endpoint with the PayPal app.
+ * Works offline too — the emulator serves the same route.
+ */
+export async function createPayPalWebhookEndpoint(
+  token: string,
+  url: string,
+  events: string[],
+): Promise<WebhookEndpoint> {
+  const res = await fetch(`${await getApiBase()}/v1/notifications/webhooks`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      url,
+      event_types: events.map((name) => ({ name })),
+    }),
+    cache: "no-store",
+  });
+
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw new Error(`Webhook create failed (${res.status}): ${rawText}`);
+  }
+  const raw = JSON.parse(rawText) as {
+    id: string;
+    url: string;
+    event_types?: Array<{ name: string }>;
+  };
+  return {
+    id: raw.id,
+    url: raw.url,
+    events: raw.event_types?.map((e) => e.name) ?? events,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/**
  * Delete a registered webhook endpoint from the PayPal app.
  * Called from the Studio webhooks page to clean up orphaned tunnel endpoints.
  */

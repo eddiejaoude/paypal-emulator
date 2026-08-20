@@ -8,8 +8,13 @@
  */
 
 import { revalidatePath } from "next/cache";
-import { getPayPalToken, deletePayPalWebhookEndpoint } from "@/lib/paypal-api";
-import { removeWebhookEndpoint } from "@/lib/sync-store";
+import {
+  getPayPalToken,
+  deletePayPalWebhookEndpoint,
+  createPayPalWebhookEndpoint,
+} from "@/lib/paypal-api";
+import { insertWebhookEndpoint, removeWebhookEndpoint } from "@/lib/sync-store";
+import { WEBHOOK_EVENTS } from "@/types";
 import { getTunnelState } from "@/lib/tunnel";
 import { getEvent } from "@/lib/webhook-store";
 import { toWebhookEvent } from "@/lib/event-mapping";
@@ -19,6 +24,48 @@ import type { WebhookEvent } from "@/types";
 export interface DeleteWebhookResult {
   success: boolean;
   error?: string;
+}
+
+export interface CreateWebhookResult {
+  success: boolean;
+  error?: string;
+  endpointId?: string;
+}
+
+/**
+ * Register a new webhook endpoint, subscribed to Studio's tracked event
+ * catalogue. Goes through the shared API client, so offline it registers
+ * with the emulator and online with the real PayPal app; either way the
+ * local cache gains the row immediately.
+ */
+export async function createWebhookEndpoint(
+  url: string,
+): Promise<CreateWebhookResult> {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("bad protocol");
+    }
+  } catch {
+    return { success: false, error: "Enter a valid http(s) URL." };
+  }
+
+  try {
+    const token = await getPayPalToken();
+    const endpoint = await createPayPalWebhookEndpoint(
+      token,
+      url,
+      Object.values(WEBHOOK_EVENTS),
+    );
+    await insertWebhookEndpoint(endpoint);
+    revalidatePath("/dashboard/webhooks");
+    return { success: true, endpointId: endpoint.id };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Create failed",
+    };
+  }
 }
 
 /**

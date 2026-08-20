@@ -10,6 +10,8 @@ interface PaginationProps {
   label: string;
   /** Optional extra hint shown after the count. */
   hint?: string;
+  /** Query params (e.g. active filters) to preserve in the page links. */
+  extraParams?: Record<string, string>;
 }
 
 function PagerLink({
@@ -53,11 +55,18 @@ export function Pagination({
   basePath,
   label,
   hint,
+  extraParams = {},
 }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, page), totalPages);
   const start = total === 0 ? 0 : (current - 1) * pageSize + 1;
   const end = Math.min(current * pageSize, total);
+
+  const href = (p: number) => {
+    const params = new URLSearchParams(extraParams);
+    params.set("page", String(p));
+    return `${basePath}?${params.toString()}`;
+  };
 
   return (
     <nav
@@ -74,19 +83,13 @@ export function Pagination({
       </p>
       {totalPages > 1 && (
         <div className="flex items-center gap-2.5">
-          <PagerLink
-            disabled={current <= 1}
-            href={`${basePath}?page=${current - 1}`}
-          >
+          <PagerLink disabled={current <= 1} href={href(current - 1)}>
             ← Prev
           </PagerLink>
           <span className="text-xs text-zinc-500">
             Page {current} of {totalPages}
           </span>
-          <PagerLink
-            disabled={current >= totalPages}
-            href={`${basePath}?page=${current + 1}`}
-          >
+          <PagerLink disabled={current >= totalPages} href={href(current + 1)}>
             Next →
           </PagerLink>
         </div>

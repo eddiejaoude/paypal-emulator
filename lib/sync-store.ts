@@ -241,26 +241,67 @@ export async function hasAnyTransactions(): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+/** Search / date-range filters for the Orders list. */
+export interface TransactionFilters {
+  /** Substring match against order id, customer email, and display name. */
+  q?: string;
+  /** Inclusive ISO dates (yyyy-mm-dd). */
+  from?: string;
+  to?: string;
+}
+
+function transactionWhere(filters: TransactionFilters): {
+  where: string;
+  args: (string | number)[];
+} {
+  const clauses: string[] = [];
+  const args: (string | number)[] = [];
+  if (filters.q) {
+    clauses.push("(id LIKE ? OR customer LIKE ? OR customer_name LIKE ?)");
+    const like = `%${filters.q}%`;
+    args.push(like, like, like);
+  }
+  if (filters.from) {
+    clauses.push("created_at >= ?");
+    args.push(filters.from);
+  }
+  if (filters.to) {
+    // Inclusive end date: everything before the following midnight
+    clauses.push("created_at < ?");
+    args.push(`${filters.to}T23:59:59.999Z`);
+  }
+  return {
+    where: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
+    args,
+  };
+}
+
 /** One page of transactions, newest first (uses idx_st_created_at). */
 export async function getTransactionsPage(
   limit: number,
   offset: number,
+  filters: TransactionFilters = {},
 ): Promise<Order[]> {
   await ensureSchema();
+  const { where, args } = transactionWhere(filters);
   const result = await db.execute({
-    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
+    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions ${where}
           ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-    args: [limit, offset],
+    args: [...args, limit, offset],
   });
   return result.rows.map(rowToOrder);
 }
 
-/** Total number of stored transactions. */
-export async function countTransactions(): Promise<number> {
+/** Total number of stored transactions matching the filters. */
+export async function countTransactions(
+  filters: TransactionFilters = {},
+): Promise<number> {
   await ensureSchema();
-  const result = await db.execute(
-    `SELECT COUNT(*) AS count FROM synced_transactions`,
-  );
+  const { where, args } = transactionWhere(filters);
+  const result = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM synced_transactions ${where}`,
+    args,
+  });
   return Number(result.rows[0]?.count ?? 0);
 }
 
@@ -448,6 +489,24 @@ export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
       createdAt: String(row.created_at),
     }),
   );
+}
+
+/** Insert a single endpoint (created from Studio or via the emulator). */
+export async function insertWebhookEndpoint(
+  endpoint: WebhookEndpoint,
+): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO synced_webhook_endpoints (id, url, events, created_at, raw)
+          VALUES (?, ?, ?, ?, ?)`,
+    args: [
+      endpoint.id,
+      endpoint.url,
+      JSON.stringify(endpoint.events),
+      endpoint.createdAt,
+      JSON.stringify(endpoint),
+    ],
+  });
 }
 
 /** Remove a single endpoint from the local cache (after deleting it in PayPal). */

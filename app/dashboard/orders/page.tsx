@@ -5,18 +5,32 @@ import { OrdersClient } from "@/components/dashboard/orders-client";
 
 const PAGE_SIZE = 50;
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 export default async function OrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ missing?: string; page?: string }>;
+  searchParams: Promise<{
+    missing?: string;
+    page?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+  }>;
 }) {
   // ?missing=<id> — set when an order detail page redirected here because its
   // record vanished (sync or sample/real mode switch).
-  const { missing, page: pageParam } = await searchParams;
+  const { missing, page: pageParam, q, from, to } = await searchParams;
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
+  const filters = {
+    q: q?.trim() || undefined,
+    from: from && ISO_DATE.test(from) ? from : undefined,
+    to: to && ISO_DATE.test(to) ? to : undefined,
+  };
+
   const [{ orders, total }, offline, synced] = await Promise.all([
-    listOrdersWithTimelinePage(page, PAGE_SIZE),
+    listOrdersWithTimelinePage(page, PAGE_SIZE, filters),
     isOffline(),
     hasSyncedTransactions(),
   ]);
@@ -28,6 +42,7 @@ export default async function OrdersPage({
       page={page}
       pageSize={PAGE_SIZE}
       missingId={missing ?? null}
+      filters={filters}
       offline={offline}
       // Static pre-sync sample rows (credentials set, never synced) aren't
       // real records anywhere — actions against them would just error.

@@ -13,6 +13,7 @@ import type {
 } from "@/types";
 import {
   getWebhookEventDetail,
+  createWebhookEndpoint,
   type DeleteWebhookResult,
 } from "@/app/actions/webhook";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
@@ -496,6 +497,85 @@ function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
   );
 }
 
+// ─── Add endpoint form ────────────────────────────────────────────────────────
+
+function AddEndpointForm() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    startTransition(async () => {
+      const result = await createWebhookEndpoint(url.trim());
+      if (!result.success) {
+        setError(result.error ?? "Create failed");
+        return;
+      }
+      setUrl("");
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:bg-zinc-700"
+      >
+        New endpoint
+      </button>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="flex items-start gap-2">
+      <div className="flex flex-col gap-1">
+        <input
+          type="url"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://yourapp.com/api/webhooks/paypal"
+          aria-label="New endpoint URL"
+          required
+          autoFocus
+          className="w-72 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:border-zinc-500"
+        />
+        {error && (
+          <p className="max-w-72 break-words text-[11px] text-red-400">
+            {error}
+          </p>
+        )}
+        <p className="text-[11px] text-zinc-500">
+          Subscribes to Studio&apos;s tracked event catalogue
+        </p>
+      </div>
+      <button
+        type="submit"
+        disabled={isPending}
+        className="rounded border border-blue-800/60 bg-blue-950/40 px-3 py-1.5 text-xs font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+      >
+        {isPending ? "Creating…" : "Create"}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          setError(null);
+        }}
+        className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+      >
+        Cancel
+      </button>
+    </form>
+  );
+}
+
 // ─── Endpoint card with delete ────────────────────────────────────────────────
 
 interface EndpointCardProps {
@@ -710,15 +790,18 @@ export function WebhooksClient({
 
         {/* Endpoints */}
         <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
-              Endpoints ({endpoints.length})
-            </h2>
-            {activeTunnelWebhookId && (
-              <span className="text-xs text-zinc-500">
-                Active tunnel endpoint is protected and cannot be deleted.
-              </span>
-            )}
+          <div className="mb-3 flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                Endpoints ({endpoints.length})
+              </h2>
+              {activeTunnelWebhookId && (
+                <p className="mt-1 text-xs text-zinc-500">
+                  Active tunnel endpoint is protected and cannot be deleted.
+                </p>
+              )}
+            </div>
+            <AddEndpointForm />
           </div>
           {endpoints.length === 0 ? (
             <EmptyPanel
