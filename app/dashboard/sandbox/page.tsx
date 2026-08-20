@@ -105,7 +105,17 @@ const testCards = [
   },
 ];
 
-export default async function SandboxPage() {
+export default async function SandboxPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ simulate?: string }>;
+}) {
+  // ?simulate=<event type> — deep link from the handler-coverage panel that
+  // preselects the webhook simulator's event type.
+  const { simulate } = await searchParams;
+  const initialEventType = SIMULATABLE_EVENTS.some((e) => e.value === simulate)
+    ? simulate
+    : undefined;
   const env = getEnvironment();
   const hasCredits = hasCredentials();
   const offline = await isOffline();
@@ -227,6 +237,7 @@ export default async function SandboxPage() {
           orders={orders}
           subscribers={subscribers}
           mode={offline ? "offline" : env}
+          initialEventType={initialEventType}
         />
       )}
 

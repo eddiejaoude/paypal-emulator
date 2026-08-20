@@ -155,6 +155,10 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 - **Subscriptions** — create a subscription against one of your billing plans
 - **Webhook Simulator** — fire a mock webhook event seeded with a real order or subscription from Studio. The payload contains the actual resource ID, amount, and customer email so your handler can do a real database lookup
 
+### Handler coverage report
+
+The **Webhooks** page includes a per-event-type coverage report: which of the ten must-handle event types (captures, refunds, denials, subscription lifecycle, renewals) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
+
 > The Sandbox page makes live API calls to PayPal. Make sure `PAYPAL_ENVIRONMENT=sandbox` is set so no real money moves.
 
 ---
@@ -192,6 +196,7 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 | Webhook event feed + payload inspector                     | ✅     |
 | Webhook endpoint management (view + delete)                | ✅     |
 | Webhook event resend (replay to registered endpoints)      | ✅     |
+| Handler coverage report (per-event-type 2xx verdicts)      | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
 | Integration health check                                   | ✅     |

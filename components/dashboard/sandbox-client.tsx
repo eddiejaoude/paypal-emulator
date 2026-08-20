@@ -24,6 +24,8 @@ interface Props {
   orders: Order[];
   subscribers: Subscriber[];
   mode: "offline" | "sandbox" | "live";
+  /** Preselect this event type in the webhook simulator (?simulate= links). */
+  initialEventType?: string;
 }
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
@@ -624,15 +626,19 @@ function WebhookSection({
   forwardUrl,
   orders,
   subscribers,
+  initialEventType,
 }: {
   endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   forwardUrl: string;
   orders: Order[];
   subscribers: Subscriber[];
+  initialEventType?: string;
 }) {
   const [result, setResult] = useState<SandboxResult | null>(null);
-  const [eventType, setEventType] = useState<string>(events[0]?.value ?? "");
+  const [eventType, setEventType] = useState<string>(
+    initialEventType ?? events[0]?.value ?? "",
+  );
   const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? "");
 
   const [mockPending, startMock] = useTransition();
@@ -848,6 +854,7 @@ export function SandboxClient({
   orders,
   subscribers,
   mode,
+  initialEventType,
 }: Props) {
   return (
     <div className="flex flex-col gap-5">
@@ -879,6 +886,7 @@ export function SandboxClient({
         forwardUrl={forwardUrl}
         orders={orders}
         subscribers={subscribers}
+        initialEventType={initialEventType}
       />
     </div>
   );

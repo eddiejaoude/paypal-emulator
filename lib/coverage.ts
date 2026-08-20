@@ -1,0 +1,179 @@
+import "server-only";
+
+/**
+ * Handler coverage report — which webhook event types has the developer's
+ * handler actually proven it can process?
+ *
+ * Studio already records every event it emits or receives, plus every
+ * forward attempt and its HTTP status. This module folds that into a
+ * per-type verdict against the catalogue of events a payments integration
+ * must handle. "Covered" means the forward target returned 2xx at least
+ * once for that type — not that a handler merely exists.
+ */
+
+import { getCoverageStats } from "@/lib/webhook-store";
+import { WEBHOOK_EVENTS } from "@/types";
+
+export type CoverageStatus =
+  /** The forward target accepted (2xx) this type at least once. */
+  | "covered"
+  /** Deliveries were attempted but the handler never returned 2xx. */
+  | "failing"
+  /** Events exist but were never forwarded (no STUDIO_FORWARD_URL). */
+  | "unforwarded"
+  /** No event of this type has ever been seen. */
+  | "never";
+
+export interface CoverageRow {
+  type: string;
+  /** Why an integration must handle this event. */
+  description: string;
+  /** Critical events break money-handling when missed; others are hygiene. */
+  critical: boolean;
+  status: CoverageStatus;
+  total: number;
+  accepted: number;
+  attempted: number;
+  lastAcceptedAt: string | null;
+  /** True when the Sandbox simulator can fire this type directly. */
+  simulatable: boolean;
+}
+
+/**
+ * The catalogue every row is judged against — the events PayPal integrations
+ * must handle, with the consequence of missing each one.
+ */
+const TRACKED_EVENTS: Array<{
+  type: string;
+  description: string;
+  critical: boolean;
+  simulatable: boolean;
+}> = [
+  {
+    type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+    description: "Money moved — fulfil the order",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.CAPTURE_DENIED,
+    description:
+      "Capture failed after approval — don't fulfil, notify the buyer",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+    description: "Refund issued — revoke whatever the payment bought",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.ORDER_APPROVED,
+    description: "Buyer approved — capture server-side to complete payment",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+    description: "Subscription started — grant access",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SALE_COMPLETED,
+    description: "Renewal payment (via billing_agreement_id) — extend access",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+    description: "Renewal failed — start dunning before access lapses",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+    description: "Billing paused — flag the account",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
+    description: "Subscription ended — schedule access removal",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_REACTIVATED,
+    description: "Suspended subscription resumed — restore access",
+    critical: false,
+    simulatable: false,
+  },
+];
+
+function statusFor(stat: {
+  total: number;
+  accepted: number;
+  attempted: number;
+}): CoverageStatus {
+  if (stat.accepted > 0) return "covered";
+  if (stat.attempted > 0) return "failing";
+  if (stat.total > 0) return "unforwarded";
+  return "never";
+}
+
+export interface CoverageReport {
+  rows: CoverageRow[];
+  /** Tracked types the handler has accepted at least once. */
+  coveredCount: number;
+  trackedCount: number;
+  /** Event types seen that aren't in the tracked catalogue. */
+  untracked: CoverageRow[];
+}
+
+export async function getCoverageReport(): Promise<CoverageReport> {
+  const stats = await getCoverageStats();
+  const byType = new Map(stats.map((s) => [s.type, s]));
+
+  const rows: CoverageRow[] = TRACKED_EVENTS.map((tracked) => {
+    const stat = byType.get(tracked.type) ?? {
+      total: 0,
+      accepted: 0,
+      attempted: 0,
+      lastReceivedAt: null,
+      lastAcceptedAt: null,
+    };
+    return {
+      ...tracked,
+      status: statusFor(stat),
+      total: stat.total,
+      accepted: stat.accepted,
+      attempted: stat.attempted,
+      lastAcceptedAt: stat.lastAcceptedAt,
+    };
+  });
+
+  const trackedTypes = new Set(TRACKED_EVENTS.map((t) => t.type));
+  const untracked: CoverageRow[] = stats
+    .filter((s) => !trackedTypes.has(s.type))
+    .map((s) => ({
+      type: s.type,
+      description: "Observed event type outside Studio's tracked catalogue",
+      critical: false,
+      simulatable: false,
+      status: statusFor(s),
+      total: s.total,
+      accepted: s.accepted,
+      attempted: s.attempted,
+      lastAcceptedAt: s.lastAcceptedAt,
+    }))
+    .sort((a, b) => a.type.localeCompare(b.type));
+
+  return {
+    rows,
+    coveredCount: rows.filter((r) => r.status === "covered").length,
+    trackedCount: rows.length,
+    untracked,
+  };
+}

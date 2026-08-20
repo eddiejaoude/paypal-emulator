@@ -5,6 +5,8 @@ import {
 } from "@/lib/paypal";
 import { getTunnelStatus } from "@/app/actions/tunnel";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
+import { getCoverageReport } from "@/lib/coverage";
+import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
 import { WebhooksClient } from "@/components/dashboard/webhooks-client";
 import type { WebhookEventSummary } from "@/types";
 
@@ -20,7 +22,7 @@ export default async function WebhooksPage({
   const { event, page: pageParam } = await searchParams;
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
-  const [{ events, total }, recentEvents, endpoints, tunnelState] =
+  const [{ events, total }, recentEvents, endpoints, tunnelState, coverage] =
     await Promise.all([
       listWebhookEventsPage(page, PAGE_SIZE),
       // Recent (≤200) events for the delivery stats — payloads stay on the
@@ -28,6 +30,7 @@ export default async function WebhooksPage({
       listWebhookEvents(),
       listWebhookEndpoints(),
       getTunnelStatus(),
+      getCoverageReport(),
     ]);
 
   const delivered = recentEvents.filter((e) => e.status === "DELIVERED").length;
@@ -47,6 +50,7 @@ export default async function WebhooksPage({
 
   return (
     <WebhooksClient
+      coverage={<HandlerCoverage report={coverage} />}
       events={summaries}
       total={total}
       page={page}

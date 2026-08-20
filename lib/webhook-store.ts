@@ -178,6 +178,50 @@ export async function getEventsPage(opts: {
   return result.rows.map(rowToEvent);
 }
 
+/** Per-event-type delivery aggregate for the handler coverage report. */
+export interface CoverageStat {
+  type: string;
+  /** Events of this type received/emitted (seeded samples excluded). */
+  total: number;
+  /** Events the forward target accepted (2xx). */
+  accepted: number;
+  /** Events with at least one forward attempt (accepted or not). */
+  attempted: number;
+  lastReceivedAt: string | null;
+  lastAcceptedAt: string | null;
+}
+
+/**
+ * Aggregate delivery outcomes per event type. Seeded MOCK-RCV-* samples are
+ * excluded — their pre-baked "deliveries" are fixtures, and coverage must
+ * reflect the developer's actual handler, not sample history. Emulator/
+ * simulator-fired WH-MOCK-* deliveries are real POSTs to the forward target
+ * and count.
+ */
+export async function getCoverageStats(): Promise<CoverageStat[]> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT type,
+                 COUNT(*) AS total,
+                 SUM(forwarded) AS accepted,
+                 SUM(CASE WHEN attempts != '[]' THEN 1 ELSE 0 END) AS attempted,
+                 MAX(received_at) AS last_received,
+                 MAX(CASE WHEN forwarded = 1 THEN received_at END) AS last_accepted
+          FROM webhook_events
+          WHERE id NOT LIKE ?
+          GROUP BY type`,
+    args: [`${MOCK_EVENT_ID_PREFIX}%`],
+  });
+  return result.rows.map((row) => ({
+    type: String(row.type),
+    total: Number(row.total),
+    accepted: Number(row.accepted ?? 0),
+    attempted: Number(row.attempted ?? 0),
+    lastReceivedAt: row.last_received ? String(row.last_received) : null,
+    lastAcceptedAt: row.last_accepted ? String(row.last_accepted) : null,
+  }));
+}
+
 /** Total stored events, optionally excluding seeded MOCK-RCV-* samples. */
 export async function countEvents(excludeMockSeeds = false): Promise<number> {
   await ensureSchema();

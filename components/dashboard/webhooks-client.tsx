@@ -625,6 +625,8 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
 // ─── Main client component ────────────────────────────────────────────────────
 
 interface Props {
+  /** Server-rendered handler-coverage panel (RSC passed through as a slot). */
+  coverage?: React.ReactNode;
   /** One page of events, payload-free — the drawer fetches full details. */
   events: WebhookEventSummary[];
   /** Total events across all pages. */
@@ -641,6 +643,7 @@ interface Props {
 }
 
 export function WebhooksClient({
+  coverage,
   events,
   total,
   page,
@@ -701,6 +704,9 @@ export function WebhooksClient({
             </p>
           </div>
         </div>
+
+        {/* Handler coverage (server-rendered slot) */}
+        {coverage}
 
         {/* Endpoints */}
         <section>
