@@ -493,6 +493,85 @@ export async function capturePayPalOrder(
   return { raw };
 }
 
+/** Authorize an approved AUTHORIZE-intent order via the Orders v2 API. */
+export async function authorizePayPalOrder(
+  token: string,
+  orderId: string,
+): Promise<{ raw: unknown; authorizationId: string | null }> {
+  const res = await fetch(
+    `${await getApiBase()}/v2/checkout/orders/${orderId}/authorize`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+
+  const rawText = await res.text();
+  const raw = (rawText.trim() ? JSON.parse(rawText) : {}) as {
+    purchase_units?: Array<{
+      payments?: { authorizations?: Array<{ id?: string }> };
+    }>;
+  };
+  if (!res.ok) throw new Error(`Authorize failed (${res.status}): ${rawText}`);
+
+  const authorizationId =
+    raw.purchase_units?.[0]?.payments?.authorizations?.[0]?.id ?? null;
+  return { raw, authorizationId };
+}
+
+/** Capture a previously-created authorization. */
+export async function captureAuthorizationById(
+  token: string,
+  authorizationId: string,
+): Promise<{ raw: unknown }> {
+  const res = await fetch(
+    `${await getApiBase()}/v2/payments/authorizations/${authorizationId}/capture`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+
+  const rawText = await res.text();
+  const raw = rawText.trim() ? JSON.parse(rawText) : {};
+  if (!res.ok)
+    throw new Error(`Authorization capture failed (${res.status}): ${rawText}`);
+  return { raw };
+}
+
+/** Void an authorization, releasing the reserved funds. 204 on success. */
+export async function voidAuthorizationById(
+  token: string,
+  authorizationId: string,
+): Promise<{ raw: unknown }> {
+  const res = await fetch(
+    `${await getApiBase()}/v2/payments/authorizations/${authorizationId}/void`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Void failed (${res.status}): ${text}`);
+  }
+  // 204 No Content on success
+  return { raw: { message: "Authorization voided — funds released." } };
+}
+
 // ─── Sandbox — Subscriptions v1 ──────────────────────────────────────────────
 // The Subscriptions API only exists as v1 (/v1/billing/subscriptions) —
 // there is no v2, even though Orders is v2.

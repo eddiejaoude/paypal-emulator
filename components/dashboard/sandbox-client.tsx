@@ -9,6 +9,9 @@ import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
+  sandboxAuthorizeOrder,
+  sandboxCaptureAuthorization,
+  sandboxVoidAuthorization,
   sandboxCreateSubscription,
   sandboxSimulateWebhook,
   sandboxFireMockWebhook,
@@ -328,14 +331,21 @@ function OrdersSection() {
     null,
   );
   const [captureOrderId, setCaptureOrderId] = useState("");
+  const [authorizationId, setAuthorizationId] = useState("");
   const [activeResult, setActiveResult] = useState<SandboxResult | null>(null);
 
   const [amount, setAmount] = useState("10.00");
   const [currency, setCurrency] = useState("USD");
   const [intent, setIntent] = useState<"CAPTURE" | "AUTHORIZE">("CAPTURE");
+  // The intent of the LAST CREATED order — step 2 follows the order that
+  // exists, not whatever the intent select currently shows.
+  const [createdIntent, setCreatedIntent] = useState<"CAPTURE" | "AUTHORIZE">(
+    "CAPTURE",
+  );
 
   const [createPending, startCreate] = useTransition();
   const [capturePending, startCapture] = useTransition();
+  const [authPending, startAuth] = useTransition();
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -343,9 +353,12 @@ function OrdersSection() {
       const res = await sandboxCreateOrder(amount, currency, intent);
       setCreateResult(res);
       setActiveResult(res);
-      // Auto-fill the order ID for the capture step
+      // Auto-fill the order ID for the next step
       if (res.success && res.meta?.orderId) {
         setCaptureOrderId(res.meta.orderId);
+        setCreatedIntent(intent);
+        setAuthorizationId("");
+        setCaptureResult(null);
       }
       if (res.success) router.refresh();
     });
@@ -361,10 +374,34 @@ function OrdersSection() {
     });
   }
 
+  function handleAuthorize(e: React.FormEvent) {
+    e.preventDefault();
+    startCapture(async () => {
+      const res = await sandboxAuthorizeOrder(captureOrderId);
+      setCaptureResult(res);
+      setActiveResult(res);
+      if (res.success && res.meta?.authorizationId) {
+        setAuthorizationId(res.meta.authorizationId);
+      }
+      if (res.success) router.refresh();
+    });
+  }
+
+  function runAuthorizationAction(action: "capture" | "void") {
+    startAuth(async () => {
+      const res =
+        action === "capture"
+          ? await sandboxCaptureAuthorization(authorizationId)
+          : await sandboxVoidAuthorization(authorizationId);
+      setActiveResult(res);
+      if (res.success) router.refresh();
+    });
+  }
+
   return (
     <SandboxSection
       title="Orders"
-      description="Create and capture payments via the Orders v2 API. The typical flow: create → buyer approves → capture."
+      description="Create and capture payments via the Orders v2 API. CAPTURE charges on approval; AUTHORIZE reserves funds to capture or void later."
       result={activeResult}
     >
       {/* Step 1: Create */}
@@ -439,7 +476,7 @@ function OrdersSection() {
                   >
                     approve it
                   </a>{" "}
-                  then capture below.
+                  then continue below.
                 </p>
               )}
           </div>
@@ -449,12 +486,19 @@ function OrdersSection() {
       {/* Divider */}
       <div className="border-t border-zinc-800/60" />
 
-      {/* Step 2: Capture */}
+      {/* Step 2: Capture (CAPTURE intent) or Authorize (AUTHORIZE intent) */}
       <div>
         <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
-          Step 2 — Capture order
+          {createdIntent === "AUTHORIZE"
+            ? "Step 2 — Authorize order"
+            : "Step 2 — Capture order"}
         </p>
-        <form onSubmit={handleCapture} className="flex flex-col gap-3">
+        <form
+          onSubmit={
+            createdIntent === "AUTHORIZE" ? handleAuthorize : handleCapture
+          }
+          className="flex flex-col gap-3"
+        >
           <div>
             <Label htmlFor="sandbox-capture-id">Order ID</Label>
             <Input
@@ -468,18 +512,73 @@ function OrdersSection() {
           </div>
           <SubmitButton
             pending={capturePending}
-            label="POST /v2/checkout/orders/{id}/capture"
-            pendingLabel="Capturing…"
+            label={
+              createdIntent === "AUTHORIZE"
+                ? "POST /v2/checkout/orders/{id}/authorize"
+                : "POST /v2/checkout/orders/{id}/capture"
+            }
+            pendingLabel={
+              createdIntent === "AUTHORIZE" ? "Authorizing…" : "Capturing…"
+            }
           />
         </form>
         {captureResult && !captureResult.success && (
           <p className="mt-2 text-xs text-amber-500">
             {captureResult.statusCode === 422
-              ? "Capture requires the order to be in APPROVED status. Make sure your sandbox buyer has approved the order first."
-              : "Capture failed — see the response for details."}
+              ? "The order must be in APPROVED status. Make sure your sandbox buyer has approved the order first."
+              : "The call failed — see the response for details."}
           </p>
         )}
       </div>
+
+      {/* Step 3: Capture or void the authorization (AUTHORIZE intent only) */}
+      {createdIntent === "AUTHORIZE" && (
+        <>
+          <div className="border-t border-zinc-800/60" />
+          <div>
+            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+              Step 3 — Capture or void the authorization
+            </p>
+            <div className="flex flex-col gap-3">
+              <div>
+                <Label htmlFor="sandbox-auth-id">Authorization ID</Label>
+                <Input
+                  id="sandbox-auth-id"
+                  type="text"
+                  value={authorizationId}
+                  onChange={(e) => setAuthorizationId(e.target.value)}
+                  placeholder="AUTH-XXXXXX"
+                  required
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => runAuthorizationAction("capture")}
+                  disabled={authPending || !authorizationId}
+                  className="flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+                >
+                  {authPending ? "Working…" : "Capture authorization"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runAuthorizationAction("void")}
+                  disabled={authPending || !authorizationId}
+                  title="Release the reserved funds without charging"
+                  className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
+                >
+                  Void authorization
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                Capture moves the reserved funds (fires
+                PAYMENT.CAPTURE.COMPLETED); void releases them (fires
+                PAYMENT.AUTHORIZATION.VOIDED).
+              </p>
+            </div>
+          </div>
+        </>
+      )}
     </SandboxSection>
   );
 }

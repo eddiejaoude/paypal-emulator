@@ -110,6 +110,18 @@ const TRACKED_EVENTS: Array<{
     critical: false,
     simulatable: false,
   },
+  {
+    type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
+    description: "Funds reserved (intent AUTHORIZE) — schedule the capture",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
+    description: "Reservation released — nothing will be charged",
+    critical: false,
+    simulatable: true,
+  },
 ];
 
 function statusFor(stat: {

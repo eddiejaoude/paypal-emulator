@@ -21,6 +21,7 @@ import {
   updateSubscriberStatus,
 } from "@/lib/sync-store";
 import {
+  authorizationIdFor,
   captureIdFor,
   emitWebhook,
   type EmulatorResource,
@@ -198,9 +199,12 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   const order = await getTransactionById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
-  // Refunds live on the capture in real PayPal — the order stays COMPLETED.
+  // Refunds live on the capture in real PayPal — the order stays COMPLETED,
+  // and an authorized order reads COMPLETED with the authorization attached.
   const wireStatus =
-    order.status === "COMPLETED" || order.status === "REFUNDED"
+    order.status === "COMPLETED" ||
+    order.status === "REFUNDED" ||
+    order.status === "AUTHORIZED"
       ? "COMPLETED"
       : order.status === "APPROVED"
         ? "APPROVED"
@@ -219,6 +223,20 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
             currency_code: order.currency,
             value: order.amount.toFixed(2),
           },
+          ...(order.status === "AUTHORIZED" && {
+            payments: {
+              authorizations: [
+                {
+                  id: authorizationIdFor(order.id),
+                  status: "CREATED",
+                  amount: {
+                    currency_code: order.currency,
+                    value: order.amount.toFixed(2),
+                  },
+                },
+              ],
+            },
+          }),
         },
       ],
     },
@@ -228,6 +246,17 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
 async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
   const order = await getTransactionById(id);
   if (!order) return notFound(`Order ${id} not found`);
+
+  // Intent gate — capturing an AUTHORIZE-intent order directly is a
+  // different flow: authorize first, then capture the authorization.
+  if (order.intent === "AUTHORIZE") {
+    return unprocessable(
+      "UNSUPPORTED_INTENT",
+      `Order ${id} was created with intent AUTHORIZE. Call POST ` +
+        `/v2/checkout/orders/${id}/authorize, then capture the returned ` +
+        `authorization via POST /v2/payments/authorizations/{auth_id}/capture.`,
+    );
+  }
 
   // Real PayPal refuses to capture an order the buyer hasn't approved, and a
   // create → capture flow with no approval step fails 100% of the time on
@@ -351,6 +380,231 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
       payer: { email_address: order.customer },
     },
   };
+}
+
+/**
+ * Authorize an approved AUTHORIZE-intent order: reserve funds without moving
+ * them. Mirrors handleCaptureOrder's guards and magic-amount scenarios, sets
+ * the order AUTHORIZED, and fires PAYMENT.AUTHORIZATION.CREATED. The
+ * authorization id is deterministic (ORD-X → AUTH-X) so the capture/void
+ * endpoints, the webhook payload, and the wire response all agree.
+ */
+async function handleAuthorizeOrder(id: string): Promise<EmulatorResponse> {
+  const order = await getTransactionById(id);
+  if (!order) return notFound(`Order ${id} not found`);
+
+  if (order.intent !== "AUTHORIZE") {
+    return unprocessable(
+      "UNSUPPORTED_INTENT",
+      `Order ${id} was created with intent CAPTURE — call POST ` +
+        `/v2/checkout/orders/${id}/capture instead.`,
+    );
+  }
+  if (order.status === "PENDING") {
+    return unprocessable(
+      "ORDER_NOT_APPROVED",
+      `Order ${id} has not been approved by the buyer. Open the order's ` +
+        `approve link (GET /approve?token=${id}) first — offline, visiting ` +
+        `it approves instantly.`,
+    );
+  }
+  if (order.status === "AUTHORIZED" || order.status === "VOIDED") {
+    return unprocessable(
+      "ORDER_ALREADY_AUTHORIZED",
+      `Order ${id} has already been authorized (current status: ${order.status}).`,
+    );
+  }
+  if (order.status !== "APPROVED") {
+    return unprocessable(
+      "ORDER_ALREADY_CAPTURED",
+      `Order ${id} cannot be authorized — its status is ${order.status}.`,
+    );
+  }
+
+  // Failure simulation applies at the money-reserving step for this intent.
+  const scenario = failureScenarioFor(order.amount);
+  if (scenario === "instrument_declined") {
+    return unprocessable(
+      "INSTRUMENT_DECLINED",
+      `The buyer's funding instrument declined the authorization. ` +
+        `(Simulated: amounts ending .19 always decline.) Restart the ` +
+        `approval flow or create a new order with a different amount.`,
+    );
+  }
+  if (scenario === "rate_limit" && shouldFailOnce(`auth-429:${order.id}`)) {
+    return rateLimited();
+  }
+  if (scenario === "server_error" && shouldFailOnce(`auth-500:${order.id}`)) {
+    return serverError();
+  }
+  if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
+
+  await setTransactionStatus(id, "AUTHORIZED");
+  const authorizationId = authorizationIdFor(order.id);
+
+  fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_CREATED, {
+    id: order.id,
+    type: "order",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+  });
+
+  return {
+    status: 201,
+    body: {
+      id: order.id,
+      status: "COMPLETED",
+      purchase_units: [
+        {
+          payments: {
+            authorizations: [
+              {
+                id: authorizationId,
+                status: "CREATED",
+                amount: {
+                  currency_code: order.currency,
+                  value: order.amount.toFixed(2),
+                },
+                expiration_time: new Date(
+                  Date.now() + 29 * 24 * 60 * 60 * 1000,
+                ).toISOString(),
+              },
+            ],
+          },
+        },
+      ],
+      payer: { email_address: order.customer },
+    },
+  };
+}
+
+/** Resolve AUTH-X back to its order, or null for foreign/unknown ids. */
+async function orderForAuthorization(authorizationId: string) {
+  const orderId = authorizationId.startsWith("AUTH-")
+    ? `ORD-${authorizationId.slice(5)}`
+    : authorizationId;
+  return getTransactionById(orderId);
+}
+
+/**
+ * Capture a previously-created authorization — the money-moving half of the
+ * AUTHORIZE flow. Returns a Capture object (not an order), like production.
+ */
+async function handleCaptureAuthorization(
+  authorizationId: string,
+): Promise<EmulatorResponse> {
+  const order = await orderForAuthorization(authorizationId);
+  // No AUTHORIZED order behind this id → the authorization doesn't exist.
+  if (!order || order.status === "PENDING" || order.status === "APPROVED") {
+    return notFound(`Authorization ${authorizationId} not found`);
+  }
+  if (order.status === "VOIDED") {
+    return unprocessable(
+      "AUTHORIZATION_VOIDED",
+      `Authorization ${authorizationId} has been voided and can no longer be captured.`,
+    );
+  }
+  if (order.status !== "AUTHORIZED") {
+    return unprocessable(
+      "AUTHORIZATION_ALREADY_CAPTURED",
+      `Authorization ${authorizationId} has already been captured.`,
+    );
+  }
+
+  const scenario = failureScenarioFor(order.amount);
+  if (scenario === "rate_limit" && shouldFailOnce(`authcap-429:${order.id}`)) {
+    return rateLimited();
+  }
+  if (
+    scenario === "server_error" &&
+    shouldFailOnce(`authcap-500:${order.id}`)
+  ) {
+    return serverError();
+  }
+  if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
+
+  const captureId = captureIdFor(order.id);
+  const value = order.amount.toFixed(2);
+
+  if (scenario === "capture_denied") {
+    await setTransactionStatus(order.id, "DECLINED");
+    fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, {
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId,
+    });
+    return {
+      status: 201,
+      body: {
+        id: captureId,
+        status: "DECLINED",
+        amount: { currency_code: order.currency, value },
+        final_capture: true,
+        supplementary_data: { related_ids: { order_id: order.id } },
+      },
+    };
+  }
+
+  await setTransactionStatus(order.id, "COMPLETED");
+  fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
+    id: order.id,
+    type: "order",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+    captureId,
+  });
+
+  return {
+    status: 201,
+    body: {
+      id: captureId,
+      status: "COMPLETED",
+      amount: { currency_code: order.currency, value },
+      final_capture: true,
+      supplementary_data: { related_ids: { order_id: order.id } },
+    },
+  };
+}
+
+/**
+ * Void an authorization: release the reserved funds. 204 No Content on
+ * success, like production, and fires PAYMENT.AUTHORIZATION.VOIDED.
+ */
+async function handleVoidAuthorization(
+  authorizationId: string,
+): Promise<EmulatorResponse> {
+  const order = await orderForAuthorization(authorizationId);
+  if (!order || order.status === "PENDING" || order.status === "APPROVED") {
+    return notFound(`Authorization ${authorizationId} not found`);
+  }
+  if (order.status === "VOIDED") {
+    return unprocessable(
+      "AUTHORIZATION_VOIDED",
+      `Authorization ${authorizationId} has already been voided.`,
+    );
+  }
+  if (order.status !== "AUTHORIZED") {
+    return unprocessable(
+      "PREVIOUSLY_CAPTURED",
+      `Authorization ${authorizationId} has been captured and can no longer be voided.`,
+    );
+  }
+
+  await setTransactionStatus(order.id, "VOIDED");
+  fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, {
+    id: order.id,
+    type: "order",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+  });
+
+  return { status: 204, body: null };
 }
 
 async function handleRefundCapture(
@@ -681,6 +935,16 @@ export async function handleEmulatorRequest(
     return handleCaptureOrder(segments[3]);
   }
   if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments[4] === "authorize" &&
+    segments.length === 5
+  ) {
+    return handleAuthorizeOrder(segments[3]);
+  }
+  if (
     method === "GET" &&
     segments[0] === "v2" &&
     segments[1] === "checkout" &&
@@ -700,6 +964,20 @@ export async function handleEmulatorRequest(
     segments.length === 5
   ) {
     return handleRefundCapture(segments[3]);
+  }
+
+  // Authorizations (intent=AUTHORIZE flow)
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "payments" &&
+    segments[2] === "authorizations" &&
+    segments.length === 5 &&
+    (segments[4] === "capture" || segments[4] === "void")
+  ) {
+    return segments[4] === "capture"
+      ? handleCaptureAuthorization(segments[3])
+      : handleVoidAuthorization(segments[3]);
   }
 
   // Subscriptions — v1 only, exactly like the real API. Accepting v2 here

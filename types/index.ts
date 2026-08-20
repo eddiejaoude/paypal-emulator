@@ -1,9 +1,11 @@
 // PayPal order status types
 // APPROVED = buyer approved, awaiting capture (set by the emulator's /approve)
+// AUTHORIZED = funds reserved (intent AUTHORIZE), awaiting capture or void
 export type OrderStatus =
   | "COMPLETED"
   | "PENDING"
   | "APPROVED"
+  | "AUTHORIZED"
   | "VOIDED"
   | "REFUNDED"
   | "DECLINED";
@@ -197,6 +199,8 @@ export const WEBHOOK_EVENTS = {
   SUBSCRIPTION_SUSPENDED: "BILLING.SUBSCRIPTION.SUSPENDED",
   SUBSCRIPTION_PAYMENT_FAILED: "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
   SALE_COMPLETED: "PAYMENT.SALE.COMPLETED",
+  AUTHORIZATION_CREATED: "PAYMENT.AUTHORIZATION.CREATED",
+  AUTHORIZATION_VOIDED: "PAYMENT.AUTHORIZATION.VOIDED",
 } as const;
 
 export type WebhookEventType =

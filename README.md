@@ -51,6 +51,10 @@ The unhappy path is the hard part of a PayPal integration, so the emulator can s
 
 The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscriptions/{id}/suspend`, `/cancel`, `/activate` — with production's guards (only ACTIVE can suspend, only SUSPENDED can activate, cancel is terminal) and `204 No Content` responses, each firing the matching `BILLING.SUBSCRIPTION.*` webhook. The Subscriptions page adds per-subscriber buttons for these, plus two offline-only **time-travel** simulations: **Renew now** (fires `PAYMENT.SALE.COMPLETED` with `billing_agreement_id`, advances the next billing date by one plan interval) and **Fail payment** (fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` and suspends) — the renewal events production only produces on real time. With real credentials, the same buttons call the real Subscriptions API.
 
+### Authorize → capture → void
+
+Both Orders v2 intents work end-to-end. `intent: AUTHORIZE` orders follow production's flow: approve, then `POST /v2/checkout/orders/{id}/authorize` reserves the funds (fires `PAYMENT.AUTHORIZATION.CREATED`, order shows **AUTHORIZED**), then either `POST /v2/payments/authorizations/{auth_id}/capture` moves them (fires `PAYMENT.CAPTURE.COMPLETED`; the capture is refundable as usual) or `.../void` releases them with a `204` (fires `PAYMENT.AUTHORIZATION.VOIDED`). Real guards throughout: capturing an AUTHORIZE order directly is `422 UNSUPPORTED_INTENT`, capturing a voided authorization is `422 AUTHORIZATION_VOIDED`, voiding a captured one is `422 PREVIOUSLY_CAPTURED`. The Sandbox page's order tester is intent-aware and walks all three steps.
+
 ### Webhook signature verification — real, even offline
 
 Every mock delivery Studio emits is **signed** with a deterministic HMAC over the exact body (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))` with the documented key `paypal-studio-offline-signing-key`), and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Your handler's verification code — including its rejection path — works offline: verify an untampered delivery and get `SUCCESS`; tamper with the payload, transmission id, or timestamp and get `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified (`webhook_id` is accepted but not checked offline).
@@ -202,6 +206,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Webhook event resend (replay to registered endpoints)      | ✅     |
 | Handler coverage report (per-event-type 2xx verdicts)      | ✅     |
 | Signed mock deliveries + real offline verify endpoint      | ✅     |
+| Authorize → capture / void flow (intent AUTHORIZE)         | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
 | Integration health check                                   | ✅     |

@@ -282,7 +282,7 @@ export async function getCustomerTimeline(
             ? "amber"
             : order.status === "VOIDED"
               ? "zinc"
-              : order.status === "APPROVED"
+              : order.status === "APPROVED" || order.status === "AUTHORIZED"
                 ? "blue"
                 : "amber";
 
@@ -297,7 +297,9 @@ export async function getCustomerTimeline(
               ? "Authorization voided"
               : order.status === "APPROVED"
                 ? "Order approved — awaiting capture"
-                : "Order pending approval";
+                : order.status === "AUTHORIZED"
+                  ? "Payment authorized — awaiting capture or void"
+                  : "Order pending approval";
 
     events.push({
       id: `order-${order.id}`,
@@ -566,6 +568,13 @@ function buildTimeline(
       detail: "Card declined by issuer",
       timestamp: order.createdAt,
       type: "error",
+    });
+  } else if (order.status === "AUTHORIZED") {
+    events.push({
+      label: "Payment authorized",
+      detail: "Funds reserved — capture or void the authorization",
+      timestamp: order.createdAt,
+      type: "info",
     });
   } else if (order.status === "APPROVED") {
     events.push({

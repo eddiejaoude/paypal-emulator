@@ -5,6 +5,9 @@ import {
   getPayPalToken,
   createPayPalOrder,
   capturePayPalOrder,
+  authorizePayPalOrder,
+  captureAuthorizationById,
+  voidAuthorizationById,
   createPayPalSubscription,
   simulatePayPalWebhook,
 } from "@/lib/paypal-api";
@@ -108,6 +111,103 @@ export async function sandboxCaptureOrder(
       method: "POST",
       error: message,
       statusCode: statusMatch ? Number(statusMatch[1]) : undefined,
+    };
+  }
+}
+
+/** Recover an HTTP status from "X failed (nnn): ..." error strings. */
+function statusFromError(message: string): number | undefined {
+  const match = message.match(/\((\d{3})\)/);
+  return match ? Number(match[1]) : undefined;
+}
+
+/**
+ * Authorize an approved AUTHORIZE-intent order — the funds-reserving half of
+ * the authorize → capture/void flow.
+ */
+export async function sandboxAuthorizeOrder(
+  orderId: string,
+): Promise<SandboxResult> {
+  const endpoint = `/v2/checkout/orders/${orderId}/authorize`;
+  try {
+    const token = await getPayPalToken();
+    const { raw, authorizationId } = await authorizePayPalOrder(token, orderId);
+    revalidatePath("/dashboard", "layout");
+    return {
+      success: true,
+      endpoint,
+      method: "POST",
+      requestBody: {},
+      responseBody: raw,
+      statusCode: 201,
+      meta: authorizationId ? { authorizationId } : undefined,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return {
+      success: false,
+      endpoint,
+      method: "POST",
+      error: message,
+      statusCode: statusFromError(message),
+    };
+  }
+}
+
+/** Capture a previously-created authorization (moves the reserved funds). */
+export async function sandboxCaptureAuthorization(
+  authorizationId: string,
+): Promise<SandboxResult> {
+  const endpoint = `/v2/payments/authorizations/${authorizationId}/capture`;
+  try {
+    const token = await getPayPalToken();
+    const { raw } = await captureAuthorizationById(token, authorizationId);
+    revalidatePath("/dashboard", "layout");
+    return {
+      success: true,
+      endpoint,
+      method: "POST",
+      requestBody: {},
+      responseBody: raw,
+      statusCode: 201,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return {
+      success: false,
+      endpoint,
+      method: "POST",
+      error: message,
+      statusCode: statusFromError(message),
+    };
+  }
+}
+
+/** Void an authorization (releases the reserved funds). */
+export async function sandboxVoidAuthorization(
+  authorizationId: string,
+): Promise<SandboxResult> {
+  const endpoint = `/v2/payments/authorizations/${authorizationId}/void`;
+  try {
+    const token = await getPayPalToken();
+    const { raw } = await voidAuthorizationById(token, authorizationId);
+    revalidatePath("/dashboard", "layout");
+    return {
+      success: true,
+      endpoint,
+      method: "POST",
+      requestBody: {},
+      responseBody: raw,
+      statusCode: 204,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return {
+      success: false,
+      endpoint,
+      method: "POST",
+      error: message,
+      statusCode: statusFromError(message),
     };
   }
 }

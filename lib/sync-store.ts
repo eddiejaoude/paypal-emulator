@@ -46,6 +46,7 @@ const ORDER_STATUSES: readonly Order["status"][] = [
   "COMPLETED",
   "PENDING",
   "APPROVED",
+  "AUTHORIZED",
   "VOIDED",
   "REFUNDED",
   "DECLINED",

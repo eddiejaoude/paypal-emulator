@@ -37,7 +37,7 @@ test.describe("Sandbox page", () => {
     // Step 2: capture before approval — the emulator teaches the real 422
     await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
     await expect(
-      page.getByText(/Capture requires the order to be in APPROVED status/),
+      page.getByText(/The order must be in APPROVED status/),
     ).toBeVisible();
 
     // Approve (offline approval is instant) and capture again

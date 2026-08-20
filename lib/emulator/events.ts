@@ -61,6 +61,11 @@ export function captureIdFor(orderId: string): string {
   return orderId.startsWith("ORD-") ? `CAP-${orderId.slice(4)}` : orderId;
 }
 
+/** Deterministic authorization id (ORD-X → AUTH-X), mirroring captureIdFor. */
+export function authorizationIdFor(orderId: string): string {
+  return orderId.startsWith("ORD-") ? `AUTH-${orderId.slice(4)}` : orderId;
+}
+
 // ─── Payload builders ───────────────────────────────────────────────────────────
 
 /**
@@ -140,6 +145,35 @@ export function buildResourcePayload(
             rel: "capture",
             href: `https://api.sandbox.paypal.com/v2/checkout/orders/${id}/capture`,
             method: "POST",
+          },
+        ],
+      },
+    };
+  }
+
+  // ── Authorization events (intent=AUTHORIZE flow) ─────────────────────────
+  // Like captures: resource.id is the AUTHORIZATION id; the order id travels
+  // in supplementary_data.related_ids.order_id.
+  if (eventType.startsWith("PAYMENT.AUTHORIZATION.")) {
+    const authorizationId = authorizationIdFor(id);
+    const authStatus = eventType.includes("VOIDED") ? "VOIDED" : "CREATED";
+    return {
+      resourceType: "authorization",
+      payload: {
+        id: authorizationId,
+        status: authStatus,
+        amount: { value: amount.toFixed(2), currency_code: currency },
+        ...(authorizationId !== id && {
+          supplementary_data: { related_ids: { order_id: id } },
+        }),
+        expiration_time: new Date(
+          Date.now() + 29 * 24 * 60 * 60 * 1000,
+        ).toISOString(),
+        links: [
+          {
+            rel: "self",
+            href: `https://api.sandbox.paypal.com/v2/payments/authorizations/${authorizationId}`,
+            method: "GET",
           },
         ],
       },

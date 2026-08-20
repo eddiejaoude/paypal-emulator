@@ -28,6 +28,8 @@ export const SIMULATABLE_EVENTS = [
     label: "Subscription Payment Failed",
   },
   { value: "PAYMENT.SALE.COMPLETED", label: "Sale Completed" },
+  { value: "PAYMENT.AUTHORIZATION.CREATED", label: "Authorization Created" },
+  { value: "PAYMENT.AUTHORIZATION.VOIDED", label: "Authorization Voided" },
 ] as const;
 
 export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
