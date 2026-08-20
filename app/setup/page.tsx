@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
 const TOTAL_STEPS = 4;
@@ -321,6 +321,64 @@ function Step2({
   );
 }
 
+/**
+ * Live check: has the server actually picked up the credentials? The wizard
+ * never writes anything itself — without this, "Go to Dashboard" implied
+ * completion even if the user skipped creating .env.local or never restarted.
+ * Polling survives the required dev-server restart: requests fail while it's
+ * down, then flip to "detected" as soon as it's back with the new env.
+ */
+function CredentialProbe() {
+  const [state, setState] = useState<"checking" | "detected" | "missing">(
+    "checking",
+  );
+
+  const check = useCallback(async () => {
+    try {
+      const res = await fetch("/api/studio/sync-status", {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as { hasCredentials?: boolean };
+      setState(data.hasCredentials ? "detected" : "missing");
+    } catch {
+      // Server restarting — keep the current state and try again shortly
+    }
+  }, []);
+
+  useEffect(() => {
+    // `check` only calls setState after an `await`, so there is no synchronous
+    // state update / cascading render here — a standard poll-on-mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void check();
+    const id = setInterval(() => void check(), 5_000);
+    return () => clearInterval(id);
+  }, [check]);
+
+  if (state === "detected") {
+    return (
+      <div className="flex items-start gap-2.5 rounded-lg border border-green-900/40 bg-green-950/20 px-4 py-3">
+        <span className="mt-0.5 text-green-400">
+          <IconCheck />
+        </span>
+        <p className="text-xs text-green-400">
+          Credentials detected — Studio picked them up. You&apos;re ready to go.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
+      <span className="mt-0.5 h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-amber-400" />
+      <p className="text-xs text-amber-300">
+        {state === "checking"
+          ? "Checking whether Studio can see your credentials…"
+          : "Not detected yet — Studio still can't see PAYPAL_CLIENT_ID. Complete the steps above (including the restart); this check updates automatically."}
+      </p>
+    </div>
+  );
+}
+
 function Step3({
   clientId,
   clientSecret,
@@ -400,6 +458,8 @@ function Step3({
           pick up changes to <code className="font-mono">.env.local</code>.
         </p>
       </div>
+
+      <CredentialProbe />
     </div>
   );
 }

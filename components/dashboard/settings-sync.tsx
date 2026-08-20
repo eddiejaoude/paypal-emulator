@@ -25,8 +25,13 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   }
 
   function handleSaveDays() {
+    // Clamp to the server's 1–31 rule BEFORE saving and reflect the clamped
+    // value in the input — otherwise typing 45 showed "Saved ✓" while the
+    // server silently stored 31 and the UI kept displaying 45.
+    const clamped = Math.max(1, Math.min(31, Math.round(days) || 7));
     startTransition(async () => {
-      await updateSyncDays(days);
+      await updateSyncDays(clamped);
+      setDays(clamped);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     });

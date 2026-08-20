@@ -27,6 +27,44 @@ export interface SyncMeta {
   recordCount: number;
 }
 
+// ─── Row validation ──────────────────────────────────────────────────────────
+//
+// Rows are self-written, but a bare `as` cast would let a value written by an
+// older build masquerade as a valid union member and surface as broken UI far
+// from the cause. Unknown values fall back to a safe default instead.
+
+function parseEnum<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  const s = String(value);
+  return (allowed as readonly string[]).includes(s) ? (s as T) : fallback;
+}
+
+const ORDER_STATUSES: readonly Order["status"][] = [
+  "COMPLETED",
+  "PENDING",
+  "APPROVED",
+  "VOIDED",
+  "REFUNDED",
+  "DECLINED",
+];
+const ORDER_INTENTS: readonly Order["intent"][] = ["CAPTURE", "AUTHORIZE"];
+const PLAN_STATUSES: readonly BillingPlan["status"][] = ["ACTIVE", "INACTIVE"];
+const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
+  "MONTH",
+  "YEAR",
+  "WEEK",
+  "DAY",
+];
+const SUBSCRIBER_STATUSES: readonly Subscriber["status"][] = [
+  "ACTIVE",
+  "SUSPENDED",
+  "CANCELLED",
+  "PENDING",
+];
+
 // ─── Sync metadata ────────────────────────────────────────────────────────────
 
 const ALL_TYPES: SyncDataType[] = [
@@ -176,13 +214,13 @@ const ORDER_COLUMNS =
 function rowToOrder(row: Row): Order {
   return {
     id: String(row.id),
-    status: String(row.status) as Order["status"],
+    status: parseEnum(row.status, ORDER_STATUSES, "PENDING"),
     amount: Number(row.amount),
     currency: String(row.currency),
     customer: String(row.customer),
     customerName: row.customer_name ? String(row.customer_name) : undefined,
     createdAt: String(row.created_at),
-    intent: String(row.intent) as Order["intent"],
+    intent: parseEnum(row.intent, ORDER_INTENTS, "CAPTURE"),
   };
 }
 
@@ -352,10 +390,10 @@ export async function getSyncedPlans(): Promise<BillingPlan[]> {
       description: String(row.description),
       price: Number(row.price),
       currency: String(row.currency),
-      interval: String(row.interval_unit) as BillingPlan["interval"],
+      interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
       intervalCount: Number(row.interval_count),
       subscribers: Number(row.subscribers),
-      status: String(row.status) as BillingPlan["status"],
+      status: parseEnum(row.status, PLAN_STATUSES, "INACTIVE"),
       createdAt: String(row.created_at),
     }),
   );
@@ -438,7 +476,7 @@ export async function getSubscribers(): Promise<Subscriber[]> {
       planId: String(row.plan_id),
       planName: String(row.plan_name),
       email: String(row.email),
-      status: String(row.status) as Subscriber["status"],
+      status: parseEnum(row.status, SUBSCRIBER_STATUSES, "PENDING"),
       nextBillingDate: String(row.next_billing_date),
       amount: Number(row.amount),
       currency: String(row.currency),
@@ -556,7 +594,7 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
       counts: JSON.parse(String(row.counts)) as Partial<
         Record<SyncDataType, number>
       >,
-      kind: (row.kind as "sync" | "mock_load" | null) ?? "sync",
+      kind: parseEnum(row.kind, ["sync", "mock_load"] as const, "sync"),
     }),
   );
 }

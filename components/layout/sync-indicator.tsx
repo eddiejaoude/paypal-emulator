@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { syncAll, syncDataType } from "@/app/actions/sync";
 import type { SyncStatus } from "@/app/api/studio/sync-status/route";
 import type { SyncDataType } from "@/lib/sync-store";
@@ -358,13 +359,13 @@ export function SyncIndicator() {
               </svg>
               Window: last {status?.syncDays ?? 7} days
             </div>
-            <a
+            <Link
               href="/dashboard/settings"
               className="text-[10px] text-zinc-500 transition-colors hover:text-zinc-300"
               onClick={() => setOpen(false)}
             >
               Settings →
-            </a>
+            </Link>
           </div>
 
           {/* Error message — readable size; raw API text stays available but

@@ -364,7 +364,7 @@ interface SidebarProps {
 export function Sidebar({
   environment = "sandbox",
   credSet = 0,
-  credTotal = 4,
+  credTotal = 2,
   activityItems = [],
 }: SidebarProps) {
   const pathname = usePathname();
@@ -471,9 +471,18 @@ export function Sidebar({
           </span>
         </div>
 
-        {/* Settings link with credential status badge */}
+        {/* Settings link with credential status badge.
+            No credentials at all (offline mode) is a supported state → neutral
+            chip; only a half-configured pair is a genuine warning. */}
         <Link
           href="/dashboard/settings"
+          title={
+            credSet === credTotal
+              ? "PayPal credentials configured (Client ID + Secret)"
+              : credSet > 0
+                ? "Credentials incomplete — one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is missing"
+                : "No PayPal credentials — Studio runs offline against the built-in emulator. Add them in .env.local to go online."
+          }
           className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
         >
           <IconSettings />
@@ -482,12 +491,16 @@ export function Sidebar({
             className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
               credSet === credTotal
                 ? "border-green-900 bg-green-950 text-green-400"
-                : credSet >= Math.ceil(credTotal / 2)
+                : credSet > 0
                   ? "border-amber-900 bg-amber-950 text-amber-400"
-                  : "border-red-900 bg-red-950 text-red-400"
+                  : "border-zinc-700 bg-zinc-800 text-zinc-400"
             }`}
           >
-            {credSet}/{credTotal}
+            {credSet === credTotal
+              ? "keys ✓"
+              : credSet > 0
+                ? "keys ½"
+                : "no keys"}
           </span>
         </Link>
       </div>

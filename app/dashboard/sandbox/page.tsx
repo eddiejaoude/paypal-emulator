@@ -32,7 +32,11 @@ export const SIMULATABLE_EVENTS = [
 
 export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
 
-const sandboxAccounts = [
+// Illustrative accounts for OFFLINE mode only — the emulator needs no login,
+// so these just explain the two roles. With real credentials, the section
+// points at the developer's actual sandbox accounts instead (different
+// emails!), so nobody tries to log in with these example addresses.
+const exampleAccounts = [
   {
     type: "Business",
     email: "sb-merchant@business.example.com",
@@ -196,21 +200,44 @@ export default async function SandboxPage() {
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Sandbox Accounts
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {sandboxAccounts.map((account) => (
-            <div
-              key={account.type}
-              className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
-            >
-              <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
-                {account.type}
-              </span>
-              <p className="mt-3 font-mono text-sm text-zinc-200">
-                {account.email}
+        {offline ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {exampleAccounts.map((account) => (
+              <div
+                key={account.type}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
+                    {account.type}
+                  </span>
+                  <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
+                    Example
+                  </span>
+                </div>
+                <p className="mt-3 font-mono text-sm text-zinc-200">
+                  {account.email}
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">{account.note}</p>
+                <p className="mt-4 text-xs text-zinc-500">
+                  Offline mode needs no login — the approve link acts as the
+                  buyer. These illustrate the two roles you&apos;ll have on real
+                  sandbox.
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          // Real credentials: the developer's actual accounts (different
+          // emails than any example) live on the Accounts page.
+          <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 p-5">
+            <div>
+              <p className="text-sm text-zinc-300">
+                Your app&apos;s real sandbox buyer and business accounts are on
+                the Accounts page.
               </p>
-              <p className="mt-1 text-xs text-zinc-500">{account.note}</p>
-              <p className="mt-4 text-xs text-zinc-500">
-                Manage at{" "}
+              <p className="mt-1 text-xs text-zinc-500">
+                Passwords are managed at{" "}
                 <a
                   href="https://developer.paypal.com/dashboard/accounts"
                   target="_blank"
@@ -219,10 +246,17 @@ export default async function SandboxPage() {
                 >
                   developer.paypal.com/dashboard/accounts
                 </a>
+                .
               </p>
             </div>
-          ))}
-        </div>
+            <Link
+              href="/dashboard/accounts"
+              className="flex-shrink-0 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+            >
+              View accounts →
+            </Link>
+          </div>
+        )}
       </section>
 
       {/* Reference: Test cards */}

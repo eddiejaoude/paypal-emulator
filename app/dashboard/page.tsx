@@ -174,12 +174,12 @@ export default async function OverviewPage() {
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <h2 className="text-sm font-medium text-zinc-50">Webhook Events</h2>
-            <a
+            <Link
               href="/dashboard/webhooks"
               className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
             >
               View all →
-            </a>
+            </Link>
           </div>
           <ul className="divide-y divide-zinc-800">
             {recentEvents.length === 0 && (
@@ -189,8 +189,9 @@ export default async function OverviewPage() {
             )}
             {recentEvents.map((event) => (
               <li key={event.id}>
+                {/* Deep-link straight into this event's payload drawer */}
                 <Link
-                  href="/dashboard/webhooks"
+                  href={`/dashboard/webhooks?event=${encodeURIComponent(event.id)}`}
                   className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                 >
                   <div>

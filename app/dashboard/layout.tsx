@@ -6,7 +6,6 @@ import {
   hasCredentials,
   getClientId,
   hasSecret,
-  hasForwardUrl,
   isOffline,
 } from "@/lib/env";
 import { getAllSyncMeta } from "@/lib/sync-store";
@@ -187,14 +186,11 @@ export default async function DashboardLayout({
   // and the emulator has data to serve. Idempotent — only seeds when empty.
   if (offline) await ensureOfflineSeed();
 
-  // Mirror the four CredentialRow items shown on the Settings page
-  const credSet = [
-    !!getClientId(),
-    hasSecret(),
-    true /* PAYPAL_ENVIRONMENT always set */,
-    hasForwardUrl(),
-  ].filter(Boolean).length;
-  const credTotal = 4;
+  // Only the two real credentials count — PAYPAL_ENVIRONMENT is always set
+  // and the forward URL is optional, so including them made the fraction
+  // meaningless (a red "1/4" in fully-supported offline mode).
+  const credSet = [!!getClientId(), hasSecret()].filter(Boolean).length;
+  const credTotal = 2;
 
   // Read sync meta when offline (seeded) or when credentials are present.
   const syncMeta =
