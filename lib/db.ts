@@ -130,6 +130,23 @@ export async function ensureSchema(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS idx_sub_plan_id    ON subscribers (plan_id)`,
       `CREATE INDEX IF NOT EXISTS idx_sub_created_at ON subscribers (created_at DESC)`,
 
+      // Disputes — offline-simulated Customer Disputes v1 records
+      `CREATE TABLE IF NOT EXISTS disputes (
+        id               TEXT PRIMARY KEY,
+        transaction_id   TEXT NOT NULL,
+        order_id         TEXT NOT NULL,
+        reason           TEXT NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'WAITING_FOR_SELLER_RESPONSE',
+        life_cycle_stage TEXT NOT NULL DEFAULT 'INQUIRY',
+        outcome          TEXT,
+        amount           REAL NOT NULL DEFAULT 0,
+        currency         TEXT NOT NULL DEFAULT 'USD',
+        customer         TEXT NOT NULL DEFAULT '',
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_disp_updated_at ON disputes (updated_at DESC)`,
+
       // Sync run history — one row per syncAll() / loadMockData() call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,

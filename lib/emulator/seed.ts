@@ -29,6 +29,7 @@ import {
   addSyncRun,
 } from "@/lib/sync-store";
 import { addEvent, clearAllEvents } from "@/lib/webhook-store";
+import { clearDisputes, insertDispute } from "@/lib/dispute-store";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
@@ -61,6 +62,39 @@ export async function seedOfflineData(): Promise<void> {
     await addEvent(event).catch(() => undefined);
   }
   await setSyncMeta("webhook_events", SAMPLE_RECEIVED_EVENTS.length);
+
+  // Sample disputes: one awaiting a response against the captured sample
+  // order, and one resolved in the buyer's favour — which is WHY the seeded
+  // ORD-5V2N8Y shows as REFUNDED.
+  await clearDisputes();
+  const dayMs = 86_400_000;
+  await insertDispute({
+    id: "PP-D-SAMPLE-01",
+    transactionId: "CAP-8F3K2P",
+    orderId: "ORD-8F3K2P",
+    reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+    status: "WAITING_FOR_SELLER_RESPONSE",
+    lifeCycleStage: "INQUIRY",
+    amount: 149.99,
+    currency: "USD",
+    customer: "sarah.chen@email.com",
+    createdAt: new Date(Date.now() - dayMs).toISOString(),
+    updatedAt: new Date(Date.now() - dayMs).toISOString(),
+  });
+  await insertDispute({
+    id: "PP-D-SAMPLE-02",
+    transactionId: "CAP-5V2N8Y",
+    orderId: "ORD-5V2N8Y",
+    reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
+    status: "RESOLVED",
+    lifeCycleStage: "CHARGEBACK",
+    outcome: "RESOLVED_BUYER_FAVOUR",
+    amount: 89.0,
+    currency: "USD",
+    customer: "marcus.obi@email.com",
+    createdAt: new Date(Date.now() - 6 * dayMs).toISOString(),
+    updatedAt: new Date(Date.now() - 5 * dayMs).toISOString(),
+  });
 
   await addSyncRun({
     id: `seed-${Date.now()}`,

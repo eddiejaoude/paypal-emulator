@@ -21,6 +21,9 @@ import "server-only";
  *        retry succeeds.
  *   .99  Slow response — capture succeeds after an 8s delay, so client
  *        timeout/abort handling can be exercised.
+ *   .79  Disputed — capture succeeds, then the buyer immediately opens a
+ *        dispute: CUSTOMER.DISPUTE.CREATED fires and the dispute appears on
+ *        the Disputes page.
  *
  * Any other cents value behaves normally. Scenarios only exist offline (the
  * emulator refuses to run against real data).
@@ -31,7 +34,8 @@ export type FailureScenario =
   | "capture_denied"
   | "rate_limit"
   | "server_error"
-  | "slow";
+  | "slow"
+  | "dispute";
 
 const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
   19: "instrument_declined",
@@ -39,6 +43,9 @@ const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
   29: "rate_limit",
   59: "server_error",
   99: "slow",
+  // .79: capture succeeds, then the buyer disputes it — fires
+  // CUSTOMER.DISPUTE.CREATED so the dispute-handling path is exercisable.
+  79: "dispute",
 };
 
 /** How long a `.99` capture stalls before succeeding. */

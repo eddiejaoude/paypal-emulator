@@ -201,6 +201,9 @@ export const WEBHOOK_EVENTS = {
   SALE_COMPLETED: "PAYMENT.SALE.COMPLETED",
   AUTHORIZATION_CREATED: "PAYMENT.AUTHORIZATION.CREATED",
   AUTHORIZATION_VOIDED: "PAYMENT.AUTHORIZATION.VOIDED",
+  DISPUTE_CREATED: "CUSTOMER.DISPUTE.CREATED",
+  DISPUTE_UPDATED: "CUSTOMER.DISPUTE.UPDATED",
+  DISPUTE_RESOLVED: "CUSTOMER.DISPUTE.RESOLVED",
 } as const;
 
 export type WebhookEventType =
@@ -209,3 +212,45 @@ export type WebhookEventType =
 // Payload-free WebhookEvent for list views — the drawer fetches the full
 // event (with payload) on demand via getWebhookEventDetail.
 export type WebhookEventSummary = Omit<WebhookEvent, "payload">;
+
+// ─── Disputes ────────────────────────────────────────────────────────────────
+//
+// Modelled on PayPal's Customer Disputes v1 shapes (reasons, statuses,
+// lifecycle stages, and outcomes use PayPal's real enum values).
+
+export type DisputeReason =
+  | "MERCHANDISE_OR_SERVICE_NOT_RECEIVED"
+  | "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED"
+  | "UNAUTHORISED"
+  | "CREDIT_NOT_PROCESSED"
+  | "DUPLICATE_TRANSACTION"
+  | "INCORRECT_AMOUNT"
+  | "OTHER";
+
+export type DisputeStatus =
+  | "WAITING_FOR_SELLER_RESPONSE"
+  | "WAITING_FOR_BUYER_RESPONSE"
+  | "UNDER_REVIEW"
+  | "RESOLVED";
+
+export type DisputeStage = "INQUIRY" | "CHARGEBACK";
+
+export type DisputeOutcome = "RESOLVED_BUYER_FAVOUR" | "RESOLVED_SELLER_FAVOUR";
+
+export interface Dispute {
+  /** PayPal-style dispute id (PP-D-…). */
+  id: string;
+  /** The disputed capture/transaction id. */
+  transactionId: string;
+  /** The underlying order id (for linking in the UI). */
+  orderId: string;
+  reason: DisputeReason;
+  status: DisputeStatus;
+  lifeCycleStage: DisputeStage;
+  outcome?: DisputeOutcome;
+  amount: number;
+  currency: string;
+  customer: string;
+  createdAt: string;
+  updatedAt: string;
+}

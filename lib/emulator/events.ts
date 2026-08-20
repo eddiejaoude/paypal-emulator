@@ -40,6 +40,12 @@ import type { Subscriber } from "@/types";
 export interface EmulatorResource {
   id: string;
   type: "order" | "subscription";
+  /** Dispute fields (CUSTOMER.DISPUTE.* events). */
+  disputeId?: string;
+  disputeReason?: string;
+  disputeStatus?: string;
+  disputeStage?: string;
+  disputeOutcome?: string;
   amount?: number;
   currency?: string;
   customer?: string; // order customer email / subscriber email
@@ -173,6 +179,42 @@ export function buildResourcePayload(
           {
             rel: "self",
             href: `https://api.sandbox.paypal.com/v2/payments/authorizations/${authorizationId}`,
+            method: "GET",
+          },
+        ],
+      },
+    };
+  }
+
+  // ── Dispute events (Customer Disputes v1) ────────────────────────────────
+  // Faithful shape: the dispute id lives in dispute_id and the disputed
+  // capture id in disputed_transactions[].seller_transaction_id. A plain id
+  // field is added too so Studio's own event feed can show a resource id.
+  if (eventType.startsWith("CUSTOMER.DISPUTE.")) {
+    const disputeId = resource?.disputeId ?? `PP-D-MOCK-${Date.now()}`;
+    return {
+      resourceType: "dispute",
+      payload: {
+        id: disputeId,
+        dispute_id: disputeId,
+        reason:
+          resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+        status: resource?.disputeStatus ?? "WAITING_FOR_SELLER_RESPONSE",
+        dispute_life_cycle_stage: resource?.disputeStage ?? "INQUIRY",
+        ...(resource?.disputeOutcome && {
+          dispute_outcome: { outcome_code: resource.disputeOutcome },
+        }),
+        dispute_amount: { value: amount.toFixed(2), currency_code: currency },
+        disputed_transactions: [
+          {
+            seller_transaction_id: captureIdFor(id),
+            buyer: { email: customer },
+          },
+        ],
+        links: [
+          {
+            rel: "self",
+            href: `https://api.sandbox.paypal.com/v1/customer/disputes/${disputeId}`,
             method: "GET",
           },
         ],

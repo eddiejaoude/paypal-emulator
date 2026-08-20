@@ -37,6 +37,14 @@ import {
 } from "@/lib/emulator/failures";
 import { verifyWebhookDelivery } from "@/lib/emulator/signature";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
+import {
+  insertDispute,
+  getDisputes,
+  getDisputeById,
+  updateDispute,
+  isDisputeReason,
+} from "@/lib/dispute-store";
+import type { Dispute, DisputeReason } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
@@ -365,6 +373,14 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     captureId,
   });
 
+  // Magic .79: the buyer disputes the fresh capture immediately.
+  if (scenario === "dispute") {
+    openDisputeForOrder(
+      { ...order, status: "COMPLETED" },
+      "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+    ).catch(() => undefined);
+  }
+
   return {
     status: 201,
     body: {
@@ -565,6 +581,14 @@ async function handleCaptureAuthorization(
     customer: order.customer,
     captureId,
   });
+
+  // Magic .79 applies to authorization captures too.
+  if (scenario === "dispute") {
+    openDisputeForOrder(
+      { ...order, status: "COMPLETED" },
+      "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+    ).catch(() => undefined);
+  }
 
   return {
     status: 201,
@@ -899,6 +923,166 @@ async function handleApprove(
   };
 }
 
+// ─── Disputes (Customer Disputes v1) ─────────────────────────────────────────
+//
+// Buyers create real disputes, so there is no create API to mirror — Studio
+// opens simulated ones (the .79 magic amount, or the Disputes page). The
+// read/act surface matches production: list, get, accept-claim, and the
+// sandbox-only adjudicate endpoint for settling either way.
+
+function disputeToWire(d: Dispute): Record<string, unknown> {
+  return {
+    dispute_id: d.id,
+    reason: d.reason,
+    status: d.status,
+    dispute_life_cycle_stage: d.lifeCycleStage,
+    ...(d.outcome && { dispute_outcome: { outcome_code: d.outcome } }),
+    dispute_amount: { value: d.amount.toFixed(2), currency_code: d.currency },
+    disputed_transactions: [
+      { seller_transaction_id: d.transactionId, buyer: { email: d.customer } },
+    ],
+    create_time: d.createdAt,
+    update_time: d.updatedAt,
+    links: [selfLink(`${getMockPublicUrl()}/v1/customer/disputes/${d.id}`)],
+  };
+}
+
+/** Open a simulated dispute against a captured order and fire the webhook. */
+export async function openDisputeForOrder(
+  order: Order,
+  reason: DisputeReason,
+): Promise<Dispute> {
+  const now = nowIso();
+  const dispute: Dispute = {
+    id: `PP-D-${randomId(8)}`,
+    transactionId: captureIdFor(order.id),
+    orderId: order.id,
+    reason,
+    status: "WAITING_FOR_SELLER_RESPONSE",
+    lifeCycleStage: "INQUIRY",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await insertDispute(dispute);
+
+  fireWebhook(WEBHOOK_EVENTS.DISPUTE_CREATED, {
+    id: order.id,
+    type: "order",
+    amount: order.amount,
+    currency: order.currency,
+    customer: order.customer,
+    disputeId: dispute.id,
+    disputeReason: dispute.reason,
+    disputeStatus: dispute.status,
+    disputeStage: dispute.lifeCycleStage,
+  });
+
+  return dispute;
+}
+
+/**
+ * Resolve a dispute in the buyer's or seller's favour. Buyer favour refunds
+ * the disputed capture (order → REFUNDED + PAYMENT.CAPTURE.REFUNDED), like
+ * production. Fires CUSTOMER.DISPUTE.RESOLVED either way.
+ */
+async function resolveDispute(
+  dispute: Dispute,
+  outcome: "RESOLVED_BUYER_FAVOUR" | "RESOLVED_SELLER_FAVOUR",
+): Promise<void> {
+  await updateDispute(dispute.id, {
+    status: "RESOLVED",
+    lifeCycleStage: "CHARGEBACK",
+    outcome,
+  });
+
+  const order = await getTransactionById(dispute.orderId);
+  if (outcome === "RESOLVED_BUYER_FAVOUR" && order?.status === "COMPLETED") {
+    await setTransactionStatus(order.id, "REFUNDED");
+    fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId: captureIdFor(order.id),
+    });
+  }
+
+  fireWebhook(WEBHOOK_EVENTS.DISPUTE_RESOLVED, {
+    id: dispute.orderId,
+    type: "order",
+    amount: dispute.amount,
+    currency: dispute.currency,
+    customer: dispute.customer,
+    disputeId: dispute.id,
+    disputeReason: dispute.reason,
+    disputeStatus: "RESOLVED",
+    disputeStage: "CHARGEBACK",
+    disputeOutcome: outcome,
+  });
+}
+
+async function handleListDisputes(): Promise<EmulatorResponse> {
+  const disputes = await getDisputes();
+  return { status: 200, body: { items: disputes.map(disputeToWire) } };
+}
+
+async function handleGetDispute(id: string): Promise<EmulatorResponse> {
+  const dispute = await getDisputeById(id);
+  if (!dispute) return notFound(`Dispute ${id} not found`);
+  return { status: 200, body: disputeToWire(dispute) };
+}
+
+/** Accept liability — resolves in the buyer's favour and refunds. */
+async function handleAcceptClaim(id: string): Promise<EmulatorResponse> {
+  const dispute = await getDisputeById(id);
+  if (!dispute) return notFound(`Dispute ${id} not found`);
+  if (dispute.status === "RESOLVED") {
+    return unprocessable(
+      "DISPUTE_ALREADY_RESOLVED",
+      `Dispute ${id} has already been resolved.`,
+    );
+  }
+  await resolveDispute(dispute, "RESOLVED_BUYER_FAVOUR");
+  return { status: 200, body: { links: [] } };
+}
+
+/** Sandbox-only adjudicate endpoint — settle a dispute either way. */
+async function handleAdjudicateDispute(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const dispute = await getDisputeById(id);
+  if (!dispute) return notFound(`Dispute ${id} not found`);
+  if (dispute.status === "RESOLVED") {
+    return unprocessable(
+      "DISPUTE_ALREADY_RESOLVED",
+      `Dispute ${id} has already been resolved.`,
+    );
+  }
+  const outcome = body.adjudication_outcome;
+  if (outcome !== "BUYER_FAVOR" && outcome !== "SELLER_FAVOR") {
+    return {
+      status: 400,
+      body: {
+        name: "VALIDATION_ERROR",
+        message: "adjudication_outcome must be BUYER_FAVOR or SELLER_FAVOR.",
+        debug_id: `mock-${randomId(12)}`,
+      },
+    };
+  }
+  await resolveDispute(
+    dispute,
+    outcome === "BUYER_FAVOR"
+      ? "RESOLVED_BUYER_FAVOUR"
+      : "RESOLVED_SELLER_FAVOUR",
+  );
+  return { status: 204, body: null };
+}
+
 // ─── Webhook endpoint management ─────────────────────────────────────────────
 //
 // The real Webhooks v1 management surface, so integrations that register
@@ -1123,6 +1307,40 @@ export async function handleEmulatorRequest(
     segments[2] === "plans"
   ) {
     return handleListPlans();
+  }
+
+  // Disputes (Customer Disputes v1)
+  if (method === "GET" && path === "v1/customer/disputes") {
+    return handleListDisputes();
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 4
+  ) {
+    return handleGetDispute(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 5 &&
+    segments[4] === "accept-claim"
+  ) {
+    return handleAcceptClaim(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 5 &&
+    segments[4] === "adjudicate"
+  ) {
+    return handleAdjudicateDispute(segments[3], body);
   }
 
   // Webhook endpoint management

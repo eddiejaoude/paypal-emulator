@@ -30,6 +30,9 @@ export const SIMULATABLE_EVENTS = [
   { value: "PAYMENT.SALE.COMPLETED", label: "Sale Completed" },
   { value: "PAYMENT.AUTHORIZATION.CREATED", label: "Authorization Created" },
   { value: "PAYMENT.AUTHORIZATION.VOIDED", label: "Authorization Voided" },
+  { value: "CUSTOMER.DISPUTE.CREATED", label: "Dispute Created" },
+  { value: "CUSTOMER.DISPUTE.UPDATED", label: "Dispute Updated" },
+  { value: "CUSTOMER.DISPUTE.RESOLVED", label: "Dispute Resolved" },
 ] as const;
 
 export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
@@ -83,6 +86,12 @@ const magicAmounts = [
     scenario: "Slow response",
     description:
       "Capture succeeds after an 8s delay — exercises client timeout/abort handling",
+  },
+  {
+    example: "10.79",
+    scenario: "Disputed",
+    description:
+      "Capture succeeds, then the buyer opens a dispute — CUSTOMER.DISPUTE.CREATED fires",
   },
 ];
 

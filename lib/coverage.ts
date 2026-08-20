@@ -122,6 +122,24 @@ const TRACKED_EVENTS: Array<{
     critical: false,
     simulatable: true,
   },
+  {
+    type: WEBHOOK_EVENTS.DISPUTE_CREATED,
+    description: "Buyer opened a dispute — respond before the deadline",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.DISPUTE_UPDATED,
+    description: "Dispute changed — track the lifecycle stage",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+    description: "Dispute settled — refund on buyer favour",
+    critical: true,
+    simulatable: true,
+  },
 ];
 
 function statusFor(stat: {

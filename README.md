@@ -46,6 +46,7 @@ The unhappy path is the hard part of a PayPal integration, so the emulator can s
 | `.29`          | Rate limited        | First capture attempt returns `429 RATE_LIMIT_REACHED` (+ `Retry-After`) — the retry succeeds    |
 | `.59`          | Server error        | First capture attempt returns `500` — the retry succeeds                                         |
 | `.99`          | Slow response       | Capture succeeds after an 8s delay — exercises client timeouts                                   |
+| `.79`          | Disputed            | Capture succeeds, then the buyer opens a dispute — `CUSTOMER.DISPUTE.CREATED` fires              |
 
 ### Subscription lifecycle & time-travel
 
@@ -54,6 +55,10 @@ The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscript
 ### Authorize → capture → void
 
 Both Orders v2 intents work end-to-end. `intent: AUTHORIZE` orders follow production's flow: approve, then `POST /v2/checkout/orders/{id}/authorize` reserves the funds (fires `PAYMENT.AUTHORIZATION.CREATED`, order shows **AUTHORIZED**), then either `POST /v2/payments/authorizations/{auth_id}/capture` moves them (fires `PAYMENT.CAPTURE.COMPLETED`; the capture is refundable as usual) or `.../void` releases them with a `204` (fires `PAYMENT.AUTHORIZATION.VOIDED`). Real guards throughout: capturing an AUTHORIZE order directly is `422 UNSUPPORTED_INTENT`, capturing a voided authorization is `422 AUTHORIZATION_VOIDED`, voiding a captured one is `422 PREVIOUSLY_CAPTURED`. The Sandbox page's order tester is intent-aware and walks all three steps.
+
+### Disputes
+
+The **Disputes** page shows buyer disputes against captured payments, modelled on the Customer Disputes v1 API. Offline, disputes come from the `.79` magic amount (a capture that disputes itself) or the "Simulate a dispute" form, firing `CUSTOMER.DISPUTE.CREATED` at your handler. The emulator serves the real read/act surface — `GET /v1/customer/disputes`, `GET /v1/customer/disputes/{id}`, `POST …/accept-claim` (buyer wins, capture refunded, `PAYMENT.CAPTURE.REFUNDED` + `CUSTOMER.DISPUTE.RESOLVED` fire) and the sandbox-only `POST …/adjudicate` for settling either way. Row actions on the page drive the same endpoints.
 
 ### Webhook signature verification — real, even offline
 
@@ -210,6 +215,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Authorize → capture / void flow (intent AUTHORIZE)         | ✅     |
 | Buyer approval page with Approve / Cancel (onCancel flow)  | ✅     |
 | Capture / refund / authorize / void from the Orders page   | ✅     |
+| Dispute viewer + simulation (accept claim, adjudicate)     | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
 | Integration health check                                   | ✅     |
@@ -337,6 +343,6 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 - [x] Capture / refund a payment from the Orders page
 - [x] Subscriber suspend / cancel actions
 - [x] Create webhook endpoint from Studio
-- [ ] Dispute viewer
+- [x] Dispute viewer
 - [x] Transaction search + date range filters
 - [x] Table pagination in the UI
