@@ -21,6 +21,9 @@ export function CopyButton({ text, label = "Copy ID" }: Props) {
     <button
       type="button"
       onClick={handleClick}
+      // aria-live: the visible text flips to "Copied" — announce it so
+      // screen-reader users get the same confirmation sighted users do.
+      aria-live="polite"
       className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200"
     >
       {copied ? (

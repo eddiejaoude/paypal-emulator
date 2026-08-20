@@ -1,0 +1,96 @@
+import Link from "next/link";
+
+interface PaginationProps {
+  page: number;
+  pageSize: number;
+  total: number;
+  /** Path the ?page= links point at, e.g. "/dashboard/orders". */
+  basePath: string;
+  /** Noun for the count line, e.g. "orders". */
+  label: string;
+  /** Optional extra hint shown after the count. */
+  hint?: string;
+}
+
+function PagerLink({
+  href,
+  disabled,
+  children,
+}: {
+  href: string;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  if (disabled) {
+    return (
+      <span
+        aria-disabled="true"
+        className="rounded border border-zinc-800 px-2.5 py-1 text-xs text-zinc-500 select-none"
+      >
+        {children}
+      </span>
+    );
+  }
+  return (
+    <Link
+      href={href}
+      className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
+    >
+      {children}
+    </Link>
+  );
+}
+
+/**
+ * Table footer with a range summary and Prev/Next links driven by a ?page=
+ * query param. Server-rendered links, so it works in server and client
+ * components alike.
+ */
+export function Pagination({
+  page,
+  pageSize,
+  total,
+  basePath,
+  label,
+  hint,
+}: PaginationProps) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const current = Math.min(Math.max(1, page), totalPages);
+  const start = total === 0 ? 0 : (current - 1) * pageSize + 1;
+  const end = Math.min(current * pageSize, total);
+
+  return (
+    <nav
+      aria-label={`${label} pagination`}
+      className="flex items-center justify-between gap-4 border-t border-zinc-800 px-5 py-3"
+    >
+      <p className="text-xs text-zinc-500">
+        {total === 0
+          ? `0 ${label}`
+          : totalPages === 1
+            ? `${total} ${label}`
+            : `${start}–${end} of ${total} ${label}`}
+        {hint ? ` · ${hint}` : ""}
+      </p>
+      {totalPages > 1 && (
+        <div className="flex items-center gap-2.5">
+          <PagerLink
+            disabled={current <= 1}
+            href={`${basePath}?page=${current - 1}`}
+          >
+            ← Prev
+          </PagerLink>
+          <span className="text-xs text-zinc-500">
+            Page {current} of {totalPages}
+          </span>
+          <PagerLink
+            disabled={current >= totalPages}
+            href={`${basePath}?page=${current + 1}`}
+          >
+            Next →
+          </PagerLink>
+        </div>
+      )}
+    </nav>
+  );
+}

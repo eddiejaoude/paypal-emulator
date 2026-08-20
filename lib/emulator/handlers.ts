@@ -16,6 +16,7 @@ import {
   getTransactionById,
   setTransactionStatus,
   getSyncedPlans,
+  getSubscribers,
   upsertSubscriber,
 } from "@/lib/sync-store";
 import {
@@ -25,6 +26,7 @@ import {
   type EmulatorResource,
 } from "@/lib/emulator/events";
 import { getForwardUrl, getMockPublicUrl } from "@/lib/env";
+import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
 
 export interface EmulatorResponse {
@@ -215,7 +217,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
   const value = order.amount.toFixed(2);
 
   // Drive the developer's webhook handler, exactly like a real capture would.
-  fireWebhook("PAYMENT.CAPTURE.COMPLETED", {
+  fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
     id: order.id,
     type: "order",
     amount: order.amount,
@@ -263,8 +265,23 @@ async function handleRefundCapture(
     return notFound(`Capture ${captureId} not found`);
   }
 
+  // Only a completed capture can be refunded. An order that was never
+  // captured has no capture to refund (real PayPal would 404 the capture id),
+  // and a second refund of the same capture fails business validation.
+  if (order.status === "REFUNDED") {
+    return unprocessable(
+      "CAPTURE_FULLY_REFUNDED",
+      `Capture ${captureId} has already been fully refunded.`,
+    );
+  }
+  if (order.status !== "COMPLETED") {
+    return notFound(
+      `Capture ${captureId} not found — order ${order.id} is ${order.status}, so nothing was captured.`,
+    );
+  }
+
   await setTransactionStatus(order.id, "REFUNDED");
-  fireWebhook("PAYMENT.CAPTURE.REFUNDED", {
+  fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
     id: order.id,
     type: "order",
     amount: order.amount,
@@ -315,7 +332,7 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
   };
   await upsertSubscriber(subscriber);
 
-  fireWebhook("BILLING.SUBSCRIPTION.ACTIVATED", {
+  fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
     id,
     type: "subscription",
     amount: subscriber.amount,
@@ -342,11 +359,19 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
 }
 
 async function handleGetSubscription(id: string): Promise<EmulatorResponse> {
+  // Look the subscription up for real — returning ACTIVE for any id would
+  // teach integrations that bad ids succeed, which real PayPal never does.
+  const subscribers = await getSubscribers();
+  const sub = subscribers.find((s) => s.id === id);
+  if (!sub) return notFound(`Subscription ${id} not found`);
+
   return {
     status: 200,
     body: {
-      id,
-      status: "ACTIVE",
+      id: sub.id,
+      status: sub.status,
+      plan_id: sub.planId,
+      subscriber: { email_address: sub.email },
       links: [selfLink(`${getMockPublicUrl()}/v1/billing/subscriptions/${id}`)],
     },
   };
@@ -473,7 +498,8 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
-    segments[4] === "capture"
+    segments[4] === "capture" &&
+    segments.length === 5
   ) {
     return handleCaptureOrder(segments[3]);
   }
@@ -493,7 +519,8 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "payments" &&
     segments[2] === "captures" &&
-    segments[4] === "refund"
+    segments[4] === "refund" &&
+    segments.length === 5
   ) {
     return handleRefundCapture(segments[3]);
   }

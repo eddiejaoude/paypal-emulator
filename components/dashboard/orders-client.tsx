@@ -12,6 +12,7 @@ import {
 import { IconChevron } from "@/components/ui/icons";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
+import { Pagination } from "@/components/ui/pagination";
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
@@ -35,7 +36,7 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
   return (
     <div className="px-5 pb-5 pt-3">
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Payment timeline
         </p>
         <div className="space-y-0">
@@ -62,12 +63,12 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
                   >
                     {ev.label}
                   </span>
-                  <span className="flex-shrink-0 font-mono text-xs text-zinc-600">
+                  <span className="flex-shrink-0 font-mono text-xs text-zinc-500">
                     {fmtTimeWithSeconds(ev.timestamp)}
                   </span>
                 </div>
                 {ev.detail && (
-                  <p className="mt-0.5 font-mono text-xs text-zinc-600">
+                  <p className="mt-0.5 font-mono text-xs text-zinc-500">
                     {ev.detail}
                   </p>
                 )}
@@ -84,11 +85,21 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
 
 interface Props {
   orders: OrderWithTimeline[];
+  /** Total orders across all pages. */
+  total: number;
+  page: number;
+  pageSize: number;
   /** Order id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
 }
 
-export function OrdersClient({ orders, missingId = null }: Props) {
+export function OrdersClient({
+  orders,
+  total,
+  page,
+  pageSize,
+  missingId = null,
+}: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   function toggle(id: string) {
@@ -162,9 +173,18 @@ export function OrdersClient({ orders, missingId = null }: Props) {
                       onClick={() => toggle(order.id)}
                     >
                       <td className="px-3 py-4">
-                        <span className="text-zinc-500">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggle(order.id);
+                          }}
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for order ${order.id}`}
+                          className="rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                        >
                           <IconChevron open={isOpen} />
-                        </span>
+                        </button>
                       </td>
                       <td className="px-5 py-4">
                         <Link
@@ -211,7 +231,7 @@ export function OrdersClient({ orders, missingId = null }: Props) {
                           {order.timeline.length > 0 ? (
                             <OrderTimeline events={order.timeline} />
                           ) : (
-                            <p className="px-5 py-4 text-xs text-zinc-600">
+                            <p className="px-5 py-4 text-xs text-zinc-500">
                               No timeline events available.
                             </p>
                           )}
@@ -225,14 +245,14 @@ export function OrdersClient({ orders, missingId = null }: Props) {
           </table>
         </div>
 
-        <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-600">
-            {orders.length} orders · Click any row to expand timeline
-          </p>
-          <p className="text-xs text-zinc-600">
-            Capture, refund and void — coming soon
-          </p>
-        </div>
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          basePath="/dashboard/orders"
+          label="orders"
+          hint="click a row to expand its timeline"
+        />
       </div>
     </div>
   );

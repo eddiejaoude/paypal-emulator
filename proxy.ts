@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isLocalHostHeader } from "@/lib/request-origin";
 
 /**
  * Host gate for tunnel traffic.
@@ -12,25 +13,17 @@ import { NextResponse, type NextRequest } from "next/server";
  *   • local requests (localhost / 127.0.0.1 / [::1]) pass through untouched
  *   • anything else may ONLY deliver webhooks: POST /api/webhooks/paypal
  *   • every other tunnelled request gets an empty 404
+ *
+ * No `config.matcher` on purpose: a matcher that skipped any path would
+ * re-expose that path through the tunnel. The gate is cheap; run it on
+ * everything.
  */
 
 const TUNNEL_ALLOWED_PATH = "/api/webhooks/paypal";
 
-const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-function isLocalHost(hostHeader: string): boolean {
-  try {
-    // URL parsing strips the port and normalises IPv6 brackets safely —
-    // a plain startsWith("localhost") would also match "localhost.evil.com".
-    return LOCAL_HOSTNAMES.has(new URL(`http://${hostHeader}`).hostname);
-  } catch {
-    return false;
-  }
-}
-
 export function proxy(request: NextRequest): NextResponse {
   const host = request.headers.get("host") ?? "";
-  if (isLocalHost(host)) return NextResponse.next();
+  if (isLocalHostHeader(host)) return NextResponse.next();
 
   if (
     request.nextUrl.pathname === TUNNEL_ALLOWED_PATH &&

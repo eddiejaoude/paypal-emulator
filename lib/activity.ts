@@ -22,10 +22,12 @@ export const ACTIVITY_LIMIT = 6;
  * synced data when present and mock data otherwise.
  */
 export async function getActivityItems(): Promise<ActivityItem[]> {
+  // Errors propagate: a broken store should surface via error.tsx, not
+  // silently render an empty (or sample) feed as if nothing were wrong.
   const [orders, webhookEvents, subscribers] = await Promise.all([
-    listOrders().catch(() => []),
-    listWebhookEvents().catch(() => []),
-    listSubscribers().catch(() => []),
+    listOrders(),
+    listWebhookEvents(),
+    listSubscribers(),
   ]);
 
   return [

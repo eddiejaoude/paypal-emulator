@@ -11,6 +11,10 @@ import { revalidatePath } from "next/cache";
 import { getPayPalToken, deletePayPalWebhookEndpoint } from "@/lib/paypal-api";
 import { removeWebhookEndpoint } from "@/lib/sync-store";
 import { getTunnelState } from "@/lib/tunnel";
+import { getEvent } from "@/lib/webhook-store";
+import { toWebhookEvent } from "@/lib/event-mapping";
+import { mockWebhookEvents } from "@/lib/mock";
+import type { WebhookEvent } from "@/types";
 
 export interface DeleteWebhookResult {
   success: boolean;
@@ -25,6 +29,20 @@ export interface DeleteWebhookResult {
  *    event delivery until the tunnel is restarted).
  *  - Swallows 404 from PayPal (endpoint already gone — still cleans up SQLite).
  */
+/**
+ * Full detail (including the payload) for one webhook event. The event list
+ * ships payload-free summaries to the client; the drawer fetches this on open,
+ * so 200 full payloads are never serialised into the page at once.
+ */
+export async function getWebhookEventDetail(
+  id: string,
+): Promise<WebhookEvent | null> {
+  const stored = await getEvent(id);
+  if (stored) return toWebhookEvent(stored);
+  // Pre-sync static fallback events don't exist in the store
+  return mockWebhookEvents.find((e) => e.id === id) ?? null;
+}
+
 export async function deleteWebhookEndpoint(
   id: string,
 ): Promise<DeleteWebhookResult> {

@@ -18,12 +18,11 @@ import { isOffline } from "@/lib/env";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers":
-    "Authorization, Content-Type, PayPal-Request-Id",
-};
+// Deliberately NO CORS headers: the emulator's consumers are server-side
+// integrations, which never send CORS preflights. A wildcard here would let
+// any web page the developer visits drive the emulator from browser JS —
+// creating orders, firing webhooks at STUDIO_FORWARD_URL — so browsers are
+// simply not a supported client.
 
 /** Extract the path segments after /api/mock from the request URL. */
 function segmentsFrom(req: Request): string[] {
@@ -63,7 +62,7 @@ async function handle(req: Request): Promise<NextResponse> {
           "sandbox (see the Connect tab), or load sample data in Studio's " +
           "settings to switch back to offline mode.",
       },
-      { status: 409, headers: CORS_HEADERS },
+      { status: 409 },
     );
   }
 
@@ -79,7 +78,7 @@ async function handle(req: Request): Promise<NextResponse> {
     new URL(req.url).searchParams,
   );
 
-  return NextResponse.json(payload, { status, headers: CORS_HEADERS });
+  return NextResponse.json(payload, { status });
 }
 
 export async function GET(req: Request): Promise<NextResponse> {
@@ -98,5 +97,5 @@ export async function DELETE(req: Request): Promise<NextResponse> {
   return handle(req);
 }
 export function OPTIONS(): NextResponse {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+  return new NextResponse(null, { status: 204 });
 }

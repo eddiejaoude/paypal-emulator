@@ -209,7 +209,7 @@ export default async function HealthPage() {
       </div>
 
       {/* Footer note */}
-      <p className="text-xs text-zinc-600">
+      <p className="text-xs text-zinc-500">
         Checks run against your current environment configuration. Re-run by
         refreshing the page. Wires up to live PayPal API calls once credentials
         are connected.

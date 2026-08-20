@@ -13,22 +13,32 @@ export interface SearchItem {
 }
 
 /**
+ * The transactions fetcher can sync up to 10k rows; an unbounded index would
+ * ship megabytes to the overlay on every open. Recent rows are what Cmd+K is
+ * for — cap each source and note it in the UI copy if this ever feels short.
+ */
+const MAX_INDEX_ROWS_PER_SOURCE = 500;
+
+/**
  * GET /api/studio/search
  *
- * The full searchable index for the Cmd+K overlay, built through the same
+ * The searchable index for the Cmd+K overlay, built through the same
  * lib/paypal readers the pages use — so results always match what the
  * dashboard shows (synced real data, or the sample set offline) instead of a
- * static snapshot. Datasets are small (hundreds of rows at most), so the
- * overlay fetches once per open and filters client-side for instant
- * keystrokes.
+ * static snapshot. The overlay fetches once per open and filters client-side
+ * for instant keystrokes; each source is capped at the most recent
+ * MAX_INDEX_ROWS_PER_SOURCE rows (all readers return newest-first).
  */
 export async function GET(): Promise<NextResponse<SearchItem[]>> {
   try {
-    const [orders, events, subscribers] = await Promise.all([
+    const [allOrders, allEvents, allSubscribers] = await Promise.all([
       listOrders().catch(() => []),
       listWebhookEvents().catch(() => []),
       listSubscribers().catch(() => []),
     ]);
+    const orders = allOrders.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
+    const events = allEvents.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
+    const subscribers = allSubscribers.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
 
     const items: SearchItem[] = [
       ...orders.map(

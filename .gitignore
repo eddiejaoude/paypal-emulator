@@ -43,3 +43,8 @@ next-env.d.ts
 
 # PayPal Studio local data — persists across restarts, never commit
 .studio/
+
+# e2e artifacts
+/.studio-e2e/
+/playwright-report/
+/test-results/

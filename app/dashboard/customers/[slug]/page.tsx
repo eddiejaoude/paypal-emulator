@@ -91,7 +91,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-8 p-8">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-xs text-zinc-600">
+      <div className="flex items-center gap-2 text-xs text-zinc-500">
         <Link
           href="/dashboard/customers"
           className="hover:text-zinc-400 transition-colors"
@@ -208,10 +208,10 @@ export default async function CustomerDetailPage({ params }: PageProps) {
       {/* Timeline */}
       <section>
         <div className="mb-4 flex items-center gap-3">
-          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
             Timeline
           </h2>
-          <span className="font-mono text-[10px] text-zinc-700">
+          <span className="font-mono text-[10px] text-zinc-500">
             {timeline.length} events
           </span>
         </div>
@@ -269,7 +269,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
                       {/* Timestamp */}
                       <span
-                        className="flex-shrink-0 font-mono text-[11px] text-zinc-600"
+                        className="flex-shrink-0 font-mono text-[11px] text-zinc-500"
                         title={ev.timestamp}
                       >
                         {fmtDateTimeMedium(ev.timestamp)}
@@ -279,7 +279,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     {/* Detail */}
                     {ev.detail && (
                       <p
-                        className="mt-0.5 font-mono text-xs text-zinc-600 truncate"
+                        className="mt-0.5 font-mono text-xs text-zinc-500 truncate"
                         title={ev.detail}
                       >
                         {ev.detail}
@@ -295,7 +295,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Orders */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Orders
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -366,11 +366,11 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             </table>
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">
+            <p className="text-xs text-zinc-500">
               {customer.orders.length} orders
             </p>
             {customer.totalSpend > 0 && (
-              <p className="text-xs text-zinc-600">
+              <p className="text-xs text-zinc-500">
                 Total:{" "}
                 <span className="text-zinc-400">
                   {fmtCurrency(customer.totalSpend, customer.currency)}
@@ -383,7 +383,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Subscriptions */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Subscriptions
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -439,7 +439,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                         <p className="text-xs font-medium text-zinc-300">
                           {sub.planName}
                         </p>
-                        <p className="mt-0.5 font-mono text-[10px] text-zinc-600">
+                        <p className="mt-0.5 font-mono text-[10px] text-zinc-500">
                           {sub.planId}
                         </p>
                       </div>
@@ -464,7 +464,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             </table>
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">
+            <p className="text-xs text-zinc-500">
               {customer.subscriptions.length} subscription
               {customer.subscriptions.length !== 1 ? "s" : ""}
               {activeSubscriptions.length > 0 &&

@@ -107,25 +107,6 @@ export interface WebhookEvent {
 // API request log
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 
-export interface ApiLogError {
-  name: string; // PayPal error code e.g. INSTRUMENT_DECLINED
-  message: string; // Raw PayPal message
-  plain: string; // Our plain-English explanation
-  docsUrl?: string;
-}
-
-export interface ApiLog {
-  id: string;
-  method: HttpMethod;
-  endpoint: string;
-  status: number;
-  latencyMs: number;
-  timestamp: string;
-  requestBody?: Record<string, unknown>;
-  responseBody: Record<string, unknown>;
-  error?: ApiLogError;
-}
-
 // Order timeline
 export interface OrderTimelineEvent {
   label: string;
@@ -197,3 +178,30 @@ export interface ActivityItem {
   timestamp: string;
   dot: string; // tailwind bg colour class
 }
+
+// ─── Webhook event types ─────────────────────────────────────────────────────
+//
+// The event names Studio handles, as one shared constant so a typo in a new
+// branch fails typechecking instead of silently never matching. Note the real
+// PayPal quirks encoded here: RE-ACTIVATED has a hyphen, and successful
+// subscription billing arrives as PAYMENT.SALE.COMPLETED (a v1 sale), not as
+// a BILLING.SUBSCRIPTION.* event.
+export const WEBHOOK_EVENTS = {
+  CAPTURE_COMPLETED: "PAYMENT.CAPTURE.COMPLETED",
+  CAPTURE_DENIED: "PAYMENT.CAPTURE.DENIED",
+  CAPTURE_REFUNDED: "PAYMENT.CAPTURE.REFUNDED",
+  ORDER_APPROVED: "CHECKOUT.ORDER.APPROVED",
+  SUBSCRIPTION_ACTIVATED: "BILLING.SUBSCRIPTION.ACTIVATED",
+  SUBSCRIPTION_REACTIVATED: "BILLING.SUBSCRIPTION.RE-ACTIVATED",
+  SUBSCRIPTION_CANCELLED: "BILLING.SUBSCRIPTION.CANCELLED",
+  SUBSCRIPTION_SUSPENDED: "BILLING.SUBSCRIPTION.SUSPENDED",
+  SUBSCRIPTION_PAYMENT_FAILED: "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
+  SALE_COMPLETED: "PAYMENT.SALE.COMPLETED",
+} as const;
+
+export type WebhookEventType =
+  (typeof WEBHOOK_EVENTS)[keyof typeof WEBHOOK_EVENTS];
+
+// Payload-free WebhookEvent for list views — the drawer fetches the full
+// event (with payload) on demand via getWebhookEventDetail.
+export type WebhookEventSummary = Omit<WebhookEvent, "payload">;

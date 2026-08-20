@@ -1,3 +1,5 @@
+import "server-only";
+
 import type { PayPalEnvironment } from "@/types";
 import { getDataSource } from "@/lib/sync-store";
 

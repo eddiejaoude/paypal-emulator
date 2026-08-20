@@ -1,19 +1,24 @@
 "use client";
 
-import { useState, useEffect, useCallback, useTransition } from "react";
+import { useState, useEffect, useCallback, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
 import type {
   WebhookEvent,
+  WebhookEventSummary,
   WebhookEndpoint,
   WebhookDeliveryAttempt,
   WebhookDeliveryStatus,
 } from "@/types";
-import type { DeleteWebhookResult } from "@/app/actions/webhook";
+import {
+  getWebhookEventDetail,
+  type DeleteWebhookResult,
+} from "@/app/actions/webhook";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
+import { Pagination } from "@/components/ui/pagination";
 
 /**
  * Synthetic events — seeded samples and emulator/simulator deliveries — are
@@ -117,7 +122,7 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
               >
                 HTTP {a.httpStatus}
               </span>
-              <span className="font-mono text-xs text-zinc-600">
+              <span className="font-mono text-xs text-zinc-500">
                 {a.latencyMs}ms
               </span>
             </div>
@@ -127,7 +132,7 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
             {a.error && (
               <p className="mt-1 text-xs text-red-400 truncate">{a.error}</p>
             )}
-            <p className="mt-0.5 text-xs text-zinc-600">
+            <p className="mt-0.5 text-xs text-zinc-500">
               {fmtTimeWithSeconds(a.timestamp)}
             </p>
           </div>
@@ -142,27 +147,78 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
 type ResendState = "idle" | "pending" | "success" | "error";
 
 function EventDrawer({
-  event,
+  eventId,
   onClose,
 }: {
-  event: WebhookEvent;
+  eventId: string;
   onClose: () => void;
 }) {
   const router = useRouter();
+  const [event, setEvent] = useState<WebhookEvent | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Escape key
+  // The list ships payload-free summaries; the drawer owns fetching the full
+  // event (payload included) so only the inspected event's body ever crosses
+  // to the client.
+  const load = useCallback(async () => {
+    try {
+      const detail = await getWebhookEventDetail(eventId);
+      setEvent(detail);
+      setLoadFailed(detail === null);
+    } catch {
+      setLoadFailed(true);
+    }
+  }, [eventId]);
+
   useEffect(() => {
+    // `load` only calls setState after an `await` (server-action round-trip),
+    // so there is no synchronous state update / cascading render here — this
+    // is a standard fetch-on-mount, same pattern as AppIndicator.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  // Focus management: move focus into the dialog on open, trap Tab inside it,
+  // and restore focus to the previously-focused element on close.
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
+
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
+          'button, a[href], input, [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      previouslyFocused?.focus();
+    };
   }, [onClose]);
 
   function copyPayload() {
+    if (!event) return;
     navigator.clipboard.writeText(JSON.stringify(event.payload, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -175,10 +231,16 @@ function EventDrawer({
       const res = await fetch("/api/webhooks/paypal", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId: event.id }),
+        body: JSON.stringify({ eventId }),
       });
       if (res.ok) {
-        setResendState("success");
+        const data = (await res.json()) as { ok?: boolean };
+        if (data.ok === false) {
+          setResendError("Endpoint rejected the event");
+          setResendState("error");
+        } else {
+          setResendState("success");
+        }
       } else {
         const data = (await res.json()) as { error?: string };
         setResendError(data.error ?? "Retry failed");
@@ -188,9 +250,78 @@ function EventDrawer({
       setResendError("Network error");
       setResendState("error");
     }
-    // Re-fetch server data so the drawer reflects the new attempt and status
+    // Re-fetch so the drawer and table reflect the new attempt and status
+    void load();
     router.refresh();
     setTimeout(() => setResendState("idle"), 3000);
+  }
+
+  if (loadFailed) {
+    return (
+      <>
+        <div
+          className="fixed inset-0 z-40 bg-black/40"
+          onClick={onClose}
+          aria-hidden
+        />
+        <aside
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Webhook event details"
+          className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+            <p className="font-mono text-sm text-zinc-400">{eventId}</p>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close event details"
+              className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              <IconX />
+            </button>
+          </div>
+          <p className="p-5 text-sm text-zinc-400">
+            This event could not be loaded — it may have been removed by a sync
+            or data reset.
+          </p>
+        </aside>
+      </>
+    );
+  }
+
+  if (!event) {
+    return (
+      <>
+        <div
+          className="fixed inset-0 z-40 bg-black/40"
+          onClick={onClose}
+          aria-hidden
+        />
+        <aside
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Webhook event details"
+          className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+            <p className="font-mono text-sm text-zinc-500">Loading event…</p>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close event details"
+              className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              <IconX />
+            </button>
+          </div>
+        </aside>
+      </>
+    );
   }
 
   return (
@@ -203,18 +334,26 @@ function EventDrawer({
       />
 
       {/* Drawer panel */}
-      <aside className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl">
+      <aside
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Webhook event ${event.type}`}
+        className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
           <div>
             <p className="font-mono text-sm font-medium text-zinc-200">
               {event.type}
             </p>
-            <p className="mt-0.5 font-mono text-xs text-zinc-600">{event.id}</p>
+            <p className="mt-0.5 font-mono text-xs text-zinc-500">{event.id}</p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
+            aria-label="Close event details"
             className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
           >
             <IconX />
@@ -226,13 +365,13 @@ function EventDrawer({
           {/* Meta */}
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-600">Status</p>
+              <p className="text-xs text-zinc-500">Status</p>
               <div className="mt-1">
                 <Badge status={event.status} />
               </div>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-600">Resource</p>
+              <p className="text-xs text-zinc-500">Resource</p>
               <p className="mt-1 font-mono text-xs text-zinc-300">
                 {event.resourceType}
               </p>
@@ -241,13 +380,13 @@ function EventDrawer({
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-600">Received</p>
+              <p className="text-xs text-zinc-500">Received</p>
               <p className="mt-1 text-xs text-zinc-300">
                 {fmtTimeWithSeconds(event.timestamp)}
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-600">Retries</p>
+              <p className="text-xs text-zinc-500">Retries</p>
               <p
                 className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
               >
@@ -255,7 +394,7 @@ function EventDrawer({
               </p>
             </div>
             <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-600">Signature</p>
+              <p className="text-xs text-zinc-500">Signature</p>
               <p
                 className={`mt-1 text-xs ${
                   event.verification === "verified"
@@ -278,7 +417,7 @@ function EventDrawer({
 
           {/* Delivery timeline */}
           <section>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
               Delivery attempts ({event.attempts.length})
             </h3>
             <AttemptTimeline attempts={event.attempts} />
@@ -287,7 +426,7 @@ function EventDrawer({
           {/* Payload */}
           <section>
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
                 Payload
               </h3>
               <button
@@ -328,7 +467,7 @@ function EventDrawer({
                   ? "Forwarding…"
                   : "Retry forward"}
           </button>
-          <p className="mt-2 text-center text-xs text-zinc-600">
+          <p className="mt-2 text-center text-xs text-zinc-500">
             Re-sends the raw payload to your configured forward target
             (STUDIO_FORWARD_URL).
           </p>
@@ -369,10 +508,12 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   if (deleted) return null;
 
   function handleDelete() {
+    setConfirming(false);
     setError(null);
     startTransition(async () => {
       const result = await onDelete(endpoint.id);
@@ -411,15 +552,43 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
         ) : (
           <button
             type="button"
-            onClick={handleDelete}
-            disabled={isPending}
+            onClick={() => setConfirming(true)}
+            disabled={isPending || confirming}
             title="Delete this endpoint from PayPal"
-            className="shrink-0 rounded p-1.5 text-zinc-600 transition-colors hover:bg-red-950 hover:text-red-400 disabled:cursor-wait disabled:opacity-50"
+            aria-label={`Delete webhook endpoint ${endpoint.url} from PayPal`}
+            className="shrink-0 rounded p-1.5 text-zinc-500 transition-colors hover:bg-red-950 hover:text-red-400 disabled:cursor-wait disabled:opacity-50"
           >
             <IconTrash />
           </button>
         )}
       </div>
+
+      {/* Delete confirmation — this removes a REAL endpoint from the PayPal
+          app, so a stray click must never do it in one step. */}
+      {confirming && (
+        <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-4 py-3">
+          <p className="text-xs font-medium text-red-300">
+            Delete this endpoint from your PayPal app? PayPal will stop
+            delivering events to it. This cannot be undone from Studio.
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="rounded border border-red-800 bg-red-950 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-900 hover:text-red-200"
+            >
+              Yes, delete endpoint
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Event type chips */}
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -435,9 +604,9 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
 
       {/* Footer */}
       <div className="mt-3 flex items-center justify-between">
-        <p className="font-mono text-xs text-zinc-600">{endpoint.id}</p>
+        <p className="font-mono text-xs text-zinc-500">{endpoint.id}</p>
         {isActive && (
-          <p className="text-xs text-zinc-600">
+          <p className="text-xs text-zinc-500">
             Stop the tunnel to remove this endpoint.
           </p>
         )}
@@ -456,9 +625,15 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
 // ─── Main client component ────────────────────────────────────────────────────
 
 interface Props {
-  events: WebhookEvent[];
+  /** One page of events, payload-free — the drawer fetches full details. */
+  events: WebhookEventSummary[];
+  /** Total events across all pages. */
+  total: number;
+  page: number;
+  pageSize: number;
   endpoints: WebhookEndpoint[];
-  deliveryRate: number;
+  /** Delivery stats computed server-side over the recent (≤200) events. */
+  stats: { delivered: number; failed: number; deliveryRate: number };
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
   /** Event to preselect in the drawer (from ?event= deep links). */
@@ -467,8 +642,11 @@ interface Props {
 
 export function WebhooksClient({
   events,
+  total,
+  page,
+  pageSize,
   endpoints,
-  deliveryRate,
+  stats,
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
@@ -476,16 +654,7 @@ export function WebhooksClient({
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
-  // Derive the selected event from the latest `events` rather than storing a
-  // snapshot. When server events refresh (after a retry or SSE push), the open
-  // drawer stays in sync — the new attempt and updated status appear
-  // immediately without a state-syncing effect.
-  const selected = selectedId
-    ? (events.find((e) => e.id === selectedId) ?? null)
-    : null;
-
-  const delivered = events.filter((e) => e.status === "DELIVERED").length;
-  const failed = events.filter((e) => e.status === "FAILED").length;
+  const { delivered, failed, deliveryRate } = stats;
 
   return (
     <>
@@ -514,7 +683,7 @@ export function WebhooksClient({
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
             <p className="text-xs text-zinc-500">Total Events</p>
             <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
-              {events.length}
+              {total}
             </p>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
@@ -536,11 +705,11 @@ export function WebhooksClient({
         {/* Endpoints */}
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
               Endpoints ({endpoints.length})
             </h2>
             {activeTunnelWebhookId && (
-              <span className="text-xs text-zinc-600">
+              <span className="text-xs text-zinc-500">
                 Active tunnel endpoint is protected and cannot be deleted.
               </span>
             )}
@@ -567,10 +736,10 @@ export function WebhooksClient({
         {/* Event feed */}
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
               Event Feed
             </h2>
-            <span className="text-xs text-zinc-600">
+            <span className="text-xs text-zinc-500">
               {deliveryRate}% delivery rate
             </span>
           </div>
@@ -608,8 +777,17 @@ export function WebhooksClient({
                   {events.map((event) => (
                     <tr
                       key={event.id}
-                      className="cursor-pointer transition-colors hover:bg-zinc-800/60"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Inspect ${event.type} event ${event.id}`}
+                      className="cursor-pointer transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
                       onClick={() => setSelectedId(event.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedId(event.id);
+                        }
+                      }}
                     >
                       <td className="px-5 py-4">
                         <span className="font-mono text-xs font-medium text-zinc-300">
@@ -640,7 +818,7 @@ export function WebhooksClient({
                       </td>
                       <td className="px-5 py-4">
                         <span
-                          className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-600"}`}
+                          className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
                         >
                           {event.retries}
                         </span>
@@ -649,7 +827,7 @@ export function WebhooksClient({
                         {fmtTimeWithSeconds(event.timestamp)}
                       </td>
                       <td className="px-5 py-4">
-                        <span className="text-xs text-zinc-600 group-hover:text-zinc-400">
+                        <span className="text-xs text-zinc-500 group-hover:text-zinc-400">
                           <IconChevron open={false} />
                         </span>
                       </td>
@@ -658,17 +836,20 @@ export function WebhooksClient({
                 </tbody>
               </table>
             </div>
-            <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-600">
-                Click any event to inspect payload and delivery history.
-              </p>
-            </div>
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              basePath="/dashboard/webhooks"
+              label="events"
+              hint="click an event to inspect payload and delivery history"
+            />
           </div>
         </section>
       </div>
 
       {/* Drawer */}
-      {selected && <EventDrawer event={selected} onClose={closeDrawer} />}
+      {selectedId && <EventDrawer eventId={selectedId} onClose={closeDrawer} />}
     </>
   );
 }

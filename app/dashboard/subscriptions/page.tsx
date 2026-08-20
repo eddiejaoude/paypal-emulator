@@ -53,7 +53,7 @@ export default async function SubscriptionsPage() {
 
       {/* Plans */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Billing Plans
         </h2>
         {plans.length === 0 && (
@@ -95,7 +95,7 @@ export default async function SubscriptionsPage() {
                   active subscriber
                   {(activeByPlan.get(plan.id) ?? 0) !== 1 ? "s" : ""}
                 </p>
-                <p className="font-mono text-xs text-zinc-600">{plan.id}</p>
+                <p className="font-mono text-xs text-zinc-500">{plan.id}</p>
               </div>
             </div>
           ))}
@@ -109,12 +109,12 @@ export default async function SubscriptionsPage() {
                 <p className="font-medium text-zinc-400">{plan.name}</p>
                 <Badge status={plan.status} />
               </div>
-              <p className="mt-1 text-xs text-zinc-600">{plan.description}</p>
+              <p className="mt-1 text-xs text-zinc-500">{plan.description}</p>
               <div className="mt-4 flex items-baseline gap-1">
                 <span className="font-mono text-2xl font-semibold text-zinc-500">
                   {fmtCurrency(plan.price, plan.currency)}
                 </span>
-                <span className="text-sm text-zinc-600">
+                <span className="text-sm text-zinc-500">
                   {intervalLabel(plan.interval, plan.intervalCount)}
                 </span>
               </div>
@@ -125,7 +125,7 @@ export default async function SubscriptionsPage() {
 
       {/* Subscribers */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Subscribers
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -198,10 +198,10 @@ export default async function SubscriptionsPage() {
             </table>
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">
+            <p className="text-xs text-zinc-500">
               {subscribers.length} subscribers
             </p>
-            <p className="text-xs text-zinc-600">
+            <p className="text-xs text-zinc-500">
               Suspend / cancel — coming soon
             </p>
           </div>

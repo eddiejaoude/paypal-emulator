@@ -60,7 +60,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-8 p-8">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-xs text-zinc-600">
+      <div className="flex items-center gap-2 text-xs text-zinc-500">
         <Link
           href="/dashboard/orders"
           className="hover:text-zinc-400 transition-colors"
@@ -121,7 +121,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
 
       {/* Timeline */}
       <section>
-        <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Payment timeline
         </h2>
 
@@ -156,7 +156,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
                       >
                         {ev.label}
                       </span>
-                      <span className="flex-shrink-0 font-mono text-xs text-zinc-600">
+                      <span className="flex-shrink-0 font-mono text-xs text-zinc-500">
                         {fmtTimeWithSeconds(ev.timestamp)}
                       </span>
                     </div>

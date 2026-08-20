@@ -178,6 +178,8 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 | Sandbox: webhook simulator seeded with real resource data  | ✅     |
 | Sandbox: test card numbers + sandbox account reference     | ✅     |
 | Mock data fallback (pre-sync so the UI is never empty)     | ✅     |
+| Table pagination (Orders, Webhooks, Customers)             | ✅     |
+| Playwright e2e suite covering every feature                | ✅     |
 
 ---
 
@@ -244,6 +246,19 @@ studio/
 
 ---
 
+## Testing
+
+```bash
+npm test        # full Playwright e2e suite
+npm run test:ui # interactive Playwright UI mode
+```
+
+The suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes), the webhook receive/replay/retry route, and the tunnel host gate.
+
+CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, build, and the e2e suite on every PR.
+
+---
+
 ## Tech stack
 
 - [Next.js](https://nextjs.org) — App Router, Server Components, Server Actions
@@ -269,6 +284,12 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 
 ---
 
+## License
+
+[MIT](./LICENSE)
+
+---
+
 ## Roadmap
 
 - [ ] Capture / refund a payment from the Orders page
@@ -276,4 +297,4 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 - [ ] Create webhook endpoint from Studio
 - [ ] Dispute viewer
 - [ ] Transaction search + date range filters
-- [ ] Table pagination in the UI (the API fetchers already paginate)
+- [x] Table pagination in the UI

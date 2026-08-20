@@ -13,7 +13,7 @@ export function StatCard({ label, value, sub, icon, href }: StatCardProps) {
     <>
       <div className="flex items-center justify-between">
         <p className="text-sm text-zinc-400">{label}</p>
-        {icon && <span className="text-zinc-600">{icon}</span>}
+        {icon && <span className="text-zinc-500">{icon}</span>}
       </div>
       <p className="mt-3 font-mono text-2xl font-semibold tracking-tight text-zinc-50">
         {value}

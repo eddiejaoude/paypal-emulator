@@ -187,12 +187,13 @@ export default async function SandboxPage() {
           forwardUrl={forwardUrl}
           orders={orders}
           subscribers={subscribers}
+          mode={offline ? "offline" : env}
         />
       )}
 
       {/* Reference: Sandbox accounts */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Sandbox Accounts
         </h2>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -208,7 +209,7 @@ export default async function SandboxPage() {
                 {account.email}
               </p>
               <p className="mt-1 text-xs text-zinc-500">{account.note}</p>
-              <p className="mt-4 text-xs text-zinc-600">
+              <p className="mt-4 text-xs text-zinc-500">
                 Manage at{" "}
                 <a
                   href="https://developer.paypal.com/dashboard/accounts"
@@ -226,7 +227,7 @@ export default async function SandboxPage() {
 
       {/* Reference: Test cards */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Test Card Numbers
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -269,7 +270,7 @@ export default async function SandboxPage() {
             </tbody>
           </table>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">
+            <p className="text-xs text-zinc-500">
               Use any future expiry date and any 3-digit CVV. Full list at{" "}
               <a
                 href="https://developer.paypal.com/tools/sandbox/card-testing/"

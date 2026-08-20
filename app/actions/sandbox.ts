@@ -98,11 +98,16 @@ export async function sandboxCaptureOrder(
       statusCode: 201,
     };
   } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    // The API client throws "Capture failed (422): ..." — recover the status
+    // so the UI can distinguish a business-validation 422 from other failures.
+    const statusMatch = message.match(/\((\d{3})\)/);
     return {
       success: false,
       endpoint,
       method: "POST",
-      error: err instanceof Error ? err.message : "Unknown error",
+      error: message,
+      statusCode: statusMatch ? Number(statusMatch[1]) : undefined,
     };
   }
 }

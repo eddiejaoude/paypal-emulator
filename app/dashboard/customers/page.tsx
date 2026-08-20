@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
+import { Pagination } from "@/components/ui/pagination";
 import type { Customer } from "@/types";
 
 /** Two-letter initials from an email address. */
@@ -32,17 +33,27 @@ function subSummary(customer: Customer): string {
   return active.map((s) => s.planName).join(", ");
 }
 
+const PAGE_SIZE = 50;
+
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ missing?: string }>;
+  searchParams: Promise<{ missing?: string; page?: string }>;
 }) {
   // ?missing=<email> — set when a customer detail page redirected here
   // because its records vanished (sync or sample/real mode switch).
-  const [{ missing }, customers] = await Promise.all([
+  const [{ missing, page: pageParam }, allCustomers] = await Promise.all([
     searchParams,
     listCustomers(),
   ]);
+  const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
+  const total = allCustomers.length;
+  // The join happens in memory (cheap); pagination keeps the rendered DOM
+  // bounded when thousands of customers are synced.
+  const customers = allCustomers.slice(
+    (page - 1) * PAGE_SIZE,
+    page * PAGE_SIZE,
+  );
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -101,6 +112,7 @@ export default async function CustomersPage({
                   <ClickableTr
                     key={customer.email}
                     href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
+                    label={`Open customer ${customer.email}`}
                     className="transition-colors hover:bg-zinc-800/40"
                   >
                     {/* Customer: avatar + email */}
@@ -116,7 +128,7 @@ export default async function CustomersPage({
                           >
                             {customer.email}
                           </Link>
-                          <p className="text-[11px] text-zinc-600 mt-0.5">
+                          <p className="text-[11px] text-zinc-500 mt-0.5">
                             {completedCount} completed · since{" "}
                             {fmtDate(customer.firstSeen)}
                           </p>
@@ -135,7 +147,7 @@ export default async function CustomersPage({
                         {customer.orders.length}
                       </span>
                       {customer.orders.length > 0 && (
-                        <p className="text-[11px] text-zinc-600 mt-0.5 text-right">
+                        <p className="text-[11px] text-zinc-500 mt-0.5 text-right">
                           {completedCount} done
                         </p>
                       )}
@@ -144,7 +156,7 @@ export default async function CustomersPage({
                     {/* Active plan */}
                     <td className="px-5 py-4 max-w-[180px]">
                       {planSummary === "—" ? (
-                        <span className="text-zinc-600">—</span>
+                        <span className="text-zinc-500">—</span>
                       ) : (
                         <span className="text-xs text-zinc-300 line-clamp-2">
                           {planSummary}
@@ -167,9 +179,13 @@ export default async function CustomersPage({
             </tbody>
           </table>
         </div>
-        <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-600">{customers.length} customers</p>
-        </div>
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          basePath="/dashboard/customers"
+          label="customers"
+        />
       </div>
     </div>
   );

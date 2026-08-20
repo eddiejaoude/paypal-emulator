@@ -1,3 +1,5 @@
+import "server-only";
+
 import type { Row } from "@libsql/client";
 import { db, ensureSchema } from "./db";
 
@@ -97,24 +99,50 @@ function rowToEvent(row: Row): ReceivedEvent {
 
 // ─── Store API ────────────────────────────────────────────────────────────────
 
-/** Insert or replace a received event. */
+function eventInsertArgs(event: ReceivedEvent) {
+  return [
+    event.id,
+    event.type,
+    event.receivedAt,
+    JSON.stringify(event.headers),
+    event.rawBody,
+    event.forwarded ? 1 : 0,
+    JSON.stringify(event.attempts),
+    event.verification ?? "unverified",
+  ];
+}
+
+/**
+ * Insert or replace a received event. Used by the emulator and the sample-data
+ * seeder, where re-running intentionally refreshes the fixed-id sample rows.
+ */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO webhook_events
             (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      event.id,
-      event.type,
-      event.receivedAt,
-      JSON.stringify(event.headers),
-      event.rawBody,
-      event.forwarded ? 1 : 0,
-      JSON.stringify(event.attempts),
-      event.verification ?? "unverified",
-    ],
+    args: eventInsertArgs(event),
   });
+}
+
+/**
+ * Insert a received event only if its transmission id hasn't been seen.
+ * Returns false for duplicates. This is the write path for tunnel deliveries:
+ * the id is the attacker-controllable PayPal-Transmission-Id header, so a
+ * replayed or id-colliding delivery must never overwrite a stored event or be
+ * processed twice.
+ */
+export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `INSERT INTO webhook_events
+            (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO NOTHING`,
+    args: eventInsertArgs(event),
+  });
+  return result.rowsAffected > 0;
 }
 
 /** Return the 200 most recent events, newest first. */
@@ -124,6 +152,42 @@ export async function getEvents(): Promise<ReceivedEvent[]> {
     `SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT 200`,
   );
   return result.rows.map(rowToEvent);
+}
+
+/**
+ * One page of events, newest first. `excludeMockSeeds` hides the seeded
+ * MOCK-RCV-* sample rows (the post-sync view) at the SQL level so pagination
+ * counts stay consistent with the rows returned.
+ */
+export async function getEventsPage(opts: {
+  limit: number;
+  offset?: number;
+  excludeMockSeeds?: boolean;
+}): Promise<ReceivedEvent[]> {
+  await ensureSchema();
+  const where = opts.excludeMockSeeds ? `WHERE id NOT LIKE ?` : "";
+  const args: (string | number)[] = opts.excludeMockSeeds
+    ? [`${MOCK_EVENT_ID_PREFIX}%`]
+    : [];
+  args.push(opts.limit, opts.offset ?? 0);
+  const result = await db.execute({
+    sql: `SELECT * FROM webhook_events ${where}
+          ORDER BY received_at DESC LIMIT ? OFFSET ?`,
+    args,
+  });
+  return result.rows.map(rowToEvent);
+}
+
+/** Total stored events, optionally excluding seeded MOCK-RCV-* samples. */
+export async function countEvents(excludeMockSeeds = false): Promise<number> {
+  await ensureSchema();
+  const result = excludeMockSeeds
+    ? await db.execute({
+        sql: `SELECT COUNT(*) AS count FROM webhook_events WHERE id NOT LIKE ?`,
+        args: [`${MOCK_EVENT_ID_PREFIX}%`],
+      })
+    : await db.execute(`SELECT COUNT(*) AS count FROM webhook_events`);
+  return Number(result.rows[0]?.count ?? 0);
 }
 
 /** Return a single event by its transmission ID. */

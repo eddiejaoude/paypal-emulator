@@ -21,7 +21,7 @@ function StepIndicator({ current }: { current: number }) {
           />
         </div>
       ))}
-      <span className="ml-2 text-xs text-zinc-600">
+      <span className="ml-2 text-xs text-zinc-500">
         {current + 1} / {TOTAL_STEPS}
       </span>
     </div>
@@ -121,7 +121,7 @@ function Step0() {
             key={item.label}
             className="flex items-center gap-4 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
           >
-            <span className="text-lg text-zinc-600">{item.icon}</span>
+            <span className="text-lg text-zinc-500">{item.icon}</span>
             <div>
               <p className="text-sm font-medium text-zinc-200">{item.label}</p>
               <p className="text-xs text-zinc-500">{item.desc}</p>
@@ -148,7 +148,7 @@ function Step0() {
         </Link>
       </div>
 
-      <p className="text-xs text-zinc-600">
+      <p className="text-xs text-zinc-500">
         Setting up credentials takes about 2 minutes and needs a PayPal
         Developer account.
       </p>
@@ -286,7 +286,7 @@ function Step2({
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
             placeholder="AaBbCcDdEe..."
-            className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 font-mono text-sm text-zinc-200 placeholder:text-zinc-700 focus:border-zinc-600 focus:outline-none"
+            className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
           />
         </div>
 
@@ -301,12 +301,12 @@ function Step2({
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
               placeholder="EeFfGgHhIi..."
-              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 pr-20 font-mono text-sm text-zinc-200 placeholder:text-zinc-700 focus:border-zinc-600 focus:outline-none"
+              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 pr-20 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
             />
             <button
               type="button"
               onClick={() => setShowSecret(!showSecret)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-600 hover:text-zinc-400"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-zinc-400"
             >
               {showSecret ? "Hide" : "Show"}
             </button>
@@ -314,7 +314,7 @@ function Step2({
         </div>
       </div>
 
-      <p className="text-xs text-zinc-600">
+      <p className="text-xs text-zinc-500">
         These are only used locally. They&apos;ll never leave your machine.
       </p>
     </div>
@@ -361,7 +361,7 @@ function Step3({
       {/* .env snippet */}
       <div className="relative rounded-lg border border-zinc-800 bg-zinc-950">
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
-          <span className="font-mono text-xs text-zinc-600">.env.local</span>
+          <span className="font-mono text-xs text-zinc-500">.env.local</span>
           <button
             type="button"
             onClick={handleCopy}
@@ -385,7 +385,7 @@ function Step3({
           "Visit localhost:2999 — setup is complete",
         ].map((step, i) => (
           <li key={i} className="flex items-center gap-3 text-sm text-zinc-400">
-            <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-zinc-800 text-xs text-zinc-600">
+            <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-zinc-800 text-xs text-zinc-500">
               {i + 1}
             </span>
             {step}
@@ -501,7 +501,7 @@ export default function SetupPage() {
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs text-zinc-700">
+        <p className="mt-4 text-center text-xs text-zinc-500">
           Prefer to look around first?{" "}
           <Link
             href="/dashboard"

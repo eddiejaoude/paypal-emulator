@@ -1,3 +1,5 @@
+import "server-only";
+
 import { createClient, type Client } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +14,9 @@ import { join } from "node:path";
  * connections during development.
  */
 
-const DB_DIR = join(process.cwd(), ".studio");
+// STUDIO_DATA_DIR overrides the storage location — the e2e suite uses it so
+// tests run against a throwaway database instead of the developer's data.
+const DB_DIR = join(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
 const DB_URL = `file:${join(DB_DIR, "events.db")}`;
 
 // Extend globalThis so the singleton survives hot reloads in dev

@@ -16,6 +16,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   const [mockState, setMockState] = useState<
     "idle" | "confirming" | "loading" | "done"
   >("idle");
+  const [mockError, setMockError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function handleDaysChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -33,11 +34,19 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
 
   async function handleLoadMock() {
     setMockState("loading");
-    await loadMockData();
-    router.refresh();
-    window.dispatchEvent(new Event("paypal:synced"));
-    setMockState("done");
-    setTimeout(() => setMockState("idle"), 3000);
+    setMockError(null);
+    try {
+      await loadMockData();
+      router.refresh();
+      window.dispatchEvent(new Event("paypal:synced"));
+      setMockState("done");
+      setTimeout(() => setMockState("idle"), 3000);
+    } catch (err) {
+      // Without this, a failure left the button stuck on "Clearing…" forever
+      // with no indication anything went wrong.
+      setMockError(err instanceof Error ? err.message : "Loading failed");
+      setMockState("idle");
+    }
   }
 
   return (
@@ -47,7 +56,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-zinc-300">Sync window</p>
-            <p className="mt-0.5 text-xs text-zinc-600">
+            <p className="mt-0.5 text-xs text-zinc-500">
               How many days back to fetch transactions on sync. Plans and
               webhook endpoints are always fetched in full regardless of this
               setting.
@@ -73,7 +82,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
             </button>
           </div>
         </div>
-        <p className="mt-2 text-[10px] text-zinc-700">
+        <p className="mt-2 text-[10px] text-zinc-500">
           Maximum 31 days — PayPal&apos;s Transaction Search API rejects longer
           date ranges. Note: transaction data can lag up to ~3 hours behind real
           time.
@@ -133,7 +142,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               <p className="text-xs font-medium text-zinc-300">
                 Restore mock data
               </p>
-              <p className="mt-0.5 text-xs text-zinc-600">
+              <p className="mt-0.5 text-xs text-zinc-500">
                 {hasSyncedData
                   ? "Clear synced data so the dashboard shows sample data again."
                   : "No synced data — dashboard already showing sample data."}
@@ -148,6 +157,11 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               {mockState === "loading" ? "Clearing…" : "Load mock data"}
             </button>
           </div>
+        )}
+        {mockError && (
+          <p className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400">
+            Loading sample data failed: {mockError}
+          </p>
         )}
       </div>
     </div>

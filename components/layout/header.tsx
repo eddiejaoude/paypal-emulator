@@ -27,7 +27,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard/customers": "Customers",
   "/dashboard/webhooks": "Webhooks",
   "/dashboard/sandbox": "Sandbox",
-  "/dashboard/logs": "API Logs",
+  "/dashboard/logs": "Sync History",
   "/dashboard/health": "Health Check",
 };
 
@@ -150,8 +150,13 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
     setActive(0);
   }
 
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Focus the input on open; restore focus to the trigger on close.
   useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     inputRef.current?.focus();
+    return () => previouslyFocused?.focus();
   }, []);
 
   useEffect(() => {
@@ -159,6 +164,24 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
       if (e.key === "Escape") {
         onClose();
         return;
+      }
+      // Keep Tab inside the dialog — without this it escapes into the page
+      // behind the backdrop.
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
+          'button, input, [tabindex]:not([tabindex="-1"])',
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -186,7 +209,13 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
       />
 
       {/* Panel */}
-      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search orders, events, and subscribers"
+        className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
+      >
         {/* Input */}
         <div className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
           <span className="text-zinc-500">
@@ -198,7 +227,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search orders, events, subscribers..."
-            className="flex-1 bg-transparent font-mono text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+            className="flex-1 bg-transparent font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
           />
           <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-500">
             esc
@@ -228,7 +257,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                     <p className="mt-0.5 text-xs text-zinc-500">{r.sub}</p>
                   </div>
                   {i === active && (
-                    <span className="text-zinc-600">
+                    <span className="text-zinc-500">
                       <IconArrow />
                     </span>
                   )}
@@ -237,7 +266,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
         ) : query.trim().length > 0 ? (
-          <div className="px-4 py-8 text-center text-sm text-zinc-600">
+          <div className="px-4 py-8 text-center text-sm text-zinc-500">
             {index === null ? (
               "Loading your data…"
             ) : (
@@ -251,7 +280,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <div className="px-4 py-6">
-            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-600">
+            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-500">
               Quick jump
             </p>
             <div className="grid grid-cols-2 gap-1">
@@ -272,8 +301,8 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                   href: "/dashboard/subscriptions",
                 },
                 {
-                  label: "API Logs",
-                  sub: "Request history",
+                  label: "Sync History",
+                  sub: "Sync run history",
                   href: "/dashboard/logs",
                 },
               ].map((item) => (
@@ -284,7 +313,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                   className="rounded-lg px-3 py-2 text-left transition-colors hover:bg-zinc-800"
                 >
                   <p className="text-sm text-zinc-300">{item.label}</p>
-                  <p className="text-xs text-zinc-600">{item.sub}</p>
+                  <p className="text-xs text-zinc-500">{item.sub}</p>
                 </button>
               ))}
             </div>
@@ -293,7 +322,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
 
         {/* Footer */}
         <div className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2">
-          <span className="flex items-center gap-1 text-xs text-zinc-600">
+          <span className="flex items-center gap-1 text-xs text-zinc-500">
             <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">
               ↑
             </kbd>
@@ -302,7 +331,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             </kbd>
             navigate
           </span>
-          <span className="flex items-center gap-1 text-xs text-zinc-600">
+          <span className="flex items-center gap-1 text-xs text-zinc-500">
             <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 font-mono text-[10px]">
               ↵
             </kbd>
@@ -409,13 +438,15 @@ function TunnelToggle() {
         className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
           error
             ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
-            : active
-              ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
-              : isPending
-                ? syncPhase === "syncing"
-                  ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
-                  : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
-                : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+            : active && webhookError
+              ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
+              : active
+                ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
+                : isPending
+                  ? syncPhase === "syncing"
+                    ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
+                    : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
+                  : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
         }`}
       >
         {isPending ? (
@@ -435,6 +466,14 @@ function TunnelToggle() {
           <>
             <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
             Tunnel error
+          </>
+        ) : active && webhookError ? (
+          // The tunnel is up but PayPal registration failed — events will
+          // never arrive. A green chip here reads as "all good" and sends the
+          // developer waiting for webhooks that can't come.
+          <>
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            Tunnel up — webhook failed
           </>
         ) : active ? (
           <>
@@ -464,7 +503,8 @@ function TunnelToggle() {
             <button
               type="button"
               onClick={() => setShowDetails(false)}
-              className="text-zinc-600 hover:text-zinc-400"
+              aria-label="Close tunnel details"
+              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
             </button>
@@ -472,26 +512,26 @@ function TunnelToggle() {
 
           <div className="mt-3 space-y-2.5">
             <div>
-              <p className="text-xs text-zinc-600">Public URL</p>
+              <p className="text-xs text-zinc-500">Public URL</p>
               <p className="mt-0.5 font-mono text-xs text-green-400 break-all">
                 {url}
               </p>
             </div>
             <div>
-              <p className="text-xs text-zinc-600">Forwarding to</p>
+              <p className="text-xs text-zinc-500">Forwarding to</p>
               <p className="mt-0.5 font-mono text-xs text-zinc-300">
                 localhost:2999{WEBHOOK_PATH}
               </p>
             </div>
             <div>
-              <p className="text-xs text-zinc-600">Registered with PayPal</p>
+              <p className="text-xs text-zinc-500">Registered with PayPal</p>
               {webhookId ? (
                 <>
                   <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">
                     {url}
                     {WEBHOOK_PATH}
                   </p>
-                  <p className="mt-0.5 font-mono text-xs text-zinc-600">
+                  <p className="mt-0.5 font-mono text-xs text-zinc-500">
                     ID: {webhookId}
                   </p>
                 </>
@@ -501,7 +541,7 @@ function TunnelToggle() {
                   until registration succeeds.
                 </p>
               ) : (
-                <p className="mt-0.5 text-xs text-zinc-600">
+                <p className="mt-0.5 text-xs text-zinc-500">
                   Not registered — add PayPal credentials to auto-register on
                   start.
                 </p>
@@ -535,7 +575,8 @@ function TunnelToggle() {
             <button
               type="button"
               onClick={() => setShowDetails(false)}
-              className="text-zinc-600 hover:text-zinc-400"
+              aria-label="Close tunnel error details"
+              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
             </button>
@@ -682,16 +723,26 @@ export function Header() {
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
-  // SSE — re-render server components whenever a webhook or UI refresh signal arrives
+  // SSE — re-render server components whenever a webhook or UI refresh signal
+  // arrives. Debounced: one PayPal action often delivers several events in a
+  // burst (ORDER.APPROVED + CAPTURE.COMPLETED + SALE.COMPLETED), and each
+  // refresh re-renders the whole layout + page — collapse a burst into one.
   useEffect(() => {
     const es = new EventSource("/api/studio/stream");
+    let timer: ReturnType<typeof setTimeout> | null = null;
     es.onmessage = () => {
-      router.refresh();
-      // Let SyncIndicator know to re-fetch its status (covers loadMockData + all sync ops)
-      window.dispatchEvent(new Event("paypal:synced"));
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        router.refresh();
+        // Let SyncIndicator know to re-fetch its status (covers loadMockData + all sync ops)
+        window.dispatchEvent(new Event("paypal:synced"));
+      }, 300);
     };
     es.onerror = () => {}; // browser reconnects automatically after ~3 s
-    return () => es.close();
+    return () => {
+      if (timer) clearTimeout(timer);
+      es.close();
+    };
   }, [router]);
 
   // Cmd+K / Ctrl+K

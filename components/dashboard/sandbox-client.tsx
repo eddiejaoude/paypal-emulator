@@ -23,6 +23,7 @@ interface Props {
   forwardUrl: string;
   orders: Order[];
   subscribers: Subscriber[];
+  mode: "offline" | "sandbox" | "live";
 }
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
@@ -80,11 +81,34 @@ function buildResourceOptions(
   );
 }
 
+/**
+ * Only ever link out to http(s) URLs. approveUrl comes from an API response
+ * (links[rel=approve]) — self-generated or PayPal's today, but guard the
+ * scheme so a future data path can never smuggle javascript: into an href.
+ */
+function isSafeHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 // ─── Shared UI pieces ─────────────────────────────────────────────────────────
 
-function Label({ children }: { children: React.ReactNode }) {
+function Label({
+  htmlFor,
+  children,
+}: {
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
   return (
-    <label className="block text-xs font-medium text-zinc-400">
+    <label
+      htmlFor={htmlFor}
+      className="block text-xs font-medium text-zinc-400"
+    >
       {children}
     </label>
   );
@@ -160,7 +184,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
   if (!result) {
     return (
       <div className="flex h-full min-h-[160px] items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40">
-        <p className="text-xs text-zinc-700">Response will appear here</p>
+        <p className="text-xs text-zinc-500">Response will appear here</p>
       </div>
     );
   }
@@ -199,7 +223,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
               className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1"
             >
               <span className="text-zinc-500">{k}:</span>
-              {k === "approveUrl" ? (
+              {k === "approveUrl" && isSafeHttpUrl(v) ? (
                 <a
                   href={v}
                   target="_blank"
@@ -243,7 +267,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
           <button
             type="button"
             onClick={() => setReqOpen((o) => !o)}
-            className="flex w-full items-center justify-between px-4 py-2 text-zinc-600 hover:text-zinc-400"
+            className="flex w-full items-center justify-between px-4 py-2 text-zinc-500 hover:text-zinc-400"
           >
             <span>Request body</span>
             <span className="font-mono">{reqOpen ? "−" : "+"}</span>
@@ -343,15 +367,19 @@ function OrdersSection() {
     >
       {/* Step 1: Create */}
       <div>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
           Step 1 — Create order
         </p>
         <form onSubmit={handleCreate} className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Amount</Label>
+              <Label htmlFor="sandbox-amount">Amount</Label>
               <Input
+                id="sandbox-amount"
                 type="text"
+                inputMode="decimal"
+                pattern="[0-9]+([.][0-9]{1,2})?"
+                title="A positive amount like 10.00"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="10.00"
@@ -359,8 +387,9 @@ function OrdersSection() {
               />
             </div>
             <div>
-              <Label>Currency</Label>
+              <Label htmlFor="sandbox-currency">Currency</Label>
               <Select
+                id="sandbox-currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
               >
@@ -373,8 +402,9 @@ function OrdersSection() {
             </div>
           </div>
           <div>
-            <Label>Intent</Label>
+            <Label htmlFor="sandbox-intent">Intent</Label>
             <Select
+              id="sandbox-intent"
               value={intent}
               onChange={(e) =>
                 setIntent(e.target.value as "CAPTURE" | "AUTHORIZE")
@@ -394,20 +424,22 @@ function OrdersSection() {
               label="POST /v2/checkout/orders"
               pendingLabel="Creating order…"
             />
-            {createResult?.success && createResult.meta?.approveUrl && (
-              <p className="mt-2 text-xs text-zinc-500">
-                Order created. Have your sandbox buyer{" "}
-                <a
-                  href={createResult.meta.approveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
-                >
-                  approve it
-                </a>{" "}
-                then capture below.
-              </p>
-            )}
+            {createResult?.success &&
+              createResult.meta?.approveUrl &&
+              isSafeHttpUrl(createResult.meta.approveUrl) && (
+                <p className="mt-2 text-xs text-zinc-500">
+                  Order created. Have your sandbox buyer{" "}
+                  <a
+                    href={createResult.meta.approveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                  >
+                    approve it
+                  </a>{" "}
+                  then capture below.
+                </p>
+              )}
           </div>
         </form>
       </div>
@@ -417,13 +449,14 @@ function OrdersSection() {
 
       {/* Step 2: Capture */}
       <div>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
           Step 2 — Capture order
         </p>
         <form onSubmit={handleCapture} className="flex flex-col gap-3">
           <div>
-            <Label>Order ID</Label>
+            <Label htmlFor="sandbox-capture-id">Order ID</Label>
             <Input
+              id="sandbox-capture-id"
               type="text"
               value={captureOrderId}
               onChange={(e) => setCaptureOrderId(e.target.value)}
@@ -439,8 +472,9 @@ function OrdersSection() {
         </form>
         {captureResult && !captureResult.success && (
           <p className="mt-2 text-xs text-amber-500">
-            Capture requires the order to be in APPROVED status. Make sure your
-            sandbox buyer has approved the order first.
+            {captureResult.statusCode === 422
+              ? "Capture requires the order to be in APPROVED status. Make sure your sandbox buyer has approved the order first."
+              : "Capture failed — see the response for details."}
           </p>
         )}
       </div>
@@ -511,8 +545,12 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <div>
-          <Label>Billing plan</Label>
-          <Select value={planId} onChange={(e) => setPlanId(e.target.value)}>
+          <Label htmlFor="sandbox-plan">Billing plan</Label>
+          <Select
+            id="sandbox-plan"
+            value={planId}
+            onChange={(e) => setPlanId(e.target.value)}
+          >
             {plans.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name} — {p.id}
@@ -521,8 +559,9 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
           </Select>
         </div>
         <div>
-          <Label>Subscriber email</Label>
+          <Label htmlFor="sandbox-sub-email">Subscriber email</Label>
           <Input
+            id="sandbox-sub-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -531,16 +570,18 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label>First name</Label>
+            <Label htmlFor="sandbox-given-name">First name</Label>
             <Input
+              id="sandbox-given-name"
               value={givenName}
               onChange={(e) => setGivenName(e.target.value)}
               required
             />
           </div>
           <div>
-            <Label>Last name</Label>
+            <Label htmlFor="sandbox-surname">Last name</Label>
             <Input
+              id="sandbox-surname"
               value={surname}
               onChange={(e) => setSurname(e.target.value)}
               required
@@ -553,20 +594,22 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
             label="POST /v1/billing/subscriptions"
             pendingLabel="Creating subscription…"
           />
-          {result?.success && result.meta?.approveUrl && (
-            <p className="mt-2 text-xs text-zinc-500">
-              Subscription created. Have your sandbox buyer{" "}
-              <a
-                href={result.meta.approveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
-              >
-                approve it
-              </a>{" "}
-              to activate.
-            </p>
-          )}
+          {result?.success &&
+            result.meta?.approveUrl &&
+            isSafeHttpUrl(result.meta.approveUrl) && (
+              <p className="mt-2 text-xs text-zinc-500">
+                Subscription created. Have your sandbox buyer{" "}
+                <a
+                  href={result.meta.approveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                >
+                  approve it
+                </a>{" "}
+                to activate.
+              </p>
+            )}
         </div>
       </form>
     </SandboxSection>
@@ -651,8 +694,9 @@ function WebhookSection({
         <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
           {/* Event type */}
           <div>
-            <Label>Event type</Label>
+            <Label htmlFor="sandbox-event-type">Event type</Label>
             <Select
+              id="sandbox-event-type"
               value={eventType}
               onChange={(e) => handleEventTypeChange(e.target.value)}
             >
@@ -666,13 +710,14 @@ function WebhookSection({
 
           {/* Resource picker */}
           <div>
-            <Label>
+            <Label htmlFor="sandbox-resource">
               {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
-              <span className="text-zinc-600">— embedded in payload</span>
+              <span className="text-zinc-500">— embedded in payload</span>
             </Label>
             {resourceOptions.length > 0 ? (
               <>
                 <Select
+                  id="sandbox-resource"
                   value={selectedResourceId}
                   onChange={(e) => setSelectedResourceId(e.target.value)}
                 >
@@ -682,7 +727,7 @@ function WebhookSection({
                     </option>
                   ))}
                 </Select>
-                <p className="mt-1.5 text-[11px] text-zinc-600">
+                <p className="mt-1.5 text-[11px] text-zinc-500">
                   Payload will include this{" "}
                   {resourceCategory === "order"
                     ? "order's ID, amount, and customer email"
@@ -709,7 +754,7 @@ function WebhookSection({
               pendingLabel="Sending…"
             />
             {hasForward ? (
-              <p className="mt-1.5 text-[11px] text-zinc-600">
+              <p className="mt-1.5 text-[11px] text-zinc-500">
                 POSTing directly to{" "}
                 <span className="font-mono">{forwardUrl}</span>
               </p>
@@ -728,10 +773,10 @@ function WebhookSection({
             <div className="border-t border-zinc-800/60" />
             <form onSubmit={handlePing} className="flex flex-col gap-3">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-600">
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
                   Test endpoint reachability
                 </p>
-                <p className="mt-1 text-[11px] text-zinc-600">
+                <p className="mt-1 text-[11px] text-zinc-500">
                   Ask PayPal to deliver a simulated event to your registered
                   endpoint. Useful for verifying webhook signature validation
                   end-to-end. PayPal generates the payload — resource IDs
@@ -739,8 +784,9 @@ function WebhookSection({
                 </p>
               </div>
               <div>
-                <Label>Registered endpoint</Label>
+                <Label htmlFor="sandbox-endpoint">Registered endpoint</Label>
                 <Select
+                  id="sandbox-endpoint"
                   value={endpointId}
                   onChange={(e) => setEndpointId(e.target.value)}
                 >
@@ -801,16 +847,29 @@ export function SandboxClient({
   forwardUrl,
   orders,
   subscribers,
+  mode,
 }: Props) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-2">
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
           API Tester
         </p>
-        <span className="rounded border border-blue-900/50 bg-blue-950/30 px-2 py-0.5 text-[10px] font-medium text-blue-400">
-          Live calls
-        </span>
+        {/* Must agree with the page's mode banner — a blue "Live calls" pill
+            under a violet offline banner is a contradiction. */}
+        {mode === "offline" ? (
+          <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
+            Emulator calls
+          </span>
+        ) : mode === "live" ? (
+          <span className="rounded border border-red-900/50 bg-red-950/30 px-2 py-0.5 text-[10px] font-medium text-red-400">
+            LIVE calls — real money
+          </span>
+        ) : (
+          <span className="rounded border border-blue-900/50 bg-blue-950/30 px-2 py-0.5 text-[10px] font-medium text-blue-400">
+            Sandbox calls
+          </span>
+        )}
       </div>
       <OrdersSection />
       <SubscriptionsSection plans={plans} />

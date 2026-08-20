@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
 import {
-  addEvent,
+  addEventIfNew,
   addAttempt,
   getEvent,
   type EventVerification,
@@ -11,7 +11,17 @@ import { upsertSubscriber, updateSubscriberStatus } from "@/lib/sync-store";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import { getTunnelState } from "@/lib/tunnel";
 import { getPayPalToken, verifyPayPalWebhookSignature } from "@/lib/paypal-api";
+import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
+import { isLocalHostHeader } from "@/lib/request-origin";
+import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
+
+/**
+ * The only internet-reachable route (via the tunnel), so inbound bodies are
+ * untrusted. Real PayPal webhook payloads are a few KB; 1MB is far above any
+ * legitimate delivery and stops a flood of large bodies filling the local DB.
+ */
+const MAX_BODY_BYTES = 1_000_000;
 
 // ─── Real-time event processor ────────────────────────────────────────────────
 
@@ -19,8 +29,8 @@ import type { Subscriber } from "@/types";
  * Parse incoming PayPal webhook events and update the relevant SQLite tables.
  * This keeps subscribers and order status current without a manual sync.
  *
- * Called fire-and-forget after addEvent() — errors are swallowed so they
- * never affect the 200 response back to PayPal.
+ * Called fire-and-forget after the event is stored — errors are swallowed so
+ * they never affect the 200 response back to PayPal.
  */
 async function processWebhookEvent(
   eventType: string,
@@ -73,9 +83,8 @@ async function processWebhookEvent(
     const createdAt = String(resource.create_time ?? new Date().toISOString());
 
     switch (eventType) {
-      // Note the hyphen in RE-ACTIVATED — that's PayPal's actual event name.
-      case "BILLING.SUBSCRIPTION.ACTIVATED":
-      case "BILLING.SUBSCRIPTION.RE-ACTIVATED": {
+      case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED:
+      case WEBHOOK_EVENTS.SUBSCRIPTION_REACTIVATED: {
         const sub: Subscriber = {
           id: subId,
           planId,
@@ -90,13 +99,13 @@ async function processWebhookEvent(
         await upsertSubscriber(sub);
         break;
       }
-      case "BILLING.SUBSCRIPTION.CANCELLED":
+      case WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED:
         await updateSubscriberStatus(subId, "CANCELLED");
         break;
-      case "BILLING.SUBSCRIPTION.SUSPENDED":
+      case WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED:
         await updateSubscriberStatus(subId, "SUSPENDED");
         break;
-      case "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
+      case WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED:
         await updateSubscriberStatus(subId, "SUSPENDED");
         break;
     }
@@ -109,7 +118,7 @@ async function processWebhookEvent(
   // sale resource), NOT as a BILLING.SUBSCRIPTION.* event. The sale carries
   // its subscription id in billing_agreement_id; a completed payment means
   // the subscription is active.
-  if (eventType === "PAYMENT.SALE.COMPLETED") {
+  if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const subId = String(resource.billing_agreement_id ?? "");
     if (subId) await updateSubscriberStatus(subId, "ACTIVE");
   }
@@ -119,14 +128,37 @@ async function processWebhookEvent(
  * PayPal Studio webhook proxy.
  *
  * PayPal sends events here (via the Cloudflare tunnel). Studio:
- *   1. Stores the raw payload + headers in .studio/events.db (persisted)
+ *   1. Stores the raw payload + headers in .studio/events.db (persisted).
+ *      Duplicate transmission ids are replays and are acknowledged but not
+ *      stored, forwarded, or processed again.
  *   2. If STUDIO_FORWARD_URL is set, forwards to the developer's local app
  *   3. Logs every attempt (status + latency) for the Webhooks UI
  *   4. Always returns 200 to PayPal so PayPal doesn't retry at us —
  *      retries from Studio are UI-driven and handled via the PUT endpoint.
+ *
+ * Fail-closed rules for the internet-facing path:
+ *   • Tunnel-origin deliveries are refused outright when Studio has no
+ *     registered tunnel webhook — with nothing registered, nothing legitimate
+ *     can be arriving, so anything that does is forged.
+ *   • Studio only acts on (mutates its tables for) events whose signature
+ *     PayPal confirmed. Unverified events are still stored and forwarded —
+ *     flagged via x-studio-signature-verification — because the developer's
+ *     app is expected to verify deliveries itself.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const isTunnelOrigin = !isLocalHostHeader(req.headers.get("host") ?? "");
+  const tunnelWebhookId = getTunnelState().webhookId;
+
+  // Tunnel traffic with no registered webhook can only be forged or stray —
+  // reject it before reading anything. Empty 404, matching the host gate.
+  if (isTunnelOrigin && !tunnelWebhookId) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   const rawBody = await req.text();
+  if (rawBody.length > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  }
 
   // Capture all PayPal-specific headers
   const headers: Record<string, string> = {};
@@ -147,12 +179,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     req.headers.get("paypal-transmission-id") ?? `studio-${Date.now()}`;
 
   // Verify the delivery signature with PayPal. Needs the id of the endpoint
-  // PayPal delivered to — the tunnel's auto-registered webhook. Verification
-  // is advisory: failures never block storing or forwarding (the developer's
-  // app does its own verification via the passed-through headers), but a
-  // FAILURE result is surfaced in the UI and stops Studio acting on the data.
+  // PayPal delivered to — the tunnel's auto-registered webhook.
   let verification: EventVerification = "unverified";
-  const tunnelWebhookId = getTunnelState().webhookId;
   if (tunnelWebhookId && hasCredentials() && !(await isOffline())) {
     try {
       const token = await getPayPalToken();
@@ -180,65 +208,34 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     verification,
   };
 
+  // Persist BEFORE forwarding. The transmission id is attacker-controllable,
+  // so a replayed or colliding id must never overwrite the stored original —
+  // and a replay must not trigger a second forward or processing pass.
+  const isNew = await addEventIfNew(event);
+  if (!isNew) {
+    return NextResponse.json({ received: true, duplicate: true });
+  }
+
   // Forward to developer's app if configured
   const forwardUrl = getForwardUrl();
   if (forwardUrl) {
-    const start = Date.now();
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5_000);
-
-      const fwdRes = await fetch(forwardUrl, {
-        method: "POST",
-        headers: {
-          "content-type": req.headers.get("content-type") ?? "application/json",
-          // Pass through PayPal's own verification headers so the app can verify
-          "paypal-transmission-id": headers["paypal-transmission-id"] ?? "",
-          "paypal-transmission-sig": headers["paypal-transmission-sig"] ?? "",
-          "paypal-transmission-time": headers["paypal-transmission-time"] ?? "",
-          "paypal-cert-url": headers["paypal-cert-url"] ?? "",
-          "paypal-auth-algo": headers["paypal-auth-algo"] ?? "",
-          "x-studio-forwarded": "1",
-          "x-studio-signature-verification": verification,
-        },
-        body: rawBody,
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-      // Delivered means the app ACCEPTED it (2xx). A 4xx is the handler
-      // rejecting the event — exactly what this tool exists to surface.
-      event.forwarded = fwdRes.ok;
-      event.attempts.push({
-        timestamp: new Date().toISOString(),
-        targetUrl: forwardUrl,
-        status: fwdRes.status,
-        latencyMs: Date.now() - start,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown error";
-      event.attempts.push({
-        timestamp: new Date().toISOString(),
-        targetUrl: forwardUrl,
-        status: null,
-        latencyMs: Date.now() - start,
-        error: message.includes("abort")
-          ? "Request timed out after 5s"
-          : message,
-      });
-    }
+    const result = await forwardToApp(
+      forwardUrl,
+      buildForwardHeaders(headers, {
+        "x-studio-signature-verification": verification,
+      }),
+      rawBody,
+    );
+    await addAttempt(transmissionId, result.attempt);
   }
-
-  // Persist to SQLite — survives server restarts
-  await addEvent(event);
 
   // Notify all connected SSE clients so the UI updates without polling
   eventBus.emit(WEBHOOK_RECEIVED);
 
-  // Process the event to keep other tables up to date in real time.
-  // Errors here are non-fatal — the event is already stored. Skipped when the
-  // signature definitively failed: a forged event must not mutate Studio data.
-  if (verification !== "failed") {
+  // Act on the event only when PayPal confirmed the signature — a forged or
+  // unverifiable delivery must not mutate Studio's tables. (The event is
+  // still stored above and visible in the UI with its verification state.)
+  if (verification === "verified") {
     processWebhookEvent(eventType, rawBody).catch(() => undefined);
   }
 
@@ -252,7 +249,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
  * Body: { eventId: string }
  */
 export async function PUT(req: NextRequest): Promise<NextResponse> {
-  const body = (await req.json()) as { eventId?: string };
+  let body: { eventId?: string };
+  try {
+    body = (await req.json()) as { eventId?: string };
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
   if (!body.eventId) {
     return NextResponse.json({ error: "Missing eventId" }, { status: 400 });
   }
@@ -270,49 +272,21 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const start = Date.now();
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5_000);
+  const result = await forwardToApp(
+    forwardUrl,
+    buildForwardHeaders(event.headers, {
+      "x-studio-retry": "1",
+      "x-studio-signature-verification": event.verification ?? "unverified",
+    }),
+    event.rawBody,
+  );
+  await addAttempt(body.eventId, result.attempt);
 
-    const fwdRes = await fetch(forwardUrl, {
-      method: "POST",
-      headers: {
-        "content-type": event.headers["content-type"] ?? "application/json",
-        "paypal-transmission-id": event.headers["paypal-transmission-id"] ?? "",
-        "paypal-transmission-sig":
-          event.headers["paypal-transmission-sig"] ?? "",
-        "paypal-transmission-time":
-          event.headers["paypal-transmission-time"] ?? "",
-        "paypal-cert-url": event.headers["paypal-cert-url"] ?? "",
-        "paypal-auth-algo": event.headers["paypal-auth-algo"] ?? "",
-        "x-studio-forwarded": "1",
-        "x-studio-retry": "1",
-        "x-studio-signature-verification": event.verification ?? "unverified",
-      },
-      body: event.rawBody,
-      signal: controller.signal,
-    });
-
-    clearTimeout(timeoutId);
-    const attempt = {
-      timestamp: new Date().toISOString(),
-      targetUrl: forwardUrl,
-      status: fwdRes.status,
-      latencyMs: Date.now() - start,
-    };
-    await addAttempt(body.eventId, attempt);
-    return NextResponse.json({ ok: true, attempt });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    const attempt = {
-      timestamp: new Date().toISOString(),
-      targetUrl: forwardUrl,
-      status: null as null,
-      latencyMs: Date.now() - start,
-      error: message.includes("abort") ? "Request timed out after 5s" : message,
-    };
-    await addAttempt(body.eventId, attempt);
-    return NextResponse.json({ ok: false, attempt }, { status: 502 });
+  if (!result.ok && result.status === null) {
+    return NextResponse.json(
+      { ok: false, attempt: result.attempt },
+      { status: 502 },
+    );
   }
+  return NextResponse.json({ ok: result.ok, attempt: result.attempt });
 }

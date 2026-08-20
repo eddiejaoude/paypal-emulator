@@ -15,15 +15,14 @@
  * lib/webhook-store.ts holds events received via the tunnel proxy.
  */
 
+import { cache } from "react";
+
 import type {
   Order,
   BillingPlan,
   Subscriber,
   WebhookEvent,
-  WebhookDeliveryStatus,
   WebhookEndpoint,
-  WebhookDeliveryAttempt,
-  ApiLog,
   OrderTimelineEvent,
   OrderWithTimeline,
   HealthCheck,
@@ -37,13 +36,17 @@ import {
   mockWebhookEvents,
   mockWebhookEndpoints,
   mockStats,
-  mockApiLogs,
   mockOrderTimelines,
 } from "@/lib/mock";
 import {
   hasSynced,
   hasSyncedTransactions,
   getSyncedTransactions,
+  getTransactionById,
+  getTransactionsPage,
+  countTransactions,
+  getTransactionAggregates,
+  countActiveSubscribers,
   hasSyncedPlans,
   getSyncedPlans,
   hasSyncedWebhookEndpoints,
@@ -53,9 +56,12 @@ import {
 } from "@/lib/sync-store";
 import {
   getEvents,
+  getEventsPage,
+  countEvents,
   isMockEvent,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
+import { toWebhookEvent } from "@/lib/event-mapping";
 import { getPayPalToken } from "@/lib/paypal-api";
 import {
   hasCredentials,
@@ -67,37 +73,58 @@ import {
   isOffline,
 } from "@/lib/env";
 import { fmtCurrency } from "@/lib/format";
+import { WEBHOOK_EVENTS } from "@/types";
+
+// ─── Request-level caching ───────────────────────────────────────────────────
+//
+// React.cache() dedupes reads within one server render: the layout (activity
+// feed, sync chips) and the page it wraps hit the same tables, and without
+// this each navigation re-ran the same full-table reads 3-4×.
+//
+// Deliberately NOT cached: config reads (data_source is written and then
+// re-read within a single sync action — see syncAll), and the single-row
+// lookups the emulator uses between writes in one request.
+//
+// A DB failure here is allowed to throw: pages surface it via error.tsx
+// instead of silently substituting sample data for the developer's real data.
+
+/** The 200 most recent received events, parsed once per render. */
+const cachedReceivedEvents = cache(async (): Promise<ReceivedEvent[]> => {
+  return getEvents();
+});
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
-export async function listOrders(): Promise<Order[]> {
-  if (await hasSyncedTransactions().catch(() => false)) {
+export const listOrders = cache(async (): Promise<Order[]> => {
+  if (await hasSyncedTransactions()) {
     return getSyncedTransactions();
   }
   return mockOrders;
-}
+});
 
 export async function getOrder(id: string): Promise<Order | null> {
-  const orders = await listOrders();
-  return orders.find((o) => o.id === id) ?? null;
+  if (await hasSyncedTransactions()) {
+    return getTransactionById(id);
+  }
+  return mockOrders.find((o) => o.id === id) ?? null;
 }
 
 export async function getOrderWithTimeline(
   id: string,
 ): Promise<OrderWithTimeline | null> {
-  const synced = await hasSyncedTransactions().catch(() => false);
+  const synced = await hasSyncedTransactions();
 
   if (!synced) {
     // Pre-sync: search mock orders with their pre-baked timelines
-    const all = await listOrdersWithTimeline();
-    return all.find((o) => o.id === id) ?? null;
+    const order = mockOrders.find((o) => o.id === id);
+    if (!order) return null;
+    return { ...order, timeline: mockOrderTimelines[order.id] ?? [] };
   }
 
-  const [orders, webhookEvents] = await Promise.all([
-    getSyncedTransactions(),
-    getEvents().catch(() => []),
+  const [order, webhookEvents] = await Promise.all([
+    getTransactionById(id),
+    cachedReceivedEvents(),
   ]);
-  const order = orders.find((o) => o.id === id);
   if (!order) return null;
 
   return {
@@ -108,12 +135,12 @@ export async function getOrderWithTimeline(
 
 // ─── Subscriptions ───────────────────────────────────────────────────────────
 
-export async function listPlans(): Promise<BillingPlan[]> {
-  if (await hasSyncedPlans().catch(() => false)) {
+export const listPlans = cache(async (): Promise<BillingPlan[]> => {
+  if (await hasSyncedPlans()) {
     return getSyncedPlans();
   }
   return mockPlans;
-}
+});
 
 /**
  * Subscribers — PayPal has no "list all subscribers" endpoint.
@@ -123,13 +150,13 @@ export async function listPlans(): Promise<BillingPlan[]> {
  * Falls back to mock data only before the first sync and before any
  * subscription webhooks have been received.
  */
-export async function listSubscribers(): Promise<Subscriber[]> {
-  if (await hasSubscribers().catch(() => false)) {
+export const listSubscribers = cache(async (): Promise<Subscriber[]> => {
+  if (await hasSubscribers()) {
     return getSubscribers();
   }
-  if (await hasSynced().catch(() => false)) return [];
+  if (await hasSynced()) return [];
   return mockSubscribers;
-}
+});
 
 // ─── Customers ───────────────────────────────────────────────────────────────
 
@@ -137,7 +164,7 @@ export async function listSubscribers(): Promise<Subscriber[]> {
  * Derive a customer list by joining orders and subscribers on email.
  * Sorted newest-first by firstSeen date.
  */
-export async function listCustomers(): Promise<Customer[]> {
+export const listCustomers = cache(async (): Promise<Customer[]> => {
   const [orders, subscribers] = await Promise.all([
     listOrders(),
     listSubscribers(),
@@ -186,7 +213,7 @@ export async function listCustomers(): Promise<Customer[]> {
   return Array.from(map.values()).sort(
     (a, b) => new Date(b.firstSeen).getTime() - new Date(a.firstSeen).getTime(),
   );
-}
+});
 
 export async function getCustomer(email: string): Promise<Customer | null> {
   const [orders, subscribers] = await Promise.all([
@@ -241,7 +268,7 @@ export interface CustomerTimelineEvent {
 export async function getCustomerTimeline(
   customer: Customer,
 ): Promise<CustomerTimelineEvent[]> {
-  const webhookEvents = await listWebhookEvents().catch(() => []);
+  const webhookEvents = await listWebhookEvents();
   const events: CustomerTimelineEvent[] = [];
 
   // Orders — one timeline entry per order reflecting its final status
@@ -361,76 +388,6 @@ export async function getCustomerTimeline(
 // ─── Webhooks ────────────────────────────────────────────────────────────────
 
 /**
- * Pull the order id out of a capture resource. Real PayPal capture webhooks
- * put the CAPTURE id in resource.id and the order id in
- * resource.supplementary_data.related_ids.order_id (the emulator mirrors this).
- */
-function extractRelatedOrderId(
-  resource: Record<string, unknown> | undefined,
-): string | undefined {
-  const supp = resource?.supplementary_data as
-    | Record<string, unknown>
-    | undefined;
-  const related = supp?.related_ids as Record<string, unknown> | undefined;
-  return related?.order_id ? String(related.order_id) : undefined;
-}
-
-/**
- * Map a stored ReceivedEvent (from the tunnel proxy) to the WebhookEvent
- * shape used by the UI. Parses rawBody to extract payload + resource details.
- */
-function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
-  let payload: Record<string, unknown> = {};
-  let resourceType = "";
-  let resourceId = "";
-  let relatedOrderId: string | undefined;
-  let relatedSubscriptionId: string | undefined;
-
-  try {
-    payload = JSON.parse(e.rawBody) as Record<string, unknown>;
-    resourceType = String(payload.resource_type ?? "");
-    const resource = payload.resource as Record<string, unknown> | undefined;
-    resourceId = String(resource?.id ?? "");
-    relatedOrderId = extractRelatedOrderId(resource);
-    // Sale events (subscription payments) reference their subscription here
-    relatedSubscriptionId = resource?.billing_agreement_id
-      ? String(resource.billing_agreement_id)
-      : undefined;
-  } catch {
-    // malformed body — leave fields empty
-  }
-
-  const status: WebhookDeliveryStatus = e.forwarded
-    ? "DELIVERED"
-    : e.attempts.length > 0
-      ? "FAILED"
-      : "PENDING";
-
-  const attempts: WebhookDeliveryAttempt[] = e.attempts.map((a) => ({
-    timestamp: a.timestamp,
-    httpStatus: a.status ?? 0,
-    latencyMs: a.latencyMs,
-    url: a.targetUrl,
-    error: a.error,
-  }));
-
-  return {
-    id: e.id,
-    type: e.type,
-    status,
-    resourceId,
-    resourceType,
-    relatedOrderId,
-    relatedSubscriptionId,
-    verification: e.verification ?? "unverified",
-    timestamp: e.receivedAt,
-    retries: Math.max(0, e.attempts.length - 1),
-    payload,
-    attempts,
-  };
-}
-
-/**
  * Returns events received via the tunnel proxy from SQLite.
  *
  * Once real data is synced, the seeded mock events from `loadMockData()` are
@@ -442,11 +399,11 @@ function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
  *   • before first sync → seeded mock events, else the static mock fallback
  *   • after a real sync → only genuinely-received tunnel events (mock seeds hidden)
  */
-export async function listWebhookEvents(): Promise<WebhookEvent[]> {
+export const listWebhookEvents = cache(async (): Promise<WebhookEvent[]> => {
   const [stored, synced, offline] = await Promise.all([
-    getEvents().catch(() => []),
-    hasSynced().catch(() => false),
-    isOffline().catch(() => false),
+    cachedReceivedEvents(),
+    hasSynced(),
+    isOffline(),
   ]);
 
   // Offline: the seeded sample events ARE the data and reference the seeded
@@ -460,14 +417,55 @@ export async function listWebhookEvents(): Promise<WebhookEvent[]> {
   }
   if (stored.length > 0) return stored.map(toWebhookEvent);
   return mockWebhookEvents;
+});
+
+export interface WebhookEventsPage {
+  events: WebhookEvent[];
+  total: number;
 }
 
-export async function listWebhookEndpoints(): Promise<WebhookEndpoint[]> {
-  if (await hasSyncedWebhookEndpoints().catch(() => false)) {
-    return getSyncedWebhookEndpoints();
+/**
+ * One page of webhook events, applying the same mode rules as
+ * listWebhookEvents but at the SQL level, so the Webhooks page never ships
+ * every stored payload to the client at once.
+ */
+export async function listWebhookEventsPage(
+  page: number,
+  pageSize: number,
+): Promise<WebhookEventsPage> {
+  const [synced, offline] = await Promise.all([hasSynced(), isOffline()]);
+  const offset = (page - 1) * pageSize;
+
+  // Post-sync (online): stored tunnel events only, seeded samples hidden.
+  const excludeMockSeeds = synced && !offline;
+
+  const total = await countEvents(excludeMockSeeds);
+  if (total > 0) {
+    const stored = await getEventsPage({
+      limit: pageSize,
+      offset,
+      excludeMockSeeds,
+    });
+    return { events: stored.map(toWebhookEvent), total };
   }
-  return mockWebhookEndpoints;
+
+  // Nothing stored: pre-sync and offline fall back to the static samples;
+  // post-sync an empty store is genuinely empty.
+  if (excludeMockSeeds) return { events: [], total: 0 };
+  return {
+    events: mockWebhookEvents.slice(offset, offset + pageSize),
+    total: mockWebhookEvents.length,
+  };
 }
+
+export const listWebhookEndpoints = cache(
+  async (): Promise<WebhookEndpoint[]> => {
+    if (await hasSyncedWebhookEndpoints()) {
+      return getSyncedWebhookEndpoints();
+    }
+    return mockWebhookEndpoints;
+  },
+);
 
 // ─── Stats ───────────────────────────────────────────────────────────────────
 
@@ -475,11 +473,10 @@ export async function listWebhookEndpoints(): Promise<WebhookEndpoint[]> {
  * Compute dashboard stats from live synced data where available,
  * falling back to mock stats for any unsupported dimension.
  */
-export async function getDashboardStats(): Promise<DashboardStats> {
-  const [synced, hasTx, webhookEvents] = await Promise.all([
-    hasSynced().catch(() => false),
-    hasSyncedTransactions().catch(() => false),
-    getEvents().catch(() => []),
+export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
+  const [synced, webhookEvents] = await Promise.all([
+    hasSynced(),
+    cachedReceivedEvents(),
   ]);
 
   // Before any sync — return full mock stats
@@ -494,44 +491,23 @@ export async function getDashboardStats(): Promise<DashboardStats> {
         )
       : 0;
 
-  // Revenue + order count from synced transactions
-  const orders = hasTx ? await getSyncedTransactions() : [];
-  const totalRevenue = orders.reduce(
-    (s, o) => s + (o.status === "COMPLETED" ? o.amount : 0),
-    0,
-  );
-  const successfulOrders = orders.filter(
-    (o) => o.status === "COMPLETED",
-  ).length;
-  const currency = orders[0]?.currency ?? "USD";
-
+  // Revenue + order count aggregated in SQL — no full-table load.
   // Active subscription count from the subscribers table — the only real
   // source. PayPal's plans API has no per-plan subscriber count (sync stores
   // 0 there), so summing plans[].subscribers would always show 0.
-  const subscribers = await getSubscribers().catch(() => []);
-  const activeSubscriptions = subscribers.filter(
-    (s) => s.status === "ACTIVE",
-  ).length;
+  const [aggregates, activeSubscriptions] = await Promise.all([
+    getTransactionAggregates(),
+    countActiveSubscribers(),
+  ]);
 
   return {
-    totalRevenue,
-    successfulOrders,
+    totalRevenue: aggregates.totalRevenue,
+    successfulOrders: aggregates.successfulOrders,
     activeSubscriptions,
     webhookSuccessRate,
-    currency,
+    currency: aggregates.currency,
   };
-}
-
-// ─── API Logs ─────────────────────────────────────────────────────────────────
-
-/**
- * API logs are generated at runtime in your application — Studio does not
- * intercept or store them. Returns mock only before first sync.
- */
-export async function listApiLogs(): Promise<ApiLog[]> {
-  if (await hasSynced().catch(() => false)) return [];
-  return mockApiLogs;
-}
+});
 
 // ─── Order timelines ─────────────────────────────────────────────────────────
 
@@ -626,29 +602,49 @@ function buildTimeline(
   );
 }
 
-export async function listOrdersWithTimeline(): Promise<OrderWithTimeline[]> {
-  const synced = await hasSyncedTransactions().catch(() => false);
+export interface OrdersPage {
+  orders: OrderWithTimeline[];
+  total: number;
+}
 
-  // Pre-sync: return mock orders with their pre-baked mock timelines
+/**
+ * One page of orders with their timelines, newest first. Timelines are built
+ * only for the page's rows — building them for the whole table is
+ * O(orders × events) and used to run on every render of the Orders page.
+ */
+export async function listOrdersWithTimelinePage(
+  page: number,
+  pageSize: number,
+): Promise<OrdersPage> {
+  const synced = await hasSyncedTransactions();
+  const offset = (page - 1) * pageSize;
+
+  // Pre-sync: mock orders with their pre-baked mock timelines
   if (!synced) {
-    const orders = await listOrders();
-    return orders.map((order) => ({
-      ...order,
-      timeline: mockOrderTimelines[order.id] ?? [],
-    }));
+    return {
+      orders: mockOrders.slice(offset, offset + pageSize).map((order) => ({
+        ...order,
+        timeline: mockOrderTimelines[order.id] ?? [],
+      })),
+      total: mockOrders.length,
+    };
   }
 
   // Post-sync: build real timelines from order status + received webhook events
-  const [orders, webhookEvents] = await Promise.all([
-    getSyncedTransactions(),
-    getEvents().catch(() => []),
+  const [orders, total, webhookEvents] = await Promise.all([
+    getTransactionsPage(pageSize, offset),
+    countTransactions(),
+    cachedReceivedEvents(),
   ]);
   const mappedEvents = webhookEvents.map(toWebhookEvent);
 
-  return orders.map((order) => ({
-    ...order,
-    timeline: buildTimeline(order, mappedEvents),
-  }));
+  return {
+    orders: orders.map((order) => ({
+      ...order,
+      timeline: buildTimeline(order, mappedEvents),
+    })),
+    total,
+  };
 }
 
 // ─── Health checks ───────────────────────────────────────────────────────────
@@ -854,9 +850,9 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
   if (hasEndpoints) {
     const endpoints = await getSyncedWebhookEndpoints().catch(() => []);
     const allEvents = endpoints.flatMap((ep) => ep.events);
-    const criticalEvents = [
-      "PAYMENT.CAPTURE.COMPLETED",
-      "PAYMENT.CAPTURE.DENIED",
+    const criticalEvents: string[] = [
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      WEBHOOK_EVENTS.CAPTURE_DENIED,
     ];
     const missing = criticalEvents.filter((e) => !allEvents.includes(e));
 

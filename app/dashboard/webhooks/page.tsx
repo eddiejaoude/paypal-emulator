@@ -1,31 +1,58 @@
-import { listWebhookEvents, listWebhookEndpoints } from "@/lib/paypal";
+import {
+  listWebhookEvents,
+  listWebhookEventsPage,
+  listWebhookEndpoints,
+} from "@/lib/paypal";
 import { getTunnelStatus } from "@/app/actions/tunnel";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
 import { WebhooksClient } from "@/components/dashboard/webhooks-client";
+import type { WebhookEventSummary } from "@/types";
+
+const PAGE_SIZE = 20;
 
 export default async function WebhooksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ event?: string }>;
+  searchParams: Promise<{ event?: string; page?: string }>;
 }) {
   // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
   // search results). Reading searchParams also keeps this page dynamic.
-  const [{ event }, events, endpoints, tunnelState] = await Promise.all([
-    searchParams,
-    listWebhookEvents(),
-    listWebhookEndpoints(),
-    getTunnelStatus(),
-  ]);
+  const { event, page: pageParam } = await searchParams;
+  const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
-  const delivered = events.filter((e) => e.status === "DELIVERED").length;
+  const [{ events, total }, recentEvents, endpoints, tunnelState] =
+    await Promise.all([
+      listWebhookEventsPage(page, PAGE_SIZE),
+      // Recent (≤200) events for the delivery stats — payloads stay on the
+      // server; only the numbers below reach the client.
+      listWebhookEvents(),
+      listWebhookEndpoints(),
+      getTunnelStatus(),
+    ]);
+
+  const delivered = recentEvents.filter((e) => e.status === "DELIVERED").length;
+  const failed = recentEvents.filter((e) => e.status === "FAILED").length;
   const deliveryRate =
-    events.length > 0 ? Math.round((delivered / events.length) * 100) : 0;
+    recentEvents.length > 0
+      ? Math.round((delivered / recentEvents.length) * 100)
+      : 0;
+
+  // Strip payloads before crossing to the client — the drawer fetches the
+  // full event on demand.
+  const summaries: WebhookEventSummary[] = events.map((e) => {
+    const { payload, ...rest } = e;
+    void payload; // discarded here on purpose
+    return rest;
+  });
 
   return (
     <WebhooksClient
-      events={events}
+      events={summaries}
+      total={total}
+      page={page}
+      pageSize={PAGE_SIZE}
       endpoints={endpoints}
-      deliveryRate={deliveryRate}
+      stats={{ delivered, failed, deliveryRate }}
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
       initialEventId={event ?? null}

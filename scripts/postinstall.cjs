@@ -15,16 +15,22 @@
 const { existsSync } = require("node:fs");
 const { install, bin } = require("cloudflared");
 
+// Pinned so every install gets the same audited binary instead of whatever
+// GitHub release is "latest" that day (the cloudflared package does no
+// checksum verification, so an unpinned download is a supply-chain risk).
+// Override with CLOUDFLARED_VERSION=<release-tag> (or "latest") if needed.
+const CLOUDFLARED_VERSION = process.env.CLOUDFLARED_VERSION || "2026.8.2";
+
 async function main() {
   if (existsSync(bin)) {
     console.log(`  ✓ cloudflared binary already present`);
     return;
   }
 
-  console.log(`  → Downloading cloudflared binary to ${bin}`);
+  console.log(`  → Downloading cloudflared ${CLOUDFLARED_VERSION} to ${bin}`);
 
   try {
-    await install(bin);
+    await install(bin, CLOUDFLARED_VERSION);
     console.log(`  ✓ cloudflared installed successfully`);
   } catch (err) {
     console.warn(`  ⚠ cloudflared download failed: ${err.message}`);

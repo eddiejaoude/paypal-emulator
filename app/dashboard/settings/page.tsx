@@ -5,6 +5,7 @@ import {
   getMaskedClientId,
   getMaskedSecret,
   getEnvironment,
+  getMode,
   getApiBase,
   getClientId,
   getForwardUrl,
@@ -75,17 +76,21 @@ function CredentialRow({
   value,
   configured,
   note,
+  neutralWhenMissing = false,
 }: {
   label: string;
   value: string;
   configured: boolean;
   note?: string;
+  /** Absence is an expected state (offline mode, optional vars) — show a
+   *  neutral "Not set" chip instead of a red "Missing" warning. */
+  neutralWhenMissing?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-4 border-b border-zinc-800 px-4 py-3.5 last:border-0">
       <div className="min-w-0">
         <p className="font-mono text-xs font-medium text-zinc-400">{label}</p>
-        {note && <p className="mt-0.5 text-xs text-zinc-600">{note}</p>}
+        {note && <p className="mt-0.5 text-xs text-zinc-500">{note}</p>}
       </div>
       <div className="flex flex-shrink-0 items-center gap-2.5">
         <span className="font-mono text-xs text-zinc-300">{value}</span>
@@ -93,11 +98,17 @@ function CredentialRow({
           className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${
             configured
               ? "border-green-900/50 bg-green-950/40 text-green-400"
-              : "border-red-900/50 bg-red-950/40 text-red-400"
+              : neutralWhenMissing
+                ? "border-zinc-700 bg-zinc-800 text-zinc-400"
+                : "border-red-900/50 bg-red-950/40 text-red-400"
           }`}
         >
-          {configured ? <IconCheck /> : <IconWarn size={12} />}
-          {configured ? "Set" : "Missing"}
+          {configured ? (
+            <IconCheck />
+          ) : neutralWhenMissing ? null : (
+            <IconWarn size={12} />
+          )}
+          {configured ? "Set" : neutralWhenMissing ? "Not set" : "Missing"}
         </span>
       </div>
     </div>
@@ -117,6 +128,7 @@ export default async function SettingsPage() {
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const credentialsOk = hasCredentials();
   const environment = getEnvironment();
+  const mode = await getMode();
   const apiBase = await getApiBase();
   const maskedId = getMaskedClientId();
   const maskedSecret = getMaskedSecret();
@@ -198,26 +210,48 @@ export default async function SettingsPage() {
         </Link>
       </div>
 
-      {/* ── Credentials incomplete banner ──────────────────────────────── */}
-      {!credentialsOk && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
-          <span className="mt-0.5 text-amber-400">
-            <IconWarn size={12} />
-          </span>
-          <div>
-            <p className="text-xs font-medium text-amber-300">
-              Credentials incomplete
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              One or more required env vars are missing. PayPal API calls will
-              fail.{" "}
-              <Link href="/setup" className="text-amber-400 hover:underline">
-                Run the setup wizard →
-              </Link>
-            </p>
+      {/* ── Credentials banner ─────────────────────────────────────────── */}
+      {/* No credentials at all is a fully supported state (offline mode), so
+          it gets the violet offline framing — not a red/amber warning that
+          contradicts the offline banner one screen up. Amber is reserved for
+          a genuinely broken half-configured state. */}
+      {!credentialsOk &&
+        (!rawId && !hasSecret() ? (
+          <div className="flex items-start gap-2.5 rounded-lg border border-violet-900/40 bg-violet-950/20 px-4 py-3">
+            <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
+            <div>
+              <p className="text-xs font-medium text-violet-300">
+                Offline mode — no credentials needed
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Studio is running against the built-in emulator. Add
+                PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to .env.local to
+                connect to PayPal&apos;s sandbox.{" "}
+                <Link href="/setup" className="text-violet-400 hover:underline">
+                  Run the setup wizard →
+                </Link>
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
+            <span className="mt-0.5 text-amber-400">
+              <IconWarn size={12} />
+            </span>
+            <div>
+              <p className="text-xs font-medium text-amber-300">
+                Credentials incomplete
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Only one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is set, so
+                Studio stays offline. Complete both to go online.{" "}
+                <Link href="/setup" className="text-amber-400 hover:underline">
+                  Run the setup wizard →
+                </Link>
+              </p>
+            </div>
+          </div>
+        ))}
 
       {/* ── Status bar ────────────────────────────────────────────────── */}
       <div className="grid grid-cols-3 gap-4">
@@ -226,25 +260,39 @@ export default async function SettingsPage() {
           <p className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
             {maskedId || "—"}
           </p>
-          <p className="mt-1 text-xs text-zinc-600">First 6 · last 4 chars</p>
+          <p className="mt-1 text-xs text-zinc-500">First 6 · last 4 chars</p>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
           <p className="text-xs text-zinc-500">Client Secret</p>
           <p
-            className={`mt-2 font-mono text-sm font-semibold ${hasSecret() ? "text-green-400" : "text-red-400"}`}
+            className={`mt-2 font-mono text-sm font-semibold ${
+              hasSecret()
+                ? "text-green-400"
+                : rawId
+                  ? "text-red-400"
+                  : "text-zinc-400"
+            }`}
           >
             {hasSecret() ? "Configured" : "Not set"}
           </p>
-          <p className="mt-1 text-xs text-zinc-600">Never displayed</p>
+          <p className="mt-1 text-xs text-zinc-500">Never displayed</p>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-          <p className="text-xs text-zinc-500">Environment</p>
+          <p className="text-xs text-zinc-500">Mode</p>
+          {/* Live is the dangerous mode — real money moves — so it must never
+              be styled with reassuring green. */}
           <p
-            className={`mt-2 font-mono text-sm font-semibold ${environment === "live" ? "text-green-400" : "text-amber-400"}`}
+            className={`mt-2 font-mono text-sm font-semibold ${
+              mode === "live"
+                ? "text-red-400"
+                : mode === "offline"
+                  ? "text-violet-400"
+                  : "text-green-400"
+            }`}
           >
-            {environment}
+            {mode}
           </p>
-          <p className="mt-1 font-mono text-xs text-zinc-600 truncate">
+          <p className="mt-1 font-mono text-xs text-zinc-500 truncate">
             {apiBase}
           </p>
         </div>
@@ -266,12 +314,14 @@ export default async function SettingsPage() {
                 value={maskedId || "—"}
                 configured={!!rawId}
                 note="First 6 and last 4 characters shown"
+                neutralWhenMissing={!rawId && !hasSecret()}
               />
               <CredentialRow
                 label="PAYPAL_CLIENT_SECRET"
                 value={hasSecret() ? maskedSecret : "—"}
                 configured={hasSecret()}
                 note="Never displayed — only presence is checked"
+                neutralWhenMissing={!rawId && !hasSecret()}
               />
               <CredentialRow
                 label="PAYPAL_ENVIRONMENT"
@@ -288,6 +338,7 @@ export default async function SettingsPage() {
                     ? "Studio proxies received webhooks to this address"
                     : "Optional — set to forward webhooks to your local app"
                 }
+                neutralWhenMissing
               />
             </div>
           </section>
@@ -300,7 +351,7 @@ export default async function SettingsPage() {
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
               <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-                <span className="font-mono text-xs text-zinc-600">
+                <span className="font-mono text-xs text-zinc-500">
                   .env.local
                 </span>
                 <CopyButton text={envSnapshot} label="Copy" />
@@ -319,7 +370,7 @@ export default async function SettingsPage() {
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
               <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-                <span className="font-mono text-xs text-zinc-600">
+                <span className="font-mono text-xs text-zinc-500">
                   Terminal
                 </span>
                 <CopyButton text={curlSnippet} label="Copy cURL" />
@@ -328,7 +379,7 @@ export default async function SettingsPage() {
                 {curlSnippet}
               </pre>
               <div className="border-t border-zinc-800 px-4 py-3">
-                <p className="text-xs text-zinc-600">
+                <p className="text-xs text-zinc-500">
                   A 200 returns{" "}
                   <span className="font-mono text-zinc-400">
                     {'{"access_token":"..."}'}
@@ -355,7 +406,7 @@ export default async function SettingsPage() {
                   <p className="font-mono text-xs font-medium text-zinc-400">
                     Studio receives at
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-600">
+                  <p className="mt-0.5 text-xs text-zinc-500">
                     Registered with PayPal via Cloudflare tunnel
                   </p>
                 </div>
@@ -373,7 +424,7 @@ export default async function SettingsPage() {
                   <p className="font-mono text-xs font-medium text-zinc-400">
                     Studio forwards to
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-600">
+                  <p className="mt-0.5 text-xs text-zinc-500">
                     {forwardSet
                       ? "STUDIO_FORWARD_URL in .env.local"
                       : "Not configured — events are stored but not forwarded"}
@@ -395,7 +446,7 @@ export default async function SettingsPage() {
 
               {/* Info note */}
               <div className="px-4 py-3">
-                <p className="text-xs text-zinc-600">
+                <p className="text-xs text-zinc-500">
                   Studio stores every event regardless — use the{" "}
                   <Link
                     href="/dashboard/webhooks"
@@ -429,9 +480,9 @@ export default async function SettingsPage() {
                     <p className="text-xs font-medium text-zinc-300">
                       {link.label}
                     </p>
-                    <p className="mt-0.5 text-xs text-zinc-600">{link.sub}</p>
+                    <p className="mt-0.5 text-xs text-zinc-500">{link.sub}</p>
                   </div>
-                  <span className="flex-shrink-0 text-zinc-600 ml-2">
+                  <span className="flex-shrink-0 text-zinc-500 ml-2">
                     <IconExternal size={11} />
                   </span>
                 </a>

@@ -16,7 +16,6 @@ import {
   addEvent,
   MOCK_DELIVERY_ID_PREFIX,
   type ReceivedEvent,
-  type ForwardAttempt,
 } from "@/lib/webhook-store";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import {
@@ -25,6 +24,8 @@ import {
   upsertSubscriber,
   updateSubscriberStatus,
 } from "@/lib/sync-store";
+import { forwardToApp } from "@/lib/forward";
+import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
@@ -110,7 +111,7 @@ export function buildResourcePayload(
   }
 
   // ── Checkout order approved ──────────────────────────────────────────────
-  if (eventType === "CHECKOUT.ORDER.APPROVED") {
+  if (eventType === WEBHOOK_EVENTS.ORDER_APPROVED) {
     return {
       resourceType: "checkout-order",
       payload: {
@@ -149,7 +150,7 @@ export function buildResourcePayload(
   // PAYMENT.SALE.COMPLETED with the subscription id in billing_agreement_id.
   // The sale gets its own id — handlers must look up the subscription via
   // billing_agreement_id, exactly like production.
-  if (eventType === "PAYMENT.SALE.COMPLETED") {
+  if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const isSubscription = resource?.type === "subscription";
     const saleId = isSubscription ? `SALE-${id.replace(/^I-/, "")}` : id;
     return {
@@ -288,24 +289,24 @@ export async function applyLifecycleTransition(
 
   try {
     // ── Captures move the underlying order's status ──────────────────────────
-    if (eventType === "PAYMENT.CAPTURE.COMPLETED") {
+    if (eventType === WEBHOOK_EVENTS.CAPTURE_COMPLETED) {
       if (await getTransactionById(resource.id))
         await setTransactionStatus(resource.id, "COMPLETED");
       return;
     }
-    if (eventType === "PAYMENT.CAPTURE.DENIED") {
+    if (eventType === WEBHOOK_EVENTS.CAPTURE_DENIED) {
       if (await getTransactionById(resource.id))
         await setTransactionStatus(resource.id, "DECLINED");
       return;
     }
-    if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
+    if (eventType === WEBHOOK_EVENTS.CAPTURE_REFUNDED) {
       if (await getTransactionById(resource.id))
         await setTransactionStatus(resource.id, "REFUNDED");
       return;
     }
 
     // ── Subscription lifecycle ───────────────────────────────────────────────
-    if (eventType === "BILLING.SUBSCRIPTION.ACTIVATED") {
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED) {
       const sub: Subscriber = {
         id: resource.id,
         planId: resource.planId ?? "",
@@ -322,18 +323,18 @@ export async function applyLifecycleTransition(
       await upsertSubscriber(sub);
       return;
     }
-    if (eventType === "BILLING.SUBSCRIPTION.CANCELLED") {
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED) {
       await updateSubscriberStatus(resource.id, "CANCELLED");
       return;
     }
-    if (eventType === "BILLING.SUBSCRIPTION.SUSPENDED") {
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED) {
       await updateSubscriberStatus(resource.id, "SUSPENDED");
       return;
     }
     // A completed subscription payment implies the subscription is active —
     // mirrors the webhook route's handling of real PAYMENT.SALE.COMPLETED.
     if (
-      eventType === "PAYMENT.SALE.COMPLETED" &&
+      eventType === WEBHOOK_EVENTS.SALE_COMPLETED &&
       resource.type === "subscription"
     ) {
       await updateSubscriberStatus(resource.id, "ACTIVE");
@@ -365,59 +366,14 @@ export async function deliverWebhookToApp(
 ): Promise<DeliveryOutcome> {
   const now = new Date().toISOString();
   const headers = buildWebhookHeaders(envelope.id, now);
-  const start = Date.now();
 
-  let attempt: ForwardAttempt;
-  let outcome: DeliveryOutcome;
-
-  try {
-    // Same 5s ceiling as the tunnel proxy — a hung handler must never stall
-    // the caller (the Sandbox action, or an emulator API response).
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5_000);
-
-    const res = await fetch(forwardUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(envelope),
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-    attempt = {
-      timestamp: new Date().toISOString(),
-      targetUrl: forwardUrl,
-      status: res.status,
-      latencyMs: Date.now() - start,
-    };
-    outcome = {
-      ok: res.ok,
-      status: res.status,
-      latencyMs: attempt.latencyMs,
-      eventId: envelope.id,
-      targetUrl: forwardUrl,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Network error";
-    const error = message.includes("abort")
-      ? "Request timed out after 5s"
-      : message;
-    attempt = {
-      timestamp: new Date().toISOString(),
-      targetUrl: forwardUrl,
-      status: null,
-      latencyMs: Date.now() - start,
-      error,
-    };
-    outcome = {
-      ok: false,
-      status: null,
-      latencyMs: attempt.latencyMs,
-      error,
-      eventId: envelope.id,
-      targetUrl: forwardUrl,
-    };
-  }
+  // Shared client: same 5s ceiling as the tunnel proxy — a hung handler must
+  // never stall the caller (the Sandbox action, or an emulator API response).
+  const result = await forwardToApp(
+    forwardUrl,
+    { "Content-Type": "application/json", ...headers },
+    JSON.stringify(envelope),
+  );
 
   const studioEvent: ReceivedEvent = {
     id: envelope.id,
@@ -425,11 +381,18 @@ export async function deliverWebhookToApp(
     receivedAt: now,
     headers,
     rawBody: JSON.stringify(envelope),
-    forwarded: outcome.ok,
-    attempts: [attempt],
+    forwarded: result.ok,
+    attempts: [result.attempt],
   };
   await addEvent(studioEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
 
-  return outcome;
+  return {
+    ok: result.ok,
+    status: result.status,
+    latencyMs: result.attempt.latencyMs,
+    error: result.attempt.error,
+    eventId: envelope.id,
+    targetUrl: forwardUrl,
+  };
 }

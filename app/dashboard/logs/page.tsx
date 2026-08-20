@@ -72,7 +72,7 @@ function RunRow({ run }: { run: SyncRun }) {
             </span>
           </div>
         ) : run.success ? (
-          <span className="font-mono text-xs text-zinc-600">—</span>
+          <span className="font-mono text-xs text-zinc-500">—</span>
         ) : (
           <span className="font-mono text-xs text-red-400">
             {run.error ?? "Unknown error"}
@@ -132,7 +132,7 @@ export default async function SyncHistoryPage() {
 
       {/* Current data snapshot */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Current snapshot
         </h2>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -147,7 +147,7 @@ export default async function SyncHistoryPage() {
               <p className="mt-1 font-mono text-xl font-semibold text-zinc-50">
                 {m.recordCount.toLocaleString()}
               </p>
-              <p className="mt-0.5 text-xs text-zinc-600">
+              <p className="mt-0.5 text-xs text-zinc-500">
                 {m.lastSynced
                   ? `Last: ${fmtDateTimeFull(m.lastSynced)}`
                   : "Never synced"}
@@ -159,7 +159,7 @@ export default async function SyncHistoryPage() {
 
       {/* Run history table */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Run history
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -196,7 +196,7 @@ export default async function SyncHistoryPage() {
             </table>
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-600">{runs.length} runs recorded</p>
+            <p className="text-xs text-zinc-500">{runs.length} runs recorded</p>
           </div>
         </div>
       </section>

@@ -307,13 +307,15 @@ PAYPAL_ENVIRONMENT=sandbox`;
         Offline · emulator live
       </span>
     ) : mode === "live" ? (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-green-900 bg-green-950/40 px-2.5 py-1 font-mono text-xs text-green-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
+      // Live moves real money — style it as the mode to be careful in, never
+      // with reassuring green.
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-900 bg-red-950/40 px-2.5 py-1 font-mono text-xs text-red-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
         Live
       </span>
     ) : (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-900 bg-amber-950/40 px-2.5 py-1 font-mono text-xs text-amber-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-green-900 bg-green-950/40 px-2.5 py-1 font-mono text-xs text-green-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
         Sandbox
       </span>
     );
@@ -354,7 +356,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
                 : "text-zinc-500 hover:text-zinc-300"
             }`}
           >
-            <span className="font-mono text-zinc-600">{s.id + 1}.</span>{" "}
+            <span className="font-mono text-zinc-500">{s.id + 1}.</span>{" "}
             {s.label}
           </button>
         ))}
@@ -524,13 +526,13 @@ PAYPAL_ENVIRONMENT=sandbox`;
                 <CopyButton text={tunnelWebhookId} label="Copy" />
               </div>
             ) : (
-              <p className="mt-2 text-zinc-600">
+              <p className="mt-2 text-zinc-500">
                 Start the tunnel (with credentials set) and its webhook id
                 appears here — it&apos;s also shown in the tunnel popover in the
                 header.
               </p>
             )}
-            <p className="mt-2 text-zinc-600">
+            <p className="mt-2 text-zinc-500">
               Studio also verifies every incoming delivery itself and stamps the
               result on the forwarded request as{" "}
               <code className="font-mono text-zinc-500">
@@ -553,7 +555,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
 
           <ol className="flex flex-col gap-2 text-xs text-zinc-400">
             <li className="flex gap-2">
-              <span className="font-mono text-zinc-600">1.</span>
+              <span className="font-mono text-zinc-500">1.</span>
               <span>
                 Go to{" "}
                 <a
@@ -568,13 +570,13 @@ PAYPAL_ENVIRONMENT=sandbox`;
               </span>
             </li>
             <li className="flex gap-2">
-              <span className="font-mono text-zinc-600">2.</span>
+              <span className="font-mono text-zinc-500">2.</span>
               <span>
                 Open your app (or create one) and copy its Client ID and Secret.
               </span>
             </li>
             <li className="flex gap-2">
-              <span className="font-mono text-zinc-600">3.</span>
+              <span className="font-mono text-zinc-500">3.</span>
               <span>
                 Swap the three values in your app&apos;s{" "}
                 <code className="font-mono text-zinc-300">.env</code> and

@@ -12,7 +12,10 @@
  *   Sandbox Accounts:    /v1/customer/sandbox/accounts
  */
 
+import "server-only";
+
 import { getApiBase, isOffline } from "@/lib/env";
+import { WEBHOOK_EVENTS } from "@/types";
 import type {
   Order,
   BillingPlan,
@@ -23,10 +26,32 @@ import type {
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
 /**
- * Exchange client credentials for a bearer token.
- * In offline mode this returns a fake token without any network call, so the
- * rest of the client works unchanged against the local emulator.
- * Throws if credentials are missing in a non-offline mode, or the request fails.
+ * Process-wide token cache. PayPal access tokens live 9 hours (expires_in
+ * 32400), so re-exchanging credentials on every call just adds a PayPal
+ * round-trip — noticeable on the webhook path, where it delays every forward.
+ * Keyed by API base + client id so switching sandbox/live or editing
+ * credentials never reuses a stale token. Stored on globalThis so dev-server
+ * HMR doesn't wipe it.
+ */
+interface TokenCacheEntry {
+  token: string;
+  key: string;
+  expiresAt: number;
+}
+
+const globalForToken = globalThis as unknown as {
+  __studioTokenCache?: TokenCacheEntry;
+};
+
+/** Refresh this long before the reported expiry, to absorb clock skew. */
+const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
+
+/**
+ * Exchange client credentials for a bearer token, caching it until shortly
+ * before expiry. In offline mode this returns a fake token without any
+ * network call, so the rest of the client works unchanged against the local
+ * emulator. Throws if credentials are missing in a non-offline mode, or the
+ * request fails.
  */
 export async function getPayPalToken(): Promise<string> {
   if (await isOffline()) return "OFFLINE-FAKE-TOKEN";
@@ -39,8 +64,15 @@ export async function getPayPalToken(): Promise<string> {
     );
   }
 
+  const apiBase = await getApiBase();
+  const cacheKey = `${apiBase}|${clientId}`;
+  const cached = globalForToken.__studioTokenCache;
+  if (cached && cached.key === cacheKey && Date.now() < cached.expiresAt) {
+    return cached.token;
+  }
+
   const creds = Buffer.from(`${clientId}:${secret}`).toString("base64");
-  const res = await fetch(`${await getApiBase()}/v1/oauth2/token`, {
+  const res = await fetch(`${apiBase}/v1/oauth2/token`, {
     method: "POST",
     headers: {
       Authorization: `Basic ${creds}`,
@@ -52,10 +84,32 @@ export async function getPayPalToken(): Promise<string> {
 
   if (!res.ok) {
     const text = await res.text();
+    // 401 here is almost always bad credentials, not a transient failure —
+    // translate it instead of surfacing PayPal's raw invalid_client JSON.
+    if (res.status === 401) {
+      throw new Error(
+        "PayPal rejected the credentials (401). Check PAYPAL_CLIENT_ID and " +
+          "PAYPAL_CLIENT_SECRET in .env.local (Sandbox vs Live tab matters), " +
+          `then restart Studio. PayPal response: ${text}`,
+      );
+    }
     throw new Error(`PayPal auth failed (${res.status}): ${text}`);
   }
 
-  const data = (await res.json()) as { access_token: string };
+  const data = (await res.json()) as {
+    access_token: string;
+    expires_in?: number;
+  };
+
+  const ttlMs = (data.expires_in ?? 0) * 1000 - TOKEN_EXPIRY_MARGIN_MS;
+  if (ttlMs > 0) {
+    globalForToken.__studioTokenCache = {
+      token: data.access_token,
+      key: cacheKey,
+      expiresAt: Date.now() + ttlMs,
+    };
+  }
+
   return data.access_token;
 }
 
@@ -500,39 +554,42 @@ const WEBHOOK_RESOURCE_MAP: Record<
   string,
   { resource_type: string; resource_version: string }
 > = {
-  "PAYMENT.CAPTURE.COMPLETED": {
+  [WEBHOOK_EVENTS.CAPTURE_COMPLETED]: {
     resource_type: "capture",
     resource_version: "2.0",
   },
-  "PAYMENT.CAPTURE.DENIED": {
+  [WEBHOOK_EVENTS.CAPTURE_DENIED]: {
     resource_type: "capture",
     resource_version: "2.0",
   },
-  "PAYMENT.CAPTURE.REFUNDED": {
+  [WEBHOOK_EVENTS.CAPTURE_REFUNDED]: {
     resource_type: "capture",
     resource_version: "2.0",
   },
-  "CHECKOUT.ORDER.APPROVED": {
+  [WEBHOOK_EVENTS.ORDER_APPROVED]: {
     resource_type: "checkout-order",
     resource_version: "2.0",
   },
-  "BILLING.SUBSCRIPTION.ACTIVATED": {
+  [WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED]: {
     resource_type: "subscription",
     resource_version: "5.0",
   },
-  "BILLING.SUBSCRIPTION.CANCELLED": {
+  [WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED]: {
     resource_type: "subscription",
     resource_version: "5.0",
   },
-  "BILLING.SUBSCRIPTION.SUSPENDED": {
+  [WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED]: {
     resource_type: "subscription",
     resource_version: "5.0",
   },
-  "BILLING.SUBSCRIPTION.PAYMENT.FAILED": {
+  [WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED]: {
     resource_type: "subscription",
     resource_version: "5.0",
   },
-  "PAYMENT.SALE.COMPLETED": { resource_type: "sale", resource_version: "1.0" },
+  [WEBHOOK_EVENTS.SALE_COMPLETED]: {
+    resource_type: "sale",
+    resource_version: "1.0",
+  },
 };
 
 /**

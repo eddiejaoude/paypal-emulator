@@ -244,7 +244,7 @@ export function SyncIndicator() {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="text-zinc-600 hover:text-zinc-400"
+              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconClose />
             </button>
@@ -308,7 +308,7 @@ export function SyncIndicator() {
                       <p className="text-xs font-medium text-zinc-300">
                         {TYPE_LABELS[m.dataType]}
                       </p>
-                      <p className="text-[10px] text-zinc-600 truncate">
+                      <p className="text-[10px] text-zinc-500 truncate">
                         {m.recordCount > 0 ? `${m.recordCount} records · ` : ""}
                         {offline ? "Sample data" : relativeTime(m.lastSynced)}
                       </p>
@@ -334,7 +334,7 @@ export function SyncIndicator() {
 
           {/* Footer */}
           <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-2.5">
-            <div className="flex items-center gap-1 text-[10px] text-zinc-600">
+            <div className="flex items-center gap-1 text-[10px] text-zinc-500">
               <svg
                 width="9"
                 height="9"
@@ -360,21 +360,24 @@ export function SyncIndicator() {
             </div>
             <a
               href="/dashboard/settings"
-              className="text-[10px] text-zinc-600 transition-colors hover:text-zinc-300"
+              className="text-[10px] text-zinc-500 transition-colors hover:text-zinc-300"
               onClick={() => setOpen(false)}
             >
               Settings →
             </a>
           </div>
 
-          {/* Error message */}
+          {/* Error message — readable size; raw API text stays available but
+              scrolls instead of flooding the dropdown */}
           {error && (
             <div className="border-t border-red-900/40 bg-red-950/20 px-4 py-2.5">
-              <p className="text-[10px] text-red-400">{error}</p>
+              <p className="max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-red-400">
+                {error}
+              </p>
               <button
                 type="button"
                 onClick={() => setError(null)}
-                className="mt-1 text-[10px] text-red-600 underline hover:text-red-400"
+                className="mt-1.5 text-xs text-red-500 underline hover:text-red-400"
               >
                 Dismiss
               </button>

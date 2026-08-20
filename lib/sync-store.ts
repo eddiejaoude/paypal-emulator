@@ -7,6 +7,9 @@
  *   - clearAllSyncedData() returns pages to mock mode
  */
 
+import "server-only";
+
+import type { Row } from "@libsql/client";
 import { db, ensureSchema } from "./db";
 import type { Order, BillingPlan, WebhookEndpoint, Subscriber } from "@/types";
 
@@ -162,23 +165,89 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
   );
 }
 
+/**
+ * The columns the Order mapper actually reads. The `raw` JSON column is a
+ * write-only archive of the original API object — selecting it would roughly
+ * double the bytes read on every scan for data nothing consumes.
+ */
+const ORDER_COLUMNS =
+  "id, status, amount, currency, customer, customer_name, created_at, intent";
+
+function rowToOrder(row: Row): Order {
+  return {
+    id: String(row.id),
+    status: String(row.status) as Order["status"],
+    amount: Number(row.amount),
+    currency: String(row.currency),
+    customer: String(row.customer),
+    customerName: row.customer_name ? String(row.customer_name) : undefined,
+    createdAt: String(row.created_at),
+    intent: String(row.intent) as Order["intent"],
+  };
+}
+
 export async function getSyncedTransactions(): Promise<Order[]> {
   await ensureSchema();
   const result = await db.execute(
-    `SELECT * FROM synced_transactions ORDER BY created_at DESC`,
+    `SELECT ${ORDER_COLUMNS} FROM synced_transactions ORDER BY created_at DESC`,
   );
-  return result.rows.map(
-    (row): Order => ({
-      id: String(row.id),
-      status: String(row.status) as Order["status"],
-      amount: Number(row.amount),
-      currency: String(row.currency),
-      customer: String(row.customer),
-      customerName: row.customer_name ? String(row.customer_name) : undefined,
-      createdAt: String(row.created_at),
-      intent: String(row.intent) as Order["intent"],
-    }),
+  return result.rows.map(rowToOrder);
+}
+
+/** True if the transactions table has at least one row — a cheap emptiness
+ * probe (no full scan) for the offline seed self-heal. */
+export async function hasAnyTransactions(): Promise<boolean> {
+  await ensureSchema();
+  const result = await db.execute(`SELECT 1 FROM synced_transactions LIMIT 1`);
+  return result.rows.length > 0;
+}
+
+/** One page of transactions, newest first (uses idx_st_created_at). */
+export async function getTransactionsPage(
+  limit: number,
+  offset: number,
+): Promise<Order[]> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
+          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    args: [limit, offset],
+  });
+  return result.rows.map(rowToOrder);
+}
+
+/** Total number of stored transactions. */
+export async function countTransactions(): Promise<number> {
+  await ensureSchema();
+  const result = await db.execute(
+    `SELECT COUNT(*) AS count FROM synced_transactions`,
   );
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * Dashboard aggregates computed in SQL, so the overview never has to load the
+ * whole table just to sum revenue.
+ */
+export async function getTransactionAggregates(): Promise<{
+  totalRevenue: number;
+  successfulOrders: number;
+  currency: string;
+}> {
+  await ensureSchema();
+  const result = await db.execute(
+    `SELECT
+       COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN amount END), 0) AS revenue,
+       COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END) AS completed,
+       (SELECT currency FROM synced_transactions ORDER BY created_at DESC LIMIT 1) AS currency
+     FROM synced_transactions`,
+  );
+  const row = result.rows[0];
+  return {
+    totalRevenue: Number(row?.revenue ?? 0),
+    successfulOrders: Number(row?.completed ?? 0),
+    currency: row?.currency ? String(row.currency) : "USD",
+  };
 }
 
 /**
@@ -210,21 +279,11 @@ export async function insertTransaction(order: Order): Promise<void> {
 export async function getTransactionById(id: string): Promise<Order | null> {
   await ensureSchema();
   const result = await db.execute({
-    sql: `SELECT * FROM synced_transactions WHERE id = ? LIMIT 1`,
+    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions WHERE id = ? LIMIT 1`,
     args: [id],
   });
   const row = result.rows[0];
-  if (!row) return null;
-  return {
-    id: String(row.id),
-    status: String(row.status) as Order["status"],
-    amount: Number(row.amount),
-    currency: String(row.currency),
-    customer: String(row.customer),
-    customerName: row.customer_name ? String(row.customer_name) : undefined,
-    createdAt: String(row.created_at),
-    intent: String(row.intent) as Order["intent"],
-  };
+  return row ? rowToOrder(row) : null;
 }
 
 /** Update the status of a stored transaction (e.g. PENDING → COMPLETED). */
@@ -282,7 +341,9 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
 export async function getSyncedPlans(): Promise<BillingPlan[]> {
   await ensureSchema();
   const result = await db.execute(
-    `SELECT * FROM synced_plans ORDER BY created_at DESC`,
+    `SELECT id, name, description, price, currency, interval_unit,
+            interval_count, subscribers, status, created_at
+     FROM synced_plans ORDER BY created_at DESC`,
   );
   return result.rows.map(
     (row): BillingPlan => ({
@@ -337,7 +398,8 @@ export async function replaceWebhookEndpoints(
 export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
   await ensureSchema();
   const result = await db.execute(
-    `SELECT * FROM synced_webhook_endpoints ORDER BY created_at DESC`,
+    `SELECT id, url, events, created_at
+     FROM synced_webhook_endpoints ORDER BY created_at DESC`,
   );
   return result.rows.map(
     (row): WebhookEndpoint => ({
@@ -366,7 +428,9 @@ export async function removeWebhookEndpoint(id: string): Promise<void> {
 export async function getSubscribers(): Promise<Subscriber[]> {
   await ensureSchema();
   const result = await db.execute(
-    `SELECT * FROM subscribers ORDER BY created_at DESC`,
+    `SELECT id, plan_id, plan_name, email, status, next_billing_date,
+            amount, currency, created_at
+     FROM subscribers ORDER BY created_at DESC`,
   );
   return result.rows.map(
     (row): Subscriber => ({
@@ -387,6 +451,15 @@ export async function hasSubscribers(): Promise<boolean> {
   await ensureSchema();
   const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);
   return result.rows.length > 0;
+}
+
+/** Number of subscribers currently in ACTIVE status. */
+export async function countActiveSubscribers(): Promise<number> {
+  await ensureSchema();
+  const result = await db.execute(
+    `SELECT COUNT(*) AS count FROM subscribers WHERE status = 'ACTIVE'`,
+  );
+  return Number(result.rows[0]?.count ?? 0);
 }
 
 /** Insert or update a subscriber record from a webhook event. */

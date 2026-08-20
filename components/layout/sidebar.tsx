@@ -318,11 +318,11 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
 
   return (
     <div className="border-t border-zinc-800 px-2 py-3">
-      <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-700">
+      <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-500">
         Activity
       </p>
       {items.length === 0 ? (
-        <p className="px-2 text-xs text-zinc-700">No recent activity.</p>
+        <p className="px-2 text-xs text-zinc-500">No recent activity.</p>
       ) : (
         <ul className="space-y-0.5">
           {items.map((item) => (
@@ -338,9 +338,9 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
                   <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
                     {item.label}
                   </p>
-                  <p className="truncate text-xs text-zinc-600">{item.sub}</p>
+                  <p className="truncate text-xs text-zinc-500">{item.sub}</p>
                 </div>
-                <span className="flex-shrink-0 text-xs text-zinc-700 group-hover:text-zinc-500">
+                <span className="flex-shrink-0 text-xs text-zinc-500 group-hover:text-zinc-500">
                   {timeAgo(item.timestamp)}
                 </span>
               </Link>
@@ -445,19 +445,22 @@ export function Sidebar({
           <span
             className={`flex items-center gap-1.5 font-mono text-xs font-medium ${
               environment === "live"
-                ? "text-green-400"
+                ? "text-red-400"
                 : environment === "offline"
                   ? "text-violet-400"
-                  : "text-amber-400"
+                  : "text-green-400"
             }`}
           >
+            {/* Live = real money = warning colours; sandbox is the safe
+                default and reads green. Reassuring green on "Live" was
+                exactly backwards. */}
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 environment === "live"
-                  ? "bg-green-400"
+                  ? "bg-red-400"
                   : environment === "offline"
                     ? "bg-violet-400"
-                    : "bg-amber-400"
+                    : "bg-green-400"
               }`}
             />
             {environment === "live"

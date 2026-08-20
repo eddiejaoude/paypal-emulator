@@ -13,15 +13,24 @@ type State = "idle" | "confirming" | "loading" | "done";
 export function ResetButton({ eventCount }: Props) {
   const router = useRouter();
   const [state, setState] = useState<State>("idle");
+  const [error, setError] = useState<string | null>(null);
 
   async function handleConfirm() {
     setState("loading");
+    setError(null);
     try {
       await resetAllData();
       router.refresh();
       setState("done");
       setTimeout(() => setState("idle"), 3000);
-    } catch {
+    } catch (err) {
+      // A silent snap back to idle left the user unable to tell whether
+      // their data was actually deleted — say what happened.
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Reset failed — your data was not fully deleted.",
+      );
       setState("idle");
     }
   }
@@ -80,25 +89,32 @@ export function ResetButton({ eventCount }: Props) {
   }
 
   return (
-    <div className="flex items-center justify-between">
-      <div>
-        <p className="text-xs font-medium text-zinc-300">Reset all data</p>
-        <p className="mt-0.5 text-xs text-zinc-600">
-          Deletes synced data, subscribers,{" "}
-          {eventCount > 0
-            ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`
-            : "webhook events"}
-          , sync history, and settings.
+    <div>
+      {error && (
+        <p className="mb-3 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400">
+          Reset failed: {error}
         </p>
+      )}
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-xs font-medium text-zinc-300">Reset all data</p>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Deletes synced data, subscribers,{" "}
+            {eventCount > 0
+              ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`
+              : "webhook events"}
+            , sync history, and settings.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setState("confirming")}
+          disabled={state === "loading"}
+          className="flex-shrink-0 rounded border border-red-900/50 bg-transparent px-3 py-1.5 text-xs text-red-500 transition-colors hover:border-red-800 hover:bg-red-950/30 hover:text-red-400 disabled:opacity-50"
+        >
+          {state === "loading" ? "Deleting…" : "Reset all data"}
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={() => setState("confirming")}
-        disabled={state === "loading"}
-        className="flex-shrink-0 rounded border border-red-900/50 bg-transparent px-3 py-1.5 text-xs text-red-500 transition-colors hover:border-red-800 hover:bg-red-950/30 hover:text-red-400 disabled:opacity-50"
-      >
-        {state === "loading" ? "Deleting…" : "Reset all data"}
-      </button>
     </div>
   );
 }

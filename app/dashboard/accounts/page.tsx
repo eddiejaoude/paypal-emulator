@@ -20,12 +20,12 @@ function AccountCard({ account }: { account: SandboxAccount }) {
             {isBusiness ? "Business" : "Personal"}
           </span>
           {account.currency && (
-            <span className="font-mono text-xs text-zinc-600">
+            <span className="font-mono text-xs text-zinc-500">
               {account.currency}
             </span>
           )}
           {account.country && (
-            <span className="font-mono text-xs text-zinc-600">
+            <span className="font-mono text-xs text-zinc-500">
               {account.country}
             </span>
           )}
@@ -41,7 +41,7 @@ function AccountCard({ account }: { account: SandboxAccount }) {
         <p className="mt-1 text-xs text-zinc-500">{account.name}</p>
       )}
 
-      <p className="mt-4 text-xs text-zinc-600">
+      <p className="mt-4 text-xs text-zinc-500">
         {isBusiness
           ? "Receives payments — use as your merchant account."
           : "Approves payments — use this to log in and approve orders or subscriptions."}
@@ -145,7 +145,7 @@ export default async function AccountsPage() {
       {/* Accounts from API */}
       {accounts.length > 0 && (
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
             Your Sandbox Accounts
           </h2>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -213,7 +213,7 @@ export default async function AccountsPage() {
 
       {/* Quick links */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Quick Links
         </h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -255,7 +255,7 @@ export default async function AccountsPage() {
 
       {/* How-to guide */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-600">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
           How to approve a test payment
         </h2>
         <ol className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
