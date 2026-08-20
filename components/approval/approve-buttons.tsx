@@ -1,0 +1,128 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import {
+  approveOrderAction,
+  type ApproveOrderResult,
+} from "@/app/actions/approval";
+
+interface Props {
+  token: string;
+  /** The order's cancel_url from application_context, if one was supplied. */
+  cancelUrl?: string;
+  /** Whether a return_url exists — shown in the post-approve explainer. */
+  hasReturnUrl: boolean;
+}
+
+type State = "idle" | "approved" | "cancelled" | "error";
+
+function withQuery(url: string, params: Record<string, string>): string {
+  const joined = new URLSearchParams(params).toString();
+  return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
+}
+
+/**
+ * The buyer's two real choices. Approve drives the emulator's approve
+ * endpoint and then follows the order's return_url (with ?token=&PayerID=
+ * appended, like production); Cancel follows cancel_url with ?token= — the
+ * exact redirect an app's onCancel handling must survive. Without
+ * application_context URLs, both settle into an explanatory end state.
+ */
+export function ApproveButtons({ token, cancelUrl, hasReturnUrl }: Props) {
+  const [state, setState] = useState<State>("idle");
+  const [error, setError] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  function handleApprove() {
+    startTransition(async () => {
+      const result: ApproveOrderResult = await approveOrderAction(token);
+      if (!result.success) {
+        setError(result.error ?? "Approval failed");
+        setState("error");
+        return;
+      }
+      if (result.returnUrl) {
+        window.location.assign(result.returnUrl);
+        return;
+      }
+      setState("approved");
+    });
+  }
+
+  function handleCancel() {
+    // Cancelling changes nothing server-side — the order stays PENDING and
+    // the buyer could come back, exactly like closing real PayPal's popup.
+    if (cancelUrl) {
+      window.location.assign(withQuery(cancelUrl, { token }));
+      return;
+    }
+    setState("cancelled");
+  }
+
+  if (state === "approved") {
+    return (
+      <div className="rounded-md border border-green-900/50 bg-green-950/30 px-4 py-3">
+        <p className="text-sm font-medium text-green-400">Order approved</p>
+        <p className="mt-1 text-xs text-zinc-400">
+          Your server can now capture it. In production the buyer would be
+          redirected to your{" "}
+          <code className="font-mono text-zinc-300">return_url</code> with{" "}
+          <code className="font-mono text-zinc-300">?token=&amp;PayerID=</code>{" "}
+          — pass <code className="font-mono">application_context</code> on
+          create to test that redirect here too.
+        </p>
+      </div>
+    );
+  }
+
+  if (state === "cancelled") {
+    return (
+      <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
+        <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
+        <p className="mt-1 text-xs text-zinc-400">
+          The order stays PENDING — nothing was approved or charged, and the
+          buyer could return later. In production the buyer would land on your{" "}
+          <code className="font-mono text-zinc-300">cancel_url</code> (your
+          onCancel path). Pass{" "}
+          <code className="font-mono">application_context.cancel_url</code> on
+          create to test that redirect here.
+        </p>
+      </div>
+    );
+  }
+
+  if (state === "error") {
+    return (
+      <div className="rounded-md border border-red-900/50 bg-red-950/30 px-4 py-3">
+        <p className="text-sm font-medium text-red-400">Approval failed</p>
+        <p className="mt-1 text-xs text-zinc-400">{error}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={handleApprove}
+        disabled={isPending}
+        className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-wait disabled:opacity-60"
+      >
+        {isPending ? "Approving…" : "Approve payment"}
+      </button>
+      <button
+        type="button"
+        onClick={handleCancel}
+        disabled={isPending}
+        className="w-full rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-sm text-zinc-300 transition-colors hover:bg-zinc-700 disabled:opacity-60"
+      >
+        Cancel and return
+      </button>
+      {hasReturnUrl && (
+        <p className="text-center text-[11px] text-zinc-500">
+          Approving redirects to this order&apos;s return_url
+        </p>
+      )}
+    </div>
+  );
+}

@@ -33,6 +33,7 @@ import {
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
 import { verifyWebhookDelivery } from "@/lib/emulator/signature";
+import { rememberApprovalContext } from "@/lib/emulator/approval-context";
 import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
@@ -177,6 +178,9 @@ async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     intent,
   };
   await insertTransaction(order);
+  // Keep the return/cancel URLs so the approval page can send the "buyer"
+  // back into the developer's app, like real PayPal.
+  rememberApprovalContext(id, body.application_context);
 
   const base = getMockPublicUrl();
   return {
@@ -833,11 +837,25 @@ async function handleListPlans(): Promise<EmulatorResponse> {
  * flips the order to APPROVED — after which capture works, mirroring the real
  * create → approve → capture flow.
  */
-async function handleApprove(token: string): Promise<EmulatorResponse> {
+async function handleApprove(
+  token: string,
+  wantsHtml: boolean,
+): Promise<EmulatorResponse> {
   if (!token) {
     return notFound(
       "Missing token — expected /approve?token=<order or subscription id>",
     );
+  }
+
+  // A browser opening the approve link gets the buyer approval page (with
+  // real Approve/Cancel buttons); scripts and SDKs (Accept: */*) keep the
+  // instant-approve behaviour below.
+  if (wantsHtml) {
+    return {
+      status: 302,
+      headers: { Location: `/approve?token=${encodeURIComponent(token)}` },
+      body: null,
+    };
   }
 
   // Subscriptions are activated on creation in the emulator.
@@ -914,6 +932,7 @@ export async function handleEmulatorRequest(
   segments: string[],
   body: Json,
   query: URLSearchParams = new URLSearchParams(),
+  options: { wantsHtml?: boolean } = {},
 ): Promise<EmulatorResponse> {
   const path = segments.join("/");
 
@@ -1036,7 +1055,7 @@ export async function handleEmulatorRequest(
 
   // Buyer approval — visiting the approve link approves the order
   if (method === "GET" && path === "approve") {
-    return handleApprove(query.get("token") ?? "");
+    return handleApprove(query.get("token") ?? "", options.wantsHtml ?? false);
   }
 
   return notFound(`No mock handler for ${method} /${path}`);

@@ -136,6 +136,9 @@ async function handle(req: Request): Promise<NextResponse> {
     segments,
     body,
     new URL(req.url).searchParams,
+    // Browsers get the buyer approval page from the approve link; scripts
+    // (Accept: */*) keep instant approval.
+    { wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false },
   );
 
   // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
@@ -154,9 +157,10 @@ async function handle(req: Request): Promise<NextResponse> {
     }
   }
 
-  // Real PayPal's subscription lifecycle actions return 204 No Content.
-  if (status === 204) {
-    return new NextResponse(null, { status: 204, headers });
+  // Real PayPal's subscription lifecycle actions return 204 No Content;
+  // redirects (the browser approve flow) carry no JSON body either.
+  if (status === 204 || (status >= 300 && status < 400)) {
+    return new NextResponse(null, { status, headers });
   }
   return NextResponse.json(payload, { status, headers });
 }
