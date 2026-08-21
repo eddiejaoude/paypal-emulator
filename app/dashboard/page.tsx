@@ -94,18 +94,35 @@ export default async function OverviewPage() {
         </p>
       </div>
 
-      {/* Stats */}
+      {/* Stats — revenue is per currency; different currencies are never
+          summed into one number. */}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
-          label="Total Revenue"
-          value={fmtCurrency(stats.totalRevenue, stats.currency)}
-          sub="All time"
+          label={
+            stats.revenue.length > 1
+              ? `Gross Revenue (${stats.revenue[0].currency})`
+              : "Gross Revenue"
+          }
+          value={fmtCurrency(
+            stats.revenue[0]?.gross ?? 0,
+            stats.revenue[0]?.currency ?? "USD",
+          )}
+          sub={
+            stats.revenue.length > 1
+              ? `+ ${stats.revenue
+                  .slice(1)
+                  .map((r) => fmtCurrency(r.gross, r.currency))
+                  .join(" + ")}`
+              : stats.revenue[0] && stats.revenue[0].refunded > 0
+                ? `${fmtCurrency(stats.revenue[0].refunded, stats.revenue[0].currency)} refunded`
+                : "Captured payments, all time"
+          }
           icon={<IconDollar />}
         />
         <StatCard
-          label="Successful Orders"
-          value={stats.successfulOrders.toLocaleString()}
-          sub="Captured payments"
+          label="Completed Payments"
+          value={stats.completedPayments.toLocaleString()}
+          sub="Currently captured"
           icon={<IconOrders />}
           href="/dashboard/orders"
         />
@@ -130,7 +147,9 @@ export default async function OverviewPage() {
         {/* Recent Orders */}
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-            <h2 className="text-sm font-medium text-zinc-50">Recent Orders</h2>
+            <h2 className="text-sm font-medium text-zinc-50">
+              Recent Payments
+            </h2>
             <Link
               href="/dashboard/orders"
               className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"

@@ -28,6 +28,7 @@ import type {
   HealthCheck,
   DashboardStats,
   Customer,
+  CurrencyTotal,
 } from "@/types";
 import {
   mockOrders,
@@ -54,6 +55,10 @@ import {
   getSyncedWebhookEndpoints,
   hasSubscribers,
   getSubscribers,
+  getCustomerSummariesPage,
+  countCustomers,
+  getCustomerRecords,
+  type CustomerSummary,
 } from "@/lib/sync-store";
 import {
   getEvents,
@@ -161,88 +166,115 @@ export const listSubscribers = cache(async (): Promise<Subscriber[]> => {
 
 // ─── Customers ───────────────────────────────────────────────────────────────
 
-/**
- * Derive a customer list by joining orders and subscribers on email.
- * Sorted newest-first by firstSeen date.
- */
-export const listCustomers = cache(async (): Promise<Customer[]> => {
-  const [orders, subscribers] = await Promise.all([
-    listOrders(),
-    listSubscribers(),
-  ]);
-  const map = new Map<string, Customer>();
-
-  for (const order of orders) {
-    const existing = map.get(order.customer);
-    if (existing) {
-      existing.orders.push(order);
-      if (order.status === "COMPLETED") existing.totalSpend += order.amount;
-      if (new Date(order.createdAt) < new Date(existing.firstSeen)) {
-        existing.firstSeen = order.createdAt;
-      }
-    } else {
-      map.set(order.customer, {
-        email: order.customer,
-        orders: [order],
-        subscriptions: [],
-        totalSpend: order.status === "COMPLETED" ? order.amount : 0,
-        currency: order.currency,
-        firstSeen: order.createdAt,
-      });
-    }
+/** COMPLETED order totals per currency, largest first — never cross-summed. */
+function spendByCurrency(orders: Order[]): CurrencyTotal[] {
+  const totals = new Map<string, number>();
+  for (const o of orders) {
+    if (o.status !== "COMPLETED" || o.amount <= 0) continue;
+    totals.set(o.currency, (totals.get(o.currency) ?? 0) + o.amount);
   }
-
-  for (const sub of subscribers) {
-    const existing = map.get(sub.email);
-    if (existing) {
-      existing.subscriptions.push(sub);
-      if (new Date(sub.createdAt) < new Date(existing.firstSeen)) {
-        existing.firstSeen = sub.createdAt;
-      }
-    } else {
-      map.set(sub.email, {
-        email: sub.email,
-        orders: [],
-        subscriptions: [sub],
-        totalSpend: 0,
-        currency: sub.currency,
-        firstSeen: sub.createdAt,
-      });
-    }
-  }
-
-  return Array.from(map.values()).sort(
-    (a, b) => new Date(b.firstSeen).getTime() - new Date(a.firstSeen).getTime(),
+  return Array.from(totals, ([currency, total]) => ({ currency, total })).sort(
+    (a, b) => b.total - a.total,
   );
-});
+}
+
+export interface CustomersPage {
+  customers: CustomerSummary[];
+  total: number;
+}
+
+/** Pre-sync fallback: the same summary shape, derived from the sample data. */
+function mockCustomerSummaries(): CustomerSummary[] {
+  const map = new Map<string, CustomerSummary>();
+  const summaryFor = (email: string, seenAt: string): CustomerSummary => {
+    const existing = map.get(email);
+    if (existing) {
+      if (seenAt < existing.firstSeen) existing.firstSeen = seenAt;
+      if (seenAt > existing.lastActive) existing.lastActive = seenAt;
+      return existing;
+    }
+    const created: CustomerSummary = {
+      email,
+      orderCount: 0,
+      completedOrderCount: 0,
+      activePlanNames: [],
+      spend: [],
+      firstSeen: seenAt,
+      lastActive: seenAt,
+    };
+    map.set(email, created);
+    return created;
+  };
+
+  for (const order of mockOrders) {
+    const s = summaryFor(order.customer, order.createdAt);
+    s.orderCount++;
+    if (order.status === "COMPLETED") s.completedOrderCount++;
+  }
+  for (const sub of mockSubscribers) {
+    const s = summaryFor(sub.email, sub.createdAt);
+    if (sub.status === "ACTIVE") s.activePlanNames.push(sub.planName);
+  }
+  for (const s of map.values()) {
+    s.spend = spendByCurrency(mockOrders.filter((o) => o.customer === s.email));
+  }
+
+  return Array.from(map.values()).sort((a, b) =>
+    b.firstSeen.localeCompare(a.firstSeen),
+  );
+}
+
+/**
+ * One page of customer summaries. Post-sync the join, pagination, and
+ * per-currency spend run in SQL; pre-sync the same shape is derived from the
+ * small sample dataset in memory.
+ */
+export async function listCustomersPage(
+  page: number,
+  pageSize: number,
+): Promise<CustomersPage> {
+  if (await hasSyncedTransactions()) {
+    const offset = (page - 1) * pageSize;
+    const [customers, total] = await Promise.all([
+      getCustomerSummariesPage(pageSize, offset),
+      countCustomers(),
+    ]);
+    return { customers, total };
+  }
+
+  const all = mockCustomerSummaries();
+  return {
+    customers: all.slice((page - 1) * pageSize, page * pageSize),
+    total: all.length,
+  };
+}
 
 export async function getCustomer(email: string): Promise<Customer | null> {
-  const [orders, subscribers] = await Promise.all([
-    listOrders(),
-    listSubscribers(),
-  ]);
-  const customerOrders = orders.filter((o) => o.customer === email);
-  const customerSubs = subscribers.filter((s) => s.email === email);
-  if (customerOrders.length === 0 && customerSubs.length === 0) return null;
+  let customerOrders: Order[];
+  let customerSubs: Subscriber[];
 
-  const totalSpend = customerOrders
-    .filter((o) => o.status === "COMPLETED")
-    .reduce((s, o) => s + o.amount, 0);
+  if (await hasSyncedTransactions()) {
+    const records = await getCustomerRecords(email);
+    customerOrders = records.orders;
+    customerSubs = records.subscribers;
+  } else {
+    const subscribers = await listSubscribers();
+    customerOrders = mockOrders.filter((o) => o.customer === email);
+    customerSubs = subscribers.filter((s) => s.email === email);
+  }
+  if (customerOrders.length === 0 && customerSubs.length === 0) return null;
 
   const allDates = [
     ...customerOrders.map((o) => o.createdAt),
     ...customerSubs.map((s) => s.createdAt),
   ];
   const firstSeen = [...allDates].sort()[0];
-  const currency =
-    customerOrders[0]?.currency ?? customerSubs[0]?.currency ?? "USD";
 
   return {
     email,
     orders: customerOrders,
     subscriptions: customerSubs,
-    totalSpend,
-    currency,
+    spend: spendByCurrency(customerOrders),
     firstSeen,
   };
 }
@@ -494,21 +526,21 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
         )
       : 0;
 
-  // Revenue + order count aggregated in SQL — no full-table load.
-  // Active subscription count from the subscribers table — the only real
-  // source. PayPal's plans API has no per-plan subscriber count (sync stores
-  // 0 there), so summing plans[].subscribers would always show 0.
+  // Revenue aggregated in SQL, per currency — no full-table load, and no
+  // cross-currency summing. Active subscription count from the subscribers
+  // table — the only real source. PayPal's plans API has no per-plan
+  // subscriber count (sync stores 0 there), so summing plans[].subscribers
+  // would always show 0.
   const [aggregates, activeSubscriptions] = await Promise.all([
     getTransactionAggregates(),
     countActiveSubscribers(),
   ]);
 
   return {
-    totalRevenue: aggregates.totalRevenue,
-    successfulOrders: aggregates.successfulOrders,
+    revenue: aggregates.revenue,
+    completedPayments: aggregates.completedPayments,
     activeSubscriptions,
     webhookSuccessRate,
-    currency: aggregates.currency,
   };
 });
 
@@ -527,13 +559,27 @@ function buildTimeline(
 ): OrderTimelineEvent[] {
   const events: OrderTimelineEvent[] = [];
 
-  // 1. Order created — always present
-  events.push({
-    label: "Order created",
-    detail: `Intent: ${order.intent} · ${fmtCurrency(order.amount, order.currency)}`,
-    timestamp: order.createdAt,
-    type: "info",
-  });
+  // Emulator orders (ORD-…) walk a real create→approve→capture lifecycle;
+  // synced rows are Transaction Search records with only a final status and
+  // one timestamp, so their entries must not invent orders-style steps.
+  const isEmulatorOrder = order.id.startsWith("ORD-");
+
+  // 1. Creation — always present
+  events.push(
+    isEmulatorOrder
+      ? {
+          label: "Order created",
+          detail: `Intent: ${order.intent} · ${fmtCurrency(order.amount, order.currency)}`,
+          timestamp: order.createdAt,
+          type: "info",
+        }
+      : {
+          label: "Transaction recorded",
+          detail: fmtCurrency(order.amount, order.currency),
+          timestamp: order.createdAt,
+          type: "info",
+        },
+  );
 
   // 2. Status-derived events (best approximation without per-event timestamps)
   if (order.status === "COMPLETED") {
@@ -551,8 +597,10 @@ function buildTimeline(
       type: "success",
     });
     events.push({
-      label: "Refund issued",
-      detail: `Full refund of ${fmtCurrency(order.amount, order.currency)}`,
+      label: "Refunded",
+      detail: isEmulatorOrder
+        ? `Full refund of ${fmtCurrency(order.amount, order.currency)}`
+        : "Reported reversed/refunded by PayPal (status V)",
       timestamp: order.createdAt,
       type: "error",
     });
@@ -565,8 +613,10 @@ function buildTimeline(
     });
   } else if (order.status === "DECLINED") {
     events.push({
-      label: "Capture failed",
-      detail: "Card declined by issuer",
+      label: "Payment declined",
+      detail: isEmulatorOrder
+        ? "Declined (simulated failure)"
+        : "Denied by PayPal or merchant rules (status D)",
       timestamp: order.createdAt,
       type: "error",
     });
@@ -585,11 +635,20 @@ function buildTimeline(
       type: "info",
     });
   } else if (order.status === "PENDING") {
-    events.push({
-      label: "Awaiting payer approval",
-      timestamp: order.createdAt,
-      type: "info",
-    });
+    events.push(
+      isEmulatorOrder
+        ? {
+            label: "Awaiting payer approval",
+            timestamp: order.createdAt,
+            type: "info",
+          }
+        : {
+            label: "Pending",
+            detail: "Reported pending by PayPal (settlement or review)",
+            timestamp: order.createdAt,
+            type: "info",
+          },
+    );
   }
 
   // 3. Enrich with matching webhook events received via the tunnel.

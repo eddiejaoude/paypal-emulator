@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { listCustomers } from "@/lib/paypal";
-import { fmtCurrency, fmtDate } from "@/lib/format";
+import { listCustomersPage } from "@/lib/paypal";
+import { fmtCurrencyList, fmtDate } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { Pagination } from "@/components/ui/pagination";
-import type { Customer } from "@/types";
 
 /** Two-letter initials from an email address. */
 function getInitials(email: string): string {
@@ -14,23 +13,6 @@ function getInitials(email: string): string {
   const parts = name.split(/[._-]/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
   return name.slice(0, 2).toUpperCase();
-}
-
-/** Latest date across all orders + subscriptions. */
-function getLastActive(customer: Customer): string {
-  const dates = [
-    ...customer.orders.map((o) => o.createdAt),
-    ...customer.subscriptions.map((s) => s.createdAt),
-  ];
-  return dates.sort().at(-1) ?? customer.firstSeen;
-}
-
-/** Readable subscription summary: plan name(s) or "None". */
-function subSummary(customer: Customer): string {
-  const active = customer.subscriptions.filter((s) => s.status === "ACTIVE");
-  if (active.length === 0) return "—";
-  if (active.length === 1) return active[0].planName;
-  return active.map((s) => s.planName).join(", ");
 }
 
 const PAGE_SIZE = 50;
@@ -42,18 +24,12 @@ export default async function CustomersPage({
 }) {
   // ?missing=<email> — set when a customer detail page redirected here
   // because its records vanished (sync or sample/real mode switch).
-  const [{ missing, page: pageParam }, allCustomers] = await Promise.all([
-    searchParams,
-    listCustomers(),
-  ]);
+  const { missing, page: pageParam } = await searchParams;
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
-  const total = allCustomers.length;
-  // The join happens in memory (cheap); pagination keeps the rendered DOM
-  // bounded when thousands of customers are synced.
-  const customers = allCustomers.slice(
-    (page - 1) * PAGE_SIZE,
-    page * PAGE_SIZE,
-  );
+
+  // Join, pagination, and per-currency spend run in SQL — the page never
+  // loads the whole transaction or subscriber tables.
+  const { customers, total } = await listCustomersPage(page, PAGE_SIZE);
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -61,7 +37,7 @@ export default async function CustomersPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Customers</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          All customers derived from orders and subscriptions.
+          All customers derived from payments and subscriptions.
         </p>
       </div>
 
@@ -77,7 +53,7 @@ export default async function CustomersPage({
                   Customer
                 </th>
                 <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
-                  Orders
+                  Payments
                 </th>
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                   Active plan
@@ -99,14 +75,11 @@ export default async function CustomersPage({
                 />
               )}
               {customers.map((customer) => {
-                const hasActiveSub = customer.subscriptions.some(
-                  (s) => s.status === "ACTIVE",
-                );
-                const lastActive = getLastActive(customer);
-                const planSummary = subSummary(customer);
-                const completedCount = customer.orders.filter(
-                  (o) => o.status === "COMPLETED",
-                ).length;
+                const hasActiveSub = customer.activePlanNames.length > 0;
+                const planSummary =
+                  customer.activePlanNames.length > 0
+                    ? customer.activePlanNames.join(", ")
+                    : "—";
 
                 return (
                   <ClickableTr
@@ -129,7 +102,7 @@ export default async function CustomersPage({
                             {customer.email}
                           </Link>
                           <p className="text-[11px] text-zinc-500 mt-0.5">
-                            {completedCount} completed · since{" "}
+                            {customer.completedOrderCount} completed · since{" "}
                             {fmtDate(customer.firstSeen)}
                           </p>
                         </div>
@@ -141,14 +114,14 @@ export default async function CustomersPage({
                       </div>
                     </td>
 
-                    {/* Orders */}
+                    {/* Payments */}
                     <td className="px-5 py-4 text-right">
                       <span className="font-mono text-zinc-300">
-                        {customer.orders.length}
+                        {customer.orderCount}
                       </span>
-                      {customer.orders.length > 0 && (
+                      {customer.orderCount > 0 && (
                         <p className="text-[11px] text-zinc-500 mt-0.5 text-right">
-                          {completedCount} done
+                          {customer.completedOrderCount} done
                         </p>
                       )}
                     </td>
@@ -164,14 +137,16 @@ export default async function CustomersPage({
                       )}
                     </td>
 
-                    {/* Total spend */}
+                    {/* Total spend — one amount per currency, never summed */}
                     <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                      {fmtCurrency(customer.totalSpend, customer.currency)}
+                      {customer.spend.length > 0
+                        ? fmtCurrencyList(customer.spend)
+                        : "—"}
                     </td>
 
                     {/* Last active */}
                     <td className="px-5 py-4 text-xs text-zinc-500">
-                      {fmtDate(lastActive)}
+                      {fmtDate(customer.lastActive)}
                     </td>
                   </ClickableTr>
                 );

@@ -5,7 +5,12 @@ import {
   getCustomerTimeline,
   type CustomerTimelineEvent,
 } from "@/lib/paypal";
-import { fmtCurrency, fmtDate, fmtDateTimeMedium } from "@/lib/format";
+import {
+  fmtCurrency,
+  fmtCurrencyList,
+  fmtDate,
+  fmtDateTimeMedium,
+} from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
@@ -80,9 +85,15 @@ export default async function CustomerDetailPage({ params }: PageProps) {
     (o) => o.status === "COMPLETED",
   );
   const lastActive = getLastActive(customer);
+  // Averages only make sense within one currency — use the largest one and
+  // divide by the completed orders in that same currency.
+  const primarySpend = customer.spend[0];
+  const completedInPrimary = primarySpend
+    ? completedOrders.filter((o) => o.currency === primarySpend.currency)
+    : [];
   const avgOrder =
-    completedOrders.length > 0
-      ? customer.totalSpend / completedOrders.length
+    primarySpend && completedInPrimary.length > 0
+      ? primarySpend.total / completedInPrimary.length
       : 0;
 
   const initials = getInitials(email);
@@ -181,13 +192,21 @@ export default async function CustomerDetailPage({ params }: PageProps) {
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Total spend"
-          value={fmtCurrency(customer.totalSpend, customer.currency)}
-          sub={`${completedOrders.length} completed order${completedOrders.length !== 1 ? "s" : ""}`}
+          value={fmtCurrencyList(customer.spend)}
+          sub={`${completedOrders.length} completed payment${completedOrders.length !== 1 ? "s" : ""}`}
         />
         <StatCard
-          label="Avg. order value"
-          value={avgOrder > 0 ? fmtCurrency(avgOrder, customer.currency) : "—"}
-          sub={`across ${completedOrders.length} completed`}
+          label="Avg. payment"
+          value={
+            avgOrder > 0 && primarySpend
+              ? fmtCurrency(avgOrder, primarySpend.currency)
+              : "—"
+          }
+          sub={
+            customer.spend.length > 1
+              ? `across ${completedInPrimary.length} completed (${primarySpend?.currency})`
+              : `across ${completedInPrimary.length} completed`
+          }
         />
         <StatCard
           label="Subscriptions"
@@ -369,11 +388,11 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             <p className="text-xs text-zinc-500">
               {customer.orders.length} orders
             </p>
-            {customer.totalSpend > 0 && (
+            {customer.spend.length > 0 && (
               <p className="text-xs text-zinc-500">
                 Total:{" "}
                 <span className="text-zinc-400">
-                  {fmtCurrency(customer.totalSpend, customer.currency)}
+                  {fmtCurrencyList(customer.spend)}
                 </span>
               </p>
             )}

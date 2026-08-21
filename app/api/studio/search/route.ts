@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
-import { listOrders, listWebhookEvents, listSubscribers } from "@/lib/paypal";
+import { listWebhookEvents } from "@/lib/paypal";
+import {
+  hasSyncedTransactions,
+  getTransactionsPage,
+  hasSynced,
+  hasSubscribers,
+  getSubscribers,
+} from "@/lib/sync-store";
+import { mockOrders, mockSubscribers } from "@/lib/mock";
 import { fmtCurrency } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -31,14 +39,27 @@ const MAX_INDEX_ROWS_PER_SOURCE = 500;
  */
 export async function GET(): Promise<NextResponse<SearchItem[]>> {
   try {
-    const [allOrders, allEvents, allSubscribers] = await Promise.all([
-      listOrders().catch(() => []),
+    // Rows are capped in SQL (LIMIT) — never load whole tables to slice them.
+    // Mode fallbacks mirror lib/paypal's readers: synced data when present,
+    // the sample set before the first sync.
+    const [orders, allEvents, subscribers] = await Promise.all([
+      hasSyncedTransactions()
+        .then((synced) =>
+          synced
+            ? getTransactionsPage(MAX_INDEX_ROWS_PER_SOURCE, 0)
+            : mockOrders.slice(0, MAX_INDEX_ROWS_PER_SOURCE),
+        )
+        .catch(() => []),
       listWebhookEvents().catch(() => []),
-      listSubscribers().catch(() => []),
+      hasSubscribers()
+        .then(async (has) => {
+          if (has) return getSubscribers(MAX_INDEX_ROWS_PER_SOURCE);
+          if (await hasSynced()) return [];
+          return mockSubscribers.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
+        })
+        .catch(() => []),
     ]);
-    const orders = allOrders.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
     const events = allEvents.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
-    const subscribers = allSubscribers.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
 
     const items: SearchItem[] = [
       ...orders.map(
