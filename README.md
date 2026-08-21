@@ -96,6 +96,12 @@ cd paypal-studio
 npm install
 ```
 
+Publishing or forking this template? Stamp your repo URL into this README, `package.json`, and the issue templates in one go:
+
+```bash
+npm run set-repo-url -- https://github.com/you/your-repo
+```
+
 `npm install` automatically downloads the `cloudflared` binary — no system install required. If the download fails (proxy, firewall, offline), the install still succeeds and everything except the tunnel works; retry later with `node scripts/postinstall.cjs`.
 
 ### 2. Add your credentials

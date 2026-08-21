@@ -18,7 +18,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",
-    "postinstall": "node scripts/postinstall.cjs"
+    "postinstall": "node scripts/postinstall.cjs",
+    "set-repo-url": "node scripts/set-repo-url.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",
