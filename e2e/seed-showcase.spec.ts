@@ -107,7 +107,7 @@ test.describe("Seeded showcase data", () => {
 
   test("plan intervals cover weekly billing", async ({ page }) => {
     await page.goto("/dashboard/subscriptions");
-    await expect(page.getByText("Snack Box Weekly")).toBeVisible();
+    await expect(page.getByText("Snack Box Weekly").first()).toBeVisible();
     await expect(page.getByText("/ week").first()).toBeVisible();
   });
 });

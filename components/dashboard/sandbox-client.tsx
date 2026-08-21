@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from "@/types";
 import type { SandboxResult, SandboxResource } from "@/app/actions/sandbox";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
+import { JourneysSection } from "@/components/dashboard/journeys";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
@@ -977,6 +978,8 @@ export function SandboxClient({
           </span>
         )}
       </div>
+      {/* Journeys are offline-only: they generate simulated history */}
+      {mode === "offline" && <JourneysSection />}
       <OrdersSection />
       <SubscriptionsSection plans={plans} />
       <WebhookSection

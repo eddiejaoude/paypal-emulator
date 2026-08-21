@@ -5,10 +5,12 @@ test.describe("Cmd+K search", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    await page.keyboard.press("ControlOrMeta+k");
-
     const dialog = page.getByRole("dialog", { name: /Search/ });
-    await expect(dialog).toBeVisible();
+    // Retry the shortcut: a keypress before React hydrates is swallowed.
+    await expect(async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
 
     await page.keyboard.type("ORD-8F3K2P");
     await expect(
@@ -21,11 +23,12 @@ test.describe("Cmd+K search", () => {
 
   test("Escape closes the overlay", async ({ page }) => {
     await page.goto("/dashboard");
-    await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByRole("dialog", { name: /Search/ })).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: /Search/ });
+    await expect(async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("dialog", { name: /Search/ }),
-    ).not.toBeVisible();
+    await expect(dialog).not.toBeVisible();
   });
 });

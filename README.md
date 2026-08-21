@@ -64,6 +64,10 @@ The **Disputes** page shows buyer disputes against captured payments, modelled o
 
 Every mock delivery Studio emits is **signed** with a deterministic HMAC over the exact body (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))` with the documented key `paypal-studio-offline-signing-key`), and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Your handler's verification code — including its rejection path — works offline: verify an untampered delivery and get `SUCCESS`; tamper with the payload, transmission id, or timestamp and get `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified (`webhook_id` is accepted but not checked offline).
 
+### Journeys — one-click stories
+
+The Sandbox page's **Journeys** cards generate coherent multi-step histories with correctly-ordered webhooks fired at your handler: a subscriber's first quarter (activation → renewals → failed payment → suspension → recovery), purchase-then-refund, a chargeback the buyer wins, both authorization outcomes, and a decline/retry/recovery gauntlet. One click turns your handler's happy-path test into an integration test against a realistic month of payment life. Offline-only, and every run shows a step-by-step log of what was fired.
+
 ### Idempotency — `PayPal-Request-Id`
 
 Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production: a retry with the same id returns the **original response** — no duplicate order, no duplicate webhook — marked with `x-studio-idempotent-replay: 1`. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
@@ -216,6 +220,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Buyer approval page with Approve / Cancel (onCancel flow)  | ✅     |
 | Capture / refund / authorize / void from the Orders page   | ✅     |
 | Dispute viewer + simulation (accept claim, adjudicate)     | ✅     |
+| Journeys — one-click multi-step webhook stories            | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
 | Integration health check                                   | ✅     |

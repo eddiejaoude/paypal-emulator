@@ -41,8 +41,11 @@ test.describe("Orders filters", () => {
     await expect(page.getByText("No orders match your filters.")).toBeVisible();
     await expect(page.getByText("0 matching orders")).toBeVisible();
 
-    // A wide-open range shows everything again
-    await page.goto("/dashboard/orders?from=2020-01-01&to=2099-12-31");
+    // A wide-open range composed with search finds the seeded order again
+    // (search included: the row count exceeds one page in full-suite runs)
+    await page.goto(
+      "/dashboard/orders?from=2020-01-01&to=2099-12-31&q=ORD-8F3K2P",
+    );
     await expect(
       page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
     ).toBeVisible();

@@ -42,7 +42,6 @@ import {
   getDisputes,
   getDisputeById,
   updateDispute,
-  isDisputeReason,
 } from "@/lib/dispute-store";
 import type { Dispute, DisputeReason } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
@@ -968,7 +967,9 @@ export async function openDisputeForOrder(
   };
   await insertDispute(dispute);
 
-  fireWebhook(WEBHOOK_EVENTS.DISPUTE_CREATED, {
+  // Awaited (not fire-and-forget): journey scripts depend on strict event
+  // ordering, and callers that don't care simply .catch() the promise.
+  await emitWebhook(WEBHOOK_EVENTS.DISPUTE_CREATED, {
     id: order.id,
     type: "order",
     amount: order.amount,

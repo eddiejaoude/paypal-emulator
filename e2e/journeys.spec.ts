@@ -1,0 +1,91 @@
+import { test, expect, type Page } from "@playwright/test";
+
+/**
+ * Journeys — one-click stories. Each run must produce the step log AND the
+ * matching state across Orders, Subscriptions, Disputes, and the feed.
+ */
+
+async function runJourney(page: Page, journeyId: string): Promise<void> {
+  const card = page.locator(`[data-journey="${journeyId}"]`);
+  const runButton = card.getByRole("button", { name: "Run", exact: true });
+  await expect(runButton).toBeVisible();
+  await expect(async () => {
+    if (await runButton.isVisible()) await runButton.click();
+    await expect(card.getByText("Done — see Orders")).toBeVisible({
+      timeout: 5_000,
+    });
+  }).toPass({ timeout: 15_000 });
+}
+
+test.describe("Journeys", () => {
+  test("cards list their story beats before any run", async ({ page }) => {
+    await page.goto("/dashboard/sandbox");
+    await expect(page.getByText("A subscriber's first quarter")).toBeVisible();
+    await expect(page.getByText("Chargeback: buyer wins")).toBeVisible();
+    await expect(
+      page.getByText("Declines, retries, and recovery"),
+    ).toBeVisible();
+  });
+
+  test("the subscriber lifecycle journey produces a recovered subscriber", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    await runJourney(page, "subscriber-lifecycle");
+
+    // The step log narrates the arc in order
+    await expect(
+      page.getByText("Payment failed", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Subscriber recovered")).toBeVisible();
+
+    // …and the subscriber ends the story ACTIVE on the Subscriptions page
+    await page.goto("/dashboard/subscriptions");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "journey.subscriber@email.com" })
+      .first();
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+  });
+
+  test("the purchase-refund journey leaves a refunded order", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    await runJourney(page, "purchase-refund");
+
+    await page.goto("/dashboard/orders?q=journey.buyer");
+    await expect(
+      page.getByText("REFUNDED", { exact: true }).first(),
+    ).toBeVisible();
+  });
+
+  test("the chargeback journey leaves a buyer-won dispute", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    await runJourney(page, "purchase-dispute");
+
+    await page.goto("/dashboard/disputes");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "journey.buyer@email.com" })
+      .first();
+    await expect(row.getByText("Buyer won")).toBeVisible();
+  });
+
+  test("the failure gauntlet ends in a clean capture", async ({ page }) => {
+    await page.goto("/dashboard/sandbox");
+    await runJourney(page, "failure-recovery");
+
+    await expect(
+      page.getByText("Rate-limited 429, retry succeeded"),
+    ).toBeVisible();
+
+    // The .09 async denial left a DECLINED order for the journey buyer
+    await page.goto("/dashboard/orders?q=journey.buyer");
+    await expect(
+      page.getByText("DECLINED", { exact: true }).first(),
+    ).toBeVisible();
+  });
+});
