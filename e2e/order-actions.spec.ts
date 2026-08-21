@@ -100,7 +100,12 @@ test.describe("Orders page actions", () => {
 
     await row.getByRole("link", { name: "Approve →" }).click();
     await expect(page).toHaveURL(new RegExp(`/approve\\?token=${id}`));
-    await expect(page.getByText("$62.00")).toBeVisible();
+    // From the dashboard the approval renders as an overlay over the table
+    const dialog = page.getByRole("dialog", {
+      name: "Simulated buyer approval",
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("$62.00")).toBeVisible();
   });
 
   test("authorize then capture the authorization from the row", async ({

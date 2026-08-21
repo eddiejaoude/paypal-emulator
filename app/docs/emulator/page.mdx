@@ -30,6 +30,8 @@ Real PayPal requires the buyer to approve before you can capture, and so does th
 - **In a browser** it opens a mini checkout page with genuine **Approve** and **Cancel** buttons. Pass `application_context.return_url` / `cancel_url` on create and the page redirects back into your app with `?token=<orderId>&PayerID=MOCKPAYER123` (approve) or `?token=<orderId>` (cancel) — so your `onCancel` handling is testable offline. Cancelling changes nothing server-side; the order stays `PENDING`.
 - **From a script or SDK** (`Accept: */*`) the same URL approves instantly and returns JSON — automation never blocks on a UI.
 
+Approve links clicked **inside Studio's dashboard** (a pending row's "Approve →", a plan change's "Approve change →") open the same checkout as an overlay on top of the current page, so you keep your place; direct visits — your app's redirects, a pasted link, a refresh — always get the full standalone page.
+
 ## Capturing money-moving webhooks
 
 Capturing an order (or a subscription activating, a refund, a void…) fires the matching webhook to your `STUDIO_FORWARD_URL` **asynchronously**, exactly like production — the API response returns first, the webhook arrives after, so your integration can't accidentally depend on an ordering production won't give it. Events are recorded in Studio's feed even when no forward URL is configured.

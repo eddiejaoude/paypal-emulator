@@ -22,7 +22,7 @@ All three lifecycle actions compose with [idempotency](/docs/failure-simulation)
 
 ## Plan changes — revise
 
-`POST /v1/billing/subscriptions/{id}/revise` with a new `plan_id` follows production's two-step flow: the response is `200` with an **approve link**, and the subscription **stays on its current plan** until the buyer approves — only then does the plan apply and `BILLING.SUBSCRIPTION.UPDATED` fire, the event your handler must catch to re-map entitlements. Guards match production: revise needs an `ACTIVE` subscription (`422 SUBSCRIPTION_STATUS_INVALID` otherwise) and an existing plan. The Subscriptions page's **Change plan** button drives the same endpoint, and the approval page frames the consent as a plan change (old plan → new plan, both prices).
+`POST /v1/billing/subscriptions/{id}/revise` with a new `plan_id` follows production's two-step flow: the response is `200` with an **approve link**, and the subscription **stays on its current plan** until the buyer approves — only then does the plan apply and `BILLING.SUBSCRIPTION.UPDATED` fire, the event your handler must catch to re-map entitlements. Guards match production: revise needs an `ACTIVE` subscription (`422 SUBSCRIPTION_STATUS_INVALID` otherwise) and an existing plan. The Subscriptions page's **Change plan** button drives the same endpoint, and the approval page frames the consent as a plan change (old plan → new plan, both prices). From inside the dashboard the approval opens as an **overlay** over the page you're on; your app's own redirect flow still gets the full standalone page.
 
 ## Trials
 

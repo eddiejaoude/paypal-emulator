@@ -175,8 +175,11 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardLayout({
   children,
+  modal,
 }: {
   children: React.ReactNode;
+  /** The @modal parallel slot — filled by intercepted routes (e.g. /approve). */
+  modal: React.ReactNode;
 }) {
   const environment = getEnvironment();
   const credentialsOk = hasCredentials();
@@ -223,6 +226,7 @@ export default async function DashboardLayout({
         <MockDataAlert state={mockState} hasCreds={credentialsOk} />
         <main className="flex flex-1 flex-col overflow-auto">{children}</main>
       </div>
+      {modal}
     </div>
   );
 }

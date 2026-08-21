@@ -62,6 +62,14 @@ export function SubscriberActions({
   const [selectedPlan, setSelectedPlan] = useState("");
   /** Set after a successful revise — the buyer-consent step. */
   const [approveLink, setApproveLink] = useState<string | null>(null);
+  // A new planId from the server means the revise landed (the buyer approved
+  // in the overlay and the page refreshed) — the consent link is consumed.
+  // Client state survives router.refresh(), so reconcile it here.
+  const [seenPlanId, setSeenPlanId] = useState(planId);
+  if (planId !== seenPlanId) {
+    setSeenPlanId(planId);
+    setApproveLink(null);
+  }
   const planOptions = plans.filter((p) => p.id !== planId);
 
   function requestPlanChange() {
