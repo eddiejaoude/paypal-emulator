@@ -10,6 +10,7 @@ import {
   cancelSubscriber,
   reactivateSubscriber,
   fireRenewal,
+  advanceCycles,
   failNextPayment,
   endTrialNow,
   type SubscriberActionResult,
@@ -199,15 +200,26 @@ export function SubscriberActions({
               End trial
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => run(() => fireRenewal(subscriptionId))}
-              disabled={isPending}
-              title="Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date"
-              className={BTN}
-            >
-              Renew now
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => run(() => fireRenewal(subscriptionId))}
+                disabled={isPending}
+                title="Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date"
+                className={BTN}
+              >
+                Renew now
+              </button>
+              <button
+                type="button"
+                onClick={() => run(() => advanceCycles(subscriptionId, 3))}
+                disabled={isPending}
+                title="Time-travel three billing cycles: PAYMENT.SALE.COMPLETED fires three times in order and the next billing date advances three plan intervals"
+                className={BTN}
+              >
+                Renew ×3
+              </button>
+            </>
           )}
           <button
             type="button"

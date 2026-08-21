@@ -37,6 +37,7 @@ Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*
 Real subscriptions live on real time; offline, the Subscriptions page gives every `ACTIVE` subscriber two simulation buttons:
 
 - **Renew now** — fires `PAYMENT.SALE.COMPLETED` (with `billing_agreement_id`, per the quirk above) and advances the next-billing date by one _plan interval_ — a weekly plan advances 7 days, an annual plan a year.
+- **Renew ×3** — three billing cycles in one click: `PAYMENT.SALE.COMPLETED` fires three times **in order**, each a distinct sale with its own id, and the next-billing date advances three plan intervals. Months of billing lifecycle — the stream your renewal handler accumulates in production — rehearsed in seconds.
 - **Fail payment** — simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` followed by `BILLING.SUBSCRIPTION.SUSPENDED`. (A failed payment alone does not suspend a subscription — PayPal retries per the plan's `payment_preferences` and only suspends when it gives up, which is exactly the event sequence your handler must cope with.)
 
 `APPROVAL_PENDING` subscribers get an **Approve** button — the buyer approval simulation — plus Cancel.

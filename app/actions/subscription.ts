@@ -242,10 +242,32 @@ async function advanceByPlanInterval(
 }
 
 /**
+ * One successful billing cycle: advance the next-billing date one plan
+ * interval from `fromIso` and fire PAYMENT.SALE.COMPLETED (a v1 sale
+ * referencing the subscription via billing_agreement_id, exactly like
+ * production — each call is its own sale with its own id). Returns the new
+ * next-billing date so consecutive cycles chain.
+ */
+async function renewOnce(sub: Subscriber, fromIso: string): Promise<string> {
+  const nextBilling = await advanceByPlanInterval(sub.planId, fromIso);
+  await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
+
+  await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+    id: sub.id,
+    type: "subscription",
+    amount: sub.amount,
+    currency: sub.currency,
+    customer: sub.email,
+    planId: sub.planId,
+    planName: sub.planName,
+  });
+  return nextBilling;
+}
+
+/**
  * Simulate the subscription's next billing cycle succeeding: fires
- * PAYMENT.SALE.COMPLETED (a v1 sale referencing the subscription via
- * billing_agreement_id, exactly like production) and advances the next
- * billing date by one plan interval.
+ * PAYMENT.SALE.COMPLETED and advances the next billing date by one plan
+ * interval.
  */
 export async function fireRenewal(
   subscriptionId: string,
@@ -255,22 +277,48 @@ export async function fireRenewal(
   const { sub } = checked;
 
   try {
-    const nextBilling = await advanceByPlanInterval(
-      sub.planId,
-      sub.nextBillingDate,
-    );
-    await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
+    await renewOnce(sub, sub.nextBillingDate);
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Renewal failed",
+    };
+  }
+}
 
-    await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
-      id: sub.id,
-      type: "subscription",
-      amount: sub.amount,
-      currency: sub.currency,
-      customer: sub.email,
-      planId: sub.planId,
-      planName: sub.planName,
-    });
+/**
+ * Time-travel several billing cycles at once: PAYMENT.SALE.COMPLETED fires
+ * once per cycle IN ORDER — each sale with its own id, exactly the stream a
+ * handler sees over months — and the next-billing date advances one plan
+ * interval per cycle.
+ */
+export async function advanceCycles(
+  subscriptionId: string,
+  cycles: number,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  if ("error" in checked) return { success: false, error: checked.error };
+  const { sub } = checked;
 
+  if (sub.trialEndsAt) {
+    return {
+      success: false,
+      error:
+        "This subscription is still in its trial — nothing bills until it ends. Use End trial first.",
+    };
+  }
+  const count = Math.floor(cycles);
+  if (!Number.isFinite(count) || count < 1 || count > 12) {
+    return { success: false, error: "Cycles must be between 1 and 12." };
+  }
+
+  try {
+    let from = sub.nextBillingDate;
+    for (let i = 0; i < count; i++) {
+      from = await renewOnce(sub, from);
+    }
     revalidatePath("/dashboard", "layout");
     return { success: true };
   } catch (err) {

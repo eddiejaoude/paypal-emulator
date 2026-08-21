@@ -200,6 +200,46 @@ test.describe("Subscriptions page actions", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
   });
 
+  test("Renew ×3 advances exactly three billing cycles in one click", async ({
+    page,
+    request,
+  }) => {
+    // A WEEKLY subscriber makes the arithmetic exact: 3 cycles = 21 days.
+    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      data: {
+        plan_id: "P-9W11223344",
+        subscriber: { email_address: "renew-x3@test.example.com" },
+      },
+    });
+    const { id } = (await res.json()) as { id: string };
+    await request.get(`${MOCK}/approve?token=${id}`);
+
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    const billingCell = row.locator("td").nth(5);
+    const beforeText = await billingCell.innerText();
+
+    // Renew ×3 is NOT idempotent, so prove hydration with a harmless
+    // client-state interaction first, then click it exactly once.
+    await expect(async () => {
+      await row.getByRole("button", { name: "Change plan" }).click();
+      await expect(row.getByRole("combobox", { name: "New plan" })).toBeVisible(
+        { timeout: 1_000 },
+      );
+    }).toPass({ timeout: 10_000 });
+    await row.getByRole("button", { name: "Keep" }).click();
+
+    await row.getByRole("button", { name: "Renew ×3" }).click();
+    await expect(billingCell).not.toHaveText(beforeText, { timeout: 10_000 });
+
+    const expected = new Date(beforeText);
+    expected.setDate(expected.getDate() + 21);
+    expect(new Date(await billingCell.innerText()).getTime()).toBe(
+      expected.getTime(),
+    );
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+  });
+
   test("cancel requires confirmation and is terminal", async ({ page }) => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
