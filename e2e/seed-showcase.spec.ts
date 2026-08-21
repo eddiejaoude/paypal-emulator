@@ -110,4 +110,35 @@ test.describe("Seeded showcase data", () => {
     await expect(page.getByText("Snack Box Weekly").first()).toBeVisible();
     await expect(page.getByText("/ week").first()).toBeVisible();
   });
+
+  test("sample API requests populate the inspector and demo the explainer", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+
+    // The seeded session is there: auth, create (429 → 201 retry), captures
+    await expect(page.getByText("/v1/oauth2/token").first()).toBeVisible();
+    const row422 = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders/ORD-8F3K2P/capture" })
+      .filter({ hasText: "422" })
+      .first();
+    await expect(row422).toBeVisible();
+
+    // Expanding the seeded failure shows the inline explainer out of the box
+    await row422.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(page.getByText("What this error means")).toBeVisible();
+    await expect(
+      page.getByText("ORDER_NOT_APPROVED", { exact: true }).first(),
+    ).toBeVisible();
+
+    // The seeded rate-limit row is also present for the retry story
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: "/v2/checkout/orders" })
+        .filter({ hasText: "429" })
+        .first(),
+    ).toBeVisible();
+  });
 });

@@ -15,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { clearMockEvents } from "@/lib/webhook-store";
 import { clearDisputes } from "@/lib/dispute-store";
+import { clearSampleApiLogs } from "@/lib/api-log-store";
 import {
   getPayPalToken,
   fetchPayPalTransactions,
@@ -85,6 +86,9 @@ async function purgeMockArtifactsOnFirstRealSync(
   await clearMockEvents();
   // Disputes are offline artifacts too — there is no real dispute sync yet.
   await clearDisputes();
+  // Sample request logs are fiction; the developer's own recorded requests
+  // (real recordings, even against the emulator) are kept.
+  await clearSampleApiLogs();
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────

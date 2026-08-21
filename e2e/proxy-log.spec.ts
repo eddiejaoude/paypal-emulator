@@ -95,6 +95,40 @@ test.describe("Recording API proxy", () => {
     await expect(page.getByText(/TEST-SECRET-TOKEN-12345/)).toHaveCount(0);
   });
 
+  test("failed requests get an inline plain-language explanation", async ({
+    page,
+    request,
+  }) => {
+    // Capture an unapproved order → PayPal's real 422 ORDER_NOT_APPROVED
+    const id = await createOrderViaProxy(request, "31.00");
+    const capture = await request.post(
+      `${PROXY}/v2/checkout/orders/${id}/capture`,
+      { headers: { Authorization: "Bearer TEST-SECRET-TOKEN-12345" } },
+    );
+    expect(capture.status()).toBe(422);
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+
+    // The explainer decodes the error right under the response body
+    await expect(page.getByText("What this error means")).toBeVisible();
+    const panel = page
+      .locator("section", { hasText: "What this error means" })
+      .first();
+    await expect(
+      panel.getByText("ORDER_NOT_APPROVED", { exact: true }),
+    ).toBeVisible();
+    await expect(panel.getByText(/Likely cause:/)).toBeVisible();
+    await expect(panel.getByText(/approve link/)).toBeVisible();
+    await expect(
+      panel.getByRole("link", { name: "PayPal docs →" }),
+    ).toBeVisible();
+  });
+
   test("the setup callout shows the one-URL config", async ({ page }) => {
     await page.goto("/dashboard/requests");
     await expect(

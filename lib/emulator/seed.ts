@@ -29,8 +29,10 @@ import {
   addSyncRun,
 } from "@/lib/sync-store";
 import { addEvent, clearAllEvents } from "@/lib/webhook-store";
+import { addApiLog, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
+import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
 
@@ -62,6 +64,14 @@ export async function seedOfflineData(): Promise<void> {
     await addEvent(event).catch(() => undefined);
   }
   await setSyncMeta("webhook_events", SAMPLE_RECEIVED_EVENTS.length);
+
+  // Sample recorded requests, so the API Requests page (and its inline
+  // error explainer) demonstrates itself. Only the previous SAMPLES are
+  // cleared first — requests the developer's app genuinely recorded stay.
+  await clearSampleApiLogs();
+  for (const log of buildSampleApiLogs()) {
+    await addApiLog(log).catch(() => undefined);
+  }
 
   // Sample disputes: one awaiting a response against the captured sample
   // order, and one resolved in the buyer's favour — which is WHY the seeded

@@ -243,6 +243,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Journeys — one-click multi-step webhook stories             | ✅     |
 | Recording API proxy + request inspector (debug_id, latency) | ✅     |
 | Copy-as-curl replay for any recorded request                | ✅     |
+| Inline error explainer (cause + fix for failed requests)    | ✅     |
 | Built-in MDX docs covering every feature (`/docs`)          | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
 | Poll mode — tunnel-free webhook relay (pulls from PayPal)   | ✅     |

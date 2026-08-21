@@ -3,6 +3,7 @@
 import { Fragment, useState } from "react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { buildCurlCommand } from "@/lib/curl";
+import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -48,6 +49,53 @@ function pretty(text: string): string {
   } catch {
     return text;
   }
+}
+
+/**
+ * Plain-language explanation of a failed request, rendered under the
+ * response body: what the error means, the likely cause, and the fix —
+ * so deciphering INSTRUMENT_DECLINED never needs a search engine.
+ */
+function ErrorExplainer({ log }: { log: ApiLogEntry }) {
+  const explanations = explainPayPalError(log.status, log.responseBody);
+  if (explanations.length === 0) return null;
+
+  return (
+    <section>
+      <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        What this error means
+      </p>
+      <div className="space-y-2">
+        {explanations.map((e) => (
+          <div
+            key={e.code}
+            className="rounded-lg border border-red-900/40 bg-red-950/10 p-4"
+          >
+            <p className="font-mono text-xs font-semibold text-red-400">
+              {e.code}
+            </p>
+            <p className="mt-1.5 text-xs text-zinc-300">{e.meaning}</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              <span className="text-zinc-400">Likely cause:</span> {e.cause}
+            </p>
+            <p className="mt-1 text-xs text-zinc-500">
+              <span className="text-zinc-400">Fix:</span> {e.fix}
+            </p>
+            {e.docsUrl && (
+              <a
+                href={e.docsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
+              >
+                PayPal docs →
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function Body({ title, text }: { title: string; text: string }) {
@@ -192,6 +240,7 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                           </section>
                           <Body title="Request body" text={log.requestBody} />
                           <Body title="Response body" text={log.responseBody} />
+                          <ErrorExplainer log={log} />
                         </div>
                       </td>
                     </tr>

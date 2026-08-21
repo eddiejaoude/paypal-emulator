@@ -49,6 +49,16 @@ function rowToEntry(row: Row): ApiLogEntry {
   };
 }
 
+/**
+ * Delete the seeded sample requests (MOCK-REQ-*) — and ONLY those. Requests
+ * the developer's own app genuinely made against the emulator are real
+ * recordings and survive both a sample reload and the first real sync.
+ */
+export async function clearSampleApiLogs(): Promise<void> {
+  await ensureSchema();
+  await db.execute(`DELETE FROM api_logs WHERE id LIKE 'MOCK-REQ-%'`);
+}
+
 export async function addApiLog(entry: ApiLogEntry): Promise<void> {
   await ensureSchema();
   await db.execute({

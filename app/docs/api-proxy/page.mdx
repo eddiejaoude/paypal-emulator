@@ -21,6 +21,10 @@ Every call lands on the **API Requests** page, newest first:
 - **PayPal's `debug_id`**, pulled from the response header or body
 - Expandable request/response bodies, pretty-printed, with copy buttons
 
+## Inline error explainer
+
+Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix — with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognisable it explains the HTTP status class instead — a network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
+
 ## Replaying a request — Copy as curl
 
 Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command — method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
@@ -45,4 +49,4 @@ Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent
 
 Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request.
 
-> Calls made directly to `/api/mock` still work but skip recording; Studio's own sync traffic is deliberately not logged. The API Requests page shows _your app's_ behaviour, nothing else.
+> Calls made directly to `/api/mock` still work but skip recording; Studio's own sync traffic is deliberately not logged. The API Requests page shows _your app's_ behaviour — plus, offline, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
