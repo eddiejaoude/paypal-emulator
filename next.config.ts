@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
   pageExtensions: ["ts", "tsx", "md", "mdx"],
 };
 
-const withMDX = createMDX({});
+const withMDX = createMDX({
+  options: {
+    // GFM adds pipe-table support, which core MDX lacks. The plugin is
+    // named as a string (not imported) because Turbopack requires
+    // serializable loader options.
+    remarkPlugins: ["remark-gfm"],
+  },
+});
 
 export default withMDX(nextConfig);

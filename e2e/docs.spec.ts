@@ -35,9 +35,27 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
-    // The magic-amounts table is present with its key rows
-    await expect(page.getByText("Instrument declined")).toBeVisible();
+    // The magic-amounts table renders as an actual table — cell roles only
+    // exist if GFM pipe tables were parsed (they aren't in core MDX).
+    await expect(
+      page.getByRole("cell", { name: "Instrument declined" }),
+    ).toBeVisible();
     await expect(page.getByText("x-studio-idempotent-replay: 1")).toBeVisible();
+  });
+
+  test("MDX pipe tables render as real tables", async ({ page }) => {
+    // Every endpoints/reference table across the docs depends on remark-gfm;
+    // without it the markdown degrades to paragraphs of pipe characters.
+    await page.goto("/docs/emulator");
+    await expect(page.locator("article table").first()).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "POST /v2/checkout/orders", exact: true }),
+    ).toBeVisible();
+
+    await page.goto("/docs/webhooks");
+    await expect(
+      page.getByRole("cell", { name: "Covered", exact: true }),
+    ).toBeVisible();
   });
 
   test("the dashboard sidebar links to the docs and back", async ({ page }) => {
