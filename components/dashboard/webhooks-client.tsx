@@ -847,164 +847,172 @@ export function WebhooksClient({
           </div>
         </div>
 
-        {/* Handler coverage (server-rendered slot) */}
-        {coverage}
-
-        {/* Endpoints */}
-        <section>
-          <div className="mb-3 flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
-                Endpoints ({endpoints.length})
-              </h2>
-              {activeTunnelWebhookId && (
-                <p className="mt-1 text-xs text-zinc-500">
-                  Active tunnel endpoint is protected and cannot be deleted.
-                </p>
-              )}
-            </div>
-            <AddEndpointForm />
-          </div>
-          {endpoints.length === 0 ? (
-            <EmptyPanel
-              message="No endpoints registered."
-              hint="Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard."
-            />
-          ) : (
-            <div className="space-y-3">
-              {endpoints.map((ep) => (
-                <EndpointCard
-                  key={ep.id}
-                  endpoint={ep}
-                  isActive={ep.id === activeTunnelWebhookId}
-                  onDelete={onDeleteEndpoint}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Event feed */}
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
-              Event Feed
-            </h2>
-            <span className="text-xs text-zinc-500">
-              {deliveryRate}% delivery rate
-            </span>
-          </div>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-800">
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Event type
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Resource ID
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Status
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Retries
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                      Timestamp
-                    </th>
-                    <th className="px-5 py-3.5 text-left font-medium text-zinc-500" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-800">
-                  {events.length === 0 && (
-                    <EmptyRow
-                      colSpan={6}
-                      message="No events received yet."
-                      hint="Start the tunnel or fire a test event from the Sandbox page."
-                    />
+        {/* Two columns from xl: the endpoints + event feed on the left, the
+            handler-coverage checklist as a right rail — so the (tall)
+            coverage panel no longer pushes the feed below the fold. Below
+            xl they stack with the feed FIRST, for the same reason. */}
+        <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="flex min-w-0 flex-col gap-8">
+            {/* Endpoints */}
+            <section>
+              <div className="mb-3 flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                    Endpoints ({endpoints.length})
+                  </h2>
+                  {activeTunnelWebhookId && (
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Active tunnel endpoint is protected and cannot be deleted.
+                    </p>
                   )}
-                  {events.map((event) => (
-                    <tr
-                      key={event.id}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Inspect ${event.type} event ${event.id}`}
-                      className="cursor-pointer transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
-                      onClick={() => setSelectedId(event.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setSelectedId(event.id);
-                        }
-                      }}
-                    >
-                      <td className="px-5 py-4">
-                        <span className="font-mono text-xs font-medium text-zinc-300">
-                          {event.type}
-                        </span>
-                        {event.verification === "failed" && (
-                          <span className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400">
-                            invalid signature
-                          </span>
-                        )}
-                        {event.verification === "polled" && (
-                          <span
-                            className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                            title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
-                          >
-                            polled
-                          </span>
-                        )}
-                        {event.verification === "unverified" &&
-                          !isSyntheticEvent(event.id) && (
-                            <span
-                              className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-500"
-                              title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
-                            >
-                              unverified
-                            </span>
-                          )}
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="font-mono text-xs text-zinc-500">
-                          {event.resourceId}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4">
-                        <StatusCell status={event.status} />
-                      </td>
-                      <td className="px-5 py-4">
-                        <span
-                          className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
-                        >
-                          {event.retries}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">
-                        {fmtTimeWithSeconds(event.timestamp)}
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="text-xs text-zinc-500 group-hover:text-zinc-400">
-                          <IconChevron open={false} />
-                        </span>
-                      </td>
-                    </tr>
+                </div>
+                <AddEndpointForm />
+              </div>
+              {endpoints.length === 0 ? (
+                <EmptyPanel
+                  message="No endpoints registered."
+                  hint="Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {endpoints.map((ep) => (
+                    <EndpointCard
+                      key={ep.id}
+                      endpoint={ep}
+                      isActive={ep.id === activeTunnelWebhookId}
+                      onDelete={onDeleteEndpoint}
+                    />
                   ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination
-              page={page}
-              pageSize={pageSize}
-              total={total}
-              basePath="/dashboard/webhooks"
-              label="events"
-              hint="click an event to inspect payload and delivery history"
-            />
+                </div>
+              )}
+            </section>
+
+            {/* Event feed */}
+            <section>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                  Event Feed
+                </h2>
+                <span className="text-xs text-zinc-500">
+                  {deliveryRate}% delivery rate
+                </span>
+              </div>
+              <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-zinc-800">
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                          Event type
+                        </th>
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                          Resource ID
+                        </th>
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                          Status
+                        </th>
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                          Retries
+                        </th>
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                          Timestamp
+                        </th>
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800">
+                      {events.length === 0 && (
+                        <EmptyRow
+                          colSpan={6}
+                          message="No events received yet."
+                          hint="Start the tunnel or fire a test event from the Sandbox page."
+                        />
+                      )}
+                      {events.map((event) => (
+                        <tr
+                          key={event.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Inspect ${event.type} event ${event.id}`}
+                          className="cursor-pointer transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
+                          onClick={() => setSelectedId(event.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedId(event.id);
+                            }
+                          }}
+                        >
+                          <td className="px-5 py-4">
+                            <span className="font-mono text-xs font-medium text-zinc-300">
+                              {event.type}
+                            </span>
+                            {event.verification === "failed" && (
+                              <span className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400">
+                                invalid signature
+                              </span>
+                            )}
+                            {event.verification === "polled" && (
+                              <span
+                                className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                                title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
+                              >
+                                polled
+                              </span>
+                            )}
+                            {event.verification === "unverified" &&
+                              !isSyntheticEvent(event.id) && (
+                                <span
+                                  className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-500"
+                                  title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
+                                >
+                                  unverified
+                                </span>
+                              )}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="font-mono text-xs text-zinc-500">
+                              {event.resourceId}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <StatusCell status={event.status} />
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
+                            >
+                              {event.retries}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4 text-xs text-zinc-500">
+                            {fmtTimeWithSeconds(event.timestamp)}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="text-xs text-zinc-500 group-hover:text-zinc-400">
+                              <IconChevron open={false} />
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={total}
+                  basePath="/dashboard/webhooks"
+                  label="events"
+                  hint="click an event to inspect payload and delivery history"
+                />
+              </div>
+            </section>
           </div>
-        </section>
+
+          {/* Handler coverage (server-rendered slot) — the right rail */}
+          <div className="min-w-0">{coverage}</div>
+        </div>
       </div>
 
       {/* Drawer */}

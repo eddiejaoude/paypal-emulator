@@ -66,14 +66,18 @@ export function HandlerCoverage({ report }: { report: CoverageReport }) {
     (r) => r.critical && r.status !== "covered",
   ).length;
 
+  // Rendered as the Webhooks page's right rail (~380px from xl), so each row
+  // stacks vertically — type + chip on one line, description and detail
+  // underneath — instead of the two-column row layout a full-width panel
+  // would use.
   return (
     <section>
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
           Handler Coverage
         </h2>
         <span
-          className={`text-xs ${criticalGaps > 0 ? "text-amber-400" : "text-green-400"}`}
+          className={`text-xs ${criticalGaps > 0 ? "text-red-400" : "text-green-400"}`}
         >
           {coveredCount} of {trackedCount} event types covered
           {criticalGaps > 0 ? ` · ${criticalGaps} critical gaps` : ""}
@@ -81,7 +85,7 @@ export function HandlerCoverage({ report }: { report: CoverageReport }) {
       </div>
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-        <div className="border-b border-zinc-800 px-5 py-3">
+        <div className="border-b border-zinc-800 px-4 py-3">
           <p className="text-xs text-zinc-500">
             Measured against real deliveries to your forward target — an event
             type counts as covered once your handler has returned 2xx for it.
@@ -90,41 +94,47 @@ export function HandlerCoverage({ report }: { report: CoverageReport }) {
         </div>
         <ul className="divide-y divide-zinc-800">
           {rows.map((row) => (
-            <li
-              key={row.type}
-              className="flex items-center justify-between gap-4 px-5 py-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-medium text-zinc-300">
-                    {row.type}
-                  </span>
-                  {row.critical && (
-                    <span
-                      className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
-                      title="Missing this event breaks money handling"
-                    >
-                      critical
-                    </span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs text-zinc-500">
-                  {row.description}
-                </p>
-              </div>
-              <div className="flex flex-shrink-0 flex-col items-end gap-1">
+            <li key={row.type} className="px-4 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate font-mono text-xs font-medium text-zinc-300">
+                  {row.type}
+                </span>
                 <span
-                  className={`rounded border px-2 py-0.5 text-[11px] font-medium ${STATUS_CHIP[row.status]}`}
+                  className={`flex-shrink-0 rounded border px-2 py-0.5 text-[11px] font-medium ${STATUS_CHIP[row.status]}`}
                 >
                   {STATUS_LABEL[row.status]}
                 </span>
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                {row.description}
+                {row.critical && (
+                  // Red only while it's a GAP: the badge marks importance, the
+                  // chip marks state — a covered critical type is fine and
+                  // must not read as an alarm.
+                  <span
+                    className={`ml-1.5 rounded border px-1.5 py-0.5 text-[10px] ${
+                      row.status === "covered"
+                        ? "border-zinc-700 bg-zinc-800 text-zinc-400"
+                        : "border-red-900/60 bg-red-950/40 text-red-400"
+                    }`}
+                    title={
+                      row.status === "covered"
+                        ? "Critical for money handling — and covered"
+                        : "Missing this event breaks money handling"
+                    }
+                  >
+                    critical
+                  </span>
+                )}
+              </p>
+              <div className="mt-1">
                 <StatusDetail row={row} />
               </div>
             </li>
           ))}
         </ul>
         {untracked.length > 0 && (
-          <div className="border-t border-zinc-800 px-5 py-3">
+          <div className="border-t border-zinc-800 px-4 py-3">
             <p className="text-xs text-zinc-500">
               Also seen:{" "}
               {untracked.map((u, i) => (
