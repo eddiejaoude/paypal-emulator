@@ -5,6 +5,15 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Tailwind 4 preflight leaves buttons on cursor: default (native-app
+   convention); this is a web app, so clickable means pointer. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
