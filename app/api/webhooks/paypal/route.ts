@@ -14,7 +14,18 @@ import { getPayPalToken, verifyPayPalWebhookSignature } from "@/lib/paypal-api";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { isLocalHostHeader } from "@/lib/request-origin";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber } from "@/types";
+import type { Subscriber, SubscriptionStatus } from "@/types";
+
+const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = [
+  "ACTIVE",
+  "SUSPENDED",
+  "CANCELLED",
+  "PENDING",
+];
+
+function isSubscriptionStatus(value: string): value is SubscriptionStatus {
+  return (SUBSCRIPTION_STATUSES as readonly string[]).includes(value);
+}
 
 /**
  * The only internet-reachable route (via the tunnel), so inbound bodies are
@@ -22,6 +33,37 @@ import type { Subscriber } from "@/types";
  * legitimate delivery and stops a flood of large bodies filling the local DB.
  */
 const MAX_BODY_BYTES = 1_000_000;
+
+/**
+ * Read the request body with the size limit enforced BEFORE buffering:
+ * a declared Content-Length over the cap is rejected without reading at all,
+ * and a chunked body is aborted mid-stream the moment it exceeds the cap —
+ * an oversized body never occupies memory in full. Returns null when over
+ * the limit.
+ */
+async function readBodyCapped(
+  req: NextRequest,
+  maxBytes: number,
+): Promise<string | null> {
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 // ─── Real-time event processor ────────────────────────────────────────────────
 
@@ -105,9 +147,18 @@ async function processWebhookEvent(
       case WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED:
         await updateSubscriberStatus(subId, "SUSPENDED");
         break;
-      case WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED:
-        await updateSubscriberStatus(subId, "SUSPENDED");
+      case WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED: {
+        // A failed payment does not itself suspend a subscription — PayPal
+        // retries per the plan's payment_preferences and emits
+        // BILLING.SUBSCRIPTION.SUSPENDED only if it gives up. The delivered
+        // subscription resource carries its real status; mirror that instead
+        // of inventing a transition.
+        const status = String(resource.status ?? "");
+        if (isSubscriptionStatus(status)) {
+          await updateSubscriberStatus(subId, status);
+        }
         break;
+      }
     }
     return;
   }
@@ -155,8 +206,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return new NextResponse(null, { status: 404 });
   }
 
-  const rawBody = await req.text();
-  if (rawBody.length > MAX_BODY_BYTES) {
+  const rawBody = await readBodyCapped(req, MAX_BODY_BYTES);
+  if (rawBody === null) {
     return NextResponse.json({ error: "Payload too large" }, { status: 413 });
   }
 
