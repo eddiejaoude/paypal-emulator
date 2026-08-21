@@ -87,6 +87,29 @@ export async function getApiBase(): Promise<string> {
     : "https://api-m.sandbox.paypal.com";
 }
 
+/**
+ * Server-enforced opt-in for live-mode mutations.
+ *
+ * Reads are always allowed, but anything that would move real money or change
+ * real PayPal account state (POST/PUT/PATCH/DELETE against api-m.paypal.com)
+ * requires STUDIO_ALLOW_LIVE=true. Deliberately an environment variable, not
+ * a UI toggle: only whoever operates the process can grant it, so a browser
+ * session (or anything that reaches an unauthenticated Studio) can never
+ * flip Studio into mutating production.
+ */
+export async function assertLiveMutationAllowed(method: string): Promise<void> {
+  const m = method.toUpperCase();
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return;
+  if ((await getMode()) !== "live") return;
+  if (process.env.STUDIO_ALLOW_LIVE === "true") return;
+  throw new Error(
+    "Blocked a live-mode PayPal mutation. Studio is running with " +
+      "PAYPAL_ENVIRONMENT=live, and write operations against the live API " +
+      "are disabled unless STUDIO_ALLOW_LIVE=true is also set. Set it only " +
+      "if you intend Studio to modify your production PayPal account.",
+  );
+}
+
 /** Returns a masked version of the client ID for display. */
 export function getMaskedClientId(): string {
   const id = process.env.PAYPAL_CLIENT_ID ?? "";

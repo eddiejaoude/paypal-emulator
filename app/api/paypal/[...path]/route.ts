@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { getApiBase, getEnvironment, isOffline } from "@/lib/env";
+import {
+  assertLiveMutationAllowed,
+  getApiBase,
+  getEnvironment,
+  isOffline,
+} from "@/lib/env";
 import { addApiLog } from "@/lib/api-log-store";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 
@@ -82,6 +87,23 @@ async function handle(req: Request): Promise<NextResponse> {
 
   const target = (await isOffline()) ? "emulator" : getEnvironment();
   const targetUrl = `${await getApiBase()}/${path}${url.search}`;
+
+  // Live-mode mutations require the server-side STUDIO_ALLOW_LIVE opt-in.
+  // The OAuth token exchange stays available — it's how reads authenticate.
+  if (path !== "v1/oauth2/token") {
+    try {
+      await assertLiveMutationAllowed(req.method);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          name: "STUDIO_LIVE_MUTATIONS_DISABLED",
+          message:
+            err instanceof Error ? err.message : "Live mutations disabled",
+        },
+        { status: 403 },
+      );
+    }
+  }
 
   // Forward the request as-is (selected headers only, no hop-by-hop noise)
   const forwardHeaders: Record<string, string> = {};
