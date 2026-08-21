@@ -1,0 +1,46 @@
+# Tunnel, forwarding & verification
+
+Webhooks are where PayPal integrations actually break — and where Studio does the most work for you.
+
+## The receive → forward pipeline
+
+1. Set `STUDIO_FORWARD_URL` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`).
+2. Click **Tunnel** in the header. Studio spins up a Cloudflare Quick Tunnel (no account needed — the binary is downloaded, version-pinned, on `npm install`) and **auto-registers the tunnel URL as a webhook endpoint** on your PayPal app. Stale `trycloudflare` registrations are swept first, and registration failures turn the chip amber — never a false green.
+3. PayPal delivers to the tunnel → Studio stores the event → forwards it to your local handler with all `paypal-*` signature headers intact — plus `x-studio-forwarded: 1` and `x-studio-signature-verification`.
+4. Every delivery attempt (status, latency, errors, retries) is visible in the event feed, and any event can be **re-forwarded** from the payload drawer without involving PayPal.
+
+Security posture: the tunnel exposes exactly one route. Everything else — pages, server actions, the emulator — is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, replayed transmission ids are acknowledged but ignored, bodies are size-capped, and Studio only mutates its own tables for events whose signature PayPal confirmed.
+
+## Signature verification — real, even offline
+
+Every mock delivery Studio emits is signed with a deterministic HMAC over the exact wire body:
+
+```text
+sig = HMAC-SHA256(
+  key  = "paypal-studio-offline-signing-key",
+  data = `${transmission_id}|${transmission_time}|${sha256hex(rawBody)}`
+)
+```
+
+…and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (`webhook_id` is accepted but unchecked offline — no registrations exist.)
+
+## Handler coverage report
+
+The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across the fifteen tracked types (nine critical — captures, refunds, denials, subscription lifecycle, renewals, disputes):
+
+| Verdict           | Meaning                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| **Covered**       | Your forward target returned 2xx for this type at least once                                     |
+| **Failing**       | Deliveries were attempted but never accepted                                                     |
+| **Not forwarded** | Seen by Studio but never delivered (no `STUDIO_FORWARD_URL`)                                     |
+| **Never seen**    | No event of this type yet — the row deep-links to the Sandbox simulator preloaded with that type |
+
+Seeded sample events are excluded at the query level: coverage reflects your real handler, not fixtures.
+
+## Endpoint management
+
+Endpoints can be created from Studio (the **New endpoint** form, subscribed to the tracked catalogue), listed, and deleted (two-step confirm; the active tunnel endpoint is protected). The emulator serves the same Webhooks v1 management surface — `POST`/`GET`/`DELETE /v1/notifications/webhooks` — so integrations that register endpoints programmatically work offline too.
+
+## Renewal payments: the quirk
+
+Subscription billing arrives as `PAYMENT.SALE.COMPLETED` with the subscription in `billing_agreement_id` — not as a `BILLING.SUBSCRIPTION.*` event. See [subscriptions](/docs/subscriptions).

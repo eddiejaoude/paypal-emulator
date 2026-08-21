@@ -510,6 +510,28 @@ export function Sidebar({
           </span>
         </div>
 
+        {/* Docs */}
+        <Link
+          href="/docs"
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden
+          >
+            <path
+              d="M2 3.5A1.5 1.5 0 0 1 3.5 2H8v12H3.5A1.5 1.5 0 0 1 2 12.5v-9ZM8 2h4.5A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5H8"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Docs
+        </Link>
+
         {/* Settings link with credential status badge.
             No credentials at all (offline mode) is a supported state → neutral
             chip; only a half-configured pair is a genuine warning. */}

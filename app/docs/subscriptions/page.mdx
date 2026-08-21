@@ -1,0 +1,33 @@
+# Subscriptions
+
+Studio models the Subscriptions v1 API (there is no v2 — a real-API quirk the emulator preserves) and the webhook-driven reality around it: PayPal has **no list-subscribers endpoint**, so Studio's subscriber table is built the way production systems build theirs — from `BILLING.SUBSCRIPTION.*` webhook events as they arrive.
+
+## Emulator endpoints
+
+| Endpoint                             | Behaviour                                                                                                                                |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/billing/subscriptions`     | Creates a subscription against a plan; activates immediately offline (no buyer approval step) and fires `BILLING.SUBSCRIPTION.ACTIVATED` |
+| `GET /v1/billing/subscriptions/{id}` | Real lookup — unknown ids 404 instead of faking `ACTIVE`                                                                                 |
+| `POST …/{id}/suspend`                | Only from `ACTIVE`, else `422 SUBSCRIPTION_STATUS_INVALID`; `204` + `SUSPENDED` webhook                                                  |
+| `POST …/{id}/activate`               | Only from `SUSPENDED`; `204` + `ACTIVATED` webhook                                                                                       |
+| `POST …/{id}/cancel`                 | From `ACTIVE` or `SUSPENDED`; terminal; `204` + `CANCELLED` webhook                                                                      |
+| `GET /v1/billing/plans`              | The synced/seeded billing plans                                                                                                          |
+
+All three lifecycle actions compose with [idempotency](/docs/failure-simulation): replaying a suspend with the same `PayPal-Request-Id` returns the original `204` instead of tripping the already-suspended guard.
+
+## The renewal quirk every handler gets wrong
+
+Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` — a v1 _sale_ resource — with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. Studio's emulator, seeds, and journeys all reproduce this faithfully.
+
+## Time-travel (offline)
+
+Real subscriptions live on real time; offline, the Subscriptions page gives every `ACTIVE` subscriber two simulation buttons:
+
+- **Renew now** — fires `PAYMENT.SALE.COMPLETED` (with `billing_agreement_id`, per the quirk above) and advances the next-billing date by one _plan interval_ — a weekly plan advances 7 days, an annual plan a year.
+- **Fail payment** — fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` and suspends: the dunning trigger your handler must catch before access lapses.
+
+## Lifecycle actions from the table
+
+**Suspend**, **Reactivate**, and **Cancel** buttons appear per row, matched to status. Cancel takes a two-step confirm — on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
+
+> Want the whole arc in one click — activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [journey](/docs/journeys).

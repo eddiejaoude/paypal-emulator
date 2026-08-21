@@ -1,0 +1,35 @@
+# Recording API proxy
+
+When a real sandbox call fails, the first thing you need is exactly what your SDK sent and exactly what came back — including the `debug_id` PayPal support will ask for. The recording proxy captures all of it.
+
+## One base URL for every mode
+
+```bash
+# .env in YOUR app
+PAYPAL_API_BASE=http://localhost:2999/api/paypal
+```
+
+Studio forwards each request to the current target — the **emulator** offline, **real PayPal** (sandbox or live) when credentials are set — so switching modes never touches your app's config again. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
+
+## What gets recorded
+
+Every call lands on the **API Requests** page, newest first:
+
+- Method, path + query, colour-coded status — including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
+- Latency in milliseconds
+- A target badge: violet `emulator`, green `sandbox`, red `live` — so there's never ambiguity about where a response came from
+- **PayPal's `debug_id`**, pulled from the response header or body
+- Expandable request/response bodies, pretty-printed, with copy buttons
+
+## What never gets recorded
+
+Your `Authorization` header is **forwarded but never stored** — recorded headers show `Bearer ••••••••`. Bodies are truncated at ingest (10 KB requests / 20 KB responses), only the most recent 500 requests are kept, and a factory reset wipes the log.
+
+## Forwarded headers
+
+Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`.
+Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent-replay`.
+
+Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request.
+
+> Calls made directly to `/api/mock` still work but skip recording; Studio's own sync traffic is deliberately not logged. The API Requests page shows _your app's_ behaviour, nothing else.

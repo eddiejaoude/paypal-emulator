@@ -1,0 +1,35 @@
+# Failure simulation
+
+The unhappy path is the hardest part of a PayPal integration — and the part you can least afford to ship untested. The emulator makes every failure mode deterministic: the **cents of an order's amount** select a scenario at the money-moving step (capture, or authorize for AUTHORIZE-intent orders). Any other cents value behaves normally.
+
+## Magic amounts
+
+| Amount ends in | Scenario               | Behaviour                                                                                                                                                             |
+| -------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.19`          | Instrument declined    | Capture **always** fails `422 INSTRUMENT_DECLINED`. The recovery production expects: restart the approval flow so the buyer picks another funding source              |
+| `.09`          | Capture denied (async) | The capture call is **accepted** (`201`) but `captures[0].status` is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires — PayPal's asynchronous denial pattern            |
+| `.29`          | Rate limited           | The **first** attempt returns `429 RATE_LIMIT_REACHED` with a real `Retry-After` header; the retry succeeds                                                           |
+| `.59`          | Server error           | The **first** attempt returns `500 INTERNAL_SERVER_ERROR`; the retry succeeds                                                                                         |
+| `.99`          | Slow response          | Succeeds after an 8-second stall — exercises client timeout/abort handling                                                                                            |
+| `.79`          | Disputed               | The capture **succeeds**, then the buyer immediately opens a dispute: `CUSTOMER.DISPUTE.CREATED` fires and the dispute appears on the [Disputes page](/docs/disputes) |
+
+All error bodies are PayPal-shaped — `name`, `details[].issue`, `message`, and a `debug_id` — so your error handling parses the real thing. The transient scenarios (`.29`, `.59`) fail exactly once per order and are tracked in memory: a restart re-arms them, like real transient failures.
+
+The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19, `ORD-MAGIC2` at $10.29) named after what they do — approve and capture them to experience the flows without creating anything.
+
+## Idempotency — `PayPal-Request-Id`
+
+Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production:
+
+- **Retrying with the same id returns the original response** — same status, same body, no duplicate order, no duplicate webhook. Replays carry an `x-studio-idempotent-replay: 1` header so you can see it worked.
+- Keys are scoped per method + path, and definitive outcomes (2xx and business 4xx like a `422`) are cached.
+- **Transient failures are never cached.** Retrying a `.29` capture with the _same_ request id re-executes and succeeds — exactly the retry loop production expects: keep the id across network-level retries, re-execute after transient errors.
+
+```bash
+# First call: 429. Same id again: succeeds. Same id a third time: replays the 201.
+curl -X POST $BASE/v2/checkout/orders/$ID/capture \
+  -H "PayPal-Request-Id: order-attempt-1" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Together, magic amounts and idempotency let you build — and prove — a fully defensive integration entirely offline: decline recovery, backoff, and retry-safe POSTs. The [failure-recovery journey](/docs/journeys) runs the whole gauntlet in one click.

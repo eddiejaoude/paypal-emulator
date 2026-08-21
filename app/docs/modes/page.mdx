@@ -1,0 +1,41 @@
+# Modes & going live
+
+Studio runs in one of three modes, and the whole UI is honest about which one you're in — the environment badge, sync chip, and per-page banners always agree.
+
+| Mode                 | When                                                                | What it means                                                                                  |
+| -------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Offline** (violet) | No credentials, `PAYPAL_ENVIRONMENT=offline`, or sample data loaded | The emulator serves everything; sample data fills every page; no network calls to PayPal, ever |
+| **Sandbox** (green)  | Credentials set, `PAYPAL_ENVIRONMENT=sandbox` (the default)         | Real API calls against PayPal's sandbox — simulated money                                      |
+| **Live** (red)       | Credentials set, `PAYPAL_ENVIRONMENT=live`                          | Real money moves. Live is always styled as the dangerous mode — never reassuring green         |
+
+## Configuration
+
+```bash
+# .env.local in Studio
+PAYPAL_CLIENT_ID=your_client_id        # leave blank to stay offline
+PAYPAL_CLIENT_SECRET=your_client_secret
+PAYPAL_ENVIRONMENT=sandbox             # offline | sandbox | live
+
+# Where Studio forwards received webhook events (your app's handler)
+STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
+```
+
+Get credentials at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → **Apps & Credentials** → Sandbox tab. Restart Studio after editing `.env.local` — the setup wizard's final step live-checks whether the server actually picked them up.
+
+## Sample data implies offline
+
+Clicking **Load sample data** forces offline mode _even when real credentials are set_, so a demo can never fire a real API call. The badge and sync chip turn violet ("Mock data"), and the emulator turns on. Open the sync menu and click **Sync real data** to switch back — syncing removes every sample record and disables the emulator.
+
+## Syncing
+
+**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into a local SQLite database at `.studio/events.db`. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+
+## Going live: the one-variable switch
+
+Your app's integration code doesn't change between modes. If you point it at the [recording proxy](/docs/api-proxy), even the base URL stays the same:
+
+1. Build offline against the emulator.
+2. Add sandbox credentials to Studio → same code now hits PayPal sandbox.
+3. Switch your **own app's** `PAYPAL_API_BASE` to `https://api-m.paypal.com` (or flip Studio to live and keep the proxy for local runs).
+
+The **Connect** page in Studio has copy-paste snippets for each step, and the **Health** page runs honest per-mode checks (offline: is the emulator answering? online: do your credentials exchange for a token, are critical webhook events subscribed?).

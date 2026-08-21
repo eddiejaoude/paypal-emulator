@@ -1,0 +1,26 @@
+# Journeys
+
+A single webhook is easy. A **month of subscriber life** — activation, renewals, a failed payment, a suspension, a recovery — is what actually breaks handlers. Journeys generate that history in one click.
+
+Each journey card on the **Sandbox** page (offline mode) lists its story beats, runs them against the emulator with consistent resources, and fires the matching webhooks at your `STUDIO_FORWARD_URL` — then shows a ✓-by-✓ log of exactly what happened.
+
+## The five stories
+
+| Journey                             | The arc                                                                                                              | Events fired                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **A subscriber's first quarter**    | Activate → two renewals → payment fails → suspended → recovers → renews again                                        | `ACTIVATED`, `SALE.COMPLETED` ×2, `PAYMENT.FAILED`, `SUSPENDED`, `ACTIVATED`, `SALE.COMPLETED` |
+| **Purchase, then a refund**         | Capture, then revoke                                                                                                 | `CAPTURE.COMPLETED`, `CAPTURE.REFUNDED`                                                        |
+| **Chargeback: buyer wins**          | Capture → dispute → claim accepted (real `accept-claim` endpoint)                                                    | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `CAPTURE.REFUNDED`, `DISPUTE.RESOLVED`                 |
+| **Reserve funds**                   | Two AUTHORIZE orders — one captured, one voided                                                                      | `AUTHORIZATION.CREATED` ×2, `CAPTURE.COMPLETED`, `AUTHORIZATION.VOIDED`                        |
+| **Declines, retries, and recovery** | An async denial, a hard 422 (deliberately _no_ webhook — a sync error), a 429 with successful retry, a clean capture | `CAPTURE.DENIED`, `CAPTURE.COMPLETED` ×2                                                       |
+
+## Guarantees worth knowing
+
+- **Strict order.** Every journey emission is awaited before the next step, so events reach your handler in story order even if it's slow. (The emulator's REST endpoints keep production's fire-and-forget async delivery — a journey's whole point is its sequence, so it opts out.)
+- **Consistent characters.** Purchases and disputes belong to `journey.buyer@email.com`; subscriptions to `journey.subscriber@email.com`. Run journeys repeatedly and the **Customers** page accumulates their readable history.
+- **Real state.** Everything lands in the same tables the dashboard reads — after the chargeback journey, the dispute is on the Disputes page marked "Buyer won" and the order reads `REFUNDED`.
+- **Offline-only.** Journeys fabricate history; they refuse to run against real data.
+
+## Using journeys as an integration test
+
+Point `STUDIO_FORWARD_URL` at your handler, run all five journeys, then open the [handler coverage report](/docs/webhooks). If every tracked event type reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive — including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model.

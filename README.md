@@ -226,6 +226,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Dispute viewer + simulation (accept claim, adjudicate)      | ✅     |
 | Journeys — one-click multi-step webhook stories             | ✅     |
 | Recording API proxy + request inspector (debug_id, latency) | ✅     |
+| Built-in MDX docs covering every feature (`/docs`)          | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)      | ✅     |
 | Integration health check                                    | ✅     |
@@ -301,6 +302,12 @@ studio/
 └── types/
     └── index.ts             # Shared TypeScript types
 ```
+
+---
+
+## Documentation
+
+Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, and the recording proxy. The Docs link lives in the dashboard sidebar footer.
 
 ---
 
