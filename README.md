@@ -64,6 +64,10 @@ The **Disputes** page shows buyer disputes against captured payments, modelled o
 
 Every mock delivery Studio emits is **signed** with a deterministic HMAC over the exact body (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))` with the documented key `paypal-studio-offline-signing-key`), and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Your handler's verification code — including its rejection path — works offline: verify an untampered delivery and get `SUCCESS`; tamper with the payload, transmission id, or timestamp and get `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified (`webhook_id` is accepted but not checked offline).
 
+### Recording API proxy
+
+Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to real PayPal (sandbox or live) with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Authorization header values are forwarded but never stored.
+
 ### Journeys — one-click stories
 
 The Sandbox page's **Journeys** cards generate coherent multi-step histories with correctly-ordered webhooks fired at your handler: a subscriber's first quarter (activation → renewals → failed payment → suspension → recovery), purchase-then-refund, a chargeback the buyer wins, both authorization outcomes, and a decline/retry/recovery gauntlet. One click turns your handler's happy-path test into an integration test against a realistic month of payment life. Offline-only, and every run shows a step-by-step log of what was fired.
@@ -194,45 +198,46 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 
 ## Features
 
-| Feature                                                    | Status |
-| ---------------------------------------------------------- | ------ |
-| Offline mode — built-in PayPal API emulator, no account    | ✅     |
-| Stateful emulator (create → capture → refund → webhook)    | ✅     |
-| Failure simulation via magic amounts (declines, 429, 5xx)  | ✅     |
-| PayPal-Request-Id idempotency (retry-safe POSTs)           | ✅     |
-| Subscriber suspend / reactivate / cancel (emulator + real) | ✅     |
-| Subscription time-travel (renewals, failed payments)       | ✅     |
-| Auto-seeded sample dataset across every table              | ✅     |
-| Connect wizard — SDK snippets + one-variable go-live       | ✅     |
-| Credential setup + sandbox / live environment toggle       | ✅     |
-| One-click sync from PayPal API                             | ✅     |
-| Overview dashboard with live stats                         | ✅     |
-| Orders list with expandable payment timeline               | ✅     |
-| Billing plans + subscriber list                            | ✅     |
-| Customer profiles (derived from orders + subscriptions)    | ✅     |
-| Webhook event feed + payload inspector                     | ✅     |
-| Webhook endpoint management (create + view + delete)       | ✅     |
-| Orders search + date-range filters                         | ✅     |
-| Webhook event resend (replay to registered endpoints)      | ✅     |
-| Handler coverage report (per-event-type 2xx verdicts)      | ✅     |
-| Signed mock deliveries + real offline verify endpoint      | ✅     |
-| Authorize → capture / void flow (intent AUTHORIZE)         | ✅     |
-| Buyer approval page with Approve / Cancel (onCancel flow)  | ✅     |
-| Capture / refund / authorize / void from the Orders page   | ✅     |
-| Dispute viewer + simulation (accept claim, adjudicate)     | ✅     |
-| Journeys — one-click multi-step webhook stories            | ✅     |
-| Cloudflare tunnel — auto-registers webhook URL with PayPal | ✅     |
-| Webhook forwarding to local app (`STUDIO_FORWARD_URL`)     | ✅     |
-| Integration health check                                   | ✅     |
-| Global `Cmd+K` search across orders, events, subscribers   | ✅     |
-| Sync history log                                           | ✅     |
-| Sandbox: create + capture orders via Orders v2 API         | ✅     |
-| Sandbox: create subscriptions against billing plans        | ✅     |
-| Sandbox: webhook simulator seeded with real resource data  | ✅     |
-| Sandbox: test card numbers + sandbox account reference     | ✅     |
-| Mock data fallback (pre-sync so the UI is never empty)     | ✅     |
-| Table pagination (Orders, Webhooks, Customers)             | ✅     |
-| Playwright e2e suite covering every feature                | ✅     |
+| Feature                                                     | Status |
+| ----------------------------------------------------------- | ------ |
+| Offline mode — built-in PayPal API emulator, no account     | ✅     |
+| Stateful emulator (create → capture → refund → webhook)     | ✅     |
+| Failure simulation via magic amounts (declines, 429, 5xx)   | ✅     |
+| PayPal-Request-Id idempotency (retry-safe POSTs)            | ✅     |
+| Subscriber suspend / reactivate / cancel (emulator + real)  | ✅     |
+| Subscription time-travel (renewals, failed payments)        | ✅     |
+| Auto-seeded sample dataset across every table               | ✅     |
+| Connect wizard — SDK snippets + one-variable go-live        | ✅     |
+| Credential setup + sandbox / live environment toggle        | ✅     |
+| One-click sync from PayPal API                              | ✅     |
+| Overview dashboard with live stats                          | ✅     |
+| Orders list with expandable payment timeline                | ✅     |
+| Billing plans + subscriber list                             | ✅     |
+| Customer profiles (derived from orders + subscriptions)     | ✅     |
+| Webhook event feed + payload inspector                      | ✅     |
+| Webhook endpoint management (create + view + delete)        | ✅     |
+| Orders search + date-range filters                          | ✅     |
+| Webhook event resend (replay to registered endpoints)       | ✅     |
+| Handler coverage report (per-event-type 2xx verdicts)       | ✅     |
+| Signed mock deliveries + real offline verify endpoint       | ✅     |
+| Authorize → capture / void flow (intent AUTHORIZE)          | ✅     |
+| Buyer approval page with Approve / Cancel (onCancel flow)   | ✅     |
+| Capture / refund / authorize / void from the Orders page    | ✅     |
+| Dispute viewer + simulation (accept claim, adjudicate)      | ✅     |
+| Journeys — one-click multi-step webhook stories             | ✅     |
+| Recording API proxy + request inspector (debug_id, latency) | ✅     |
+| Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
+| Webhook forwarding to local app (`STUDIO_FORWARD_URL`)      | ✅     |
+| Integration health check                                    | ✅     |
+| Global `Cmd+K` search across orders, events, subscribers    | ✅     |
+| Sync history log                                            | ✅     |
+| Sandbox: create + capture orders via Orders v2 API          | ✅     |
+| Sandbox: create subscriptions against billing plans         | ✅     |
+| Sandbox: webhook simulator seeded with real resource data   | ✅     |
+| Sandbox: test card numbers + sandbox account reference      | ✅     |
+| Mock data fallback (pre-sync so the UI is never empty)      | ✅     |
+| Table pagination (Orders, Webhooks, Customers)              | ✅     |
+| Playwright e2e suite covering every feature                 | ✅     |
 
 ---
 

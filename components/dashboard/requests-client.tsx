@@ -1,0 +1,186 @@
+"use client";
+
+import { Fragment, useState } from "react";
+import type { ApiLogEntry } from "@/lib/api-log-store";
+import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { IconChevron } from "@/components/ui/icons";
+import { CopyButton } from "@/components/ui/copy-button";
+import { EmptyRow } from "@/components/ui/empty-state";
+
+const METHOD_STYLES: Record<string, string> = {
+  GET: "bg-zinc-800 text-zinc-300",
+  POST: "bg-blue-950 text-blue-400",
+  PUT: "bg-amber-950 text-amber-400",
+  PATCH: "bg-amber-950 text-amber-400",
+  DELETE: "bg-red-950 text-red-400",
+};
+
+const TARGET_STYLES: Record<string, string> = {
+  emulator: "border-violet-900/50 bg-violet-950/40 text-violet-400",
+  sandbox: "border-green-900/50 bg-green-950/40 text-green-400",
+  live: "border-red-900/50 bg-red-950/40 text-red-400",
+};
+
+function pretty(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
+function Body({ title, text }: { title: string; text: string }) {
+  if (!text) return null;
+  return (
+    <section>
+      <div className="mb-1.5 flex items-center justify-between">
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+          {title}
+        </p>
+        <CopyButton text={text} label="Copy" />
+      </div>
+      <pre className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
+        {pretty(text)}
+      </pre>
+    </section>
+  );
+}
+
+export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-zinc-800">
+              <th className="w-8 px-3 py-3.5" />
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+                Request
+              </th>
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+                Status
+              </th>
+              <th className="px-4 py-3.5 text-right font-medium text-zinc-500">
+                Duration
+              </th>
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+                Target
+              </th>
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+                Debug ID
+              </th>
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+                Time
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {logs.length === 0 && (
+              <EmptyRow
+                colSpan={7}
+                message="No requests recorded yet."
+                hint="Point your app's PAYPAL_API_BASE at /api/paypal and every call lands here."
+              />
+            )}
+            {logs.map((log) => {
+              const isOpen = expandedId === log.id;
+              return (
+                <Fragment key={log.id}>
+                  <tr
+                    className={`cursor-pointer transition-colors ${
+                      isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
+                    }`}
+                    onClick={() =>
+                      setExpandedId((prev) => (prev === log.id ? null : log.id))
+                    }
+                  >
+                    <td className="px-3 py-3.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedId((prev) =>
+                            prev === log.id ? null : log.id,
+                          );
+                        }}
+                        aria-expanded={isOpen}
+                        aria-label={`${isOpen ? "Collapse" : "Expand"} request ${log.method} ${log.path}`}
+                        className="rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                      >
+                        <IconChevron open={isOpen} />
+                      </button>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[log.method] ?? "bg-zinc-800 text-zinc-300"}`}
+                      >
+                        {log.method}
+                      </span>
+                      <span className="font-mono text-xs text-zinc-300">
+                        {log.path}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`font-mono text-xs font-semibold ${log.status === 0 ? "text-red-400" : httpStatusClass(log.status)}`}
+                      >
+                        {log.status === 0 ? "network error" : log.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-xs text-zinc-400">
+                      {log.durationMs}ms
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[log.target] ?? TARGET_STYLES.emulator}`}
+                      >
+                        {log.target}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-500">
+                      {log.debugId ?? "—"}
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-zinc-500">
+                      {fmtTimeWithSeconds(log.createdAt)}
+                    </td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="bg-zinc-900/80">
+                      <td colSpan={7} className="p-0">
+                        <div className="space-y-4 px-5 pb-5 pt-3">
+                          <section>
+                            <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                              Request headers{" "}
+                              <span className="normal-case tracking-normal text-zinc-500">
+                                (credentials redacted)
+                              </span>
+                            </p>
+                            <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
+                              {Object.entries(log.requestHeaders)
+                                .map(([k, v]) => `${k}: ${v}`)
+                                .join("\n") || "(none)"}
+                            </pre>
+                          </section>
+                          <Body title="Request body" text={log.requestBody} />
+                          <Body title="Response body" text={log.responseBody} />
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="border-t border-zinc-800 px-5 py-3">
+        <p className="text-xs text-zinc-500">
+          {logs.length} recorded requests (newest 100 shown, last 500 kept) ·
+          click a row for headers and bodies
+        </p>
+      </div>
+    </div>
+  );
+}

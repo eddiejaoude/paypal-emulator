@@ -27,6 +27,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard/customers": "Customers",
   "/dashboard/webhooks": "Webhooks",
   "/dashboard/disputes": "Disputes",
+  "/dashboard/requests": "API Requests",
   "/dashboard/sandbox": "Sandbox",
   "/dashboard/logs": "Sync History",
   "/dashboard/health": "Health Check",

@@ -137,6 +137,20 @@ function IconDisputes() {
   );
 }
 
+function IconRequests() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M2 5h10M9 2l3 3-3 3M14 11H4M7 8l-3 3 3 3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function IconLogs() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -287,6 +301,11 @@ const navItems = [
   { href: "/dashboard/customers", label: "Customers", icon: <IconCustomers /> },
   { href: "/dashboard/webhooks", label: "Webhooks", icon: <IconWebhooks /> },
   { href: "/dashboard/disputes", label: "Disputes", icon: <IconDisputes /> },
+  {
+    href: "/dashboard/requests",
+    label: "API Requests",
+    icon: <IconRequests />,
+  },
   { href: "/dashboard/logs", label: "Sync History", icon: <IconLogs /> },
   { href: "/dashboard/health", label: "Health", icon: <IconHealth /> },
   { href: "/dashboard/sandbox", label: "Sandbox", icon: <IconSandbox /> },

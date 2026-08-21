@@ -147,6 +147,22 @@ export async function ensureSchema(): Promise<void> {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_disp_updated_at ON disputes (updated_at DESC)`,
 
+      // Recorded API requests — everything proxied through /api/paypal
+      `CREATE TABLE IF NOT EXISTS api_logs (
+        id               TEXT PRIMARY KEY,
+        method           TEXT NOT NULL,
+        path             TEXT NOT NULL,
+        status           INTEGER NOT NULL,
+        duration_ms      INTEGER NOT NULL,
+        target           TEXT NOT NULL DEFAULT 'emulator',
+        debug_id         TEXT,
+        request_headers  TEXT NOT NULL DEFAULT '{}',
+        request_body     TEXT NOT NULL DEFAULT '',
+        response_body    TEXT NOT NULL DEFAULT '',
+        created_at       TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_al_created_at ON api_logs (created_at DESC)`,
+
       // Sync run history — one row per syncAll() / loadMockData() call, shown on the Sync History page.
       `CREATE TABLE IF NOT EXISTS sync_runs (
         id          TEXT PRIMARY KEY,
