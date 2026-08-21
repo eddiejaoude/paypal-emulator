@@ -421,7 +421,7 @@ export default async function SandboxPage({
               <tbody className="divide-y divide-zinc-800">
                 {testCards.map((tc) => (
                   <tr
-                    key={tc.label}
+                    key={tc.value}
                     className="transition-colors hover:bg-zinc-800/40"
                   >
                     <td className="px-5 py-4">
