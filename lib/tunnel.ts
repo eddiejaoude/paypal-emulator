@@ -76,15 +76,17 @@ export function startCloudflared(): Promise<string> {
 
   if (!existsSync(bin)) {
     const message =
-      "cloudflared binary not found — the download during npm install " +
-      "likely failed (proxy/firewall?). Run `node scripts/postinstall.cjs` " +
-      "in the studio directory to retry, then start the tunnel again.";
+      "cloudflared binary not installed — the download is opt-in. Run " +
+      "`npm run tunnel:install` in the studio directory (downloads the " +
+      "pinned cloudflared release from GitHub), then start the tunnel again.";
     g.state.error = message;
     return Promise.reject(new Error(message));
   }
 
   return new Promise((resolve, reject) => {
-    const t = Tunnel.quick("http://localhost:2999");
+    // 127.0.0.1, not localhost: the server binds IPv4 loopback only (see the
+    // dev/start scripts), and localhost can resolve to ::1 first.
+    const t = Tunnel.quick("http://127.0.0.1:2999");
     g.instance = t;
 
     const timeout = setTimeout(() => {
