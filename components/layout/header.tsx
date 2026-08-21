@@ -22,7 +22,7 @@ import { IconX } from "@/components/ui/icons";
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Overview",
-  "/dashboard/orders": "Orders",
+  "/dashboard/orders": "Payments",
   "/dashboard/subscriptions": "Subscriptions",
   "/dashboard/customers": "Customers",
   "/dashboard/webhooks": "Webhooks",
@@ -215,7 +215,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Search orders, events, and subscribers"
+        aria-label="Search payments, events, and subscribers"
         className="relative z-10 w-full max-w-xl overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
       >
         {/* Input */}
@@ -228,7 +228,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search orders, events, subscribers..."
+            placeholder="Search payments, events, subscribers..."
             className="flex-1 bg-transparent font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
           />
           <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-500">
@@ -288,8 +288,8 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             <div className="grid grid-cols-2 gap-1">
               {[
                 {
-                  label: "Orders",
-                  sub: "One-off payments",
+                  label: "Payments",
+                  sub: "Orders & transactions",
                   href: "/dashboard/orders",
                 },
                 {

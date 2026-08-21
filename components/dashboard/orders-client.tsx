@@ -96,6 +96,9 @@ interface Props {
   /** Active URL filters, preserved by pagination links. */
   filters: { q?: string; from?: string; to?: string };
   offline: boolean;
+  /** True when rows come from a real Transaction Search sync — the page then
+   * says so instead of calling reporting rows "orders". */
+  synced: boolean;
   /** Hide money actions for the static pre-sync sample view. */
   showActions: boolean;
 }
@@ -108,6 +111,7 @@ export function OrdersClient({
   missingId = null,
   filters,
   offline,
+  synced,
   showActions,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -127,9 +131,11 @@ export function OrdersClient({
       {/* Page header */}
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-zinc-50">Orders</h1>
+          <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            One-off payment orders across your integration.
+            {synced
+              ? "Transactions reported by PayPal Transaction Search. Ids are transaction/capture ids — the PayPal order id is shown when PayPal reports one."
+              : "One-off payment orders across your integration."}
           </p>
         </div>
         <button
@@ -158,7 +164,7 @@ export function OrdersClient({
               <tr className="border-b border-zinc-800">
                 <th className="w-8 px-3 py-3.5" />
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                  Order ID
+                  ID
                 </th>
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                   Customer
@@ -188,8 +194,8 @@ export function OrdersClient({
                   colSpan={showActions ? 8 : 7}
                   message={
                     hasFilters
-                      ? "No orders match your filters."
-                      : "No orders yet."
+                      ? "No payments match your filters."
+                      : "No payments yet."
                   }
                   hint={
                     hasFilters
@@ -233,6 +239,14 @@ export function OrdersClient({
                             ? `${order.id.slice(0, 10)}…${order.id.slice(-6)}`
                             : order.id}
                         </Link>
+                        {order.paypalOrderId && (
+                          <p
+                            className="mt-0.5 font-mono text-[10px] text-zinc-500"
+                            title={`PayPal order ${order.paypalOrderId}`}
+                          >
+                            order {order.paypalOrderId}
+                          </p>
+                        )}
                       </td>
                       <td className="px-5 py-4">
                         <Link
@@ -296,7 +310,7 @@ export function OrdersClient({
           pageSize={pageSize}
           total={total}
           basePath="/dashboard/orders"
-          label={hasFilters ? "matching orders" : "orders"}
+          label={hasFilters ? "matching payments" : "payments"}
           hint="click a row to expand its timeline"
           extraParams={filterParams}
         />

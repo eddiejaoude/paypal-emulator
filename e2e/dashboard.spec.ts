@@ -26,7 +26,7 @@ test.describe("Dashboard shell & offline mode", () => {
   test("sidebar navigates to every page", async ({ page }) => {
     await page.goto("/dashboard");
     const pages: Array<[string, string]> = [
-      ["Orders", "Orders"],
+      ["Payments", "Payments"],
       ["Subscriptions", "Subscriptions"],
       ["Customers", "Customers"],
       ["Webhooks", "Webhooks"],

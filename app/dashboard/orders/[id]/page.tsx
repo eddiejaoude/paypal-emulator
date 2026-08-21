@@ -65,7 +65,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
           href="/dashboard/orders"
           className="hover:text-zinc-400 transition-colors"
         >
-          Orders
+          Payments
         </Link>
         <span>/</span>
         <span className="font-mono text-zinc-400">{shortId}</span>
@@ -89,6 +89,17 @@ export default async function OrderDetailPage({ params }: PageProps) {
           >
             {order.customer}
           </Link>
+          {order.paypalOrderId && (
+            <>
+              {" · "}
+              <span
+                className="font-mono text-zinc-400"
+                title="The Orders v2 id PayPal reported for this transaction"
+              >
+                order {order.paypalOrderId}
+              </span>
+            </>
+          )}
         </p>
       </div>
 
@@ -98,9 +109,11 @@ export default async function OrderDetailPage({ params }: PageProps) {
           label="Amount"
           value={fmtCurrency(order.amount, order.currency)}
           sub={
-            order.status === "COMPLETED"
-              ? "Captured"
-              : order.status.toLowerCase()
+            order.fee != null && order.fee !== 0
+              ? `PayPal fee ${fmtCurrency(Math.abs(order.fee), order.currency)}`
+              : order.status === "COMPLETED"
+                ? "Captured"
+                : order.status.toLowerCase()
           }
         />
         <StatCard

@@ -292,7 +292,7 @@ function IconConnect() {
 const navItems = [
   { href: "/dashboard", label: "Overview", icon: <IconOverview /> },
   { href: "/dashboard/connect", label: "Connect", icon: <IconConnect /> },
-  { href: "/dashboard/orders", label: "Orders", icon: <IconOrders /> },
+  { href: "/dashboard/orders", label: "Payments", icon: <IconOrders /> },
   {
     href: "/dashboard/subscriptions",
     label: "Subscriptions",

@@ -44,6 +44,7 @@ export default async function OrdersPage({
       missingId={missing ?? null}
       filters={filters}
       offline={offline}
+      synced={!offline && synced}
       // Static pre-sync sample rows (credentials set, never synced) aren't
       // real records anywhere — actions against them would just error.
       showActions={offline || synced}

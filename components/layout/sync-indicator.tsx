@@ -79,14 +79,16 @@ const TYPE_LABELS: Record<SyncDataType, string> = {
   transactions: "Transactions",
   plans: "Subscription Plans",
   webhook_endpoints: "Webhook Endpoints",
-  webhook_events: "Webhook Events",
+  webhook_events: "Webhook Deliveries (PayPal-side)",
 };
 
 const TYPE_SUB: Record<SyncDataType, string> = {
-  transactions: "Orders & payments",
+  transactions: "Payments from Transaction Search",
   plans: "Billing plans (subscriber count not available)",
   webhook_endpoints: "Registered PayPal webhook URLs",
-  webhook_events: "Recent event delivery history from PayPal",
+  // Honest: sync only checks how many delivery records PayPal lists — the
+  // records themselves stay on PayPal and are NOT stored locally.
+  webhook_events: "Checked on PayPal at sync — not stored locally",
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -310,7 +312,11 @@ export function SyncIndicator() {
                         {TYPE_LABELS[m.dataType]}
                       </p>
                       <p className="text-[10px] text-zinc-500 truncate">
-                        {m.recordCount > 0 ? `${m.recordCount} records · ` : ""}
+                        {m.recordCount > 0
+                          ? m.dataType === "webhook_events"
+                            ? `${m.recordCount} on PayPal · `
+                            : `${m.recordCount} records · `
+                          : ""}
                         {offline ? "Sample data" : relativeTime(m.lastSynced)}
                       </p>
                     </div>

@@ -18,12 +18,12 @@ test.describe("Orders filters", () => {
     await expect(
       page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("1 matching orders")).toBeVisible();
+    await expect(page.getByText("1 matching payments")).toBeVisible();
 
     // Clear restores the unfiltered list
     await page.getByRole("button", { name: "Clear" }).click();
     await page.waitForURL(/\/dashboard\/orders$/);
-    await expect(page.getByText(/\d+ orders/)).toBeVisible();
+    await expect(page.getByText(/\d+ payments/)).toBeVisible();
   });
 
   test("search matches customer emails too", async ({ page }) => {
@@ -31,15 +31,17 @@ test.describe("Orders filters", () => {
     await expect(
       page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(/matching orders/)).toBeVisible();
+    await expect(page.getByText(/matching payments/)).toBeVisible();
   });
 
   test("an impossible date range shows the filtered empty state", async ({
     page,
   }) => {
     await page.goto("/dashboard/orders?from=2099-01-01");
-    await expect(page.getByText("No orders match your filters.")).toBeVisible();
-    await expect(page.getByText("0 matching orders")).toBeVisible();
+    await expect(
+      page.getByText("No payments match your filters."),
+    ).toBeVisible();
+    await expect(page.getByText("0 matching payments")).toBeVisible();
 
     // A wide-open range composed with search finds the seeded order again
     // (search included: the row count exceeds one page in full-suite runs)
@@ -54,7 +56,7 @@ test.describe("Orders filters", () => {
   test("filters survive in pagination links", async ({ page }) => {
     await page.goto("/dashboard/orders?q=ORD");
     // Whether or not a second page exists, the footer nav carries the filter
-    const nav = page.getByRole("navigation", { name: /orders pagination/ });
+    const nav = page.getByRole("navigation", { name: /payments pagination/ });
     await expect(nav).toBeVisible();
     const nextLink = nav.getByRole("link", { name: "Next →" });
     if ((await nextLink.count()) > 0) {
@@ -64,7 +66,7 @@ test.describe("Orders filters", () => {
     } else {
       // Single page — the Prev/Next controls only render with 2+ pages, so
       // assert the filtered count line instead.
-      await expect(nav.getByText(/matching orders/)).toBeVisible();
+      await expect(nav.getByText(/matching payments/)).toBeVisible();
     }
   });
 });

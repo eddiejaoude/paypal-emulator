@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test.describe("Orders", () => {
   test("lists seeded orders with pagination summary", async ({ page }) => {
     await page.goto("/dashboard/orders");
-    await expect(page.getByText(/\d+ orders/)).toBeVisible();
+    await expect(page.getByText(/\d+ payments/)).toBeVisible();
     // The seeded order may sit on any page as tests create newer orders —
     // find it through the search filter (position-independent).
     await page.goto("/dashboard/orders?q=ORD-8F3K2P");

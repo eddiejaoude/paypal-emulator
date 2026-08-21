@@ -28,7 +28,7 @@ Clicking **Load sample data** forces offline mode _even when real credentials ar
 
 ## Syncing
 
-**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into a local SQLite database at `.studio/events.db`. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into a local SQLite database at `.studio/events.db`. Synced rows are **reporting transactions, not Orders v2 objects** — their ids are transaction/capture ids (Orders v2 has no list-all endpoint), and Studio only links a row to an order when PayPal reports a genuine order reference (`paypal_reference_id_type: ODR`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
 
 ## Going live: the one-variable switch
 
