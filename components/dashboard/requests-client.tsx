@@ -2,10 +2,31 @@
 
 import { Fragment, useState } from "react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
+import { buildCurlCommand } from "@/lib/curl";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
+
+/**
+ * Rebuild a recorded request as a runnable curl command against the proxy.
+ * The stored Authorization value is redacted, so the command substitutes
+ * $PAYPAL_ACCESS_TOKEN — safe to paste anywhere.
+ */
+function curlFor(log: ApiLogEntry): string {
+  // window is absent during the server render pass; the value only feeds the
+  // clipboard on click, so a dev-port fallback is never user-visible.
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "http://localhost:2999";
+  return buildCurlCommand({
+    method: log.method,
+    url: `${origin}/api/paypal${log.path}`,
+    headers: log.requestHeaders,
+    body: log.requestBody || undefined,
+  });
+}
 
 const METHOD_STYLES: Record<string, string> = {
   GET: "bg-zinc-800 text-zinc-300",
@@ -151,12 +172,18 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                       <td colSpan={7} className="p-0">
                         <div className="space-y-4 px-5 pb-5 pt-3">
                           <section>
-                            <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-500">
-                              Request headers{" "}
-                              <span className="normal-case tracking-normal text-zinc-500">
-                                (credentials redacted)
-                              </span>
-                            </p>
+                            <div className="mb-1.5 flex items-center justify-between">
+                              <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                                Request headers{" "}
+                                <span className="normal-case tracking-normal text-zinc-500">
+                                  (credentials redacted)
+                                </span>
+                              </p>
+                              <CopyButton
+                                text={curlFor(log)}
+                                label="Copy as curl"
+                              />
+                            </div>
                             <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
                               {Object.entries(log.requestHeaders)
                                 .map(([k, v]) => `${k}: ${v}`)

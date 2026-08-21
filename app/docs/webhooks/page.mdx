@@ -26,6 +26,27 @@ sig = HMAC-SHA256(
 
 …and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (`webhook_id` is accepted but unchecked offline — no registrations exist.)
 
+## Fixtures & typed payloads
+
+Every observed delivery doubles as test material. In the payload drawer:
+
+- **Copy TS type** generates TypeScript interfaces from the exact payload PayPal (or the emulator) delivered — nested shapes become named interfaces, PayPal's repeated `{ currency_code, value }` money objects are deduped into one `Amount`, and fields present on only some array elements come out optional. Paste it straight into your handler and stop typing `resource` as `any`. The generated header notes the one honest caveat: optionality _across_ deliveries can't be inferred from a single sample.
+- **Download fixture** saves the delivery body, byte-for-byte, as `EVENT.TYPE-id.json` — drop it into your repo and feed it to your handler in tests:
+
+```ts
+import fixture from "./fixtures/PAYMENT.CAPTURE.COMPLETED-WH-123.json";
+
+test("grants access on capture completed", async () => {
+  const res = await handleWebhook(fixture);
+  expect(res.status).toBe(200);
+  expect(
+    await hasAccess(fixture.resource.supplementary_data.related_ids.order_id),
+  ).toBe(true);
+});
+```
+
+Fixtures are the raw webhook **body** only. If your test needs signed deliveries, the signature-verification section below documents exactly how Studio signs, so you can produce valid headers for any fixture.
+
 ## Handler coverage report
 
 The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across the fifteen tracked types (nine critical — captures, refunds, denials, subscription lifecycle, renewals, disputes):

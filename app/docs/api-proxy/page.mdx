@@ -21,6 +21,19 @@ Every call lands on the **API Requests** page, newest first:
 - **PayPal's `debug_id`**, pulled from the response header or body
 - Expandable request/response bodies, pretty-printed, with copy buttons
 
+## Replaying a request — Copy as curl
+
+Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command — method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
+
+```bash
+curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
+  -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
+  -H 'content-type: application/json' \
+  --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"12.34"}}]}'
+```
+
+Replaying through the proxy records the replay too — handy for bisecting a failing call one header at a time.
+
 ## What never gets recorded
 
 Your `Authorization` header is **forwarded but never stored** — recorded headers show `Bearer ••••••••`. Bodies are truncated at ingest (10 KB requests / 20 KB responses), only the most recent 500 requests are kept, and a factory reset wipes the log.

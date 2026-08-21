@@ -17,6 +17,7 @@ import {
   type DeleteWebhookResult,
 } from "@/app/actions/webhook";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
@@ -158,6 +159,7 @@ function EventDrawer({
   const [event, setEvent] = useState<WebhookEvent | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [typesCopied, setTypesCopied] = useState(false);
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const panelRef = useRef<HTMLElement>(null);
@@ -223,6 +225,28 @@ function EventDrawer({
     navigator.clipboard.writeText(JSON.stringify(event.payload, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  }
+
+  /** Generate TypeScript interfaces for this delivery and copy them. */
+  function copyTypes() {
+    if (!event) return;
+    navigator.clipboard.writeText(eventPayloadTypes(event.type, event.payload));
+    setTypesCopied(true);
+    setTimeout(() => setTypesCopied(false), 1500);
+  }
+
+  /** Download the exact delivery body as a JSON fixture for the dev's tests. */
+  function downloadFixture() {
+    if (!event) return;
+    const blob = new Blob([JSON.stringify(event.payload, null, 2) + "\n"], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fixtureFileName(event.type, event.id);
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function resend() {
@@ -426,18 +450,52 @@ function EventDrawer({
 
           {/* Payload */}
           <section>
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
                 Payload
               </h3>
-              <button
-                type="button"
-                onClick={copyPayload}
-                className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
-              >
-                <IconCopy />
-                {copied ? "Copied!" : "Copy JSON"}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={copyTypes}
+                  title="Generate TypeScript interfaces for this delivery and copy them — paste into your webhook handler"
+                  className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                >
+                  <IconCopy />
+                  {typesCopied ? "Copied!" : "Copy TS type"}
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadFixture}
+                  title="Download the exact delivery body as a JSON fixture for your test suite"
+                  className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden
+                  >
+                    <path
+                      d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13h11"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  Download fixture
+                </button>
+                <button
+                  type="button"
+                  onClick={copyPayload}
+                  className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                >
+                  <IconCopy />
+                  {copied ? "Copied!" : "Copy JSON"}
+                </button>
+              </div>
             </div>
             <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300">
               {JSON.stringify(event.payload, null, 2)}

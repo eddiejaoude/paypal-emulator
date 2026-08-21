@@ -173,6 +173,7 @@ This is where Studio shines. The full flow:
 3. Trigger a payment or subscription event in your integration
 4. PayPal sends the webhook to the tunnel → Studio receives it → Studio forwards it to your local handler
 5. Watch the event appear in real time on the **Webhooks** page, including the payload, delivery status, and any forwarding errors
+6. From the payload drawer, **Copy TS type** to get generated TypeScript interfaces for the exact payload delivered, or **Download fixture** to save the body as JSON for your test suite
 
 No Cloudflare account needed. The tunnel URL changes on each restart (Quick Tunnels are ephemeral), but Studio re-registers it with PayPal automatically.
 
@@ -226,6 +227,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Billing plans + subscriber list                             | ✅     |
 | Customer profiles (derived from payments + subscriptions)   | ✅     |
 | Webhook event feed + payload inspector                      | ✅     |
+| Payload → TypeScript types + downloadable JSON fixtures     | ✅     |
 | Webhook endpoint management (create + view + delete)        | ✅     |
 | Payments search + date-range filters                        | ✅     |
 | Webhook event resend (replay to registered endpoints)       | ✅     |
@@ -237,6 +239,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Dispute viewer + simulation (accept claim, adjudicate)      | ✅     |
 | Journeys — one-click multi-step webhook stories             | ✅     |
 | Recording API proxy + request inspector (debug_id, latency) | ✅     |
+| Copy-as-curl replay for any recorded request                | ✅     |
 | Built-in MDX docs covering every feature (`/docs`)          | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)      | ✅     |
