@@ -1,5 +1,11 @@
 # Security Policy
 
+## Supported versions
+
+Studio is a rolling-release developer tool: only the latest release on the
+default branch receives security fixes. There are no maintained LTS branches
+— update to the newest version to pick up fixes.
+
 ## Threat model
 
 PayPal Studio is a **local-only developer tool**. Understanding what it does
@@ -8,7 +14,21 @@ and doesn't expose helps you judge what matters:
 - **Studio has no authentication.** It is designed to run on `localhost` only
   and must never be deployed to a public host. Anyone who can reach the
   dashboard can read your synced PayPal data and fire API calls with your
-  credentials.
+  credentials. The `dev`/`start` scripts therefore bind to `127.0.0.1` —
+  if you rebind to another interface, everyone on that network gets that
+  access.
+- **Live mode is double-gated.** With `PAYPAL_ENVIRONMENT=live`, Studio still
+  refuses every write to the live PayPal API (orders, refunds, subscription
+  actions, webhook management — via the shared client and the recording
+  proxy) unless `STUDIO_ALLOW_LIVE=true` is also set in the server's
+  environment. A browser session can never grant this — only whoever runs
+  the process can. Reads (sync, health checks) work without it. Understand
+  that once both are set, Studio's actions move real money.
+- **The cloudflared binary is an opt-in download.** `npm install` does not
+  fetch it; `npm run tunnel:install` downloads a pinned release from
+  Cloudflare's GitHub releases via the `cloudflared` npm package, which
+  performs no checksum verification — opt in only if that provenance is
+  acceptable to you.
 - **Credentials stay in `.env.local`.** They are read server-side only
   (`server-only` guards enforce this), never written to disk elsewhere, never
   sent to the browser (only masked values render), and never leave your

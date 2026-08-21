@@ -1,8 +1,10 @@
 # PayPal Studio
 
-A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal — run it alongside your app to inspect orders, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy.
+A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal — run it alongside your app to inspect payments, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy.
 
-> **Local only.** Studio runs on your machine and talks directly to PayPal's API. Nothing is deployed to the cloud.
+> **Not affiliated with PayPal.** This is an independent open-source developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc. — it merely integrates with PayPal's public APIs.
+
+> **Local only.** Studio runs on your machine, binds to `127.0.0.1`, and talks directly to PayPal's API. Nothing is deployed to the cloud, and there is no authentication — do not expose it to a network. Live mode is double-gated: writes to the live API additionally require `STUDIO_ALLOW_LIVE=true` (see [SECURITY.md](SECURITY.md) for the threat model).
 
 > **Works with zero setup.** Clone, `npm install`, `npm run dev`. With no credentials, Studio runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
 
@@ -11,7 +13,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 ## What it does
 
 - **Runs fully offline** with a built-in PayPal API emulator and a complete seeded dataset, so you can build with no PayPal account and no internet
-- **Syncs your PayPal data** (orders, billing plans, subscribers, webhook endpoints) into a local SQLite database and shows it in a clean dashboard
+- **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events
 - **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
 - **Lets you fire real API calls** from the Sandbox page — create orders, create subscriptions, and simulate webhook events seeded with your actual data
@@ -33,7 +35,7 @@ PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock
 ```
 
-The emulator is **stateful** and follows the real Orders flow: an order you create is stored and must be **approved** before it can be captured — capturing an unapproved order returns the same `422 ORDER_NOT_APPROVED` real PayPal sends. Opening the order's `approve` link in a **browser** shows a mini checkout where the "buyer" can **Approve or Cancel** — pass `application_context.return_url` / `cancel_url` on create and the page redirects back into your app with `?token=&PayerID=` (approve) or `?token=` (cancel), so your `onCancel` path is testable offline. Scripts and SDKs fetching the same link (`Accept: */*`) still approve instantly. A captured order can be refunded by its capture id, everything shows up live in Studio's Orders tab, and capturing fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
+The emulator is **stateful** and follows the real Orders flow: an order you create is stored and must be **approved** before it can be captured — capturing an unapproved order returns the same `422 ORDER_NOT_APPROVED` real PayPal sends. Opening the order's `approve` link in a **browser** shows a mini checkout where the "buyer" can **Approve or Cancel** — pass `application_context.return_url` / `cancel_url` on create and the page redirects back into your app with `?token=&PayerID=` (approve) or `?token=` (cancel), so your `onCancel` path is testable offline. Scripts and SDKs fetching the same link (`Accept: */*`) still approve instantly. A captured order can be refunded by its capture id, everything shows up live in Studio's Payments tab, and capturing fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
 
 ### Failure simulation — magic amounts
 
@@ -50,7 +52,7 @@ The unhappy path is the hard part of a PayPal integration, so the emulator can s
 
 ### Subscription lifecycle & time-travel
 
-The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscriptions/{id}/suspend`, `/cancel`, `/activate` — with production's guards (only ACTIVE can suspend, only SUSPENDED can activate, cancel is terminal) and `204 No Content` responses, each firing the matching `BILLING.SUBSCRIPTION.*` webhook. The Subscriptions page adds per-subscriber buttons for these, plus two offline-only **time-travel** simulations: **Renew now** (fires `PAYMENT.SALE.COMPLETED` with `billing_agreement_id`, advances the next billing date by one plan interval) and **Fail payment** (fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` and suspends) — the renewal events production only produces on real time. With real credentials, the same buttons call the real Subscriptions API.
+Creating a subscription returns `APPROVAL_PENDING` with an `approve` link, exactly like production — it only becomes `ACTIVE` (and `BILLING.SUBSCRIPTION.ACTIVATED` only fires) after the buyer approves, which offline is the same approve link/page orders use. The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscriptions/{id}/suspend`, `/cancel`, `/activate` — with production's guards (only ACTIVE can suspend, only SUSPENDED can activate, cancel is terminal) and `204 No Content` responses, each firing the matching `BILLING.SUBSCRIPTION.*` webhook. The Subscriptions page adds per-subscriber buttons for these, plus two offline-only **time-travel** simulations: **Renew now** (fires `PAYMENT.SALE.COMPLETED` with `billing_agreement_id`, advances the next billing date by one plan interval) and **Fail payment** (simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED`, then `BILLING.SUBSCRIPTION.SUSPENDED` — a failed payment alone never suspends) — the renewal events production only produces on real time. With real credentials, the same buttons call the real Subscriptions API.
 
 ### Authorize → capture → void
 
@@ -102,7 +104,7 @@ Publishing or forking this template? Stamp your repo URL into this README, `pack
 npm run set-repo-url -- https://github.com/you/your-repo
 ```
 
-`npm install` automatically downloads the `cloudflared` binary — no system install required. If the download fails (proxy, firewall, offline), the install still succeeds and everything except the tunnel works; retry later with `node scripts/postinstall.cjs`.
+The `cloudflared` binary is **not** downloaded automatically — the upstream package performs no checksum verification, so the download is opt-in. Run `npm run tunnel:install` once to fetch the pinned release from Cloudflare's GitHub releases (or set `CLOUDFLARED_AUTO_INSTALL=1` during `npm install`, e.g. in CI). Everything except the tunnel works without it.
 
 ### 2. Add your credentials
 
@@ -199,6 +201,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | `PAYPAL_ENVIRONMENT`   | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                       |
 | `STUDIO_FORWARD_URL`   | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler           |
 | `STUDIO_MOCK_URL`      | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock` |
+| `STUDIO_ALLOW_LIVE`    | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                     |
 
 ---
 
@@ -217,18 +220,18 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Credential setup + sandbox / live environment toggle        | ✅     |
 | One-click sync from PayPal API                              | ✅     |
 | Overview dashboard with live stats                          | ✅     |
-| Orders list with expandable payment timeline                | ✅     |
+| Payments list with expandable timeline                      | ✅     |
 | Billing plans + subscriber list                             | ✅     |
-| Customer profiles (derived from orders + subscriptions)     | ✅     |
+| Customer profiles (derived from payments + subscriptions)   | ✅     |
 | Webhook event feed + payload inspector                      | ✅     |
 | Webhook endpoint management (create + view + delete)        | ✅     |
-| Orders search + date-range filters                          | ✅     |
+| Payments search + date-range filters                        | ✅     |
 | Webhook event resend (replay to registered endpoints)       | ✅     |
 | Handler coverage report (per-event-type 2xx verdicts)       | ✅     |
 | Signed mock deliveries + real offline verify endpoint       | ✅     |
 | Authorize → capture / void flow (intent AUTHORIZE)          | ✅     |
 | Buyer approval page with Approve / Cancel (onCancel flow)   | ✅     |
-| Capture / refund / authorize / void from the Orders page    | ✅     |
+| Capture / refund / authorize / void from the Payments page  | ✅     |
 | Dispute viewer + simulation (accept claim, adjudicate)      | ✅     |
 | Journeys — one-click multi-step webhook stories             | ✅     |
 | Recording API proxy + request inspector (debug_id, latency) | ✅     |
@@ -236,14 +239,14 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)      | ✅     |
 | Integration health check                                    | ✅     |
-| Global `Cmd+K` search across orders, events, subscribers    | ✅     |
+| Global `Cmd+K` search across payments, events, subscribers  | ✅     |
 | Sync history log                                            | ✅     |
 | Sandbox: create + capture orders via Orders v2 API          | ✅     |
 | Sandbox: create subscriptions against billing plans         | ✅     |
 | Sandbox: webhook simulator seeded with real resource data   | ✅     |
 | Sandbox: test card numbers + sandbox account reference      | ✅     |
 | Mock data fallback (pre-sync so the UI is never empty)      | ✅     |
-| Table pagination (Orders, Webhooks, Customers)              | ✅     |
+| Table pagination (Payments, Webhooks, Customers)            | ✅     |
 | Playwright e2e suite covering every feature                 | ✅     |
 
 ---
@@ -304,7 +307,7 @@ studio/
 │   ├── format.ts            # Date, currency, duration formatters
 │   └── mock.ts              # Static fallback sample data (pre-sync only)
 ├── scripts/
-│   └── postinstall.cjs      # Downloads cloudflared binary on npm install (optional)
+│   └── postinstall.cjs      # Opt-in cloudflared download (npm run tunnel:install)
 └── types/
     └── index.ts             # Shared TypeScript types
 ```
@@ -320,13 +323,14 @@ Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) �
 ## Testing
 
 ```bash
-npm test        # full Playwright e2e suite
-npm run test:ui # interactive Playwright UI mode
+npm test          # full Playwright e2e suite
+npm run test:ui   # interactive Playwright UI mode
+npm run test:unit # vitest unit tests (status mappings, currency-safe aggregates)
 ```
 
-The suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes), the webhook receive/replay/retry route, and the tunnel host gate.
+The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, and the tunnel host gate. Unit tests cover the PayPal Transaction Search status mapping and the per-currency revenue/refund/fee aggregates against a real temporary SQLite database.
 
-CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, build, and the e2e suite on every PR.
+CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite on every PR.
 
 ---
 
@@ -337,7 +341,7 @@ CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, build, and the
 - [TypeScript 5](https://typescriptlang.org) — strict mode
 - [Tailwind CSS v4](https://tailwindcss.com)
 - [@libsql/client](https://github.com/tursodatabase/libsql-client-ts) — local SQLite via LibSQL
-- [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, auto-downloaded on `npm install`
+- [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, opt-in download via `npm run tunnel:install`
 
 No external database. No auth service. No cloud dependencies. Credentials stay on your machine in `.env.local`.
 

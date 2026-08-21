@@ -8,7 +8,8 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 
 ```bash
 git clone <repo-url> && cd studio
-npm install          # also downloads the pinned cloudflared binary
+npm install
+npm run tunnel:install   # optional — only needed to work on the tunnel feature
 npm run dev          # http://localhost:2999 — works with no credentials
 ```
 
@@ -46,6 +47,18 @@ The pre-commit hook runs the first three automatically.
   network, or a PayPal account.
 - Match the existing code style — the linter and prettier settle formatting
   arguments.
+
+## Releases
+
+Studio is released from the default branch; there are no LTS branches, and
+only the latest release receives fixes (see
+[SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
+tagging `main` once CI (format, lint, typecheck, build, e2e) is green.
+
+## Code of Conduct
+
+Participation in this project is covered by the
+[Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Reporting bugs / requesting features
 
