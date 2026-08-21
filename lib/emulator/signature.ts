@@ -29,6 +29,15 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 export const STUDIO_SIGNING_KEY = "paypal-studio-offline-signing-key";
 
+/**
+ * Transmission-id prefix for poll-mode forwards. PayPal never delivered a
+ * polled event, so Studio signs the forward itself (same scheme as above) —
+ * and the recording proxy recognises this prefix on verify-webhook-signature
+ * calls and answers them locally, so a handler that verifies through
+ * Studio's API base behaves EXACTLY as it does for pushed deliveries.
+ */
+export const POLL_TRANSMISSION_PREFIX = "STUDIO-POLL-";
+
 function sha256Hex(input: string): string {
   return createHash("sha256").update(input).digest("hex");
 }

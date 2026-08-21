@@ -14,7 +14,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 - **Runs fully offline** with a built-in PayPal API emulator and a complete seeded dataset, so you can build with no PayPal account and no internet
 - **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events
-- **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time
+- **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. Or use **poll mode** (no tunnel): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
 - **Lets you fire real API calls** from the Sandbox page — create orders, create subscriptions, and simulate webhook events seeded with your actual data
 
@@ -177,6 +177,8 @@ This is where Studio shines. The full flow:
 
 No Cloudflare account needed. The tunnel URL changes on each restart (Quick Tunnels are ephemeral), but Studio re-registers it with PayPal automatically.
 
+**No tunnel possible?** Open the chevron next to **Enable tunnel** and pick **Poll PayPal**: Studio pulls new events from PayPal's API every few seconds and forwards them identically — no inbound connectivity needed (the chip shows orange while polling). Signature verification still works: forwards are Studio-signed, and the `/api/paypal` proxy answers `verify-webhook-signature` for them locally (real tamper-detection included) — so a handler that verifies through Studio's API base behaves identically to tunnel mode, with no dev-only branching. Duplicates are impossible: events are deduped durably by PayPal's event id (plus a cross-mode check against tunnel-received deliveries).
+
 The tunnel also **self-heals**: brief network drops are absorbed by cloudflared itself, and if the process dies outright (crash, machine sleep), Studio respawns it with backoff — up to 8 attempts over ~2 minutes — and re-registers the webhook on the fresh URL. The header chip shows an amber **"Tunnel reconnecting…"** state while this happens, and turns into a clear error if recovery gives up. Events PayPal sends during the downtime window don't reach Studio (they remain visible on PayPal's side).
 
 ### Firing test events from the Sandbox
@@ -197,14 +199,15 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 
 ## Configuration
 
-| Variable               | Required | Description                                                                                                           |
-| ---------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`     | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                 |
-| `PAYPAL_CLIENT_SECRET` | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                           |
-| `PAYPAL_ENVIRONMENT`   | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                       |
-| `STUDIO_FORWARD_URL`   | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler           |
-| `STUDIO_MOCK_URL`      | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock` |
-| `STUDIO_ALLOW_LIVE`    | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                     |
+| Variable                  | Required | Description                                                                                                           |
+| ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_CLIENT_ID`        | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                 |
+| `PAYPAL_CLIENT_SECRET`    | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                           |
+| `PAYPAL_ENVIRONMENT`      | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                       |
+| `STUDIO_FORWARD_URL`      | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler           |
+| `STUDIO_MOCK_URL`         | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock` |
+| `STUDIO_ALLOW_LIVE`       | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                     |
+| `STUDIO_POLL_INTERVAL_MS` | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                          |
 
 ---
 
@@ -242,6 +245,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | Copy-as-curl replay for any recorded request                | ✅     |
 | Built-in MDX docs covering every feature (`/docs`)          | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
+| Poll mode — tunnel-free webhook relay (pulls from PayPal)   | ✅     |
 | Webhook forwarding to local app (`STUDIO_FORWARD_URL`)      | ✅     |
 | Integration health check                                    | ✅     |
 | Global `Cmd+K` search across payments, events, subscribers  | ✅     |

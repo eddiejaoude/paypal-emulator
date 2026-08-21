@@ -6,6 +6,10 @@ import {
   isOffline,
 } from "@/lib/env";
 import { addApiLog } from "@/lib/api-log-store";
+import {
+  verifyWebhookDelivery,
+  POLL_TRANSMISSION_PREFIX,
+} from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 
 /**
@@ -114,6 +118,57 @@ async function handle(req: Request): Promise<NextResponse> {
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   const requestBody = hasBody ? await req.text() : "";
+
+  // Poll-mode verification: PayPal never delivered a polled event, so PayPal
+  // cannot verify it — but Studio signed the forward, so Studio can. When a
+  // verify-webhook-signature call carries a STUDIO-POLL- transmission id,
+  // answer it locally (real HMAC check — tampering still FAILs) instead of
+  // forwarding a doomed request to PayPal. Every other verification passes
+  // through untouched. The x-studio-verified-by header makes this explicit.
+  if (
+    req.method === "POST" &&
+    path === "v1/notifications/verify-webhook-signature"
+  ) {
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = JSON.parse(requestBody) as Record<string, unknown>;
+    } catch {
+      // not JSON — let the real target reject it
+    }
+    const transmissionId = String(parsed?.transmission_id ?? "");
+    if (parsed && transmissionId.startsWith(POLL_TRANSMISSION_PREFIX)) {
+      const ok = verifyWebhookDelivery({
+        transmissionId,
+        transmissionTime: String(parsed.transmission_time ?? ""),
+        transmissionSig: String(parsed.transmission_sig ?? ""),
+        webhookEvent: parsed.webhook_event,
+      });
+      const responseBody = JSON.stringify({
+        verification_status: ok ? "SUCCESS" : "FAILURE",
+      });
+      await addApiLog({
+        id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        method: req.method,
+        path: pathWithQuery,
+        status: 200,
+        durationMs: 0,
+        // Verified by Studio's signing contract, not by the mode's target
+        target: "emulator",
+        requestHeaders: redactedHeaders(req),
+        requestBody: truncate(requestBody, MAX_REQUEST_BODY_STORED),
+        responseBody,
+        createdAt: new Date().toISOString(),
+      }).catch(() => undefined);
+      eventBus.emit(REFRESH_UI);
+      return new NextResponse(responseBody, {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-studio-verified-by": "studio-poll-signature",
+        },
+      });
+    }
+  }
 
   const start = Date.now();
   let res: Response;

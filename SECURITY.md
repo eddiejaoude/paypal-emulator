@@ -33,6 +33,13 @@ and doesn't expose helps you judge what matters:
   (`server-only` guards enforce this), never written to disk elsewhere, never
   sent to the browser (only masked values render), and never leave your
   machine except in requests to PayPal's API.
+- **Poll mode exposes nothing.** The tunnel-free relay (polling PayPal's
+  webhook-events API) makes outbound requests only — no public URL, no
+  inbound surface at all. Polled forwards are signed with Studio's
+  documented offline HMAC key (not a secret — it provides tamper-detection
+  mechanics for local testing, no production security), and the proxy
+  answers verification for them locally, clearly marked
+  `x-studio-verified-by: studio-poll-signature`.
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. That route fails

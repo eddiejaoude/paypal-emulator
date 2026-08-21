@@ -18,6 +18,7 @@ import {
   registerTunnelWebhook,
   unregisterTunnelWebhook,
 } from "@/lib/tunnel-webhook";
+import { stopPolling } from "@/lib/poller";
 import type { TunnelState } from "@/types";
 import {
   startCloudflared,
@@ -32,6 +33,10 @@ export async function getTunnelStatus(): Promise<TunnelState> {
 }
 
 export async function startTunnel(): Promise<TunnelState> {
+  // Mutual exclusion with poll mode: polling would re-fetch the same events
+  // the tunnel pushes, keyed differently — one relay at a time.
+  stopPolling();
+
   try {
     const url = await startCloudflared();
 

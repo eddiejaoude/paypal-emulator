@@ -113,8 +113,16 @@ export interface WebhookEvent {
    * subscription.
    */
   relatedSubscriptionId?: string;
-  /** Signature verification result (only set for events Studio received). */
-  verification?: "verified" | "failed" | "unverified";
+  /**
+   * How this event's authenticity was established:
+   *   verified   — PayPal confirmed the delivery signature
+   *   failed     — the signature did NOT verify
+   *   polled     — fetched from PayPal's webhook-events API (pull mode);
+   *                authentic by API provenance, but carries no delivery
+   *                signature for the app to verify
+   *   unverified — received but not checked
+   */
+  verification?: "verified" | "failed" | "unverified" | "polled";
   timestamp: string;
   retries: number;
   payload: Record<string, unknown>;

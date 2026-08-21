@@ -26,7 +26,13 @@ export interface ForwardAttempt {
  *   unverified — could not verify (offline, no credentials, tunnel webhook id
  *                unknown, or the verification call itself errored)
  */
-export type EventVerification = "verified" | "failed" | "unverified";
+export type EventVerification =
+  | "verified"
+  | "failed"
+  | "unverified"
+  /** Fetched from PayPal's webhook-events API (pull mode) — authentic by
+   * provenance, but there was no delivery to signature-check. */
+  | "polled";
 
 export interface ReceivedEvent {
   /** PayPal-Transmission-Id header — unique per delivery attempt. */
@@ -91,7 +97,7 @@ function rowToEvent(row: Row): ReceivedEvent {
     forwarded: Number(row.forwarded) === 1,
     attempts: JSON.parse(String(row.attempts)) as ForwardAttempt[],
     verification:
-      v === "verified" || v === "failed"
+      v === "verified" || v === "failed" || v === "polled"
         ? (v as EventVerification)
         : "unverified",
   };
@@ -133,6 +139,27 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
  * replayed or id-colliding delivery must never overwrite a stored event or be
  * processed twice.
  */
+/**
+ * True when a stored delivery already carries this PayPal event id — either
+ * as its row id (a previously-polled event) or inside its body (an event
+ * that arrived through the tunnel, whose row is keyed by TRANSMISSION id).
+ *
+ * This is poll mode's cross-mode dedup guard: the primary key alone can't
+ * see that a tunnel delivery and a polled fetch are the same logical event,
+ * because they key rows differently.
+ */
+export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
+  await ensureSchema();
+  // PayPal event ids are [A-Z0-9-]; strip LIKE wildcards defensively anyway.
+  const clean = eventId.replace(/[%_]/g, "");
+  if (!clean) return false;
+  const result = await db.execute({
+    sql: `SELECT 1 FROM webhook_events WHERE id = ? OR raw_body LIKE ? LIMIT 1`,
+    args: [clean, `%"id":"${clean}"%`],
+  });
+  return result.rows.length > 0;
+}
+
 export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
   await ensureSchema();
   const result = await db.execute({

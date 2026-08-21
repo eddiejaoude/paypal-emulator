@@ -426,16 +426,20 @@ function EventDrawer({
                     ? "text-green-400"
                     : event.verification === "failed"
                       ? "text-red-400"
-                      : "text-zinc-500"
+                      : event.verification === "polled"
+                        ? "text-orange-400"
+                        : "text-zinc-500"
                 }`}
               >
                 {event.verification === "verified"
                   ? "Verified — PayPal confirmed this delivery's signature."
                   : event.verification === "failed"
                     ? "FAILED — the signature did not verify. Treat this payload as untrusted; Studio did not act on it."
-                    : isSyntheticEvent(event.id)
-                      ? "Synthetic event (sample or simulator) — signed with Studio\u2019s offline key; verifiable against the emulator."
-                      : "Not verified — needs credentials and an active tunnel-registered webhook."}
+                    : event.verification === "polled"
+                      ? "Polled — fetched from PayPal's API and re-signed with Studio's offline key. Verifiable through Studio's proxy/emulator; PayPal itself never delivered it, so PayPal cannot verify it."
+                      : isSyntheticEvent(event.id)
+                        ? "Synthetic event (sample or simulator) — signed with Studio\u2019s offline key; verifiable against the emulator."
+                        : "Not verified — needs credentials and an active tunnel-registered webhook."}
               </p>
             </div>
           </div>
@@ -943,6 +947,14 @@ export function WebhooksClient({
                         {event.verification === "failed" && (
                           <span className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400">
                             invalid signature
+                          </span>
+                        )}
+                        {event.verification === "polled" && (
+                          <span
+                            className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                            title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
+                          >
+                            polled
                           </span>
                         )}
                         {event.verification === "unverified" &&

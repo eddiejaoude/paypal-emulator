@@ -15,6 +15,12 @@ import type { ForwardTargetHealth } from "@/app/api/health/forward-target/route"
 import { SyncIndicator } from "@/components/layout/sync-indicator";
 import type { TunnelState } from "@/types";
 import { getTunnelStatus, startTunnel, stopTunnel } from "@/app/actions/tunnel";
+import {
+  getPollingStatus,
+  startPollingAction,
+  stopPollingAction,
+} from "@/app/actions/poller";
+import type { PollerState } from "@/lib/poller";
 import { syncAll } from "@/app/actions/sync";
 import { IconX } from "@/components/ui/icons";
 
@@ -373,19 +379,32 @@ function TunnelToggle() {
     reconnecting: false,
     reconnectAttempt: 0,
   });
+  const [polling, setPolling] = useState<PollerState>({
+    active: false,
+    intervalMs: 10_000,
+    lastPollAt: null,
+    lastError: null,
+    eventsSeen: 0,
+    eventsForwarded: 0,
+  });
   const [isPending, startTransition] = useTransition();
   const [showDetails, setShowDetails] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const detailsRef = useRef<HTMLDivElement>(null);
   // Tracks the active phase so the button label stays meaningful throughout the full flow
   const [syncPhase, setSyncPhase] = useState<
     "idle" | "connecting" | "syncing" | "stopping"
   >("idle");
 
-  // Restore state if tunnel was already running (e.g. after page navigation)
+  // Restore state if a relay was already running (e.g. after page navigation)
   useEffect(() => {
     startTransition(async () => {
-      const state = await getTunnelStatus();
-      setTunnel(state);
+      const [tunnelState, pollerState] = await Promise.all([
+        getTunnelStatus(),
+        getPollingStatus(),
+      ]);
+      setTunnel(tunnelState);
+      setPolling(pollerState);
     });
   }, []);
 
@@ -394,22 +413,30 @@ function TunnelToggle() {
   // entirely server-side, and without polling the chip would keep showing a
   // green "active" for a tunnel that is actually down or mid-recovery.
   useEffect(() => {
-    if (!tunnel.active && !tunnel.reconnecting) return;
+    if (!tunnel.active && !tunnel.reconnecting && !polling.active) return;
     const id = setInterval(async () => {
       try {
-        setTunnel(await getTunnelStatus());
+        const [tunnelState, pollerState] = await Promise.all([
+          getTunnelStatus(),
+          getPollingStatus(),
+        ]);
+        setTunnel(tunnelState);
+        setPolling(pollerState);
       } catch {
         // keep previous state on transient network error
       }
     }, 3_000);
     return () => clearInterval(id);
-  }, [tunnel.active, tunnel.reconnecting]);
+  }, [tunnel.active, tunnel.reconnecting, polling.active]);
 
   function handleStart() {
+    setShowMenu(false);
     setSyncPhase("connecting");
     startTransition(async () => {
       const state = await startTunnel();
       setTunnel(state);
+      // Starting the tunnel stops poll mode (mutual exclusion) — reflect it
+      setPolling(await getPollingStatus());
       // Auto-sync all data once the tunnel is live so the dashboard shows fresh data
       if (state.active) {
         setSyncPhase("syncing");
@@ -430,9 +457,43 @@ function TunnelToggle() {
     });
   }
 
+  function handleStartPolling() {
+    setShowMenu(false);
+    setSyncPhase("connecting");
+    startTransition(async () => {
+      const state = await startPollingAction();
+      setPolling(state);
+      // Starting poll mode stops the tunnel (mutual exclusion) — reflect it
+      setTunnel(await getTunnelStatus());
+      if (state.active) {
+        setSyncPhase("syncing");
+        await syncAll();
+        window.dispatchEvent(new Event("paypal:synced"));
+      }
+      setSyncPhase("idle");
+    });
+  }
+
+  function handleStopPolling() {
+    setShowDetails(false);
+    setSyncPhase("stopping");
+    startTransition(async () => {
+      setPolling(await stopPollingAction());
+      setSyncPhase("idle");
+    });
+  }
+
   function dismissError() {
     setTunnel((s) => ({ ...s, error: null }));
     setShowDetails(false);
+  }
+
+  /** A failed poll START (offline / no credentials) — reset clears it. */
+  function dismissPollingError() {
+    setShowDetails(false);
+    startTransition(async () => {
+      setPolling(await stopPollingAction());
+    });
   }
 
   // Close popover on outside click
@@ -443,6 +504,7 @@ function TunnelToggle() {
         !detailsRef.current.contains(e.target as Node)
       ) {
         setShowDetails(false);
+        setShowMenu(false);
       }
     }
     document.addEventListener("mousedown", handleClick);
@@ -450,84 +512,287 @@ function TunnelToggle() {
   }, []);
 
   const { active, url, webhookId, error, webhookError, reconnecting } = tunnel;
+  /** Poll mode failed to START (offline / no credentials) — a red chip. */
+  const pollingFailed = !polling.active && polling.lastError !== null;
+  /** Nothing running, recovering, or failed: show the split mode picker. */
+  const idle =
+    !isPending &&
+    !active &&
+    !reconnecting &&
+    !error &&
+    !polling.active &&
+    !pollingFailed;
 
   return (
     <div className="relative" ref={detailsRef}>
-      <button
-        type="button"
-        onClick={
-          active || error || reconnecting
-            ? () => setShowDetails((s) => !s)
-            : handleStart
-        }
-        disabled={isPending}
-        className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
-          error
-            ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
-            : reconnecting
-              ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
-              : active && webhookError
-                ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
-                : active
-                  ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
-                  : isPending
-                    ? syncPhase === "syncing"
-                      ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
-                      : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
-                    : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
-        }`}
-      >
-        {isPending ? (
-          <>
-            <span
-              className={`h-1.5 w-1.5 animate-pulse rounded-full ${
-                syncPhase === "syncing" ? "bg-blue-400" : "bg-amber-400"
-              }`}
-            />
-            {syncPhase === "syncing"
-              ? "Syncing data…"
-              : syncPhase === "stopping"
-                ? "Stopping…"
-                : "Connecting…"}
-          </>
-        ) : error ? (
-          <>
-            <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
-            Tunnel error
-          </>
-        ) : reconnecting ? (
-          <>
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-            </span>
-            Tunnel reconnecting…
-          </>
-        ) : active && webhookError ? (
-          // The tunnel is up but PayPal registration failed — events will
-          // never arrive. A green chip here reads as "all good" and sends the
-          // developer waiting for webhooks that can't come.
-          <>
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            Tunnel up — webhook failed
-          </>
-        ) : active ? (
-          <>
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
-            </span>
-            Tunnel active
-          </>
-        ) : (
-          <>
+      {idle ? (
+        /* Split control: main button starts the tunnel (the default relay);
+           the chevron opens the mode menu where poll mode lives. */
+        <div className="flex items-stretch">
+          <button
+            type="button"
+            onClick={handleStart}
+            className="flex items-center gap-2 rounded-l-full border border-zinc-700 bg-zinc-900 py-1.5 pl-3 pr-2 text-xs font-medium text-zinc-400 transition-all hover:border-zinc-600 hover:text-zinc-200"
+          >
             <span className="text-zinc-500">
               <IconTunnel />
             </span>
             Enable tunnel
-          </>
-        )}
-      </button>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMenu((s) => !s)}
+            aria-label="Choose webhook relay mode"
+            aria-haspopup="menu"
+            aria-expanded={showMenu}
+            className="flex items-center rounded-r-full border border-l-0 border-zinc-700 bg-zinc-900 px-1.5 text-zinc-500 transition-all hover:text-zinc-200"
+          >
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden
+            >
+              <path
+                d="M4 6l4 4 4-4"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowDetails((s) => !s)}
+          disabled={isPending}
+          className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
+            error
+              ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
+              : pollingFailed
+                ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
+                : reconnecting
+                  ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
+                  : polling.active
+                    ? "border-orange-800 bg-orange-950/40 text-orange-400 hover:bg-orange-950/60"
+                    : active && webhookError
+                      ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
+                      : active
+                        ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
+                        : isPending
+                          ? syncPhase === "syncing"
+                            ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
+                            : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
+                          : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+          }`}
+        >
+          {isPending ? (
+            <>
+              <span
+                className={`h-1.5 w-1.5 animate-pulse rounded-full ${
+                  syncPhase === "syncing" ? "bg-blue-400" : "bg-amber-400"
+                }`}
+              />
+              {syncPhase === "syncing"
+                ? "Syncing data…"
+                : syncPhase === "stopping"
+                  ? "Stopping…"
+                  : "Connecting…"}
+            </>
+          ) : error ? (
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+              Tunnel error
+            </>
+          ) : pollingFailed ? (
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+              Polling error
+            </>
+          ) : polling.active ? (
+            <>
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-400" />
+              </span>
+              {polling.lastError ? "Polling — retrying" : "Polling PayPal"}
+            </>
+          ) : reconnecting ? (
+            <>
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+              </span>
+              Tunnel reconnecting…
+            </>
+          ) : active && webhookError ? (
+            // The tunnel is up but PayPal registration failed — events will
+            // never arrive. A green chip here reads as "all good" and sends the
+            // developer waiting for webhooks that can't come.
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              Tunnel up — webhook failed
+            </>
+          ) : active ? (
+            <>
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-green-400" />
+              </span>
+              Tunnel active
+            </>
+          ) : (
+            <>
+              <span className="text-zinc-500">
+                <IconTunnel />
+              </span>
+              Enable tunnel
+            </>
+          )}
+        </button>
+      )}
+
+      {/* Relay mode menu (idle only) */}
+      {idle && showMenu && (
+        <div
+          role="menu"
+          aria-label="Webhook relay mode"
+          className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleStart}
+            className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800"
+          >
+            <p className="text-xs font-medium text-zinc-200">
+              Cloudflare tunnel
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              Public URL — PayPal pushes deliveries in real time, signatures
+              intact. Needs the cloudflared binary.
+            </p>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleStartPolling}
+            className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800"
+          >
+            <p className="text-xs font-medium text-zinc-200">
+              Poll PayPal <span className="text-zinc-500">(no tunnel)</span>
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-500">
+              Studio pulls new events every few seconds — no inbound
+              connectivity, works behind firewalls. Forwards are Studio-signed
+              and verify through Studio&apos;s API base.
+            </p>
+          </button>
+        </div>
+      )}
+
+      {/* Polling active popover */}
+      {polling.active && showDetails && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-orange-800/50 bg-zinc-900 p-4 shadow-xl">
+          <div className="flex items-start justify-between">
+            <p className="text-xs font-semibold text-orange-400">
+              Polling PayPal for webhooks
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDetails(false)}
+              aria-label="Close polling details"
+              className="text-zinc-500 hover:text-zinc-400"
+            >
+              <IconX />
+            </button>
+          </div>
+
+          <div className="mt-3 space-y-2.5">
+            <div>
+              <p className="text-xs text-zinc-500">Checks every</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-300">
+                {Math.round(polling.intervalMs / 1000)}s
+                {polling.lastPollAt
+                  ? ` · last poll ${new Date(polling.lastPollAt).toLocaleTimeString()}`
+                  : ""}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-zinc-500">This session</p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-300">
+                {polling.eventsSeen} new event
+                {polling.eventsSeen === 1 ? "" : "s"} ·{" "}
+                {polling.eventsForwarded} forwarded
+              </p>
+            </div>
+            {polling.lastError && (
+              <p className="text-xs text-amber-400 break-words">
+                Last poll failed: {polling.lastError} — retrying on the next
+                tick.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
+            <p className="text-xs text-zinc-500">
+              PayPal never delivered these events, so forwards are{" "}
+              <strong className="text-zinc-400">signed by Studio</strong>{" "}
+              instead: a handler that verifies through Studio&apos;s API base
+              (the <code className="font-mono text-zinc-400">/api/paypal</code>{" "}
+              proxy or the emulator) gets SUCCESS — and FAILURE on tampering —
+              exactly like a pushed delivery. Verifying against PayPal directly
+              can&apos;t pass; forwards carry{" "}
+              <code className="font-mono text-zinc-400">
+                x-studio-signature-verification: polled
+              </code>{" "}
+              so your handler can tell.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleStopPolling}
+            disabled={isPending}
+            className="mt-3 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50"
+          >
+            Stop polling
+          </button>
+        </div>
+      )}
+
+      {/* Polling failed-to-start popover */}
+      {pollingFailed && showDetails && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
+          <div className="flex items-start justify-between">
+            <p className="text-xs font-semibold text-red-400">
+              Poll mode unavailable
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDetails(false)}
+              aria-label="Close polling error details"
+              className="text-zinc-500 hover:text-zinc-400"
+            >
+              <IconX />
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-zinc-400 break-words">
+            {polling.lastError}
+          </p>
+          <button
+            type="button"
+            onClick={dismissPollingError}
+            disabled={isPending}
+            className="mt-3 w-full rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300 disabled:cursor-wait"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Active tunnel details popover */}
       {active && showDetails && url && (

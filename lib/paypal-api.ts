@@ -736,6 +736,47 @@ interface PayPalWebhookEvent {
 }
 
 /**
+ * One webhook event exactly as PayPal's webhooks-events API returned it —
+ * poll mode stores and forwards `body` verbatim so the developer's handler
+ * sees the same envelope a pushed delivery would carry.
+ */
+export interface RawWebhookEventEnvelope {
+  id: string;
+  eventType: string;
+  createTime: string;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Fetch raw webhook event envelopes from /v1/notifications/webhooks-events,
+ * optionally bounded by start_time. Used by poll mode (pull-based webhook
+ * relay) — unlike fetchPayPalWebhookEvents below, nothing is reshaped.
+ */
+export async function fetchPayPalWebhookEventsRaw(
+  token: string,
+  startTime?: string,
+): Promise<RawWebhookEventEnvelope[]> {
+  const params = new URLSearchParams({ page_size: "50" });
+  if (startTime) params.set("start_time", startTime);
+
+  const { data } = await paypalRequest<{
+    events?: Array<Record<string, unknown>>;
+  }>(`/v1/notifications/webhooks-events?${params.toString()}`, { token });
+
+  return (data.events ?? []).flatMap((e) => {
+    if (typeof e.id !== "string" || !e.id) return [];
+    return [
+      {
+        id: e.id,
+        eventType: typeof e.event_type === "string" ? e.event_type : "UNKNOWN",
+        createTime: typeof e.create_time === "string" ? e.create_time : "",
+        body: e,
+      },
+    ];
+  });
+}
+
+/**
  * Fetch recent webhook events from /v1/notifications/webhooks-events.
  * These are PayPal-side delivery records, distinct from Studio's received events.
  */
