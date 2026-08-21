@@ -15,11 +15,15 @@ import {
   insertTransaction,
   getTransactionById,
   setTransactionStatus,
+  setTransactionRefund,
   getSyncedPlans,
   getSubscribers,
   getSubscriberById,
   upsertSubscriber,
   updateSubscriberStatus,
+  updateSubscriberPlan,
+  setSubscriberTrialEnd,
+  insertPlan,
   getSyncedWebhookEndpoints,
   insertWebhookEndpoint,
   removeWebhookEndpoint,
@@ -39,6 +43,11 @@ import {
 import { verifyWebhookDelivery } from "@/lib/emulator/signature";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
 import {
+  rememberPendingRevise,
+  getPendingRevise,
+  clearPendingRevise,
+} from "@/lib/emulator/revise-context";
+import {
   insertDispute,
   getDisputes,
   getDisputeById,
@@ -47,7 +56,7 @@ import {
 import type { Dispute, DisputeReason } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Order, Subscriber } from "@/types";
+import type { BillingPlan, Order, Subscriber } from "@/types";
 
 export interface EmulatorResponse {
   status: number;
@@ -219,6 +228,8 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   const wireStatus =
     order.status === "COMPLETED" ||
     order.status === "REFUNDED" ||
+    order.status === "PARTIALLY_REFUNDED" ||
+    order.status === "PENDING_SETTLEMENT" ||
     order.status === "AUTHORIZED"
       ? "COMPLETED"
       : order.status === "APPROVED"
@@ -349,6 +360,46 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
                 {
                   id: captureId,
                   status: "DECLINED",
+                  amount: { currency_code: order.currency, value },
+                  final_capture: true,
+                },
+              ],
+            },
+          },
+        ],
+        payer: { email_address: order.customer },
+      },
+    };
+  }
+
+  if (scenario === "echeck") {
+    // The call is ACCEPTED but the money hasn't moved: 201 with the capture
+    // in status PENDING (reason ECHECK). Fulfilling here is the classic
+    // eCheck bug — wait for PAYMENT.CAPTURE.COMPLETED (the row's Settle
+    // button, standing in for days of bank settlement).
+    await setTransactionStatus(id, "PENDING_SETTLEMENT");
+    fireWebhook(WEBHOOK_EVENTS.CAPTURE_PENDING, {
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId,
+    });
+
+    return {
+      status: 201,
+      body: {
+        id: order.id,
+        status: "COMPLETED",
+        purchase_units: [
+          {
+            payments: {
+              captures: [
+                {
+                  id: captureId,
+                  status: "PENDING",
+                  status_details: { reason: "ECHECK" },
                   amount: { currency_code: order.currency, value },
                   final_capture: true,
                 },
@@ -638,8 +689,18 @@ async function handleVoidAuthorization(
   return { status: 204, body: null };
 }
 
+/**
+ * Refund a capture, fully or partially — real PayPal semantics:
+ *   • no amount in the body → refund whatever remains
+ *   • amount ≤ remaining    → partial refund; capture becomes
+ *     PARTIALLY_REFUNDED until the running total reaches the capture
+ *   • amount > remaining    → 422 REFUND_AMOUNT_EXCEEDED
+ *   • already fully refunded → 422 CAPTURE_FULLY_REFUNDED
+ *   • capture still settling (eCheck) → 422 CAPTURE_STATUS_NOT_COMPLETED
+ */
 async function handleRefundCapture(
   captureId: string,
+  body: Json,
 ): Promise<EmulatorResponse> {
   // Captures are issued as CAP-<suffix> derived from ORD-<suffix>, so the id a
   // real integration passes (from the capture response or webhook) maps
@@ -653,22 +714,58 @@ async function handleRefundCapture(
     return notFound(`Capture ${captureId} not found`);
   }
 
-  // Only a completed capture can be refunded. An order that was never
-  // captured has no capture to refund (real PayPal would 404 the capture id),
-  // and a second refund of the same capture fails business validation.
   if (order.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
       `Capture ${captureId} has already been fully refunded.`,
     );
   }
-  if (order.status !== "COMPLETED") {
+  if (order.status === "PENDING_SETTLEMENT") {
+    return unprocessable(
+      "CAPTURE_STATUS_NOT_COMPLETED",
+      `Cannot initiate a refund as capture ${captureId} is pending settlement (eCheck). Settle it first, then refund.`,
+    );
+  }
+  if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
     return notFound(
       `Capture ${captureId} not found — order ${order.id} is ${order.status}, so nothing was captured.`,
     );
   }
 
-  await setTransactionStatus(order.id, "REFUNDED");
+  const alreadyRefunded = order.refundedAmount ?? 0;
+  const remaining = Math.round((order.amount - alreadyRefunded) * 100) / 100;
+
+  // No amount in the body = refund the full remaining balance, like PayPal.
+  let refundValue = remaining;
+  const amountObj = asObject(body.amount);
+  if (
+    typeof amountObj.value === "string" ||
+    typeof amountObj.value === "number"
+  ) {
+    refundValue = Number(amountObj.value);
+    if (!Number.isFinite(refundValue) || refundValue <= 0) {
+      return unprocessable(
+        "CANNOT_BE_ZERO_OR_NEGATIVE",
+        "The refund amount must be greater than zero.",
+      );
+    }
+    refundValue = Math.round(refundValue * 100) / 100;
+    if (refundValue > remaining + 0.001) {
+      return unprocessable(
+        "REFUND_AMOUNT_EXCEEDED",
+        `The refund amount must be less than or equal to the capture amount that has not yet been refunded. Remaining: ${remaining.toFixed(2)} ${order.currency}.`,
+      );
+    }
+  }
+
+  const newTotal = Math.round((alreadyRefunded + refundValue) * 100) / 100;
+  const fullyRefunded = newTotal >= order.amount - 0.001;
+  await setTransactionRefund(
+    order.id,
+    newTotal,
+    fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
+  );
+
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
     id: order.id,
     type: "order",
@@ -676,6 +773,7 @@ async function handleRefundCapture(
     currency: order.currency,
     customer: order.customer,
     captureId: captureIdFor(order.id),
+    refundAmount: refundValue,
   });
 
   return {
@@ -685,7 +783,7 @@ async function handleRefundCapture(
       status: "COMPLETED",
       amount: {
         currency_code: order.currency,
-        value: order.amount.toFixed(2),
+        value: refundValue.toFixed(2),
       },
     },
   };
@@ -775,6 +873,65 @@ async function handleGetSubscription(id: string): Promise<EmulatorResponse> {
 }
 
 /**
+ * Revise a subscription onto a different plan — real PayPal's two-step flow:
+ * POST /revise returns 200 with an approve link, the subscription STAYS on
+ * the current plan, and only buyer approval applies the change (firing
+ * BILLING.SUBSCRIPTION.UPDATED). Offline the approve link simulates the
+ * buyer, exactly like create and order approval.
+ */
+async function handleReviseSubscription(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const sub = await getSubscriberById(id);
+  if (!sub) return notFound(`Subscription ${id} not found`);
+
+  if (sub.status !== "ACTIVE") {
+    return unprocessable(
+      "SUBSCRIPTION_STATUS_INVALID",
+      `Invalid subscription status for REVISE action; expected ACTIVE, current status is ${sub.status}.`,
+    );
+  }
+
+  const planId = typeof body.plan_id === "string" ? body.plan_id : "";
+  if (!planId) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "plan_id is required to revise a subscription.",
+    );
+  }
+  const plans = await getSyncedPlans().catch(() => []);
+  const plan = plans.find((p) => p.id === planId);
+  if (!plan) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      `Plan ${planId} does not exist.`,
+    );
+  }
+
+  rememberPendingRevise(id, {
+    planId: plan.id,
+    planName: plan.name,
+    price: plan.price,
+    currency: plan.currency,
+  });
+  rememberApprovalContext(id, body.application_context);
+
+  const base = getMockPublicUrl();
+  return {
+    status: 200,
+    body: {
+      plan_id: plan.id,
+      plan_overridden: false,
+      links: [
+        selfLink(`${base}/v1/billing/subscriptions/${id}`),
+        selfLink(`${base}/approve?token=${id}`, "approve", "GET"),
+      ],
+    },
+  };
+}
+
+/**
  * Suspend / cancel / activate — the real Subscriptions v1 lifecycle
  * endpoints, with real PayPal's guards: only an ACTIVE subscription can be
  * suspended, only a SUSPENDED one activated, and cancellation is terminal.
@@ -845,6 +1002,24 @@ async function handleListPlans(): Promise<EmulatorResponse> {
         description: p.description,
         status: p.status,
         billing_cycles: [
+          ...(p.trial
+            ? [
+                {
+                  tenure_type: "TRIAL",
+                  total_cycles: 1,
+                  frequency: {
+                    interval_unit: "DAY",
+                    interval_count: p.trial.days,
+                  },
+                  pricing_scheme: {
+                    fixed_price: {
+                      value: p.trial.price.toFixed(2),
+                      currency_code: p.currency,
+                    },
+                  },
+                },
+              ]
+            : []),
           {
             tenure_type: "REGULAR",
             frequency: {
@@ -862,6 +1037,98 @@ async function handleListPlans(): Promise<EmulatorResponse> {
       })),
       total_items: plans.length,
       total_pages: 1,
+    },
+  };
+}
+
+/**
+ * Create a billing plan — so trial (and regular) plans can be defined via
+ * the same API shape production uses. Parses TRIAL and REGULAR billing
+ * cycles; a TRIAL cycle's frequency × total_cycles becomes the trial length
+ * in days.
+ */
+async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
+  const name = typeof body.name === "string" ? body.name : "";
+  if (!name) {
+    return unprocessable("INVALID_PARAMETER_VALUE", "name is required.");
+  }
+  const cycles = Array.isArray(body.billing_cycles) ? body.billing_cycles : [];
+  const regular = cycles.map(asObject).find((c) => c.tenure_type === "REGULAR");
+  if (!regular) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "billing_cycles must include a REGULAR cycle.",
+    );
+  }
+
+  const cyclePrice = (c: Json): { value: number; currency: string } => {
+    const scheme = asObject(c.pricing_scheme);
+    const fixed = asObject(scheme.fixed_price);
+    return {
+      value: Number(fixed.value) || 0,
+      currency:
+        typeof fixed.currency_code === "string" ? fixed.currency_code : "USD",
+    };
+  };
+  const cycleFrequency = (c: Json): { unit: string; count: number } => {
+    const freq = asObject(c.frequency);
+    return {
+      unit:
+        typeof freq.interval_unit === "string" ? freq.interval_unit : "MONTH",
+      count: Number(freq.interval_count) || 1,
+    };
+  };
+
+  const regularPrice = cyclePrice(regular);
+  const regularFreq = cycleFrequency(regular);
+  const interval = ["DAY", "WEEK", "MONTH", "YEAR"].includes(regularFreq.unit)
+    ? (regularFreq.unit as BillingPlan["interval"])
+    : "MONTH";
+
+  const trialCycle = cycles
+    .map(asObject)
+    .find((c) => c.tenure_type === "TRIAL");
+  let trial: BillingPlan["trial"];
+  if (trialCycle) {
+    const freq = cycleFrequency(trialCycle);
+    const daysPerUnit =
+      freq.unit === "DAY"
+        ? 1
+        : freq.unit === "WEEK"
+          ? 7
+          : freq.unit === "YEAR"
+            ? 365
+            : 30;
+    const totalCycles = Number(trialCycle.total_cycles) || 1;
+    trial = {
+      price: cyclePrice(trialCycle).value,
+      days: daysPerUnit * freq.count * totalCycles,
+    };
+  }
+
+  const plan: BillingPlan = {
+    id: `P-${randomId(10)}`,
+    name,
+    description: typeof body.description === "string" ? body.description : "",
+    price: regularPrice.value,
+    currency: regularPrice.currency,
+    interval,
+    intervalCount: regularFreq.count,
+    subscribers: 0,
+    status: "ACTIVE",
+    createdAt: nowIso(),
+    ...(trial ? { trial } : {}),
+  };
+  await insertPlan(plan);
+
+  return {
+    status: 201,
+    body: {
+      id: plan.id,
+      name: plan.name,
+      status: "ACTIVE",
+      billing_cycles: cycles,
+      links: [selfLink(`${getMockPublicUrl()}/v1/billing/plans/${plan.id}`)],
     },
   };
 }
@@ -901,12 +1168,49 @@ async function handleApprove(
     const sub = await getSubscriberById(token);
     if (!sub) return notFound(`Subscription ${token} not found`);
 
+    // A pending plan change (revise) — approval applies it.
+    const revise = getPendingRevise(token);
+    if (revise && sub.status === "ACTIVE") {
+      await updateSubscriberPlan(token, {
+        planId: revise.planId,
+        planName: revise.planName,
+        amount: revise.price,
+        currency: revise.currency,
+      });
+      clearPendingRevise(token);
+      fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
+        id: sub.id,
+        type: "subscription",
+        amount: revise.price,
+        currency: revise.currency,
+        customer: sub.email,
+        planId: revise.planId,
+        planName: revise.planName,
+        status: "ACTIVE",
+      });
+      return {
+        status: 200,
+        body: {
+          message: `Plan change approved — subscription ${token} is now on ${revise.planName} and BILLING.SUBSCRIPTION.UPDATED fired, exactly like production.`,
+        },
+      };
+    }
+
     if (sub.status === "APPROVAL_PENDING") {
-      await updateSubscriberStatus(
-        token,
-        "ACTIVE",
-        new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
-      );
+      // Trial plans activate WITHOUT a payment: the next billing date is the
+      // trial end, and the first real PAYMENT.SALE.COMPLETED only fires when
+      // the trial converts (the row's "End trial" button, standing in for
+      // the calendar).
+      const plans = await getSyncedPlans().catch(() => []);
+      const plan = plans.find((p) => p.id === sub.planId);
+      const trialDays = plan?.trial?.days;
+      const nextBilling = new Date(Date.now() + (trialDays ?? 30) * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      await updateSubscriberStatus(token, "ACTIVE", nextBilling);
+      if (trialDays != null) {
+        await setSubscriberTrialEnd(token, nextBilling);
+      }
       fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
         id: sub.id,
         type: "subscription",
@@ -1293,7 +1597,7 @@ export async function handleEmulatorRequest(
     segments[4] === "refund" &&
     segments.length === 5
   ) {
-    return handleRefundCapture(segments[3]);
+    return handleRefundCapture(segments[3], body);
   }
 
   // Authorizations (intent=AUTHORIZE flow)
@@ -1345,6 +1649,16 @@ export async function handleEmulatorRequest(
       segments[4] as "suspend" | "cancel" | "activate",
     );
   }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    segments[4] === "revise"
+  ) {
+    return handleReviseSubscription(segments[3], body);
+  }
 
   // Plans
   if (
@@ -1354,6 +1668,15 @@ export async function handleEmulatorRequest(
     segments[2] === "plans"
   ) {
     return handleListPlans();
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 3
+  ) {
+    return handleCreatePlan(body);
   }
 
   // Disputes (Customer Disputes v1)

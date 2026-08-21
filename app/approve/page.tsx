@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { isOffline } from "@/lib/env";
-import { getTransactionById, getSubscriberById } from "@/lib/sync-store";
+import {
+  getTransactionById,
+  getSubscriberById,
+  getSyncedPlans,
+} from "@/lib/sync-store";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
+import { getPendingRevise } from "@/lib/emulator/revise-context";
 import { fmtCurrency } from "@/lib/format";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
 
@@ -86,6 +91,55 @@ export default async function ApprovePage({
     }
 
     const subContext = getApprovalContext(sub.id);
+    const revise = getPendingRevise(sub.id);
+    const plans = await getSyncedPlans().catch(() => []);
+    const trialDays = plans.find((p) => p.id === sub.planId)?.trial?.days;
+
+    // A pending plan change on an ACTIVE subscription — revise approval.
+    if (revise && sub.status === "ACTIVE") {
+      return (
+        <Shell>
+          <p className="text-xs uppercase tracking-widest text-zinc-500">
+            Change plan with merchant@business.example.com
+          </p>
+          <div className="mt-3 space-y-1.5 text-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-500">{sub.planName}</span>
+              <span className="font-mono text-zinc-400">
+                {fmtCurrency(sub.amount, sub.currency)}/period
+              </span>
+            </div>
+            <div className="text-center text-zinc-600">↓</div>
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-zinc-100">
+                {revise.planName}
+              </span>
+              <span className="font-mono text-zinc-100">
+                {fmtCurrency(revise.price, revise.currency)}/period
+              </span>
+            </div>
+          </div>
+          <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Subscription</span>
+              <span className="font-mono text-zinc-300">{sub.id}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Subscriber</span>
+              <span className="font-mono text-zinc-300">{sub.email}</span>
+            </div>
+          </div>
+          <div className="mt-5">
+            <ApproveButtons
+              token={sub.id}
+              kind="plan-change"
+              cancelUrl={subContext.cancelUrl}
+              hasReturnUrl={!!subContext.returnUrl}
+            />
+          </div>
+        </Shell>
+      );
+    }
 
     return (
       <Shell>
@@ -96,6 +150,11 @@ export default async function ApprovePage({
           {fmtCurrency(sub.amount, sub.currency)}
           <span className="text-base text-zinc-500">/period</span>
         </p>
+        {trialDays != null && (
+          <p className="mt-1 text-xs text-violet-400">
+            {trialDays}-day free trial — first charge after the trial ends
+          </p>
+        )}
         <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
           <div className="flex justify-between">
             <span className="text-zinc-500">Subscription</span>

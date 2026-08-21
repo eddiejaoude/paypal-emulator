@@ -194,6 +194,14 @@ export default async function SubscriptionsPage() {
                     </td>
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
+                      {sub.trialEndsAt && sub.status === "ACTIVE" && (
+                        <span
+                          className="ml-2 rounded border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
+                          title={`Free trial — first charge on ${sub.trialEndsAt}`}
+                        >
+                          TRIAL until {sub.trialEndsAt}
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-500">
                       {fmtNextBillingDate(sub.nextBillingDate)}
@@ -202,6 +210,14 @@ export default async function SubscriptionsPage() {
                       <SubscriberActions
                         subscriptionId={sub.id}
                         status={sub.status}
+                        planId={sub.planId}
+                        inTrial={!!sub.trialEndsAt && sub.status === "ACTIVE"}
+                        plans={activePlans.map((p) => ({
+                          id: p.id,
+                          name: p.name,
+                          price: p.price,
+                          currency: p.currency,
+                        }))}
                         offline={offline}
                       />
                     </td>

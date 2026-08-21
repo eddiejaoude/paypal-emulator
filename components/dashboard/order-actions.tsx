@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   captureOrderAction,
   refundOrderAction,
+  settleCaptureAction,
   authorizeOrderAction,
   captureAuthorizationAction,
   voidAuthorizationAction,
@@ -17,6 +18,10 @@ interface Props {
   orderId: string;
   status: Order["status"];
   intent: Order["intent"];
+  /** Capture amount — the ceiling for refunds. */
+  amount: number;
+  /** Already refunded (partial refunds) — remaining = amount − this. */
+  refundedAmount?: number;
   /** Offline mode: PENDING rows can link to the buyer approval page. */
   offline: boolean;
 }
@@ -34,11 +39,20 @@ type Confirming = "refund" | "void" | null;
  * confirm. Everything stops propagation — the row itself toggles the
  * timeline on click.
  */
-export function OrderActions({ orderId, status, intent, offline }: Props) {
+export function OrderActions({
+  orderId,
+  status,
+  intent,
+  amount,
+  refundedAmount = 0,
+  offline,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [error, setError] = useState<string | null>(null);
+  const remaining = Math.round((amount - refundedAmount) * 100) / 100;
+  const [refundValue, setRefundValue] = useState("");
 
   function run(action: () => Promise<OrderActionResult>) {
     setError(null);
@@ -52,6 +66,7 @@ export function OrderActions({ orderId, status, intent, offline }: Props) {
 
   const terminal =
     status === "REFUNDED" || status === "DECLINED" || status === "VOIDED";
+  const refundable = status === "COMPLETED" || status === "PARTIALLY_REFUNDED";
 
   return (
     <span
@@ -139,10 +154,43 @@ export function OrderActions({ orderId, status, intent, offline }: Props) {
           </>
         ))}
 
-      {status === "COMPLETED" &&
+      {status === "PENDING_SETTLEMENT" && offline && (
+        <>
+          <button
+            type="button"
+            onClick={() => run(() => settleCaptureAction(orderId, "complete"))}
+            disabled={isPending}
+            title="Simulate the eCheck clearing — fires PAYMENT.CAPTURE.COMPLETED"
+            className={BTN}
+          >
+            Settle
+          </button>
+          <button
+            type="button"
+            onClick={() => run(() => settleCaptureAction(orderId, "deny"))}
+            disabled={isPending}
+            title="Simulate the eCheck bouncing — fires PAYMENT.CAPTURE.DENIED"
+            className={BTN_DANGER}
+          >
+            Fail settlement
+          </button>
+        </>
+      )}
+
+      {refundable &&
         (confirming === "refund" ? (
           <>
             <span className="text-[11px] text-red-400">Refund — no undo?</span>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              max={remaining}
+              value={refundValue}
+              onChange={(e) => setRefundValue(e.target.value)}
+              aria-label="Refund amount"
+              className="w-20 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-red-800"
+            />
             <button
               type="button"
               onClick={() => setConfirming(null)}
@@ -152,7 +200,18 @@ export function OrderActions({ orderId, status, intent, offline }: Props) {
             </button>
             <button
               type="button"
-              onClick={() => run(() => refundOrderAction(orderId))}
+              onClick={() => {
+                const parsed = Number(refundValue);
+                if (!Number.isFinite(parsed) || parsed <= 0) {
+                  setError("Enter a refund amount greater than zero");
+                  return;
+                }
+                if (parsed > remaining + 0.001) {
+                  setError(`Only ${remaining.toFixed(2)} remains refundable`);
+                  return;
+                }
+                run(() => refundOrderAction(orderId, parsed));
+              }}
               disabled={isPending}
               className={BTN_DANGER}
             >
@@ -162,12 +221,15 @@ export function OrderActions({ orderId, status, intent, offline }: Props) {
         ) : (
           <button
             type="button"
-            onClick={() => setConfirming("refund")}
+            onClick={() => {
+              setRefundValue(remaining.toFixed(2));
+              setConfirming("refund");
+            }}
             disabled={isPending}
-            title="Refund the full capture — fires PAYMENT.CAPTURE.REFUNDED. Terminal."
+            title="Refund the capture, fully or partially — fires PAYMENT.CAPTURE.REFUNDED with the refund amount"
             className={BTN_DANGER}
           >
-            Refund
+            {status === "PARTIALLY_REFUNDED" ? "Refund more" : "Refund"}
           </button>
         ))}
 

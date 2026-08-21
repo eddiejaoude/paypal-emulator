@@ -12,11 +12,21 @@ Studio models the Subscriptions v1 API (there is no v2 — a real-API quirk the 
 | `POST …/{id}/suspend`                | Only from `ACTIVE`, else `422 SUBSCRIPTION_STATUS_INVALID`; `204` + `SUSPENDED` webhook                                                       |
 | `POST …/{id}/activate`               | Only from `SUSPENDED`; `204` + `ACTIVATED` webhook                                                                                            |
 | `POST …/{id}/cancel`                 | From `APPROVAL_PENDING`, `ACTIVE`, or `SUSPENDED`; terminal; `204` + `CANCELLED` webhook                                                      |
-| `GET /v1/billing/plans`              | The synced/seeded billing plans                                                                                                               |
+| `POST …/{id}/revise`                 | Plan change: `200` + approve link; the plan applies only after buyer approval, firing `BILLING.SUBSCRIPTION.UPDATED`                          |
+| `GET /v1/billing/plans`              | The synced/seeded billing plans (TRIAL cycles included)                                                                                       |
+| `POST /v1/billing/plans`             | Create a plan — TRIAL + REGULAR `billing_cycles` parsed, so trial plans can be defined via the API                                            |
 
 A new subscription is **not** active: like real PayPal it waits in `APPROVAL_PENDING` until the buyer approves. Offline, opening the `approve` link in a browser shows a buyer checkout page (scripts hitting it directly approve instantly); only then does `BILLING.SUBSCRIPTION.ACTIVATED` fire.
 
 All three lifecycle actions compose with [idempotency](/docs/failure-simulation): replaying a suspend with the same `PayPal-Request-Id` returns the original `204` instead of tripping the already-suspended guard.
+
+## Plan changes — revise
+
+`POST /v1/billing/subscriptions/{id}/revise` with a new `plan_id` follows production's two-step flow: the response is `200` with an **approve link**, and the subscription **stays on its current plan** until the buyer approves — only then does the plan apply and `BILLING.SUBSCRIPTION.UPDATED` fire, the event your handler must catch to re-map entitlements. Guards match production: revise needs an `ACTIVE` subscription (`422 SUBSCRIPTION_STATUS_INVALID` otherwise) and an existing plan. The Subscriptions page's **Change plan** button drives the same endpoint, and the approval page frames the consent as a plan change (old plan → new plan, both prices).
+
+## Trials
+
+Plans can carry a TRIAL billing cycle — one seeded plan has a 14-day free trial, and `POST /v1/billing/plans` accepts TRIAL + REGULAR `billing_cycles` so you can define your own. Subscribing to a trial plan activates **without a payment**: no `PAYMENT.SALE.COMPLETED` at activation, next billing set to the trial's end, and the subscriber shows a **TRIAL until …** tag. Two rehearsals matter and both are one click: **End trial** fires the _first real_ `PAYMENT.SALE.COMPLETED` at the plan's regular price (the trial-to-paid conversion), and **Fail payment** during the trial rehearses trial-end churn — `PAYMENT.FAILED` then `SUSPENDED`, with no money ever moved.
 
 ## The renewal quirk every handler gets wrong
 

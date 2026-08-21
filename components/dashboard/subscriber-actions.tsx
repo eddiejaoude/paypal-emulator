@@ -2,20 +2,36 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   approveSubscriber,
+  reviseSubscriber,
   suspendSubscriber,
   cancelSubscriber,
   reactivateSubscriber,
   fireRenewal,
   failNextPayment,
+  endTrialNow,
   type SubscriberActionResult,
 } from "@/app/actions/subscription";
 import type { SubscriptionStatus } from "@/types";
 
+interface PlanOption {
+  id: string;
+  name: string;
+  price: number;
+  currency: string;
+}
+
 interface Props {
   subscriptionId: string;
   status: SubscriptionStatus;
+  /** The subscriber's current plan — excluded from the change-plan picker. */
+  planId: string;
+  /** Active plans the subscription could move to. */
+  plans: PlanOption[];
+  /** Set while the subscription is in its trial period. */
+  inTrial?: boolean;
   /** Offline mode enables the time-travel simulations. */
   offline: boolean;
 }
@@ -30,11 +46,37 @@ const BTN_DANGER =
  * act immediately; Cancel is terminal (on real PayPal there is no undo) so it
  * always takes a two-step confirm. Time-travel buttons only exist offline.
  */
-export function SubscriberActions({ subscriptionId, status, offline }: Props) {
+export function SubscriberActions({
+  subscriptionId,
+  status,
+  planId,
+  plans,
+  inTrial = false,
+  offline,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [changingPlan, setChangingPlan] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState("");
+  /** Set after a successful revise — the buyer-consent step. */
+  const [approveLink, setApproveLink] = useState<string | null>(null);
+  const planOptions = plans.filter((p) => p.id !== planId);
+
+  function requestPlanChange() {
+    setError(null);
+    setChangingPlan(false);
+    startTransition(async () => {
+      const result = await reviseSubscriber(subscriptionId, selectedPlan);
+      if (!result.success) {
+        setError(result.error ?? "Plan change failed");
+      } else {
+        setApproveLink(result.approveUrl ?? null);
+      }
+      router.refresh();
+    });
+  }
 
   function run(action: () => Promise<SubscriberActionResult>) {
     setError(null);
@@ -80,8 +122,51 @@ export function SubscriberActions({ subscriptionId, status, offline }: Props) {
     );
   }
 
+  if (changingPlan) {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <select
+          value={selectedPlan}
+          onChange={(e) => setSelectedPlan(e.target.value)}
+          aria-label="New plan"
+          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none"
+        >
+          {planOptions.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => setChangingPlan(false)}
+          className={BTN}
+        >
+          Keep
+        </button>
+        <button
+          type="button"
+          onClick={requestPlanChange}
+          disabled={isPending || !selectedPlan}
+          className={BTN}
+        >
+          Request change
+        </button>
+      </span>
+    );
+  }
+
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
+      {approveLink && (
+        <Link
+          href={approveLink}
+          className="rounded border border-sky-900/60 bg-sky-950/30 px-2 py-1 text-[11px] text-sky-400 transition-colors hover:bg-sky-950/50"
+          title="The plan does not change until the buyer approves — open the approval page"
+        >
+          Approve change →
+        </Link>
+      )}
       {status === "APPROVAL_PENDING" && offline && (
         <button
           type="button"
@@ -95,15 +180,27 @@ export function SubscriberActions({ subscriptionId, status, offline }: Props) {
       )}
       {status === "ACTIVE" && offline && (
         <>
-          <button
-            type="button"
-            onClick={() => run(() => fireRenewal(subscriptionId))}
-            disabled={isPending}
-            title="Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date"
-            className={BTN}
-          >
-            Renew now
-          </button>
+          {inTrial ? (
+            <button
+              type="button"
+              onClick={() => run(() => endTrialNow(subscriptionId))}
+              disabled={isPending}
+              title="Jump to the trial's end: the first real PAYMENT.SALE.COMPLETED fires at the plan's regular price"
+              className={BTN}
+            >
+              End trial
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => run(() => fireRenewal(subscriptionId))}
+              disabled={isPending}
+              title="Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date"
+              className={BTN}
+            >
+              Renew now
+            </button>
+          )}
           <button
             type="button"
             onClick={() => run(() => failNextPayment(subscriptionId))}
@@ -124,6 +221,20 @@ export function SubscriberActions({ subscriptionId, status, offline }: Props) {
           className={BTN}
         >
           Suspend
+        </button>
+      )}
+      {status === "ACTIVE" && planOptions.length > 0 && !approveLink && (
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedPlan(planOptions[0].id);
+            setChangingPlan(true);
+          }}
+          disabled={isPending}
+          title="Upgrade or downgrade — POST /revise, then buyer approval, then BILLING.SUBSCRIPTION.UPDATED"
+          className={BTN}
+        >
+          Change plan
         </button>
       )}
       {status === "SUSPENDED" && (

@@ -85,6 +85,34 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "Once captured, the money moved — refund the capture instead of voiding.",
     docsUrl: ORDERS_DOCS,
   },
+  REFUND_AMOUNT_EXCEEDED: {
+    meaning:
+      "The refund is larger than what remains refundable on this capture.",
+    cause:
+      "Refunding the full amount after partial refunds already claimed part of it, or a double-fired refund.",
+    fix: "Refund at most capture amount minus what was already refunded — the error text states the remaining balance.",
+    docsUrl: ORDERS_DOCS,
+  },
+  CAPTURE_STATUS_NOT_COMPLETED: {
+    meaning: "The capture hasn't settled yet, so it can't be refunded.",
+    cause:
+      "An eCheck/bank-funded capture is still PENDING (in Studio: the .49 magic amount before you click Settle).",
+    fix: "Wait for PAYMENT.CAPTURE.COMPLETED (offline: the row's Settle button), then refund.",
+    docsUrl: ORDERS_DOCS,
+  },
+  CANNOT_BE_ZERO_OR_NEGATIVE: {
+    meaning: "The amount must be greater than zero.",
+    cause: "A zero, negative, or unparsable amount value.",
+    fix: "Send a positive amount with at most two decimal places.",
+    docsUrl: RESPONSES_DOCS,
+  },
+  INVALID_PARAMETER_VALUE: {
+    meaning: "A parameter's value is not acceptable.",
+    cause:
+      "A reference that doesn't exist (e.g. an unknown plan_id on revise) or a value outside the allowed set.",
+    fix: "The description names the parameter — verify the id/value exists in this environment.",
+    docsUrl: RESPONSES_DOCS,
+  },
   CAPTURE_FULLY_REFUNDED: {
     meaning: "This capture has already been fully refunded.",
     cause: "A duplicate refund request.",

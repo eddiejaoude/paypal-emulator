@@ -28,17 +28,17 @@ Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call yo
 
 ## What's inside
 
-| Area                   | What you get                                                                                                                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Emulator**           | Orders v2 (both intents), Subscriptions v1 lifecycle, Customer Disputes v1, webhook endpoint management, OAuth — with production's real error shapes ([details](/docs/emulator))  |
-| **Failure simulation** | Magic amounts that trigger declines, 429s, 500s, slow responses, and disputes deterministically ([details](/docs/failure-simulation))                                             |
-| **Webhooks**           | Cloudflare tunnel with auto-registration, forwarding to your local handler, real signature verification offline, and a per-event-type coverage report ([details](/docs/webhooks)) |
-| **Journeys**           | One-click multi-step stories — a subscriber's first quarter, a chargeback, a decline gauntlet — fired at your handler in order ([details](/docs/journeys))                        |
-| **Recording proxy**    | One base URL for every mode, with every request/response recorded ([details](/docs/api-proxy))                                                                                    |
+| Area                   | What you get                                                                                                                                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Emulator**           | Orders v2 (both intents, partial refunds), Subscriptions v1 lifecycle with plan changes & trials, Customer Disputes v1, webhook endpoint management, OAuth — with production's real error shapes ([details](/docs/emulator)) |
+| **Failure simulation** | Magic amounts that trigger declines, 429s, 500s, slow responses, eCheck settlement, and disputes deterministically ([details](/docs/failure-simulation))                                                                     |
+| **Webhooks**           | Cloudflare tunnel with auto-registration, forwarding to your local handler, real signature verification offline, and a per-event-type coverage report ([details](/docs/webhooks))                                            |
+| **Journeys**           | One-click multi-step stories — a subscriber's first quarter, a chargeback, a decline gauntlet — fired at your handler in order ([details](/docs/journeys))                                                                   |
+| **Recording proxy**    | One base URL for every mode, with every request/response recorded ([details](/docs/api-proxy))                                                                                                                               |
 
 ## The seeded dataset
 
-The sample data isn't filler — it demonstrates every feature. The Orders table leads with ready-to-capture and ready-to-authorize rows, an AUTHORIZED order with live Capture/Void buttons, two magic-amount orders named after what they do, and a EUR order. The webhook feed narrates the data (a failed payment explains the suspended subscriber; dispute events match the seeded disputes), and the Disputes page shows all three outcomes. Reset any time from **Settings → Danger zone**.
+The sample data isn't filler — it demonstrates every feature. The Payments table leads with ready-to-capture and ready-to-authorize rows, an AUTHORIZED order with live Capture/Void buttons, two magic-amount orders named after what they do, and a EUR order. The webhook feed narrates the data (a failed payment explains the suspended subscriber; dispute events match the seeded disputes), and the Disputes page shows all three outcomes. Reset any time from **Settings → Danger zone**.
 
 ## Where to go next
 

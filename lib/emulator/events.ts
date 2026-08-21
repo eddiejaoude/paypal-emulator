@@ -24,6 +24,7 @@ import {
   getSubscriberById,
   upsertSubscriber,
   updateSubscriberStatus,
+  updateSubscriberPlan,
 } from "@/lib/sync-store";
 import { forwardToApp } from "@/lib/forward";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
@@ -53,6 +54,8 @@ export interface EmulatorResource {
   planId?: string;
   planName?: string;
   status?: string;
+  /** Refund amount for CAPTURE.REFUNDED events (partial refunds). */
+  refundAmount?: number;
   /** Capture id for PAYMENT.CAPTURE.* events (defaults to captureIdFor(id)). */
   captureId?: string;
 }
@@ -256,22 +259,33 @@ export function buildResourcePayload(
   // ── Default: PAYMENT.CAPTURE.COMPLETED / DENIED / REFUNDED ────────────────
   const isDeclined = eventType.includes("DENIED");
   const isRefunded = eventType.includes("REFUNDED");
+  const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
   const captureStatus = isDeclined
     ? "DECLINED"
     : isRefunded
       ? "REFUNDED"
-      : "COMPLETED";
+      : isPending
+        ? "PENDING"
+        : "COMPLETED";
 
   // Faithful to real PayPal: resource.id is the CAPTURE id, and the order id
   // travels in supplementary_data.related_ids.order_id.
   const captureId = resource?.captureId ?? captureIdFor(id);
+
+  // A REFUNDED event's amount is the REFUND's amount (partial refunds are
+  // smaller than the capture) — not the original capture amount.
+  const payloadAmount =
+    isRefunded && resource?.refundAmount != null
+      ? resource.refundAmount
+      : amount;
 
   return {
     resourceType: "capture",
     payload: {
       id: captureId,
       status: captureStatus,
-      amount: { value: amount.toFixed(2), currency_code: currency },
+      ...(isPending && { status_details: { reason: "ECHECK" } }),
+      amount: { value: payloadAmount.toFixed(2), currency_code: currency },
       ...(captureStatus === "COMPLETED" && {
         seller_receivable_breakdown: {
           gross_amount: { value: amount.toFixed(2), currency_code: currency },
@@ -388,9 +402,19 @@ export async function applyLifecycleTransition(
         await setTransactionStatus(resource.id, "DECLINED");
       return;
     }
-    if (eventType === WEBHOOK_EVENTS.CAPTURE_REFUNDED) {
+    if (eventType === WEBHOOK_EVENTS.CAPTURE_PENDING) {
       if (await getTransactionById(resource.id))
+        await setTransactionStatus(resource.id, "PENDING_SETTLEMENT");
+      return;
+    }
+    if (eventType === WEBHOOK_EVENTS.CAPTURE_REFUNDED) {
+      // Only flip COMPLETED → REFUNDED. The refund handler already wrote the
+      // precise state (PARTIALLY_REFUNDED with a running total) before firing
+      // this event — stomping it here would erase partial-refund tracking.
+      const row = await getTransactionById(resource.id);
+      if (row?.status === "COMPLETED") {
         await setTransactionStatus(resource.id, "REFUNDED");
+      }
       return;
     }
 
@@ -418,6 +442,17 @@ export async function applyLifecycleTransition(
         createdAt: new Date().toISOString(),
       };
       await upsertSubscriber(sub);
+      return;
+    }
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED) {
+      if (resource.planId) {
+        await updateSubscriberPlan(resource.id, {
+          planId: resource.planId,
+          planName: resource.planName ?? resource.planId,
+          amount: resource.amount ?? 0,
+          currency: resource.currency ?? "USD",
+        });
+      }
       return;
     }
     if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED) {

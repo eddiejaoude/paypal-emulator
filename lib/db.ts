@@ -77,6 +77,7 @@ export async function ensureSchema(): Promise<void> {
         currency        TEXT NOT NULL,
         fee             REAL,
         paypal_order_id TEXT,
+        refunded_amount REAL NOT NULL DEFAULT 0,
         customer        TEXT NOT NULL DEFAULT '',
         customer_name   TEXT NOT NULL DEFAULT '',
         created_at      TEXT NOT NULL,
@@ -97,6 +98,8 @@ export async function ensureSchema(): Promise<void> {
         interval_count INTEGER NOT NULL DEFAULT 1,
         subscribers    INTEGER NOT NULL DEFAULT 0,
         status         TEXT NOT NULL DEFAULT 'ACTIVE',
+        trial_price    REAL,
+        trial_days     INTEGER,
         created_at     TEXT NOT NULL,
         raw            TEXT NOT NULL DEFAULT '{}'
       )`,
@@ -127,6 +130,7 @@ export async function ensureSchema(): Promise<void> {
         next_billing_date TEXT NOT NULL DEFAULT '—',
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
+        trial_ends_at     TEXT,
         created_at        TEXT NOT NULL,
         raw               TEXT NOT NULL DEFAULT '{}'
       )`,
@@ -215,6 +219,30 @@ export async function ensureSchema(): Promise<void> {
     await db.execute(
       `ALTER TABLE synced_transactions ADD COLUMN paypal_order_id TEXT`,
     );
+  } catch {
+    // Column already exists — no-op
+  }
+  // Migration: running refunded total for partial refunds
+  try {
+    await db.execute(
+      `ALTER TABLE synced_transactions ADD COLUMN refunded_amount REAL NOT NULL DEFAULT 0`,
+    );
+  } catch {
+    // Column already exists — no-op
+  }
+  // Migration: trial support (plan trial cycle + subscriber trial window)
+  try {
+    await db.execute(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
+  } catch {
+    // Column already exists — no-op
+  }
+  try {
+    await db.execute(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
+  } catch {
+    // Column already exists — no-op
+  }
+  try {
+    await db.execute(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
   } catch {
     // Column already exists — no-op
   }

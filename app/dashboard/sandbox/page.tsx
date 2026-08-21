@@ -19,8 +19,16 @@ export const SIMULATABLE_EVENTS = [
   { value: "PAYMENT.CAPTURE.COMPLETED", label: "Payment Capture Completed" },
   { value: "PAYMENT.CAPTURE.DENIED", label: "Payment Capture Denied" },
   { value: "PAYMENT.CAPTURE.REFUNDED", label: "Payment Capture Refunded" },
+  {
+    value: "PAYMENT.CAPTURE.PENDING",
+    label: "Payment Capture Pending (eCheck)",
+  },
   { value: "CHECKOUT.ORDER.APPROVED", label: "Checkout Order Approved" },
   { value: "BILLING.SUBSCRIPTION.ACTIVATED", label: "Subscription Activated" },
+  {
+    value: "BILLING.SUBSCRIPTION.UPDATED",
+    label: "Subscription Updated (plan change)",
+  },
   { value: "BILLING.SUBSCRIPTION.CANCELLED", label: "Subscription Cancelled" },
   { value: "BILLING.SUBSCRIPTION.SUSPENDED", label: "Subscription Suspended" },
   {
@@ -92,6 +100,12 @@ const magicAmounts = [
     scenario: "Disputed",
     description:
       "Capture succeeds, then the buyer opens a dispute — CUSTOMER.DISPUTE.CREATED fires",
+  },
+  {
+    example: "10.49",
+    scenario: "eCheck (pending settlement)",
+    description:
+      "Capture returns 201 but captures[0].status is PENDING (reason ECHECK) — settle or bounce it from the Payments row",
   },
 ];
 

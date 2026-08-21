@@ -41,18 +41,21 @@ The emulator is **stateful** and follows the real Orders flow: an order you crea
 
 The unhappy path is the hard part of a PayPal integration, so the emulator can simulate it deterministically: the **cents** of an order's amount select a failure scenario at capture time. Any other cents value behaves normally.
 
-| Amount ends in | Scenario            | Behaviour                                                                                        |
-| -------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
-| `.19`          | Instrument declined | Capture always fails `422 INSTRUMENT_DECLINED` — implement the restart-the-approval recovery     |
-| `.09`          | Capture denied      | Capture returns `201` but the capture's status is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires |
-| `.29`          | Rate limited        | First capture attempt returns `429 RATE_LIMIT_REACHED` (+ `Retry-After`) — the retry succeeds    |
-| `.59`          | Server error        | First capture attempt returns `500` — the retry succeeds                                         |
-| `.99`          | Slow response       | Capture succeeds after an 8s delay — exercises client timeouts                                   |
-| `.79`          | Disputed            | Capture succeeds, then the buyer opens a dispute — `CUSTOMER.DISPUTE.CREATED` fires              |
+| Amount ends in | Scenario            | Behaviour                                                                                                                                         |
+| -------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.19`          | Instrument declined | Capture always fails `422 INSTRUMENT_DECLINED` — implement the restart-the-approval recovery                                                      |
+| `.09`          | Capture denied      | Capture returns `201` but the capture's status is `DECLINED`, and `PAYMENT.CAPTURE.DENIED` fires                                                  |
+| `.29`          | Rate limited        | First capture attempt returns `429 RATE_LIMIT_REACHED` (+ `Retry-After`) — the retry succeeds                                                     |
+| `.59`          | Server error        | First capture attempt returns `500` — the retry succeeds                                                                                          |
+| `.99`          | Slow response       | Capture succeeds after an 8s delay — exercises client timeouts                                                                                    |
+| `.79`          | Disputed            | Capture succeeds, then the buyer opens a dispute — `CUSTOMER.DISPUTE.CREATED` fires                                                               |
+| `.49`          | eCheck              | Capture returns `201` but the capture is `PENDING` (reason `ECHECK`) — `PAYMENT.CAPTURE.PENDING` fires; settle or bounce it from the Payments row |
 
 ### Subscription lifecycle & time-travel
 
 Creating a subscription returns `APPROVAL_PENDING` with an `approve` link, exactly like production — it only becomes `ACTIVE` (and `BILLING.SUBSCRIPTION.ACTIVATED` only fires) after the buyer approves, which offline is the same approve link/page orders use. The emulator serves the real lifecycle endpoints — `POST /v1/billing/subscriptions/{id}/suspend`, `/cancel`, `/activate` — with production's guards (only ACTIVE can suspend, only SUSPENDED can activate, cancel is terminal) and `204 No Content` responses, each firing the matching `BILLING.SUBSCRIPTION.*` webhook. The Subscriptions page adds per-subscriber buttons for these, plus two offline-only **time-travel** simulations: **Renew now** (fires `PAYMENT.SALE.COMPLETED` with `billing_agreement_id`, advances the next billing date by one plan interval) and **Fail payment** (simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED`, then `BILLING.SUBSCRIPTION.SUSPENDED` — a failed payment alone never suspends) — the renewal events production only produces on real time. With real credentials, the same buttons call the real Subscriptions API.
+
+**Plan changes (revise)** follow production's two-step flow: `POST /v1/billing/subscriptions/{id}/revise` (or the row's **Change plan** button) returns an approve link, the subscription stays on its current plan until the buyer approves, and approval fires `BILLING.SUBSCRIPTION.UPDATED` — the event your handler must catch to re-map entitlements. **Trials** work end to end too: subscribe to a plan with a TRIAL billing cycle (one is seeded; create your own via `POST /v1/billing/plans`) and it activates with **no payment**, next billing at trial end — then **End trial** fires the first real `PAYMENT.SALE.COMPLETED` at full price, and **Fail payment** during the trial rehearses the classic trial-end churn.
 
 ### Authorize → capture → void
 
@@ -191,7 +194,7 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 ### Handler coverage report
 
-The **Webhooks** page includes a per-event-type coverage report: which of the ten must-handle event types (captures, refunds, denials, subscription lifecycle, renewals) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
+The **Webhooks** page includes a per-event-type coverage report: which of the seventeen must-handle event types (captures, pending settlements, refunds, denials, subscription lifecycle, plan changes, renewals, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
 
 > The Sandbox page makes live API calls to PayPal. Make sure `PAYPAL_ENVIRONMENT=sandbox` is set so no real money moves.
 
@@ -221,6 +224,10 @@ The **Webhooks** page includes a per-event-type coverage report: which of the te
 | PayPal-Request-Id idempotency (retry-safe POSTs)            | ✅     |
 | Subscriber suspend / reactivate / cancel (emulator + real)  | ✅     |
 | Subscription time-travel (renewals, failed payments)        | ✅     |
+| Plan changes (revise → approve → UPDATED webhook)           | ✅     |
+| Trial cycles (no-payment activation, End-trial conversion)  | ✅     |
+| Partial refunds with running totals + real 422 guards       | ✅     |
+| eCheck-style pending captures (settle / bounce)             | ✅     |
 | Auto-seeded sample dataset across every table               | ✅     |
 | Connect wizard — SDK snippets + one-variable go-live        | ✅     |
 | Credential setup + sandbox / live environment toggle        | ✅     |
@@ -377,7 +384,7 @@ No external database. No auth service. No cloud dependencies. Credentials stay o
 
 ## Roadmap
 
-- [x] Capture / refund a payment from the Orders page
+- [x] Capture / refund a payment from the Payments page
 - [x] Subscriber suspend / cancel actions
 - [x] Create webhook endpoint from Studio
 - [x] Dispute viewer

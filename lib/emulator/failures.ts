@@ -35,7 +35,8 @@ export type FailureScenario =
   | "rate_limit"
   | "server_error"
   | "slow"
-  | "dispute";
+  | "dispute"
+  | "echeck";
 
 const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
   19: "instrument_declined",
@@ -43,6 +44,10 @@ const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
   29: "rate_limit",
   59: "server_error",
   99: "slow",
+  // .49: eCheck — the capture call returns 201 but the money hasn't settled:
+  // captures[0].status is PENDING (reason ECHECK), PAYMENT.CAPTURE.PENDING
+  // fires, and settlement resolves later via the row's Settle buttons.
+  49: "echeck",
   // .79: capture succeeds, then the buyer disputes it — fires
   // CUSTOMER.DISPUTE.CREATED so the dispute-handling path is exercisable.
   79: "dispute",

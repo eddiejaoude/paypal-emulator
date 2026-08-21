@@ -493,10 +493,25 @@ export async function voidAuthorizationById(
 export async function refundCaptureById(
   token: string,
   captureId: string,
+  amount?: { value: string; currencyCode: string },
 ): Promise<{ raw: unknown }> {
   const { data } = await paypalRequest(
     `/v2/payments/captures/${encodeURIComponent(captureId)}/refund`,
-    { method: "POST", token },
+    {
+      method: "POST",
+      token,
+      // No amount = full refund, exactly like calling PayPal directly.
+      ...(amount
+        ? {
+            jsonBody: {
+              amount: {
+                value: amount.value,
+                currency_code: amount.currencyCode,
+              },
+            },
+          }
+        : {}),
+    },
   );
   return { raw: data };
 }
@@ -565,6 +580,28 @@ async function postSubscriptionAction(
   );
 }
 
+/**
+ * Revise a subscription onto a different plan. Real PayPal returns an
+ * approve link when the change needs buyer consent — the plan does NOT
+ * change until the buyer approves it there.
+ */
+export async function revisePayPalSubscription(
+  token: string,
+  subscriptionId: string,
+  planId: string,
+): Promise<{ raw: unknown; approveUrl: string | null }> {
+  const { data } = await paypalRequest<{
+    plan_id?: string;
+    links?: PayPalOrderLink[];
+  }>(`/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}/revise`, {
+    method: "POST",
+    token,
+    jsonBody: { plan_id: planId },
+  });
+  const approveUrl = data.links?.find((l) => l.rel === "approve")?.href ?? null;
+  return { raw: data, approveUrl };
+}
+
 export function suspendPayPalSubscription(
   token: string,
   subscriptionId: string,
@@ -607,6 +644,10 @@ const WEBHOOK_RESOURCE_MAP: Record<
     resource_type: "capture",
     resource_version: "2.0",
   },
+  [WEBHOOK_EVENTS.CAPTURE_PENDING]: {
+    resource_type: "capture",
+    resource_version: "2.0",
+  },
   [WEBHOOK_EVENTS.ORDER_APPROVED]: {
     resource_type: "checkout-order",
     resource_version: "2.0",
@@ -620,6 +661,10 @@ const WEBHOOK_RESOURCE_MAP: Record<
     resource_version: "5.0",
   },
   [WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED]: {
+    resource_type: "subscription",
+    resource_version: "5.0",
+  },
+  [WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED]: {
     resource_type: "subscription",
     resource_version: "5.0",
   },

@@ -213,6 +213,19 @@ export const mockOrders: Order[] = [
 
 export const mockPlans: BillingPlan[] = [
   {
+    id: "P-TRIAL14PRO",
+    name: "Pro Monthly (14-day trial)",
+    description: "Free for 14 days, then full access billed monthly",
+    price: 29.0,
+    currency: "USD",
+    interval: "MONTH",
+    intervalCount: 1,
+    subscribers: 0,
+    status: "ACTIVE",
+    createdAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+    trial: { price: 0, days: 14 },
+  },
+  {
     id: "P-7K23456789",
     name: "Pro Monthly",
     description: "Full access to all features, billed monthly",

@@ -1,6 +1,10 @@
 // PayPal order status types
 // APPROVED = buyer approved, awaiting capture (set by the emulator's /approve)
 // AUTHORIZED = funds reserved (intent AUTHORIZE), awaiting capture or void
+// PARTIALLY_REFUNDED / PENDING (settlement) mirror real capture statuses:
+// a capture can be partially refunded, and an eCheck capture returns 201
+// while its money is still settling. PENDING_SETTLEMENT is Studio's row
+// label for the latter (the wire responses use PayPal's real shapes).
 export type OrderStatus =
   | "COMPLETED"
   | "PENDING"
@@ -8,6 +12,8 @@ export type OrderStatus =
   | "AUTHORIZED"
   | "VOIDED"
   | "REFUNDED"
+  | "PARTIALLY_REFUNDED"
+  | "PENDING_SETTLEMENT"
   | "DECLINED";
 
 export interface Order {
@@ -30,6 +36,11 @@ export interface Order {
    * Only present on synced reporting rows.
    */
   fee?: number;
+  /**
+   * Running total refunded from this capture (emulator partial refunds).
+   * amount − refundedAmount is what remains refundable.
+   */
+  refundedAmount?: number;
   /**
    * The genuine Orders v2 id, only when PayPal reported one
    * (paypal_reference_id_type === "ODR"). Synced reporting rows are
@@ -63,6 +74,11 @@ export interface BillingPlan {
   subscribers: number;
   status: PlanStatus;
   createdAt: string;
+  /**
+   * Trial period, when the plan has a TRIAL billing cycle: `price` (0 for
+   * free trials) charged once, then the REGULAR price after `days`.
+   */
+  trial?: { price: number; days: number };
 }
 
 export interface Subscriber {
@@ -75,6 +91,8 @@ export interface Subscriber {
   amount: number;
   currency: string;
   createdAt: string;
+  /** Set while the subscription is in its trial period (ISO date). */
+  trialEndsAt?: string;
 }
 
 // Webhook types
@@ -245,8 +263,10 @@ export const WEBHOOK_EVENTS = {
   CAPTURE_COMPLETED: "PAYMENT.CAPTURE.COMPLETED",
   CAPTURE_DENIED: "PAYMENT.CAPTURE.DENIED",
   CAPTURE_REFUNDED: "PAYMENT.CAPTURE.REFUNDED",
+  CAPTURE_PENDING: "PAYMENT.CAPTURE.PENDING",
   ORDER_APPROVED: "CHECKOUT.ORDER.APPROVED",
   SUBSCRIPTION_CREATED: "BILLING.SUBSCRIPTION.CREATED",
+  SUBSCRIPTION_UPDATED: "BILLING.SUBSCRIPTION.UPDATED",
   SUBSCRIPTION_ACTIVATED: "BILLING.SUBSCRIPTION.ACTIVATED",
   SUBSCRIPTION_REACTIVATED: "BILLING.SUBSCRIPTION.RE-ACTIVATED",
   SUBSCRIPTION_CANCELLED: "BILLING.SUBSCRIPTION.CANCELLED",

@@ -16,10 +16,15 @@
 
 import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
-import { getSubscriberById, updateSubscriberStatus } from "@/lib/sync-store";
+import {
+  getSubscriberById,
+  updateSubscriberStatus,
+  setSubscriberTrialEnd,
+} from "@/lib/sync-store";
 import { getSyncedPlans } from "@/lib/sync-store";
 import {
   getPayPalToken,
+  revisePayPalSubscription,
   suspendPayPalSubscription,
   cancelPayPalSubscription,
   activatePayPalSubscription,
@@ -85,6 +90,48 @@ async function lifecycleAction(
     return {
       success: false,
       error: err instanceof Error ? err.message : "Action failed",
+    };
+  }
+}
+
+/**
+ * Request a plan change (revise). Real semantics in both modes: the plan
+ * does NOT change yet — the returned approveUrl is where the buyer consents
+ * (offline: Studio's approval page; online: real PayPal).
+ */
+export async function reviseSubscriber(
+  subscriptionId: string,
+  planId: string,
+): Promise<SubscriberActionResult & { approveUrl?: string }> {
+  try {
+    if (await isOffline()) {
+      const res = await handleEmulatorRequest(
+        "POST",
+        ["v1", "billing", "subscriptions", subscriptionId, "revise"],
+        { plan_id: planId },
+      );
+      if (res.status !== 200) {
+        return { success: false, error: emulatorError(res.body) };
+      }
+      revalidatePath("/dashboard", "layout");
+      return {
+        success: true,
+        approveUrl: `/approve?token=${encodeURIComponent(subscriptionId)}`,
+      };
+    }
+
+    const token = await getPayPalToken();
+    const { approveUrl } = await revisePayPalSubscription(
+      token,
+      subscriptionId,
+      planId,
+    );
+    revalidatePath("/dashboard", "layout");
+    return { success: true, approveUrl: approveUrl ?? undefined };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Plan change failed",
     };
   }
 }
@@ -230,6 +277,51 @@ export async function fireRenewal(
     return {
       success: false,
       error: err instanceof Error ? err.message : "Renewal failed",
+    };
+  }
+}
+
+/**
+ * End the trial NOW (offline time travel): fires the first real
+ * PAYMENT.SALE.COMPLETED at the plan's regular price — the trial-to-paid
+ * conversion a handler must catch — clears the trial window, and advances
+ * the next billing date by one plan interval.
+ */
+export async function endTrialNow(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  if ("error" in checked) return { success: false, error: checked.error };
+  const { sub } = checked;
+
+  if (!sub.trialEndsAt) {
+    return { success: false, error: "This subscription is not in a trial." };
+  }
+
+  try {
+    const nextBilling = await advanceByPlanInterval(
+      sub.planId,
+      new Date().toISOString(),
+    );
+    await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
+    await setSubscriberTrialEnd(sub.id, null);
+
+    await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      id: sub.id,
+      type: "subscription",
+      amount: sub.amount,
+      currency: sub.currency,
+      customer: sub.email,
+      planId: sub.planId,
+      planName: sub.planName,
+    });
+
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Trial conversion failed",
     };
   }
 }

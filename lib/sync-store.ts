@@ -56,6 +56,8 @@ const ORDER_STATUSES: readonly Order["status"][] = [
   "AUTHORIZED",
   "VOIDED",
   "REFUNDED",
+  "PARTIALLY_REFUNDED",
+  "PENDING_SETTLEMENT",
   "DECLINED",
 ];
 const ORDER_INTENTS: readonly Order["intent"][] = ["CAPTURE", "AUTHORIZE"];
@@ -227,8 +229,8 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
       `DELETE FROM synced_transactions`,
       ...orders.map((o) => ({
         sql: `INSERT INTO synced_transactions
-                (id, status, amount, currency, fee, paypal_order_id, customer, customer_name, created_at, intent, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                (id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           o.id,
           o.status,
@@ -236,6 +238,7 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
           o.currency,
           o.fee ?? null,
           o.paypalOrderId ?? null,
+          o.refundedAmount ?? 0,
           o.customer,
           o.customerName ?? "",
           o.createdAt,
@@ -254,7 +257,7 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
  * double the bytes read on every scan for data nothing consumes.
  */
 const ORDER_COLUMNS =
-  "id, status, amount, currency, fee, paypal_order_id, customer, customer_name, created_at, intent";
+  "id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent";
 
 function rowToOrder(row: Row): Order {
   return {
@@ -263,6 +266,7 @@ function rowToOrder(row: Row): Order {
     amount: Number(row.amount),
     currency: String(row.currency),
     fee: row.fee == null ? undefined : Number(row.fee),
+    refundedAmount: Number(row.refunded_amount ?? 0) || undefined,
     paypalOrderId: row.paypal_order_id
       ? String(row.paypal_order_id)
       : undefined,
@@ -378,8 +382,9 @@ export async function getTransactionAggregates(): Promise<{
   const result = await db.execute(
     `SELECT
        currency,
-       COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED') THEN amount END), 0) AS gross,
-       COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount END), 0) AS refunded,
+       COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED') THEN amount END), 0) AS gross,
+       COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount
+                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN refunded_amount END), 0) AS refunded,
        COALESCE(-SUM(fee), 0) AS fees,
        COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
      FROM synced_transactions
@@ -414,8 +419,8 @@ export async function insertTransaction(order: Order): Promise<void> {
   await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_transactions
-            (id, status, amount, currency, fee, paypal_order_id, customer, customer_name, created_at, intent, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       order.id,
       order.status,
@@ -423,6 +428,7 @@ export async function insertTransaction(order: Order): Promise<void> {
       order.currency,
       order.fee ?? null,
       order.paypalOrderId ?? null,
+      order.refundedAmount ?? 0,
       order.customer,
       order.customerName ?? "",
       order.createdAt,
@@ -455,6 +461,19 @@ export async function setTransactionStatus(
   });
 }
 
+/** Record a refund: the new running total and the resulting status. */
+export async function setTransactionRefund(
+  id: string,
+  refundedAmount: number,
+  status: Order["status"],
+): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `UPDATE synced_transactions SET refunded_amount = ?, status = ? WHERE id = ?`,
+    args: [refundedAmount, status, id],
+  });
+}
+
 // ─── Plans ────────────────────────────────────────────────────────────────────
 
 export async function hasSyncedPlans(): Promise<boolean> {
@@ -474,8 +493,9 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
       ...plans.map((p) => ({
         sql: `INSERT INTO synced_plans
                 (id, name, description, price, currency,
-                 interval_unit, interval_count, subscribers, status, created_at, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 interval_unit, interval_count, subscribers, status,
+                 trial_price, trial_days, created_at, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           p.id,
           p.name,
@@ -486,6 +506,8 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
           p.intervalCount,
           p.subscribers,
           p.status,
+          p.trial?.price ?? null,
+          p.trial?.days ?? null,
           p.createdAt,
           JSON.stringify(p),
         ],
@@ -499,7 +521,8 @@ export async function getSyncedPlans(): Promise<BillingPlan[]> {
   await ensureSchema();
   const result = await db.execute(
     `SELECT id, name, description, price, currency, interval_unit,
-            interval_count, subscribers, status, created_at
+            interval_count, subscribers, status, trial_price, trial_days,
+            created_at
      FROM synced_plans ORDER BY created_at DESC`,
   );
   return result.rows.map(
@@ -514,8 +537,41 @@ export async function getSyncedPlans(): Promise<BillingPlan[]> {
       subscribers: Number(row.subscribers),
       status: parseEnum(row.status, PLAN_STATUSES, "INACTIVE"),
       createdAt: String(row.created_at),
+      ...(row.trial_days != null && {
+        trial: {
+          price: Number(row.trial_price ?? 0),
+          days: Number(row.trial_days),
+        },
+      }),
     }),
   );
+}
+
+/** Insert a single plan (emulator plan-create endpoint). */
+export async function insertPlan(plan: BillingPlan): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO synced_plans
+            (id, name, description, price, currency,
+             interval_unit, interval_count, subscribers, status,
+             trial_price, trial_days, created_at, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      plan.id,
+      plan.name,
+      plan.description,
+      plan.price,
+      plan.currency,
+      plan.interval,
+      plan.intervalCount,
+      plan.subscribers,
+      plan.status,
+      plan.trial?.price ?? null,
+      plan.trial?.days ?? null,
+      plan.createdAt,
+      JSON.stringify(plan),
+    ],
+  });
 }
 
 // ─── Webhook endpoints ────────────────────────────────────────────────────────
@@ -601,7 +657,7 @@ export async function removeWebhookEndpoint(id: string): Promise<void> {
 // PayPal has no list-all-subscribers API so this table is the only source.
 
 const SUBSCRIBER_COLUMNS =
-  "id, plan_id, plan_name, email, status, next_billing_date, amount, currency, created_at";
+  "id, plan_id, plan_name, email, status, next_billing_date, amount, currency, trial_ends_at, created_at";
 
 function rowToSubscriber(row: Row): Subscriber {
   return {
@@ -613,6 +669,7 @@ function rowToSubscriber(row: Row): Subscriber {
     nextBillingDate: String(row.next_billing_date),
     amount: Number(row.amount),
     currency: String(row.currency),
+    trialEndsAt: row.trial_ends_at ? String(row.trial_ends_at) : undefined,
     createdAt: String(row.created_at),
   };
 }
@@ -680,8 +737,8 @@ export async function upsertSubscriber(sub: Subscriber): Promise<void> {
   await db.execute({
     sql: `INSERT OR REPLACE INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
-             amount, currency, created_at, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             amount, currency, trial_ends_at, created_at, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       sub.id,
       sub.planId,
@@ -691,9 +748,36 @@ export async function upsertSubscriber(sub: Subscriber): Promise<void> {
       sub.nextBillingDate,
       sub.amount,
       sub.currency,
+      sub.trialEndsAt ?? null,
       sub.createdAt,
       JSON.stringify(sub),
     ],
+  });
+}
+
+/** Set or clear a subscriber's trial window. */
+export async function setSubscriberTrialEnd(
+  id: string,
+  trialEndsAt: string | null,
+): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `UPDATE subscribers SET trial_ends_at = ? WHERE id = ?`,
+    args: [trialEndsAt, id],
+  });
+}
+
+/** Apply a plan change (revise) to an existing subscriber. */
+export async function updateSubscriberPlan(
+  id: string,
+  plan: { planId: string; planName: string; amount: number; currency: string },
+): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `UPDATE subscribers
+          SET plan_id = ?, plan_name = ?, amount = ?, currency = ?
+          WHERE id = ?`,
+    args: [plan.planId, plan.planName, plan.amount, plan.currency, id],
   });
 }
 
@@ -792,7 +876,8 @@ export async function getCustomerSummariesPage(
       sql: `SELECT customer, currency,
               COUNT(*) AS orders,
               COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount END), 0) AS spend
+              COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0) AS spend
             FROM synced_transactions
             WHERE customer IN (${placeholders})
             GROUP BY customer, currency`,

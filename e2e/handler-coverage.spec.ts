@@ -33,9 +33,9 @@ test.describe("Handler coverage", () => {
     await expect(section).toBeVisible();
 
     // No forward target in the e2e environment → nothing can be covered,
-    // and all 9 critical types (of the 15 tracked) are gaps.
+    // and all 11 critical types (of the 17 tracked) are gaps.
     await expect(
-      section.getByText("0 of 15 event types covered · 9 critical gaps"),
+      section.getByText("0 of 17 event types covered · 11 critical gaps"),
     ).toBeVisible();
 
     // A seen-but-never-forwarded type explains what's missing

@@ -265,6 +265,16 @@ export function OrdersClient({
                       </td>
                       <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
                         {fmtCurrency(order.amount, order.currency)}
+                        {order.status === "PARTIALLY_REFUNDED" &&
+                          order.refundedAmount != null && (
+                            <p className="mt-0.5 text-[10px] font-normal text-zinc-500">
+                              {fmtCurrency(
+                                order.refundedAmount,
+                                order.currency,
+                              )}{" "}
+                              refunded
+                            </p>
+                          )}
                       </td>
                       <td className="px-5 py-4">
                         <Badge status={order.status} />
@@ -278,6 +288,8 @@ export function OrdersClient({
                             orderId={order.id}
                             status={order.status}
                             intent={order.intent}
+                            amount={order.amount}
+                            refundedAmount={order.refundedAmount}
                             offline={offline}
                           />
                         </td>

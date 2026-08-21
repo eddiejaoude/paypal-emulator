@@ -14,7 +14,11 @@
 
 import "server-only";
 
-import { upsertSubscriber, updateSubscriberStatus } from "@/lib/sync-store";
+import {
+  upsertSubscriber,
+  updateSubscriberStatus,
+  updateSubscriberPlan,
+} from "@/lib/sync-store";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 
@@ -95,6 +99,20 @@ export async function processWebhookEvent(
           createdAt,
         };
         await upsertSubscriber(sub);
+        break;
+      }
+      case WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED: {
+        // A plan change (revise) — re-map the local record to the plan the
+        // resource now carries. Entitlement re-mapping is the developer's
+        // handler's job; Studio just mirrors the subscription.
+        if (planId) {
+          await updateSubscriberPlan(subId, {
+            planId,
+            planName,
+            amount,
+            currency,
+          });
+        }
         break;
       }
       case WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED:

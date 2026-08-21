@@ -13,7 +13,11 @@
 
 import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
-import { setTransactionStatus } from "@/lib/sync-store";
+import {
+  setTransactionStatus,
+  setTransactionRefund,
+  getTransactionById,
+} from "@/lib/sync-store";
 import {
   getPayPalToken,
   capturePayPalOrder,
@@ -22,7 +26,12 @@ import {
   captureAuthorizationById,
   voidAuthorizationById,
 } from "@/lib/paypal-api";
-import { captureIdFor, authorizationIdFor } from "@/lib/emulator/events";
+import {
+  captureIdFor,
+  authorizationIdFor,
+  emitWebhook,
+} from "@/lib/emulator/events";
+import { WEBHOOK_EVENTS } from "@/types";
 import type { OrderStatus } from "@/types";
 
 export interface OrderActionResult {
@@ -62,15 +71,102 @@ export async function captureOrderAction(
   return run(orderId, (token) => capturePayPalOrder(token, orderId), null);
 }
 
-/** Refund a completed payment by its capture id. Terminal. */
+/**
+ * Refund a captured payment, fully or partially. `amount` omitted refunds
+ * whatever remains. Offline the emulator tracks the running total; online
+ * the state is mirrored locally so the table updates immediately.
+ */
 export async function refundOrderAction(
   orderId: string,
+  amount?: number,
 ): Promise<OrderActionResult> {
-  return run(
-    orderId,
-    (token) => refundCaptureById(token, captureIdFor(orderId)),
-    "REFUNDED",
-  );
+  try {
+    const order = await getTransactionById(orderId);
+    if (!order) return { success: false, error: "Order not found" };
+
+    const token = await getPayPalToken();
+    await refundCaptureById(
+      token,
+      captureIdFor(orderId),
+      amount != null
+        ? { value: amount.toFixed(2), currencyCode: order.currency }
+        : undefined,
+    );
+
+    if (!(await isOffline())) {
+      const already = order.refundedAmount ?? 0;
+      const refunded = Math.min(
+        order.amount,
+        already + (amount ?? order.amount - already),
+      );
+      await setTransactionRefund(
+        orderId,
+        refunded,
+        refunded >= order.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+      );
+    }
+
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Action failed",
+    };
+  }
+}
+
+/**
+ * Resolve a PENDING_SETTLEMENT (eCheck) capture — offline time travel
+ * standing in for the days a real eCheck takes to clear. "complete" fires
+ * PAYMENT.CAPTURE.COMPLETED (fulfil now); "deny" fires
+ * PAYMENT.CAPTURE.DENIED (the money never arrived).
+ */
+export async function settleCaptureAction(
+  orderId: string,
+  outcome: "complete" | "deny",
+): Promise<OrderActionResult> {
+  if (!(await isOffline())) {
+    return {
+      success: false,
+      error:
+        "Settlement time-travel is offline-only — real eChecks settle on PayPal's clock.",
+    };
+  }
+  try {
+    const order = await getTransactionById(orderId);
+    if (!order) return { success: false, error: "Order not found" };
+    if (order.status !== "PENDING_SETTLEMENT") {
+      return {
+        success: false,
+        error: `Nothing to settle — status is ${order.status}`,
+      };
+    }
+
+    const resource = {
+      id: order.id,
+      type: "order" as const,
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId: captureIdFor(order.id),
+    };
+    if (outcome === "complete") {
+      await setTransactionStatus(orderId, "COMPLETED");
+      await emitWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource);
+    } else {
+      await setTransactionStatus(orderId, "DECLINED");
+      await emitWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, resource);
+    }
+
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Action failed",
+    };
+  }
 }
 
 /** Authorize an approved AUTHORIZE-intent order (reserve funds). */

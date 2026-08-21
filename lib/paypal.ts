@@ -170,8 +170,16 @@ export const listSubscribers = cache(async (): Promise<Subscriber[]> => {
 function spendByCurrency(orders: Order[]): CurrencyTotal[] {
   const totals = new Map<string, number>();
   for (const o of orders) {
-    if (o.status !== "COMPLETED" || o.amount <= 0) continue;
-    totals.set(o.currency, (totals.get(o.currency) ?? 0) + o.amount);
+    if (o.amount <= 0) continue;
+    // Completed money counts; partially refunded counts what was kept.
+    const kept =
+      o.status === "COMPLETED"
+        ? o.amount
+        : o.status === "PARTIALLY_REFUNDED"
+          ? o.amount - (o.refundedAmount ?? 0)
+          : 0;
+    if (kept <= 0) continue;
+    totals.set(o.currency, (totals.get(o.currency) ?? 0) + kept);
   }
   return Array.from(totals, ([currency, total]) => ({ currency, total })).sort(
     (a, b) => b.total - a.total,
@@ -603,6 +611,27 @@ function buildTimeline(
         : "Reported reversed/refunded by PayPal (status V)",
       timestamp: order.createdAt,
       type: "error",
+    });
+  } else if (order.status === "PARTIALLY_REFUNDED") {
+    events.push({
+      label: "Payment captured",
+      detail: `${fmtCurrency(order.amount, order.currency)} captured`,
+      timestamp: order.createdAt,
+      type: "success",
+    });
+    events.push({
+      label: "Partially refunded",
+      detail: `${fmtCurrency(order.refundedAmount ?? 0, order.currency)} of ${fmtCurrency(order.amount, order.currency)} refunded so far`,
+      timestamp: order.createdAt,
+      type: "error",
+    });
+  } else if (order.status === "PENDING_SETTLEMENT") {
+    events.push({
+      label: "Capture pending settlement",
+      detail:
+        "Accepted (201) but the funds have not settled — eCheck-style. Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
+      timestamp: order.createdAt,
+      type: "info",
     });
   } else if (order.status === "VOIDED") {
     events.push({

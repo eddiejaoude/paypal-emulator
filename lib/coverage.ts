@@ -69,6 +69,12 @@ const TRACKED_EVENTS: Array<{
     simulatable: true,
   },
   {
+    type: WEBHOOK_EVENTS.CAPTURE_PENDING,
+    description: "Money not settled yet (eCheck) — do NOT fulfil on the 201",
+    critical: true,
+    simulatable: true,
+  },
+  {
     type: WEBHOOK_EVENTS.ORDER_APPROVED,
     description: "Buyer approved — capture server-side to complete payment",
     critical: false,
@@ -96,6 +102,12 @@ const TRACKED_EVENTS: Array<{
     type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
     description: "Billing paused — flag the account",
     critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,
+    description: "Plan changed (revise) — re-map entitlements",
+    critical: true,
     simulatable: true,
   },
   {
