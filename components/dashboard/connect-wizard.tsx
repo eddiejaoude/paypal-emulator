@@ -199,6 +199,8 @@ PAYPAL_CLIENT_SECRET=studio-mock`;
 
   const fetchClient = `// lib/paypal-offline.ts — one tiny client that works against the emulator
 // AND PayPal. Only PAYPAL_API_BASE changes between offline and live.
+import { randomUUID } from "node:crypto";
+
 const API = process.env.PAYPAL_API_BASE ?? "https://api-m.sandbox.paypal.com";
 
 async function token(): Promise<string> {
@@ -214,7 +216,9 @@ async function token(): Promise<string> {
     },
     body: "grant_type=client_credentials",
   });
-
+  if (!res.ok) {
+    throw new Error(\`PayPal auth failed (\${res.status}): \${await res.text()}\`);
+  }
   const data = (await res.json()) as { access_token: string };
   return data.access_token;
 }
@@ -225,20 +229,33 @@ export async function createOrder(value: string, currency = "USD") {
     headers: {
       Authorization: \`Bearer \${await token()}\`,
       "Content-Type": "application/json",
+      // Idempotency: if you retry this call, reuse the SAME id — PayPal then
+      // returns the original order instead of creating a duplicate.
+      "PayPal-Request-Id": randomUUID(),
     },
     body: JSON.stringify({
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: currency, value } }],
     }),
   });
+  if (!res.ok) {
+    throw new Error(\`Create order failed (\${res.status}): \${await res.text()}\`);
+  }
   return res.json();
 }
 
 export async function captureOrder(orderId: string) {
   const res = await fetch(\`\${API}/v2/checkout/orders/\${orderId}/capture\`, {
     method: "POST",
-    headers: { Authorization: \`Bearer \${await token()}\` },
+    headers: {
+      Authorization: \`Bearer \${await token()}\`,
+      "Content-Type": "application/json",
+      "PayPal-Request-Id": randomUUID(),
+    },
   });
+  if (!res.ok) {
+    throw new Error(\`Capture failed (\${res.status}): \${await res.text()}\`);
+  }
   return res.json();
 }`;
 

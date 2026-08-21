@@ -95,25 +95,37 @@ const magicAmounts = [
   },
 ];
 
+/**
+ * From PayPal's card-testing docs (developer.paypal.com/tools/sandbox/
+ * card-testing). These apply to card payments (Expanded/Advanced Checkout
+ * card fields) in sandbox. Declines are NOT simulated with special card
+ * numbers — PayPal uses rejection triggers typed into the cardholder-name
+ * field instead (see the second table).
+ */
 const testCards = [
   {
     label: "Successful payment",
-    description: "Card that completes successfully",
-    value: "4111 1111 1111 1111",
+    description: "Documented sandbox Visa test card — any future expiry",
+    value: "4012 0000 3333 0026",
     tag: "VISA",
   },
   {
-    label: "Insufficient funds",
-    description: "Triggers a DECLINED response",
-    value: "4000 0000 0000 0002",
+    label: "Successful payment",
+    description: "Documented sandbox Visa test card — any future expiry",
+    value: "4012 8888 8888 1881",
     tag: "VISA",
   },
-  {
-    label: "Authentication required",
-    description: "Triggers 3D Secure / payer action flow",
-    value: "4868 7191 3660 8704",
-    tag: "VISA",
-  },
+];
+
+/**
+ * Rejection triggers — typed into the First Name / Name on Card field of a
+ * sandbox card payment to simulate that processor decline.
+ */
+const rejectionTriggers = [
+  { value: "CCREJECT-REFUSED", label: "Card refused by the processor" },
+  { value: "CCREJECT-IF", label: "Insufficient funds" },
+  { value: "CCREJECT-EC", label: "Expired card" },
+  { value: "CCREJECT-SF", label: "Suspected fraud" },
 ];
 
 export default async function SandboxPage({
@@ -432,7 +444,9 @@ export default async function SandboxPage({
             </table>
             <div className="border-t border-zinc-800 px-5 py-3">
               <p className="text-xs text-zinc-500">
-                Use any future expiry date and any 3-digit CVV. Full list at{" "}
+                For card payments (Expanded Checkout card fields) in sandbox.
+                Use any future expiry date and any 3-digit CVV. Full per-network
+                list and 3D Secure test cards at{" "}
                 <a
                   href="https://developer.paypal.com/tools/sandbox/card-testing/"
                   target="_blank"
@@ -441,6 +455,45 @@ export default async function SandboxPage({
                 >
                   developer.paypal.com/tools/sandbox/card-testing
                 </a>
+              </p>
+            </div>
+          </div>
+
+          <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            Simulating Declines — Rejection Triggers
+          </h2>
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Trigger
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                    Simulates
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {rejectionTriggers.map((rt) => (
+                  <tr
+                    key={rt.value}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                      {rt.value}
+                    </td>
+                    <td className="px-5 py-4 text-zinc-300">{rt.label}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="border-t border-zinc-800 px-5 py-3">
+              <p className="text-xs text-zinc-500">
+                PayPal simulates card declines with triggers typed into the
+                cardholder&apos;s <strong>First Name / Name on Card</strong>{" "}
+                field — not with special card numbers. Applies to sandbox card
+                payments only.
               </p>
             </div>
           </div>

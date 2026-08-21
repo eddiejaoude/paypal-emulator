@@ -27,7 +27,8 @@ Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and 
 
 ```bash
 # First call: 429. Same id again: succeeds. Same id a third time: replays the 201.
-curl -X POST $BASE/v2/checkout/orders/$ID/capture \
+# -i prints the status line and headers so you can watch each outcome.
+curl -i -X POST $BASE/v2/checkout/orders/$ID/capture \
   -H "PayPal-Request-Id: order-attempt-1" \
   -H "Authorization: Bearer $TOKEN"
 ```
