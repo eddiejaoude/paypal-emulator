@@ -8,17 +8,19 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "next dev -p 2999",
+    "dev": "next dev -p 2999 -H 127.0.0.1",
     "build": "next build",
-    "start": "next start -p 2999",
+    "start": "next start -p 2999 -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "test:ui": "playwright test --ui",
+    "test:unit": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky",
     "postinstall": "node scripts/postinstall.cjs",
+    "tunnel:install": "node scripts/postinstall.cjs --install",
     "set-repo-url": "node scripts/set-repo-url.mjs"
   },
   "dependencies": {
@@ -28,7 +30,8 @@
     "@next/mdx": "^16.3.1",
     "@types/mdx": "^2.0.14",
     "cloudflared": "^0.7.1",
-    "next": "16.2.9",
+    "geist": "^1.7.2",
+    "next": "^16.3.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "remark-gfm": "^4.0.1",
@@ -41,10 +44,11 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.9",
+    "eslint-config-next": "^16.3.1",
     "husky": "^9.1.7",
     "prettier": "3.8.4",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.11"
   }
 }
