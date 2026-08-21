@@ -76,6 +76,18 @@ export function fmtCurrency(amount: number, currency: string): string {
   );
 }
 
+/**
+ * "US$1,234.00 + €56.00" — one formatted amount per currency, never a
+ * cross-currency sum. Empty list renders as a zero in the fallback currency.
+ */
+export function fmtCurrencyList(
+  totals: Array<{ currency: string; total: number }>,
+  fallbackCurrency = "USD",
+): string {
+  if (totals.length === 0) return fmtCurrency(0, fallbackCurrency);
+  return totals.map((t) => fmtCurrency(t.total, t.currency)).join(" + ");
+}
+
 /** "1.2s" | "850ms" — elapsed time between two ISO strings. */
 export function fmtDuration(
   startedAt: string,

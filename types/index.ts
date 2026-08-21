@@ -24,13 +24,28 @@ export interface Order {
   customer: string;
   /** Payer's display name, when the API provided one. Presentation only. */
   customerName?: string;
+  /**
+   * PayPal's fee for this transaction, signed as reported by Transaction
+   * Search (negative when deducted, positive when reversed by a refund).
+   * Only present on synced reporting rows.
+   */
+  fee?: number;
+  /**
+   * The genuine Orders v2 id, only when PayPal reported one
+   * (paypal_reference_id_type === "ODR"). Synced reporting rows are
+   * transactions/captures — their `id` is NOT an order id.
+   */
+  paypalOrderId?: string;
   createdAt: string;
   intent: "CAPTURE" | "AUTHORIZE";
 }
 
 // Subscription / billing types
 export type PlanStatus = "ACTIVE" | "INACTIVE";
+// APPROVAL_PENDING = created, awaiting buyer approval (PayPal's real
+// post-create status — activation only happens after the buyer approves).
 export type SubscriptionStatus =
+  | "APPROVAL_PENDING"
   | "ACTIVE"
   | "SUSPENDED"
   | "CANCELLED"
@@ -152,23 +167,45 @@ export interface TunnelState {
   webhookError: string | null;
 }
 
+/** A per-currency total. Amounts in different currencies are never added. */
+export interface CurrencyTotal {
+  currency: string;
+  total: number;
+}
+
 // Customer — derived by joining Orders + Subscribers on email
 export interface Customer {
   email: string;
   orders: Order[];
   subscriptions: Subscriber[];
-  totalSpend: number; // sum of COMPLETED order amounts
-  currency: string;
+  /** COMPLETED order totals, one entry per currency, largest first. */
+  spend: CurrencyTotal[];
   firstSeen: string; // earliest createdAt across orders + subscriptions
+}
+
+/**
+ * Per-currency revenue breakdown.
+ *   gross    — all successfully captured payments, incl. later-refunded ones
+ *   refunded — captured payments PayPal reports as reversed/refunded
+ *   fees     — PayPal fees kept (known only for synced reporting rows)
+ *   net      — gross − refunded − fees
+ */
+export interface CurrencyBreakdown {
+  currency: string;
+  gross: number;
+  refunded: number;
+  fees: number;
+  net: number;
 }
 
 // Overview stats
 export interface DashboardStats {
-  totalRevenue: number;
-  successfulOrders: number;
+  /** One entry per currency, largest gross first — never summed together. */
+  revenue: CurrencyBreakdown[];
+  /** Payments currently in COMPLETED (refunded ones are not counted). */
+  completedPayments: number;
   activeSubscriptions: number;
   webhookSuccessRate: number;
-  currency: string;
 }
 
 // Sidebar activity feed item
@@ -193,6 +230,7 @@ export const WEBHOOK_EVENTS = {
   CAPTURE_DENIED: "PAYMENT.CAPTURE.DENIED",
   CAPTURE_REFUNDED: "PAYMENT.CAPTURE.REFUNDED",
   ORDER_APPROVED: "CHECKOUT.ORDER.APPROVED",
+  SUBSCRIPTION_CREATED: "BILLING.SUBSCRIPTION.CREATED",
   SUBSCRIPTION_ACTIVATED: "BILLING.SUBSCRIPTION.ACTIVATED",
   SUBSCRIPTION_REACTIVATED: "BILLING.SUBSCRIPTION.RE-ACTIVATED",
   SUBSCRIPTION_CANCELLED: "BILLING.SUBSCRIPTION.CANCELLED",

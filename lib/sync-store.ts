@@ -11,7 +11,14 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { db, ensureSchema } from "./db";
-import type { Order, BillingPlan, WebhookEndpoint, Subscriber } from "@/types";
+import type {
+  Order,
+  BillingPlan,
+  WebhookEndpoint,
+  Subscriber,
+  CurrencyBreakdown,
+  CurrencyTotal,
+} from "@/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -60,6 +67,7 @@ const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
   "DAY",
 ];
 const SUBSCRIBER_STATUSES: readonly Subscriber["status"][] = [
+  "APPROVAL_PENDING",
   "ACTIVE",
   "SUSPENDED",
   "CANCELLED",
@@ -166,6 +174,40 @@ export async function setDataSource(value: DataSource): Promise<void> {
   await setConfig("data_source", value);
 }
 
+// ─── Studio-owned tunnel webhooks ─────────────────────────────────────────────
+//
+// Ids of the PayPal webhook endpoints Studio itself registered for its
+// Quick Tunnel, persisted so cleanup across restarts can prove ownership.
+// Cleanup must NEVER key off the URL shape (*.trycloudflare.com) alone —
+// teammates and other tools use Quick Tunnels against the same PayPal app,
+// and deleting their endpoints breaks them silently.
+
+const TUNNEL_WEBHOOKS_KEY = "studio_tunnel_webhook_ids";
+
+export async function getOwnedTunnelWebhookIds(): Promise<string[]> {
+  const v = await getConfig(TUNNEL_WEBHOOKS_KEY, "[]");
+  try {
+    const arr: unknown = JSON.parse(v);
+    return Array.isArray(arr) ? arr.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function addOwnedTunnelWebhookId(id: string): Promise<void> {
+  const ids = await getOwnedTunnelWebhookIds();
+  if (!ids.includes(id)) ids.push(id);
+  await setConfig(TUNNEL_WEBHOOKS_KEY, JSON.stringify(ids));
+}
+
+export async function removeOwnedTunnelWebhookId(id: string): Promise<void> {
+  const ids = await getOwnedTunnelWebhookIds();
+  await setConfig(
+    TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify(ids.filter((x) => x !== id)),
+  );
+}
+
 // ─── Transactions ─────────────────────────────────────────────────────────────
 
 export async function hasSyncedTransactions(): Promise<boolean> {
@@ -185,13 +227,15 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
       `DELETE FROM synced_transactions`,
       ...orders.map((o) => ({
         sql: `INSERT INTO synced_transactions
-                (id, status, amount, currency, customer, customer_name, created_at, intent, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                (id, status, amount, currency, fee, paypal_order_id, customer, customer_name, created_at, intent, raw)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           o.id,
           o.status,
           o.amount,
           o.currency,
+          o.fee ?? null,
+          o.paypalOrderId ?? null,
           o.customer,
           o.customerName ?? "",
           o.createdAt,
@@ -210,7 +254,7 @@ export async function replaceTransactions(orders: Order[]): Promise<void> {
  * double the bytes read on every scan for data nothing consumes.
  */
 const ORDER_COLUMNS =
-  "id, status, amount, currency, customer, customer_name, created_at, intent";
+  "id, status, amount, currency, fee, paypal_order_id, customer, customer_name, created_at, intent";
 
 function rowToOrder(row: Row): Order {
   return {
@@ -218,6 +262,10 @@ function rowToOrder(row: Row): Order {
     status: parseEnum(row.status, ORDER_STATUSES, "PENDING"),
     amount: Number(row.amount),
     currency: String(row.currency),
+    fee: row.fee == null ? undefined : Number(row.fee),
+    paypalOrderId: row.paypal_order_id
+      ? String(row.paypal_order_id)
+      : undefined,
     customer: String(row.customer),
     customerName: row.customer_name ? String(row.customer_name) : undefined,
     createdAt: String(row.created_at),
@@ -306,28 +354,55 @@ export async function countTransactions(
 }
 
 /**
- * Dashboard aggregates computed in SQL, so the overview never has to load the
- * whole table just to sum revenue.
+ * Dashboard aggregates computed in SQL, per currency — amounts in different
+ * currencies are never added together.
+ *
+ * Row semantics (matching what PayPal's Transaction Search reports):
+ *   gross    — positive COMPLETED + REFUNDED rows: everything that was
+ *              successfully captured, including captures refunded later
+ *   refunded — positive REFUNDED rows (Transaction Search flips a reversed
+ *              capture's status to V). The reversal's own negative row is
+ *              deliberately NOT counted — that would double-count the refund.
+ *   fees     — PayPal fees kept: fee is stored signed (negative when
+ *              deducted, positive when reversed), so -SUM(fee) is fees paid.
+ *   net      — gross − refunded − fees.
+ *
+ * Known limitation: Transaction Search only flips the status on a full
+ * reversal, so partial refunds are not reflected in `refunded`.
  */
 export async function getTransactionAggregates(): Promise<{
-  totalRevenue: number;
-  successfulOrders: number;
-  currency: string;
+  revenue: CurrencyBreakdown[];
+  completedPayments: number;
 }> {
   await ensureSchema();
   const result = await db.execute(
     `SELECT
-       COALESCE(SUM(CASE WHEN status = 'COMPLETED' THEN amount END), 0) AS revenue,
-       COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END) AS completed,
-       (SELECT currency FROM synced_transactions ORDER BY created_at DESC LIMIT 1) AS currency
-     FROM synced_transactions`,
+       currency,
+       COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED') THEN amount END), 0) AS gross,
+       COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount END), 0) AS refunded,
+       COALESCE(-SUM(fee), 0) AS fees,
+       COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
+     FROM synced_transactions
+     GROUP BY currency
+     ORDER BY gross DESC`,
   );
-  const row = result.rows[0];
-  return {
-    totalRevenue: Number(row?.revenue ?? 0),
-    successfulOrders: Number(row?.completed ?? 0),
-    currency: row?.currency ? String(row.currency) : "USD",
-  };
+
+  let completedPayments = 0;
+  const revenue: CurrencyBreakdown[] = [];
+  for (const row of result.rows) {
+    const gross = Number(row.gross ?? 0);
+    const refunded = Number(row.refunded ?? 0);
+    const fees = Number(row.fees ?? 0);
+    completedPayments += Number(row.completed ?? 0);
+    revenue.push({
+      currency: String(row.currency),
+      gross,
+      refunded,
+      fees,
+      net: gross - refunded - fees,
+    });
+  }
+  return { revenue, completedPayments };
 }
 
 /**
@@ -339,13 +414,15 @@ export async function insertTransaction(order: Order): Promise<void> {
   await ensureSchema();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_transactions
-            (id, status, amount, currency, customer, customer_name, created_at, intent, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, status, amount, currency, fee, paypal_order_id, customer, customer_name, created_at, intent, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       order.id,
       order.status,
       order.amount,
       order.currency,
+      order.fee ?? null,
+      order.paypalOrderId ?? null,
       order.customer,
       order.customerName ?? "",
       order.createdAt,
@@ -523,41 +600,10 @@ export async function removeWebhookEndpoint(id: string): Promise<void> {
 // Populated in real time from BILLING.SUBSCRIPTION.* webhook events.
 // PayPal has no list-all-subscribers API so this table is the only source.
 
-export async function getSubscribers(): Promise<Subscriber[]> {
-  await ensureSchema();
-  const result = await db.execute(
-    `SELECT id, plan_id, plan_name, email, status, next_billing_date,
-            amount, currency, created_at
-     FROM subscribers ORDER BY created_at DESC`,
-  );
-  return result.rows.map(
-    (row): Subscriber => ({
-      id: String(row.id),
-      planId: String(row.plan_id),
-      planName: String(row.plan_name),
-      email: String(row.email),
-      status: parseEnum(row.status, SUBSCRIBER_STATUSES, "PENDING"),
-      nextBillingDate: String(row.next_billing_date),
-      amount: Number(row.amount),
-      currency: String(row.currency),
-      createdAt: String(row.created_at),
-    }),
-  );
-}
+const SUBSCRIBER_COLUMNS =
+  "id, plan_id, plan_name, email, status, next_billing_date, amount, currency, created_at";
 
-/** Look up a single subscriber by subscription id, or null. */
-export async function getSubscriberById(
-  id: string,
-): Promise<Subscriber | null> {
-  await ensureSchema();
-  const result = await db.execute({
-    sql: `SELECT id, plan_id, plan_name, email, status, next_billing_date,
-                 amount, currency, created_at
-          FROM subscribers WHERE id = ? LIMIT 1`,
-    args: [id],
-  });
-  const row = result.rows[0];
-  if (!row) return null;
+function rowToSubscriber(row: Row): Subscriber {
   return {
     id: String(row.id),
     planId: String(row.plan_id),
@@ -569,6 +615,48 @@ export async function getSubscriberById(
     currency: String(row.currency),
     createdAt: String(row.created_at),
   };
+}
+
+/** All subscribers newest-first, optionally capped (LIMIT in SQL). */
+export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
+  await ensureSchema();
+  const result = limit
+    ? await db.execute({
+        sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
+              ORDER BY created_at DESC LIMIT ?`,
+        args: [limit],
+      })
+    : await db.execute(
+        `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers ORDER BY created_at DESC`,
+      );
+  return result.rows.map(rowToSubscriber);
+}
+
+/** One customer's subscriptions, newest first (uses idx_sub_email). */
+export async function getSubscribersByEmail(
+  email: string,
+): Promise<Subscriber[]> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
+          WHERE email = ? ORDER BY created_at DESC`,
+    args: [email],
+  });
+  return result.rows.map(rowToSubscriber);
+}
+
+/** Look up a single subscriber by subscription id, or null. */
+export async function getSubscriberById(
+  id: string,
+): Promise<Subscriber | null> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT ${SUBSCRIBER_COLUMNS}
+          FROM subscribers WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  return row ? rowToSubscriber(row) : null;
 }
 
 export async function hasSubscribers(): Promise<boolean> {
@@ -632,6 +720,130 @@ export async function updateSubscriberStatus(
 export async function clearSubscribers(): Promise<void> {
   await ensureSchema();
   await db.execute(`DELETE FROM subscribers`);
+}
+
+// ─── Customers (SQL-side join of transactions + subscribers) ─────────────────
+//
+// A "customer" is an email that appears on a transaction or a subscription.
+// The join, pagination, and per-currency spend all happen in SQL (backed by
+// idx_st_customer / idx_sub_email) so the Customers page never loads whole
+// tables into memory.
+
+export interface CustomerSummary {
+  email: string;
+  orderCount: number;
+  completedOrderCount: number;
+  activePlanNames: string[];
+  /** COMPLETED order totals per currency, largest first. */
+  spend: CurrencyTotal[];
+  firstSeen: string;
+  lastActive: string;
+}
+
+const CUSTOMER_EMAILS_CTE = `
+  WITH people AS (
+    SELECT customer AS email, created_at FROM synced_transactions WHERE customer <> ''
+    UNION ALL
+    SELECT email, created_at FROM subscribers WHERE email <> ''
+  )`;
+
+export async function countCustomers(): Promise<number> {
+  await ensureSchema();
+  const result = await db.execute(
+    `${CUSTOMER_EMAILS_CTE} SELECT COUNT(DISTINCT email) AS count FROM people`,
+  );
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+export async function getCustomerSummariesPage(
+  limit: number,
+  offset: number,
+): Promise<CustomerSummary[]> {
+  await ensureSchema();
+
+  const pageResult = await db.execute({
+    sql: `${CUSTOMER_EMAILS_CTE}
+      SELECT email, MIN(created_at) AS first_seen, MAX(created_at) AS last_active
+      FROM people GROUP BY email
+      ORDER BY first_seen DESC
+      LIMIT ? OFFSET ?`,
+    args: [limit, offset],
+  });
+
+  const summaries = new Map<string, CustomerSummary>();
+  for (const row of pageResult.rows) {
+    summaries.set(String(row.email), {
+      email: String(row.email),
+      orderCount: 0,
+      completedOrderCount: 0,
+      activePlanNames: [],
+      spend: [],
+      firstSeen: String(row.first_seen),
+      lastActive: String(row.last_active),
+    });
+  }
+  if (summaries.size === 0) return [];
+
+  const emails = Array.from(summaries.keys());
+  const placeholders = emails.map(() => "?").join(", ");
+
+  const [txResult, subResult] = await Promise.all([
+    db.execute({
+      sql: `SELECT customer, currency,
+              COUNT(*) AS orders,
+              COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
+              COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount END), 0) AS spend
+            FROM synced_transactions
+            WHERE customer IN (${placeholders})
+            GROUP BY customer, currency`,
+      args: emails,
+    }),
+    db.execute({
+      sql: `SELECT email, plan_name, status FROM subscribers
+            WHERE email IN (${placeholders})`,
+      args: emails,
+    }),
+  ]);
+
+  for (const row of txResult.rows) {
+    const summary = summaries.get(String(row.customer));
+    if (!summary) continue;
+    summary.orderCount += Number(row.orders ?? 0);
+    summary.completedOrderCount += Number(row.completed ?? 0);
+    const spend = Number(row.spend ?? 0);
+    if (spend > 0) {
+      summary.spend.push({ currency: String(row.currency), total: spend });
+    }
+  }
+  for (const row of subResult.rows) {
+    const summary = summaries.get(String(row.email));
+    if (!summary) continue;
+    if (String(row.status) === "ACTIVE") {
+      summary.activePlanNames.push(String(row.plan_name));
+    }
+  }
+  for (const summary of summaries.values()) {
+    summary.spend.sort((a, b) => b.total - a.total);
+  }
+
+  return Array.from(summaries.values());
+}
+
+/** All of one customer's transactions and subscriptions, newest first. */
+export async function getCustomerRecords(email: string): Promise<{
+  orders: Order[];
+  subscribers: Subscriber[];
+}> {
+  await ensureSchema();
+  const [txResult, subscribers] = await Promise.all([
+    db.execute({
+      sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
+            WHERE customer = ? ORDER BY created_at DESC`,
+      args: [email],
+    }),
+    getSubscribersByEmail(email),
+  ]);
+  return { orders: txResult.rows.map(rowToOrder), subscribers };
 }
 
 // ─── Sync run history ─────────────────────────────────────────────────────────

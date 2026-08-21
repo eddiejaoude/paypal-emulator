@@ -15,11 +15,12 @@ function hoursAgo(h: number): string {
 }
 
 export const mockStats: DashboardStats = {
-  totalRevenue: 24863.5,
-  successfulOrders: 312,
+  revenue: [
+    { currency: "USD", gross: 24863.5, refunded: 0, fees: 0, net: 24863.5 },
+  ],
+  completedPayments: 312,
   activeSubscriptions: 546,
   webhookSuccessRate: 98.2,
-  currency: "USD",
 };
 
 export const mockOrders: Order[] = [

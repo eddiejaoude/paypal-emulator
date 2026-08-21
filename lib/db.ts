@@ -71,17 +71,20 @@ export async function ensureSchema(): Promise<void> {
       // Synced PayPal transactions (used by Orders page).
       // customer = payer email (identity/join key); customer_name = display name.
       `CREATE TABLE IF NOT EXISTS synced_transactions (
-        id            TEXT PRIMARY KEY,
-        status        TEXT NOT NULL,
-        amount        REAL NOT NULL,
-        currency      TEXT NOT NULL,
-        customer      TEXT NOT NULL DEFAULT '',
-        customer_name TEXT NOT NULL DEFAULT '',
-        created_at    TEXT NOT NULL,
-        intent        TEXT NOT NULL DEFAULT 'CAPTURE',
-        raw           TEXT NOT NULL DEFAULT '{}'
+        id              TEXT PRIMARY KEY,
+        status          TEXT NOT NULL,
+        amount          REAL NOT NULL,
+        currency        TEXT NOT NULL,
+        fee             REAL,
+        paypal_order_id TEXT,
+        customer        TEXT NOT NULL DEFAULT '',
+        customer_name   TEXT NOT NULL DEFAULT '',
+        created_at      TEXT NOT NULL,
+        intent          TEXT NOT NULL DEFAULT 'CAPTURE',
+        raw             TEXT NOT NULL DEFAULT '{}'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
 
       // Synced billing plans (used by Subscriptions page)
       `CREATE TABLE IF NOT EXISTS synced_plans (
@@ -129,6 +132,7 @@ export async function ensureSchema(): Promise<void> {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_sub_plan_id    ON subscribers (plan_id)`,
       `CREATE INDEX IF NOT EXISTS idx_sub_created_at ON subscribers (created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_sub_email      ON subscribers (email)`,
 
       // Disputes — offline-simulated Customer Disputes v1 records
       `CREATE TABLE IF NOT EXISTS disputes (
@@ -197,6 +201,19 @@ export async function ensureSchema(): Promise<void> {
   try {
     await db.execute(
       `ALTER TABLE synced_transactions ADD COLUMN customer_name TEXT NOT NULL DEFAULT ''`,
+    );
+  } catch {
+    // Column already exists — no-op
+  }
+  // Migration: PayPal fee + genuine order reference on synced transactions
+  try {
+    await db.execute(`ALTER TABLE synced_transactions ADD COLUMN fee REAL`);
+  } catch {
+    // Column already exists — no-op
+  }
+  try {
+    await db.execute(
+      `ALTER TABLE synced_transactions ADD COLUMN paypal_order_id TEXT`,
     );
   } catch {
     // Column already exists — no-op
