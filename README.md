@@ -176,6 +176,8 @@ This is where Studio shines. The full flow:
 
 No Cloudflare account needed. The tunnel URL changes on each restart (Quick Tunnels are ephemeral), but Studio re-registers it with PayPal automatically.
 
+The tunnel also **self-heals**: brief network drops are absorbed by cloudflared itself, and if the process dies outright (crash, machine sleep), Studio respawns it with backoff — up to 8 attempts over ~2 minutes — and re-registers the webhook on the fresh URL. The header chip shows an amber **"Tunnel reconnecting…"** state while this happens, and turns into a clear error if recovery gives up. Events PayPal sends during the downtime window don't reach Studio (they remain visible on PayPal's side).
+
 ### Firing test events from the Sandbox
 
 The **Sandbox** page lets you make real API calls and test your webhook handler without needing to trigger a full payment flow:

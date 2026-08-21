@@ -351,13 +351,17 @@ const WEBHOOK_PATH = "/api/webhooks/paypal";
 
 /**
  * Spawns a Cloudflare Quick Tunnel via the `startTunnel` server action, which:
- *   1. Runs `cloudflared tunnel --url http://localhost:2999`
+ *   1. Runs `cloudflared tunnel --url http://127.0.0.1:2999`
  *   2. Parses stdout/stderr for the trycloudflare.com URL
  *   3. Registers the URL as a PayPal webhook (if credentials are set)
  *   4. Stores the webhook ID for cleanup on stop
  *
- * The cloudflared binary is downloaded automatically by the postinstall
- * script — no system install required.
+ * The cloudflared binary is an opt-in download (`npm run tunnel:install`).
+ *
+ * If the tunnel process dies mid-session, the server respawns it with
+ * backoff and re-registers the webhook (lib/tunnel.ts) — the chip polls
+ * status while the tunnel is up or recovering so that whole recovery is
+ * visible here without any user interaction.
  */
 function TunnelToggle() {
   const [tunnel, setTunnel] = useState<TunnelState>({
@@ -366,6 +370,8 @@ function TunnelToggle() {
     webhookId: null,
     error: null,
     webhookError: null,
+    reconnecting: false,
+    reconnectAttempt: 0,
   });
   const [isPending, startTransition] = useTransition();
   const [showDetails, setShowDetails] = useState(false);
@@ -382,6 +388,22 @@ function TunnelToggle() {
       setTunnel(state);
     });
   }, []);
+
+  // Poll while the tunnel is up or recovering: auto-recovery (respawn +
+  // webhook re-registration after an unexpected process death) happens
+  // entirely server-side, and without polling the chip would keep showing a
+  // green "active" for a tunnel that is actually down or mid-recovery.
+  useEffect(() => {
+    if (!tunnel.active && !tunnel.reconnecting) return;
+    const id = setInterval(async () => {
+      try {
+        setTunnel(await getTunnelStatus());
+      } catch {
+        // keep previous state on transient network error
+      }
+    }, 3_000);
+    return () => clearInterval(id);
+  }, [tunnel.active, tunnel.reconnecting]);
 
   function handleStart() {
     setSyncPhase("connecting");
@@ -427,28 +449,32 @@ function TunnelToggle() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const { active, url, webhookId, error, webhookError } = tunnel;
+  const { active, url, webhookId, error, webhookError, reconnecting } = tunnel;
 
   return (
     <div className="relative" ref={detailsRef}>
       <button
         type="button"
         onClick={
-          active || error ? () => setShowDetails((s) => !s) : handleStart
+          active || error || reconnecting
+            ? () => setShowDetails((s) => !s)
+            : handleStart
         }
         disabled={isPending}
         className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
           error
             ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
-            : active && webhookError
+            : reconnecting
               ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
-              : active
-                ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
-                : isPending
-                  ? syncPhase === "syncing"
-                    ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
-                    : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
-                  : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+              : active && webhookError
+                ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
+                : active
+                  ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
+                  : isPending
+                    ? syncPhase === "syncing"
+                      ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
+                      : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
         }`}
       >
         {isPending ? (
@@ -468,6 +494,14 @@ function TunnelToggle() {
           <>
             <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
             Tunnel error
+          </>
+        ) : reconnecting ? (
+          <>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+            </span>
+            Tunnel reconnecting…
           </>
         ) : active && webhookError ? (
           // The tunnel is up but PayPal registration failed — events will
@@ -565,6 +599,39 @@ function TunnelToggle() {
             className="mt-3 w-full rounded border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/50 disabled:cursor-wait disabled:opacity-50"
           >
             Stop tunnel + remove webhook
+          </button>
+        </div>
+      )}
+
+      {/* Reconnecting popover — the process died and Studio is respawning it */}
+      {reconnecting && showDetails && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-amber-800/50 bg-zinc-900 p-4 shadow-xl">
+          <div className="flex items-start justify-between">
+            <p className="text-xs font-semibold text-amber-400">
+              Tunnel reconnecting
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDetails(false)}
+              aria-label="Close tunnel reconnect details"
+              className="text-zinc-500 hover:text-zinc-400"
+            >
+              <IconX />
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-zinc-400">
+            The cloudflared process exited unexpectedly. Studio is respawning it
+            (attempt {tunnel.reconnectAttempt} of 8) and will re-register the
+            webhook on the new URL automatically. Events PayPal sends while the
+            tunnel is down will not reach Studio.
+          </p>
+          <button
+            type="button"
+            onClick={handleStop}
+            disabled={isPending}
+            className="mt-3 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50"
+          >
+            Stop trying + stop tunnel
           </button>
         </div>
       )}

@@ -9,6 +9,8 @@ Webhooks are where PayPal integrations actually break — and where Studio does 
 3. PayPal delivers to the tunnel → Studio stores the event → forwards it to your local handler with all `paypal-*` signature headers intact — plus `x-studio-forwarded: 1` and `x-studio-signature-verification`.
 4. Every delivery attempt (status, latency, errors, retries) is visible in the event feed, and any event can be **re-forwarded** from the payload drawer without involving PayPal.
 
+**Auto-recovery:** cloudflared absorbs brief network drops on its own (same URL, no action needed). If the **process** dies — crash, kill, machine sleep — Studio respawns it with exponential backoff (up to 8 attempts over ~2 minutes) and re-registers the webhook on the new Quick Tunnel URL. The header chip shows amber **"Tunnel reconnecting…"** with the attempt count while this runs; if every attempt fails it becomes a red error instead of retrying forever. Events PayPal delivers while the tunnel is down never reach Studio — PayPal retries them against the old, dead URL.
+
 Security posture: the tunnel exposes exactly one route. Everything else — pages, server actions, the emulator — is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, replayed transmission ids are acknowledged but ignored, bodies are size-capped, and Studio only mutates its own tables for events whose signature PayPal confirmed.
 
 ## Signature verification — real, even offline

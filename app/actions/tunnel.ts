@@ -5,21 +5,19 @@
  *
  * startTunnel  — spawns cloudflared, waits for URL, registers with PayPal
  * stopTunnel   — kills process, deletes PayPal webhook
- * getTunnelStatus — returns current state (used on mount to restore UI)
+ * getTunnelStatus — returns current state (used on mount + polled by the
+ *                   header chip while the tunnel is active/reconnecting, so
+ *                   auto-recovery is visible without user interaction)
+ *
+ * Registration lives in lib/tunnel-webhook.ts, shared with the auto-recovery
+ * path in lib/tunnel.ts (a respawned Quick Tunnel gets a new URL and must
+ * re-register itself).
  */
 
-import { hasCredentials, isOffline } from "@/lib/env";
 import {
-  getPayPalToken,
-  fetchPayPalWebhookEndpoints,
-  createPayPalWebhookEndpoint,
-  deletePayPalWebhookEndpoint,
-} from "@/lib/paypal-api";
-import {
-  getOwnedTunnelWebhookIds,
-  addOwnedTunnelWebhookId,
-  removeOwnedTunnelWebhookId,
-} from "@/lib/sync-store";
+  registerTunnelWebhook,
+  unregisterTunnelWebhook,
+} from "@/lib/tunnel-webhook";
 import type { TunnelState } from "@/types";
 import {
   startCloudflared,
@@ -29,45 +27,8 @@ import {
   setTunnelWebhookError,
 } from "@/lib/tunnel";
 
-const WEBHOOK_PATH = "/api/webhooks/paypal";
-
 export async function getTunnelStatus(): Promise<TunnelState> {
   return getTunnelState();
-}
-
-/**
- * Quick Tunnel URLs are ephemeral, so endpoints registered in previous
- * sessions are dead weight — and PayPal caps webhooks at 10 per app, so
- * leftovers eventually make every new registration fail.
- *
- * Only endpoints Studio itself registered (tracked by id in the local DB)
- * are swept. A *.trycloudflare.com URL is NOT proof of ownership — a
- * teammate's Studio or any other tunnel-based tool may have registered it
- * against the same PayPal app, and deleting it would break them silently.
- * Unknown endpoints are left alone; the Webhooks page lists them for an
- * explicit, human-confirmed delete.
- */
-async function deleteStaleTunnelWebhooks(
-  token: string,
-  currentUrl: string,
-): Promise<void> {
-  const owned = await getOwnedTunnelWebhookIds();
-  if (owned.length === 0) return;
-
-  const endpoints = await fetchPayPalWebhookEndpoints(token);
-  for (const ep of endpoints) {
-    if (!owned.includes(ep.id)) continue;
-    if (ep.url.startsWith(currentUrl)) continue;
-    await deletePayPalWebhookEndpoint(token, ep.id)
-      .then(() => removeOwnedTunnelWebhookId(ep.id))
-      .catch(() => undefined);
-  }
-
-  // Owned ids that PayPal no longer knows about are stale bookkeeping.
-  const knownIds = new Set(endpoints.map((ep) => ep.id));
-  for (const id of owned) {
-    if (!knownIds.has(id)) await removeOwnedTunnelWebhookId(id);
-  }
 }
 
 export async function startTunnel(): Promise<TunnelState> {
@@ -75,26 +36,12 @@ export async function startTunnel(): Promise<TunnelState> {
     const url = await startCloudflared();
 
     // Register a catch-all webhook with PayPal so events flow into the tunnel.
-    // Skipped offline: there is no PayPal to register with, and registering
-    // the public URL against the local emulator would be meaningless. Also
-    // skip when this session already registered one (start clicked twice).
-    if (
-      hasCredentials() &&
-      !(await isOffline()) &&
-      !getTunnelState().webhookId
-    ) {
+    // Skip when this session already registered one (e.g. start clicked
+    // twice); the helper itself skips offline/credential-less modes.
+    if (!getTunnelState().webhookId) {
       try {
-        const token = await getPayPalToken();
-
-        await deleteStaleTunnelWebhooks(token, url).catch(() => undefined);
-
-        const endpoint = await createPayPalWebhookEndpoint(
-          token,
-          `${url}${WEBHOOK_PATH}`,
-          ["*"],
-        );
-        await addOwnedTunnelWebhookId(endpoint.id);
-        setTunnelWebhookId(endpoint.id);
+        const webhookId = await registerTunnelWebhook(url);
+        if (webhookId) setTunnelWebhookId(webhookId);
       } catch (err) {
         // Surface the failure — silently swallowing it leaves the developer
         // waiting for events that will never arrive.
@@ -116,11 +63,9 @@ export async function stopTunnel(): Promise<TunnelState> {
   const state = getTunnelState();
 
   // Best-effort: delete the PayPal webhook before killing the process
-  if (state.webhookId && hasCredentials()) {
+  if (state.webhookId) {
     try {
-      const token = await getPayPalToken();
-      await deletePayPalWebhookEndpoint(token, state.webhookId);
-      await removeOwnedTunnelWebhookId(state.webhookId);
+      await unregisterTunnelWebhook(state.webhookId);
     } catch {
       // Don't block stop if PayPal API is unreachable — the id stays in the
       // owned list, so the next startTunnel() sweep retries the delete.

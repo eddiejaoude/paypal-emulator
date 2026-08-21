@@ -165,6 +165,14 @@ export interface TunnelState {
   error: string | null;
   /** Why PayPal webhook registration failed (tunnel itself may still be up). */
   webhookError: string | null;
+  /**
+   * True while Studio is automatically re-establishing a tunnel whose
+   * process died unexpectedly. The UI shows this as its own state — the
+   * tunnel is neither up nor cleanly stopped.
+   */
+  reconnecting: boolean;
+  /** 1-based respawn attempt currently scheduled/in flight (0 when idle). */
+  reconnectAttempt: number;
 }
 
 /** A per-currency total. Amounts in different currencies are never added. */
