@@ -8,6 +8,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 
 const MOCK = "/api/mock";
 
+/** Create AND buyer-approve a subscription, returning its id (ACTIVE). */
 async function createSubscription(request: APIRequestContext): Promise<string> {
   const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
     data: {
@@ -16,7 +17,11 @@ async function createSubscription(request: APIRequestContext): Promise<string> {
     },
   });
   expect(res.status()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
+  const { id } = (await res.json()) as { id: string };
+
+  const approve = await request.get(`${MOCK}/approve?token=${id}`);
+  expect(approve.status()).toBe(200);
+  return id;
 }
 
 async function subscriptionStatus(
@@ -29,6 +34,41 @@ async function subscriptionStatus(
 }
 
 test.describe("Emulator subscription lifecycle API", () => {
+  test("create returns APPROVAL_PENDING; buyer approval activates", async ({
+    request,
+  }) => {
+    // Regression: the emulator used to return ACTIVE straight from create and
+    // fire the ACTIVATED webhook without any buyer approval — real PayPal
+    // returns APPROVAL_PENDING and only activates after approval.
+    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      data: {
+        plan_id: "P-7K23456789",
+        subscriber: { email_address: "approval@test.example.com" },
+      },
+    });
+    expect(res.status()).toBe(201);
+    const created = (await res.json()) as {
+      id: string;
+      status: string;
+      links: Array<{ rel: string; href: string }>;
+    };
+    expect(created.status).toBe("APPROVAL_PENDING");
+    expect(created.links.some((l) => l.rel === "approve")).toBe(true);
+    expect(await subscriptionStatus(request, created.id)).toBe(
+      "APPROVAL_PENDING",
+    );
+
+    // Suspending before approval fails, exactly like production
+    const earlySuspend = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${created.id}/suspend`,
+    );
+    expect(earlySuspend.status()).toBe(422);
+
+    const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
+    expect(approve.status()).toBe(200);
+    expect(await subscriptionStatus(request, created.id)).toBe("ACTIVE");
+  });
+
   test("suspend → activate → cancel walks the real lifecycle with 204s", async ({
     request,
   }) => {

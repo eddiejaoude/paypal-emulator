@@ -21,6 +21,7 @@ const variantStyles: Record<string, string> = {
   REFUNDED: "bg-blue-950 text-blue-400 border-blue-900",
   DECLINED: "bg-red-950 text-red-400 border-red-900",
   // Subscriptions
+  APPROVAL_PENDING: "bg-sky-950 text-sky-400 border-sky-900",
   ACTIVE: "bg-green-950 text-green-400 border-green-900",
   SUSPENDED: "bg-amber-950 text-amber-400 border-amber-900",
   CANCELLED: "bg-zinc-800 text-zinc-400 border-zinc-700",
@@ -38,6 +39,7 @@ const dotStyles: Record<string, string> = {
   VOIDED: "bg-zinc-400",
   REFUNDED: "bg-blue-400",
   DECLINED: "bg-red-400",
+  APPROVAL_PENDING: "bg-sky-400",
   ACTIVE: "bg-green-400",
   SUSPENDED: "bg-amber-400",
   CANCELLED: "bg-zinc-400",

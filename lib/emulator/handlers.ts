@@ -17,6 +17,7 @@ import {
   setTransactionStatus,
   getSyncedPlans,
   getSubscribers,
+  getSubscriberById,
   upsertSubscriber,
   updateSubscriberStatus,
   getSyncedWebhookEndpoints,
@@ -692,6 +693,12 @@ async function handleRefundCapture(
 
 // ─── Subscriptions ─────────────────────────────────────────────────────────────
 
+/**
+ * Create returns APPROVAL_PENDING with an approve link, exactly like real
+ * PayPal: a subscription only becomes ACTIVE (and only fires
+ * BILLING.SUBSCRIPTION.ACTIVATED) after the buyer approves it. Offline the
+ * approve link simulates the buyer — see handleApprove.
+ */
 async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
   const planId = typeof body.plan_id === "string" ? body.plan_id : "";
   const subscriberObj = asObject(body.subscriber);
@@ -709,17 +716,19 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
     planId,
     planName: plan?.name ?? "Mock Plan",
     email,
-    status: "ACTIVE",
-    nextBillingDate: new Date(Date.now() + 30 * 86_400_000)
-      .toISOString()
-      .slice(0, 10),
+    status: "APPROVAL_PENDING",
+    nextBillingDate: "—",
     amount: plan?.price ?? 0,
     currency: plan?.currency ?? "USD",
     createdAt: nowIso(),
   };
   await upsertSubscriber(subscriber);
 
-  fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
+  // The buyer approval page mirrors real PayPal's return_url/cancel_url
+  // redirects for subscriptions too.
+  rememberApprovalContext(id, body.application_context);
+
+  fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_CREATED, {
     id,
     type: "subscription",
     amount: subscriber.amount,
@@ -727,6 +736,7 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
     customer: email,
     planId,
     planName: subscriber.planName,
+    status: "APPROVAL_PENDING",
   });
 
   const base = getMockPublicUrl();
@@ -734,7 +744,7 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
     status: 201,
     body: {
       id,
-      status: "ACTIVE",
+      status: "APPROVAL_PENDING",
       plan_id: planId,
       subscriber: { email_address: email },
       links: [
@@ -781,7 +791,8 @@ async function handleSubscriptionAction(
 
   const allowedFrom: Record<typeof action, string[]> = {
     suspend: ["ACTIVE"],
-    cancel: ["ACTIVE", "SUSPENDED"],
+    // Real PayPal lets a merchant cancel a not-yet-approved subscription too.
+    cancel: ["APPROVAL_PENDING", "ACTIVE", "SUSPENDED"],
     activate: ["SUSPENDED"],
   };
   if (!allowedFrom[action].includes(sub.status)) {
@@ -884,12 +895,47 @@ async function handleApprove(
     };
   }
 
-  // Subscriptions are activated on creation in the emulator.
+  // Subscriptions: buyer approval activates, mirroring real PayPal's
+  // APPROVAL_PENDING → (buyer approves) → ACTIVE + ACTIVATED webhook.
   if (token.startsWith("I-")) {
+    const sub = await getSubscriberById(token);
+    if (!sub) return notFound(`Subscription ${token} not found`);
+
+    if (sub.status === "APPROVAL_PENDING") {
+      await updateSubscriberStatus(
+        token,
+        "ACTIVE",
+        new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+      );
+      fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
+        id: sub.id,
+        type: "subscription",
+        amount: sub.amount,
+        currency: sub.currency,
+        customer: sub.email,
+        planId: sub.planId,
+        planName: sub.planName,
+        status: "ACTIVE",
+      });
+      return {
+        status: 200,
+        body: {
+          message: `Buyer approval simulated — subscription ${token} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
+        },
+      };
+    }
+    if (sub.status === "ACTIVE") {
+      return {
+        status: 200,
+        body: {
+          message: `Subscription ${token} is already active — nothing to approve.`,
+        },
+      };
+    }
     return {
       status: 200,
       body: {
-        message: `Offline mode: subscription ${token} is already active — approval is automatic.`,
+        message: `Subscription ${token} is ${sub.status} — nothing to approve.`,
       },
     };
   }

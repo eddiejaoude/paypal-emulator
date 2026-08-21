@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
+  approveSubscriber,
   suspendSubscriber,
   cancelSubscriber,
   reactivateSubscriber,
@@ -81,6 +82,17 @@ export function SubscriberActions({ subscriptionId, status, offline }: Props) {
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
+      {status === "APPROVAL_PENDING" && offline && (
+        <button
+          type="button"
+          onClick={() => run(() => approveSubscriber(subscriptionId))}
+          disabled={isPending}
+          title="Simulate the buyer approving: activates the subscription and fires BILLING.SUBSCRIPTION.ACTIVATED"
+          className={BTN}
+        >
+          Approve
+        </button>
+      )}
       {status === "ACTIVE" && offline && (
         <>
           <button
@@ -96,7 +108,7 @@ export function SubscriberActions({ subscriptionId, status, offline }: Props) {
             type="button"
             onClick={() => run(() => failNextPayment(subscriptionId))}
             disabled={isPending}
-            title="Simulate a failed billing cycle: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED and suspends"
+            title="Simulate PayPal exhausting payment retries: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED"
             className={BTN}
           >
             Fail payment

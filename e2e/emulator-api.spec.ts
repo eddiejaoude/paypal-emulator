@@ -177,7 +177,7 @@ test.describe("PayPal API emulator", () => {
     expect(res.status()).toBe(404);
   });
 
-  test("creating a subscription activates it and it can be fetched", async ({
+  test("creating a subscription returns APPROVAL_PENDING; approval activates it", async ({
     request,
   }) => {
     const create = await request.post(`${MOCK}/v1/billing/subscriptions`, {
@@ -189,7 +189,10 @@ test.describe("PayPal API emulator", () => {
     expect(create.status()).toBe(201);
     const created = (await create.json()) as { id: string; status: string };
     expect(created.id).toMatch(/^I-/);
-    expect(created.status).toBe("ACTIVE");
+    expect(created.status).toBe("APPROVAL_PENDING");
+
+    const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
+    expect(approve.status()).toBe(200);
 
     const get = await request.get(
       `${MOCK}/v1/billing/subscriptions/${created.id}`,
@@ -201,6 +204,7 @@ test.describe("PayPal API emulator", () => {
       subscriber: { email_address: string };
     };
     expect(fetched.id).toBe(created.id);
+    expect(fetched.status).toBe("ACTIVE");
     expect(fetched.subscriber.email_address).toBe(
       "e2e-subscriber@test.example.com",
     );

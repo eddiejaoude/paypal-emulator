@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isOffline } from "@/lib/env";
-import { getTransactionById } from "@/lib/sync-store";
+import { getTransactionById, getSubscriberById } from "@/lib/sync-store";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 import { fmtCurrency } from "@/lib/format";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
@@ -69,18 +69,66 @@ export default async function ApprovePage({
     );
   }
 
-  // Subscriptions activate on creation offline — nothing to approve.
+  // Subscriptions: APPROVAL_PENDING until the buyer approves, like real
+  // PayPal — approving here activates it and fires the ACTIVATED webhook.
   if (token.startsWith("I-")) {
+    const sub = await getSubscriberById(token);
+    if (!sub) {
+      return (
+        <Shell>
+          <p className="text-sm text-zinc-300">
+            Subscription{" "}
+            <span className="font-mono text-zinc-400">{token}</span> was not
+            found — it may have been removed by a data reset.
+          </p>
+        </Shell>
+      );
+    }
+
+    const subContext = getApprovalContext(sub.id);
+
     return (
       <Shell>
-        <p className="text-sm font-medium text-zinc-100">
-          Subscription already active
+        <p className="text-xs uppercase tracking-widest text-zinc-500">
+          Subscribe with merchant@business.example.com
         </p>
-        <p className="mt-2 text-xs text-zinc-400">
-          Offline, subscriptions activate on creation —{" "}
-          <span className="font-mono text-zinc-300">{token}</span> needs no
-          buyer approval.
+        <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
+          {fmtCurrency(sub.amount, sub.currency)}
+          <span className="text-base text-zinc-500">/period</span>
         </p>
+        <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
+          <div className="flex justify-between">
+            <span className="text-zinc-500">Subscription</span>
+            <span className="font-mono text-zinc-300">{sub.id}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-zinc-500">Plan</span>
+            <span className="font-mono text-zinc-300">{sub.planName}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-zinc-500">Subscriber</span>
+            <span className="font-mono text-zinc-300">{sub.email}</span>
+          </div>
+        </div>
+
+        <div className="mt-5">
+          {sub.status === "APPROVAL_PENDING" ? (
+            <ApproveButtons
+              token={sub.id}
+              kind="subscription"
+              cancelUrl={subContext.cancelUrl}
+              hasReturnUrl={!!subContext.returnUrl}
+            />
+          ) : (
+            <div className="rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3">
+              <p className="text-sm text-zinc-300">
+                {sub.status === "ACTIVE"
+                  ? "Already approved — this subscription is active."
+                  : `Nothing to approve — this subscription is ${sub.status}.`}
+              </p>
+            </div>
+          )}
+        </div>
       </Shell>
     );
   }

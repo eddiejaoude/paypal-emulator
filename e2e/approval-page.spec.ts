@@ -149,7 +149,7 @@ test.describe("Buyer approval page", () => {
     expect(capture.status()).toBe(201);
   });
 
-  test("subscription approve links explain auto-activation", async ({
+  test("subscription approval page activates an APPROVAL_PENDING subscription", async ({
     page,
     request,
   }) => {
@@ -159,9 +159,17 @@ test.describe("Buyer approval page", () => {
         subscriber: { email_address: "approval-page@test.example.com" },
       },
     });
-    const { id } = (await res.json()) as { id: string };
+    const { id, status } = (await res.json()) as {
+      id: string;
+      status: string;
+    };
+    expect(status).toBe("APPROVAL_PENDING");
 
     await page.goto(`/approve?token=${id}`);
-    await expect(page.getByText("Subscription already active")).toBeVisible();
+    await page.getByRole("button", { name: "Approve payment" }).click();
+    await expect(page.getByText("Subscription approved")).toBeVisible();
+
+    const get = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`);
+    expect(((await get.json()) as { status: string }).status).toBe("ACTIVE");
   });
 });

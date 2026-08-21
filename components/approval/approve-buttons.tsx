@@ -8,6 +8,8 @@ import {
 
 interface Props {
   token: string;
+  /** What the buyer is approving — adjusts the end-state copy. */
+  kind?: "order" | "subscription";
   /** The order's cancel_url from application_context, if one was supplied. */
   cancelUrl?: string;
   /** Whether a return_url exists — shown in the post-approve explainer. */
@@ -28,7 +30,12 @@ function withQuery(url: string, params: Record<string, string>): string {
  * exact redirect an app's onCancel handling must survive. Without
  * application_context URLs, both settle into an explanatory end state.
  */
-export function ApproveButtons({ token, cancelUrl, hasReturnUrl }: Props) {
+export function ApproveButtons({
+  token,
+  kind = "order",
+  cancelUrl,
+  hasReturnUrl,
+}: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -62,10 +69,14 @@ export function ApproveButtons({ token, cancelUrl, hasReturnUrl }: Props) {
   if (state === "approved") {
     return (
       <div className="rounded-md border border-green-900/50 bg-green-950/30 px-4 py-3">
-        <p className="text-sm font-medium text-green-400">Order approved</p>
+        <p className="text-sm font-medium text-green-400">
+          {kind === "subscription" ? "Subscription approved" : "Order approved"}
+        </p>
         <p className="mt-1 text-xs text-zinc-400">
-          Your server can now capture it. In production the buyer would be
-          redirected to your{" "}
+          {kind === "subscription"
+            ? "It is now ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired. "
+            : "Your server can now capture it. "}
+          In production the buyer would be redirected to your{" "}
           <code className="font-mono text-zinc-300">return_url</code> with{" "}
           <code className="font-mono text-zinc-300">?token=&amp;PayerID=</code>{" "}
           — pass <code className="font-mono">application_context</code> on
@@ -80,8 +91,10 @@ export function ApproveButtons({ token, cancelUrl, hasReturnUrl }: Props) {
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
         <p className="text-sm font-medium text-amber-400">Checkout cancelled</p>
         <p className="mt-1 text-xs text-zinc-400">
-          The order stays PENDING — nothing was approved or charged, and the
-          buyer could return later. In production the buyer would land on your{" "}
+          {kind === "subscription"
+            ? "The subscription stays APPROVAL_PENDING — nothing was approved, and the buyer could return later. "
+            : "The order stays PENDING — nothing was approved or charged, and the buyer could return later. "}
+          In production the buyer would land on your{" "}
           <code className="font-mono text-zinc-300">cancel_url</code> (your
           onCancel path). Pass{" "}
           <code className="font-mono">application_context.cancel_url</code> on

@@ -89,6 +89,42 @@ async function lifecycleAction(
   }
 }
 
+/**
+ * Simulate the buyer approving an APPROVAL_PENDING subscription (offline
+ * only) — drives the emulator's approve endpoint, which flips it to ACTIVE
+ * and fires BILLING.SUBSCRIPTION.ACTIVATED, exactly like a buyer clicking
+ * approve on real PayPal. Online, approval happens at PayPal itself.
+ */
+export async function approveSubscriber(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  if (!(await isOffline())) {
+    return {
+      success: false,
+      error:
+        "Buyer approval happens at PayPal when Studio is online — open the subscription's approve link instead.",
+    };
+  }
+  try {
+    const res = await handleEmulatorRequest(
+      "GET",
+      ["approve"],
+      {},
+      new URLSearchParams({ token: subscriptionId }),
+    );
+    if (res.status !== 200) {
+      return { success: false, error: emulatorError(res.body) };
+    }
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Approval failed",
+    };
+  }
+}
+
 export async function suspendSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
@@ -199,9 +235,11 @@ export async function fireRenewal(
 }
 
 /**
- * Simulate the next billing cycle failing: fires
- * BILLING.SUBSCRIPTION.PAYMENT.FAILED and suspends the subscriber — the
- * transition a webhook handler must cope with in production.
+ * Simulate a billing cycle failing with PayPal exhausting its retries:
+ * fires BILLING.SUBSCRIPTION.PAYMENT.FAILED and then
+ * BILLING.SUBSCRIPTION.SUSPENDED — the sequence PayPal actually delivers
+ * when it gives up. (A single failed payment does NOT suspend a
+ * subscription; PayPal retries per the plan's payment_preferences first.)
  */
 export async function failNextPayment(
   subscriptionId: string,
@@ -213,16 +251,18 @@ export async function failNextPayment(
   try {
     await updateSubscriberStatus(sub.id, "SUSPENDED");
 
-    await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED, {
+    const resource = {
       id: sub.id,
-      type: "subscription",
+      type: "subscription" as const,
       amount: sub.amount,
       currency: sub.currency,
       customer: sub.email,
       planId: sub.planId,
       planName: sub.planName,
       status: "SUSPENDED",
-    });
+    };
+    await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED, resource);
+    await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED, resource);
 
     revalidatePath("/dashboard", "layout");
     return { success: true };

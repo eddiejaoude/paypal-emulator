@@ -21,6 +21,7 @@ import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import {
   getTransactionById,
   setTransactionStatus,
+  getSubscriberById,
   upsertSubscriber,
   updateSubscriberStatus,
 } from "@/lib/sync-store";
@@ -395,15 +396,23 @@ export async function applyLifecycleTransition(
 
     // ── Subscription lifecycle ───────────────────────────────────────────────
     if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED) {
+      const nextBillingDate = new Date(Date.now() + 30 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      // A known subscriber (e.g. one awaiting approval) keeps its original
+      // creation date — activation is a status change, not a new record.
+      const existing = await getSubscriberById(resource.id);
+      if (existing) {
+        await updateSubscriberStatus(resource.id, "ACTIVE", nextBillingDate);
+        return;
+      }
       const sub: Subscriber = {
         id: resource.id,
         planId: resource.planId ?? "",
         planName: resource.planName ?? "",
         email: resource.customer ?? "",
         status: "ACTIVE",
-        nextBillingDate: new Date(Date.now() + 30 * 86_400_000)
-          .toISOString()
-          .slice(0, 10),
+        nextBillingDate,
         amount: resource.amount ?? 0,
         currency: resource.currency ?? "USD",
         createdAt: new Date().toISOString(),
@@ -423,9 +432,19 @@ export async function applyLifecycleTransition(
       await updateSubscriberStatus(resource.id, "ACTIVE");
       return;
     }
-    // Mirrors the webhook route: a failed payment suspends the subscriber.
+    // Mirrors the webhook route: a failed payment alone does not suspend —
+    // PayPal retries and emits SUBSCRIPTION.SUSPENDED separately if it gives
+    // up. Apply the status the resource itself carries, or leave unchanged.
     if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED) {
-      await updateSubscriberStatus(resource.id, "SUSPENDED");
+      const status = resource.status;
+      if (
+        status === "ACTIVE" ||
+        status === "SUSPENDED" ||
+        status === "CANCELLED" ||
+        status === "PENDING"
+      ) {
+        await updateSubscriberStatus(resource.id, status);
+      }
       return;
     }
     // A completed subscription payment implies the subscription is active —
