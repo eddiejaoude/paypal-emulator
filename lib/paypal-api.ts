@@ -4,17 +4,22 @@
  * All functions accept a pre-fetched access token so token exchange
  * only happens once per syncAll() call.
  *
+ * Transport (timeouts, retries, idempotency keys, normalized errors, the
+ * live-mode mutation gate) lives in lib/paypal-http.ts — functions here only
+ * describe endpoints and map responses.
+ *
  * API references:
  *   Transaction Search:  /v1/reporting/transactions
  *   Billing Plans:       /v1/billing/plans
  *   Webhook Endpoints:   /v1/notifications/webhooks
  *   Webhook Events:      /v1/notifications/webhooks-events
- *   Sandbox Accounts:    /v1/customer/sandbox/accounts
  */
 
 import "server-only";
 
 import { getApiBase, isOffline } from "@/lib/env";
+import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
+import { mapTransactionStatus } from "@/lib/transaction-status";
 import { WEBHOOK_EVENTS } from "@/types";
 import type {
   Order,
@@ -71,35 +76,33 @@ export async function getPayPalToken(): Promise<string> {
     return cached.token;
   }
 
-  const creds = Buffer.from(`${clientId}:${secret}`).toString("base64");
-  const res = await fetch(`${apiBase}/v1/oauth2/token`, {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${creds}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: "grant_type=client_credentials",
-    cache: "no-store",
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
+  let data: { access_token: string; expires_in?: number };
+  try {
+    const res = await paypalRequest<{
+      access_token: string;
+      expires_in?: number;
+    }>("/v1/oauth2/token", {
+      method: "POST",
+      basicAuth: Buffer.from(`${clientId}:${secret}`).toString("base64"),
+      formBody: "grant_type=client_credentials",
+      validate: (d) =>
+        typeof (d as { access_token?: unknown })?.access_token === "string"
+          ? null
+          : "missing access_token",
+    });
+    data = res.data;
+  } catch (err) {
     // 401 here is almost always bad credentials, not a transient failure —
     // translate it instead of surfacing PayPal's raw invalid_client JSON.
-    if (res.status === 401) {
+    if (err instanceof PayPalApiError && err.status === 401) {
       throw new Error(
         "PayPal rejected the credentials (401). Check PAYPAL_CLIENT_ID and " +
           "PAYPAL_CLIENT_SECRET in .env.local (Sandbox vs Live tab matters), " +
-          `then restart Studio. PayPal response: ${text}`,
+          `then restart Studio. PayPal response: ${err.rawBody()}`,
       );
     }
-    throw new Error(`PayPal auth failed (${res.status}): ${text}`);
+    throw err;
   }
-
-  const data = (await res.json()) as {
-    access_token: string;
-    expires_in?: number;
-  };
 
   const ttlMs = (data.expires_in ?? 0) * 1000 - TOKEN_EXPIRY_MARGIN_MS;
   if (ttlMs > 0) {
@@ -120,24 +123,18 @@ interface PayPalTransactionDetail {
     transaction_id: string;
     transaction_status: string;
     transaction_amount: { value: string; currency_code: string };
+    /** PayPal's fee, reported signed (negative when deducted). */
+    fee_amount?: { value: string; currency_code: string };
+    /** A related PayPal id, when one exists — an order only when the type says so. */
+    paypal_reference_id?: string;
+    /** ODR = order, TXN = transaction, SUB = subscription, PAP = pre-approved payment. */
+    paypal_reference_id_type?: string;
     transaction_initiation_date: string;
   };
   payer_info?: {
     email_address?: string;
     payer_name?: { given_name?: string; surname?: string };
   };
-}
-
-function mapTransactionStatus(code: string): Order["status"] {
-  // S = Success, P = Pending, V = Voided, F = Failed, T = Refunded
-  const map: Record<string, Order["status"]> = {
-    S: "COMPLETED",
-    P: "PENDING",
-    V: "VOIDED",
-    F: "DECLINED",
-    T: "REFUNDED",
-  };
-  return map[code] ?? "PENDING";
 }
 
 /**
@@ -172,33 +169,30 @@ export async function fetchPayPalTransactions(
       page: String(page),
     });
 
-    const res = await fetch(
-      `${await getApiBase()}/v1/reporting/transactions?${params.toString()}`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      },
-    );
-
-    if (!res.ok) {
-      const text = await res.text();
+    let data: {
+      transaction_details?: PayPalTransactionDetail[];
+      total_pages?: number;
+    };
+    try {
+      const res = await paypalRequest<typeof data>(
+        `/v1/reporting/transactions?${params.toString()}`,
+        { token },
+      );
+      data = res.data;
+    } catch (err) {
       // Transaction Search is an opt-in app feature; a 403 here almost always
       // means it was never enabled, not that the credentials are wrong.
-      if (res.status === 403) {
+      if (err instanceof PayPalApiError && err.status === 403) {
         throw new Error(
           "Transaction Search is not enabled for this app (403). Enable the " +
             '"Transaction Search" feature on your app at developer.paypal.com → ' +
             "Apps & Credentials, wait a few minutes, then sync again. " +
-            `PayPal response: ${text}`,
+            `PayPal response: ${err.rawBody()}`,
         );
       }
-      throw new Error(`Transaction fetch failed (${res.status}): ${text}`);
+      throw err;
     }
 
-    const data = (await res.json()) as {
-      transaction_details?: PayPalTransactionDetail[];
-      total_pages?: number;
-    };
     totalPages = data.total_pages ?? 1;
 
     for (const d of data.transaction_details ?? []) {
@@ -208,11 +202,22 @@ export async function fetchPayPalTransactions(
         ? `${payer.payer_name.given_name ?? ""} ${payer.payer_name.surname ?? ""}`.trim()
         : "";
 
+      const fee = info.fee_amount
+        ? parseFloat(info.fee_amount.value)
+        : undefined;
+
       all.push({
         id: info.transaction_id,
         status: mapTransactionStatus(info.transaction_status),
         amount: parseFloat(info.transaction_amount.value),
         currency: info.transaction_amount.currency_code,
+        fee: Number.isFinite(fee) ? fee : undefined,
+        // Only claim an order association when PayPal says the reference IS an
+        // order — reference ids can also point at transactions/subscriptions.
+        paypalOrderId:
+          info.paypal_reference_id_type === "ODR"
+            ? info.paypal_reference_id
+            : undefined,
         // customer is the identity/join key — subscribers key on email, so a
         // name here would split one person into two "customers". The name is
         // kept separately for display.
@@ -260,28 +265,19 @@ export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
   let totalPages = 1;
 
   do {
-    const res = await fetch(
-      `${await getApiBase()}/v1/billing/plans?page_size=20&page=${page}&status=ACTIVE&total_required=true`,
+    const { data } = await paypalRequest<{
+      plans?: PayPalPlan[];
+      total_pages?: number;
+    }>(
+      `/v1/billing/plans?page_size=20&page=${page}&status=ACTIVE&total_required=true`,
       {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          // Without this the list returns minimal plan objects with no
-          // billing_cycles — every plan would sync with a $0 price.
-          Prefer: "return=representation",
-        },
-        cache: "no-store",
+        token,
+        // Without this the list returns minimal plan objects with no
+        // billing_cycles — every plan would sync with a $0 price.
+        headers: { Prefer: "return=representation" },
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Plans fetch failed (${res.status}): ${text}`);
-    }
-
-    const data = (await res.json()) as {
-      plans?: PayPalPlan[];
-      total_pages?: number;
-    };
     collected.push(...(data.plans ?? []));
     totalPages = data.total_pages ?? 1;
     page++;
@@ -326,17 +322,10 @@ interface PayPalWebhook {
 export async function fetchPayPalWebhookEndpoints(
   token: string,
 ): Promise<WebhookEndpoint[]> {
-  const res = await fetch(`${await getApiBase()}/v1/notifications/webhooks`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Webhook endpoints fetch failed (${res.status}): ${text}`);
-  }
-
-  const data = (await res.json()) as { webhooks?: PayPalWebhook[] };
+  const { data } = await paypalRequest<{ webhooks?: PayPalWebhook[] }>(
+    "/v1/notifications/webhooks",
+    { token },
+  );
 
   return (data.webhooks ?? []).map(
     (w): WebhookEndpoint => ({
@@ -357,32 +346,25 @@ export async function createPayPalWebhookEndpoint(
   url: string,
   events: string[],
 ): Promise<WebhookEndpoint> {
-  const res = await fetch(`${await getApiBase()}/v1/notifications/webhooks`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      url,
-      event_types: events.map((name) => ({ name })),
-    }),
-    cache: "no-store",
-  });
-
-  const rawText = await res.text();
-  if (!res.ok) {
-    throw new Error(`Webhook create failed (${res.status}): ${rawText}`);
-  }
-  const raw = JSON.parse(rawText) as {
+  const { data } = await paypalRequest<{
     id: string;
     url: string;
     event_types?: Array<{ name: string }>;
-  };
+  }>("/v1/notifications/webhooks", {
+    method: "POST",
+    token,
+    jsonBody: {
+      url,
+      event_types: events.map((name) => ({ name })),
+    },
+    validate: (d) =>
+      typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
+  });
+
   return {
-    id: raw.id,
-    url: raw.url,
-    events: raw.event_types?.map((e) => e.name) ?? events,
+    id: data.id,
+    url: data.url,
+    events: data.event_types?.map((e) => e.name) ?? events,
     createdAt: new Date().toISOString(),
   };
 }
@@ -395,71 +377,15 @@ export async function deletePayPalWebhookEndpoint(
   token: string,
   webhookId: string,
 ): Promise<void> {
-  const res = await fetch(
-    `${await getApiBase()}/v1/notifications/webhooks/${webhookId}`,
+  // 204 = deleted, 404 = already gone — both are acceptable
+  await paypalRequest(
+    `/v1/notifications/webhooks/${encodeURIComponent(webhookId)}`,
     {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
+      token,
+      allowStatuses: [404],
     },
   );
-
-  // 204 = deleted, 404 = already gone — both are acceptable
-  if (!res.ok && res.status !== 404) {
-    const text = await res.text();
-    throw new Error(`Webhook delete failed (${res.status}): ${text}`);
-  }
-}
-
-// ─── Sandbox — Account management ────────────────────────────────────────────
-
-export interface SandboxAccount {
-  accountId: string;
-  email: string;
-  type: "BUSINESS" | "PERSONAL";
-  name: string;
-  currency?: string;
-  country?: string;
-}
-
-/**
- * Fetch the sandbox test accounts linked to this app.
- * Passwords are never returned by the API — direct the developer to the portal.
- * Returns [] if the API call fails or returns no accounts.
- */
-export async function fetchPayPalSandboxAccounts(
-  token: string,
-): Promise<SandboxAccount[]> {
-  const res = await fetch(
-    `${await getApiBase()}/v1/customer/sandbox/accounts`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    },
-  );
-
-  if (!res.ok) return [];
-
-  const data = (await res.json()) as {
-    accounts?: Array<{
-      account_id?: string;
-      email_address?: string;
-      account_type?: string;
-      given_name?: string;
-      surname?: string;
-      currency_code?: string;
-      country_code?: string;
-    }>;
-  };
-
-  return (data.accounts ?? []).map((a) => ({
-    accountId: a.account_id ?? "",
-    email: a.email_address ?? "",
-    type: (a.account_type as "BUSINESS" | "PERSONAL") ?? "PERSONAL",
-    name: [a.given_name, a.surname].filter(Boolean).join(" "),
-    currency: a.currency_code,
-    country: a.country_code,
-  }));
 }
 
 // ─── Sandbox — Orders v2 ─────────────────────────────────────────────────────
@@ -483,30 +409,24 @@ export async function createPayPalOrder(
   currency: string,
   intent: "CAPTURE" | "AUTHORIZE",
 ): Promise<{ raw: unknown; orderId: string; approveUrl: string | null }> {
-  const body = {
-    intent,
-    purchase_units: [{ amount: { currency_code: currency, value: amount } }],
-  };
-
-  const res = await fetch(`${await getApiBase()}/v2/checkout/orders`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
+  const { data } = await paypalRequest<PayPalOrderResponse>(
+    "/v2/checkout/orders",
+    {
+      method: "POST",
+      token,
+      jsonBody: {
+        intent,
+        purchase_units: [
+          { amount: { currency_code: currency, value: amount } },
+        ],
+      },
+      validate: (d) =>
+        typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
     },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
+  );
 
-  const rawText = await res.text();
-  const raw = (
-    rawText.trim() ? JSON.parse(rawText) : {}
-  ) as PayPalOrderResponse;
-  if (!res.ok)
-    throw new Error(`Create order failed (${res.status}): ${rawText}`);
-
-  const approveUrl = raw.links?.find((l) => l.rel === "approve")?.href ?? null;
-  return { raw, orderId: raw.id, approveUrl };
+  const approveUrl = data.links?.find((l) => l.rel === "approve")?.href ?? null;
+  return { raw: data, orderId: data.id, approveUrl };
 }
 
 /** Capture an approved order via the Orders v2 API. */
@@ -514,22 +434,11 @@ export async function capturePayPalOrder(
   token: string,
   orderId: string,
 ): Promise<{ raw: unknown }> {
-  const res = await fetch(
-    `${await getApiBase()}/v2/checkout/orders/${orderId}/capture`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    },
+  const { data } = await paypalRequest(
+    `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
+    { method: "POST", token },
   );
-
-  const rawText = await res.text();
-  const raw = rawText.trim() ? JSON.parse(rawText) : {};
-  if (!res.ok) throw new Error(`Capture failed (${res.status}): ${rawText}`);
-  return { raw };
+  return { raw: data };
 }
 
 /** Authorize an approved AUTHORIZE-intent order via the Orders v2 API. */
@@ -537,29 +446,18 @@ export async function authorizePayPalOrder(
   token: string,
   orderId: string,
 ): Promise<{ raw: unknown; authorizationId: string | null }> {
-  const res = await fetch(
-    `${await getApiBase()}/v2/checkout/orders/${orderId}/authorize`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    },
-  );
-
-  const rawText = await res.text();
-  const raw = (rawText.trim() ? JSON.parse(rawText) : {}) as {
+  const { data } = await paypalRequest<{
     purchase_units?: Array<{
       payments?: { authorizations?: Array<{ id?: string }> };
     }>;
-  };
-  if (!res.ok) throw new Error(`Authorize failed (${res.status}): ${rawText}`);
+  }>(`/v2/checkout/orders/${encodeURIComponent(orderId)}/authorize`, {
+    method: "POST",
+    token,
+  });
 
   const authorizationId =
-    raw.purchase_units?.[0]?.payments?.authorizations?.[0]?.id ?? null;
-  return { raw, authorizationId };
+    data.purchase_units?.[0]?.payments?.authorizations?.[0]?.id ?? null;
+  return { raw: data, authorizationId };
 }
 
 /** Capture a previously-created authorization. */
@@ -567,23 +465,11 @@ export async function captureAuthorizationById(
   token: string,
   authorizationId: string,
 ): Promise<{ raw: unknown }> {
-  const res = await fetch(
-    `${await getApiBase()}/v2/payments/authorizations/${authorizationId}/capture`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    },
+  const { data } = await paypalRequest(
+    `/v2/payments/authorizations/${encodeURIComponent(authorizationId)}/capture`,
+    { method: "POST", token },
   );
-
-  const rawText = await res.text();
-  const raw = rawText.trim() ? JSON.parse(rawText) : {};
-  if (!res.ok)
-    throw new Error(`Authorization capture failed (${res.status}): ${rawText}`);
-  return { raw };
+  return { raw: data };
 }
 
 /** Void an authorization, releasing the reserved funds. 204 on success. */
@@ -591,22 +477,10 @@ export async function voidAuthorizationById(
   token: string,
   authorizationId: string,
 ): Promise<{ raw: unknown }> {
-  const res = await fetch(
-    `${await getApiBase()}/v2/payments/authorizations/${authorizationId}/void`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    },
+  await paypalRequest(
+    `/v2/payments/authorizations/${encodeURIComponent(authorizationId)}/void`,
+    { method: "POST", token },
   );
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Void failed (${res.status}): ${text}`);
-  }
   // 204 No Content on success
   return { raw: { message: "Authorization voided — funds released." } };
 }
@@ -620,22 +494,11 @@ export async function refundCaptureById(
   token: string,
   captureId: string,
 ): Promise<{ raw: unknown }> {
-  const res = await fetch(
-    `${await getApiBase()}/v2/payments/captures/${captureId}/refund`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      cache: "no-store",
-    },
+  const { data } = await paypalRequest(
+    `/v2/payments/captures/${encodeURIComponent(captureId)}/refund`,
+    { method: "POST", token },
   );
-
-  const rawText = await res.text();
-  const raw = rawText.trim() ? JSON.parse(rawText) : {};
-  if (!res.ok) throw new Error(`Refund failed (${res.status}): ${rawText}`);
-  return { raw };
+  return { raw: data };
 }
 
 // ─── Sandbox — Subscriptions v1 ──────────────────────────────────────────────
@@ -660,37 +523,29 @@ export async function createPayPalSubscription(
   subscriptionId: string;
   approveUrl: string | null;
 }> {
-  const body = {
-    plan_id: planId,
-    subscriber: {
-      name: { given_name: givenName, surname },
-      email_address: email,
+  const { data } = await paypalRequest<PayPalSubscriptionResponse>(
+    "/v1/billing/subscriptions",
+    {
+      method: "POST",
+      token,
+      jsonBody: {
+        plan_id: planId,
+        subscriber: {
+          name: { given_name: givenName, surname },
+          email_address: email,
+        },
+        application_context: {
+          return_url: "https://example.com/return",
+          cancel_url: "https://example.com/cancel",
+        },
+      },
+      validate: (d) =>
+        typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
     },
-    application_context: {
-      return_url: "https://example.com/return",
-      cancel_url: "https://example.com/cancel",
-    },
-  };
+  );
 
-  const res = await fetch(`${await getApiBase()}/v1/billing/subscriptions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
-
-  const rawText = await res.text();
-  const raw = (
-    rawText.trim() ? JSON.parse(rawText) : {}
-  ) as PayPalSubscriptionResponse;
-  if (!res.ok)
-    throw new Error(`Create subscription failed (${res.status}): ${rawText}`);
-
-  const approveUrl = raw.links?.find((l) => l.rel === "approve")?.href ?? null;
-  return { raw, subscriptionId: raw.id, approveUrl };
+  const approveUrl = data.links?.find((l) => l.rel === "approve")?.href ?? null;
+  return { raw: data, subscriptionId: data.id, approveUrl };
 }
 
 /**
@@ -704,22 +559,10 @@ async function postSubscriptionAction(
   action: "suspend" | "cancel" | "activate",
   reason: string,
 ): Promise<void> {
-  const res = await fetch(
-    `${await getApiBase()}/v1/billing/subscriptions/${subscriptionId}/${action}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ reason }),
-      cache: "no-store",
-    },
+  await paypalRequest(
+    `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}/${action}`,
+    { method: "POST", token, jsonBody: { reason } },
   );
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Subscription ${action} failed (${res.status}): ${text}`);
-  }
 }
 
 export function suspendPayPalSubscription(
@@ -804,41 +647,30 @@ export async function simulatePayPalWebhook(
     resource_version: "2.0",
   };
 
-  const body = {
-    webhook_id: webhookId,
-    event_type: eventType,
-    resource_type: resource.resource_type,
-    resource_version: resource.resource_version,
-  };
-
-  const res = await fetch(
-    `${await getApiBase()}/v1/notifications/simulate-event`,
+  const { status, data } = await paypalRequest(
+    "/v1/notifications/simulate-event",
     {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
+      token,
+      jsonBody: {
+        webhook_id: webhookId,
+        event_type: eventType,
+        resource_type: resource.resource_type,
+        resource_version: resource.resource_version,
       },
-      body: JSON.stringify(body),
-      cache: "no-store",
     },
   );
 
   // PayPal returns 202 with no body on success
-  const raw =
-    res.status === 202
-      ? {
-          message:
-            "Webhook event simulated — PayPal is delivering it to your endpoint.",
-        }
-      : await res.json();
-
-  if (!res.ok && res.status !== 202) {
-    throw new Error(
-      `Simulate webhook failed (${res.status}): ${JSON.stringify(raw)}`,
-    );
-  }
-  return { raw };
+  return {
+    raw:
+      status === 202
+        ? {
+            message:
+              "Webhook event simulated — PayPal is delivering it to your endpoint.",
+          }
+        : data,
+  };
 }
 
 // ─── Webhook signature verification ───────────────────────────────────────────
@@ -865,30 +697,29 @@ export async function verifyPayPalWebhookSignature(
     return null;
   }
 
-  const res = await fetch(
-    `${await getApiBase()}/v1/notifications/verify-webhook-signature`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
+  let data: { verification_status?: string };
+  try {
+    const res = await paypalRequest<typeof data>(
+      "/v1/notifications/verify-webhook-signature",
+      {
+        method: "POST",
+        token,
+        jsonBody: {
+          auth_algo: headers["paypal-auth-algo"] ?? "",
+          cert_url: headers["paypal-cert-url"] ?? "",
+          transmission_id: headers["paypal-transmission-id"] ?? "",
+          transmission_sig: headers["paypal-transmission-sig"] ?? "",
+          transmission_time: headers["paypal-transmission-time"] ?? "",
+          webhook_id: webhookId,
+          webhook_event: webhookEvent,
+        },
       },
-      body: JSON.stringify({
-        auth_algo: headers["paypal-auth-algo"] ?? "",
-        cert_url: headers["paypal-cert-url"] ?? "",
-        transmission_id: headers["paypal-transmission-id"] ?? "",
-        transmission_sig: headers["paypal-transmission-sig"] ?? "",
-        transmission_time: headers["paypal-transmission-time"] ?? "",
-        webhook_id: webhookId,
-        webhook_event: webhookEvent,
-      }),
-      cache: "no-store",
-    },
-  );
+    );
+    data = res.data;
+  } catch {
+    return null;
+  }
 
-  if (!res.ok) return null;
-
-  const data = (await res.json()) as { verification_status?: string };
   if (data.verification_status === "SUCCESS") return "SUCCESS";
   if (data.verification_status === "FAILURE") return "FAILURE";
   return null;
@@ -911,20 +742,10 @@ interface PayPalWebhookEvent {
 export async function fetchPayPalWebhookEvents(
   token: string,
 ): Promise<WebhookEvent[]> {
-  const res = await fetch(
-    `${await getApiBase()}/v1/notifications/webhooks-events?page_size=50`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    },
+  const { data } = await paypalRequest<{ events?: PayPalWebhookEvent[] }>(
+    "/v1/notifications/webhooks-events?page_size=50",
+    { token },
   );
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Webhook events fetch failed (${res.status}): ${text}`);
-  }
-
-  const data = (await res.json()) as { events?: PayPalWebhookEvent[] };
 
   return (data.events ?? []).map((e): WebhookEvent => {
     // Capture events carry the order id in supplementary_data.related_ids —
