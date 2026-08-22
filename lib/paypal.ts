@@ -101,11 +101,13 @@ const cachedReceivedEvents = cache(async (): Promise<ReceivedEvent[]> => {
 
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
-export const listOrders = cache(async (): Promise<Order[]> => {
+export const listOrders = cache(async (limit?: number): Promise<Order[]> => {
   if (await hasSyncedTransactions()) {
-    return getSyncedTransactions();
+    return getSyncedTransactions(limit);
   }
-  return mockOrders;
+  // slice(0, undefined) is the whole array, so the mock fallback honours the
+  // limit with no branch (and limit 0 correctly yields 0 rows).
+  return mockOrders.slice(0, limit);
 });
 
 export async function getOrder(id: string): Promise<Order | null> {
@@ -141,12 +143,14 @@ export async function getOrderWithTimeline(
 
 // ─── Subscriptions ───────────────────────────────────────────────────────────
 
-export const listPlans = cache(async (): Promise<BillingPlan[]> => {
-  if (await hasSyncedPlans()) {
-    return getSyncedPlans();
-  }
-  return mockPlans;
-});
+export const listPlans = cache(
+  async (limit?: number): Promise<BillingPlan[]> => {
+    if (await hasSyncedPlans()) {
+      return getSyncedPlans(limit);
+    }
+    return mockPlans.slice(0, limit);
+  },
+);
 
 /**
  * Subscribers — PayPal has no "list all subscribers" endpoint.
@@ -156,13 +160,15 @@ export const listPlans = cache(async (): Promise<BillingPlan[]> => {
  * Falls back to mock data only before the first sync and before any
  * subscription webhooks have been received.
  */
-export const listSubscribers = cache(async (): Promise<Subscriber[]> => {
-  if (await hasSubscribers()) {
-    return getSubscribers();
-  }
-  if (await hasSynced()) return [];
-  return mockSubscribers;
-});
+export const listSubscribers = cache(
+  async (limit?: number): Promise<Subscriber[]> => {
+    if (await hasSubscribers()) {
+      return getSubscribers(limit);
+    }
+    if (await hasSynced()) return [];
+    return mockSubscribers.slice(0, limit);
+  },
+);
 
 // ─── Customers ───────────────────────────────────────────────────────────────
 
@@ -442,25 +448,35 @@ export async function getCustomerTimeline(
  *   • before first sync → seeded mock events, else the static mock fallback
  *   • after a real sync → only genuinely-received tunnel events (mock seeds hidden)
  */
-export const listWebhookEvents = cache(async (): Promise<WebhookEvent[]> => {
-  const [stored, synced, offline] = await Promise.all([
-    cachedReceivedEvents(),
-    hasSynced(),
-    isOffline(),
-  ]);
+export const listWebhookEvents = cache(
+  async (limit?: number): Promise<WebhookEvent[]> => {
+    const [synced, offline] = await Promise.all([hasSynced(), isOffline()]);
+    // Post-sync (and not offline), mock-seeded rows are hidden. With a limit
+    // that exclusion must happen in SQL BEFORE the LIMIT — filtering after
+    // would let seed rows consume limit slots and undercount real events.
+    const excludeMockSeeds = synced && !offline;
+    const stored =
+      limit != null
+        ? await getEventsPage({ limit, excludeMockSeeds })
+        : await cachedReceivedEvents();
 
-  // Offline: the seeded sample events ARE the data and reference the seeded
-  // orders/subscribers, so show them rather than hiding them as "mock".
-  if (offline) {
-    return stored.length > 0 ? stored.map(toWebhookEvent) : mockWebhookEvents;
-  }
+    // Offline: the seeded sample events ARE the data and reference the seeded
+    // orders/subscribers, so show them rather than hiding them as "mock".
+    if (offline) {
+      return stored.length > 0
+        ? stored.map(toWebhookEvent)
+        : mockWebhookEvents.slice(0, limit);
+    }
 
-  if (synced) {
-    return stored.filter((e) => !isMockEvent(e)).map(toWebhookEvent);
-  }
-  if (stored.length > 0) return stored.map(toWebhookEvent);
-  return mockWebhookEvents;
-});
+    if (synced) {
+      const real =
+        limit != null ? stored : stored.filter((e) => !isMockEvent(e));
+      return real.map(toWebhookEvent);
+    }
+    if (stored.length > 0) return stored.map(toWebhookEvent);
+    return mockWebhookEvents.slice(0, limit);
+  },
+);
 
 export interface WebhookEventsPage {
   events: WebhookEvent[];

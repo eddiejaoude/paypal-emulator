@@ -251,6 +251,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the se
 | Recording API proxy + request inspector (debug_id, latency) | ✅     |
 | Copy-as-curl replay for any recorded request                | ✅     |
 | Inline error explainer (cause + fix for failed requests)    | ✅     |
+| MCP server — drive every tool from an AI agent (`/api/mcp`) | ✅     |
 | Built-in MDX docs covering every feature (`/docs`)          | ✅     |
 | Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
 | Poll mode — tunnel-free webhook relay (pulls from PayPal)   | ✅     |
@@ -265,6 +266,18 @@ The **Webhooks** page includes a per-event-type coverage report: which of the se
 | Mock data fallback (pre-sync so the UI is never empty)      | ✅     |
 | Table pagination (Payments, Webhooks, Customers)            | ✅     |
 | Playwright e2e suite covering every feature                 | ✅     |
+
+---
+
+## MCP server
+
+Studio exposes every tool it has to AI coding agents (Claude Code, Cursor, …) over the **Model Context Protocol**. Click **MCP off** in the header to enable the endpoint, then point your agent at it:
+
+```bash
+claude mcp add --transport http studio http://127.0.0.1:2999/api/mcp
+```
+
+The agent can now drive the same things you drive from the dashboard — `sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply` — and read back what your integration did (`list_orders`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in Studio's own server, no extra process), mirrors Studio's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, is refused server-side from switching a live-configured Studio (`PAYPAL_ENVIRONMENT=live`) onto your live account, and keeps live-mode writes behind `STUDIO_ALLOW_LIVE`. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
 
 ---
 
@@ -333,7 +346,7 @@ studio/
 
 ## Documentation
 
-Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, and the recording proxy. The Docs link lives in the dashboard sidebar footer.
+Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, the recording proxy, and the MCP server. The Docs link lives in the dashboard sidebar footer.
 
 ---
 
@@ -345,7 +358,7 @@ npm run test:ui   # interactive Playwright UI mode
 npm run test:unit # vitest unit tests (status mappings, currency-safe aggregates)
 ```
 
-The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, and the tunnel host gate. Unit tests cover the PayPal Transaction Search status mapping and the per-currency revenue/refund/fee aggregates against a real temporary SQLite database.
+The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, and the MCP JSON-RPC protocol layer and tool-registry contract.
 
 CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite on every PR.
 

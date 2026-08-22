@@ -346,6 +346,10 @@ export async function sandboxFireMockWebhook(
     method: "POST",
     requestBody: envelope,
     statusCode: outcome.status,
+    // On failure, also set `error` — programmatic callers (the MCP tool's
+    // unwrap) surface that field, and without it a 500 from the handler
+    // degrades to a generic "Action failed" with the status detail lost.
+    ...(outcome.ok ? {} : { error: `Endpoint returned ${outcome.status}.` }),
     responseBody: {
       message: outcome.ok
         ? "Delivered to forward URL."

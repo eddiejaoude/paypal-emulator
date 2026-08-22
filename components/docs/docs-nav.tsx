@@ -32,6 +32,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     items: [
       ["/docs/catalog", "Catalog-as-code"],
       ["/docs/api-proxy", "Recording API proxy"],
+      ["/docs/mcp", "MCP server"],
     ],
   },
 ];

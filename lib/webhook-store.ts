@@ -162,12 +162,13 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
   return result.rowsAffected > 0;
 }
 
-/** Return the 200 most recent events, newest first. */
-export async function getEvents(): Promise<ReceivedEvent[]> {
+/** Return the most recent events, newest first (default 200). */
+export async function getEvents(limit = 200): Promise<ReceivedEvent[]> {
   const db = await getDb();
-  const result = await db.execute(
-    `SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT 200`,
-  );
+  const result = await db.execute({
+    sql: `SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT ?`,
+    args: [limit],
+  });
   return result.rows.map(rowToEvent);
 }
 

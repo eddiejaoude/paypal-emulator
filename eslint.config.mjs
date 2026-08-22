@@ -12,6 +12,37 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-require-imports": "off",
     },
   },
+  // The MCP tool registry MUST stay free of heavy/app imports so the unit
+  // tests can load it without a database or Next server. Handlers reach their
+  // dependencies via `await import(...)` (dynamic imports are not restricted);
+  // a STATIC import of these modules is the mistake this guards against.
+  // Scoped to the pure modules the tests import — NOT lib/mcp/enabled.ts,
+  // which is the flag reader and legitimately imports state-store.
+  {
+    files: ["lib/mcp/tools.ts", "lib/mcp/server.ts", "lib/mcp/validate.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // Allowlist, not denylist: a denylist of "heavy" modules is
+              // trivially bypassed transitively (e.g. @/lib/env pulls
+              // state-store, @/lib/tunnel-webhook pulls paypal-api). The only
+              // legitimate STATIC imports here are the sibling pure modules;
+              // everything else must go through `await import(...)`. A regex
+              // (not a glob group) because gitignore-style `!` negations
+              // cannot re-include children of a blanket-excluded directory.
+              regex: "^@/(?!lib/mcp(/|$))",
+              allowTypeImports: true,
+              message:
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/* is allowed) — lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

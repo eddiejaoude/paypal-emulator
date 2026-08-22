@@ -19,3 +19,31 @@ export function isLocalHostHeader(hostHeader: string): boolean {
     return false;
   }
 }
+
+/**
+ * True when an `Origin` header names a loopback host (any port).
+ *
+ * The allowlist is fixed, NOT derived from the request's Host header — that
+ * makes it resistant to DNS-rebinding, where an attacker page controls both
+ * Origin and Host and a "do they match?" check would pass.
+ */
+export function isLocalOrigin(originHeader: string): boolean {
+  try {
+    return LOCAL_HOSTNAMES.has(new URL(originHeader).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Decide whether to reject a request as cross-origin. A browser attaches an
+ * `Origin` header to cross-origin requests, so a non-loopback Origin is a
+ * drive-by page (or LAN neighbour). Real API clients (the catalog CLI, curl,
+ * MCP clients) send no Origin and pass — safe because Studio binds loopback
+ * (`-H 127.0.0.1`). Shared by the catalog and MCP control endpoints.
+ */
+export function isCrossOriginBlocked(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  return !isLocalOrigin(origin);
+}

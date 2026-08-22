@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { syncAll, syncDataType } from "@/app/actions/sync";
+import { useOutsideClick } from "@/lib/use-outside-click";
 import type { SyncStatus } from "@/app/api/studio/sync-status/route";
 import type { SyncDataType } from "@/lib/sync-store";
 
@@ -132,15 +133,7 @@ export function SyncIndicator() {
   }, [fetchStatus]);
 
   // Close dropdown when clicking outside
-  useEffect(() => {
-    function onDown(e: MouseEvent) {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, []);
+  useOutsideClick(panelRef, () => setOpen(false));
 
   // ── Sync handlers ──────────────────────────────────────────────────────────
 

@@ -220,11 +220,16 @@ function rowToOrder(row: Row): Order {
   };
 }
 
-export async function getSyncedTransactions(): Promise<Order[]> {
+export async function getSyncedTransactions(limit?: number): Promise<Order[]> {
   const db = await getDb();
-  const result = await db.execute(
-    `SELECT ${ORDER_COLUMNS} FROM synced_transactions ORDER BY created_at DESC`,
-  );
+  // SQLite treats a negative LIMIT as unbounded, so one parameterized query
+  // serves capped and uncapped reads alike (and an explicit 0 means 0 rows,
+  // not "everything"). Same shape as getSyncRuns/getEvents.
+  const result = await db.execute({
+    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
+          ORDER BY created_at DESC LIMIT ?`,
+    args: [limit ?? -1],
+  });
   return result.rows.map(rowToOrder);
 }
 
@@ -460,14 +465,16 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
   );
 }
 
-export async function getSyncedPlans(): Promise<BillingPlan[]> {
+export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   const db = await getDb();
-  const result = await db.execute(
-    `SELECT id, name, description, price, currency, interval_unit,
-            interval_count, subscribers, status, trial_price, trial_days,
-            created_at
-     FROM synced_plans ORDER BY created_at DESC`,
-  );
+  // Negative LIMIT = unbounded; see getSyncedTransactions.
+  const result = await db.execute({
+    sql: `SELECT id, name, description, price, currency, interval_unit,
+                 interval_count, subscribers, status, trial_price, trial_days,
+                 created_at
+          FROM synced_plans ORDER BY created_at DESC LIMIT ?`,
+    args: [limit ?? -1],
+  });
   return result.rows.map(
     (row): BillingPlan => ({
       id: String(row.id),
@@ -692,15 +699,12 @@ function rowToSubscriber(row: Row): Subscriber {
 /** All subscribers newest-first, optionally capped (LIMIT in SQL). */
 export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
   const db = await getDb();
-  const result = limit
-    ? await db.execute({
-        sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
-              ORDER BY created_at DESC LIMIT ?`,
-        args: [limit],
-      })
-    : await db.execute(
-        `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers ORDER BY created_at DESC`,
-      );
+  // Negative LIMIT = unbounded; see getSyncedTransactions.
+  const result = await db.execute({
+    sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
+          ORDER BY created_at DESC LIMIT ?`,
+    args: [limit ?? -1],
+  });
   return result.rows.map(rowToSubscriber);
 }
 

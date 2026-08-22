@@ -1,0 +1,550 @@
+/**
+ * The MCP tool catalogue — one entry per Studio capability an agent can drive.
+ *
+ * Every handler is a thin wrapper over the SAME functions the dashboard uses:
+ * reads go through lib/paypal (the local mirror + sample fallback), and
+ * mutations/relay/mode go through the Server Actions in app/actions. So the MCP
+ * and the UI operate on one shared runtime and one mode — whatever the dashboard
+ * shows, the agent sees, and vice versa (see app/docs/mcp).
+ *
+ * Handlers import their dependencies lazily (`await import`) so that merely
+ * loading this registry — to advertise tools/list — pulls in no Next.js server
+ * internals or database code. That keeps the protocol layer unit-testable and
+ * the route lean; the heavy modules load only when a tool is actually called.
+ * An eslint rule (eslint.config.mjs) enforces the lazy convention.
+ *
+ * Failures surface honestly: Studio's actions resolve with {success:false} on
+ * error, so every mutating handler routes the result through `unwrap` (or the
+ * tunnel/poller equivalents) to turn a failed action into an isError result.
+ *
+ * Safety: nothing here can escalate Studio into sandbox/live it isn't already
+ * configured for. `set_mode`/`sync` are refused server-side when that would move
+ * a live-configured Studio onto the live account (app/actions/sync.ts), and
+ * every write still passes assertLiveMutationAllowed, which blocks live-mode
+ * mutations unless STUDIO_ALLOW_LIVE=true — unreachable from a tool call.
+ */
+
+import type { McpTool } from "@/lib/mcp/server";
+import {
+  reqStr,
+  reqEnum,
+  reqMoney,
+  optCurrency,
+  optAmount,
+  limitArg,
+  unwrap,
+  tunnelOrThrow,
+  pollerOrThrow,
+} from "@/lib/mcp/validate";
+
+// ─── Schema helpers ────────────────────────────────────────────────────────────
+
+const NO_ARGS: Record<string, unknown> = {
+  type: "object",
+  properties: {},
+  additionalProperties: false,
+};
+
+function object(
+  properties: Record<string, unknown>,
+  required: string[] = [],
+): Record<string, unknown> {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+
+const limitProp = (max = 500) => ({
+  limit: {
+    type: "number",
+    description: `Maximum rows to return (default 50, max ${max}).`,
+  },
+});
+
+/**
+ * Build a tool that takes a single id argument. The arg name is written once
+ * (schema + required + reqStr), and the action result is unwrapped.
+ */
+function idTool(
+  name: string,
+  description: string,
+  argKey: string,
+  run: (id: string) => Promise<{ success: boolean; error?: string }>,
+): McpTool {
+  return {
+    name,
+    description,
+    inputSchema: object({ [argKey]: { type: "string" } }, [argKey]),
+    handler: async (args) => unwrap(await run(reqStr(args, argKey))),
+  };
+}
+
+const SYNC_TYPES = [
+  "transactions",
+  "plans",
+  "webhook_endpoints",
+  "webhook_events",
+] as const;
+
+// ─── Registry ──────────────────────────────────────────────────────────────────
+
+export const TOOLS: McpTool[] = [
+  // ── Status & reads ──────────────────────────────────────────────────────────
+  {
+    name: "get_status",
+    description:
+      "Studio's current mode (offline/sandbox/live), whether credentials are " +
+      "present, the webhook forward URL, and whether the tunnel or poller is " +
+      "running. Call this first to understand what data reads will reflect.",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const env = await import("@/lib/env");
+      const { getTunnelState } = await import("@/lib/tunnel");
+      const { getPollerState } = await import("@/lib/poller");
+      const mode = await env.getMode();
+      const tunnel = getTunnelState();
+      const poller = getPollerState();
+      return {
+        mode,
+        offline: mode === "offline",
+        hasCredentials: env.hasCredentials(),
+        environment: env.getEnvironment(),
+        forwardUrl: env.getForwardUrl() || null,
+        tunnel: {
+          active: tunnel.active,
+          url: tunnel.url,
+          // Half-failed states must be visible: tunnel up with webhook
+          // registration failed (or mid-reconnect) means deliveries are NOT
+          // flowing even though active is true.
+          webhookError: tunnel.webhookError,
+          reconnecting: tunnel.reconnecting,
+        },
+        polling: { active: poller.active, lastError: poller.lastError },
+      };
+    },
+  },
+  {
+    name: "list_orders",
+    description:
+      "List orders/payments from Studio's local mirror. Offline (or before a " +
+      "sync) these are the sample dataset; after a sync they are your real " +
+      "sandbox transactions. Run `sync` first for authoritative sandbox data.",
+    inputSchema: object(limitProp()),
+    handler: async (args) => {
+      const { listOrders } = await import("@/lib/paypal");
+      return listOrders(limitArg(args));
+    },
+  },
+  {
+    name: "list_subscriptions",
+    description:
+      "List subscribers from Studio's local store. On sandbox, a subscriber " +
+      "only appears after its BILLING.SUBSCRIPTION.* webhook has been received " +
+      "(PayPal has no list-all endpoint) — start the tunnel or poller to catch them.",
+    inputSchema: object(limitProp()),
+    handler: async (args) => {
+      const { listSubscribers } = await import("@/lib/paypal");
+      return listSubscribers(limitArg(args));
+    },
+  },
+  {
+    name: "list_plans",
+    description: "List billing plans from Studio's local mirror.",
+    inputSchema: object(limitProp()),
+    handler: async (args) => {
+      const { listPlans } = await import("@/lib/paypal");
+      return listPlans(limitArg(args));
+    },
+  },
+  {
+    name: "list_webhook_events",
+    description:
+      "List webhook events Studio has received (via tunnel/poller), newest " +
+      "first — what your handler was actually delivered.",
+    inputSchema: object(limitProp(200)),
+    handler: async (args) => {
+      const { listWebhookEvents } = await import("@/lib/paypal");
+      return listWebhookEvents(limitArg(args, 50, 200));
+    },
+  },
+  {
+    name: "list_webhook_endpoints",
+    description:
+      "List the webhook endpoints registered with the PayPal app (id + URL + " +
+      "subscribed event types). The id feeds `simulate_webhook`.",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const { listWebhookEndpoints } = await import("@/lib/paypal");
+      return listWebhookEndpoints();
+    },
+  },
+  {
+    name: "get_health",
+    description:
+      "Run Studio's integration health checks against the current mode " +
+      "(credentials, API reachability, webhook endpoints, forward target).",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const { getHealthChecks } = await import("@/lib/paypal");
+      return getHealthChecks();
+    },
+  },
+  {
+    name: "get_dashboard_stats",
+    description:
+      "Headline stats: revenue by currency, completed payments, active " +
+      "subscriptions, and webhook success rate.",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const { getDashboardStats } = await import("@/lib/paypal");
+      return getDashboardStats();
+    },
+  },
+
+  // ── Sync & mode ─────────────────────────────────────────────────────────────
+  {
+    name: "sync",
+    description:
+      "Pull live PayPal data into Studio's local mirror so reads reflect real " +
+      "sandbox state. If Studio is parked offline but credentials are present, " +
+      "this LEAVES offline mode and calls the real PayPal API — pass " +
+      "exitOffline:true to confirm. With no credentials (or " +
+      "PAYPAL_ENVIRONMENT=offline) it just reseeds the sample data. Omit `type` " +
+      "to sync everything, or pass one of " +
+      "transactions | plans | webhook_endpoints | webhook_events.",
+    inputSchema: object({
+      type: {
+        type: "string",
+        enum: [...SYNC_TYPES],
+        description: "Optional single data type to sync; omit to sync all.",
+      },
+      exitOffline: {
+        type: "boolean",
+        description:
+          "Confirm leaving offline mode to hit real PayPal (required when " +
+          "Studio is parked offline with credentials present).",
+      },
+    }),
+    handler: async (args) => {
+      const sync = await import("@/app/actions/sync");
+      const env = await import("@/lib/env");
+      const { getDataSource } = await import("@/lib/state-store");
+
+      // Refuse a surprise exit from offline-by-choice: credentials present,
+      // parked on the sample data, and the agent didn't opt in. Skip the
+      // confirmation demand under PAYPAL_ENVIRONMENT=live — the action layer
+      // hard-refuses that sync regardless, and asking for a confirmation that
+      // would then be refused anyway is misleading.
+      const offlineByChoice =
+        !env.forcedOfflineByEnv() && (await getDataSource()) === "mock";
+      if (
+        offlineByChoice &&
+        env.getEnvironment() !== "live" &&
+        args.exitOffline !== true
+      ) {
+        throw new Error(
+          "Studio is parked in offline mode. Syncing will leave offline and " +
+            "call the real PayPal API. Pass exitOffline:true to confirm.",
+        );
+      }
+
+      if (args.type !== undefined) {
+        const type = reqEnum(args, "type", SYNC_TYPES);
+        return unwrap(await sync.syncDataType(type));
+      }
+      return unwrap(await sync.syncAll());
+    },
+  },
+  {
+    name: "set_mode",
+    description:
+      "Switch Studio between 'offline' (built-in emulator + samples) and " +
+      "'sandbox' (real credentials). Non-destructive. Switching to sandbox " +
+      "needs PAYPAL_CLIENT_ID/SECRET and is refused when PAYPAL_ENVIRONMENT=live. " +
+      "Live mode cannot be entered from here.",
+    inputSchema: object(
+      {
+        mode: {
+          type: "string",
+          enum: ["offline", "sandbox"],
+          description: "Target mode.",
+        },
+      },
+      ["mode"],
+    ),
+    handler: async (args) => {
+      const mode = reqEnum(args, "mode", ["offline", "sandbox"] as const);
+      const sync = await import("@/app/actions/sync");
+      if (mode === "offline") {
+        await sync.loadMockData();
+        return { success: true, mode: "offline" };
+      }
+      return unwrap(await sync.switchToSandbox());
+    },
+  },
+
+  // ── Webhook relay (tunnel / poller) ─────────────────────────────────────────
+  {
+    name: "start_tunnel",
+    description:
+      "Start the Cloudflare Quick Tunnel and auto-register its webhook with " +
+      "PayPal, so real deliveries reach your handler. Needs the cloudflared " +
+      "binary (npm run tunnel:install). Stops poll mode if running.",
+    inputSchema: NO_ARGS,
+    handler: async () =>
+      tunnelOrThrow(await (await import("@/app/actions/tunnel")).startTunnel()),
+  },
+  {
+    name: "stop_tunnel",
+    description: "Stop the tunnel and remove its registered PayPal webhook.",
+    inputSchema: NO_ARGS,
+    handler: async () => (await import("@/app/actions/tunnel")).stopTunnel(),
+  },
+  {
+    name: "start_polling",
+    description:
+      "Start poll-mode webhook relay (no tunnel): Studio pulls new events from " +
+      "PayPal every few seconds and forwards them. Stops the tunnel if running.",
+    inputSchema: NO_ARGS,
+    handler: async () =>
+      pollerOrThrow(
+        await (await import("@/app/actions/poller")).startPollingAction(),
+      ),
+  },
+  {
+    name: "stop_polling",
+    description: "Stop poll-mode webhook relay.",
+    inputSchema: NO_ARGS,
+    handler: async () =>
+      (await import("@/app/actions/poller")).stopPollingAction(),
+  },
+
+  // ── Sandbox mutations (Orders v2) ───────────────────────────────────────────
+  {
+    name: "create_order",
+    description:
+      "Create an order (POST /v2/checkout/orders) against the current mode — " +
+      "the emulator offline, real sandbox when connected.",
+    inputSchema: object(
+      {
+        amount: { type: "string", description: 'Order amount, e.g. "9.99".' },
+        currency: {
+          type: "string",
+          description: "3-letter ISO currency (default USD).",
+        },
+        intent: {
+          type: "string",
+          enum: ["CAPTURE", "AUTHORIZE"],
+          description: "Payment intent (default CAPTURE).",
+        },
+      },
+      ["amount"],
+    ),
+    handler: async (args) => {
+      const { sandboxCreateOrder } = await import("@/app/actions/sandbox");
+      const amount = reqMoney(args, "amount");
+      const currency = optCurrency(args, "currency", "USD");
+      const intent =
+        args.intent === undefined
+          ? "CAPTURE"
+          : reqEnum(args, "intent", ["CAPTURE", "AUTHORIZE"] as const);
+      return unwrap(await sandboxCreateOrder(amount, currency, intent));
+    },
+  },
+  idTool(
+    "capture_order",
+    "Capture an approved CAPTURE-intent order.",
+    "orderId",
+    async (id) =>
+      (await import("@/app/actions/sandbox")).sandboxCaptureOrder(id),
+  ),
+  idTool(
+    "authorize_order",
+    "Authorize an approved AUTHORIZE-intent order (reserve funds).",
+    "orderId",
+    async (id) =>
+      (await import("@/app/actions/sandbox")).sandboxAuthorizeOrder(id),
+  ),
+  idTool(
+    "capture_authorization",
+    "Capture a previously-created authorization (move the funds).",
+    "authorizationId",
+    async (id) =>
+      (await import("@/app/actions/sandbox")).sandboxCaptureAuthorization(id),
+  ),
+  idTool(
+    "void_authorization",
+    "Void an authorization (release the reserved funds).",
+    "authorizationId",
+    async (id) =>
+      (await import("@/app/actions/sandbox")).sandboxVoidAuthorization(id),
+  ),
+  {
+    name: "refund_order",
+    description:
+      "Refund a captured payment, fully or (with `amount`) partially. Targets " +
+      "an order already in Studio's store.",
+    inputSchema: object(
+      {
+        orderId: { type: "string" },
+        amount: {
+          type: "number",
+          description:
+            "Partial refund amount (max 2 decimals); omit for a full refund.",
+        },
+      },
+      ["orderId"],
+    ),
+    handler: async (args) => {
+      const { refundOrderAction } = await import("@/app/actions/order");
+      // Present-but-invalid amount must NOT silently become a full refund.
+      const amount = optAmount(args, "amount");
+      return unwrap(await refundOrderAction(reqStr(args, "orderId"), amount));
+    },
+  },
+
+  // ── Sandbox mutations (Subscriptions v1) ────────────────────────────────────
+  {
+    name: "create_subscription",
+    description:
+      "Create a subscription against an existing plan (POST " +
+      "/v1/billing/subscriptions).",
+    inputSchema: object(
+      {
+        planId: { type: "string" },
+        email: { type: "string" },
+        givenName: { type: "string" },
+        surname: { type: "string" },
+      },
+      ["planId", "email", "givenName", "surname"],
+    ),
+    handler: async (args) => {
+      const { sandboxCreateSubscription } =
+        await import("@/app/actions/sandbox");
+      return unwrap(
+        await sandboxCreateSubscription(
+          reqStr(args, "planId"),
+          reqStr(args, "email"),
+          reqStr(args, "givenName"),
+          reqStr(args, "surname"),
+        ),
+      );
+    },
+  },
+  {
+    name: "subscription_action",
+    description:
+      "Change a subscription's lifecycle: suspend | cancel | activate " +
+      "(reactivate a suspended one).",
+    inputSchema: object(
+      {
+        subscriptionId: { type: "string" },
+        action: { type: "string", enum: ["suspend", "cancel", "activate"] },
+      },
+      ["subscriptionId", "action"],
+    ),
+    handler: async (args) => {
+      const id = reqStr(args, "subscriptionId");
+      const action = reqEnum(args, "action", [
+        "suspend",
+        "cancel",
+        "activate",
+      ] as const);
+      const subs = await import("@/app/actions/subscription");
+      const run =
+        action === "suspend"
+          ? subs.suspendSubscriber
+          : action === "cancel"
+            ? subs.cancelSubscriber
+            : subs.reactivateSubscriber;
+      return unwrap(await run(id));
+    },
+  },
+
+  // ── Webhook simulation ──────────────────────────────────────────────────────
+  {
+    name: "simulate_webhook",
+    description:
+      "Sandbox only. Ask PayPal to deliver a simulated webhook event to a " +
+      "registered endpoint (POST /v1/notifications/simulate-event). Get a " +
+      "`webhookId` from `list_webhook_endpoints`. Offline, use `fire_mock_webhook`.",
+    inputSchema: object(
+      {
+        webhookId: { type: "string" },
+        eventType: {
+          type: "string",
+          description: "e.g. PAYMENT.CAPTURE.COMPLETED",
+        },
+      },
+      ["webhookId", "eventType"],
+    ),
+    handler: async (args) => {
+      const { sandboxSimulateWebhook } = await import("@/app/actions/sandbox");
+      return unwrap(
+        await sandboxSimulateWebhook(
+          reqStr(args, "webhookId"),
+          reqStr(args, "eventType"),
+        ),
+      );
+    },
+  },
+  {
+    name: "fire_mock_webhook",
+    description:
+      "Deliver a Studio-signed webhook event straight to STUDIO_FORWARD_URL — " +
+      "no tunnel, no PayPal account. Works offline. Needs STUDIO_FORWARD_URL set.",
+    inputSchema: object(
+      {
+        eventType: {
+          type: "string",
+          description: "e.g. PAYMENT.CAPTURE.COMPLETED",
+        },
+      },
+      ["eventType"],
+    ),
+    handler: async (args) => {
+      const { sandboxFireMockWebhook } = await import("@/app/actions/sandbox");
+      return unwrap(await sandboxFireMockWebhook(reqStr(args, "eventType")));
+    },
+  },
+
+  // ── Catalog-as-code ─────────────────────────────────────────────────────────
+  {
+    name: "catalog_status",
+    description:
+      "Dry-run the committed paypal.catalog.ts against the current environment: " +
+      "what would change, whether there's drift, and whether anything is blocked.",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const { planCatalog } = await import("@/lib/catalog/apply");
+      const { hasPendingWork } = await import("@/lib/catalog/diff");
+      const { mode, diff } = await planCatalog();
+      return {
+        mode,
+        summary: diff.summary,
+        drift: hasPendingWork(diff),
+        blocked: diff.blocked,
+        changes: diff.changes,
+      };
+    },
+  },
+  {
+    name: "catalog_apply",
+    description:
+      "Reconcile the current environment to the committed catalog (create/update " +
+      "products and plans). Immutable changes are refused, not forced.",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const result = unwrap(
+        await (await import("@/app/actions/catalog")).applyCatalogAction(),
+      );
+      // A blocked apply resolves success:true with nothing written — that is
+      // a refusal, not a reconciliation, and must not read as success.
+      if (result.blocked) {
+        throw new Error(
+          "Catalog apply refused: blocked by immutable changes — nothing " +
+            "was written. Run catalog_status to see what is blocked.",
+        );
+      }
+      return result;
+    },
+  },
+];

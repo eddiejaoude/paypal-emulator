@@ -32,7 +32,7 @@ import {
   setDataSource,
   type SyncDataType,
 } from "@/lib/sync-store";
-import { forcedOfflineByEnv } from "@/lib/env";
+import { forcedOfflineByEnv, getEnvironment } from "@/lib/env";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -56,6 +56,30 @@ async function getSyncDays(): Promise<number> {
   const raw = await getConfig("sync_days", "7");
   const n = parseInt(raw, 10);
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_SYNC_DAYS) : 7;
+}
+
+/**
+ * Refuse a data-source flip that would silently move a LIVE-configured Studio
+ * out of offline and onto the live account. syncAll/syncDataType/switchToSandbox
+ * all do `setDataSource("real")`, which resolves to "live" when
+ * PAYPAL_ENVIRONMENT=live — so an agent (or a stray click) asking to "sync" or
+ * "switch to sandbox" while parked offline would land on live.
+ *
+ * Only the offline-by-choice case (`dataSource === "mock"`) is blocked: a null
+ * or "real" source already resolves to live in a live-configured process, so
+ * this is genuinely the offline→live jump, and a deliberately-live Studio can
+ * still sync its live data. Mirrors the dashboard, which locks its EnvToggle
+ * whenever `isLiveEnv` (app/dashboard/layout.tsx).
+ */
+function liveEscalationBlocked(currentSource: string | null): string | null {
+  if (getEnvironment() === "live" && currentSource === "mock") {
+    return (
+      "Refusing to leave offline mode: Studio is configured for the LIVE " +
+      "environment (PAYPAL_ENVIRONMENT=live), so syncing real data now would " +
+      "target your live account. Set PAYPAL_ENVIRONMENT=sandbox to sync safely."
+    );
+  }
+  return null;
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -82,6 +106,8 @@ export async function syncAll(): Promise<SyncResult> {
   // getPayPalToken would still resolve to the emulator. Revert on failure so a
   // transient error doesn't strand the developer out of their working samples.
   const prevSource = await getDataSource();
+  const escalation = liveEscalationBlocked(prevSource);
+  if (escalation) return { success: false, error: escalation };
   await setDataSource("real");
 
   try {
@@ -169,6 +195,8 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   // Pulling real data exits mock mode (see syncAll). Flip first so the API
   // client resolves to PayPal, not the emulator; revert on failure.
   const prevSource = await getDataSource();
+  const escalation = liveEscalationBlocked(prevSource);
+  if (escalation) return { success: false, error: escalation };
   await setDataSource("real");
 
   try {
@@ -243,6 +271,12 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         eventBus.emit(REFRESH_UI);
         return { success: true, counts: { webhook_events: items.length } };
       }
+      default:
+        // Unknown type after the source was already flipped to "real" — throw
+        // so the catch below reverts it (the switch is otherwise exhaustive,
+        // but a bad value crossing the type boundary must not fall through and
+        // strand the data source).
+        throw new Error(`Unknown sync type: ${String(type)}`);
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
@@ -293,6 +327,16 @@ export async function switchToSandbox(): Promise<SyncResult> {
     return {
       success: false,
       error: "Add sandbox credentials in Settings to switch to Sandbox.",
+    };
+  }
+  // "Sandbox" is unreachable in a live-configured process — setDataSource("real")
+  // would resolve to LIVE, not sandbox. Refuse rather than silently escalate.
+  if (getEnvironment() === "live") {
+    return {
+      success: false,
+      error:
+        "Studio is configured for the LIVE environment (PAYPAL_ENVIRONMENT=live), " +
+        "so Sandbox is not available. Set PAYPAL_ENVIRONMENT=sandbox to use it.",
     };
   }
   await setDataSource("real");

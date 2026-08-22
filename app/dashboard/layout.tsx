@@ -10,6 +10,7 @@ import {
   forcedOfflineByEnv,
 } from "@/lib/env";
 import { getAllSyncMeta, hasSynced } from "@/lib/sync-store";
+import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems } from "@/lib/activity";
@@ -252,7 +253,7 @@ export default async function DashboardLayout({
         envTargetNeverSynced={sandboxNeverSynced}
       />
       <div className="flex flex-1 flex-col overflow-hidden">
-        <Header />
+        <Header initialMcpEnabled={await isMcpEnabled()} />
         <MockDataAlert state={mockState} hasCreds={credentialsOk} />
         <main className="flex flex-1 flex-col overflow-auto">{children}</main>
       </div>

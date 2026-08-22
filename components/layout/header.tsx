@@ -13,6 +13,8 @@ import Link from "next/link";
 import type { SearchItem } from "@/app/api/studio/search/route";
 import type { ForwardTargetHealth } from "@/app/api/health/forward-target/route";
 import { SyncIndicator } from "@/components/layout/sync-indicator";
+import { McpToggle } from "@/components/layout/mcp-toggle";
+import { useOutsideClick } from "@/lib/use-outside-click";
 import type { TunnelState } from "@/types";
 import { getTunnelStatus, startTunnel, stopTunnel } from "@/app/actions/tunnel";
 import {
@@ -395,6 +397,10 @@ function TunnelToggle() {
   const [syncPhase, setSyncPhase] = useState<
     "idle" | "connecting" | "syncing" | "stopping"
   >("idle");
+  // The relay can start fine while the follow-up auto-sync fails (e.g. the
+  // live-escalation refusal, expired credentials). Surface that instead of
+  // silently showing sample data as freshly synced.
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Restore state if a relay was already running (e.g. after page navigation)
   useEffect(() => {
@@ -440,8 +446,9 @@ function TunnelToggle() {
       // Auto-sync all data once the tunnel is live so the dashboard shows fresh data
       if (state.active) {
         setSyncPhase("syncing");
-        await syncAll();
-        window.dispatchEvent(new Event("paypal:synced"));
+        const sync = await syncAll();
+        setSyncError(sync.success ? null : (sync.error ?? "Sync failed"));
+        if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }
       setSyncPhase("idle");
     });
@@ -449,6 +456,7 @@ function TunnelToggle() {
 
   function handleStop() {
     setShowDetails(false);
+    setSyncError(null);
     setSyncPhase("stopping");
     startTransition(async () => {
       const state = await stopTunnel();
@@ -467,8 +475,9 @@ function TunnelToggle() {
       setTunnel(await getTunnelStatus());
       if (state.active) {
         setSyncPhase("syncing");
-        await syncAll();
-        window.dispatchEvent(new Event("paypal:synced"));
+        const sync = await syncAll();
+        setSyncError(sync.success ? null : (sync.error ?? "Sync failed"));
+        if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }
       setSyncPhase("idle");
     });
@@ -476,6 +485,7 @@ function TunnelToggle() {
 
   function handleStopPolling() {
     setShowDetails(false);
+    setSyncError(null);
     setSyncPhase("stopping");
     startTransition(async () => {
       setPolling(await stopPollingAction());
@@ -497,19 +507,10 @@ function TunnelToggle() {
   }
 
   // Close popover on outside click
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (
-        detailsRef.current &&
-        !detailsRef.current.contains(e.target as Node)
-      ) {
-        setShowDetails(false);
-        setShowMenu(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
+  useOutsideClick(detailsRef, () => {
+    setShowDetails(false);
+    setShowMenu(false);
+  });
 
   const { active, url, webhookId, error, webhookError, reconnecting } = tunnel;
   /** Poll mode failed to START (offline / no credentials) — a red chip. */
@@ -578,7 +579,7 @@ function TunnelToggle() {
                   ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
                   : polling.active
                     ? "border-orange-800 bg-orange-950/40 text-orange-400 hover:bg-orange-950/60"
-                    : active && webhookError
+                    : active && (webhookError || syncError)
                       ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
                       : active
                         ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
@@ -618,7 +619,11 @@ function TunnelToggle() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-400" />
               </span>
-              {polling.lastError ? "Polling — retrying" : "Polling PayPal"}
+              {polling.lastError
+                ? "Polling — retrying"
+                : syncError
+                  ? "Polling — sync failed"
+                  : "Polling PayPal"}
             </>
           ) : reconnecting ? (
             <>
@@ -635,6 +640,13 @@ function TunnelToggle() {
             <>
               <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
               Tunnel up — webhook failed
+            </>
+          ) : active && syncError ? (
+            // Same trap for the auto-sync: relay is up but the data pull was
+            // refused/failed, so the dashboard is NOT showing fresh data.
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              Tunnel up — sync failed
             </>
           ) : active ? (
             <>
@@ -733,6 +745,12 @@ function TunnelToggle() {
               <p className="text-xs text-amber-400 break-words">
                 Last poll failed: {polling.lastError} — retrying on the next
                 tick.
+              </p>
+            )}
+            {syncError && (
+              <p className="text-xs text-amber-400 break-words">
+                Auto-sync failed: {syncError} — the dashboard may be showing
+                stale data. Use the Sync button to retry.
               </p>
             )}
           </div>
@@ -848,6 +866,12 @@ function TunnelToggle() {
                 </p>
               )}
             </div>
+            {syncError && (
+              <p className="text-xs text-amber-400 break-words">
+                Auto-sync failed: {syncError} — the dashboard may be showing
+                stale data. Use the Sync button to retry.
+              </p>
+            )}
           </div>
 
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
@@ -1046,7 +1070,12 @@ function AppIndicator() {
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
-export function Header() {
+export function Header({
+  initialMcpEnabled = false,
+}: {
+  /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
+  initialMcpEnabled?: boolean;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1125,6 +1154,9 @@ export function Header() {
 
           {/* Tunnel toggle */}
           <TunnelToggle />
+
+          {/* MCP endpoint toggle */}
+          <McpToggle initialEnabled={initialMcpEnabled} />
         </div>
       </header>
 

@@ -1,0 +1,132 @@
+import { test, expect } from "@playwright/test";
+
+/**
+ * The MCP endpoint + its toolbar toggle.
+ *
+ * Runs against the offline e2e server, so tool calls hit the emulator/sample
+ * data — no PayPal, no credentials. Asserts the real contract an agent sees:
+ * the endpoint is inert until enabled from the UI, then speaks JSON-RPC
+ * (initialize → tools/list → tools/call). The `request` fixture posts with no
+ * Origin header, exactly like a real MCP client.
+ *
+ * afterEach restores the persisted flag to disabled no matter how a test ends,
+ * so a failure can't leave mcp_enabled=true and poison later runs.
+ */
+
+const MCP = "/api/mcp";
+
+async function rpc(
+  request: import("@playwright/test").APIRequestContext,
+  method: string,
+  params?: unknown,
+) {
+  return request.post(MCP, {
+    data: { jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) },
+  });
+}
+
+test.afterEach(async ({ page, request }) => {
+  // Cheap API probe first: while disabled the endpoint answers 404, so tests
+  // that never enabled MCP skip the UI dance (and the navigation) entirely.
+  const probe = await rpc(request, "ping");
+  if (probe.status() === 404) return;
+
+  await page.goto("/dashboard");
+  // waitFor, not count(): the chip appears only after hydration, and count()
+  // doesn't retry — racing it here is what silently skips the reset.
+  const onChip = page.getByRole("button", { name: "MCP on" });
+  await onChip.waitFor();
+  // Fresh navigation → popover starts closed; this click opens it.
+  await onChip.click();
+  await page.getByRole("button", { name: "Disable MCP endpoint" }).click();
+  await expect(page.getByRole("button", { name: "MCP off" })).toBeVisible();
+});
+
+test.describe("MCP endpoint", () => {
+  test("is disabled (404) until turned on from the toolbar", async ({
+    request,
+  }) => {
+    const res = await rpc(request, "initialize");
+    expect(res.status()).toBe(404);
+
+    // Every verb reads as "not here" while disabled — no 405 existence leak.
+    const put = await request.put(MCP, { data: {} });
+    expect(put.status()).toBe(404);
+    const get = await request.get(MCP);
+    expect(get.status()).toBe(404);
+  });
+
+  test("enables from the toolbar, then serves the JSON-RPC tool protocol", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/dashboard");
+
+    // Toggle on from the header chip. Enabling auto-opens the details popover.
+    await page.getByRole("button", { name: "MCP off" }).click();
+    await expect(page.getByRole("button", { name: "MCP on" })).toBeVisible();
+
+    // initialize → server identifies itself.
+    const init = await rpc(request, "initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "e2e", version: "0" },
+    });
+    expect(init.status()).toBe(200);
+    const initBody = await init.json();
+    expect(initBody.result.serverInfo.name).toBe("paypal-studio");
+
+    // tools/list → the catalogue is advertised.
+    const list = await rpc(request, "tools/list");
+    const listBody = await list.json();
+    const names = (listBody.result.tools as Array<{ name: string }>).map(
+      (t) => t.name,
+    );
+    expect(names).toContain("get_status");
+    expect(names).toContain("list_orders");
+
+    // tools/call get_status → reflects Studio's current (offline) mode.
+    const called = await rpc(request, "tools/call", {
+      name: "get_status",
+      arguments: {},
+    });
+    const calledBody = await called.json();
+    expect(calledBody.result.isError).toBeFalsy();
+    const status = JSON.parse(calledBody.result.content[0].text);
+    expect(status.mode).toBe("offline");
+    expect(status.offline).toBe(true);
+
+    // A read tool returns the sample dataset offline.
+    const orders = await rpc(request, "tools/call", {
+      name: "list_orders",
+      arguments: { limit: 3 },
+    });
+    const ordersBody = await orders.json();
+    const rows = JSON.parse(ordersBody.result.content[0].text);
+    expect(Array.isArray(rows)).toBe(true);
+
+    // An unknown tool is a protocol error, not a success.
+    const bad = await rpc(request, "tools/call", {
+      name: "does_not_exist",
+      arguments: {},
+    });
+    const badBody = await bad.json();
+    expect(badBody.error.code).toBe(-32602);
+
+    // JSON-RPC batching is rejected outright.
+    const batch = await request.post(MCP, {
+      data: [{ jsonrpc: "2.0", id: 1, method: "ping" }],
+    });
+    expect(batch.status()).toBe(400);
+    expect((await batch.json()).error.code).toBe(-32600);
+
+    // Malformed JSON → the spec's -32700 parse error. Raw bytes via Buffer —
+    // a plain string would be re-serialised into a VALID JSON string literal.
+    const malformed = await request.post(MCP, {
+      headers: { "content-type": "application/json" },
+      data: Buffer.from("{not json"),
+    });
+    expect(malformed.status()).toBe(400);
+    expect((await malformed.json()).error.code).toBe(-32700);
+  });
+});

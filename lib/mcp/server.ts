@@ -1,0 +1,232 @@
+/**
+ * Minimal MCP (Model Context Protocol) server over JSON-RPC 2.0.
+ *
+ * Studio speaks the Streamable HTTP transport: a client POSTs JSON-RPC messages
+ * to /api/mcp and reads a JSON-RPC reply back. That's the whole surface an
+ * agent (Claude Code, Cursor, …) needs to list and call tools — so rather than
+ * pull in the full @modelcontextprotocol SDK (and its transport/stdio machinery
+ * this template would never use), the request/response half is hand-rolled here.
+ *
+ * This module is intentionally pure and transport-agnostic: it takes one parsed
+ * JSON-RPC message plus the tool list and returns the reply (or null for a
+ * notification). All the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and
+ * all the PayPal wiring lives in lib/mcp/tools.ts — so the protocol logic can be
+ * unit-tested against a fake registry with no server and no database.
+ */
+
+/**
+ * The MCP protocol revision Studio answers when the client's request isn't
+ * negotiable. 2025-06-18 matches the behavior actually implemented here:
+ * Streamable HTTP (single POST, no SSE GET stream) with JSON-RPC batching
+ * rejected — both of which that revision specifies. The older revisions below
+ * are accepted for lenient clients; nothing in this server is version-gated.
+ */
+export const PROTOCOL_VERSION = "2025-06-18";
+
+/**
+ * Protocol revisions Studio can speak. On initialize we echo the client's
+ * requested version when it's one of these, otherwise we answer with our own
+ * — real negotiation, not blind echo (a client offering a version we don't
+ * implement must be told what we actually support).
+ */
+export const SUPPORTED_VERSIONS: ReadonlySet<string> = new Set([
+  PROTOCOL_VERSION,
+  "2025-03-26",
+  "2024-11-05",
+]);
+
+export const SERVER_INFO = {
+  name: "paypal-studio",
+  version: "0.1.0",
+} as const;
+
+// ─── JSON-RPC shapes ──────────────────────────────────────────────────────────
+
+export interface JsonRpcRequest {
+  jsonrpc: "2.0";
+  id?: string | number | null;
+  method: string;
+  params?: unknown;
+}
+
+export interface JsonRpcError {
+  code: number;
+  message: string;
+  data?: unknown;
+}
+
+export interface JsonRpcResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: JsonRpcError;
+}
+
+/** Standard JSON-RPC 2.0 error codes. */
+export const RPC = {
+  PARSE_ERROR: -32700,
+  INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
+  INVALID_PARAMS: -32602,
+  INTERNAL_ERROR: -32603,
+} as const;
+
+// ─── Tool registry ────────────────────────────────────────────────────────────
+
+/** One MCP tool: its advertised schema plus the function that runs it. */
+export interface McpTool {
+  name: string;
+  description: string;
+  /** JSON Schema for the tool's arguments (advertised via tools/list). */
+  inputSchema: Record<string, unknown>;
+  handler: (args: Record<string, unknown>) => Promise<unknown>;
+}
+
+// ─── Reply builders ────────────────────────────────────────────────────────────
+
+function ok(id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse {
+  return { jsonrpc: "2.0", id, result };
+}
+
+/** Build a JSON-RPC error response. Exported for the route's transport-level
+ * faults (parse error, batch rejection) so the envelope has one author. */
+export function fail(
+  id: JsonRpcResponse["id"],
+  code: number,
+  message: string,
+): JsonRpcResponse {
+  return { jsonrpc: "2.0", id, error: { code, message } };
+}
+
+/**
+ * A tool result in MCP's shape. Tool *failures* are reported here with
+ * isError:true (not as a JSON-RPC error) so the agent sees the message and can
+ * react, exactly as the spec intends — a JSON-RPC error is reserved for
+ * protocol-level faults (unknown method, malformed request).
+ */
+function toolResult(text: string, isError = false): unknown {
+  return { content: [{ type: "text", text }], isError };
+}
+
+function asText(value: unknown): string {
+  if (typeof value === "string") return value;
+  // Compact, not pretty-printed: the consumer is an LLM, and indentation
+  // ~doubles the byte count for no benefit. JSON.stringify(undefined) is the
+  // JS value `undefined`, which would drop the required `text` key — coalesce
+  // it (and any value that serialises to nothing) to "null".
+  return JSON.stringify(value) ?? "null";
+}
+
+// ─── Dispatch ──────────────────────────────────────────────────────────────────
+
+/**
+ * Handle one parsed JSON-RPC message. Returns the response to send, or null
+ * when the message is a notification (no id) and therefore takes no reply.
+ */
+export async function handleMessage(
+  message: unknown,
+  tools: McpTool[],
+): Promise<JsonRpcResponse | null> {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    (message as JsonRpcRequest).jsonrpc !== "2.0" ||
+    typeof (message as JsonRpcRequest).method !== "string"
+  ) {
+    // Echo the id when one is detectable so the client can correlate the
+    // error with its pending request instead of timing out on it.
+    const rawId = (message as JsonRpcRequest | null)?.id;
+    const detectedId =
+      typeof rawId === "string" || typeof rawId === "number" ? rawId : null;
+    return fail(detectedId, RPC.INVALID_REQUEST, "Invalid JSON-RPC request.");
+  }
+
+  const req = message as JsonRpcRequest;
+  // A request without an id is a notification: it takes NO reply, even for a
+  // known method (the handler still runs for its side effects). `reply` folds
+  // that in — every branch returns through it so the rule is enforced once.
+  const isNotification = req.id === undefined;
+  const id = req.id ?? null;
+  const reply = (res: JsonRpcResponse): JsonRpcResponse | null =>
+    isNotification ? null : res;
+
+  switch (req.method) {
+    case "initialize": {
+      const params = (req.params ?? {}) as { protocolVersion?: unknown };
+      const requested =
+        typeof params.protocolVersion === "string"
+          ? params.protocolVersion
+          : PROTOCOL_VERSION;
+      // Negotiate: echo the client's version only when we implement it.
+      const protocolVersion = SUPPORTED_VERSIONS.has(requested)
+        ? requested
+        : PROTOCOL_VERSION;
+      return reply(
+        ok(id, {
+          protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: SERVER_INFO,
+        }),
+      );
+    }
+
+    case "ping":
+      return reply(ok(id, {}));
+
+    case "tools/list":
+      return reply(
+        ok(id, {
+          tools: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+          })),
+        }),
+      );
+
+    case "tools/call": {
+      const params = (req.params ?? {}) as {
+        name?: unknown;
+        arguments?: unknown;
+      };
+      if (typeof params.name !== "string") {
+        return reply(
+          fail(id, RPC.INVALID_PARAMS, "tools/call requires a string 'name'."),
+        );
+      }
+      const tool = tools.find((t) => t.name === params.name);
+      if (!tool) {
+        // An unknown tool is a caller mistake, not a tool outcome — a protocol
+        // error (invalid params), not an isError result.
+        return reply(
+          fail(id, RPC.INVALID_PARAMS, `Unknown tool: ${params.name}`),
+        );
+      }
+      // `arguments` must be an object when present — an array (typeof
+      // "object"!) or a scalar is a malformed call, not an empty-args call.
+      if (
+        params.arguments !== undefined &&
+        (typeof params.arguments !== "object" ||
+          params.arguments === null ||
+          Array.isArray(params.arguments))
+      ) {
+        return reply(
+          fail(id, RPC.INVALID_PARAMS, "'arguments' must be an object."),
+        );
+      }
+      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      try {
+        const result = await tool.handler(args);
+        return reply(ok(id, toolResult(asText(result))));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return reply(ok(id, toolResult(msg, true)));
+      }
+    }
+
+    default:
+      // Unknown notifications are ignored; unknown requests get an error.
+      if (isNotification) return null;
+      return fail(id, RPC.METHOD_NOT_FOUND, `Unknown method: ${req.method}`);
+  }
+}
