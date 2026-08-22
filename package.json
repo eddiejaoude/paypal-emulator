@@ -21,7 +21,11 @@
     "prepare": "husky",
     "postinstall": "node scripts/postinstall.cjs",
     "tunnel:install": "node scripts/postinstall.cjs --install",
-    "set-repo-url": "node scripts/set-repo-url.mjs"
+    "set-repo-url": "node scripts/set-repo-url.mjs",
+    "catalog": "node scripts/catalog.mjs",
+    "catalog:status": "node scripts/catalog.mjs status",
+    "catalog:plan": "node scripts/catalog.mjs plan",
+    "catalog:apply": "node scripts/catalog.mjs apply"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",

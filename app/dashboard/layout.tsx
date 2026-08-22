@@ -213,6 +213,20 @@ export default async function DashboardLayout({
   // builder via /api/studio/activity on every `paypal:synced` event.
   const activityItems = await getActivityItems();
 
+  // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when the
+  // mode isn't pinned: credentials must be present, and PAYPAL_ENVIRONMENT must
+  // not force offline or live. Otherwise it renders a locked badge that says why.
+  const forcedOfflineEnv = process.env.PAYPAL_ENVIRONMENT === "offline";
+  const isLiveEnv = environment === "live";
+  const envSwitchable = credentialsOk && !forcedOfflineEnv && !isLiveEnv;
+  const envLockReason = envSwitchable
+    ? undefined
+    : isLiveEnv
+      ? "Studio is running in live via PAYPAL_ENVIRONMENT."
+      : forcedOfflineEnv
+        ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
+        : "Add sandbox credentials in Settings to enable Sandbox.";
+
   return (
     <div className="flex h-full">
       <Sidebar
@@ -220,6 +234,8 @@ export default async function DashboardLayout({
         credSet={credSet}
         credTotal={credTotal}
         activityItems={activityItems}
+        envSwitchable={envSwitchable}
+        envLockReason={envLockReason}
       />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />

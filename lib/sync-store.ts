@@ -14,6 +14,7 @@ import { db, ensureSchema } from "./db";
 import type {
   Order,
   BillingPlan,
+  Product,
   WebhookEndpoint,
   Subscriber,
   CurrencyBreakdown,
@@ -574,6 +575,78 @@ export async function insertPlan(plan: BillingPlan): Promise<void> {
   });
 }
 
+/** Set a plan's price in place (backs the update-pricing-schemes endpoint). */
+export async function setPlanPrice(id: string, price: number): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `UPDATE synced_plans SET price = ? WHERE id = ?`,
+    args: [price, id],
+  });
+}
+
+// ─── Catalog products ─────────────────────────────────────────────────────────
+//
+// Parents of billing plans. Kept in their own table so the emulator can list
+// them and validate that a plan-create references a product that exists.
+
+export async function getSyncedProducts(): Promise<Product[]> {
+  await ensureSchema();
+  const result = await db.execute(
+    `SELECT id, name, description, type, category, created_at
+     FROM synced_products ORDER BY created_at DESC`,
+  );
+  return result.rows.map(
+    (row): Product => ({
+      id: String(row.id),
+      name: String(row.name),
+      description: String(row.description),
+      type: String(row.type),
+      category: String(row.category),
+      createdAt: String(row.created_at),
+    }),
+  );
+}
+
+/** Look up a single product by id, or null. */
+export async function getProductById(id: string): Promise<Product | null> {
+  await ensureSchema();
+  const result = await db.execute({
+    sql: `SELECT id, name, description, type, category, created_at
+          FROM synced_products WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const row = result.rows[0];
+  return row
+    ? {
+        id: String(row.id),
+        name: String(row.name),
+        description: String(row.description),
+        type: String(row.type),
+        category: String(row.category),
+        createdAt: String(row.created_at),
+      }
+    : null;
+}
+
+/** Insert (or replace) a single product. */
+export async function insertProduct(product: Product): Promise<void> {
+  await ensureSchema();
+  await db.execute({
+    sql: `INSERT OR REPLACE INTO synced_products
+            (id, name, description, type, category, created_at, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      product.id,
+      product.name,
+      product.description,
+      product.type,
+      product.category,
+      product.createdAt,
+      JSON.stringify(product),
+    ],
+  });
+}
+
 // ─── Webhook endpoints ────────────────────────────────────────────────────────
 
 export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
@@ -995,6 +1068,7 @@ export async function clearAllSyncedData(): Promise<void> {
     [
       `DELETE FROM synced_transactions`,
       `DELETE FROM synced_plans`,
+      `DELETE FROM synced_products`,
       `DELETE FROM synced_webhook_endpoints`,
       `DELETE FROM subscribers`,
       `DELETE FROM sync_meta`,
@@ -1020,6 +1094,7 @@ export async function resetAllStudioData(): Promise<void> {
     [
       `DELETE FROM synced_transactions`,
       `DELETE FROM synced_plans`,
+      `DELETE FROM synced_products`,
       `DELETE FROM synced_webhook_endpoints`,
       `DELETE FROM subscribers`,
       `DELETE FROM sync_meta`,

@@ -49,6 +49,9 @@ export default defineConfig({
       STUDIO_FORWARD_URL: "",
       STUDIO_DATA_DIR: ".studio-e2e",
       STUDIO_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
+      // Catalog "Save" writes here (throwaway dir), never the real
+      // paypal.catalog.ts the repo commits.
+      STUDIO_CATALOG_FILE: ".studio-e2e/paypal.catalog.generated.ts",
     },
   },
 });

@@ -19,6 +19,15 @@ test.describe("Dashboard shell & offline mode", () => {
       page.locator("aside").getByText("Offline", { exact: true }),
     ).toBeVisible();
 
+    // The e2e server pins PAYPAL_ENVIRONMENT=offline, so the environment toggle
+    // is locked and explains why — no "Switch to Sandbox" action is offered.
+    await expect(
+      page.locator("aside").getByTitle(/pins offline mode/),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /Switch to/ })).toHaveCount(
+      0,
+    );
+
     // Sync chip shows sample data is loaded, not a fresh real sync
     await expect(page.getByRole("button", { name: /Mock data/ })).toBeVisible();
   });

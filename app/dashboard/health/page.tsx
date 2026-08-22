@@ -256,9 +256,8 @@ export default async function HealthPage() {
 
       {/* Footer note */}
       <p className="text-xs text-zinc-500">
-        Checks run against your current environment configuration. Re-run by
-        refreshing the page. Wires up to live PayPal API calls once credentials
-        are connected.
+        Checks run against your current environment — the offline emulator or
+        your PayPal sandbox. Re-run by refreshing the page.
       </p>
     </div>
   );

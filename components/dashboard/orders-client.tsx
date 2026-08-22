@@ -138,13 +138,13 @@ export function OrdersClient({
               : "One-off payment orders across your integration."}
           </p>
         </div>
-        <button
-          type="button"
-          className="cursor-not-allowed rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 opacity-50 transition-colors"
-          title="Coming soon — wires up to Orders v2 API"
+        <Link
+          href="/dashboard/sandbox"
+          className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-zinc-50"
+          title="Create and capture a test order on the Sandbox page"
         >
-          Create order
-        </button>
+          Test a payment →
+        </Link>
       </div>
 
       {missingId && <MissingRecordNotice id={missingId} />}

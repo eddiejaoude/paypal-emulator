@@ -81,6 +81,21 @@ export interface BillingPlan {
   trial?: { price: number; days: number };
 }
 
+/**
+ * A PayPal Catalog product — the parent a billing plan belongs to. Managed by
+ * catalog-as-code (see lib/catalog); the emulator stores and lists these so a
+ * plan-create can validate its product exists, exactly like real PayPal.
+ */
+export interface Product {
+  id: string;
+  name: string;
+  description: string;
+  /** PHYSICAL | DIGITAL | SERVICE. */
+  type: string;
+  category: string;
+  createdAt: string;
+}
+
 export interface Subscriber {
   id: string;
   planId: string;

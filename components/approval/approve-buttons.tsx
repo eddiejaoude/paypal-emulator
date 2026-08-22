@@ -82,7 +82,7 @@ export function ApproveButtons({
             : kind === "subscription"
               ? "It is now ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired. "
               : "Your server can now capture it. "}
-          In production the buyer would be redirected to your{" "}
+          With real PayPal the buyer would be redirected to your{" "}
           <code className="font-mono text-zinc-300">return_url</code> with{" "}
           <code className="font-mono text-zinc-300">?token=&amp;PayerID=</code>{" "}
           — pass <code className="font-mono">application_context</code> on
@@ -102,7 +102,7 @@ export function ApproveButtons({
             : kind === "subscription"
               ? "The subscription stays APPROVAL_PENDING — nothing was approved, and the buyer could return later. "
               : "The order stays PENDING — nothing was approved or charged, and the buyer could return later. "}
-          In production the buyer would land on your{" "}
+          With real PayPal the buyer would land on your{" "}
           <code className="font-mono text-zinc-300">cancel_url</code> (your
           onCancel path). Pass{" "}
           <code className="font-mono">application_context.cancel_url</code> on

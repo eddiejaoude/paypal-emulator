@@ -1,0 +1,101 @@
+/**
+ * The id lockfile — paypal.catalog.lock.json, committed alongside the catalog.
+ *
+ * PayPal generates plan ids (create ignores any id you send), so the id for a
+ * logical plan differs per environment and can't be derived. The lockfile
+ * records the PayPal-assigned ids apply captured, keyed by logical plan, so the
+ * runtime resolver and drift detection can map "pro-monthly@USD" to the right
+ * P-… in sandbox (and live).
+ *
+ * Offline is deliberately absent — offline ids are deterministic (lib/catalog/
+ * ids), so there is nothing to record and nothing to drift on a reset.
+ * Products are absent too: their ids are set explicitly on create, so they're
+ * the same everywhere and derivable from the key.
+ *
+ * The path is overridable via STUDIO_CATALOG_LOCKFILE (the test suite points it
+ * at a throwaway file).
+ */
+
+import "server-only";
+
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+/** Environments whose ids PayPal assigns (offline is deterministic). */
+export type LockEnv = "sandbox" | "live";
+
+export interface Lockfile {
+  version: number;
+  /** logical plan key ("pro-monthly@USD") → { sandbox?, live? } PayPal ids. */
+  plans: Record<string, Partial<Record<LockEnv, string>>>;
+}
+
+export function emptyLockfile(): Lockfile {
+  return { version: 1, plans: {} };
+}
+
+export function lockfilePath(): string {
+  return join(
+    process.cwd(),
+    process.env.STUDIO_CATALOG_LOCKFILE ?? "paypal.catalog.lock.json",
+  );
+}
+
+/** Read + parse the lockfile, or an empty one if it's missing/unreadable. */
+export async function readLockfile(): Promise<Lockfile> {
+  let text: string;
+  try {
+    text = await readFile(lockfilePath(), "utf8");
+  } catch {
+    return emptyLockfile();
+  }
+  try {
+    const parsed = JSON.parse(text) as Partial<Lockfile>;
+    return {
+      version: typeof parsed.version === "number" ? parsed.version : 1,
+      plans:
+        parsed.plans && typeof parsed.plans === "object" ? parsed.plans : {},
+    };
+  } catch {
+    // A corrupt lockfile shouldn't wedge apply — treat it as empty and let the
+    // next apply rewrite it.
+    return emptyLockfile();
+  }
+}
+
+/** Write the lockfile as pretty JSON (stable key order for clean diffs). */
+export async function writeLockfile(lock: Lockfile): Promise<void> {
+  const sortedPlans: Lockfile["plans"] = {};
+  for (const key of Object.keys(lock.plans).sort()) {
+    sortedPlans[key] = lock.plans[key];
+  }
+  const out: Lockfile = { version: lock.version, plans: sortedPlans };
+  const path = lockfilePath();
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify(out, null, 2) + "\n", "utf8");
+}
+
+/** The recorded PayPal id for a logical plan key in an environment, or undefined. */
+export function getPlanId(
+  lock: Lockfile,
+  env: LockEnv,
+  planKey: string,
+): string | undefined {
+  return lock.plans[planKey]?.[env];
+}
+
+/** Return a new lockfile with the id recorded (pure — does not write). */
+export function setPlanId(
+  lock: Lockfile,
+  env: LockEnv,
+  planKey: string,
+  id: string,
+): Lockfile {
+  return {
+    ...lock,
+    plans: {
+      ...lock.plans,
+      [planKey]: { ...lock.plans[planKey], [env]: id },
+    },
+  };
+}

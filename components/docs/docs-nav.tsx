@@ -8,7 +8,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     title: "Start here",
     items: [
       ["/docs", "Overview"],
-      ["/docs/modes", "Modes & going live"],
+      ["/docs/modes", "Modes"],
     ],
   },
   {
@@ -29,7 +29,10 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
   },
   {
     title: "Tooling",
-    items: [["/docs/api-proxy", "Recording API proxy"]],
+    items: [
+      ["/docs/catalog", "Catalog-as-code"],
+      ["/docs/api-proxy", "Recording API proxy"],
+    ],
   },
 ];
 

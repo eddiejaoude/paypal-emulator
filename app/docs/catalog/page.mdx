@@ -1,0 +1,136 @@
+# Catalog-as-code
+
+Commit your products and billing plans to your repo as a single file, and make any environment match it with one command:
+
+```bash
+npm run catalog:apply -- offline    # the built-in emulator
+npm run catalog:apply -- sandbox    # your PayPal sandbox
+```
+
+Everything is reviewable in a PR, every teammate and environment gets the same catalog, and your app never hardcodes a PayPal plan id — it resolves a logical key at runtime. The catalog is the source of truth; **Apply** pushes it to PayPal (or the emulator).
+
+## The mental model
+
+PayPal has two quirks that make this a **reconcile**, not a sync — apply is create-or-update, never delete:
+
+- **Nothing is deleted.** Products persist forever; plans can only be deactivated. Apply never removes anything.
+- **Plans are nearly immutable.** Only a plan's price can change in place (`update-pricing-schemes`). Interval, currency, product, and trial are fixed at creation — changing one means a _new_ plan.
+
+Two shapes follow from that:
+
+| Concept     | In the catalog                | In PayPal                                                    |
+| ----------- | ----------------------------- | ------------------------------------------------------------ |
+| **Product** | one entry under `products`    | one product; its id is **set by us**, identical in every env |
+| **Plan**    | one entry with a `prices` map | **one plan per currency** (a PayPal plan is single-currency) |
+
+So `pro-monthly` priced in USD and EUR is two PayPal plans — `pro-monthly@USD` and `pro-monthly@EUR`.
+
+## The catalog file
+
+`paypal.catalog.ts` is authored with a typed helper, so your editor autocompletes the fields and a typo is a compile error:
+
+```ts
+import { defineCatalog } from "@/lib/catalog/schema";
+
+export default defineCatalog({
+  products: {
+    "studio-pro": {
+      name: "Studio Pro",
+      description: "The Pro tier of our SaaS.",
+      type: "SERVICE",
+      category: "SOFTWARE",
+    },
+  },
+  plans: {
+    "pro-monthly": {
+      product: "studio-pro",
+      name: "Pro — Monthly",
+      interval: { unit: "MONTH", count: 1 },
+      prices: { USD: 20, EUR: 19 }, // two PayPal plans
+      trial: { days: 14, price: 0 }, // free 14-day trial
+    },
+  },
+});
+```
+
+## Applying
+
+The CLI is a thin client to Studio's own API, so there is exactly one code path to PayPal (retries, idempotency, and the live-mutation gate are all reused). **Studio must be running** (`npm run dev`), and the environment you pass must match the mode Studio is in.
+
+| Command                           | Does                                                      |
+| --------------------------------- | --------------------------------------------------------- |
+| `npm run catalog:status -- <env>` | in-sync / drift summary (exits non-zero on drift, for CI) |
+| `npm run catalog:plan -- <env>`   | dry-run diff — what apply would change, no writes         |
+| `npm run catalog:apply -- <env>`  | reconcile the environment with the file                   |
+
+You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and **Apply to offline** / **sandbox** with one click.
+
+## Resolving ids at runtime
+
+Your app references a logical key, never a raw PayPal id:
+
+```ts
+import { planId } from "@/lib/catalog";
+
+const id = await planId("pro-monthly", "USD"); // resolves for the current mode
+```
+
+- **Offline** — the id is a pure function of the key (`P-OFFLINE-PRO_MONTHLY-USD`), so it needs no shared state and survives a database reset.
+- **Sandbox** — PayPal assigns the id on create, so apply records it in the lockfile and the resolver reads it back.
+
+If a key has no id yet, `planId` throws a directed error telling you to run `catalog:apply` for that environment.
+
+## The lockfile
+
+`paypal.catalog.lock.json` is committed next to the catalog. It records the PayPal-assigned **plan** ids per environment:
+
+```json
+{
+  "version": 1,
+  "plans": {
+    "pro-monthly@USD": { "sandbox": "P-5ML4271244454362WXNWU5NQ" }
+  }
+}
+```
+
+- **Offline is absent** — those ids are deterministic.
+- **Products are absent** — their ids are set explicitly on create, so they're the same everywhere and derived from the key (`studio-pro` → `STUDIO_PRO`).
+
+Sharing the catalog file and its lockfile gives a teammate everything they need; they run Apply against their own environment and get the same plans.
+
+## Drift
+
+Because apply knows what it last did, `plan` distinguishes an unapplied file edit from a dashboard change:
+
+```
+~ update price of pro-monthly@USD
+    25.00 → 20.00 USD (same id)
+```
+
+A **price change** applies in place — same id — and existing subscribers keep the price they subscribed at; new subscriptions get the new one.
+
+## Immutable changes are blocked
+
+Editing an interval or a trial can't be applied — it would strand current subscribers on the old terms. Apply refuses and explains:
+
+```
+✗ plan pro-monthly@USD needs a revision
+    billing interval 1× MONTH → 1× YEAR
+```
+
+The guided revision flow (a new plan id, deactivate the old, migrate subscribers) is a later phase.
+
+## In the dashboard
+
+The **Catalog** page mirrors the CLI and adds a form:
+
+- **Browse** the products and plans in your catalog file, with per-currency prices and trial badges.
+- **Live in _env_** — the products and plans actually in the environment, pulled back from PayPal (or the emulator) and shown as first-class data: real ids, prices, and status, each tagged **in catalog** or **unmanaged** (exists in the environment but isn't in your file). Plans you apply also appear on the **Subscriptions** page.
+- **Edit** a plan in the form; the `paypal.catalog.ts` source regenerates live, and the code panel shows a **diff of your unsaved changes**.
+- **Save** writes the file; **Copy** hands you the code to paste into a PR yourself.
+- **Apply** reconciles the environment, exactly like the CLI.
+
+## Not yet
+
+- **Live apply** is intentionally disabled — a browser session (or the CLI) can't mutate production without the revision flow and CI safeguards of a later phase. The resolver and lockfile are ready for it.
+- **`catalog:pull`** (generate a catalog from an existing account) is planned — clean adoption needs environment-specific product id mapping.

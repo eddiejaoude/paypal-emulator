@@ -7,13 +7,14 @@ import { test, expect } from "@playwright/test";
 
 const PAGES: Array<[string, string]> = [
   ["/docs", "PayPal Studio"],
-  ["/docs/modes", "Modes & going live"],
+  ["/docs/modes", "Modes"],
   ["/docs/emulator", "Orders & payments"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],
   ["/docs/disputes", "Disputes"],
   ["/docs/webhooks", "Tunnel, forwarding & verification"],
   ["/docs/journeys", "Journeys"],
+  ["/docs/catalog", "Catalog-as-code"],
   ["/docs/api-proxy", "Recording API proxy"],
 ];
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { EnvToggle } from "@/components/layout/env-toggle";
 import type { ActivityItem } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -98,6 +99,29 @@ function IconSubscriptions() {
         d="M8 8v.01"
         stroke="currentColor"
         strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function IconCatalog() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect
+        x="2"
+        y="2"
+        width="12"
+        height="12"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path d="M6 2v12" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M9 5.5h2.5M9 8h2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
         strokeLinecap="round"
       />
     </svg>
@@ -298,6 +322,7 @@ const navItems = [
     label: "Subscriptions",
     icon: <IconSubscriptions />,
   },
+  { href: "/dashboard/catalog", label: "Catalog", icon: <IconCatalog /> },
   { href: "/dashboard/customers", label: "Customers", icon: <IconCustomers /> },
   { href: "/dashboard/webhooks", label: "Webhooks", icon: <IconWebhooks /> },
   { href: "/dashboard/disputes", label: "Disputes", icon: <IconDisputes /> },
@@ -398,6 +423,10 @@ interface SidebarProps {
   credSet?: number;
   credTotal?: number;
   activityItems?: ActivityItem[];
+  /** True when the environment may be toggled Offline ⇄ Sandbox from the UI. */
+  envSwitchable?: boolean;
+  /** Why the toggle is locked, when it isn't switchable. */
+  envLockReason?: string;
 }
 
 export function Sidebar({
@@ -405,6 +434,8 @@ export function Sidebar({
   credSet = 0,
   credTotal = 2,
   activityItems = [],
+  envSwitchable = false,
+  envLockReason,
 }: SidebarProps) {
   const pathname = usePathname();
 
@@ -478,37 +509,13 @@ export function Sidebar({
 
       {/* Footer */}
       <div className="border-t border-zinc-800 px-3 py-3 space-y-2">
-        {/* Environment badge */}
-        <div className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2">
-          <span className="text-xs text-zinc-500">Environment</span>
-          <span
-            className={`flex items-center gap-1.5 font-mono text-xs font-medium ${
-              environment === "live"
-                ? "text-red-400"
-                : environment === "offline"
-                  ? "text-violet-400"
-                  : "text-green-400"
-            }`}
-          >
-            {/* Live = real money = warning colours; sandbox is the safe
-                default and reads green. Reassuring green on "Live" was
-                exactly backwards. */}
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                environment === "live"
-                  ? "bg-red-400"
-                  : environment === "offline"
-                    ? "bg-violet-400"
-                    : "bg-green-400"
-              }`}
-            />
-            {environment === "live"
-              ? "Live"
-              : environment === "offline"
-                ? "Offline"
-                : "Sandbox"}
-          </span>
-        </div>
+        {/* Environment toggle — flips Offline ⇄ Sandbox, or a locked badge
+            when the mode is pinned (no credentials / env-forced). */}
+        <EnvToggle
+          mode={environment}
+          switchable={envSwitchable}
+          lockReason={envLockReason}
+        />
 
         {/* Docs */}
         <Link

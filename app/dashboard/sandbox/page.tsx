@@ -254,11 +254,8 @@ export default async function SandboxPage({
               Sandbox environment active
             </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Transactions here are simulated — no real money moves. Switch{" "}
-              <code className="font-mono text-amber-400">
-                PAYPAL_ENVIRONMENT=live
-              </code>{" "}
-              when you&apos;re ready to go live.
+              Transactions here are simulated against PayPal&apos;s sandbox — no
+              real money moves.
             </p>
           </div>
         </div>
@@ -408,7 +405,7 @@ export default async function SandboxPage({
               </code>
               . Transient failures (the 429/500 rows above) are never cached, so
               retrying them with the same id re-executes — exactly the retry
-              loop production expects.
+              loop a real integration expects.
             </p>
           </div>
         </section>

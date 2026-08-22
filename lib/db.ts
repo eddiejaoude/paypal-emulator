@@ -104,6 +104,18 @@ export async function ensureSchema(): Promise<void> {
         raw            TEXT NOT NULL DEFAULT '{}'
       )`,
 
+      // Catalog products — parents of billing plans. Populated by
+      // catalog-as-code apply (and the emulator's create-product endpoint).
+      `CREATE TABLE IF NOT EXISTS synced_products (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        type        TEXT NOT NULL DEFAULT 'SERVICE',
+        category    TEXT NOT NULL DEFAULT 'SOFTWARE',
+        created_at  TEXT NOT NULL,
+        raw         TEXT NOT NULL DEFAULT '{}'
+      )`,
+
       // Synced registered PayPal webhook endpoints
       `CREATE TABLE IF NOT EXISTS synced_webhook_endpoints (
         id         TEXT PRIMARY KEY,

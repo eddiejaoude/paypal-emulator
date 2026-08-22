@@ -17,7 +17,7 @@ export interface SyncStatus {
   syncDays: number;
   /** Operating mode — "offline" means the data shown is the local sample set. */
   mode: "offline" | "sandbox" | "live";
-  /** Whether PayPal credentials are present (drives the "switch to live" copy). */
+  /** Whether PayPal credentials are present (drives the "Sync real data" copy). */
   hasCredentials: boolean;
 }
 

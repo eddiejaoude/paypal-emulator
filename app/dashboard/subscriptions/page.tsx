@@ -45,13 +45,13 @@ export default async function SubscriptionsPage() {
             Billing plans and active subscribers.
           </p>
         </div>
-        <button
-          type="button"
-          className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50 cursor-not-allowed opacity-50"
-          title="Coming soon — wires up to Subscriptions v1 API"
+        <Link
+          href="/dashboard/catalog"
+          className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-zinc-50"
+          title="Define and apply plans as code on the Catalog page"
         >
-          Create plan
-        </button>
+          Manage plans →
+        </Link>
       </div>
 
       {/* Plans */}

@@ -1,0 +1,375 @@
+import { loadCatalogView } from "@/lib/catalog/view";
+import { offlinePlanId } from "@/lib/catalog/ids";
+import { CatalogApply } from "@/components/dashboard/catalog-apply";
+import { CatalogEditor } from "@/components/dashboard/catalog-editor";
+import { fmtCurrency } from "@/lib/format";
+import type { NormalizedPlan } from "@/lib/catalog/schema";
+import type { Change } from "@/lib/catalog/diff";
+
+export const dynamic = "force-dynamic";
+
+function intervalLabel(unit: string, count: number) {
+  const u = unit.toLowerCase();
+  return count === 1 ? `every ${u}` : `every ${count} ${u}s`;
+}
+
+function StatusBanner({
+  status,
+  counts,
+}: {
+  status: string;
+  counts?: { create: number; update: number; blocked: number };
+}) {
+  const map: Record<string, { cls: string; text: string }> = {
+    "in-sync": {
+      cls: "border-green-900/60 bg-green-950/30 text-green-400",
+      text: "In sync with the offline emulator.",
+    },
+    drift: {
+      cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
+      text: `Drifted — ${counts?.create ?? 0} to create, ${counts?.update ?? 0} to change. Apply to reconcile.`,
+    },
+    "never-applied": {
+      cls: "border-blue-900/60 bg-blue-950/30 text-blue-400",
+      text: "Not applied to the offline emulator yet.",
+    },
+    blocked: {
+      cls: "border-red-900/60 bg-red-950/30 text-red-400",
+      text: "An immutable change needs a revision before it can be applied (a later phase).",
+    },
+    "unsupported-env": {
+      cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
+      text: "Live apply isn't enabled — browse and export the catalog below.",
+    },
+    invalid: {
+      cls: "border-red-900/60 bg-red-950/30 text-red-400",
+      text: "The catalog file has a problem.",
+    },
+    error: {
+      cls: "border-red-900/60 bg-red-950/30 text-red-400",
+      text: "Couldn't read the environment's catalog state.",
+    },
+  };
+  const s = map[status] ?? map["never-applied"];
+  return (
+    <div className={`rounded-md border px-4 py-2.5 text-sm ${s.cls}`}>
+      {s.text}
+    </div>
+  );
+}
+
+const CHANGE_STYLE: Record<string, { sym: string; cls: string }> = {
+  "product-create": { sym: "+", cls: "text-green-400" },
+  "plan-create": { sym: "+", cls: "text-green-400" },
+  "plan-price-update": { sym: "~", cls: "text-blue-400" },
+  "plan-immutable-block": { sym: "✗", cls: "text-red-400" },
+};
+
+function ManagedTag({ managed }: { managed: boolean }) {
+  return managed ? (
+    <span className="flex-shrink-0 rounded border border-green-900/60 bg-green-950/30 px-1.5 py-0.5 text-[10px] font-medium text-green-400">
+      in catalog
+    </span>
+  ) : (
+    <span
+      className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500"
+      title="Exists in the environment but isn't described by your catalog"
+    >
+      unmanaged
+    </span>
+  );
+}
+
+function ChangeRow({ change }: { change: Change }) {
+  const s = CHANGE_STYLE[change.kind];
+  if (!s) return null;
+  return (
+    <li className="flex items-start gap-3 px-4 py-2.5">
+      <span className={`font-mono text-sm font-bold ${s.cls}`}>{s.sym}</span>
+      <div className="min-w-0">
+        <p className="text-sm text-zinc-200">{change.summary}</p>
+        {change.reason && (
+          <p className="mt-0.5 text-xs text-amber-400">{change.reason}</p>
+        )}
+        {change.detail && (
+          <p className="mt-0.5 text-xs text-zinc-500">{change.detail}</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export default async function CatalogPage() {
+  const view = await loadCatalogView();
+  const isOffline = view.mode === "offline";
+  // Apply is available for offline and sandbox; live is not enabled.
+  const canManage = view.mode !== "live";
+  const hasError = view.status === "invalid" || view.status === "error";
+
+  // Group the normalized (per-currency) plans back by logical plan for display.
+  const byPlan = new Map<string, NormalizedPlan[]>();
+  for (const p of view.normalized?.plans ?? []) {
+    const list = byPlan.get(p.planKey) ?? [];
+    list.push(p);
+    byPlan.set(p.planKey, list);
+  }
+
+  const actionable = (view.diff?.changes ?? []).filter(
+    (c) => c.kind !== "noop",
+  );
+
+  // Which live resources this catalog manages (matched by target id), so the
+  // real environment data can flag catalog-managed vs pre-existing rows.
+  const managedPlanIds = new Set(
+    (view.diff?.changes ?? [])
+      .filter((c) => c.resource === "plan")
+      .map((c) => c.id),
+  );
+  const managedProductIds = new Set(
+    view.normalized?.products.map((p) => p.id) ?? [],
+  );
+
+  return (
+    <div className="flex flex-col gap-8 p-8">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-50">Catalog</h1>
+          <p className="mt-1 max-w-xl text-sm text-zinc-500">
+            Your products and plans as code, in{" "}
+            <span className="font-mono text-zinc-400">paypal.catalog.ts</span>.
+            Apply makes an environment match the file — the same as{" "}
+            <span className="font-mono text-zinc-400">
+              npm run catalog:apply
+            </span>
+            .
+          </p>
+        </div>
+        {canManage && !hasError && <CatalogApply status={view.status} />}
+      </div>
+
+      <StatusBanner status={view.status} counts={view.diff?.summary} />
+
+      {hasError ? (
+        <div className="rounded-lg border border-red-900/50 bg-red-950/20 p-4 font-mono text-sm text-red-300">
+          {view.error}
+        </div>
+      ) : (
+        <>
+          {/* Products */}
+          <section>
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+              Products in your catalog
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {view.normalized?.products.map((p) => (
+                <div
+                  key={p.key}
+                  className="rounded-lg border border-zinc-800 bg-zinc-900 p-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="font-medium text-zinc-100">{p.name}</p>
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      {p.id}
+                    </span>
+                  </div>
+                  {p.description && (
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {p.description}
+                    </p>
+                  )}
+                  <div className="mt-3 flex gap-1.5">
+                    <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                      {p.type}
+                    </span>
+                    <span className="rounded bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                      {p.category}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Plans */}
+          <section>
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+              Plans in your catalog
+            </h2>
+            <div className="grid gap-4 lg:grid-cols-2">
+              {[...byPlan.entries()].map(([planKey, currencies]) => {
+                const first = currencies[0];
+                return (
+                  <div
+                    key={planKey}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="font-medium text-zinc-100">
+                          {first.name}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                          {planKey} ·{" "}
+                          {intervalLabel(first.interval, first.intervalCount)}
+                        </p>
+                      </div>
+                      {first.trial && (
+                        <span className="rounded border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400">
+                          {first.trial.days}-day trial
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-4 divide-y divide-zinc-800 border-t border-zinc-800">
+                      {currencies.map((c) => (
+                        <div
+                          key={c.currency}
+                          className="flex items-center justify-between py-2"
+                        >
+                          <span className="font-mono text-sm text-zinc-200">
+                            {fmtCurrency(c.price, c.currency)}
+                          </span>
+                          {isOffline && (
+                            <span className="font-mono text-[11px] text-zinc-500">
+                              {offlinePlanId(planKey, c.currency)}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Changes (diff) */}
+          {canManage && actionable.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                Changes on apply
+              </h2>
+              <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800 bg-zinc-900">
+                {actionable.map((c) => (
+                  <ChangeRow key={`${c.kind}:${c.key}`} change={c} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Live in the environment — the real data pulled back */}
+          {canManage && view.live && (
+            <section>
+              <div className="mb-3 flex items-baseline gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                  Live in {view.mode}
+                </h2>
+                <span className="text-xs text-zinc-600">
+                  {view.live.products.length} product
+                  {view.live.products.length === 1 ? "" : "s"} ·{" "}
+                  {view.live.plans.length} plan
+                  {view.live.plans.length === 1 ? "" : "s"} pulled from{" "}
+                  {view.mode === "offline" ? "the emulator" : "PayPal"}
+                </span>
+              </div>
+
+              {view.live.products.length > 0 && (
+                <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {view.live.products.map((p) => (
+                    <div
+                      key={p.id}
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm text-zinc-200">
+                          {p.name || p.id}
+                        </p>
+                        <ManagedTag managed={managedProductIds.has(p.id)} />
+                      </div>
+                      <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                        {p.id}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-zinc-800 text-left text-zinc-500">
+                      <th className="px-4 py-3 font-medium">Plan</th>
+                      <th className="px-4 py-3 font-medium">Plan ID</th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        Price
+                      </th>
+                      <th className="px-4 py-3 font-medium">Billing</th>
+                      <th className="px-4 py-3 font-medium">Status</th>
+                      <th className="px-4 py-3 font-medium">Managed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800">
+                    {view.live.plans.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-6 text-center text-xs text-zinc-500"
+                        >
+                          No plans in {view.mode} yet — apply the catalog to
+                          create them.
+                        </td>
+                      </tr>
+                    )}
+                    {view.live.plans.map((pl) => (
+                      <tr key={pl.id} className="hover:bg-zinc-800/40">
+                        <td className="px-4 py-3 text-zinc-200">
+                          {pl.name}
+                          {pl.trial && (
+                            <span className="ml-2 rounded border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] text-violet-400">
+                              {pl.trial.days}-day trial
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] text-zinc-500">
+                          {pl.id}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-zinc-300">
+                          {fmtCurrency(pl.price, pl.currency)}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-zinc-500">
+                          {intervalLabel(pl.interval, pl.intervalCount)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                              pl.status === "ACTIVE"
+                                ? "bg-green-950/40 text-green-400"
+                                : "bg-zinc-800 text-zinc-500"
+                            }`}
+                          >
+                            {pl.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <ManagedTag managed={managedPlanIds.has(pl.id)} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* Edit & export */}
+          <section>
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+              Edit &amp; export
+            </h2>
+            <CatalogEditor catalog={view.catalog} />
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-# Modes & going live
+# Modes
 
 Studio runs in one of three modes, and the whole UI is honest about which one you're in — the environment badge, sync chip, and per-page banners always agree.
 
@@ -30,12 +30,11 @@ Clicking **Load sample data** forces offline mode _even when real credentials ar
 
 **Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into a local SQLite database at `.studio/events.db`. Synced rows are **reporting transactions, not Orders v2 objects** — their ids are transaction/capture ids (Orders v2 has no list-all endpoint), and Studio only links a row to an order when PayPal reports a genuine order reference (`paypal_reference_id_type: ODR`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
 
-## Going live: the one-variable switch
+## Offline → sandbox: the same code
 
 Your app's integration code doesn't change between modes. If you point it at the [recording proxy](/docs/api-proxy), even the base URL stays the same:
 
 1. Build offline against the emulator.
-2. Add sandbox credentials to Studio → same code now hits PayPal sandbox.
-3. Switch your **own app's** `PAYPAL_API_BASE` to `https://api-m.paypal.com` (or flip Studio to live and keep the proxy for local runs).
+2. Add sandbox credentials to Studio → the same code now hits PayPal's sandbox.
 
-The **Connect** page in Studio has copy-paste snippets for each step, and the **Health** page runs honest per-mode checks (offline: is the emulator answering? online: do your credentials exchange for a token, are critical webhook events subscribed?).
+The **Connect** page in Studio has copy-paste snippets for each step, and the **Health** page runs honest per-mode checks (offline: is the emulator answering? sandbox: do your credentials exchange for a token, are critical webhook events subscribed?).

@@ -48,3 +48,6 @@ next-env.d.ts
 /.studio-e2e/
 /playwright-report/
 /test-results/
+
+# Unit-test scratch dirs (catalog)
+.tmp-*/

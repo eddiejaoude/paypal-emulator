@@ -156,7 +156,7 @@ function StepHeading({
 const STEPS = [
   { id: 0, label: "Connect your app" },
   { id: 1, label: "Receive webhooks" },
-  { id: 2, label: "Go live" },
+  { id: 2, label: "Switch to sandbox" },
 ] as const;
 
 type Lang = "sdk" | "fetch" | "action";
@@ -280,7 +280,7 @@ export async function finishCheckout(orderId: string) {
 STUDIO_FORWARD_URL=${forward}`;
 
   const webhookHandler = `// app/api/webhooks/paypal/route.ts — your handler
-// In production, verify each delivery first: POST the forwarded paypal-*
+// With real PayPal, verify each delivery first: POST the forwarded paypal-*
 // headers + your webhook id to /v1/notifications/verify-webhook-signature.
 export async function POST(req: Request) {
   const event = await req.json();
@@ -504,7 +504,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
           />
 
           <p className="text-xs text-zinc-500">
-            The payload has PayPal&apos;s production shape: the capture id in{" "}
+            The payload has PayPal&apos;s real shape: the capture id in{" "}
             <code className="font-mono text-zinc-400">resource.id</code> and
             your order id in{" "}
             <code className="font-mono text-zinc-400">
@@ -561,7 +561,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
         </div>
       )}
 
-      {/* ── Step 3: Go live ────────────────────────────────────────────────── */}
+      {/* ── Step 3: Switch to real sandbox credentials ─────────────────────── */}
       {step === 2 && (
         <div className="flex flex-col gap-5">
           <StepHeading
@@ -619,11 +619,9 @@ PAYPAL_ENVIRONMENT=sandbox`;
           />
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
-            Going to production later is the same move: set{" "}
-            <code className="font-mono text-zinc-200">
-              PAYPAL_API_BASE=https://api-m.paypal.com
-            </code>{" "}
-            with live credentials. One variable, no rewrite.
+            The calls are identical across environments — only the credentials
+            and <code className="font-mono text-zinc-200">PAYPAL_API_BASE</code>{" "}
+            differ. Nothing in your integration code changes.
           </div>
         </div>
       )}

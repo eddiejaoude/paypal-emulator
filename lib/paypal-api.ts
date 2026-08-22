@@ -27,6 +27,7 @@ import type {
   WebhookEndpoint,
   WebhookEvent,
 } from "@/types";
+import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -247,6 +248,7 @@ interface PayPalPlan {
   name: string;
   description?: string;
   status: string;
+  product_id?: string;
   billing_cycles?: PayPalBillingCycle[];
   create_time: string;
 }
@@ -305,6 +307,242 @@ export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
       subscribers: 0, // PayPal plans API doesn't expose subscriber count
       status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
       createdAt: p.create_time,
+    };
+  });
+}
+
+// ─── Catalog: products + plans (catalog-as-code) ─────────────────────────────
+//
+// Everything here goes through paypalRequest, so it routes to the emulator
+// offline (getApiBase) and is blocked against live without STUDIO_ALLOW_LIVE —
+// the same apply code works in all three modes.
+
+export interface CreateProductInput {
+  /** Explicit product id (PayPal honors it on create; stable across envs). */
+  id: string;
+  name: string;
+  description: string;
+  type: string;
+  category: string;
+}
+
+/** Create a catalog product (POST /v1/catalogs/products). */
+export async function createPayPalProduct(
+  token: string,
+  input: CreateProductInput,
+): Promise<{ id: string }> {
+  const { data } = await paypalRequest<{ id: string }>(
+    "/v1/catalogs/products",
+    {
+      method: "POST",
+      token,
+      jsonBody: {
+        id: input.id,
+        name: input.name,
+        description: input.description,
+        type: input.type,
+        category: input.category,
+      },
+      validate: (d) =>
+        typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
+    },
+  );
+  return { id: data.id };
+}
+
+/** List catalog products (GET /v1/catalogs/products), paginated. */
+export async function fetchPayPalProducts(
+  token: string,
+): Promise<LiveProduct[]> {
+  const MAX_PAGES = 10;
+  const collected: LiveProduct[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const { data } = await paypalRequest<{
+      products?: Array<{ id: string; name?: string }>;
+      total_pages?: number;
+    }>(`/v1/catalogs/products?page_size=20&page=${page}&total_required=true`, {
+      token,
+    });
+    for (const p of data.products ?? []) {
+      collected.push({ id: p.id, name: p.name ?? "" });
+    }
+    totalPages = data.total_pages ?? 1;
+    page++;
+  } while (page <= totalPages && page <= MAX_PAGES);
+  return collected;
+}
+
+export interface CreatePlanInput {
+  /** Offline deterministic id; PayPal ignores it and assigns its own. */
+  id?: string;
+  productId: string;
+  name: string;
+  description: string;
+  currency: string;
+  price: number;
+  interval: BillingPlan["interval"];
+  intervalCount: number;
+  trial?: { days: number; price: number };
+}
+
+/** Build the TRIAL (optional) + REGULAR billing_cycles a plan-create needs. */
+function billingCyclesFor(input: CreatePlanInput): Record<string, unknown>[] {
+  const cycles: Record<string, unknown>[] = [];
+  let sequence = 1;
+  if (input.trial) {
+    cycles.push({
+      tenure_type: "TRIAL",
+      sequence: sequence++,
+      total_cycles: 1,
+      frequency: { interval_unit: "DAY", interval_count: input.trial.days },
+      pricing_scheme: {
+        fixed_price: {
+          value: input.trial.price.toFixed(2),
+          currency_code: input.currency,
+        },
+      },
+    });
+  }
+  cycles.push({
+    tenure_type: "REGULAR",
+    sequence: sequence,
+    total_cycles: 0, // infinite
+    frequency: {
+      interval_unit: input.interval,
+      interval_count: input.intervalCount,
+    },
+    pricing_scheme: {
+      fixed_price: {
+        value: input.price.toFixed(2),
+        currency_code: input.currency,
+      },
+    },
+  });
+  return cycles;
+}
+
+/** The billing_cycle_sequence of the REGULAR cycle (2 with a trial, else 1). */
+export function regularCycleSequence(hasTrial: boolean): number {
+  return hasTrial ? 2 : 1;
+}
+
+/** Create a billing plan (POST /v1/billing/plans). */
+export async function createPayPalPlan(
+  token: string,
+  input: CreatePlanInput,
+): Promise<{ id: string }> {
+  const { data } = await paypalRequest<{ id: string }>("/v1/billing/plans", {
+    method: "POST",
+    token,
+    jsonBody: {
+      ...(input.id ? { id: input.id } : {}),
+      product_id: input.productId,
+      name: input.name,
+      description: input.description,
+      status: "ACTIVE",
+      billing_cycles: billingCyclesFor(input),
+      payment_preferences: {
+        auto_bill_outstanding: true,
+        payment_failure_threshold: 3,
+      },
+    },
+    validate: (d) =>
+      typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
+  });
+  return { id: data.id };
+}
+
+/**
+ * Update a plan's regular price in place
+ * (POST /v1/billing/plans/{id}/update-pricing-schemes). 204 on success.
+ */
+export async function updatePayPalPlanPricing(
+  token: string,
+  planId: string,
+  opts: { price: number; currency: string; hasTrial: boolean },
+): Promise<void> {
+  await paypalRequest(
+    `/v1/billing/plans/${encodeURIComponent(planId)}/update-pricing-schemes`,
+    {
+      method: "POST",
+      token,
+      jsonBody: {
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: regularCycleSequence(opts.hasTrial),
+            pricing_scheme: {
+              fixed_price: {
+                value: opts.price.toFixed(2),
+                currency_code: opts.currency,
+              },
+            },
+          },
+        ],
+      },
+    },
+  );
+}
+
+/**
+ * Fetch plans as the diff engine needs them — including the TRIAL cycle, which
+ * fetchPayPalPlans (dashboard-oriented) drops. Parses REGULAR for price /
+ * currency / interval and TRIAL for the trial window.
+ */
+export async function fetchCatalogPlans(token: string): Promise<LivePlan[]> {
+  const MAX_PAGES = 10;
+  const collected: PayPalPlan[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const { data } = await paypalRequest<{
+      plans?: PayPalPlan[];
+      total_pages?: number;
+    }>(`/v1/billing/plans?page_size=20&page=${page}&total_required=true`, {
+      token,
+      headers: { Prefer: "return=representation" },
+    });
+    collected.push(...(data.plans ?? []));
+    totalPages = data.total_pages ?? 1;
+    page++;
+  } while (page <= totalPages && page <= MAX_PAGES);
+
+  return collected.map((p): LivePlan => {
+    const regular =
+      p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
+      p.billing_cycles?.[0];
+    const trialCycle = p.billing_cycles?.find((c) => c.tenure_type === "TRIAL");
+    const price = parseFloat(
+      regular?.pricing_scheme?.fixed_price?.value ?? "0",
+    );
+    const currency =
+      regular?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
+    const interval = (regular?.frequency?.interval_unit ??
+      "MONTH") as BillingPlan["interval"];
+
+    let trial: LivePlan["trial"];
+    if (trialCycle) {
+      const unit = trialCycle.frequency?.interval_unit ?? "DAY";
+      const count = trialCycle.frequency?.interval_count ?? 0;
+      const perUnit =
+        unit === "DAY" ? 1 : unit === "WEEK" ? 7 : unit === "YEAR" ? 365 : 30;
+      trial = {
+        days: perUnit * count,
+        price: parseFloat(trialCycle.pricing_scheme?.fixed_price?.value ?? "0"),
+      };
+    }
+
+    return {
+      id: p.id,
+      name: p.name,
+      status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+      price,
+      currency,
+      interval,
+      intervalCount: regular?.frequency?.interval_count ?? 1,
+      ...(trial ? { trial } : {}),
+      ...(p.product_id ? { productId: p.product_id } : {}),
     };
   });
 }

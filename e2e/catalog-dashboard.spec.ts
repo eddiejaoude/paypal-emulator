@@ -1,0 +1,133 @@
+import { test, expect } from "@playwright/test";
+
+/**
+ * The Catalog dashboard page: it browses the committed catalog, shows the
+ * generated code, and applies to the offline emulator. The apply flow asserts
+ * the RENDERED status changes (not just that a request fired).
+ *
+ * Self-contained and order-independent: it ensures the catalog is applied, then
+ * drives a drift → re-apply cycle entirely through the page, so it doesn't
+ * depend on the shared e2e database's starting state.
+ */
+
+const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";
+
+test.describe("Catalog dashboard", () => {
+  test("browses the catalog and shows the generated code", async ({ page }) => {
+    await page.goto("/dashboard/catalog");
+    await expect(
+      page.getByRole("heading", { name: "Catalog", exact: true }),
+    ).toBeVisible();
+    // Plans from the sample catalog render.
+    await expect(page.getByText("Pro — Monthly").first()).toBeVisible();
+    await expect(page.getByText("Pro — Annual").first()).toBeVisible();
+    // The generated source is shown.
+    await expect(page.getByText("defineCatalog({").first()).toBeVisible();
+  });
+
+  test("apply reconciles the emulator and the status reads In sync", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/catalog");
+
+    // Ensure applied: if the Apply button is present, click it.
+    const applyBtn = page.getByRole("button", { name: "Apply to offline" });
+    if (await applyBtn.count()) {
+      await applyBtn.click();
+    }
+    await expect(
+      page.getByText("In sync with the offline emulator."),
+    ).toBeVisible();
+  });
+
+  test("shows the real environment data (Live in offline) as first-class", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/catalog");
+    const applyBtn = page.getByRole("button", { name: "Apply to offline" });
+    if (await applyBtn.count()) {
+      await applyBtn.click();
+      await expect(
+        page.getByText("In sync with the offline emulator."),
+      ).toBeVisible();
+    }
+
+    // The live section pulls back what's actually in the emulator.
+    await expect(page.getByText(/Live in offline/)).toBeVisible();
+    // The applied plan id and product show up as real data.
+    await expect(page.getByText(MONTHLY_USD).first()).toBeVisible();
+    await expect(page.getByText("STUDIO_PRO").first()).toBeVisible();
+    // Managed (our catalog) vs unmanaged (seeded) rows are both surfaced.
+    await expect(page.getByText("in catalog").first()).toBeVisible();
+    await expect(page.getByText("unmanaged").first()).toBeVisible();
+  });
+
+  test("editing a price in the form and Save writes the file", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/catalog");
+
+    // Save is disabled until something changes.
+    const saveBtn = page.getByRole("button", { name: /^Save/ });
+    await expect(saveBtn).toBeDisabled();
+
+    // Edit the pro-monthly USD price in the form.
+    const usdPrice = page.getByLabel("pro-monthly USD price");
+    await usdPrice.fill("23");
+
+    // The code panel flips to a diff: the new value is added, the old removed.
+    await expect(page.getByText("· unsaved changes")).toBeVisible();
+    await expect(page.getByText("23", { exact: true })).toBeVisible(); // added
+    await expect(page.getByText("20", { exact: true })).toBeVisible(); // removed
+
+    // Save persists it (to the throwaway STUDIO_CATALOG_FILE in e2e).
+    await expect(saveBtn).toBeEnabled();
+    await saveBtn.click();
+    await expect(page.getByText(/Saved to paypal\.catalog\.ts/)).toBeVisible();
+  });
+
+  test("a price edit surfaces as drift, and Apply clears it", async ({
+    page,
+  }) => {
+    // Make sure the plan exists first (apply if needed).
+    await page.goto("/dashboard/catalog");
+    const applyBtn = page.getByRole("button", { name: "Apply to offline" });
+    if (await applyBtn.count()) {
+      await applyBtn.click();
+      await expect(
+        page.getByText("In sync with the offline emulator."),
+      ).toBeVisible();
+    }
+
+    // Simulate a dashboard-style price change straight against the emulator.
+    const edit = await page.request.post(
+      `/api/mock/v1/billing/plans/${MONTHLY_USD}/update-pricing-schemes`,
+      {
+        data: {
+          pricing_schemes: [
+            {
+              billing_cycle_sequence: 2,
+              pricing_scheme: {
+                fixed_price: { value: "25.00", currency_code: "USD" },
+              },
+            },
+          ],
+        },
+      },
+    );
+    expect(edit.status()).toBe(204);
+
+    // The page now reports drift…
+    await page.goto("/dashboard/catalog");
+    await expect(page.getByText(/Drifted —/)).toBeVisible();
+    await expect(
+      page.getByText("update price of pro-monthly@USD"),
+    ).toBeVisible();
+
+    // …and applying clears it back to In sync.
+    await page.getByRole("button", { name: "Apply to offline" }).click();
+    await expect(
+      page.getByText("In sync with the offline emulator."),
+    ).toBeVisible();
+  });
+});

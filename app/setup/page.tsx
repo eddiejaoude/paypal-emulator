@@ -220,15 +220,11 @@ function Step2({
   setClientId,
   clientSecret,
   setClientSecret,
-  environment,
-  setEnvironment,
 }: {
   clientId: string;
   setClientId: (v: string) => void;
   clientSecret: string;
   setClientSecret: (v: string) => void;
-  environment: string;
-  setEnvironment: (v: string) => void;
 }) {
   const [showSecret, setShowSecret] = useState(false);
 
@@ -247,33 +243,17 @@ function Step2({
       </div>
 
       <div className="space-y-4">
-        {/* Environment */}
+        {/* Environment — Studio is sandbox-only for now */}
         <div>
           <label className="mb-1.5 block text-xs font-medium text-zinc-400">
             Environment
           </label>
-          <div className="flex gap-2">
-            {(["sandbox", "live"] as const).map((env) => (
-              <button
-                key={env}
-                type="button"
-                onClick={() => setEnvironment(env)}
-                className={`flex-1 rounded-md border px-4 py-2.5 text-sm font-medium transition-colors ${
-                  environment === env
-                    ? "border-zinc-500 bg-zinc-800 text-zinc-50"
-                    : "border-zinc-800 bg-zinc-900 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
-                }`}
-              >
-                {env === "sandbox" ? "🧪 Sandbox" : "🚀 Live"}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-200">
+            🧪 Sandbox
+            <span className="ml-auto text-xs font-normal text-zinc-500">
+              Studio is sandbox-only for now
+            </span>
           </div>
-          {environment === "live" && (
-            <p className="mt-1.5 text-xs text-amber-500">
-              Using Live means real money moves. Start with Sandbox if
-              you&apos;re still building.
-            </p>
-          )}
         </div>
 
         {/* Client ID */}
@@ -470,7 +450,8 @@ export default function SetupPage() {
   const [step, setStep] = useState(0);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
-  const [environment, setEnvironment] = useState("sandbox");
+  // Studio is sandbox-only for now — the .env still records the environment.
+  const environment = "sandbox";
 
   function canProceed() {
     if (step === 2)
@@ -518,8 +499,6 @@ export default function SetupPage() {
               setClientId={setClientId}
               clientSecret={clientSecret}
               setClientSecret={setClientSecret}
-              environment={environment}
-              setEnvironment={setEnvironment}
             />
           )}
           {step === 3 && (

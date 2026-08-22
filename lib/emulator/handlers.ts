@@ -17,6 +17,7 @@ import {
   setTransactionStatus,
   setTransactionRefund,
   getSyncedPlans,
+  setPlanPrice,
   getSubscribers,
   getSubscriberById,
   upsertSubscriber,
@@ -24,6 +25,9 @@ import {
   updateSubscriberPlan,
   setSubscriberTrialEnd,
   insertPlan,
+  getSyncedProducts,
+  getProductById,
+  insertProduct,
   getSyncedWebhookEndpoints,
   insertWebhookEndpoint,
   removeWebhookEndpoint,
@@ -56,7 +60,7 @@ import {
 import type { Dispute, DisputeReason } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { BillingPlan, Order, Subscriber } from "@/types";
+import type { BillingPlan, Order, Product, Subscriber } from "@/types";
 
 export interface EmulatorResponse {
   status: number;
@@ -1052,6 +1056,19 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   if (!name) {
     return unprocessable("INVALID_PARAMETER_VALUE", "name is required.");
   }
+
+  // Real PayPal ties every plan to a product and 422s an unknown product_id.
+  // Validating it here keeps catalog-as-code honest: a plan that applies
+  // offline because its product was created first also applies on sandbox.
+  const productId =
+    typeof body.product_id === "string" ? body.product_id : undefined;
+  if (productId && !(await getProductById(productId))) {
+    return unprocessable(
+      "INVALID_RESOURCE_ID",
+      `Product ${productId} does not exist. Create it first via POST /v1/catalogs/products.`,
+    );
+  }
+
   const cycles = Array.isArray(body.billing_cycles) ? body.billing_cycles : [];
   const regular = cycles.map(asObject).find((c) => c.tenure_type === "REGULAR");
   if (!regular) {
@@ -1106,8 +1123,15 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     };
   }
 
+  // Real PayPal generates the plan id and ignores any id you send. Offline is
+  // Studio's own emulator, so it honors a caller-supplied id — that's what lets
+  // catalog-as-code use deterministic offline ids (P-OFFLINE-…) that survive a
+  // DB reset. A random id is minted when none is given, exactly as before.
+  const suppliedId =
+    typeof body.id === "string" && body.id.trim() ? body.id.trim() : null;
+
   const plan: BillingPlan = {
-    id: `P-${randomId(10)}`,
+    id: suppliedId ?? `P-${randomId(10)}`,
     name,
     description: typeof body.description === "string" ? body.description : "",
     price: regularPrice.value,
@@ -1125,10 +1149,108 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     status: 201,
     body: {
       id: plan.id,
+      ...(productId ? { product_id: productId } : {}),
       name: plan.name,
       status: "ACTIVE",
       billing_cycles: cycles,
       links: [selfLink(`${getMockPublicUrl()}/v1/billing/plans/${plan.id}`)],
+    },
+  };
+}
+
+/**
+ * Update a plan's pricing in place — POST /v1/billing/plans/{id}/update-pricing-schemes.
+ * This is the one plan field PayPal lets you change after creation; catalog
+ * apply uses it for a price edit so existing subscribers keep their captured
+ * price while new signups get the new one. Real PayPal returns 204 No Content.
+ */
+async function handleUpdatePlanPricing(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const plans = await getSyncedPlans().catch(() => []);
+  const plan = plans.find((p) => p.id === id);
+  if (!plan) return notFound(`Plan ${id} not found`);
+
+  const schemes = Array.isArray(body.pricing_schemes)
+    ? body.pricing_schemes.map(asObject)
+    : [];
+  if (schemes.length === 0) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "pricing_schemes is required and must contain at least one scheme.",
+    );
+  }
+  // The catalog sends a single scheme for the REGULAR cycle. Take its fixed
+  // price as the plan's new price (the emulator models one regular price).
+  const scheme = asObject(schemes[schemes.length - 1].pricing_scheme);
+  const fixed = asObject(scheme.fixed_price);
+  const value = Number(fixed.value);
+  if (!Number.isFinite(value) || value < 0) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "pricing_scheme.fixed_price.value must be a non-negative number.",
+    );
+  }
+
+  await setPlanPrice(id, Math.round(value * 100) / 100);
+  return { status: 204, body: null };
+}
+
+// ─── Catalog products ────────────────────────────────────────────────────────
+
+async function handleCreateProduct(body: Json): Promise<EmulatorResponse> {
+  const name = typeof body.name === "string" ? body.name : "";
+  if (!name) {
+    return unprocessable("INVALID_PARAMETER_VALUE", "name is required.");
+  }
+
+  // PayPal honors a caller-supplied product id (or generates a PROD-… one),
+  // so the emulator does too — catalog-as-code sets a stable id derived from
+  // the product key, identical across every environment.
+  const suppliedId =
+    typeof body.id === "string" && body.id.trim() ? body.id.trim() : null;
+
+  const product: Product = {
+    id: suppliedId ?? `PROD-${randomId(12)}`,
+    name,
+    description: typeof body.description === "string" ? body.description : "",
+    type: typeof body.type === "string" ? body.type : "SERVICE",
+    category: typeof body.category === "string" ? body.category : "SOFTWARE",
+    createdAt: nowIso(),
+  };
+  await insertProduct(product);
+
+  return {
+    status: 201,
+    body: {
+      id: product.id,
+      name: product.name,
+      description: product.description,
+      type: product.type,
+      category: product.category,
+      create_time: product.createdAt,
+      links: [
+        selfLink(`${getMockPublicUrl()}/v1/catalogs/products/${product.id}`),
+      ],
+    },
+  };
+}
+
+async function handleListProducts(): Promise<EmulatorResponse> {
+  const products = await getSyncedProducts().catch(() => []);
+  return {
+    status: 200,
+    body: {
+      products: products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        create_time: p.createdAt,
+        links: [selfLink(`${getMockPublicUrl()}/v1/catalogs/products/${p.id}`)],
+      })),
+      total_items: products.length,
+      total_pages: 1,
     },
   };
 }
@@ -1677,6 +1799,24 @@ export async function handleEmulatorRequest(
     segments.length === 3
   ) {
     return handleCreatePlan(body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 5 &&
+    segments[4] === "update-pricing-schemes"
+  ) {
+    return handleUpdatePlanPricing(segments[3], body);
+  }
+
+  // Catalog products
+  if (method === "POST" && path === "v1/catalogs/products") {
+    return handleCreateProduct(body);
+  }
+  if (method === "GET" && path === "v1/catalogs/products") {
+    return handleListProducts();
   }
 
   // Disputes (Customer Disputes v1)
