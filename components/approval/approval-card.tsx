@@ -1,6 +1,6 @@
 import { isOffline } from "@/lib/env";
 import {
-  getTransactionById,
+  getOrderById,
   getSubscriberById,
   getSyncedPlans,
 } from "@/lib/sync-store";
@@ -166,7 +166,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
     );
   }
 
-  const order = await getTransactionById(token);
+  const order = await getOrderById(token);
   if (!order) {
     return (
       <p className="text-sm text-zinc-300">

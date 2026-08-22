@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import type { OrderWithTimeline, OrderTimelineEvent } from "@/types";
+import type { PaymentWithTimeline, PaymentTimelineEvent } from "@/types";
 import {
   fmtCurrency,
   fmtDateTimeMedium,
@@ -12,20 +12,32 @@ import {
 import { IconChevron } from "@/components/ui/icons";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
-import { OrderActions } from "@/components/dashboard/order-actions";
-import { OrdersFilter } from "@/components/dashboard/orders-filter";
+import { PaymentActions } from "@/components/dashboard/payment-actions";
+import { PaymentsFilter } from "@/components/dashboard/payments-filter";
 import { Pagination } from "@/components/ui/pagination";
+
+// ─── Reference types ──────────────────────────────────────────────────────────
+//
+// What paypal_reference_id_type means, spelled out for the row sub-line. An
+// unknown code falls back to a neutral "ref" rather than being called an order.
+
+const REFERENCE_LABELS: Record<string, string> = {
+  ODR: "order",
+  TXN: "transaction",
+  SUB: "subscription",
+  PAP: "pre-approved payment",
+};
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
-const TIMELINE_DOT: Record<OrderTimelineEvent["type"], string> = {
+const TIMELINE_DOT: Record<PaymentTimelineEvent["type"], string> = {
   info: "bg-zinc-500",
   success: "bg-green-400",
   error: "bg-red-400",
   webhook: "bg-blue-400",
 };
 
-const TIMELINE_LABEL: Record<OrderTimelineEvent["type"], string> = {
+const TIMELINE_LABEL: Record<PaymentTimelineEvent["type"], string> = {
   info: "text-zinc-400",
   success: "text-green-400",
   error: "text-red-400",
@@ -34,7 +46,7 @@ const TIMELINE_LABEL: Record<OrderTimelineEvent["type"], string> = {
 
 // ─── Timeline ─────────────────────────────────────────────────────────────────
 
-function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
+function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
   return (
     <div className="px-5 pb-5 pt-3">
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
@@ -86,12 +98,12 @@ function OrderTimeline({ events }: { events: OrderTimelineEvent[] }) {
 // ─── Main component ───────────────────────────────────────────────────────────
 
 interface Props {
-  orders: OrderWithTimeline[];
-  /** Total orders across all pages. */
+  payments: PaymentWithTimeline[];
+  /** Total payments across all pages. */
   total: number;
   page: number;
   pageSize: number;
-  /** Order id that no longer exists — shown as a notice (from ?missing=). */
+  /** Payment id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
   /** Active URL filters, preserved by pagination links. */
   filters: { q?: string; from?: string; to?: string };
@@ -103,8 +115,8 @@ interface Props {
   showActions: boolean;
 }
 
-export function OrdersClient({
-  orders,
+export function PaymentsClient({
+  payments,
   total,
   page,
   pageSize,
@@ -135,7 +147,7 @@ export function OrdersClient({
           <p className="mt-1 text-sm text-zinc-500">
             {synced
               ? "Transactions reported by PayPal Transaction Search. Ids are transaction/capture ids — the PayPal order id is shown when PayPal reports one."
-              : "One-off payment orders across your integration."}
+              : "One-off payments across your integration."}
           </p>
         </div>
         <Link
@@ -150,7 +162,7 @@ export function OrdersClient({
       {missingId && <MissingRecordNotice id={missingId} />}
 
       {/* Search + date filters */}
-      <OrdersFilter
+      <PaymentsFilter
         initialQ={filters.q ?? ""}
         initialFrom={filters.from ?? ""}
         initialTo={filters.to ?? ""}
@@ -170,7 +182,7 @@ export function OrdersClient({
                   Customer
                 </th>
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                  Intent
+                  Type
                 </th>
                 <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
                   Amount
@@ -189,7 +201,7 @@ export function OrdersClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800">
-              {orders.length === 0 && (
+              {payments.length === 0 && (
                 <EmptyRow
                   colSpan={showActions ? 8 : 7}
                   message={
@@ -204,25 +216,25 @@ export function OrdersClient({
                   }
                 />
               )}
-              {orders.map((order) => {
-                const isOpen = expandedId === order.id;
+              {payments.map((payment) => {
+                const isOpen = expandedId === payment.id;
                 return (
-                  <Fragment key={order.id}>
+                  <Fragment key={payment.id}>
                     <tr
                       className={`cursor-pointer transition-colors ${
                         isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
                       }`}
-                      onClick={() => toggle(order.id)}
+                      onClick={() => toggle(payment.id)}
                     >
                       <td className="px-3 py-4">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            toggle(order.id);
+                            toggle(payment.id);
                           }}
                           aria-expanded={isOpen}
-                          aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for order ${order.id}`}
+                          aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${payment.id}`}
                           className="rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
                         >
                           <IconChevron open={isOpen} />
@@ -230,66 +242,83 @@ export function OrdersClient({
                       </td>
                       <td className="px-5 py-4">
                         <Link
-                          href={`/dashboard/orders/${order.id}`}
+                          href={`/dashboard/orders/${payment.id}`}
                           onClick={(e) => e.stopPropagation()}
                           className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                          title={order.id}
+                          title={payment.id}
                         >
-                          {order.id.length > 20
-                            ? `${order.id.slice(0, 10)}…${order.id.slice(-6)}`
-                            : order.id}
+                          {payment.id.length > 20
+                            ? `${payment.id.slice(0, 10)}…${payment.id.slice(-6)}`
+                            : payment.id}
                         </Link>
-                        {order.paypalOrderId && (
-                          <p
-                            className="mt-0.5 font-mono text-[10px] text-zinc-500"
-                            title={`PayPal order ${order.paypalOrderId}`}
-                          >
-                            order {order.paypalOrderId}
-                          </p>
-                        )}
+                        {payment.kind === "transaction" &&
+                          payment.paypalReferenceId && (
+                            <p
+                              className="mt-0.5 font-mono text-[10px] text-zinc-500"
+                              title={`PayPal ${REFERENCE_LABELS[payment.paypalReferenceType ?? ""] ?? "reference"} ${payment.paypalReferenceId}`}
+                            >
+                              {REFERENCE_LABELS[
+                                payment.paypalReferenceType ?? ""
+                              ] ?? "ref"}{" "}
+                              {payment.paypalReferenceId}
+                            </p>
+                          )}
                       </td>
                       <td className="px-5 py-4">
                         <Link
-                          href={`/dashboard/customers/${encodeURIComponent(order.customer)}`}
+                          href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
                           onClick={(e) => e.stopPropagation()}
                           className="text-zinc-400 hover:text-blue-400 transition-colors"
-                          title={order.customer}
+                          title={payment.customer}
                         >
-                          {order.customerName ?? order.customer}
+                          {payment.customerName ?? payment.customer}
                         </Link>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="font-mono text-xs text-zinc-500">
-                          {order.intent}
-                        </span>
+                        {payment.kind === "order" ? (
+                          <span className="font-mono text-xs text-zinc-500">
+                            Order · {payment.intent}
+                          </span>
+                        ) : (
+                          <span
+                            className="font-mono text-xs text-zinc-500"
+                            title="A Transaction Search reporting row — PayPal reports no intent for one"
+                          >
+                            Transaction
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                        {fmtCurrency(order.amount, order.currency)}
-                        {order.status === "PARTIALLY_REFUNDED" &&
-                          order.refundedAmount != null && (
+                        {fmtCurrency(payment.amount, payment.currency)}
+                        {payment.status === "PARTIALLY_REFUNDED" &&
+                          payment.refundedAmount != null && (
                             <p className="mt-0.5 text-[10px] font-normal text-zinc-500">
                               {fmtCurrency(
-                                order.refundedAmount,
-                                order.currency,
+                                payment.refundedAmount,
+                                payment.currency,
                               )}{" "}
                               refunded
                             </p>
                           )}
                       </td>
                       <td className="px-5 py-4">
-                        <Badge status={order.status} />
+                        <Badge status={payment.status} />
                       </td>
                       <td className="px-5 py-4 text-xs text-zinc-500">
-                        {fmtDateTimeMedium(order.createdAt)}
+                        {fmtDateTimeMedium(payment.createdAt)}
                       </td>
                       {showActions && (
                         <td className="px-5 py-4">
-                          <OrderActions
-                            orderId={order.id}
-                            status={order.status}
-                            intent={order.intent}
-                            amount={order.amount}
-                            refundedAmount={order.refundedAmount}
+                          <PaymentActions
+                            paymentId={payment.id}
+                            status={payment.status}
+                            intent={
+                              payment.kind === "order"
+                                ? payment.intent
+                                : undefined
+                            }
+                            amount={payment.amount}
+                            refundedAmount={payment.refundedAmount}
                             offline={offline}
                           />
                         </td>
@@ -300,8 +329,8 @@ export function OrdersClient({
                     {isOpen && (
                       <tr className="bg-zinc-900/80">
                         <td colSpan={showActions ? 8 : 7} className="p-0">
-                          {order.timeline.length > 0 ? (
-                            <OrderTimeline events={order.timeline} />
+                          {payment.timeline.length > 0 ? (
+                            <PaymentTimeline events={payment.timeline} />
                           ) : (
                             <p className="px-5 py-4 text-xs text-zinc-500">
                               No timeline events available.

@@ -1,18 +1,18 @@
 import type {
-  OrderStatus,
+  PaymentStatus,
   SubscriptionStatus,
   WebhookDeliveryStatus,
   PlanStatus,
 } from "@/types";
 
 type BadgeVariant =
-  | OrderStatus
+  | PaymentStatus
   | SubscriptionStatus
   | WebhookDeliveryStatus
   | PlanStatus;
 
 const variantStyles: Record<string, string> = {
-  // Orders
+  // Payments (orders + reporting transactions)
   COMPLETED: "bg-green-950 text-green-400 border-green-900",
   PENDING: "bg-amber-950 text-amber-400 border-amber-900",
   APPROVED: "bg-sky-950 text-sky-400 border-sky-900",

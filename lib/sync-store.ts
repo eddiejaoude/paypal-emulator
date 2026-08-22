@@ -15,6 +15,9 @@ import type { Row } from "@libsql/client";
 import { getDb } from "./db";
 import type {
   Order,
+  PaymentRecord,
+  PaymentStatus,
+  PaymentTransaction,
   BillingPlan,
   Product,
   WebhookEndpoint,
@@ -52,7 +55,7 @@ function parseEnum<T extends string>(
   return (allowed as readonly string[]).includes(s) ? (s as T) : fallback;
 }
 
-const ORDER_STATUSES: readonly Order["status"][] = [
+const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "COMPLETED",
   "PENDING",
   "APPROVED",
@@ -153,7 +156,11 @@ export {
   type DataSource,
 } from "./state-store";
 
-// ─── Transactions ─────────────────────────────────────────────────────────────
+// ─── Payments (Orders v2 orders + Transaction Search rows) ───────────────────
+//
+// One table holds both models; `kind` says which (see types/index.ts). Reads
+// return the discriminated union, so nothing downstream can read an `intent`
+// off a reporting row.
 
 export async function hasSyncedTransactions(): Promise<boolean> {
   const db = await getDb();
@@ -163,94 +170,147 @@ export async function hasSyncedTransactions(): Promise<boolean> {
   return result.rows.length > 0 && result.rows[0].last_synced !== null;
 }
 
-export async function replaceTransactions(orders: Order[]): Promise<void> {
+/** The column list + values for one payment row, shared by both writers. */
+function paymentInsert(payment: PaymentRecord): {
+  sql: string;
+  args: (string | number | null)[];
+} {
+  const transaction = payment.kind === "transaction" ? payment : null;
+  return {
+    sql: `INSERT OR REPLACE INTO synced_transactions
+            (id, kind, status, amount, currency, fee, paypal_reference_id,
+             paypal_reference_id_type, refunded_amount, customer,
+             customer_name, created_at, intent, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      payment.id,
+      payment.kind,
+      payment.status,
+      payment.amount,
+      payment.currency,
+      payment.fee ?? null,
+      transaction?.paypalReferenceId ?? null,
+      transaction?.paypalReferenceType ?? null,
+      payment.refundedAmount ?? 0,
+      payment.customer,
+      payment.customerName ?? "",
+      payment.createdAt,
+      // NULL for reporting rows — Transaction Search reports no intent.
+      payment.kind === "order" ? payment.intent : null,
+      JSON.stringify(payment),
+    ],
+  };
+}
+
+/**
+ * Replace every payment row with `payments`.
+ *
+ * Used by the transactions sync (which passes PaymentTransaction rows) and by
+ * the offline seed (which passes the sample Orders v2 orders). Replacing the
+ * whole table is deliberate — it is a mirror of one environment's data, and
+ * emulator orders only ever exist in the offline file.
+ */
+export async function replacePayments(
+  payments: PaymentRecord[],
+): Promise<void> {
   const db = await getDb();
   // One batch = one transaction: readers never see a half-replaced table,
   // and a mid-sync failure rolls back to the previous dataset.
   await db.batch(
-    [
-      `DELETE FROM synced_transactions`,
-      ...orders.map((o) => ({
-        sql: `INSERT INTO synced_transactions
-                (id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          o.id,
-          o.status,
-          o.amount,
-          o.currency,
-          o.fee ?? null,
-          o.paypalOrderId ?? null,
-          o.refundedAmount ?? 0,
-          o.customer,
-          o.customerName ?? "",
-          o.createdAt,
-          o.intent,
-          JSON.stringify(o),
-        ],
-      })),
-    ],
+    [`DELETE FROM synced_transactions`, ...payments.map(paymentInsert)],
     "write",
   );
 }
 
 /**
- * The columns the Order mapper actually reads. The `raw` JSON column is a
+ * The columns the payment mapper actually reads. The `raw` JSON column is a
  * write-only archive of the original API object — selecting it would roughly
  * double the bytes read on every scan for data nothing consumes.
  */
-const ORDER_COLUMNS =
-  "id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent";
+const PAYMENT_COLUMNS =
+  "id, kind, status, amount, currency, fee, paypal_reference_id, " +
+  "paypal_reference_id_type, refunded_amount, customer, customer_name, " +
+  "created_at, intent";
 
-function rowToOrder(row: Row): Order {
-  return {
+function rowToPayment(row: Row): PaymentRecord {
+  const base = {
     id: String(row.id),
-    status: parseEnum(row.status, ORDER_STATUSES, "PENDING"),
+    status: parseEnum(row.status, PAYMENT_STATUSES, "PENDING"),
     amount: Number(row.amount),
     currency: String(row.currency),
     fee: row.fee == null ? undefined : Number(row.fee),
     refundedAmount: Number(row.refunded_amount ?? 0) || undefined,
-    paypalOrderId: row.paypal_order_id
-      ? String(row.paypal_order_id)
-      : undefined,
     customer: String(row.customer),
     customerName: row.customer_name ? String(row.customer_name) : undefined,
     createdAt: String(row.created_at),
+  };
+
+  // Anything not explicitly stored as an order is a reporting row: the
+  // migration in lib/db.ts stamps `kind` on every pre-existing row, and the
+  // reporting shape is the one that invents nothing.
+  if (String(row.kind) !== "order") {
+    return {
+      ...base,
+      kind: "transaction",
+      // A row can only reach an Orders-v2-only status by being an order, so
+      // fall back rather than let a bad value widen the reporting type.
+      status: parseEnum(
+        row.status,
+        PAYMENT_STATUSES.filter(
+          (st) => st !== "APPROVED" && st !== "AUTHORIZED" && st !== "VOIDED",
+        ) as PaymentTransaction["status"][],
+        "PENDING",
+      ),
+      paypalReferenceId: row.paypal_reference_id
+        ? String(row.paypal_reference_id)
+        : undefined,
+      paypalReferenceType: row.paypal_reference_id_type
+        ? String(row.paypal_reference_id_type)
+        : undefined,
+    };
+  }
+
+  return {
+    ...base,
+    kind: "order",
+    // Orders v2 requires an intent; a row missing one predates the column.
     intent: parseEnum(row.intent, ORDER_INTENTS, "CAPTURE"),
   };
 }
 
-export async function getSyncedTransactions(limit?: number): Promise<Order[]> {
+export async function getSyncedPayments(
+  limit?: number,
+): Promise<PaymentRecord[]> {
   const db = await getDb();
   // SQLite treats a negative LIMIT as unbounded, so one parameterized query
   // serves capped and uncapped reads alike (and an explicit 0 means 0 rows,
   // not "everything"). Same shape as getSyncRuns/getEvents.
   const result = await db.execute({
-    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
+    sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
           ORDER BY created_at DESC LIMIT ?`,
     args: [limit ?? -1],
   });
-  return result.rows.map(rowToOrder);
+  return result.rows.map(rowToPayment);
 }
 
-/** True if the transactions table has at least one row — a cheap emptiness
+/** True if the payments table has at least one row — a cheap emptiness
  * probe (no full scan) for the offline seed self-heal. */
-export async function hasAnyTransactions(): Promise<boolean> {
+export async function hasAnyPayments(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute(`SELECT 1 FROM synced_transactions LIMIT 1`);
   return result.rows.length > 0;
 }
 
-/** Search / date-range filters for the Orders list. */
-export interface TransactionFilters {
-  /** Substring match against order id, customer email, and display name. */
+/** Search / date-range filters for the Payments list. */
+export interface PaymentFilters {
+  /** Substring match against payment id, customer email, and display name. */
   q?: string;
   /** Inclusive ISO dates (yyyy-mm-dd). */
   from?: string;
   to?: string;
 }
 
-function transactionWhere(filters: TransactionFilters): {
+function paymentWhere(filters: PaymentFilters): {
   where: string;
   args: (string | number)[];
 } {
@@ -276,28 +336,28 @@ function transactionWhere(filters: TransactionFilters): {
   };
 }
 
-/** One page of transactions, newest first (uses idx_st_created_at). */
-export async function getTransactionsPage(
+/** One page of payments, newest first (uses idx_st_created_at). */
+export async function getPaymentsPage(
   limit: number,
   offset: number,
-  filters: TransactionFilters = {},
-): Promise<Order[]> {
+  filters: PaymentFilters = {},
+): Promise<PaymentRecord[]> {
   const db = await getDb();
-  const { where, args } = transactionWhere(filters);
+  const { where, args } = paymentWhere(filters);
   const result = await db.execute({
-    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions ${where}
+    sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions ${where}
           ORDER BY created_at DESC LIMIT ? OFFSET ?`,
     args: [...args, limit, offset],
   });
-  return result.rows.map(rowToOrder);
+  return result.rows.map(rowToPayment);
 }
 
-/** Total number of stored transactions matching the filters. */
-export async function countTransactions(
-  filters: TransactionFilters = {},
+/** Total number of stored payments matching the filters. */
+export async function countPayments(
+  filters: PaymentFilters = {},
 ): Promise<number> {
   const db = await getDb();
-  const { where, args } = transactionWhere(filters);
+  const { where, args } = paymentWhere(filters);
   const result = await db.execute({
     sql: `SELECT COUNT(*) AS count FROM synced_transactions ${where}`,
     args,
@@ -319,10 +379,13 @@ export async function countTransactions(
  *              deducted, positive when reversed), so -SUM(fee) is fees paid.
  *   net      — gross − refunded − fees.
  *
+ * Both payment kinds count: money moved is money moved, whether the row came
+ * from Transaction Search or an order the emulator captured.
+ *
  * Known limitation: Transaction Search only flips the status on a full
- * reversal, so partial refunds are not reflected in `refunded`.
+ * reversal, so partial refunds of synced rows are not reflected in `refunded`.
  */
-export async function getTransactionAggregates(): Promise<{
+export async function getPaymentAggregates(): Promise<{
   revenue: CurrencyBreakdown[];
   completedPayments: number;
 }> {
@@ -359,48 +422,42 @@ export async function getTransactionAggregates(): Promise<{
 }
 
 /**
- * Insert (or replace) a single transaction without wiping the table.
+ * Insert (or replace) a single payment row without wiping the table.
  * Used by the offline emulator so orders created via the developer's SDK
  * appear in Studio alongside the seeded sample data.
  */
-export async function insertTransaction(order: Order): Promise<void> {
+export async function insertPayment(payment: PaymentRecord): Promise<void> {
   const db = await getDb();
-  await db.execute({
-    sql: `INSERT OR REPLACE INTO synced_transactions
-            (id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      order.id,
-      order.status,
-      order.amount,
-      order.currency,
-      order.fee ?? null,
-      order.paypalOrderId ?? null,
-      order.refundedAmount ?? 0,
-      order.customer,
-      order.customerName ?? "",
-      order.createdAt,
-      order.intent,
-      JSON.stringify(order),
-    ],
-  });
+  await db.execute(paymentInsert(payment));
 }
 
-/** Look up a single transaction by id, or null if it doesn't exist. */
-export async function getTransactionById(id: string): Promise<Order | null> {
+/** Look up a single payment by id, or null if it doesn't exist. */
+export async function getPaymentById(
+  id: string,
+): Promise<PaymentRecord | null> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions WHERE id = ? LIMIT 1`,
+    sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions WHERE id = ? LIMIT 1`,
     args: [id],
   });
   const row = result.rows[0];
-  return row ? rowToOrder(row) : null;
+  return row ? rowToPayment(row) : null;
 }
 
-/** Update the status of a stored transaction (e.g. PENDING → COMPLETED). */
-export async function setTransactionStatus(
+/**
+ * Look up an Orders v2 order by id. Returns null when the id belongs to a
+ * reporting transaction — the Orders v2 endpoints must not act on one, since
+ * it has no order lifecycle to advance.
+ */
+export async function getOrderById(id: string): Promise<Order | null> {
+  const payment = await getPaymentById(id);
+  return payment?.kind === "order" ? payment : null;
+}
+
+/** Update the status of a stored payment (e.g. PENDING → COMPLETED). */
+export async function setPaymentStatus(
   id: string,
-  status: Order["status"],
+  status: PaymentStatus,
 ): Promise<void> {
   const db = await getDb();
   await db.execute({
@@ -410,10 +467,10 @@ export async function setTransactionStatus(
 }
 
 /** Record a refund: the new running total and the resulting status. */
-export async function setTransactionRefund(
+export async function setPaymentRefund(
   id: string,
   refundedAmount: number,
-  status: Order["status"],
+  status: PaymentStatus,
 ): Promise<void> {
   const db = await getDb();
   await db.execute({
@@ -820,19 +877,20 @@ export async function updateSubscriberStatus(
   }
 }
 
-// ─── Customers (SQL-side join of transactions + subscribers) ─────────────────
+// ─── Customers (SQL-side join of payments + subscribers) ─────────────────────
 //
-// A "customer" is an email that appears on a transaction or a subscription.
+// A "customer" is an email that appears on a payment or a subscription.
 // The join, pagination, and per-currency spend all happen in SQL (backed by
 // idx_st_customer / idx_sub_email) so the Customers page never loads whole
-// tables into memory.
+// tables into memory. Payment counts span both kinds — an order and a
+// reporting row are equally "something this customer paid".
 
 export interface CustomerSummary {
   email: string;
-  orderCount: number;
-  completedOrderCount: number;
+  paymentCount: number;
+  completedPaymentCount: number;
   activePlanNames: string[];
-  /** COMPLETED order totals per currency, largest first. */
+  /** COMPLETED payment totals per currency, largest first. */
   spend: CurrencyTotal[];
   firstSeen: string;
   lastActive: string;
@@ -872,8 +930,8 @@ export async function getCustomerSummariesPage(
   for (const row of pageResult.rows) {
     summaries.set(String(row.email), {
       email: String(row.email),
-      orderCount: 0,
-      completedOrderCount: 0,
+      paymentCount: 0,
+      completedPaymentCount: 0,
       activePlanNames: [],
       spend: [],
       firstSeen: String(row.first_seen),
@@ -888,7 +946,7 @@ export async function getCustomerSummariesPage(
   const [txResult, subResult] = await Promise.all([
     db.execute({
       sql: `SELECT customer, currency,
-              COUNT(*) AS orders,
+              COUNT(*) AS payments,
               COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
               COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
                                 WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0) AS spend
@@ -907,8 +965,8 @@ export async function getCustomerSummariesPage(
   for (const row of txResult.rows) {
     const summary = summaries.get(String(row.customer));
     if (!summary) continue;
-    summary.orderCount += Number(row.orders ?? 0);
-    summary.completedOrderCount += Number(row.completed ?? 0);
+    summary.paymentCount += Number(row.payments ?? 0);
+    summary.completedPaymentCount += Number(row.completed ?? 0);
     const spend = Number(row.spend ?? 0);
     if (spend > 0) {
       summary.spend.push({ currency: String(row.currency), total: spend });
@@ -928,21 +986,21 @@ export async function getCustomerSummariesPage(
   return Array.from(summaries.values());
 }
 
-/** All of one customer's transactions and subscriptions, newest first. */
+/** All of one customer's payments and subscriptions, newest first. */
 export async function getCustomerRecords(email: string): Promise<{
-  orders: Order[];
+  payments: PaymentRecord[];
   subscribers: Subscriber[];
 }> {
   const db = await getDb();
-  const [txResult, subscribers] = await Promise.all([
+  const [paymentResult, subscribers] = await Promise.all([
     db.execute({
-      sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
+      sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
             WHERE customer = ? ORDER BY created_at DESC`,
       args: [email],
     }),
     getSubscribersByEmail(email),
   ]);
-  return { orders: txResult.rows.map(rowToOrder), subscribers };
+  return { payments: paymentResult.rows.map(rowToPayment), subscribers };
 }
 
 // ─── Sync run history ─────────────────────────────────────────────────────────

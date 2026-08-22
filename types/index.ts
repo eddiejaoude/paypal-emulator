@@ -1,11 +1,32 @@
-// PayPal order status types
+// ─── Payments: two distinct PayPal models ────────────────────────────────────
+//
+// PayPal exposes money in two shapes and Studio keeps them apart, because
+// conflating them means inventing fields PayPal never sent:
+//
+//   Order              an Orders v2 resource (POST /v2/checkout/orders). A
+//                      checkout object with a real `intent` — CAPTURE or
+//                      AUTHORIZE — that drives its lifecycle. Studio's offline
+//                      emulator creates these; its ids are Studio's `ORD-…`.
+//
+//   PaymentTransaction a reporting row from Transaction Search
+//                      (GET /v1/reporting/transactions). A record of money
+//                      that ALREADY moved. It has no intent — the API never
+//                      reports one — and its id is a transaction/capture id,
+//                      never an order id. Its only tie to an order is
+//                      `paypal_reference_id` + `paypal_reference_id_type`.
+//
+// Both are listed on the Payments page, so they share PaymentBase and are
+// discriminated by `kind`. Never widen one into the other: an `Order` without
+// a genuine intent, or a `PaymentTransaction` with one, is fabricated data.
+
+// Status values Studio renders for a payment row.
 // APPROVED = buyer approved, awaiting capture (set by the emulator's /approve)
 // AUTHORIZED = funds reserved (intent AUTHORIZE), awaiting capture or void
 // PARTIALLY_REFUNDED / PENDING (settlement) mirror real capture statuses:
 // a capture can be partially refunded, and an eCheck capture returns 201
 // while its money is still settling. PENDING_SETTLEMENT is Studio's row
 // label for the latter (the wire responses use PayPal's real shapes).
-export type OrderStatus =
+export type PaymentStatus =
   | "COMPLETED"
   | "PENDING"
   | "APPROVED"
@@ -16,9 +37,33 @@ export type OrderStatus =
   | "PENDING_SETTLEMENT"
   | "DECLINED";
 
-export interface Order {
+/**
+ * The statuses a reporting row can hold. APPROVED / AUTHORIZED / VOIDED are
+ * Orders v2 lifecycle states — Transaction Search has no code for them (see
+ * lib/transaction-status.ts), so they can only ever describe an Order.
+ * PARTIALLY_REFUNDED stays reachable: refunding a synced capture through
+ * Studio updates the mirrored row.
+ */
+export type TransactionStatus = Exclude<
+  PaymentStatus,
+  "APPROVED" | "AUTHORIZED" | "VOIDED"
+>;
+
+/** The intent an Orders v2 order was created with. */
+export type OrderIntent = "CAPTURE" | "AUTHORIZE";
+
+/**
+ * What `paypal_reference_id` on a Transaction Search row points at:
+ * ODR = order, TXN = transaction, SUB = subscription,
+ * PAP = pre-approved payment. PayPal may add codes, so unknown values are
+ * carried through verbatim rather than dropped.
+ */
+export type PayPalReferenceType = "ODR" | "TXN" | "SUB" | "PAP" | (string & {});
+
+/** Fields every payment row on the Payments page has, whatever its kind. */
+export interface PaymentBase {
   id: string;
-  status: OrderStatus;
+  status: PaymentStatus;
   amount: number;
   currency: string;
   /**
@@ -31,7 +76,7 @@ export interface Order {
   /** Payer's display name, when the API provided one. Presentation only. */
   customerName?: string;
   /**
-   * PayPal's fee for this transaction, signed as reported by Transaction
+   * PayPal's fee for this payment, signed as reported by Transaction
    * Search (negative when deducted, positive when reversed by a refund).
    * Only present on synced reporting rows.
    */
@@ -41,14 +86,67 @@ export interface Order {
    * amount − refundedAmount is what remains refundable.
    */
   refundedAmount?: number;
-  /**
-   * The genuine Orders v2 id, only when PayPal reported one
-   * (paypal_reference_id_type === "ODR"). Synced reporting rows are
-   * transactions/captures — their `id` is NOT an order id.
-   */
-  paypalOrderId?: string;
   createdAt: string;
-  intent: "CAPTURE" | "AUTHORIZE";
+}
+
+/**
+ * An Orders v2 resource. `intent` is a genuine field of the order the
+ * developer created — it is what gates capture vs. authorize — so it is
+ * required here and exists nowhere else.
+ */
+export interface Order extends PaymentBase {
+  kind: "order";
+  intent: OrderIntent;
+}
+
+/**
+ * A row returned by Transaction Search. There is deliberately no `intent`:
+ * the reporting API does not report one, and Studio must not invent it.
+ */
+export interface PaymentTransaction extends PaymentBase {
+  kind: "transaction";
+  status: TransactionStatus;
+  /**
+   * PayPal's related-resource id, verbatim from `paypal_reference_id`.
+   * Meaningless without its type — read them together.
+   */
+  paypalReferenceId?: string;
+  /** `paypal_reference_id_type` — what the reference id above points at. */
+  paypalReferenceType?: PayPalReferenceType;
+}
+
+/** Anything the Payments page lists: an Orders v2 order or a reporting row. */
+export type PaymentRecord = Order | PaymentTransaction;
+
+/** Narrow a payment row to an Orders v2 order. */
+export function isOrder(payment: PaymentRecord): payment is Order {
+  return payment.kind === "order";
+}
+
+/** Narrow a payment row to a Transaction Search reporting row. */
+export function isPaymentTransaction(
+  payment: PaymentRecord,
+): payment is PaymentTransaction {
+  return payment.kind === "transaction";
+}
+
+/**
+ * The order intent when — and only when — the row genuinely has one.
+ * Reporting rows return undefined instead of a fabricated "CAPTURE".
+ */
+export function orderIntent(payment: PaymentRecord): OrderIntent | undefined {
+  return isOrder(payment) ? payment.intent : undefined;
+}
+
+/**
+ * The Orders v2 id a reporting row belongs to, only when PayPal said the
+ * reference IS an order (type ODR). An order's own id is returned as-is.
+ */
+export function relatedOrderId(payment: PaymentRecord): string | undefined {
+  if (isOrder(payment)) return payment.id;
+  return payment.paypalReferenceType === "ODR"
+    ? payment.paypalReferenceId
+    : undefined;
 }
 
 // Subscription / billing types
@@ -165,17 +263,22 @@ export interface WebhookEvent {
 // API request log
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 
-// Order timeline
-export interface OrderTimelineEvent {
+// Payment timeline — used for both kinds of payment row
+export interface PaymentTimelineEvent {
   label: string;
   detail?: string;
   timestamp: string;
   type: "info" | "success" | "error" | "webhook";
 }
 
-export interface OrderWithTimeline extends Order {
-  timeline: OrderTimelineEvent[];
-}
+/**
+ * A payment row plus its timeline. Intersecting (not extending) keeps the
+ * `kind` discriminant working, so `payment.intent` is still only reachable
+ * after narrowing to an Order.
+ */
+export type PaymentWithTimeline = PaymentRecord & {
+  timeline: PaymentTimelineEvent[];
+};
 
 // Health check
 export type HealthStatus = "pass" | "warn" | "fail";
@@ -222,14 +325,15 @@ export interface CurrencyTotal {
   total: number;
 }
 
-// Customer — derived by joining Orders + Subscribers on email
+// Customer — derived by joining payments + subscribers on email
 export interface Customer {
   email: string;
-  orders: Order[];
+  /** Orders and reporting transactions alike, newest first. */
+  payments: PaymentRecord[];
   subscriptions: Subscriber[];
-  /** COMPLETED order totals, one entry per currency, largest first. */
+  /** COMPLETED payment totals, one entry per currency, largest first. */
   spend: CurrencyTotal[];
-  firstSeen: string; // earliest createdAt across orders + subscriptions
+  firstSeen: string; // earliest createdAt across payments + subscriptions
 }
 
 /**

@@ -13,11 +13,11 @@ const INPUT =
   "rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:border-zinc-500";
 
 /**
- * Search + date-range filters for the Orders table. Filters live in the URL
+ * Search + date-range filters for the Payments table. Filters live in the URL
  * (?q=&from=&to=) so they survive refreshes, deep-link, and compose with
  * pagination — applying always resets to page 1.
  */
-export function OrdersFilter({ initialQ, initialFrom, initialTo }: Props) {
+export function PaymentsFilter({ initialQ, initialFrom, initialTo }: Props) {
   const router = useRouter();
   const [q, setQ] = useState(initialQ);
   const [from, setFrom] = useState(initialFrom);
@@ -49,29 +49,29 @@ export function OrdersFilter({ initialQ, initialFrom, initialTo }: Props) {
     >
       <div className="flex min-w-[220px] flex-1 flex-col gap-1">
         <label
-          htmlFor="orders-filter-q"
+          htmlFor="payments-filter-q"
           className="text-[11px] font-medium text-zinc-400"
         >
           Search
         </label>
         <input
-          id="orders-filter-q"
+          id="payments-filter-q"
           type="text"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Order ID, customer email, or name…"
+          placeholder="Payment ID, customer email, or name…"
           className={INPUT}
         />
       </div>
       <div className="flex flex-col gap-1">
         <label
-          htmlFor="orders-filter-from"
+          htmlFor="payments-filter-from"
           className="text-[11px] font-medium text-zinc-400"
         >
           From
         </label>
         <input
-          id="orders-filter-from"
+          id="payments-filter-from"
           type="date"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
@@ -80,13 +80,13 @@ export function OrdersFilter({ initialQ, initialFrom, initialTo }: Props) {
       </div>
       <div className="flex flex-col gap-1">
         <label
-          htmlFor="orders-filter-to"
+          htmlFor="payments-filter-to"
           className="text-[11px] font-medium text-zinc-400"
         >
           To
         </label>
         <input
-          id="orders-filter-to"
+          id="payments-filter-to"
           type="date"
           value={to}
           onChange={(e) => setTo(e.target.value)}

@@ -16,8 +16,8 @@ import "server-only";
  */
 
 import {
-  insertTransaction,
-  setTransactionStatus,
+  insertPayment,
+  setPaymentStatus,
   upsertSubscriber,
   updateSubscriberStatus,
   getSyncedPlans,
@@ -86,6 +86,7 @@ async function approvedOrder(
   // The REST create hardcodes the sample buyer — journeys keep one consistent
   // customer per story so the Customers page tells it coherently.
   const order: Order = {
+    kind: "order",
     id,
     status: "APPROVED",
     amount: parseFloat(amount),
@@ -94,13 +95,13 @@ async function approvedOrder(
     createdAt: new Date().toISOString(),
     intent,
   };
-  await insertTransaction(order);
+  await insertPayment(order);
   return order;
 }
 
 /** Capture an approved order: status move + awaited webhook. */
 async function captureOrder(order: Order): Promise<void> {
-  await setTransactionStatus(order.id, "COMPLETED");
+  await setPaymentStatus(order.id, "COMPLETED");
   await emitWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
     id: order.id,
     type: "order",
@@ -112,7 +113,7 @@ async function captureOrder(order: Order): Promise<void> {
 }
 
 async function refundOrder(order: Order): Promise<void> {
-  await setTransactionStatus(order.id, "REFUNDED");
+  await setPaymentStatus(order.id, "REFUNDED");
   await emitWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
     id: order.id,
     type: "order",
@@ -238,7 +239,7 @@ async function authorizationOutcomes(log: StepLogger): Promise<void> {
   const buyer = "journey.buyer@email.com";
 
   const orderA = await approvedOrder("250.00", "AUTHORIZE", buyer);
-  await setTransactionStatus(orderA.id, "AUTHORIZED");
+  await setPaymentStatus(orderA.id, "AUTHORIZED");
   await emitWebhook(WEBHOOK_EVENTS.AUTHORIZATION_CREATED, {
     id: orderA.id,
     type: "order",
@@ -251,7 +252,7 @@ async function authorizationOutcomes(log: StepLogger): Promise<void> {
   log("Authorization A captured", captureIdFor(orderA.id));
 
   const orderB = await approvedOrder("75.00", "AUTHORIZE", buyer);
-  await setTransactionStatus(orderB.id, "AUTHORIZED");
+  await setPaymentStatus(orderB.id, "AUTHORIZED");
   await emitWebhook(WEBHOOK_EVENTS.AUTHORIZATION_CREATED, {
     id: orderB.id,
     type: "order",
@@ -261,7 +262,7 @@ async function authorizationOutcomes(log: StepLogger): Promise<void> {
   });
   log("Order B authorized", authorizationIdFor(orderB.id));
 
-  await setTransactionStatus(orderB.id, "VOIDED");
+  await setPaymentStatus(orderB.id, "VOIDED");
   await emitWebhook(WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, {
     id: orderB.id,
     type: "order",

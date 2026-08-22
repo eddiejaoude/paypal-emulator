@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { relative } from "node:path";
 import { tmpdir } from "node:os";
-import type { Order } from "@/types";
+import type { Order, PaymentTransaction } from "@/types";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-unit-`);
 // lib/db.ts joins STUDIO_DATA_DIR onto cwd, so hand it a relative path.
@@ -20,20 +20,37 @@ process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
 // Import AFTER the env var is set — lib/db resolves its path at module load.
 const storePromise = import("@/lib/sync-store");
 
-function tx(partial: Partial<Order> & Pick<Order, "id" | "amount">): Order {
+/** A Transaction Search reporting row — deliberately has no `intent`. */
+function tx(
+  partial: Partial<PaymentTransaction> &
+    Pick<PaymentTransaction, "id" | "amount">,
+): PaymentTransaction {
   return {
+    kind: "transaction",
     status: "COMPLETED",
     currency: "USD",
     customer: "buyer@example.com",
     createdAt: "2026-08-01T00:00:00Z",
-    intent: "CAPTURE",
+    ...partial,
+  };
+}
+
+/** An Orders v2 order — the only kind that carries an intent. */
+function order(partial: Partial<Order> & Pick<Order, "id" | "amount">): Order {
+  return {
+    kind: "order",
+    status: "PENDING",
+    currency: "USD",
+    customer: "orderer@example.com",
+    createdAt: "2026-08-02T00:00:00Z",
+    intent: "AUTHORIZE",
     ...partial,
   };
 }
 
 beforeAll(async () => {
   const store = await storePromise;
-  await store.replaceTransactions([
+  await store.replacePayments([
     tx({ id: "USD-1", amount: 100, fee: -3 }),
     tx({ id: "USD-2", amount: 50, fee: -1.5 }),
     tx({ id: "USD-REFUNDED", amount: 25, fee: -1, status: "REFUNDED" }),
@@ -58,6 +75,10 @@ beforeAll(async () => {
       currency: "EUR",
       createdAt: "2026-08-20T00:00:00Z",
     }),
+    // An Orders v2 order sharing the table. Left PENDING (never captured) and
+    // owned by another customer, so it moves no money figure — it is here to
+    // prove both kinds round-trip through the same table.
+    order({ id: "ORD-AUTH1", amount: 500 }),
   ]);
 });
 
@@ -65,10 +86,10 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("getTransactionAggregates", () => {
+describe("getPaymentAggregates", () => {
   it("never sums different currencies together", async () => {
     const store = await storePromise;
-    const { revenue } = await store.getTransactionAggregates();
+    const { revenue } = await store.getPaymentAggregates();
 
     const currencies = revenue.map((r) => r.currency).sort();
     expect(currencies).toEqual(["EUR", "USD"]);
@@ -84,7 +105,7 @@ describe("getTransactionAggregates", () => {
 
   it("models refunds without double-counting the reversal row", async () => {
     const store = await storePromise;
-    const { revenue } = await store.getTransactionAggregates();
+    const { revenue } = await store.getPaymentAggregates();
     const usd = revenue.find((r) => r.currency === "USD")!;
 
     // Full refund counts its capture amount (25); the partial counts only
@@ -97,7 +118,7 @@ describe("getTransactionAggregates", () => {
 
   it("counts only currently-completed positive payments", async () => {
     const store = await storePromise;
-    const { completedPayments } = await store.getTransactionAggregates();
+    const { completedPayments } = await store.getPaymentAggregates();
     // USD-1, USD-2, EUR-1 — not the refunded, partially refunded, denied,
     // pending, unsettled, or negative rows
     expect(completedPayments).toBe(3);
@@ -105,7 +126,7 @@ describe("getTransactionAggregates", () => {
 
   it("excludes denied and pending rows from every money figure", async () => {
     const store = await storePromise;
-    const { revenue } = await store.getTransactionAggregates();
+    const { revenue } = await store.getPaymentAggregates();
     const usd = revenue.find((r) => r.currency === "USD")!;
     // 10 (denied), 5 (pending), and 15 (unsettled eCheck) appear nowhere
     expect(usd.gross).toBe(235);
@@ -123,7 +144,67 @@ describe("customer summaries", () => {
       { currency: "USD", total: 190 },
       { currency: "EUR", total: 40 },
     ]);
-    expect(buyer.orderCount).toBe(9);
-    expect(buyer.completedOrderCount).toBe(3);
+    expect(buyer.paymentCount).toBe(9);
+    expect(buyer.completedPaymentCount).toBe(3);
+  });
+});
+
+describe("payment kinds", () => {
+  it("round-trips a reporting row with no intent and its reference pair", async () => {
+    const store = await storePromise;
+    const row = await store.getPaymentById("USD-1");
+
+    expect(row?.kind).toBe("transaction");
+    // The invariant this refactor exists for: a synced row carries no intent,
+    // not even a defaulted "CAPTURE".
+    expect(row).not.toHaveProperty("intent");
+  });
+
+  it("preserves paypal_reference_id and its type verbatim", async () => {
+    const store = await storePromise;
+    await store.insertPayment(
+      tx({
+        id: "TXN-REF1",
+        amount: 12,
+        paypalReferenceId: "5O190127TN364715T",
+        paypalReferenceType: "ODR",
+      }),
+    );
+    await store.insertPayment(
+      tx({
+        id: "TXN-REF2",
+        amount: 12,
+        // A non-order reference must NOT be presented as an order id.
+        paypalReferenceId: "I-BW452GLLEP1G",
+        paypalReferenceType: "SUB",
+      }),
+    );
+
+    const ordr = await store.getPaymentById("TXN-REF1");
+    const sub = await store.getPaymentById("TXN-REF2");
+    expect(ordr).toMatchObject({
+      kind: "transaction",
+      paypalReferenceId: "5O190127TN364715T",
+      paypalReferenceType: "ODR",
+    });
+    expect(sub).toMatchObject({
+      kind: "transaction",
+      paypalReferenceId: "I-BW452GLLEP1G",
+      paypalReferenceType: "SUB",
+    });
+  });
+
+  it("keeps a real intent on an Orders v2 order", async () => {
+    const store = await storePromise;
+    const row = await store.getPaymentById("ORD-AUTH1");
+    expect(row).toMatchObject({ kind: "order", intent: "AUTHORIZE" });
+  });
+
+  it("getOrderById refuses a reporting row", async () => {
+    const store = await storePromise;
+    // Orders v2 endpoints must not act on a transaction: it has no order
+    // lifecycle to advance.
+    expect(await store.getOrderById("USD-1")).toBeNull();
+    expect(await store.getOrderById("ORD-AUTH1")).not.toBeNull();
   });
 });

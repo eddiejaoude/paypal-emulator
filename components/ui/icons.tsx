@@ -4,7 +4,7 @@
 // Add a new icon here only when it's needed in 2+ places.
 
 // ─── IconChevron ──────────────────────────────────────────────────────────────
-// Consumers: orders-client, logs-client, webhooks-client
+// Consumers: payments-client, logs-client, webhooks-client
 
 export function IconChevron({
   open,

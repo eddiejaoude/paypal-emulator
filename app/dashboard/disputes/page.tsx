@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDisputes } from "@/lib/dispute-store";
-import { listOrders } from "@/lib/paypal";
+import { listPayments } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
 import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
@@ -46,19 +46,19 @@ function StatusChip({ dispute }: { dispute: Dispute }) {
 }
 
 export default async function DisputesPage() {
-  const [disputes, orders, offline] = await Promise.all([
+  const [disputes, payments, offline] = await Promise.all([
     getDisputes(),
-    listOrders(),
+    listPayments(),
     isOffline(),
   ]);
 
   const open = disputes.filter((d) => d.status !== "RESOLVED").length;
-  const completedOrders = orders
-    .filter((o) => o.status === "COMPLETED")
+  const completedOrders = payments
+    .filter((p) => p.status === "COMPLETED")
     .slice(0, 50)
-    .map((o) => ({
-      id: o.id,
-      label: `${o.id} · ${o.customer} · ${fmtCurrency(o.amount, o.currency)}`,
+    .map((p) => ({
+      id: p.id,
+      label: `${p.id} · ${p.customer} · ${fmtCurrency(p.amount, p.currency)}`,
     }));
 
   return (

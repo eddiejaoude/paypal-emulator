@@ -12,10 +12,10 @@
  */
 
 import {
-  insertTransaction,
-  getTransactionById,
-  setTransactionStatus,
-  setTransactionRefund,
+  insertPayment,
+  getOrderById,
+  setPaymentStatus,
+  setPaymentRefund,
   getSyncedPlans,
   setPlanPrice,
   getSubscribers,
@@ -193,6 +193,7 @@ async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
 
   const id = `ORD-${randomId(6)}`;
   const order: Order = {
+    kind: "order",
     id,
     status: "PENDING", // created, not yet captured
     amount: parseFloat(value) || 0,
@@ -201,7 +202,7 @@ async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     createdAt: nowIso(),
     intent,
   };
-  await insertTransaction(order);
+  await insertPayment(order);
   // Keep the return/cancel URLs so the approval page can send the "buyer"
   // back into the developer's app, like real PayPal.
   rememberApprovalContext(id, body.application_context);
@@ -224,7 +225,7 @@ async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
 }
 
 async function handleGetOrder(id: string): Promise<EmulatorResponse> {
-  const order = await getTransactionById(id);
+  const order = await getOrderById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
   // Refunds live on the capture in real PayPal — the order stays COMPLETED,
@@ -274,7 +275,7 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
 }
 
 async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
-  const order = await getTransactionById(id);
+  const order = await getOrderById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
   // Intent gate — capturing an AUTHORIZE-intent order directly is a
@@ -342,7 +343,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     // The capture CALL is accepted but the payment is declined — the async
     // denial pattern: 201 with captures[0].status DECLINED, then the
     // PAYMENT.CAPTURE.DENIED webhook.
-    await setTransactionStatus(id, "DECLINED");
+    await setPaymentStatus(id, "DECLINED");
     fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, {
       id: order.id,
       type: "order",
@@ -381,7 +382,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     // in status PENDING (reason ECHECK). Fulfilling here is the classic
     // eCheck bug — wait for PAYMENT.CAPTURE.COMPLETED (the row's Settle
     // button, standing in for days of bank settlement).
-    await setTransactionStatus(id, "PENDING_SETTLEMENT");
+    await setPaymentStatus(id, "PENDING_SETTLEMENT");
     fireWebhook(WEBHOOK_EVENTS.CAPTURE_PENDING, {
       id: order.id,
       type: "order",
@@ -416,7 +417,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     };
   }
 
-  await setTransactionStatus(id, "COMPLETED");
+  await setPaymentStatus(id, "COMPLETED");
 
   // Drive the developer's webhook handler, exactly like a real capture would.
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
@@ -468,7 +469,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
  * endpoints, the webhook payload, and the wire response all agree.
  */
 async function handleAuthorizeOrder(id: string): Promise<EmulatorResponse> {
-  const order = await getTransactionById(id);
+  const order = await getOrderById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
   if (order.intent !== "AUTHORIZE") {
@@ -517,7 +518,7 @@ async function handleAuthorizeOrder(id: string): Promise<EmulatorResponse> {
   }
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 
-  await setTransactionStatus(id, "AUTHORIZED");
+  await setPaymentStatus(id, "AUTHORIZED");
   const authorizationId = authorizationIdFor(order.id);
 
   fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_CREATED, {
@@ -562,7 +563,7 @@ async function orderForAuthorization(authorizationId: string) {
   const orderId = authorizationId.startsWith("AUTH-")
     ? `ORD-${authorizationId.slice(5)}`
     : authorizationId;
-  return getTransactionById(orderId);
+  return getOrderById(orderId);
 }
 
 /**
@@ -606,7 +607,7 @@ async function handleCaptureAuthorization(
   const value = order.amount.toFixed(2);
 
   if (scenario === "capture_denied") {
-    await setTransactionStatus(order.id, "DECLINED");
+    await setPaymentStatus(order.id, "DECLINED");
     fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, {
       id: order.id,
       type: "order",
@@ -627,7 +628,7 @@ async function handleCaptureAuthorization(
     };
   }
 
-  await setTransactionStatus(order.id, "COMPLETED");
+  await setPaymentStatus(order.id, "COMPLETED");
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
     id: order.id,
     type: "order",
@@ -681,7 +682,7 @@ async function handleVoidAuthorization(
     );
   }
 
-  await setTransactionStatus(order.id, "VOIDED");
+  await setPaymentStatus(order.id, "VOIDED");
   fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, {
     id: order.id,
     type: "order",
@@ -712,7 +713,7 @@ async function handleRefundCapture(
   const orderId = captureId.startsWith("CAP-")
     ? `ORD-${captureId.slice(4)}`
     : captureId;
-  const order = await getTransactionById(orderId);
+  const order = await getOrderById(orderId);
   if (!order) {
     // Real PayPal 404s an unknown capture id rather than faking success.
     return notFound(`Capture ${captureId} not found`);
@@ -764,7 +765,7 @@ async function handleRefundCapture(
 
   const newTotal = Math.round((alreadyRefunded + refundValue) * 100) / 100;
   const fullyRefunded = newTotal >= order.amount - 0.001;
-  await setTransactionRefund(
+  await setPaymentRefund(
     order.id,
     newTotal,
     fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
@@ -1381,11 +1382,11 @@ async function handleApprove(
     };
   }
 
-  const order = await getTransactionById(token);
+  const order = await getOrderById(token);
   if (!order) return notFound(`Order ${token} not found`);
 
   if (order.status === "PENDING") {
-    await setTransactionStatus(order.id, "APPROVED");
+    await setPaymentStatus(order.id, "APPROVED");
     return {
       status: 200,
       body: {
@@ -1486,9 +1487,9 @@ async function resolveDispute(
     outcome,
   });
 
-  const order = await getTransactionById(dispute.orderId);
+  const order = await getOrderById(dispute.orderId);
   if (outcome === "RESOLVED_BUYER_FAVOUR" && order?.status === "COMPLETED") {
-    await setTransactionStatus(order.id, "REFUNDED");
+    await setPaymentStatus(order.id, "REFUNDED");
     fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
       id: order.id,
       type: "order",

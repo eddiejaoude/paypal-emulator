@@ -1,7 +1,7 @@
 /**
- * Pure mapping from PayPal Transaction Search status codes to Studio's
- * transaction status. Kept dependency-free so it is unit-testable and can't
- * drift from what the sync writes.
+ * Pure mapping from PayPal Transaction Search status codes to the status of a
+ * Studio PaymentTransaction. Kept dependency-free so it is unit-testable and
+ * can't drift from what the sync writes.
  *
  * Transaction Search's documented codes:
  *   D = denied (PayPal or merchant rules), P = pending,
@@ -10,15 +10,15 @@
  * emulator-created authorizations, never for synced reporting rows.
  */
 
-import type { OrderStatus } from "@/types";
+import type { TransactionStatus } from "@/types";
 
-const TRANSACTION_STATUS_MAP: Record<string, OrderStatus> = {
+const TRANSACTION_STATUS_MAP: Record<string, TransactionStatus> = {
   D: "DECLINED",
   P: "PENDING",
   S: "COMPLETED",
   V: "REFUNDED",
 };
 
-export function mapTransactionStatus(code: string): OrderStatus {
+export function mapTransactionStatus(code: string): TransactionStatus {
   return TRANSACTION_STATUS_MAP[code] ?? "PENDING";
 }

@@ -12,12 +12,18 @@ import {
   voidAuthorizationAction,
   type OrderActionResult,
 } from "@/app/actions/order";
-import type { Order } from "@/types";
+import type { Order, PaymentStatus } from "@/types";
 
 interface Props {
-  orderId: string;
-  status: Order["status"];
-  intent: Order["intent"];
+  paymentId: string;
+  status: PaymentStatus;
+  /**
+   * The order's intent, when the row IS an Orders v2 order. Reporting rows
+   * pass undefined — they have no intent, and the capture/authorize branch
+   * below is unreachable for them anyway (Transaction Search never reports
+   * APPROVED).
+   */
+  intent?: Order["intent"];
   /** Capture amount — the ceiling for refunds. */
   amount: number;
   /** Already refunded (partial refunds) — remaining = amount − this. */
@@ -34,13 +40,13 @@ const BTN_DANGER =
 type Confirming = "refund" | "void" | null;
 
 /**
- * Per-order money actions. Capture/authorize act immediately; refund and
+ * Per-payment money actions. Capture/authorize act immediately; refund and
  * void are terminal (no undo on real PayPal) so they take a two-step
  * confirm. Everything stops propagation — the row itself toggles the
  * timeline on click.
  */
-export function OrderActions({
-  orderId,
+export function PaymentActions({
+  paymentId,
   status,
   intent,
   amount,
@@ -76,7 +82,7 @@ export function OrderActions({
       {status === "PENDING" &&
         (offline ? (
           <Link
-            href={`/approve?token=${encodeURIComponent(orderId)}`}
+            href={`/approve?token=${encodeURIComponent(paymentId)}`}
             className="text-[11px] text-blue-400 underline underline-offset-2 hover:text-blue-300"
             title="Open the buyer approval page for this order"
           >
@@ -90,7 +96,7 @@ export function OrderActions({
         (intent === "AUTHORIZE" ? (
           <button
             type="button"
-            onClick={() => run(() => authorizeOrderAction(orderId))}
+            onClick={() => run(() => authorizeOrderAction(paymentId))}
             disabled={isPending}
             title="Reserve the funds — fires PAYMENT.AUTHORIZATION.CREATED"
             className={BTN}
@@ -100,7 +106,7 @@ export function OrderActions({
         ) : (
           <button
             type="button"
-            onClick={() => run(() => captureOrderAction(orderId))}
+            onClick={() => run(() => captureOrderAction(paymentId))}
             disabled={isPending}
             title="Capture the payment — fires PAYMENT.CAPTURE.COMPLETED"
             className={BTN}
@@ -124,7 +130,7 @@ export function OrderActions({
             </button>
             <button
               type="button"
-              onClick={() => run(() => voidAuthorizationAction(orderId))}
+              onClick={() => run(() => voidAuthorizationAction(paymentId))}
               disabled={isPending}
               className={BTN_DANGER}
             >
@@ -135,7 +141,7 @@ export function OrderActions({
           <>
             <button
               type="button"
-              onClick={() => run(() => captureAuthorizationAction(orderId))}
+              onClick={() => run(() => captureAuthorizationAction(paymentId))}
               disabled={isPending}
               title="Move the reserved funds — fires PAYMENT.CAPTURE.COMPLETED"
               className={BTN}
@@ -158,7 +164,9 @@ export function OrderActions({
         <>
           <button
             type="button"
-            onClick={() => run(() => settleCaptureAction(orderId, "complete"))}
+            onClick={() =>
+              run(() => settleCaptureAction(paymentId, "complete"))
+            }
             disabled={isPending}
             title="Simulate the eCheck clearing — fires PAYMENT.CAPTURE.COMPLETED"
             className={BTN}
@@ -167,7 +175,7 @@ export function OrderActions({
           </button>
           <button
             type="button"
-            onClick={() => run(() => settleCaptureAction(orderId, "deny"))}
+            onClick={() => run(() => settleCaptureAction(paymentId, "deny"))}
             disabled={isPending}
             title="Simulate the eCheck bouncing — fires PAYMENT.CAPTURE.DENIED"
             className={BTN_DANGER}
@@ -210,7 +218,7 @@ export function OrderActions({
                   setError(`Only ${remaining.toFixed(2)} remains refundable`);
                   return;
                 }
-                run(() => refundOrderAction(orderId, parsed));
+                run(() => refundOrderAction(paymentId, parsed));
               }}
               disabled={isPending}
               className={BTN_DANGER}

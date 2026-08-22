@@ -218,21 +218,32 @@ export async function ensureSchema(db: Client): Promise<void> {
         record_count INTEGER NOT NULL DEFAULT 0
       )`,
 
-      // Synced PayPal transactions (used by Orders page).
+      // Payment rows shown on the Payments page. Holds BOTH models, told
+      // apart by `kind` (see types/index.ts):
+      //   'transaction' — a Transaction Search reporting row. `intent` is
+      //                   NULL: the reporting API reports no intent, and
+      //                   storing a made-up one would be fabricated data.
+      //                   Its tie to an order is paypal_reference_id +
+      //                   paypal_reference_id_type ('ODR' = an order).
+      //   'order'       — an Orders v2 resource created by the emulator,
+      //                   whose `intent` is genuine and NOT NULL in practice.
       // customer = payer email (identity/join key); customer_name = display name.
+      // Table name kept for continuity with existing databases.
       `CREATE TABLE IF NOT EXISTS synced_transactions (
-        id              TEXT PRIMARY KEY,
-        status          TEXT NOT NULL,
-        amount          REAL NOT NULL,
-        currency        TEXT NOT NULL,
-        fee             REAL,
-        paypal_order_id TEXT,
-        refunded_amount REAL NOT NULL DEFAULT 0,
-        customer        TEXT NOT NULL DEFAULT '',
-        customer_name   TEXT NOT NULL DEFAULT '',
-        created_at      TEXT NOT NULL,
-        intent          TEXT NOT NULL DEFAULT 'CAPTURE',
-        raw             TEXT NOT NULL DEFAULT '{}'
+        id                       TEXT PRIMARY KEY,
+        kind                     TEXT NOT NULL DEFAULT 'transaction',
+        status                   TEXT NOT NULL,
+        amount                   REAL NOT NULL,
+        currency                 TEXT NOT NULL,
+        fee                      REAL,
+        paypal_reference_id      TEXT,
+        paypal_reference_id_type TEXT,
+        refunded_amount          REAL NOT NULL DEFAULT 0,
+        customer                 TEXT NOT NULL DEFAULT '',
+        customer_name            TEXT NOT NULL DEFAULT '',
+        created_at               TEXT NOT NULL,
+        intent                   TEXT,
+        raw                      TEXT NOT NULL DEFAULT '{}'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
@@ -358,17 +369,102 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification TEXT NOT NULL DEFAULT 'unverified'`,
   );
-  await addColumn(
-    `ALTER TABLE synced_transactions ADD COLUMN customer_name TEXT NOT NULL DEFAULT ''`,
-  );
-  await addColumn(`ALTER TABLE synced_transactions ADD COLUMN fee REAL`);
-  await addColumn(
-    `ALTER TABLE synced_transactions ADD COLUMN paypal_order_id TEXT`,
-  );
-  await addColumn(
-    `ALTER TABLE synced_transactions ADD COLUMN refunded_amount REAL NOT NULL DEFAULT 0`,
-  );
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
+
+  await migratePaymentsTable(db);
+}
+
+/**
+ * Bring a pre-existing synced_transactions table onto the two-model shape.
+ *
+ * The old table stored every row as an order: one NOT NULL `intent` column
+ * defaulting to 'CAPTURE', which meant every synced Transaction Search row
+ * carried an intent PayPal never sent. Making `intent` nullable and adding
+ * `kind` needs a table rebuild — SQLite cannot drop a NOT NULL constraint in
+ * place — so this is the standard create-copy-drop-rename, run as ONE write
+ * batch (a transaction) so a crash mid-way leaves the old table intact.
+ *
+ * How rows are classified: Studio's emulator is the only writer of Orders v2
+ * rows and always mints `ORD-<suffix>` ids, while Transaction Search ids are
+ * PayPal's own (never prefixed). The codebase already relied on exactly this
+ * distinction to decide which timeline to render, so it reclassifies existing
+ * data without guessing at anything new.
+ *
+ * No data is dropped: `paypal_order_id` was only ever written when PayPal
+ * reported `paypal_reference_id_type: "ODR"`, so it moves into the reference
+ * pair it came from.
+ *
+ * Idempotent — a table that already has `kind` and a nullable `intent` is left
+ * alone, so this is safe to call on every open.
+ */
+async function migratePaymentsTable(db: Client): Promise<void> {
+  const info = await db.execute(`PRAGMA table_info(synced_transactions)`);
+  if (info.rows.length === 0) return; // No table yet — nothing to migrate.
+
+  const columns = new Map(info.rows.map((r) => [String(r.name), r]));
+  const intentIsNotNull = Number(columns.get("intent")?.notnull ?? 0) === 1;
+  if (columns.has("kind") && !intentIsNotNull) return; // Already migrated.
+
+  // A row the emulator created keeps its genuine intent; a reporting row gets
+  // NULL. `intent` has existed since the table was first created, but fall
+  // back to Orders v2's own default rather than failing on an exotic file.
+  const orderTest = `id LIKE 'ORD-%'`;
+  const intentExpr = columns.has("intent")
+    ? `CASE WHEN ${orderTest} THEN intent ELSE NULL END`
+    : `CASE WHEN ${orderTest} THEN 'CAPTURE' ELSE NULL END`;
+  // Columns added by earlier migrations may be absent on a very old file.
+  const col = (name: string, fallback: string) =>
+    columns.has(name) ? name : fallback;
+  const legacyOrderId = columns.has("paypal_order_id")
+    ? "paypal_order_id"
+    : "NULL";
+
+  await db.batch(
+    [
+      `CREATE TABLE synced_transactions_migrated (
+        id                       TEXT PRIMARY KEY,
+        kind                     TEXT NOT NULL DEFAULT 'transaction',
+        status                   TEXT NOT NULL,
+        amount                   REAL NOT NULL,
+        currency                 TEXT NOT NULL,
+        fee                      REAL,
+        paypal_reference_id      TEXT,
+        paypal_reference_id_type TEXT,
+        refunded_amount          REAL NOT NULL DEFAULT 0,
+        customer                 TEXT NOT NULL DEFAULT '',
+        customer_name            TEXT NOT NULL DEFAULT '',
+        created_at               TEXT NOT NULL,
+        intent                   TEXT,
+        raw                      TEXT NOT NULL DEFAULT '{}'
+      )`,
+      `INSERT INTO synced_transactions_migrated
+         (id, kind, status, amount, currency, fee, paypal_reference_id,
+          paypal_reference_id_type, refunded_amount, customer, customer_name,
+          created_at, intent, raw)
+       SELECT
+         id,
+         CASE WHEN ${orderTest} THEN 'order' ELSE 'transaction' END,
+         status,
+         amount,
+         currency,
+         ${col("fee", "NULL")},
+         ${legacyOrderId},
+         CASE WHEN ${legacyOrderId} IS NOT NULL THEN 'ODR' ELSE NULL END,
+         ${col("refunded_amount", "0")},
+         customer,
+         ${col("customer_name", "''")},
+         created_at,
+         ${intentExpr},
+         ${col("raw", "'{}'")}
+       FROM synced_transactions`,
+      `DROP TABLE synced_transactions`,
+      `ALTER TABLE synced_transactions_migrated RENAME TO synced_transactions`,
+      // Dropping the old table dropped its indexes with it.
+      `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
+    ],
+    "write",
+  );
 }

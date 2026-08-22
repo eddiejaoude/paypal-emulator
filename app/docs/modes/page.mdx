@@ -45,7 +45,25 @@ Clicking **Load sample data** switches to offline mode _even when real credentia
 
 ## Syncing
 
-**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.studio/sandbox.db`). Synced rows are **reporting transactions, not Orders v2 objects** — their ids are transaction/capture ids (Orders v2 has no list-all endpoint), and Studio only links a row to an order when PayPal reports a genuine order reference (`paypal_reference_id_type: ODR`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.studio/sandbox.db`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+
+## Two payment models: orders and transactions
+
+The Payments page lists two genuinely different PayPal objects, and Studio keeps them apart rather than flattening one into the other. Every row is tagged with its `kind`:
+
+|                     | **Order** (`kind: "order"`)                                     | **Transaction** (`kind: "transaction"`)               |
+| ------------------- | --------------------------------------------------------------- | ----------------------------------------------------- |
+| PayPal API          | Orders v2 — `POST /v2/checkout/orders`                          | Transaction Search — `GET /v1/reporting/transactions` |
+| What it is          | A checkout resource you created                                 | A report of money that already moved                  |
+| Id                  | Studio's `ORD-…` (the emulator mints it)                        | PayPal's transaction/capture id                       |
+| `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`, and it gates the lifecycle | **None.** The reporting API does not report one       |
+| Where it comes from | The offline emulator, as you build against it                   | A sync against your sandbox or live account           |
+
+Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. Studio stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data — the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**.
+
+A reporting row's only tie to an order is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR` — the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labelled as such.
+
+> Upgrading? Your existing database is migrated in place on first open. Rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent, everything else becomes a transaction with its invented `CAPTURE` cleared, and any stored order id moves into the reference pair it came from.
 
 ## Offline → sandbox: the same code
 

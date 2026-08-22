@@ -3,7 +3,12 @@
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { BillingPlan, WebhookEndpoint, Order, Subscriber } from "@/types";
+import type {
+  BillingPlan,
+  WebhookEndpoint,
+  PaymentRecord,
+  Subscriber,
+} from "@/types";
 import type { SandboxResult, SandboxResource } from "@/app/actions/sandbox";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import { JourneysSection } from "@/components/dashboard/journeys";
@@ -25,7 +30,7 @@ interface Props {
   endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   forwardUrl: string;
-  orders: Order[];
+  payments: PaymentRecord[];
   subscribers: Subscriber[];
   mode: "offline" | "sandbox" | "live";
   /** Preselect this event type in the webhook simulator (?simulate= links). */
@@ -34,7 +39,7 @@ interface Props {
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
 
-/** Payment events use an order resource; subscription events use a subscription. */
+/** Payment events use a payment resource; subscription events use a subscription. */
 function getResourceCategory(eventType: string): "order" | "subscription" {
   return eventType.startsWith("BILLING.SUBSCRIPTION.")
     ? "subscription"
@@ -49,21 +54,24 @@ interface ResourceOption {
 
 function buildResourceOptions(
   category: "order" | "subscription",
-  orders: Order[],
+  payments: PaymentRecord[],
   subscribers: Subscriber[],
 ): ResourceOption[] {
   if (category === "order") {
-    return orders.map(
-      (o): ResourceOption => ({
-        value: o.id,
-        label: `…${o.id.slice(-10)}  ·  ${o.customer.length > 28 ? o.customer.slice(0, 28) + "…" : o.customer}  ·  ${o.currency} ${o.amount.toFixed(2)}`,
+    return payments.map(
+      (p): ResourceOption => ({
+        value: p.id,
+        label: `…${p.id.slice(-10)}  ·  ${p.customer.length > 28 ? p.customer.slice(0, 28) + "…" : p.customer}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
         data: {
-          id: o.id,
+          id: p.id,
           type: "order",
-          amount: o.amount,
-          currency: o.currency,
-          customer: o.customer,
-          status: o.status,
+          // Only an Orders v2 order carries an intent — a reporting row
+          // leaves it unset rather than claiming CAPTURE.
+          intent: p.kind === "order" ? p.intent : undefined,
+          amount: p.amount,
+          currency: p.currency,
+          customer: p.customer,
+          status: p.status,
         },
       }),
     );
@@ -724,14 +732,14 @@ function WebhookSection({
   endpoints,
   events,
   forwardUrl,
-  orders,
+  payments,
   subscribers,
   initialEventType,
 }: {
   endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   forwardUrl: string;
-  orders: Order[];
+  payments: PaymentRecord[];
   subscribers: Subscriber[];
   initialEventType?: string;
 }) {
@@ -748,7 +756,7 @@ function WebhookSection({
   const resourceCategory = getResourceCategory(eventType);
   const resourceOptions = buildResourceOptions(
     resourceCategory,
-    orders,
+    payments,
     subscribers,
   );
   const [selectedResourceId, setSelectedResourceId] = useState<string>(
@@ -763,7 +771,7 @@ function WebhookSection({
     if (getResourceCategory(newType) !== resourceCategory) {
       const newOptions = buildResourceOptions(
         getResourceCategory(newType),
-        orders,
+        payments,
         subscribers,
       );
       setSelectedResourceId(newOptions[0]?.value ?? "");
@@ -844,7 +852,8 @@ function WebhookSection({
             ) : (
               <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
                 <p className="text-xs text-zinc-500">
-                  No {resourceCategory === "order" ? "orders" : "subscriptions"}{" "}
+                  No{" "}
+                  {resourceCategory === "order" ? "payments" : "subscriptions"}{" "}
                   in Studio yet — a mock resource ID will be used. Sync your
                   PayPal data to pick a real one.
                 </p>
@@ -951,7 +960,7 @@ export function SandboxClient({
   endpoints,
   events,
   forwardUrl,
-  orders,
+  payments,
   subscribers,
   mode,
   initialEventType,
@@ -986,7 +995,7 @@ export function SandboxClient({
         endpoints={endpoints}
         events={events}
         forwardUrl={forwardUrl}
-        orders={orders}
+        payments={payments}
         subscribers={subscribers}
         initialEventType={initialEventType}
       />

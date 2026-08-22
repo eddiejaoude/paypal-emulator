@@ -19,8 +19,8 @@ import {
 } from "@/lib/webhook-store";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import {
-  getTransactionById,
-  setTransactionStatus,
+  getOrderById,
+  setPaymentStatus,
   getSubscriberById,
   upsertSubscriber,
   updateSubscriberStatus,
@@ -42,6 +42,12 @@ import type { Subscriber } from "@/types";
 export interface EmulatorResource {
   id: string;
   type: "order" | "subscription";
+  /**
+   * The order's real intent, when the resource IS an Orders v2 order. Absent
+   * for reporting transactions — they have none — so payload builders must
+   * treat it as optional rather than assuming CAPTURE.
+   */
+  intent?: "CAPTURE" | "AUTHORIZE";
   /** Dispute fields (CUSTOMER.DISPUTE.* events). */
   disputeId?: string;
   disputeReason?: string;
@@ -133,7 +139,9 @@ export function buildResourcePayload(
       resourceType: "checkout-order",
       payload: {
         id,
-        intent: "CAPTURE",
+        // The picked order's own intent when it has one; CAPTURE is Orders
+        // v2's default for a resource simulated from scratch.
+        intent: resource?.intent ?? "CAPTURE",
         status: "APPROVED",
         purchase_units: [
           {
@@ -393,27 +401,27 @@ export async function applyLifecycleTransition(
   try {
     // ── Captures move the underlying order's status ──────────────────────────
     if (eventType === WEBHOOK_EVENTS.CAPTURE_COMPLETED) {
-      if (await getTransactionById(resource.id))
-        await setTransactionStatus(resource.id, "COMPLETED");
+      if (await getOrderById(resource.id))
+        await setPaymentStatus(resource.id, "COMPLETED");
       return;
     }
     if (eventType === WEBHOOK_EVENTS.CAPTURE_DENIED) {
-      if (await getTransactionById(resource.id))
-        await setTransactionStatus(resource.id, "DECLINED");
+      if (await getOrderById(resource.id))
+        await setPaymentStatus(resource.id, "DECLINED");
       return;
     }
     if (eventType === WEBHOOK_EVENTS.CAPTURE_PENDING) {
-      if (await getTransactionById(resource.id))
-        await setTransactionStatus(resource.id, "PENDING_SETTLEMENT");
+      if (await getOrderById(resource.id))
+        await setPaymentStatus(resource.id, "PENDING_SETTLEMENT");
       return;
     }
     if (eventType === WEBHOOK_EVENTS.CAPTURE_REFUNDED) {
       // Only flip COMPLETED → REFUNDED. The refund handler already wrote the
       // precise state (PARTIALLY_REFUNDED with a running total) before firing
       // this event — stomping it here would erase partial-refund tracking.
-      const row = await getTransactionById(resource.id);
+      const row = await getOrderById(resource.id);
       if (row?.status === "COMPLETED") {
-        await setTransactionStatus(resource.id, "REFUNDED");
+        await setPaymentStatus(resource.id, "REFUNDED");
       }
       return;
     }

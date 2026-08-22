@@ -101,6 +101,7 @@ function IconArrow() {
 
 const TYPE_LABELS: Record<string, string> = {
   order: "Order",
+  transaction: "Transaction",
   event: "Webhook Event",
   subscriber: "Subscriber",
 };

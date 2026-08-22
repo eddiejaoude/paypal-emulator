@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test.describe("Orders", () => {
+test.describe("Payments", () => {
   test("lists seeded orders with pagination summary", async ({ page }) => {
     await page.goto("/dashboard/orders");
     await expect(page.getByText(/\d+ payments/)).toBeVisible();
@@ -18,7 +18,7 @@ test.describe("Orders", () => {
     await page.goto("/dashboard/orders?q=ORD-8F3K2P");
     // The accessible name flips Expand→Collapse on toggle, so match both.
     const expander = page.getByRole("button", {
-      name: /timeline for order ORD-8F3K2P/,
+      name: /timeline for payment ORD-8F3K2P/,
     });
     await expect(expander).toBeVisible();
     await expect(expander).toHaveAttribute("aria-expanded", "false");
@@ -59,5 +59,31 @@ test.describe("Orders", () => {
     await expect(
       page.getByRole("link", { name: id, exact: true }),
     ).toBeVisible();
+  });
+
+  test("labels each row by what it is, with intent only on orders", async ({
+    page,
+    request,
+  }) => {
+    const res = await request.post("/api/mock/v2/checkout/orders", {
+      data: {
+        intent: "AUTHORIZE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "88.88" } }],
+      },
+    });
+    const { id } = (await res.json()) as { id: string };
+
+    await page.goto(`/dashboard/orders?q=${id}`);
+    const row = page.locator("tr", {
+      has: page.getByRole("link", { name: id, exact: true }),
+    });
+    // Offline rows are Orders v2 orders: the Type column names the model and
+    // shows the intent the order was genuinely created with.
+    await expect(row.getByText("Order · AUTHORIZE")).toBeVisible();
+
+    // Same on the detail page — the Intent card reflects the real value.
+    await page.goto(`/dashboard/orders/${id}`);
+    await expect(page.getByText("Intent", { exact: true })).toBeVisible();
+    await expect(page.getByText("AUTHORIZE").first()).toBeVisible();
   });
 });

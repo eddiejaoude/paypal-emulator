@@ -5,7 +5,7 @@ import type {
   WebhookEndpoint,
   WebhookEvent,
   DashboardStats,
-  OrderWithTimeline,
+  PaymentWithTimeline,
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
 
@@ -23,11 +23,19 @@ export const mockStats: DashboardStats = {
   webhookSuccessRate: 98.2,
 };
 
-export const mockOrders: Order[] = [
+/**
+ * Studio's sample payments. Every one is an Orders v2 order: this dataset
+ * seeds the offline emulator, where orders are the only thing that exists
+ * (Transaction Search is an online-only reporting API), and it doubles as the
+ * pre-sync placeholder online. Synced PaymentTransaction rows only ever come
+ * from a real sync — none are faked here.
+ */
+export const mockPayments: Order[] = [
   // ── Showcase rows (recent timestamps, so they lead the table) ────────────
   // One order per interactive state, so every Orders-page action is
   // clickable from the seeded data alone.
   {
+    kind: "order",
     id: "ORD-APCAP1",
     status: "APPROVED", // → the Capture button is live on this row
     amount: 24.0,
@@ -38,6 +46,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-APAUT1",
     status: "APPROVED", // → the Authorize button is live on this row
     amount: 350.0,
@@ -48,6 +57,7 @@ export const mockOrders: Order[] = [
     intent: "AUTHORIZE",
   },
   {
+    kind: "order",
     id: "ORD-AUTHZ1",
     status: "AUTHORIZED", // → Capture + Void buttons are live on this row
     amount: 520.0,
@@ -58,6 +68,7 @@ export const mockOrders: Order[] = [
     intent: "AUTHORIZE",
   },
   {
+    kind: "order",
     id: "ORD-MAGIC1",
     // .19 magic amount: approve it, then capture → 422 INSTRUMENT_DECLINED.
     status: "PENDING",
@@ -69,6 +80,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-MAGIC2",
     // .29 magic amount: first capture 429s, the retry succeeds.
     status: "PENDING",
@@ -80,6 +92,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-EU4021",
     status: "COMPLETED", // non-USD currency + display-name rendering
     amount: 129.5,
@@ -90,6 +103,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-8F3K2P",
     status: "COMPLETED",
     amount: 149.99,
@@ -99,6 +113,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-2M9X7Q",
     status: "PENDING",
     amount: 79.0,
@@ -108,6 +123,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-6L4N1R",
     status: "COMPLETED",
     amount: 299.0,
@@ -117,6 +133,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-4P7H5T",
     status: "VOIDED",
     amount: 49.99,
@@ -126,6 +143,7 @@ export const mockOrders: Order[] = [
     intent: "AUTHORIZE",
   },
   {
+    kind: "order",
     id: "ORD-9K8J3W",
     status: "COMPLETED",
     amount: 199.0,
@@ -135,6 +153,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-5V2N8Y",
     status: "REFUNDED",
     amount: 89.0,
@@ -144,6 +163,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-3R7T1X",
     status: "DECLINED",
     amount: 249.0,
@@ -153,6 +173,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-1B4D6M",
     status: "COMPLETED",
     amount: 59.0,
@@ -164,6 +185,7 @@ export const mockOrders: Order[] = [
   // sarah.chen — three historical orders before her subscription, showing
   // the common journey: one-time buyer → repeat → declined → subscriber
   {
+    kind: "order",
     id: "ORD-7A1C4J",
     status: "COMPLETED",
     amount: 49.0,
@@ -173,6 +195,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-2R5P8M",
     status: "COMPLETED",
     amount: 149.99,
@@ -182,6 +205,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-6D3K9N",
     status: "DECLINED",
     amount: 299.0,
@@ -192,6 +216,7 @@ export const mockOrders: Order[] = [
   },
   // elena.kozlov — two additional orders: a small one, then one that was refunded
   {
+    kind: "order",
     id: "ORD-4F7L2Q",
     status: "COMPLETED",
     amount: 59.0,
@@ -201,6 +226,7 @@ export const mockOrders: Order[] = [
     intent: "CAPTURE",
   },
   {
+    kind: "order",
     id: "ORD-8H5T3Y",
     status: "REFUNDED",
     amount: 199.0,
@@ -371,320 +397,322 @@ export const mockWebhookEndpoints: WebhookEndpoint[] = [
 // from the seeded rows, and timestamps stay relative (never stale).
 export const mockWebhookEvents: WebhookEvent[] = sampleWebhookEvents;
 
-export const mockOrderTimelines: Record<string, OrderWithTimeline["timeline"]> =
-  {
-    "ORD-APCAP1": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $24.00 USD",
-        timestamp: hoursAgo(1),
-        type: "info",
-      },
-      {
-        label: "Approved by buyer",
-        detail: "Awaiting capture",
-        timestamp: hoursAgo(1),
-        type: "info",
-      },
-    ],
-    "ORD-APAUT1": [
-      {
-        label: "Order created",
-        detail: "Intent: AUTHORIZE · $350.00 USD",
-        timestamp: hoursAgo(2),
-        type: "info",
-      },
-      {
-        label: "Approved by buyer",
-        detail: "Awaiting authorization",
-        timestamp: hoursAgo(2),
-        type: "info",
-      },
-    ],
-    "ORD-AUTHZ1": [
-      {
-        label: "Order created",
-        detail: "Intent: AUTHORIZE · $520.00 USD",
-        timestamp: hoursAgo(4),
-        type: "info",
-      },
-      {
-        label: "Payment authorized",
-        detail: "Funds reserved — capture or void the authorization",
-        timestamp: hoursAgo(4),
-        type: "info",
-      },
-    ],
-    "ORD-MAGIC1": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $10.19 USD — capture always declines",
-        timestamp: hoursAgo(6),
-        type: "info",
-      },
-    ],
-    "ORD-MAGIC2": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $10.29 USD — first capture rate-limits",
-        timestamp: hoursAgo(7),
-        type: "info",
-      },
-    ],
-    "ORD-EU4021": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · €129.50 EUR",
-        timestamp: hoursAgo(9),
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "€129.50 captured",
-        timestamp: hoursAgo(9),
-        type: "success",
-      },
-    ],
-    "ORD-8F3K2P": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $149.99 USD",
-        timestamp: "2026-06-14T14:22:58Z",
-        type: "info",
-      },
-      {
-        label: "Payer approved",
-        detail: "sarah.chen@email.com approved via PayPal",
-        timestamp: "2026-06-14T14:23:00Z",
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "$149.99 captured · Net after fees: $145.34",
-        timestamp: "2026-06-14T14:23:01Z",
-        type: "success",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (187ms)",
-        timestamp: "2026-06-14T14:23:02Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-2M9X7Q": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $79.00 USD",
-        timestamp: "2026-06-14T11:45:22Z",
-        type: "info",
-      },
-      {
-        label: "Awaiting payer approval",
-        detail: "No payer action recorded yet",
-        timestamp: "2026-06-14T11:45:22Z",
-        type: "info",
-      },
-    ],
-    "ORD-4P7H5T": [
-      {
-        label: "Order created",
-        detail: "Intent: AUTHORIZE · $49.99 USD",
-        timestamp: "2026-06-13T16:30:00Z",
-        type: "info",
-      },
-      {
-        label: "Payment authorized",
-        detail: "Authorization held, not yet captured",
-        timestamp: "2026-06-13T16:30:09Z",
-        type: "info",
-      },
-      {
-        label: "Authorization voided",
-        detail: "Voided by merchant before capture",
-        timestamp: "2026-06-13T16:30:11Z",
-        type: "error",
-      },
-    ],
-    "ORD-5V2N8Y": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $89.00 USD",
-        timestamp: "2026-06-12T15:40:00Z",
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "$89.00 captured",
-        timestamp: "2026-06-12T15:41:00Z",
-        type: "success",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED",
-        timestamp: "2026-06-12T15:41:01Z",
-        type: "webhook",
-      },
-      {
-        label: "Refund issued",
-        detail: "Full refund of $89.00 · Reason: Customer request",
-        timestamp: "2026-06-13T18:44:07Z",
-        type: "error",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.REFUNDED → DELIVERED (212ms)",
-        timestamp: "2026-06-13T18:44:08Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-3R7T1X": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $249.00 USD",
-        timestamp: "2026-06-11T10:17:50Z",
-        type: "info",
-      },
-      {
-        label: "Payer approved",
-        detail: "amira.hassan@email.com approved via PayPal",
-        timestamp: "2026-06-11T10:17:52Z",
-        type: "info",
-      },
-      {
-        label: "Capture failed",
-        detail: "INSTRUMENT_DECLINED — card refused by issuer",
-        timestamp: "2026-06-11T10:17:55Z",
-        type: "error",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.DENIED → DELIVERED (143ms)",
-        timestamp: "2026-06-11T10:17:56Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-7A1C4J": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $49.00 USD",
-        timestamp: "2026-01-22T10:14:33Z",
-        type: "info",
-      },
-      {
-        label: "Payer approved",
-        detail: "sarah.chen@email.com approved via PayPal",
-        timestamp: "2026-01-22T10:14:34Z",
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "$49.00 captured",
-        timestamp: "2026-01-22T10:14:35Z",
-        type: "success",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (203ms)",
-        timestamp: "2026-01-22T10:14:36Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-2R5P8M": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $149.99 USD",
-        timestamp: "2026-03-08T16:42:19Z",
-        type: "info",
-      },
-      {
-        label: "Payer approved",
-        detail: "sarah.chen@email.com approved via PayPal",
-        timestamp: "2026-03-08T16:42:21Z",
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "$149.99 captured",
-        timestamp: "2026-03-08T16:42:22Z",
-        type: "success",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (156ms)",
-        timestamp: "2026-03-08T16:42:23Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-6D3K9N": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $299.00 USD",
-        timestamp: "2026-04-01T09:05:44Z",
-        type: "info",
-      },
-      {
-        label: "Payer approved",
-        detail: "sarah.chen@email.com approved via PayPal",
-        timestamp: "2026-04-01T09:05:45Z",
-        type: "info",
-      },
-      {
-        label: "Capture failed",
-        detail: "INSTRUMENT_DECLINED — card refused by issuer",
-        timestamp: "2026-04-01T09:05:46Z",
-        type: "error",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.DENIED → DELIVERED (189ms)",
-        timestamp: "2026-04-01T09:05:47Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-4F7L2Q": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $59.00 USD",
-        timestamp: "2026-02-10T11:30:22Z",
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "$59.00 captured",
-        timestamp: "2026-02-10T11:30:25Z",
-        type: "success",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (214ms)",
-        timestamp: "2026-02-10T11:30:26Z",
-        type: "webhook",
-      },
-    ],
-    "ORD-8H5T3Y": [
-      {
-        label: "Order created",
-        detail: "Intent: CAPTURE · $199.00 USD",
-        timestamp: "2026-04-18T14:22:07Z",
-        type: "info",
-      },
-      {
-        label: "Payment captured",
-        detail: "$199.00 captured",
-        timestamp: "2026-04-18T14:22:09Z",
-        type: "success",
-      },
-      {
-        label: "Refund issued",
-        detail: "Full refund of $199.00 · Customer request",
-        timestamp: "2026-04-21T10:08:44Z",
-        type: "error",
-      },
-      {
-        label: "Webhook fired",
-        detail: "PAYMENT.CAPTURE.REFUNDED → DELIVERED (198ms)",
-        timestamp: "2026-04-21T10:08:45Z",
-        type: "webhook",
-      },
-    ],
-  };
+export const mockPaymentTimelines: Record<
+  string,
+  PaymentWithTimeline["timeline"]
+> = {
+  "ORD-APCAP1": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $24.00 USD",
+      timestamp: hoursAgo(1),
+      type: "info",
+    },
+    {
+      label: "Approved by buyer",
+      detail: "Awaiting capture",
+      timestamp: hoursAgo(1),
+      type: "info",
+    },
+  ],
+  "ORD-APAUT1": [
+    {
+      label: "Order created",
+      detail: "Intent: AUTHORIZE · $350.00 USD",
+      timestamp: hoursAgo(2),
+      type: "info",
+    },
+    {
+      label: "Approved by buyer",
+      detail: "Awaiting authorization",
+      timestamp: hoursAgo(2),
+      type: "info",
+    },
+  ],
+  "ORD-AUTHZ1": [
+    {
+      label: "Order created",
+      detail: "Intent: AUTHORIZE · $520.00 USD",
+      timestamp: hoursAgo(4),
+      type: "info",
+    },
+    {
+      label: "Payment authorized",
+      detail: "Funds reserved — capture or void the authorization",
+      timestamp: hoursAgo(4),
+      type: "info",
+    },
+  ],
+  "ORD-MAGIC1": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $10.19 USD — capture always declines",
+      timestamp: hoursAgo(6),
+      type: "info",
+    },
+  ],
+  "ORD-MAGIC2": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $10.29 USD — first capture rate-limits",
+      timestamp: hoursAgo(7),
+      type: "info",
+    },
+  ],
+  "ORD-EU4021": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · €129.50 EUR",
+      timestamp: hoursAgo(9),
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "€129.50 captured",
+      timestamp: hoursAgo(9),
+      type: "success",
+    },
+  ],
+  "ORD-8F3K2P": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $149.99 USD",
+      timestamp: "2026-06-14T14:22:58Z",
+      type: "info",
+    },
+    {
+      label: "Payer approved",
+      detail: "sarah.chen@email.com approved via PayPal",
+      timestamp: "2026-06-14T14:23:00Z",
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "$149.99 captured · Net after fees: $145.34",
+      timestamp: "2026-06-14T14:23:01Z",
+      type: "success",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (187ms)",
+      timestamp: "2026-06-14T14:23:02Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-2M9X7Q": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $79.00 USD",
+      timestamp: "2026-06-14T11:45:22Z",
+      type: "info",
+    },
+    {
+      label: "Awaiting payer approval",
+      detail: "No payer action recorded yet",
+      timestamp: "2026-06-14T11:45:22Z",
+      type: "info",
+    },
+  ],
+  "ORD-4P7H5T": [
+    {
+      label: "Order created",
+      detail: "Intent: AUTHORIZE · $49.99 USD",
+      timestamp: "2026-06-13T16:30:00Z",
+      type: "info",
+    },
+    {
+      label: "Payment authorized",
+      detail: "Authorization held, not yet captured",
+      timestamp: "2026-06-13T16:30:09Z",
+      type: "info",
+    },
+    {
+      label: "Authorization voided",
+      detail: "Voided by merchant before capture",
+      timestamp: "2026-06-13T16:30:11Z",
+      type: "error",
+    },
+  ],
+  "ORD-5V2N8Y": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $89.00 USD",
+      timestamp: "2026-06-12T15:40:00Z",
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "$89.00 captured",
+      timestamp: "2026-06-12T15:41:00Z",
+      type: "success",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED",
+      timestamp: "2026-06-12T15:41:01Z",
+      type: "webhook",
+    },
+    {
+      label: "Refund issued",
+      detail: "Full refund of $89.00 · Reason: Customer request",
+      timestamp: "2026-06-13T18:44:07Z",
+      type: "error",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.REFUNDED → DELIVERED (212ms)",
+      timestamp: "2026-06-13T18:44:08Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-3R7T1X": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $249.00 USD",
+      timestamp: "2026-06-11T10:17:50Z",
+      type: "info",
+    },
+    {
+      label: "Payer approved",
+      detail: "amira.hassan@email.com approved via PayPal",
+      timestamp: "2026-06-11T10:17:52Z",
+      type: "info",
+    },
+    {
+      label: "Capture failed",
+      detail: "INSTRUMENT_DECLINED — card refused by issuer",
+      timestamp: "2026-06-11T10:17:55Z",
+      type: "error",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.DENIED → DELIVERED (143ms)",
+      timestamp: "2026-06-11T10:17:56Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-7A1C4J": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $49.00 USD",
+      timestamp: "2026-01-22T10:14:33Z",
+      type: "info",
+    },
+    {
+      label: "Payer approved",
+      detail: "sarah.chen@email.com approved via PayPal",
+      timestamp: "2026-01-22T10:14:34Z",
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "$49.00 captured",
+      timestamp: "2026-01-22T10:14:35Z",
+      type: "success",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (203ms)",
+      timestamp: "2026-01-22T10:14:36Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-2R5P8M": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $149.99 USD",
+      timestamp: "2026-03-08T16:42:19Z",
+      type: "info",
+    },
+    {
+      label: "Payer approved",
+      detail: "sarah.chen@email.com approved via PayPal",
+      timestamp: "2026-03-08T16:42:21Z",
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "$149.99 captured",
+      timestamp: "2026-03-08T16:42:22Z",
+      type: "success",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (156ms)",
+      timestamp: "2026-03-08T16:42:23Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-6D3K9N": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $299.00 USD",
+      timestamp: "2026-04-01T09:05:44Z",
+      type: "info",
+    },
+    {
+      label: "Payer approved",
+      detail: "sarah.chen@email.com approved via PayPal",
+      timestamp: "2026-04-01T09:05:45Z",
+      type: "info",
+    },
+    {
+      label: "Capture failed",
+      detail: "INSTRUMENT_DECLINED — card refused by issuer",
+      timestamp: "2026-04-01T09:05:46Z",
+      type: "error",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.DENIED → DELIVERED (189ms)",
+      timestamp: "2026-04-01T09:05:47Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-4F7L2Q": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $59.00 USD",
+      timestamp: "2026-02-10T11:30:22Z",
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "$59.00 captured",
+      timestamp: "2026-02-10T11:30:25Z",
+      type: "success",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.COMPLETED → DELIVERED (214ms)",
+      timestamp: "2026-02-10T11:30:26Z",
+      type: "webhook",
+    },
+  ],
+  "ORD-8H5T3Y": [
+    {
+      label: "Order created",
+      detail: "Intent: CAPTURE · $199.00 USD",
+      timestamp: "2026-04-18T14:22:07Z",
+      type: "info",
+    },
+    {
+      label: "Payment captured",
+      detail: "$199.00 captured",
+      timestamp: "2026-04-18T14:22:09Z",
+      type: "success",
+    },
+    {
+      label: "Refund issued",
+      detail: "Full refund of $199.00 · Customer request",
+      timestamp: "2026-04-21T10:08:44Z",
+      type: "error",
+    },
+    {
+      label: "Webhook fired",
+      detail: "PAYMENT.CAPTURE.REFUNDED → DELIVERED (198ms)",
+      timestamp: "2026-04-21T10:08:45Z",
+      type: "webhook",
+    },
+  ],
+};

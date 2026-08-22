@@ -1,5 +1,9 @@
 import Link from "next/link";
-import { getDashboardStats, listOrders, listWebhookEvents } from "@/lib/paypal";
+import {
+  getDashboardStats,
+  listPayments,
+  listWebhookEvents,
+} from "@/lib/paypal";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
@@ -75,13 +79,13 @@ function IconWebhook() {
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 export default async function OverviewPage() {
-  const [stats, orders, events] = await Promise.all([
+  const [stats, payments, events] = await Promise.all([
     getDashboardStats(),
-    listOrders(),
+    listPayments(),
     listWebhookEvents(),
   ]);
 
-  const recentOrders = orders.slice(0, 5);
+  const recentPayments = payments.slice(0, 5);
   const recentEvents = events.slice(0, 5);
 
   return (
@@ -144,7 +148,7 @@ export default async function OverviewPage() {
 
       {/* Two-column lower section */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* Recent Orders */}
+        {/* Recent Payments */}
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <h2 className="text-sm font-medium text-zinc-50">
@@ -158,30 +162,30 @@ export default async function OverviewPage() {
             </Link>
           </div>
           <ul className="divide-y divide-zinc-800">
-            {recentOrders.length === 0 && (
+            {recentPayments.length === 0 && (
               <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-500">No orders yet.</p>
+                <p className="text-sm text-zinc-500">No payments yet.</p>
               </li>
             )}
-            {recentOrders.map((order) => (
-              <li key={order.id}>
+            {recentPayments.map((payment) => (
+              <li key={payment.id}>
                 <Link
-                  href={`/dashboard/orders/${order.id}`}
+                  href={`/dashboard/orders/${payment.id}`}
                   className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                 >
                   <div>
                     <p className="font-mono text-xs font-medium text-zinc-300">
-                      {order.id}
+                      {payment.id}
                     </p>
                     <p className="mt-0.5 text-xs text-zinc-500">
-                      {order.customer}
+                      {payment.customer}
                     </p>
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="font-mono text-sm font-medium text-zinc-200">
-                      {fmtCurrency(order.amount, order.currency)}
+                      {fmtCurrency(payment.amount, payment.currency)}
                     </span>
-                    <Badge status={order.status} />
+                    <Badge status={payment.status} />
                   </div>
                 </Link>
               </li>

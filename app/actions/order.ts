@@ -14,9 +14,10 @@
 import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
 import {
-  setTransactionStatus,
-  setTransactionRefund,
-  getTransactionById,
+  setPaymentStatus,
+  setPaymentRefund,
+  getPaymentById,
+  getOrderById,
 } from "@/lib/sync-store";
 import {
   getPayPalToken,
@@ -32,7 +33,7 @@ import {
   emitWebhook,
 } from "@/lib/emulator/events";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { OrderStatus } from "@/types";
+import type { PaymentStatus } from "@/types";
 
 export interface OrderActionResult {
   success: boolean;
@@ -42,7 +43,7 @@ export interface OrderActionResult {
 async function run(
   orderId: string,
   call: (token: string) => Promise<unknown>,
-  onlineMirrorStatus: OrderStatus | null,
+  onlineMirrorStatus: PaymentStatus | null,
 ): Promise<OrderActionResult> {
   try {
     const token = await getPayPalToken();
@@ -51,7 +52,7 @@ async function run(
     // Offline the emulator already updated the row; online mirror it so the
     // table reflects the action without waiting for a webhook or sync.
     if (onlineMirrorStatus && !(await isOffline())) {
-      await setTransactionStatus(orderId, onlineMirrorStatus);
+      await setPaymentStatus(orderId, onlineMirrorStatus);
     }
 
     revalidatePath("/dashboard", "layout");
@@ -81,28 +82,28 @@ export async function refundOrderAction(
   amount?: number,
 ): Promise<OrderActionResult> {
   try {
-    const order = await getTransactionById(orderId);
-    if (!order) return { success: false, error: "Order not found" };
+    const payment = await getPaymentById(orderId);
+    if (!payment) return { success: false, error: "Payment not found" };
 
     const token = await getPayPalToken();
     await refundCaptureById(
       token,
       captureIdFor(orderId),
       amount != null
-        ? { value: amount.toFixed(2), currencyCode: order.currency }
+        ? { value: amount.toFixed(2), currencyCode: payment.currency }
         : undefined,
     );
 
     if (!(await isOffline())) {
-      const already = order.refundedAmount ?? 0;
+      const already = payment.refundedAmount ?? 0;
       const refunded = Math.min(
-        order.amount,
-        already + (amount ?? order.amount - already),
+        payment.amount,
+        already + (amount ?? payment.amount - already),
       );
-      await setTransactionRefund(
+      await setPaymentRefund(
         orderId,
         refunded,
-        refunded >= order.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+        refunded >= payment.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
       );
     }
 
@@ -134,7 +135,7 @@ export async function settleCaptureAction(
     };
   }
   try {
-    const order = await getTransactionById(orderId);
+    const order = await getOrderById(orderId);
     if (!order) return { success: false, error: "Order not found" };
     if (order.status !== "PENDING_SETTLEMENT") {
       return {
@@ -152,10 +153,10 @@ export async function settleCaptureAction(
       captureId: captureIdFor(order.id),
     };
     if (outcome === "complete") {
-      await setTransactionStatus(orderId, "COMPLETED");
+      await setPaymentStatus(orderId, "COMPLETED");
       await emitWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource);
     } else {
-      await setTransactionStatus(orderId, "DECLINED");
+      await setPaymentStatus(orderId, "DECLINED");
       await emitWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, resource);
     }
 

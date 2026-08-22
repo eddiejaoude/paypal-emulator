@@ -102,7 +102,7 @@ export default async function CustomersPage({
                             {customer.email}
                           </Link>
                           <p className="text-[11px] text-zinc-500 mt-0.5">
-                            {customer.completedOrderCount} completed · since{" "}
+                            {customer.completedPaymentCount} completed · since{" "}
                             {fmtDate(customer.firstSeen)}
                           </p>
                         </div>
@@ -117,11 +117,11 @@ export default async function CustomersPage({
                     {/* Payments */}
                     <td className="px-5 py-4 text-right">
                       <span className="font-mono text-zinc-300">
-                        {customer.orderCount}
+                        {customer.paymentCount}
                       </span>
-                      {customer.orderCount > 0 && (
+                      {customer.paymentCount > 0 && (
                         <p className="text-[11px] text-zinc-500 mt-0.5 text-right">
-                          {customer.completedOrderCount} done
+                          {customer.completedPaymentCount} done
                         </p>
                       )}
                     </td>

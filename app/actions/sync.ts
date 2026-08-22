@@ -21,7 +21,7 @@ import {
   fetchPayPalWebhookEvents,
 } from "@/lib/paypal-api";
 import {
-  replaceTransactions,
+  replacePayments,
   replacePlans,
   replaceWebhookEndpoints,
   setSyncMeta,
@@ -121,7 +121,7 @@ export async function syncAll(): Promise<SyncResult> {
     ]);
 
     await Promise.all([
-      replaceTransactions(transactions).then(() =>
+      replacePayments(transactions).then(() =>
         setSyncMeta("transactions", transactions.length),
       ),
       replacePlans(plans).then(() => setSyncMeta("plans", plans.length)),
@@ -205,7 +205,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
     switch (type) {
       case "transactions": {
         const items = await fetchPayPalTransactions(token, days);
-        await replaceTransactions(items);
+        await replacePayments(items);
         await setSyncMeta("transactions", items.length);
         await addSyncRun({
           id: runId,

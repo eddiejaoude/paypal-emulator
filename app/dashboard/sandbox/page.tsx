@@ -1,7 +1,7 @@
 import {
   listPlans,
   listWebhookEndpoints,
-  listOrders,
+  listPayments,
   listSubscribers,
 } from "@/lib/paypal";
 import {
@@ -159,10 +159,10 @@ export default async function SandboxPage({
   const mockUrl = getMockPublicUrl();
   const forwardUrl = getForwardUrl();
 
-  const [plans, endpoints, orders, subscribers] = await Promise.all([
+  const [plans, endpoints, payments, subscribers] = await Promise.all([
     listPlans().catch(() => []),
     listWebhookEndpoints().catch(() => []),
-    listOrders().catch(() => []),
+    listPayments().catch(() => []),
     listSubscribers().catch(() => []),
   ]);
 
@@ -268,7 +268,7 @@ export default async function SandboxPage({
           endpoints={endpoints}
           events={SIMULATABLE_EVENTS}
           forwardUrl={forwardUrl}
-          orders={orders}
+          payments={payments}
           subscribers={subscribers}
           mode={offline ? "offline" : env}
           initialEventType={initialEventType}

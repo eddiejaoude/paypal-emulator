@@ -39,7 +39,7 @@ describe("MCP tool registry", () => {
     const names = new Set(TOOLS.map((t) => t.name));
     for (const expected of [
       "get_status",
-      "list_orders",
+      "list_payments",
       "list_subscriptions",
       "list_plans",
       "list_webhook_events",

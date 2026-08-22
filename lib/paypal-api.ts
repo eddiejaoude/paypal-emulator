@@ -22,7 +22,7 @@ import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import { WEBHOOK_EVENTS } from "@/types";
 import type {
-  Order,
+  PaymentTransaction,
   BillingPlan,
   WebhookEndpoint,
   WebhookEvent,
@@ -142,6 +142,10 @@ interface PayPalTransactionDetail {
  * Fetch transactions from the PayPal Transaction Search API.
  * Uses /v1/reporting/transactions (Orders v2 has no list-all endpoint).
  *
+ * These are reporting rows, NOT Orders v2 objects: they carry no intent and
+ * their ids are transaction/capture ids, so they map to PaymentTransaction —
+ * never to Order. See types/index.ts for the split.
+ *
  * Paginated: 500 per page (the API maximum), following total_pages up to a
  * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in
  * a dev tool, and a guard against runaway loops on a misbehaving response.
@@ -149,7 +153,7 @@ interface PayPalTransactionDetail {
 export async function fetchPayPalTransactions(
   token: string,
   days: number,
-): Promise<Order[]> {
+): Promise<PaymentTransaction[]> {
   const end = new Date();
   const start = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -157,7 +161,7 @@ export async function fetchPayPalTransactions(
   const fmt = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "-0000");
 
   const MAX_PAGES = 20;
-  const all: Order[] = [];
+  const all: PaymentTransaction[] = [];
   let page = 1;
   let totalPages = 1;
 
@@ -208,24 +212,26 @@ export async function fetchPayPalTransactions(
         : undefined;
 
       all.push({
+        kind: "transaction",
         id: info.transaction_id,
         status: mapTransactionStatus(info.transaction_status),
         amount: parseFloat(info.transaction_amount.value),
         currency: info.transaction_amount.currency_code,
         fee: Number.isFinite(fee) ? fee : undefined,
-        // Only claim an order association when PayPal says the reference IS an
-        // order — reference ids can also point at transactions/subscriptions.
-        paypalOrderId:
-          info.paypal_reference_id_type === "ODR"
-            ? info.paypal_reference_id
-            : undefined,
+        // Kept verbatim, as a pair: the id alone says nothing without the type
+        // that tells you whether it points at an order, another transaction, a
+        // subscription, or a pre-approved payment. Studio never upgrades one
+        // into an "order id" unless the type says ODR.
+        paypalReferenceId: info.paypal_reference_id,
+        paypalReferenceType: info.paypal_reference_id_type,
         // customer is the identity/join key — subscribers key on email, so a
         // name here would split one person into two "customers". The name is
         // kept separately for display.
         customer: payer?.email_address || name || "Unknown",
         customerName: name || undefined,
         createdAt: info.transaction_initiation_date,
-        intent: "CAPTURE",
+        // No intent: Transaction Search does not report one, and inventing
+        // "CAPTURE" here would put fabricated data in front of the developer.
       });
     }
 

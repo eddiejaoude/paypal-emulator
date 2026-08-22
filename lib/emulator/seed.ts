@@ -8,24 +8,24 @@
  * can immediately build against the emulator, watching their own activity land
  * next to the seeded sample data.
  *
- * Re-runs automatically whenever the transactions table is empty (e.g. after a
+ * Re-runs automatically whenever the payments table is empty (e.g. after a
  * data reset), so offline mode is always self-healing.
  */
 
 import {
-  mockOrders,
+  mockPayments,
   mockPlans,
   mockSubscribers,
   mockWebhookEndpoints,
 } from "@/lib/mock";
 import {
-  replaceTransactions,
+  replacePayments,
   replacePlans,
   replaceWebhookEndpoints,
   upsertSubscriber,
   setSyncMeta,
   setDataSource,
-  hasAnyTransactions,
+  hasAnyPayments,
   addSyncRun,
 } from "@/lib/sync-store";
 import { addEvent, clearAllEvents } from "@/lib/webhook-store";
@@ -46,8 +46,8 @@ import { isOffline } from "@/lib/env";
 export async function seedOfflineData(): Promise<void> {
   const startedAt = new Date().toISOString();
 
-  await replaceTransactions(mockOrders);
-  await setSyncMeta("transactions", mockOrders.length);
+  await replacePayments(mockPayments);
+  await setSyncMeta("transactions", mockPayments.length);
 
   await replacePlans(mockPlans);
   await setSyncMeta("plans", mockPlans.length);
@@ -130,7 +130,7 @@ export async function seedOfflineData(): Promise<void> {
     success: true,
     error: null,
     counts: {
-      transactions: mockOrders.length,
+      transactions: mockPayments.length,
       plans: mockPlans.length,
       webhook_endpoints: mockWebhookEndpoints.length,
       webhook_events: SAMPLE_RECEIVED_EVENTS.length,
@@ -156,7 +156,7 @@ export async function seedOfflineData(): Promise<void> {
 export async function ensureOfflineSeed(): Promise<void> {
   if (!(await isOffline())) return;
   // Emptiness probe, not a table load — this runs on every emulator request.
-  if (!(await hasAnyTransactions().catch(() => true))) {
+  if (!(await hasAnyPayments().catch(() => true))) {
     await seedOfflineData();
   }
 }

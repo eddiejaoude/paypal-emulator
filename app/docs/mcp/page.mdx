@@ -42,23 +42,23 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 
 ## The tools
 
-| Tool                                                               | What it does                                                        |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `get_status`                                                       | Mode, credentials, forward URL, tunnel/poller state                 |
-| `list_orders` · `list_subscriptions` · `list_plans`                | Browse the local mirror                                             |
-| `list_webhook_events`                                              | What your handler was actually delivered                            |
-| `list_webhook_endpoints`                                           | Registered PayPal webhooks (the id feeds `simulate_webhook`)        |
-| `get_health` · `get_dashboard_stats`                               | Health checks and headline stats                                    |
-| `sync`                                                             | Pull live PayPal data into the mirror (all, or one type)            |
-| `set_mode`                                                         | Switch `offline` ⇄ `sandbox` (non-destructive)                      |
-| `start_tunnel` · `stop_tunnel`                                     | Cloudflare tunnel + PayPal webhook registration                     |
-| `start_polling` · `stop_polling`                                   | Tunnel-free poll relay                                              |
-| `create_order` · `capture_order` · `refund_order`                  | Orders v2 lifecycle                                                 |
-| `authorize_order` · `capture_authorization` · `void_authorization` | Authorize → capture / void flow                                     |
-| `create_subscription` · `subscription_action`                      | Subscriptions v1 (create; suspend / cancel / activate)              |
-| `simulate_webhook`                                                 | Ask PayPal to deliver a test event (sandbox)                        |
-| `fire_mock_webhook`                                                | Studio-signed test delivery to `STUDIO_FORWARD_URL` — works offline |
-| `catalog_status` · `catalog_apply`                                 | Catalog-as-code dry-run and reconcile                               |
+| Tool                                                               | What it does                                                                                                                                      |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_status`                                                       | Mode, credentials, forward URL, tunnel/poller state                                                                                               |
+| `list_payments` · `list_subscriptions` · `list_plans`              | Browse the local mirror. Payment rows are tagged `kind`: `order` (Orders v2, has a real `intent`) or `transaction` (Transaction Search, has none) |
+| `list_webhook_events`                                              | What your handler was actually delivered                                                                                                          |
+| `list_webhook_endpoints`                                           | Registered PayPal webhooks (the id feeds `simulate_webhook`)                                                                                      |
+| `get_health` · `get_dashboard_stats`                               | Health checks and headline stats                                                                                                                  |
+| `sync`                                                             | Pull live PayPal data into the mirror (all, or one type)                                                                                          |
+| `set_mode`                                                         | Switch `offline` ⇄ `sandbox` (non-destructive)                                                                                                    |
+| `start_tunnel` · `stop_tunnel`                                     | Cloudflare tunnel + PayPal webhook registration                                                                                                   |
+| `start_polling` · `stop_polling`                                   | Tunnel-free poll relay                                                                                                                            |
+| `create_order` · `capture_order` · `refund_order`                  | Orders v2 lifecycle                                                                                                                               |
+| `authorize_order` · `capture_authorization` · `void_authorization` | Authorize → capture / void flow                                                                                                                   |
+| `create_subscription` · `subscription_action`                      | Subscriptions v1 (create; suspend / cancel / activate)                                                                                            |
+| `simulate_webhook`                                                 | Ask PayPal to deliver a test event (sandbox)                                                                                                      |
+| `fire_mock_webhook`                                                | Studio-signed test delivery to `STUDIO_FORWARD_URL` — works offline                                                                               |
+| `catalog_status` · `catalog_apply`                                 | Catalog-as-code dry-run and reconcile                                                                                                             |
 
 ## Safety
 

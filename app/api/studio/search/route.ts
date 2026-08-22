@@ -2,18 +2,23 @@ import { NextResponse } from "next/server";
 import { listWebhookEvents } from "@/lib/paypal";
 import {
   hasSyncedTransactions,
-  getTransactionsPage,
+  getPaymentsPage,
   hasSynced,
   hasSubscribers,
   getSubscribers,
 } from "@/lib/sync-store";
-import { mockOrders, mockSubscribers } from "@/lib/mock";
+import { mockPayments, mockSubscribers } from "@/lib/mock";
 import { fmtCurrency } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export interface SearchItem {
-  type: "order" | "event" | "subscriber";
+  /**
+   * What the row IS. "order" is reserved for Orders v2 resources;
+   * Transaction Search rows are "transaction" — they are not orders and
+   * labelling them as such would misstate what the developer is looking at.
+   */
+  type: "order" | "transaction" | "event" | "subscriber";
   id: string;
   label: string;
   sub: string;
@@ -42,12 +47,12 @@ export async function GET(): Promise<NextResponse<SearchItem[]>> {
     // Rows are capped in SQL (LIMIT) — never load whole tables to slice them.
     // Mode fallbacks mirror lib/paypal's readers: synced data when present,
     // the sample set before the first sync.
-    const [orders, allEvents, subscribers] = await Promise.all([
+    const [payments, allEvents, subscribers] = await Promise.all([
       hasSyncedTransactions()
         .then((synced) =>
           synced
-            ? getTransactionsPage(MAX_INDEX_ROWS_PER_SOURCE, 0)
-            : mockOrders.slice(0, MAX_INDEX_ROWS_PER_SOURCE),
+            ? getPaymentsPage(MAX_INDEX_ROWS_PER_SOURCE, 0)
+            : mockPayments.slice(0, MAX_INDEX_ROWS_PER_SOURCE),
         )
         .catch(() => []),
       listWebhookEvents().catch(() => []),
@@ -62,13 +67,13 @@ export async function GET(): Promise<NextResponse<SearchItem[]>> {
     const events = allEvents.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
 
     const items: SearchItem[] = [
-      ...orders.map(
-        (o): SearchItem => ({
-          type: "order",
-          id: o.id,
-          label: o.id,
-          sub: `${o.customerName ?? o.customer} · ${fmtCurrency(o.amount, o.currency)} · ${o.status}`,
-          href: `/dashboard/orders/${encodeURIComponent(o.id)}`,
+      ...payments.map(
+        (p): SearchItem => ({
+          type: p.kind,
+          id: p.id,
+          label: p.id,
+          sub: `${p.customerName ?? p.customer} · ${fmtCurrency(p.amount, p.currency)} · ${p.status}`,
+          href: `/dashboard/orders/${encodeURIComponent(p.id)}`,
         }),
       ),
       ...events.map(

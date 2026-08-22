@@ -38,7 +38,7 @@ const LABEL: Record<CustomerTimelineEvent["color"], string> = {
 };
 
 const KIND_PILL: Record<CustomerTimelineEvent["kind"], string> = {
-  order: "border-zinc-800   bg-zinc-900   text-zinc-500",
+  payment: "border-zinc-800   bg-zinc-900   text-zinc-500",
   subscription: "border-blue-900/60  bg-blue-950/30  text-blue-500",
   webhook: "border-purple-900/60 bg-purple-950/30 text-purple-500",
 };
@@ -57,7 +57,7 @@ function getLastActive(
 ): string | null {
   if (!customer) return null;
   const dates = [
-    ...customer.orders.map((o) => o.createdAt),
+    ...customer.payments.map((p) => p.createdAt),
     ...customer.subscriptions.map((s) => s.createdAt),
   ];
   return dates.sort().at(-1) ?? null;
@@ -81,17 +81,17 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   const activeSubscriptions = customer.subscriptions.filter(
     (s) => s.status === "ACTIVE",
   );
-  const completedOrders = customer.orders.filter(
-    (o) => o.status === "COMPLETED",
+  const completedPayments = customer.payments.filter(
+    (p) => p.status === "COMPLETED",
   );
   const lastActive = getLastActive(customer);
   // Averages only make sense within one currency — use the largest one and
-  // divide by the completed orders in that same currency.
+  // divide by the completed payments in that same currency.
   const primarySpend = customer.spend[0];
   const completedInPrimary = primarySpend
-    ? completedOrders.filter((o) => o.currency === primarySpend.currency)
+    ? completedPayments.filter((p) => p.currency === primarySpend.currency)
     : [];
-  const avgOrder =
+  const avgPayment =
     primarySpend && completedInPrimary.length > 0
       ? primarySpend.total / completedInPrimary.length
       : 0;
@@ -193,13 +193,13 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         <StatCard
           label="Total spend"
           value={fmtCurrencyList(customer.spend)}
-          sub={`${completedOrders.length} completed payment${completedOrders.length !== 1 ? "s" : ""}`}
+          sub={`${completedPayments.length} completed payment${completedPayments.length !== 1 ? "s" : ""}`}
         />
         <StatCard
           label="Avg. payment"
           value={
-            avgOrder > 0 && primarySpend
-              ? fmtCurrency(avgOrder, primarySpend.currency)
+            avgPayment > 0 && primarySpend
+              ? fmtCurrency(avgPayment, primarySpend.currency)
               : "—"
           }
           sub={
@@ -312,10 +312,10 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         )}
       </section>
 
-      {/* Orders */}
+      {/* Payments */}
       <section>
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
-          Orders
+          Payments
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
@@ -323,7 +323,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
               <thead>
                 <tr className="border-b border-zinc-800">
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                    Order ID
+                    Payment ID
                   </th>
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                     Status
@@ -332,7 +332,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     Amount
                   </th>
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                    Intent
+                    Type
                   </th>
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                     Date
@@ -340,44 +340,53 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
-                {customer.orders.length === 0 && (
+                {customer.payments.length === 0 && (
                   <EmptyRow
                     colSpan={5}
-                    message="No orders for this customer yet."
+                    message="No payments for this customer yet."
                   />
                 )}
-                {customer.orders.map((order) => (
+                {customer.payments.map((payment) => (
                   <tr
-                    key={order.id}
+                    key={payment.id}
                     className="transition-colors hover:bg-zinc-800/40"
                   >
                     <td className="px-5 py-4">
                       <Link
-                        href={`/dashboard/orders/${order.id}`}
+                        href={`/dashboard/orders/${payment.id}`}
                         className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                        title={order.id}
+                        title={payment.id}
                       >
-                        {order.id.length > 20
-                          ? `${order.id.slice(0, 8)}…${order.id.slice(-6)}`
-                          : order.id}
+                        {payment.id.length > 20
+                          ? `${payment.id.slice(0, 8)}…${payment.id.slice(-6)}`
+                          : payment.id}
                       </Link>
                     </td>
                     <td className="px-5 py-4">
-                      <Badge status={order.status} />
+                      <Badge status={payment.status} />
                     </td>
                     <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                      {fmtCurrency(order.amount, order.currency)}
+                      {fmtCurrency(payment.amount, payment.currency)}
                     </td>
                     <td className="px-5 py-4">
-                      <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400">
-                        {order.intent}
+                      <span
+                        className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
+                        title={
+                          payment.kind === "order"
+                            ? "An Orders v2 order — intent is a real field of the order"
+                            : "A Transaction Search reporting row — PayPal reports no intent"
+                        }
+                      >
+                        {payment.kind === "order"
+                          ? `Order · ${payment.intent}`
+                          : "Transaction"}
                       </span>
                     </td>
                     <td
                       className="px-5 py-4 text-xs text-zinc-500"
-                      title={fmtDateTimeMedium(order.createdAt)}
+                      title={fmtDateTimeMedium(payment.createdAt)}
                     >
-                      {fmtDate(order.createdAt)}
+                      {fmtDate(payment.createdAt)}
                     </td>
                   </tr>
                 ))}
@@ -386,7 +395,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
             <p className="text-xs text-zinc-500">
-              {customer.orders.length} orders
+              {customer.payments.length} payments
             </p>
             {customer.spend.length > 0 && (
               <p className="text-xs text-zinc-500">

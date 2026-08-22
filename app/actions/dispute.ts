@@ -10,7 +10,7 @@
 
 import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
-import { getTransactionById } from "@/lib/sync-store";
+import { getOrderById } from "@/lib/sync-store";
 import { isDisputeReason } from "@/lib/dispute-store";
 import {
   handleEmulatorRequest,
@@ -36,7 +36,7 @@ export async function simulateDispute(
     return { success: false, error: "Unknown dispute reason." };
   }
 
-  const order = await getTransactionById(orderId);
+  const order = await getOrderById(orderId);
   if (!order) return { success: false, error: `Order ${orderId} not found` };
   if (order.status !== "COMPLETED") {
     return {

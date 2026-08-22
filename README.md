@@ -13,7 +13,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 ## What it does
 
 - **Runs fully offline** with a built-in PayPal API emulator and a complete seeded dataset, so you can build with no PayPal account and no internet
-- **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events
+- **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events. Orders v2 orders and reporting transactions stay [distinct records](#two-payment-models-orders-and-transactions), so nothing is displayed that PayPal never sent
 - **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. Or use **poll mode** (no tunnel): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
 - **Lets you fire real API calls** from the Sandbox page — create orders, create subscriptions, and simulate webhook events seeded with your actual data
@@ -88,6 +88,26 @@ Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and 
 - The environment badge and sync chip turn **violet** and read **Offline** / **Mock data**, so sample data is never mistaken for a fresh sync of real data. Per-type syncs are paused.
 - The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
 - The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production) and provides a drop-in fetch client for talking to the emulator offline.
+
+---
+
+## Two payment models: orders and transactions
+
+The Payments page lists two genuinely different PayPal objects. Studio keeps them apart instead of flattening one into the other, and tags every row with its `kind`:
+
+|                     | **Order** (`kind: "order"`)                                 | **Transaction** (`kind: "transaction"`)               |
+| ------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
+| PayPal API          | Orders v2 — `POST /v2/checkout/orders`                      | Transaction Search — `GET /v1/reporting/transactions` |
+| What it is          | A checkout resource you created                             | A report of money that already moved                  |
+| Id                  | Studio's `ORD-…` (minted by the emulator)                   | PayPal's transaction/capture id                       |
+| `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`; it gates the lifecycle | **None** — the reporting API does not report one      |
+| Where it comes from | The offline emulator, as you build against it               | A sync against your sandbox or live account           |
+
+Transaction Search returns no intent, so a synced row showing `CAPTURE` would be a value PayPal never sent. Studio stores `NULL` and the UI says **Transaction**. An order's intent, by contrast, is real data: the table shows `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**.
+
+A reporting row's only link to an order is the pair PayPal actually sends — `paypal_reference_id` and `paypal_reference_id_type`. Both are kept verbatim, and the reference is called an _order_ only when the type is `ODR`; `TXN`, `SUB`, and `PAP` are labelled as the transaction, subscription, or pre-approved payment they are.
+
+Upgrading from an earlier Studio? Your database is migrated in place the first time it opens: rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent; every other row becomes a transaction with its invented `CAPTURE` cleared; and any stored order id moves into the reference pair it came from.
 
 ---
 
@@ -216,56 +236,57 @@ The **Webhooks** page includes a per-event-type coverage report: which of the se
 
 ## Features
 
-| Feature                                                     | Status |
-| ----------------------------------------------------------- | ------ |
-| Offline mode — built-in PayPal API emulator, no account     | ✅     |
-| Stateful emulator (create → capture → refund → webhook)     | ✅     |
-| Failure simulation via magic amounts (declines, 429, 5xx)   | ✅     |
-| PayPal-Request-Id idempotency (retry-safe POSTs)            | ✅     |
-| Subscriber suspend / reactivate / cancel (emulator + real)  | ✅     |
-| Subscription time-travel (renewals, failed payments)        | ✅     |
-| Plan changes (revise → approve → UPDATED webhook)           | ✅     |
-| Trial cycles (no-payment activation, End-trial conversion)  | ✅     |
-| Partial refunds with running totals + real 422 guards       | ✅     |
-| eCheck-style pending captures (settle / bounce)             | ✅     |
-| Auto-seeded sample dataset across every table               | ✅     |
-| Connect wizard — SDK snippets + one-variable go-live        | ✅     |
-| Credential setup + sandbox / live environment toggle        | ✅     |
-| One-click sync from PayPal API                              | ✅     |
-| Overview dashboard with live stats                          | ✅     |
-| Payments list with expandable timeline                      | ✅     |
-| Billing plans + subscriber list                             | ✅     |
-| Customer profiles (derived from payments + subscriptions)   | ✅     |
-| Webhook event feed + payload inspector                      | ✅     |
-| Payload → TypeScript types + downloadable JSON fixtures     | ✅     |
-| Webhook endpoint management (create + view + delete)        | ✅     |
-| Payments search + date-range filters                        | ✅     |
-| Webhook event resend (replay to registered endpoints)       | ✅     |
-| Handler coverage report (per-event-type 2xx verdicts)       | ✅     |
-| Signed mock deliveries + real offline verify endpoint       | ✅     |
-| Authorize → capture / void flow (intent AUTHORIZE)          | ✅     |
-| Buyer approval page with Approve / Cancel (onCancel flow)   | ✅     |
-| Capture / refund / authorize / void from the Payments page  | ✅     |
-| Dispute viewer + simulation (accept claim, adjudicate)      | ✅     |
-| Journeys — one-click multi-step webhook stories             | ✅     |
-| Recording API proxy + request inspector (debug_id, latency) | ✅     |
-| Copy-as-curl replay for any recorded request                | ✅     |
-| Inline error explainer (cause + fix for failed requests)    | ✅     |
-| MCP server — drive every tool from an AI agent (`/api/mcp`) | ✅     |
-| Built-in MDX docs covering every feature (`/docs`)          | ✅     |
-| Cloudflare tunnel — auto-registers webhook URL with PayPal  | ✅     |
-| Poll mode — tunnel-free webhook relay (pulls from PayPal)   | ✅     |
-| Webhook forwarding to local app (`STUDIO_FORWARD_URL`)      | ✅     |
-| Integration health check                                    | ✅     |
-| Global `Cmd+K` search across payments, events, subscribers  | ✅     |
-| Sync history log                                            | ✅     |
-| Sandbox: create + capture orders via Orders v2 API          | ✅     |
-| Sandbox: create subscriptions against billing plans         | ✅     |
-| Sandbox: webhook simulator seeded with real resource data   | ✅     |
-| Sandbox: test card numbers + sandbox account reference      | ✅     |
-| Mock data fallback (pre-sync so the UI is never empty)      | ✅     |
-| Table pagination (Payments, Webhooks, Customers)            | ✅     |
-| Playwright e2e suite covering every feature                 | ✅     |
+| Feature                                                      | Status |
+| ------------------------------------------------------------ | ------ |
+| Offline mode — built-in PayPal API emulator, no account      | ✅     |
+| Stateful emulator (create → capture → refund → webhook)      | ✅     |
+| Failure simulation via magic amounts (declines, 429, 5xx)    | ✅     |
+| PayPal-Request-Id idempotency (retry-safe POSTs)             | ✅     |
+| Subscriber suspend / reactivate / cancel (emulator + real)   | ✅     |
+| Subscription time-travel (renewals, failed payments)         | ✅     |
+| Plan changes (revise → approve → UPDATED webhook)            | ✅     |
+| Trial cycles (no-payment activation, End-trial conversion)   | ✅     |
+| Partial refunds with running totals + real 422 guards        | ✅     |
+| eCheck-style pending captures (settle / bounce)              | ✅     |
+| Auto-seeded sample dataset across every table                | ✅     |
+| Connect wizard — SDK snippets + one-variable go-live         | ✅     |
+| Credential setup + sandbox / live environment toggle         | ✅     |
+| One-click sync from PayPal API                               | ✅     |
+| Overview dashboard with live stats                           | ✅     |
+| Payments list with expandable timeline                       | ✅     |
+| Billing plans + subscriber list                              | ✅     |
+| Customer profiles (derived from payments + subscriptions)    | ✅     |
+| Webhook event feed + payload inspector                       | ✅     |
+| Payload → TypeScript types + downloadable JSON fixtures      | ✅     |
+| Webhook endpoint management (create + view + delete)         | ✅     |
+| Payments search + date-range filters                         | ✅     |
+| Webhook event resend (replay to registered endpoints)        | ✅     |
+| Handler coverage report (per-event-type 2xx verdicts)        | ✅     |
+| Signed mock deliveries + real offline verify endpoint        | ✅     |
+| Authorize → capture / void flow (intent AUTHORIZE)           | ✅     |
+| Buyer approval page with Approve / Cancel (onCancel flow)    | ✅     |
+| Capture / refund / authorize / void from the Payments page   | ✅     |
+| Dispute viewer + simulation (accept claim, adjudicate)       | ✅     |
+| Journeys — one-click multi-step webhook stories              | ✅     |
+| Recording API proxy + request inspector (debug_id, latency)  | ✅     |
+| Copy-as-curl replay for any recorded request                 | ✅     |
+| Inline error explainer (cause + fix for failed requests)     | ✅     |
+| MCP server — drive every tool from an AI agent (`/api/mcp`)  | ✅     |
+| Built-in MDX docs covering every feature (`/docs`)           | ✅     |
+| Cloudflare tunnel — auto-registers webhook URL with PayPal   | ✅     |
+| Poll mode — tunnel-free webhook relay (pulls from PayPal)    | ✅     |
+| Webhook forwarding to local app (`STUDIO_FORWARD_URL`)       | ✅     |
+| Integration health check                                     | ✅     |
+| Global `Cmd+K` search across payments, events, subscribers   | ✅     |
+| Sync history log                                             | ✅     |
+| Sandbox: create + capture orders via Orders v2 API           | ✅     |
+| Sandbox: create subscriptions against billing plans          | ✅     |
+| Sandbox: webhook simulator seeded with real resource data    | ✅     |
+| Sandbox: test card numbers + sandbox account reference       | ✅     |
+| Mock data fallback (pre-sync so the UI is never empty)       | ✅     |
+| Orders v2 and reporting transactions kept as distinct models | ✅     |
+| Table pagination (Payments, Webhooks, Customers)             | ✅     |
+| Playwright e2e suite covering every feature                  | ✅     |
 
 ---
 
@@ -277,7 +298,7 @@ Studio exposes every tool it has to AI coding agents (Claude Code, Cursor, …) 
 claude mcp add --transport http studio http://127.0.0.1:2999/api/mcp
 ```
 
-The agent can now drive the same things you drive from the dashboard — `sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply` — and read back what your integration did (`list_orders`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in Studio's own server, no extra process), mirrors Studio's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, is refused server-side from switching a live-configured Studio (`PAYPAL_ENVIRONMENT=live`) onto your live account, and keeps live-mode writes behind `STUDIO_ALLOW_LIVE`. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
+The agent can now drive the same things you drive from the dashboard — `sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply` — and read back what your integration did (`list_payments`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in Studio's own server, no extra process), mirrors Studio's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, is refused server-side from switching a live-configured Studio (`PAYPAL_ENVIRONMENT=live`) onto your live account, and keeps live-mode writes behind `STUDIO_ALLOW_LIVE`. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
 
 ---
 
@@ -304,9 +325,9 @@ studio/
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
 │       ├── connect/             # Point your app at the emulator; go-live guide
-│       ├── orders/              # One-off payments + timeline (+ detail pages)
+│       ├── orders/              # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
-│       ├── customers/           # Customer profiles (orders + subs joined on email)
+│       ├── customers/           # Customer profiles (payments + subs joined on email)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
 │       ├── sandbox/             # API tester + webhook simulator
 │       ├── accounts/            # Sandbox buyer/seller accounts
@@ -339,7 +360,7 @@ studio/
 ├── scripts/
 │   └── postinstall.cjs      # Opt-in cloudflared download (npm run tunnel:install)
 └── types/
-    └── index.ts             # Shared TypeScript types
+    └── index.ts             # Shared types — incl. the Order / PaymentTransaction split
 ```
 
 ---
@@ -358,7 +379,7 @@ npm run test:ui   # interactive Playwright UI mode
 npm run test:unit # vitest unit tests (status mappings, currency-safe aggregates)
 ```
 
-The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, and the MCP JSON-RPC protocol layer and tool-registry contract.
+The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
 
 CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite on every PR.
 

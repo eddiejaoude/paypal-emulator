@@ -1,13 +1,13 @@
-import { listOrdersWithTimelinePage } from "@/lib/paypal";
+import { listPaymentsWithTimelinePage } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
 import { hasSyncedTransactions } from "@/lib/sync-store";
-import { OrdersClient } from "@/components/dashboard/orders-client";
+import { PaymentsClient } from "@/components/dashboard/payments-client";
 
 const PAGE_SIZE = 50;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export default async function OrdersPage({
+export default async function PaymentsPage({
   searchParams,
 }: {
   searchParams: Promise<{
@@ -18,7 +18,7 @@ export default async function OrdersPage({
     to?: string;
   }>;
 }) {
-  // ?missing=<id> — set when an order detail page redirected here because its
+  // ?missing=<id> — set when a payment detail page redirected here because its
   // record vanished (sync or sample/real mode switch).
   const { missing, page: pageParam, q, from, to } = await searchParams;
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
@@ -29,15 +29,15 @@ export default async function OrdersPage({
     to: to && ISO_DATE.test(to) ? to : undefined,
   };
 
-  const [{ orders, total }, offline, synced] = await Promise.all([
-    listOrdersWithTimelinePage(page, PAGE_SIZE, filters),
+  const [{ payments, total }, offline, synced] = await Promise.all([
+    listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
     isOffline(),
     hasSyncedTransactions(),
   ]);
 
   return (
-    <OrdersClient
-      orders={orders}
+    <PaymentsClient
+      payments={payments}
       total={total}
       page={page}
       pageSize={PAGE_SIZE}

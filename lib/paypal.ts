@@ -18,36 +18,36 @@
 import { cache } from "react";
 
 import type {
-  Order,
+  PaymentRecord,
   BillingPlan,
   Subscriber,
   WebhookEvent,
   WebhookEndpoint,
-  OrderTimelineEvent,
-  OrderWithTimeline,
+  PaymentTimelineEvent,
+  PaymentWithTimeline,
   HealthCheck,
   DashboardStats,
   Customer,
   CurrencyTotal,
 } from "@/types";
 import {
-  mockOrders,
+  mockPayments,
   mockPlans,
   mockSubscribers,
   mockWebhookEvents,
   mockWebhookEndpoints,
   mockStats,
-  mockOrderTimelines,
+  mockPaymentTimelines,
 } from "@/lib/mock";
 import {
   hasSynced,
   hasSyncedTransactions,
-  getSyncedTransactions,
-  getTransactionById,
-  getTransactionsPage,
-  countTransactions,
-  type TransactionFilters,
-  getTransactionAggregates,
+  getSyncedPayments,
+  getPaymentById,
+  getPaymentsPage,
+  countPayments,
+  type PaymentFilters,
+  getPaymentAggregates,
   countActiveSubscribers,
   hasSyncedPlans,
   getSyncedPlans,
@@ -99,45 +99,51 @@ const cachedReceivedEvents = cache(async (): Promise<ReceivedEvent[]> => {
   return getEvents();
 });
 
-// ─── Orders ──────────────────────────────────────────────────────────────────
+// ─── Payments ────────────────────────────────────────────────────────────────
+//
+// "Payment" spans both models: Orders v2 orders (offline emulator) and
+// Transaction Search reporting rows (synced). Readers return the
+// PaymentRecord union so callers narrow on `kind` rather than assuming one.
 
-export const listOrders = cache(async (limit?: number): Promise<Order[]> => {
-  if (await hasSyncedTransactions()) {
-    return getSyncedTransactions(limit);
-  }
-  // slice(0, undefined) is the whole array, so the mock fallback honours the
-  // limit with no branch (and limit 0 correctly yields 0 rows).
-  return mockOrders.slice(0, limit);
-});
+export const listPayments = cache(
+  async (limit?: number): Promise<PaymentRecord[]> => {
+    if (await hasSyncedTransactions()) {
+      return getSyncedPayments(limit);
+    }
+    // slice(0, undefined) is the whole array, so the mock fallback honours the
+    // limit with no branch (and limit 0 correctly yields 0 rows).
+    return mockPayments.slice(0, limit);
+  },
+);
 
-export async function getOrder(id: string): Promise<Order | null> {
+export async function getPayment(id: string): Promise<PaymentRecord | null> {
   if (await hasSyncedTransactions()) {
-    return getTransactionById(id);
+    return getPaymentById(id);
   }
-  return mockOrders.find((o) => o.id === id) ?? null;
+  return mockPayments.find((p) => p.id === id) ?? null;
 }
 
-export async function getOrderWithTimeline(
+export async function getPaymentWithTimeline(
   id: string,
-): Promise<OrderWithTimeline | null> {
+): Promise<PaymentWithTimeline | null> {
   const synced = await hasSyncedTransactions();
 
   if (!synced) {
-    // Pre-sync: search mock orders with their pre-baked timelines
-    const order = mockOrders.find((o) => o.id === id);
-    if (!order) return null;
-    return { ...order, timeline: mockOrderTimelines[order.id] ?? [] };
+    // Pre-sync: search the sample payments with their pre-baked timelines
+    const payment = mockPayments.find((p) => p.id === id);
+    if (!payment) return null;
+    return { ...payment, timeline: mockPaymentTimelines[payment.id] ?? [] };
   }
 
-  const [order, webhookEvents] = await Promise.all([
-    getTransactionById(id),
+  const [payment, webhookEvents] = await Promise.all([
+    getPaymentById(id),
     cachedReceivedEvents(),
   ]);
-  if (!order) return null;
+  if (!payment) return null;
 
   return {
-    ...order,
-    timeline: buildTimeline(order, webhookEvents.map(toWebhookEvent)),
+    ...payment,
+    timeline: buildTimeline(payment, webhookEvents.map(toWebhookEvent)),
   };
 }
 
@@ -172,20 +178,20 @@ export const listSubscribers = cache(
 
 // ─── Customers ───────────────────────────────────────────────────────────────
 
-/** COMPLETED order totals per currency, largest first — never cross-summed. */
-function spendByCurrency(orders: Order[]): CurrencyTotal[] {
+/** COMPLETED payment totals per currency, largest first — never cross-summed. */
+function spendByCurrency(payments: PaymentRecord[]): CurrencyTotal[] {
   const totals = new Map<string, number>();
-  for (const o of orders) {
-    if (o.amount <= 0) continue;
+  for (const p of payments) {
+    if (p.amount <= 0) continue;
     // Completed money counts; partially refunded counts what was kept.
     const kept =
-      o.status === "COMPLETED"
-        ? o.amount
-        : o.status === "PARTIALLY_REFUNDED"
-          ? o.amount - (o.refundedAmount ?? 0)
+      p.status === "COMPLETED"
+        ? p.amount
+        : p.status === "PARTIALLY_REFUNDED"
+          ? p.amount - (p.refundedAmount ?? 0)
           : 0;
     if (kept <= 0) continue;
-    totals.set(o.currency, (totals.get(o.currency) ?? 0) + kept);
+    totals.set(p.currency, (totals.get(p.currency) ?? 0) + kept);
   }
   return Array.from(totals, ([currency, total]) => ({ currency, total })).sort(
     (a, b) => b.total - a.total,
@@ -209,8 +215,8 @@ function mockCustomerSummaries(): CustomerSummary[] {
     }
     const created: CustomerSummary = {
       email,
-      orderCount: 0,
-      completedOrderCount: 0,
+      paymentCount: 0,
+      completedPaymentCount: 0,
       activePlanNames: [],
       spend: [],
       firstSeen: seenAt,
@@ -220,17 +226,19 @@ function mockCustomerSummaries(): CustomerSummary[] {
     return created;
   };
 
-  for (const order of mockOrders) {
-    const s = summaryFor(order.customer, order.createdAt);
-    s.orderCount++;
-    if (order.status === "COMPLETED") s.completedOrderCount++;
+  for (const payment of mockPayments) {
+    const s = summaryFor(payment.customer, payment.createdAt);
+    s.paymentCount++;
+    if (payment.status === "COMPLETED") s.completedPaymentCount++;
   }
   for (const sub of mockSubscribers) {
     const s = summaryFor(sub.email, sub.createdAt);
     if (sub.status === "ACTIVE") s.activePlanNames.push(sub.planName);
   }
   for (const s of map.values()) {
-    s.spend = spendByCurrency(mockOrders.filter((o) => o.customer === s.email));
+    s.spend = spendByCurrency(
+      mockPayments.filter((p) => p.customer === s.email),
+    );
   }
 
   return Array.from(map.values()).sort((a, b) =>
@@ -264,31 +272,31 @@ export async function listCustomersPage(
 }
 
 export async function getCustomer(email: string): Promise<Customer | null> {
-  let customerOrders: Order[];
+  let customerPayments: PaymentRecord[];
   let customerSubs: Subscriber[];
 
   if (await hasSyncedTransactions()) {
     const records = await getCustomerRecords(email);
-    customerOrders = records.orders;
+    customerPayments = records.payments;
     customerSubs = records.subscribers;
   } else {
     const subscribers = await listSubscribers();
-    customerOrders = mockOrders.filter((o) => o.customer === email);
+    customerPayments = mockPayments.filter((p) => p.customer === email);
     customerSubs = subscribers.filter((s) => s.email === email);
   }
-  if (customerOrders.length === 0 && customerSubs.length === 0) return null;
+  if (customerPayments.length === 0 && customerSubs.length === 0) return null;
 
   const allDates = [
-    ...customerOrders.map((o) => o.createdAt),
+    ...customerPayments.map((p) => p.createdAt),
     ...customerSubs.map((s) => s.createdAt),
   ];
   const firstSeen = [...allDates].sort()[0];
 
   return {
     email,
-    orders: customerOrders,
+    payments: customerPayments,
     subscriptions: customerSubs,
-    spend: spendByCurrency(customerOrders),
+    spend: spendByCurrency(customerPayments),
     firstSeen,
   };
 }
@@ -297,7 +305,7 @@ export async function getCustomer(email: string): Promise<Customer | null> {
 
 export interface CustomerTimelineEvent {
   id: string;
-  kind: "order" | "subscription" | "webhook";
+  kind: "payment" | "subscription" | "webhook";
   label: string;
   detail?: string;
   timestamp: string;
@@ -307,8 +315,8 @@ export interface CustomerTimelineEvent {
 
 /**
  * Build a unified chronological timeline for a customer from all data sources:
- * orders (with final status), subscriptions, and webhook events whose resourceId
- * matches any of the customer's order or subscription IDs.
+ * payments (with final status), subscriptions, and webhook events whose
+ * resourceId matches any of the customer's payment or subscription IDs.
  *
  * Returns events newest-first so the developer sees recent activity immediately.
  */
@@ -318,44 +326,51 @@ export async function getCustomerTimeline(
   const webhookEvents = await listWebhookEvents();
   const events: CustomerTimelineEvent[] = [];
 
-  // Orders — one timeline entry per order reflecting its final status
-  for (const order of customer.orders) {
+  // Payments — one timeline entry per payment reflecting its final status.
+  // APPROVED / AUTHORIZED / "pending approval" describe an Orders v2
+  // lifecycle, so those labels only ever apply to an order; a reporting row
+  // just says what PayPal reported about money that already moved.
+  for (const payment of customer.payments) {
     const color: CustomerTimelineEvent["color"] =
-      order.status === "COMPLETED"
+      payment.status === "COMPLETED"
         ? "green"
-        : order.status === "DECLINED"
+        : payment.status === "DECLINED"
           ? "red"
-          : order.status === "REFUNDED"
+          : payment.status === "REFUNDED"
             ? "amber"
-            : order.status === "VOIDED"
+            : payment.status === "VOIDED"
               ? "zinc"
-              : order.status === "APPROVED" || order.status === "AUTHORIZED"
+              : payment.status === "APPROVED" || payment.status === "AUTHORIZED"
                 ? "blue"
                 : "amber";
 
     const label =
-      order.status === "COMPLETED"
+      payment.status === "COMPLETED"
         ? "Payment captured"
-        : order.status === "DECLINED"
+        : payment.status === "DECLINED"
           ? "Payment declined"
-          : order.status === "REFUNDED"
+          : payment.status === "REFUNDED"
             ? "Refund issued"
-            : order.status === "VOIDED"
-              ? "Authorization voided"
-              : order.status === "APPROVED"
-                ? "Order approved — awaiting capture"
-                : order.status === "AUTHORIZED"
-                  ? "Payment authorized — awaiting capture or void"
-                  : "Order pending approval";
+            : payment.status === "PARTIALLY_REFUNDED"
+              ? "Partially refunded"
+              : payment.status === "VOIDED"
+                ? "Authorization voided"
+                : payment.status === "APPROVED"
+                  ? "Order approved — awaiting capture"
+                  : payment.status === "AUTHORIZED"
+                    ? "Payment authorized — awaiting capture or void"
+                    : payment.kind === "order"
+                      ? "Order pending approval"
+                      : "Payment pending";
 
     events.push({
-      id: `order-${order.id}`,
-      kind: "order",
+      id: `payment-${payment.id}`,
+      kind: "payment",
       label,
-      detail: `${fmtCurrency(order.amount, order.currency)} · ${order.id}`,
-      timestamp: order.createdAt,
+      detail: `${fmtCurrency(payment.amount, payment.currency)} · ${payment.id}`,
+      timestamp: payment.createdAt,
       color,
-      href: `/dashboard/orders/${order.id}`,
+      href: `/dashboard/orders/${payment.id}`,
     });
   }
 
@@ -388,10 +403,11 @@ export async function getCustomerTimeline(
     });
   }
 
-  // Webhook events — match against the customer's order and subscription IDs.
-  // Capture events reference the order via relatedOrderId, and sale events
-  // reference their subscription via relatedSubscriptionId, not resourceId.
-  const orderIds = new Set(customer.orders.map((o) => o.id));
+  // Webhook events — match against the customer's payment and subscription
+  // IDs. Capture events reference the order via relatedOrderId, and sale
+  // events reference their subscription via relatedSubscriptionId, not
+  // resourceId.
+  const orderIds = new Set(customer.payments.map((p) => p.id));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
 
   for (const we of webhookEvents) {
@@ -556,7 +572,7 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
   // subscriber count (sync stores 0 there), so summing plans[].subscribers
   // would always show 0.
   const [aggregates, activeSubscriptions] = await Promise.all([
-    getTransactionAggregates(),
+    getPaymentAggregates(),
     countActiveSubscribers(),
   ]);
 
@@ -568,129 +584,130 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
   };
 });
 
-// ─── Order timelines ─────────────────────────────────────────────────────────
+// ─── Payment timelines ───────────────────────────────────────────────────────
 
 /**
- * Build a payment timeline for an order from its status + matching webhook events.
+ * Build a timeline for a payment from its status + matching webhook events.
  *
  * PayPal's Transaction Search API doesn't include per-event timestamps, so we
  * synthesise the key events from the final status and enrich with any webhook
  * events whose resourceId matches the order/capture ID.
  */
 function buildTimeline(
-  order: Order,
+  payment: PaymentRecord,
   allWebhookEvents: ReturnType<typeof toWebhookEvent>[],
-): OrderTimelineEvent[] {
-  const events: OrderTimelineEvent[] = [];
+): PaymentTimelineEvent[] {
+  const events: PaymentTimelineEvent[] = [];
 
-  // Emulator orders (ORD-…) walk a real create→approve→capture lifecycle;
-  // synced rows are Transaction Search records with only a final status and
-  // one timestamp, so their entries must not invent orders-style steps.
-  const isEmulatorOrder = order.id.startsWith("ORD-");
+  // Orders v2 rows walk a real create→approve→capture lifecycle; reporting
+  // rows are Transaction Search records with only a final status and one
+  // timestamp, so their entries must not invent orders-style steps (an
+  // "Intent:" line above all).
+  const isOrderResource = payment.kind === "order";
 
   // 1. Creation — always present
   events.push(
-    isEmulatorOrder
+    isOrderResource
       ? {
           label: "Order created",
-          detail: `Intent: ${order.intent} · ${fmtCurrency(order.amount, order.currency)}`,
-          timestamp: order.createdAt,
+          detail: `Intent: ${payment.intent} · ${fmtCurrency(payment.amount, payment.currency)}`,
+          timestamp: payment.createdAt,
           type: "info",
         }
       : {
           label: "Transaction recorded",
-          detail: fmtCurrency(order.amount, order.currency),
-          timestamp: order.createdAt,
+          detail: fmtCurrency(payment.amount, payment.currency),
+          timestamp: payment.createdAt,
           type: "info",
         },
   );
 
   // 2. Status-derived events (best approximation without per-event timestamps)
-  if (order.status === "COMPLETED") {
+  if (payment.status === "COMPLETED") {
     events.push({
       label: "Payment captured",
-      detail: `${fmtCurrency(order.amount, order.currency)} captured`,
-      timestamp: order.createdAt,
+      detail: `${fmtCurrency(payment.amount, payment.currency)} captured`,
+      timestamp: payment.createdAt,
       type: "success",
     });
-  } else if (order.status === "REFUNDED") {
+  } else if (payment.status === "REFUNDED") {
     events.push({
       label: "Payment captured",
-      detail: `${fmtCurrency(order.amount, order.currency)} captured`,
-      timestamp: order.createdAt,
+      detail: `${fmtCurrency(payment.amount, payment.currency)} captured`,
+      timestamp: payment.createdAt,
       type: "success",
     });
     events.push({
       label: "Refunded",
-      detail: isEmulatorOrder
-        ? `Full refund of ${fmtCurrency(order.amount, order.currency)}`
+      detail: isOrderResource
+        ? `Full refund of ${fmtCurrency(payment.amount, payment.currency)}`
         : "Reported reversed/refunded by PayPal (status V)",
-      timestamp: order.createdAt,
+      timestamp: payment.createdAt,
       type: "error",
     });
-  } else if (order.status === "PARTIALLY_REFUNDED") {
+  } else if (payment.status === "PARTIALLY_REFUNDED") {
     events.push({
       label: "Payment captured",
-      detail: `${fmtCurrency(order.amount, order.currency)} captured`,
-      timestamp: order.createdAt,
+      detail: `${fmtCurrency(payment.amount, payment.currency)} captured`,
+      timestamp: payment.createdAt,
       type: "success",
     });
     events.push({
       label: "Partially refunded",
-      detail: `${fmtCurrency(order.refundedAmount ?? 0, order.currency)} of ${fmtCurrency(order.amount, order.currency)} refunded so far`,
-      timestamp: order.createdAt,
+      detail: `${fmtCurrency(payment.refundedAmount ?? 0, payment.currency)} of ${fmtCurrency(payment.amount, payment.currency)} refunded so far`,
+      timestamp: payment.createdAt,
       type: "error",
     });
-  } else if (order.status === "PENDING_SETTLEMENT") {
+  } else if (payment.status === "PENDING_SETTLEMENT") {
     events.push({
       label: "Capture pending settlement",
       detail:
         "Accepted (201) but the funds have not settled — eCheck-style. Do not fulfil until PAYMENT.CAPTURE.COMPLETED arrives.",
-      timestamp: order.createdAt,
+      timestamp: payment.createdAt,
       type: "info",
     });
-  } else if (order.status === "VOIDED") {
+  } else if (payment.status === "VOIDED") {
     events.push({
       label: "Authorization voided",
       detail: "Voided before capture",
-      timestamp: order.createdAt,
+      timestamp: payment.createdAt,
       type: "error",
     });
-  } else if (order.status === "DECLINED") {
+  } else if (payment.status === "DECLINED") {
     events.push({
       label: "Payment declined",
-      detail: isEmulatorOrder
+      detail: isOrderResource
         ? "Declined (simulated failure)"
         : "Denied by PayPal or merchant rules (status D)",
-      timestamp: order.createdAt,
+      timestamp: payment.createdAt,
       type: "error",
     });
-  } else if (order.status === "AUTHORIZED") {
+  } else if (payment.status === "AUTHORIZED") {
     events.push({
       label: "Payment authorized",
       detail: "Funds reserved — capture or void the authorization",
-      timestamp: order.createdAt,
+      timestamp: payment.createdAt,
       type: "info",
     });
-  } else if (order.status === "APPROVED") {
+  } else if (payment.status === "APPROVED") {
     events.push({
       label: "Approved by buyer",
       detail: "Awaiting capture",
-      timestamp: order.createdAt,
+      timestamp: payment.createdAt,
       type: "info",
     });
-  } else if (order.status === "PENDING") {
+  } else if (payment.status === "PENDING") {
     events.push(
-      isEmulatorOrder
+      isOrderResource
         ? {
             label: "Awaiting payer approval",
-            timestamp: order.createdAt,
+            timestamp: payment.createdAt,
             type: "info",
           }
         : {
             label: "Pending",
             detail: "Reported pending by PayPal (settlement or review)",
-            timestamp: order.createdAt,
+            timestamp: payment.createdAt,
             type: "info",
           },
     );
@@ -699,7 +716,7 @@ function buildTimeline(
   // 3. Enrich with matching webhook events received via the tunnel.
   // Capture events reference the order via relatedOrderId, not resourceId.
   const related = allWebhookEvents.filter(
-    (e) => e.resourceId === order.id || e.relatedOrderId === order.id,
+    (e) => e.resourceId === payment.id || e.relatedOrderId === payment.id,
   );
   for (const we of related) {
     const latency = we.attempts[0]?.latencyMs;
@@ -716,63 +733,63 @@ function buildTimeline(
   );
 }
 
-export interface OrdersPage {
-  orders: OrderWithTimeline[];
+export interface PaymentsPage {
+  payments: PaymentWithTimeline[];
   total: number;
 }
 
 /**
- * One page of orders with their timelines, newest first. Timelines are built
+ * One page of payments with their timelines, newest first. Timelines are built
  * only for the page's rows — building them for the whole table is
- * O(orders × events) and used to run on every render of the Orders page.
+ * O(payments × events) and used to run on every render of the Payments page.
  */
-export async function listOrdersWithTimelinePage(
+export async function listPaymentsWithTimelinePage(
   page: number,
   pageSize: number,
-  filters: TransactionFilters = {},
-): Promise<OrdersPage> {
+  filters: PaymentFilters = {},
+): Promise<PaymentsPage> {
   const synced = await hasSyncedTransactions();
   const offset = (page - 1) * pageSize;
 
-  // Pre-sync: mock orders with their pre-baked mock timelines
+  // Pre-sync: sample payments with their pre-baked sample timelines
   if (!synced) {
     const q = filters.q?.toLowerCase();
-    const filtered = mockOrders.filter((o) => {
+    const filtered = mockPayments.filter((p) => {
       if (
         q &&
-        !o.id.toLowerCase().includes(q) &&
-        !o.customer.toLowerCase().includes(q) &&
-        !(o.customerName ?? "").toLowerCase().includes(q)
+        !p.id.toLowerCase().includes(q) &&
+        !p.customer.toLowerCase().includes(q) &&
+        !(p.customerName ?? "").toLowerCase().includes(q)
       ) {
         return false;
       }
-      if (filters.from && o.createdAt < filters.from) return false;
-      if (filters.to && o.createdAt >= `${filters.to}T23:59:59.999Z`) {
+      if (filters.from && p.createdAt < filters.from) return false;
+      if (filters.to && p.createdAt >= `${filters.to}T23:59:59.999Z`) {
         return false;
       }
       return true;
     });
     return {
-      orders: filtered.slice(offset, offset + pageSize).map((order) => ({
-        ...order,
-        timeline: mockOrderTimelines[order.id] ?? [],
+      payments: filtered.slice(offset, offset + pageSize).map((payment) => ({
+        ...payment,
+        timeline: mockPaymentTimelines[payment.id] ?? [],
       })),
       total: filtered.length,
     };
   }
 
-  // Post-sync: build real timelines from order status + received webhook events
-  const [orders, total, webhookEvents] = await Promise.all([
-    getTransactionsPage(pageSize, offset, filters),
-    countTransactions(filters),
+  // Post-sync: build real timelines from status + received webhook events
+  const [payments, total, webhookEvents] = await Promise.all([
+    getPaymentsPage(pageSize, offset, filters),
+    countPayments(filters),
     cachedReceivedEvents(),
   ]);
   const mappedEvents = webhookEvents.map(toWebhookEvent);
 
   return {
-    orders: orders.map((order) => ({
-      ...order,
-      timeline: buildTimeline(order, mappedEvents),
+    payments: payments.map((payment) => ({
+      ...payment,
+      timeline: buildTimeline(payment, mappedEvents),
     })),
     total,
   };

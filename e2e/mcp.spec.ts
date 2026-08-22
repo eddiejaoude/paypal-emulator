@@ -83,7 +83,7 @@ test.describe("MCP endpoint", () => {
       (t) => t.name,
     );
     expect(names).toContain("get_status");
-    expect(names).toContain("list_orders");
+    expect(names).toContain("list_payments");
 
     // tools/call get_status → reflects Studio's current (offline) mode.
     const called = await rpc(request, "tools/call", {
@@ -97,13 +97,19 @@ test.describe("MCP endpoint", () => {
     expect(status.offline).toBe(true);
 
     // A read tool returns the sample dataset offline.
-    const orders = await rpc(request, "tools/call", {
-      name: "list_orders",
+    const payments = await rpc(request, "tools/call", {
+      name: "list_payments",
       arguments: { limit: 3 },
     });
-    const ordersBody = await orders.json();
-    const rows = JSON.parse(ordersBody.result.content[0].text);
+    const paymentsBody = await payments.json();
+    const rows = JSON.parse(paymentsBody.result.content[0].text);
     expect(Array.isArray(rows)).toBe(true);
+    // Offline the sample dataset is Orders v2 orders, so every row is tagged
+    // as one and carries a real intent — nothing is an untagged "order".
+    for (const row of rows as Array<Record<string, unknown>>) {
+      expect(row.kind).toBe("order");
+      expect(["CAPTURE", "AUTHORIZE"]).toContain(row.intent);
+    }
 
     // An unknown tool is a protocol error, not a success.
     const bad = await rpc(request, "tools/call", {

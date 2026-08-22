@@ -10,46 +10,47 @@
  * version the client re-fetches on a `paypal:synced` event.
  */
 
-import { listOrders, listWebhookEvents, listSubscribers } from "@/lib/paypal";
+import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import type { ActivityItem } from "@/types";
 
 /** Max items shown in the sidebar feed. */
 export const ACTIVITY_LIMIT = 6;
 
 /**
- * Build the most-recent activity items across orders, received webhook events,
- * and subscribers. Reads through lib/paypal, so it transparently reflects
- * synced data when present and mock data otherwise.
+ * Build the most-recent activity items across payments (orders and reporting
+ * transactions alike), received webhook events, and subscribers. Reads through
+ * lib/paypal, so it transparently reflects synced data when present and sample
+ * data otherwise.
  */
 export async function getActivityItems(): Promise<ActivityItem[]> {
   // Errors propagate: a broken store should surface via error.tsx, not
   // silently render an empty (or sample) feed as if nothing were wrong.
-  const [orders, webhookEvents, subscribers] = await Promise.all([
-    listOrders(),
+  const [payments, webhookEvents, subscribers] = await Promise.all([
+    listPayments(),
     listWebhookEvents(),
     listSubscribers(),
   ]);
 
   return [
-    ...orders.map(
-      (o): ActivityItem => ({
-        id: `order-${o.id}`,
-        label: o.id,
-        sub: `${o.customer.split("@")[0]} · $${o.amount}`,
+    ...payments.map(
+      (p): ActivityItem => ({
+        id: `payment-${p.id}`,
+        label: p.id,
+        sub: `${p.customer.split("@")[0]} · $${p.amount}`,
         href: "/dashboard/orders",
-        timestamp: o.createdAt,
+        timestamp: p.createdAt,
         dot:
-          o.status === "COMPLETED"
+          p.status === "COMPLETED"
             ? "bg-green-400"
-            : o.status === "DECLINED"
+            : p.status === "DECLINED"
               ? "bg-red-400"
-              : o.status === "REFUNDED"
+              : p.status === "REFUNDED"
                 ? "bg-amber-400"
-                : o.status === "VOIDED"
+                : p.status === "VOIDED"
                   ? "bg-zinc-500"
-                  : o.status === "APPROVED"
+                  : p.status === "APPROVED"
                     ? "bg-sky-400"
-                    : o.status === "AUTHORIZED"
+                    : p.status === "AUTHORIZED"
                       ? "bg-indigo-400"
                       : "bg-amber-400",
       }),

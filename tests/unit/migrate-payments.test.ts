@@ -1,0 +1,175 @@
+/**
+ * Migration test for the Order / PaymentTransaction split.
+ *
+ * The old synced_transactions table stored every row as an order: `intent`
+ * was NOT NULL DEFAULT 'CAPTURE', so every synced Transaction Search row
+ * carried an intent PayPal never reported, and an ODR reference was flattened
+ * into a bare `paypal_order_id`.
+ *
+ * What must hold after the upgrade:
+ *   - no row is lost or altered in amount/status/customer
+ *   - reporting rows come back with kind='transaction' and intent NULL
+ *   - emulator orders keep kind='order' and their genuine intent
+ *   - a stored ODR order id is preserved as the reference id + type pair
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createClient } from "@libsql/client";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join, relative } from "node:path";
+import { tmpdir } from "node:os";
+
+const dir = mkdtempSync(`${tmpdir()}/studio-payments-migrate-`);
+process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+
+const OFFLINE_DB = join(dir, "offline.db");
+
+// Build a pre-refactor offline.db by hand, before lib/db loads, so the real
+// ensureSchema() has to upgrade it exactly as it would a developer's file.
+beforeAll(async () => {
+  const legacy = createClient({ url: `file:${OFFLINE_DB}` });
+  await legacy.batch(
+    [
+      `CREATE TABLE synced_transactions (
+        id              TEXT PRIMARY KEY,
+        status          TEXT NOT NULL,
+        amount          REAL NOT NULL,
+        currency        TEXT NOT NULL,
+        fee             REAL,
+        paypal_order_id TEXT,
+        refunded_amount REAL NOT NULL DEFAULT 0,
+        customer        TEXT NOT NULL DEFAULT '',
+        customer_name   TEXT NOT NULL DEFAULT '',
+        created_at      TEXT NOT NULL,
+        intent          TEXT NOT NULL DEFAULT 'CAPTURE',
+        raw             TEXT NOT NULL DEFAULT '{}'
+      )`,
+      // A synced reporting row that PayPal tied to a real order (ODR).
+      `INSERT INTO synced_transactions
+         (id, status, amount, currency, fee, paypal_order_id, customer, created_at, intent)
+       VALUES ('5TY05013RG002845M', 'COMPLETED', 149.99, 'USD', -4.65,
+               '5O190127TN364715T', 'sarah.chen@email.com',
+               '2026-06-14T14:23:01Z', 'CAPTURE')`,
+      // A synced reporting row with no related order at all.
+      `INSERT INTO synced_transactions
+         (id, status, amount, currency, customer, created_at, intent)
+       VALUES ('9JU83741FF2938471', 'REFUNDED', 25.00, 'USD',
+               'marcus.obi@email.com', '2026-06-13T09:12:44Z', 'CAPTURE')`,
+      // An emulator Orders v2 order whose AUTHORIZE intent is genuine.
+      `INSERT INTO synced_transactions
+         (id, status, amount, currency, customer, created_at, intent)
+       VALUES ('ORD-AUTHZ1', 'AUTHORIZED', 520.00, 'USD',
+               'acme-corp@enterprise.com', '2026-06-12T09:00:00Z', 'AUTHORIZE')`,
+    ],
+    "write",
+  );
+  legacy.close();
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("synced_transactions migration — Order / PaymentTransaction split", () => {
+  it("classifies synced rows as transactions and clears the invented intent", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    const res = await db.execute(
+      `SELECT id, kind, intent FROM synced_transactions
+       WHERE id IN ('5TY05013RG002845M', '9JU83741FF2938471')
+       ORDER BY id`,
+    );
+    expect(res.rows.map((r) => [String(r.kind), r.intent])).toEqual([
+      ["transaction", null],
+      ["transaction", null],
+    ]);
+  });
+
+  it("keeps the emulator order's kind and its real intent", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    const res = await db.execute(
+      `SELECT kind, intent, status FROM synced_transactions WHERE id = 'ORD-AUTHZ1'`,
+    );
+    expect(res.rows[0]).toMatchObject({
+      kind: "order",
+      intent: "AUTHORIZE",
+      status: "AUTHORIZED",
+    });
+  });
+
+  it("moves paypal_order_id into the reference id + type pair", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    const res = await db.execute(
+      `SELECT paypal_reference_id, paypal_reference_id_type
+       FROM synced_transactions WHERE id = '5TY05013RG002845M'`,
+    );
+    expect(res.rows[0]).toMatchObject({
+      paypal_reference_id: "5O190127TN364715T",
+      paypal_reference_id_type: "ODR",
+    });
+
+    // A row PayPal reported no reference for claims none.
+    const none = await db.execute(
+      `SELECT paypal_reference_id, paypal_reference_id_type
+       FROM synced_transactions WHERE id = '9JU83741FF2938471'`,
+    );
+    expect(none.rows[0].paypal_reference_id).toBeNull();
+    expect(none.rows[0].paypal_reference_id_type).toBeNull();
+  });
+
+  it("loses no row and no money", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    const res = await db.execute(
+      `SELECT COUNT(*) AS n, SUM(amount) AS total, SUM(fee) AS fees
+       FROM synced_transactions`,
+    );
+    expect(Number(res.rows[0].n)).toBe(3);
+    expect(Number(res.rows[0].total)).toBeCloseTo(694.99);
+    expect(Number(res.rows[0].fees)).toBeCloseTo(-4.65);
+  });
+
+  it("reads back through the store as the right union members", async () => {
+    const store = await import("@/lib/sync-store");
+    const { withDbEnv } = await import("@/lib/db");
+
+    const [reported, ordered] = await withDbEnv("offline", () =>
+      Promise.all([
+        store.getPaymentById("5TY05013RG002845M"),
+        store.getPaymentById("ORD-AUTHZ1"),
+      ]),
+    );
+
+    expect(reported).toMatchObject({
+      kind: "transaction",
+      paypalReferenceId: "5O190127TN364715T",
+      paypalReferenceType: "ODR",
+    });
+    expect(reported).not.toHaveProperty("intent");
+    expect(ordered).toMatchObject({ kind: "order", intent: "AUTHORIZE" });
+  });
+
+  it("is idempotent — re-running ensureSchema changes nothing", async () => {
+    const { getDbForEnv, ensureSchema } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    await ensureSchema(db);
+    await ensureSchema(db);
+
+    const res = await db.execute(
+      `SELECT id, kind, intent FROM synced_transactions ORDER BY id`,
+    );
+    expect(
+      res.rows.map((r) => [String(r.id), String(r.kind), r.intent]),
+    ).toEqual([
+      ["5TY05013RG002845M", "transaction", null],
+      ["9JU83741FF2938471", "transaction", null],
+      ["ORD-AUTHZ1", "order", "AUTHORIZE"],
+    ]);
+  });
+});
