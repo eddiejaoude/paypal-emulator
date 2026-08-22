@@ -9,9 +9,10 @@ import { defineConfig, devices } from "@playwright/test";
  *
  *   • port 3998 (project "switch"): the SAME build with dummy credentials, so
  *     the environment toggle is switchable and env-switch.spec.ts can prove the
- *     non-destructive Offline ⇄ Sandbox round trip. Switching never calls
- *     PayPal (it just changes which SQLite file is active), so dummy creds are
- *     enough. Its own data dir (.studio-switch) keeps it isolated.
+ *     non-destructive Offline ⇄ Sandbox round trip. Switching just changes
+ *     which SQLite file is active; the only PayPal call is the first-switch
+ *     auto-sync, which 401s fast on the dummy creds — the spec asserts the
+ *     switch survives it. Its own data dir (.studio-switch) keeps it isolated.
  *
  * The switch server reuses the offline server's build: the offline server
  * deletes .next/BUILD_ID before building, and the switch server waits for the
@@ -101,8 +102,9 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 300_000,
       env: {
-        // Dummy credentials — enough to make the toggle switchable. Switching
-        // never calls PayPal, so these are never exchanged for a token.
+        // Dummy credentials — enough to make the toggle switchable. The only
+        // PayPal call they reach is the first-switch auto-sync's token
+        // exchange, which 401s immediately (asserted by env-switch.spec.ts).
         PAYPAL_ENVIRONMENT: "sandbox",
         PAYPAL_CLIENT_ID: "test-client-id",
         PAYPAL_CLIENT_SECRET: "test-client-secret",

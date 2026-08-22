@@ -6,8 +6,11 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
  * back, because each environment has its own SQLite file.
  *
  * This runs against the credentialed server (project "switch", port 3998) so
- * the environment toggle is actually switchable. Switching never calls PayPal —
- * it just changes which file is active — so dummy credentials are enough.
+ * the environment toggle is actually switchable. Switching itself never calls
+ * PayPal — it just changes which file is active. The one exception is the
+ * FIRST switch to a never-synced sandbox, which also runs the first sync; with
+ * this server's dummy credentials that sync fails fast (401), which doubles as
+ * coverage that a failed first sync leaves the switch intact.
  *
  * We assert on RENDERED content (the subscriber's email in the table), not on
  * events firing, so a regression that silently drops the row is caught.
@@ -64,8 +67,14 @@ test.describe("Non-destructive environment switching", () => {
 
     // 3) Switch to Sandbox. sandbox.db is a DIFFERENT file — the offline
     //    subscriber must NOT appear here (proves the files are isolated, and
-    //    that switching didn't migrate the row).
+    //    that switching didn't migrate the row). Sandbox has never synced, so
+    //    this first switch also attempts the first sync — the dummy
+    //    credentials make it fail, and the switch must survive that.
     await switchTo(page, "Sandbox");
+    await expect(page.getByText(/first sync failed/)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(badge(page)).toHaveText("Sandbox");
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(email)).toHaveCount(0);
 

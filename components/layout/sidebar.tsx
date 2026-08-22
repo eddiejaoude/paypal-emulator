@@ -427,6 +427,8 @@ interface SidebarProps {
   envSwitchable?: boolean;
   /** Why the toggle is locked, when it isn't switchable. */
   envLockReason?: string;
+  /** True when switching would land on an environment that has never synced. */
+  envTargetNeverSynced?: boolean;
 }
 
 export function Sidebar({
@@ -436,6 +438,7 @@ export function Sidebar({
   activityItems = [],
   envSwitchable = false,
   envLockReason,
+  envTargetNeverSynced = false,
 }: SidebarProps) {
   const pathname = usePathname();
 
@@ -515,6 +518,7 @@ export function Sidebar({
           mode={environment}
           switchable={envSwitchable}
           lockReason={envLockReason}
+          targetNeverSynced={envTargetNeverSynced}
         />
 
         {/* Docs */}

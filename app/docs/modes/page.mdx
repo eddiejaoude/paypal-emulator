@@ -26,7 +26,7 @@ Get credentials at [developer.paypal.com/dashboard](https://developer.paypal.com
 
 Each mode keeps its own SQLite file in the data dir — `offline.db`, `sandbox.db`, and `live.db`. Switching modes just **switches files**, so it never destroys anything:
 
-- **Offline → Sandbox** points Studio at `sandbox.db` and shows your last-synced sandbox state immediately (subscribers included). It does **not** sync — click **Sync** when you want to refresh it.
+- **Offline → Sandbox** points Studio at `sandbox.db` and shows your last-synced sandbox state immediately (subscribers included). It does **not** re-sync — click **Sync** when you want to refresh it. The one exception is the **first ever** switch: when sandbox has never synced, the toggle reads **Switch & sync** and runs your first sync as part of the switch, so you land on your data instead of empty pages (and if that sync fails, you stay switched with the error shown).
 - **Sandbox → Offline** points Studio at `offline.db`, seeding the sample dataset only if that file is empty.
 
 This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Keeping sandbox data in its own file means a round trip (Sandbox → Offline → Sandbox) leaves it untouched.

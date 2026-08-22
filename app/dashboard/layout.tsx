@@ -9,7 +9,8 @@ import {
   isOffline,
   forcedOfflineByEnv,
 } from "@/lib/env";
-import { getAllSyncMeta } from "@/lib/sync-store";
+import { getAllSyncMeta, hasSynced } from "@/lib/sync-store";
+import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems } from "@/lib/activity";
 
@@ -229,6 +230,16 @@ export default async function DashboardLayout({
         ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
         : "Add sandbox credentials in Settings to enable Sandbox.";
 
+  // First-switch affordance: when the toggle would land on a sandbox that has
+  // NEVER synced (empty dashboards), it runs the first sync as part of the
+  // switch. Only probed when the toggle can actually offer that direction, and
+  // the file-existence short-circuit avoids creating sandbox.db just to look.
+  const sandboxNeverSynced =
+    envSwitchable && offline
+      ? !envDbExists("sandbox") ||
+        !(await withDbEnv("sandbox", () => hasSynced()))
+      : false;
+
   return (
     <div className="flex h-full">
       <Sidebar
@@ -238,6 +249,7 @@ export default async function DashboardLayout({
         activityItems={activityItems}
         envSwitchable={envSwitchable}
         envLockReason={envLockReason}
+        envTargetNeverSynced={sandboxNeverSynced}
       />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Header />

@@ -40,6 +40,15 @@ function envDbPath(env: DbEnv): string {
   return join(DATA_DIR, `${env}.db`);
 }
 
+/**
+ * True when an environment's database file exists on disk. A pure probe — it
+ * never opens (and therefore never creates) the file, so callers can ask
+ * "has this environment ever been used?" without side effects.
+ */
+export function envDbExists(env: DbEnv): boolean {
+  return existsSync(envDbPath(env));
+}
+
 /** The pre-per-environment layout: one shared file for everything. */
 const LEGACY_DB_PATH = join(DATA_DIR, "events.db");
 

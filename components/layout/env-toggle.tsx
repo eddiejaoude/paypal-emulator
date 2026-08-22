@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { switchToSandbox, loadMockData } from "@/app/actions/sync";
+import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
 
 type Mode = "offline" | "sandbox" | "live";
 
@@ -12,6 +12,12 @@ interface Props {
   switchable: boolean;
   /** Why the toggle is locked, shown as a tooltip when not switchable. */
   lockReason?: string;
+  /**
+   * True when the environment the toggle would switch TO has never synced —
+   * the switch then runs the first sync too, so the developer lands on their
+   * data instead of empty dashboards.
+   */
+  targetNeverSynced?: boolean;
 }
 
 const DOT: Record<Mode, string> = {
@@ -35,15 +41,25 @@ const LABEL: Record<Mode, string> = {
  * Offline ⇄ Sandbox in one click. Switching is non-destructive — each
  * environment keeps its own database file, so Sandbox lands on its last-synced
  * state immediately (offer a Sync to refresh) and Offline shows its sample
- * data; neither wipes the other. When the mode is pinned (no credentials, or
- * PAYPAL_ENVIRONMENT forces it), it stays a read-only badge with a tooltip.
+ * data; neither wipes the other. The FIRST switch to a never-synced Sandbox
+ * also runs the first sync, so one click lands on real data rather than empty
+ * dashboards — and a failed first sync leaves the switch intact with an
+ * inline error. When the mode is pinned (no credentials, or PAYPAL_ENVIRONMENT
+ * forces it), it stays a read-only badge with a tooltip.
  */
-export function EnvToggle({ mode, switchable, lockReason }: Props) {
+export function EnvToggle({
+  mode,
+  switchable,
+  lockReason,
+  targetNeverSynced = false,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   const target: Mode = mode === "offline" ? "sandbox" : "offline";
+  const willSync = mode === "offline" && targetNeverSynced;
 
   function doSwitch() {
     setError(null);
@@ -55,6 +71,20 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
             setError(res.error ?? "Switch failed");
             return;
           }
+          // Show the switched environment immediately — the first sync (below)
+          // can take a while and must not delay the mode flip.
+          router.refresh();
+          window.dispatchEvent(new Event("paypal:synced"));
+          if (targetNeverSynced) {
+            setSyncing(true);
+            const sync = await syncAll();
+            if (!sync.success) {
+              setError(
+                `Switched to Sandbox, but the first sync failed: ` +
+                  `${sync.error ?? "unknown error"}. Retry with Sync in the header.`,
+              );
+            }
+          }
         } else {
           await loadMockData();
         }
@@ -63,6 +93,8 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
         window.dispatchEvent(new Event("paypal:synced"));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Switch failed");
+      } finally {
+        setSyncing(false);
       }
     });
   }
@@ -102,11 +134,21 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
         data-testid="env-toggle"
         onClick={doSwitch}
         disabled={isPending}
-        title={`Switch to ${LABEL[target]}`}
+        title={
+          willSync
+            ? "Switch to Sandbox and pull your data (first sync)"
+            : `Switch to ${LABEL[target]}`
+        }
         className="group flex w-full items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-600 disabled:cursor-wait disabled:opacity-60"
       >
         <span className="text-xs text-zinc-500">
-          {isPending ? `Switching to ${LABEL[target]}…` : "Environment"}
+          {syncing
+            ? "First sync…"
+            : isPending
+              ? `Switching to ${LABEL[target]}…`
+              : willSync
+                ? "Switch & sync"
+                : "Environment"}
         </span>
         <span className="flex items-center gap-2">
           {badge}

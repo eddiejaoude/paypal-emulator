@@ -282,8 +282,11 @@ export async function loadMockData(): Promise<void> {
  *
  * Just points every store at sandbox.db by flipping the data source to "real",
  * so the last-synced sandbox state (subscribers included) shows immediately.
- * The UI can then offer a Sync to refresh it. Returns an error if no sandbox
- * credentials are configured (the toggle is locked in that case anyway).
+ * Syncing is the caller's move: the EnvToggle runs syncAll() itself right
+ * after this when sandbox has never synced (so the first switch lands on
+ * data), and otherwise leaves refreshing to the header's Sync button. Returns
+ * an error if no sandbox credentials are configured (the toggle is locked in
+ * that case anyway).
  */
 export async function switchToSandbox(): Promise<SyncResult> {
   if (forcedOfflineByEnv()) {
