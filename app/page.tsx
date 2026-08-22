@@ -1,12 +1,364 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import Link from "next/link";
+import pkg from "@/package.json";
+import { FlowDiagram } from "@/components/landing/flow-diagram";
+
+export const metadata: Metadata = {
+  title:
+    "PayPal Studio — the local developer dashboard for PayPal integrations",
+  description:
+    "Open-source local dashboard for your PayPal integration: inspect payments, subscriptions, and webhooks, fire real API calls, and rehearse every failure — fully offline, with no PayPal account.",
+};
 
 /**
- * Offline-first landing: Studio always opens on the dashboard. With no
- * credentials it runs against the built-in emulator with sample data — the
- * offline banner points to Connect and Settings for next steps. The /setup
- * credential wizard stays available at /setup and via Settings → "Re-run
- * setup"; it is no longer a gate in front of the product.
+ * Public landing page. The dashboard (the product) lives at /dashboard and is
+ * one click away via the primary CTA; the /setup credential wizard remains
+ * available at /setup and via Settings → "Re-run setup".
+ *
+ * The GitHub links read repository.url from package.json, so
+ * `npm run set-repo-url` stamps this page along with the README — until the
+ * URL is stamped, the buttons simply don't render.
  */
+
+const repoUrl =
+  (pkg as { repository?: { url?: string } }).repository?.url
+    ?.replace(/^git\+/, "")
+    .replace(/\.git$/, "") ?? null;
+
+// ─── Content ──────────────────────────────────────────────────────────────────
+
+const STATS: Array<{ value: string; label: string }> = [
+  { value: "0", label: "credentials to start building" },
+  { value: "7", label: "failure scenarios on demand" },
+  { value: "1", label: "env var from emulator to sandbox" },
+  { value: "100%", label: "local — data stays on your machine" },
+];
+
+const FEATURES: Array<{ title: string; desc: string; href: string }> = [
+  {
+    title: "Stateful PayPal emulator",
+    desc: "Orders v2 end-to-end — create, buyer approve, capture, refund — with production's real guards: capture an unapproved order and get the same 422 PayPal sends.",
+    href: "/docs/emulator",
+  },
+  {
+    title: "Failure simulation",
+    desc: "Magic amounts make the unhappy path deterministic: end an amount in .19 for a decline, .29 for a rate limit, .79 for a dispute. Rehearse recovery before production finds it.",
+    href: "/docs/failure-simulation",
+  },
+  {
+    title: "Subscription time-travel",
+    desc: "Renew now, renew ×3, fail a payment, end a trial, change plans — the lifecycle events production only produces on real calendar time, in one click.",
+    href: "/docs/subscriptions",
+  },
+  {
+    title: "Webhooks without a deploy",
+    desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall — either way, deliveries are forwarded to your local handler.",
+    href: "/docs/webhooks",
+  },
+  {
+    title: "Real signature verification",
+    desc: "Every offline delivery is HMAC-signed and the emulator recomputes it on verify — tamper with a payload and get FAILURE, exactly like production.",
+    href: "/docs/webhooks",
+  },
+  {
+    title: "Recording API proxy",
+    desc: "One base URL that forwards to the emulator offline and to real PayPal with credentials — while logging every call: status, latency, bodies, debug_id.",
+    href: "/docs/api-proxy",
+  },
+  {
+    title: "Journeys",
+    desc: "One click generates a coherent story — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
+    href: "/docs/journeys",
+  },
+  {
+    title: "Catalog-as-code",
+    desc: "Products and plans defined in a TypeScript file, then diffed and applied like a migration — offline or against the real sandbox.",
+    href: "/docs/catalog",
+  },
+  {
+    title: "Idempotency, disputes & more",
+    desc: "PayPal-Request-Id honoured like production, authorize → capture → void, a disputes surface, and a dashboard over all of it — synced into local SQLite.",
+    href: "/docs",
+  },
+];
+
+const RESULTS: Array<{ title: string; desc: string }> = [
+  {
+    title: "A running integration on day one",
+    desc: "Clone the repo and build the full create → capture → webhook loop before you even have a PayPal account.",
+  },
+  {
+    title: "An unhappy path you've already survived",
+    desc: "Declines, retries, disputes, and failed renewals rehearsed deterministically — not discovered by your first real customer.",
+  },
+  {
+    title: "A webhook handler you trust",
+    desc: "You've watched it verify signatures, reject tampered payloads, and survive a month of payment life fired in one click.",
+  },
+  {
+    title: "Onboarding that's just git clone",
+    desc: "Everyone who clones your repo gets the same offline PayPal with seeded data — no shared sandbox credentials, no flaky first day.",
+  },
+];
+
+// ─── Small pieces ─────────────────────────────────────────────────────────────
+
+function Wordmark() {
+  return (
+    <span className="flex items-center gap-2.5">
+      <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 font-mono text-[10px] font-bold text-zinc-300">
+        &gt;_
+      </span>
+      <span className="text-sm font-semibold text-zinc-100">PayPal Studio</span>
+    </span>
+  );
+}
+
+function GitHubLink({ className }: { className: string }) {
+  if (!repoUrl) return null;
+  return (
+    <a
+      href={repoUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+    >
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="currentColor"
+        aria-hidden
+      >
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+      </svg>
+      GitHub
+    </a>
+  );
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
 export default function Home() {
-  redirect("/dashboard");
+  return (
+    <div className="min-h-screen bg-zinc-950">
+      {/* Nav */}
+      <nav className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
+        <Wordmark />
+        <div className="flex items-center gap-1">
+          <Link
+            href="/docs"
+            className="rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-100"
+          >
+            Docs
+          </Link>
+          <Link
+            href="/dashboard"
+            className="rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-100"
+          >
+            Dashboard
+          </Link>
+          <GitHubLink className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-100" />
+        </div>
+      </nav>
+
+      <main className="mx-auto max-w-5xl px-6">
+        {/* Hero */}
+        <section className="pb-16 pt-16 sm:pt-24">
+          <p className="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-[11px] font-medium text-zinc-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
+            Open source · MIT licensed
+          </p>
+          <h1 className="mt-6 max-w-3xl text-4xl font-semibold tracking-tight text-zinc-50 sm:text-5xl">
+            The local developer dashboard for your PayPal integration
+          </h1>
+          <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+            Think Prisma Studio, but for payments: run Studio beside your app to
+            inspect orders, subscriptions, and webhooks, fire real API calls,
+            and rehearse every failure —{" "}
+            <span className="text-zinc-200">
+              fully offline, with no PayPal account
+            </span>
+            .
+          </p>
+
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <Link
+              href="/dashboard"
+              className="rounded-lg bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
+            >
+              Open the dashboard →
+            </Link>
+            <Link
+              href="/docs"
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+            >
+              Read the docs
+            </Link>
+            <GitHubLink className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100" />
+          </div>
+
+          {/* Quick start */}
+          <pre className="mt-10 max-w-xl overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 font-mono text-xs leading-relaxed text-zinc-300">
+            <code>
+              <span className="text-zinc-500">$</span> git clone{" "}
+              {repoUrl ?? "<your-repo-url>"} paypal-studio{"\n"}
+              <span className="text-zinc-500">$</span> cd paypal-studio && npm
+              install{"\n"}
+              <span className="text-zinc-500">$</span> npm run dev{"  "}
+              <span className="text-zinc-500">
+                # boots offline with sample data — no credentials needed
+              </span>
+            </code>
+          </pre>
+        </section>
+
+        {/* Stats */}
+        <section className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-zinc-800 bg-zinc-800 sm:grid-cols-4">
+          {STATS.map((s) => (
+            <div key={s.label} className="bg-zinc-950 p-5">
+              <p className="font-mono text-2xl font-semibold tracking-tight text-zinc-50">
+                {s.value}
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">{s.label}</p>
+            </div>
+          ))}
+        </section>
+
+        {/* Architecture diagram */}
+        <section className="pt-20">
+          <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+            How it fits together
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
+            One Studio process gives your app a PayPal API, a webhook pipeline,
+            and a dashboard over everything that happens. Point your app at one
+            URL; Studio decides where it goes.
+          </p>
+          <div className="mt-6">
+            <FlowDiagram />
+          </div>
+        </section>
+
+        {/* Features */}
+        <section className="pt-20">
+          <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+            The hard parts, handled
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
+            The happy path is the easy part of a payments integration. Studio is
+            built around everything else.
+          </p>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map((f) => (
+              <Link
+                key={f.title}
+                href={f.href}
+                className="group rounded-lg border border-zinc-800 bg-zinc-900 p-5 transition-colors hover:border-zinc-700 hover:bg-zinc-800/60"
+              >
+                <h3 className="text-sm font-medium text-zinc-100">{f.title}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                  {f.desc}
+                </p>
+                <p className="mt-3 text-xs text-zinc-600 transition-colors group-hover:text-zinc-400">
+                  Docs →
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Results */}
+        <section className="pt-20">
+          <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+            What you ship with
+          </h2>
+          <div className="mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+            {RESULTS.map((r) => (
+              <div key={r.title} className="flex gap-3">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden
+                  className="mt-0.5 flex-shrink-0 text-green-400"
+                >
+                  <path
+                    d="M3 8.5 6.5 12 13 4.5"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <div>
+                  <h3 className="text-sm font-medium text-zinc-100">
+                    {r.title}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                    {r.desc}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Open source */}
+        <section className="mt-20 rounded-xl border border-zinc-800 bg-zinc-900/50 p-8 sm:p-10">
+          <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+            Free, open source, yours
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
+            Studio is MIT-licensed and built to be forked: stamp your own repo
+            URL with one command, keep the emulator in your template, and give
+            everyone who clones your project a working PayPal from the first{" "}
+            <code className="font-mono text-zinc-300">npm run dev</code>.
+            Issues, ideas, and pull requests are welcome.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <GitHubLink className="flex items-center gap-2 rounded-lg bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200" />
+            <Link
+              href="/docs"
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
+            >
+              Explore the docs
+            </Link>
+          </div>
+        </section>
+
+        {/* Footer */}
+        <footer className="mt-20 border-t border-zinc-800 py-10">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <Wordmark />
+            <div className="flex items-center gap-4 text-xs text-zinc-500">
+              <Link
+                href="/docs"
+                className="transition-colors hover:text-zinc-300"
+              >
+                Docs
+              </Link>
+              <Link
+                href="/dashboard"
+                className="transition-colors hover:text-zinc-300"
+              >
+                Dashboard
+              </Link>
+              <GitHubLink className="flex items-center gap-1.5 transition-colors hover:text-zinc-300" />
+              <span>MIT license</span>
+            </div>
+          </div>
+          <p className="mt-6 max-w-3xl text-[11px] leading-relaxed text-zinc-600">
+            Not affiliated with PayPal. PayPal and the PayPal logo are
+            trademarks of PayPal, Inc. This is an independent open-source
+            developer tool that integrates with PayPal&apos;s public APIs and is
+            not endorsed by, sponsored by, or associated with PayPal, Inc.
+            Studio runs on your machine, binds to 127.0.0.1, and should never be
+            exposed to a network.
+          </p>
+        </footer>
+      </main>
+    </div>
+  );
 }
