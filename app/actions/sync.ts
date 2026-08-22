@@ -13,9 +13,6 @@
 
 import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
-import { clearMockEvents } from "@/lib/webhook-store";
-import { clearDisputes } from "@/lib/dispute-store";
-import { clearSampleApiLogs } from "@/lib/api-log-store";
 import {
   getPayPalToken,
   fetchPayPalTransactions,
@@ -28,18 +25,15 @@ import {
   replacePlans,
   replaceWebhookEndpoints,
   setSyncMeta,
-  clearAllSyncedData,
-  clearSubscribers,
   getConfig,
   setConfig,
   addSyncRun,
   getDataSource,
   setDataSource,
-  type DataSource,
   type SyncDataType,
 } from "@/lib/sync-store";
 import { forcedOfflineByEnv } from "@/lib/env";
-import { seedOfflineData } from "@/lib/emulator/seed";
+import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -62,33 +56,6 @@ async function getSyncDays(): Promise<number> {
   const raw = await getConfig("sync_days", "7");
   const n = parseInt(raw, 10);
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_SYNC_DAYS) : 7;
-}
-
-/**
- * A successful real sync replaces the synced_* tables outright, but two more
- * stores hold offline-mode artifacts sync has nothing to replace them with:
- *
- *   subscribers    — seeded samples + emulator-created rows. Genuine rows only
- *                    ever arrive via webhooks AFTER real mode starts, so before
- *                    the first real sync every row in there is fake.
- *   webhook_events — seeded MOCK-RCV-* samples and emulator/simulator-fired
- *                    WH-MOCK-* deliveries from offline play.
- *
- * Wipe both when this sync is the exit from mock/offline (prevSource anything
- * but "real"). Once in real mode, subsequent syncs must NOT touch subscribers —
- * they accumulate from real webhooks and there is no PayPal API to refetch them.
- */
-async function purgeMockArtifactsOnFirstRealSync(
-  prevSource: DataSource | null,
-): Promise<void> {
-  if (prevSource === "real") return;
-  await clearSubscribers();
-  await clearMockEvents();
-  // Disputes are offline artifacts too — there is no real dispute sync yet.
-  await clearDisputes();
-  // Sample request logs are fiction; the developer's own recorded requests
-  // (real recordings, even against the emulator) are kept.
-  await clearSampleApiLogs();
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -138,10 +105,6 @@ export async function syncAll(): Promise<SyncResult> {
       setSyncMeta("webhook_events", events.length),
     ]);
 
-    // Leaving mock mode: remove the sample subscribers and synthetic events
-    // that a table replace can't reach, so no mock rows sit next to real data.
-    await purgeMockArtifactsOnFirstRealSync(prevSource);
-
     const counts = {
       transactions: transactions.length,
       plans: plans.length,
@@ -168,10 +131,9 @@ export async function syncAll(): Promise<SyncResult> {
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
 
-    // Failed to reach PayPal — if we came from mock mode, stay offline.
-    if (prevSource === "mock") await setDataSource("mock");
-
-    // Record the failure
+    // Record the failure FIRST, while the data source still says "real" — the
+    // run belongs to the environment the sync was attempted against, and each
+    // environment has its own history file now.
     await addSyncRun({
       id: runId,
       startedAt,
@@ -181,6 +143,9 @@ export async function syncAll(): Promise<SyncResult> {
       counts: {},
       kind: "sync",
     }).catch(() => undefined);
+
+    // Failed to reach PayPal — if we came from mock mode, stay offline.
+    if (prevSource === "mock") await setDataSource("mock");
 
     return { success: false, error };
   }
@@ -214,7 +179,6 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalTransactions(token, days);
         await replaceTransactions(items);
         await setSyncMeta("transactions", items.length);
-        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -233,7 +197,6 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalPlans(token);
         await replacePlans(items);
         await setSyncMeta("plans", items.length);
-        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -252,7 +215,6 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         const items = await fetchPayPalWebhookEndpoints(token);
         await replaceWebhookEndpoints(items);
         await setSyncMeta("webhook_endpoints", items.length);
-        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -269,7 +231,6 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
       case "webhook_events": {
         const items = await fetchPayPalWebhookEvents(token);
         await setSyncMeta("webhook_events", items.length);
-        await purgeMockArtifactsOnFirstRealSync(prevSource);
         await addSyncRun({
           id: runId,
           startedAt,
@@ -285,7 +246,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : "Sync failed";
-    if (prevSource === "mock") await setDataSource("mock");
+    // Record first (into the attempted environment's history), then revert.
     await addSyncRun({
       id: runId,
       startedAt,
@@ -295,23 +256,46 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
       counts: { [type]: 0 } as Partial<Record<SyncDataType, number>>,
       kind: "sync",
     }).catch(() => undefined);
+    if (prevSource === "mock") await setDataSource("mock");
     return { success: false, error };
   }
 }
 
 /**
- * Load sample data and force offline mode.
+ * Switch to offline mode — non-destructive.
  *
- * Wipes synced data (including any real subscribers), then seeds the full
- * sample dataset in one pass. seedOfflineData records the mock_load run and
- * marks the data source as "mock" — so Studio behaves exactly as it would
- * with no credentials, even when real keys are present — and emits the UI
- * refresh itself. Clicking Sync (with credentials) switches back to live data.
+ * Flips the data source to "mock" (which points every store at offline.db) and
+ * seeds the sample dataset only if that file is empty. Nothing is wiped: a real
+ * environment's data lives in its own file and is untouched, and returning to
+ * offline later shows the same offline.db state as before. Switching to Sandbox
+ * (with credentials) points back at sandbox.db.
  */
 export async function loadMockData(): Promise<void> {
-  await clearAllSyncedData();
-  await seedOfflineData();
+  await setDataSource("mock");
+  await ensureOfflineSeed();
   revalidatePath("/dashboard", "layout");
+  eventBus.emit(REFRESH_UI);
+}
+
+/**
+ * Switch to sandbox mode — non-destructive, and does NOT sync.
+ *
+ * Just points every store at sandbox.db by flipping the data source to "real",
+ * so the last-synced sandbox state (subscribers included) shows immediately.
+ * The UI can then offer a Sync to refresh it. Returns an error if no sandbox
+ * credentials are configured (the toggle is locked in that case anyway).
+ */
+export async function switchToSandbox(): Promise<SyncResult> {
+  if (forcedOfflineByEnv()) {
+    return {
+      success: false,
+      error: "Add sandbox credentials in Settings to switch to Sandbox.",
+    };
+  }
+  await setDataSource("real");
+  revalidatePath("/dashboard", "layout");
+  eventBus.emit(REFRESH_UI);
+  return { success: true };
 }
 
 /**

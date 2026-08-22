@@ -6,11 +6,13 @@ import { resetAllData } from "@/app/dashboard/settings/actions";
 
 interface Props {
   eventCount: number;
+  /** The environment whose database file the reset wipes. */
+  mode: "offline" | "sandbox" | "live";
 }
 
 type State = "idle" | "confirming" | "loading" | "done";
 
-export function ResetButton({ eventCount }: Props) {
+export function ResetButton({ eventCount, mode }: Props) {
   const router = useRouter();
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +50,9 @@ export function ResetButton({ eventCount }: Props) {
             strokeLinejoin="round"
           />
         </svg>
-        <p className="text-xs text-green-400">All data cleared.</p>
+        <p className="text-xs text-green-400">
+          {mode.charAt(0).toUpperCase() + mode.slice(1)} data cleared.
+        </p>
       </div>
     );
   }
@@ -57,16 +61,19 @@ export function ResetButton({ eventCount }: Props) {
     return (
       <div className="rounded-md border border-red-900/50 bg-red-950/20 px-4 py-3.5">
         <p className="text-xs font-medium text-red-300">
-          This will permanently delete{" "}
-          <span className="font-semibold">all local Studio data</span> — synced
-          PayPal records, subscribers,{" "}
+          This will permanently delete the{" "}
+          <span className="font-semibold">{mode} environment&apos;s data</span>{" "}
+          — synced PayPal records, subscribers,{" "}
           {eventCount > 0
             ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
             : "received webhook events"}
-          , sync history, and saved settings. It cannot be undone.
+          , and sync history. It cannot be undone.
         </p>
         <p className="mt-1 text-xs text-red-300/70">
-          In offline mode the sample dataset reloads automatically afterwards.
+          Each environment has its own database file, so other environments and
+          shared settings (sync window, mode) are untouched.
+          {mode === "offline" &&
+            " The sample dataset reloads automatically afterwards."}
         </p>
         <div className="mt-3 flex items-center gap-2">
           <button
@@ -81,7 +88,7 @@ export function ResetButton({ eventCount }: Props) {
             onClick={handleConfirm}
             className="rounded border border-red-800 bg-red-950 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-900 hover:text-red-200"
           >
-            Yes, delete everything
+            Yes, delete {mode} data
           </button>
         </div>
       </div>
@@ -99,11 +106,11 @@ export function ResetButton({ eventCount }: Props) {
         <div>
           <p className="text-xs font-medium text-zinc-300">Reset all data</p>
           <p className="mt-0.5 text-xs text-zinc-500">
-            Deletes synced data, subscribers,{" "}
+            Deletes the {mode} environment&apos;s synced data, subscribers,{" "}
             {eventCount > 0
               ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`
               : "webhook events"}
-            , sync history, and settings.
+            , and sync history. Other environments are kept.
           </p>
         </div>
         <button

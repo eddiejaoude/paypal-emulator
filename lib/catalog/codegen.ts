@@ -1,8 +1,9 @@
 /**
  * Render a CatalogInput back to paypal.catalog.ts source. Pure and
  * client-safe: the dashboard's form uses it to live-preview the code as you
- * edit, and you copy the result into your repo (the file stays the source of
- * truth — Studio never overwrites it).
+ * edit, and Save (lib/catalog/save) writes exactly this rendering to the
+ * catalog file. The file stays the source of truth — Save is just an editor
+ * for it, and you can always Copy the code and paste it yourself instead.
  */
 
 import type {

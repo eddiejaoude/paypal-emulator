@@ -26,25 +26,23 @@ import { CatalogError } from "@/lib/catalog/errors";
 export const PRODUCT_TYPES = ["PHYSICAL", "DIGITAL", "SERVICE"] as const;
 
 /**
- * PayPal's documented constraint on a caller-supplied product id: 6–50 chars,
- * uppercase letters and underscores, and not the reserved PROD- prefix. We map
- * a catalog key into that shape deterministically.
- *
- * NOTE: the pattern is per PayPal's published reference and is stricter than
- * some accounts enforce in practice — worth re-checking against a real sandbox
- * create before relaxing it. Keeping to the documented pattern is the safe
- * default.
+ * PayPal's documented constraint on a caller-supplied product id is length
+ * only: 6–50 characters (the reference describes it as a SKU; system-generated
+ * ids get a PROD- prefix). We keep a deliberately conservative alphabet —
+ * uppercase letters, digits, and underscores — so the derived id is stable,
+ * readable, and can never collide with the PROD- namespace (dashes map to
+ * underscores).
  */
-const PRODUCT_ID_PATTERN = /^[A-Z_]{6,50}$/;
+const PRODUCT_ID_PATTERN = /^[A-Z0-9_]{6,50}$/;
 
 /**
  * Derive the PayPal product id for a catalog key: uppercase, and any character
- * outside [A-Z_] becomes "_". Throws CatalogError (fixable message) when the
- * result can't satisfy PayPal's rules, so the developer learns at author time
- * rather than mid-apply.
+ * outside [A-Z0-9_] becomes "_" (so "tier2-pro" → "TIER2_PRO"). Throws
+ * CatalogError (fixable message) when the result can't satisfy the rules, so
+ * the developer learns at author time rather than mid-apply.
  */
 export function productIdForKey(key: string): string {
-  const id = key.toUpperCase().replace(/[^A-Z_]/g, "_");
+  const id = key.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
   if (id.length < 6) {
     throw new CatalogError(
       `Product key "${key}" becomes "${id}", which is shorter than PayPal's ` +
@@ -60,7 +58,7 @@ export function productIdForKey(key: string): string {
   if (!PRODUCT_ID_PATTERN.test(id)) {
     throw new CatalogError(
       `Product key "${key}" cannot be turned into a valid PayPal product id ` +
-        `(needs letters, mapped to [A-Z_]). Rename it.`,
+        `(letters/digits, mapped to [A-Z0-9_]). Rename it.`,
     );
   }
   return id;

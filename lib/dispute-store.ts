@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { db, ensureSchema } from "./db";
+import { getDb } from "./db";
 import type {
   Dispute,
   DisputeOutcome,
@@ -78,7 +78,7 @@ const COLUMNS =
   "id, transaction_id, order_id, reason, status, life_cycle_stage, outcome, amount, currency, customer, created_at, updated_at";
 
 export async function insertDispute(dispute: Dispute): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO disputes
             (${COLUMNS})
@@ -102,7 +102,7 @@ export async function insertDispute(dispute: Dispute): Promise<void> {
 
 /** All disputes, most recently updated first. */
 export async function getDisputes(): Promise<Dispute[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT ${COLUMNS} FROM disputes ORDER BY updated_at DESC`,
   );
@@ -110,7 +110,7 @@ export async function getDisputes(): Promise<Dispute[]> {
 }
 
 export async function getDisputeById(id: string): Promise<Dispute | null> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT ${COLUMNS} FROM disputes WHERE id = ? LIMIT 1`,
     args: [id],
@@ -128,7 +128,7 @@ export async function updateDispute(
     outcome?: DisputeOutcome;
   },
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `UPDATE disputes
           SET status = ?,
@@ -147,6 +147,6 @@ export async function updateDispute(
 }
 
 export async function clearDisputes(): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute(`DELETE FROM disputes`);
 }

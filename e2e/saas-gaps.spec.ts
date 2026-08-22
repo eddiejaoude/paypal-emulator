@@ -80,8 +80,17 @@ test.describe("Trial cycles", () => {
   test("plans can be created via the API, trial cycles included", async ({
     request,
   }) => {
+    // Real PayPal requires every plan to reference an existing product, and
+    // the emulator enforces the same — create the parent product first.
+    const productRes = await request.post(`${MOCK}/v1/catalogs/products`, {
+      data: { name: "Team Product" },
+    });
+    expect(productRes.status()).toBe(201);
+    const { id: productId } = (await productRes.json()) as { id: string };
+
     const create = await request.post(`${MOCK}/v1/billing/plans`, {
       data: {
+        product_id: productId,
         name: "Team Annual (30-day trial)",
         billing_cycles: [
           {
@@ -122,9 +131,15 @@ test.describe("Trial cycles", () => {
 
     // A REGULAR cycle is mandatory
     const noRegular = await request.post(`${MOCK}/v1/billing/plans`, {
-      data: { name: "Broken", billing_cycles: [] },
+      data: { product_id: productId, name: "Broken", billing_cycles: [] },
     });
     expect(noRegular.status()).toBe(422);
+
+    // …and so is product_id, exactly like real PayPal.
+    const noProduct = await request.post(`${MOCK}/v1/billing/plans`, {
+      data: { name: "Orphan", billing_cycles: [] },
+    });
+    expect(noProduct.status()).toBe(422);
   });
 });
 

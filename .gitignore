@@ -46,6 +46,7 @@ next-env.d.ts
 
 # e2e artifacts
 /.studio-e2e/
+/.studio-switch/
 /playwright-report/
 /test-results/
 

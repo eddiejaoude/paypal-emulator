@@ -1,5 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
+import {
+  getEnvironment,
+  getForwardUrl,
+  hasCredentials,
+  isOffline,
+} from "@/lib/env";
+import { withDbEnv } from "@/lib/db";
 import {
   addEventIfNew,
   addAttempt,
@@ -83,6 +89,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return new NextResponse(null, { status: 404 });
   }
 
+  // A tunnel delivery is a REAL PayPal webhook — it must be written to the real
+  // environment's database file, not whatever mode is on screen. A subscriber
+  // event arriving through the tunnel while the UI sits in offline mode belongs
+  // in sandbox.db (or live.db); misfiling it into offline.db would silently
+  // lose data PayPal can never hand back. Local-origin deliveries (the emulator
+  // and Sandbox simulator) follow the current mode via the default resolution.
+  if (isTunnelOrigin) {
+    const deliveryEnv = getEnvironment() === "live" ? "live" : "sandbox";
+    return withDbEnv(deliveryEnv, () => handleDelivery(req, tunnelWebhookId));
+  }
+  return handleDelivery(req, tunnelWebhookId);
+}
+
+async function handleDelivery(
+  req: NextRequest,
+  tunnelWebhookId: string | null,
+): Promise<NextResponse> {
   const rawBody = await readBodyCapped(req, MAX_BODY_BYTES);
   if (rawBody === null) {
     return NextResponse.json({ error: "Payload too large" }, { status: 413 });

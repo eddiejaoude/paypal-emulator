@@ -56,6 +56,11 @@ describe("ids", () => {
     expect(() => productIdForKey("pro")).toThrow(CatalogError);
   });
 
+  it("preserves digits, so tier2/tier3-style keys don't collide", () => {
+    expect(productIdForKey("tier2-pro")).toBe("TIER2_PRO");
+    expect(productIdForKey("tier3-pro")).toBe("TIER3_PRO");
+  });
+
   it("derives a deterministic offline plan id per currency", () => {
     expect(offlinePlanId("pro-monthly", "USD")).toBe(
       "P-OFFLINE-PRO_MONTHLY-USD",
@@ -114,6 +119,54 @@ describe("normalizeCatalog", () => {
         },
       }),
     ).toThrow(CatalogError);
+  });
+
+  it("rejects an unknown interval unit (runtime JSON, not just types)", () => {
+    expect(() =>
+      normalizeCatalog({
+        products: { "studio-pro": { name: "P" } },
+        plans: {
+          x: {
+            product: "studio-pro",
+            name: "X",
+            interval: { unit: "FORTNIGHT" as never },
+            prices: { USD: 5 },
+          },
+        },
+      }),
+    ).toThrow(/interval unit/);
+  });
+
+  it("rejects an unknown product type and a malformed category", () => {
+    expect(() =>
+      normalizeCatalog({
+        products: { "studio-pro": { name: "P", type: "BANANA" as never } },
+        plans: {},
+      }),
+    ).toThrow(/type/);
+    expect(() =>
+      normalizeCatalog({
+        products: { "studio-pro": { name: "P", category: "soft ware" } },
+        plans: {},
+      }),
+    ).toThrow(/category/);
+  });
+
+  it("rejects non-positive trial days", () => {
+    expect(() =>
+      normalizeCatalog({
+        products: { "studio-pro": { name: "P" } },
+        plans: {
+          x: {
+            product: "studio-pro",
+            name: "X",
+            interval: { unit: "MONTH" },
+            prices: { USD: 5 },
+            trial: { days: 0 },
+          },
+        },
+      }),
+    ).toThrow(/trial days/);
   });
 
   it("rejects two product keys that collide to one PayPal id", () => {

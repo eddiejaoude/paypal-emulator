@@ -27,6 +27,7 @@ import {
   updatePayPalPlanPricing,
   fetchPayPalProducts,
   fetchCatalogPlans,
+  fetchCatalogPlanById,
 } from "@/lib/paypal-api";
 import {
   normalizeCatalog,
@@ -48,7 +49,7 @@ import {
   setPlanId,
   type Lockfile,
 } from "@/lib/catalog/lockfile";
-import catalog from "@/paypal.catalog";
+import { loadCatalogInput } from "@/lib/catalog/load";
 
 /** The environments catalog apply supports. */
 export type CatalogEnv = "offline" | "sandbox";
@@ -77,8 +78,8 @@ function buildResolver(mode: StudioMode, lock: Lockfile): ResolveTargetId {
   throw new CatalogEnvError(mode);
 }
 
-function loadDesired(): NormalizedCatalog {
-  return normalizeCatalog(catalog);
+async function loadDesired(): Promise<NormalizedCatalog> {
+  return normalizeCatalog(await loadCatalogInput());
 }
 
 async function loadLive(token: string): Promise<LiveState> {
@@ -87,6 +88,33 @@ async function loadLive(token: string): Promise<LiveState> {
     fetchCatalogPlans(token),
   ]);
   return { products, plans };
+}
+
+/**
+ * Sandbox only: a lockfile-recorded plan id that is absent from the paginated
+ * list is double-checked with a direct GET before the diff runs. The list
+ * truncates (MAX_PAGES); mistaking a listed-but-truncated plan for "missing"
+ * would create a duplicate AND overwrite its lockfile entry.
+ */
+async function reconcileLockedPlans(
+  mode: StudioMode,
+  lock: Lockfile,
+  desired: NormalizedCatalog,
+  live: LiveState,
+  token: string,
+): Promise<void> {
+  if (mode !== "sandbox") return;
+  const listed = new Set(live.plans.map((p) => p.id));
+  const unlisted = desired.plans
+    .map((p) => getPlanId(lock, "sandbox", p.key))
+    .filter((id): id is string => Boolean(id) && !listed.has(id!));
+  if (unlisted.length === 0) return;
+  const fetched = await Promise.all(
+    unlisted.map((id) => fetchCatalogPlanById(token, id)),
+  );
+  for (const plan of fetched) {
+    if (plan) live.plans.push(plan);
+  }
 }
 
 export interface CatalogPlanResult {
@@ -103,8 +131,9 @@ export async function planCatalog(): Promise<CatalogPlanResult> {
   const lock = await readLockfile();
   const resolve = buildResolver(mode, lock);
   const token = await getPayPalToken();
-  const desired = loadDesired();
+  const desired = await loadDesired();
   const live = await loadLive(token);
+  await reconcileLockedPlans(mode, lock, desired, live, token);
   return { mode, diff: diffCatalog(desired, live, resolve), live };
 }
 
@@ -129,8 +158,9 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
   let lock = await readLockfile();
   const resolve = buildResolver(mode, lock);
   const token = await getPayPalToken();
-  const desired = loadDesired();
+  const desired = await loadDesired();
   const live = await loadLive(token);
+  await reconcileLockedPlans(mode, lock, desired, live, token);
   const diff = diffCatalog(desired, live, resolve);
 
   // A single immutable change blocks the whole apply — better to reconcile
@@ -148,7 +178,6 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
   );
 
   const applied: AppliedChange[] = [];
-  let lockChanged = false;
 
   // Products first — a plan-create references its product_id.
   for (const change of diff.changes) {
@@ -188,9 +217,12 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
       });
       applied.push({ action: "create-plan", key: plan.key, id });
       // Record the PayPal-assigned id for sandbox (offline is deterministic).
+      // Persisted IMMEDIATELY, not at the end: if a later create fails, the
+      // ids PayPal already assigned must not be lost — an unrecorded id means
+      // the next apply re-creates that plan as a permanent duplicate.
       if (mode === "sandbox") {
         lock = setPlanId(lock, "sandbox", plan.key, id);
-        lockChanged = true;
+        await writeLockfile(lock);
       }
     } else if (change.kind === "plan-price-update") {
       const plan = plansByKey.get(change.key);
@@ -203,8 +235,6 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
       applied.push({ action: "update-price", key: plan.key, id: change.id });
     }
   }
-
-  if (lockChanged) await writeLockfile(lock);
 
   return { mode, diff, applied, blocked: false };
 }

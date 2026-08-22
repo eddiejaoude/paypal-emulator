@@ -350,28 +350,51 @@ export async function createPayPalProduct(
   return { id: data.id };
 }
 
+/**
+ * Collect every page of a paginated list: page 1 first (to learn total_pages),
+ * then the rest in parallel. Never silently truncates — past MAX_PAGES it
+ * warns, because a plan that falls off the list would be misdiagnosed as
+ * "missing" (apply double-checks those by direct GET, but the log matters).
+ */
+const MAX_PAGES = 10;
+async function fetchAllPages<T>(
+  label: string,
+  fetchPage: (page: number) => Promise<{ items: T[]; totalPages: number }>,
+): Promise<T[]> {
+  const first = await fetchPage(1);
+  const totalPages = Math.min(first.totalPages, MAX_PAGES);
+  if (first.totalPages > MAX_PAGES) {
+    console.warn(
+      `[catalog] ${label}: ${first.totalPages} pages available but only ` +
+        `${MAX_PAGES} fetched — resources beyond page ${MAX_PAGES} are not ` +
+        `listed. Locked plan ids are still verified individually.`,
+    );
+  }
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)),
+  );
+  return [first, ...rest].flatMap((r) => r.items);
+}
+
 /** List catalog products (GET /v1/catalogs/products), paginated. */
 export async function fetchPayPalProducts(
   token: string,
 ): Promise<LiveProduct[]> {
-  const MAX_PAGES = 10;
-  const collected: LiveProduct[] = [];
-  let page = 1;
-  let totalPages = 1;
-  do {
+  return fetchAllPages("products", async (page) => {
     const { data } = await paypalRequest<{
       products?: Array<{ id: string; name?: string }>;
       total_pages?: number;
     }>(`/v1/catalogs/products?page_size=20&page=${page}&total_required=true`, {
       token,
     });
-    for (const p of data.products ?? []) {
-      collected.push({ id: p.id, name: p.name ?? "" });
-    }
-    totalPages = data.total_pages ?? 1;
-    page++;
-  } while (page <= totalPages && page <= MAX_PAGES);
-  return collected;
+    return {
+      items: (data.products ?? []).map((p) => ({
+        id: p.id,
+        name: p.name ?? "",
+      })),
+      totalPages: data.total_pages ?? 1,
+    };
+  });
 }
 
 export interface CreatePlanInput {
@@ -485,17 +508,49 @@ export async function updatePayPalPlanPricing(
   );
 }
 
+/** Parse a raw API plan into the shape the diff engine compares. */
+function toLivePlan(p: PayPalPlan): LivePlan {
+  const regular =
+    p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
+    p.billing_cycles?.[0];
+  const trialCycle = p.billing_cycles?.find((c) => c.tenure_type === "TRIAL");
+  const price = parseFloat(regular?.pricing_scheme?.fixed_price?.value ?? "0");
+  const currency = regular?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
+  const interval = (regular?.frequency?.interval_unit ??
+    "MONTH") as BillingPlan["interval"];
+
+  let trial: LivePlan["trial"];
+  if (trialCycle) {
+    const unit = trialCycle.frequency?.interval_unit ?? "DAY";
+    const count = trialCycle.frequency?.interval_count ?? 0;
+    const perUnit =
+      unit === "DAY" ? 1 : unit === "WEEK" ? 7 : unit === "YEAR" ? 365 : 30;
+    trial = {
+      days: perUnit * count,
+      price: parseFloat(trialCycle.pricing_scheme?.fixed_price?.value ?? "0"),
+    };
+  }
+
+  return {
+    id: p.id,
+    name: p.name,
+    status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+    price,
+    currency,
+    interval,
+    intervalCount: regular?.frequency?.interval_count ?? 1,
+    ...(trial ? { trial } : {}),
+    ...(p.product_id ? { productId: p.product_id } : {}),
+  };
+}
+
 /**
  * Fetch plans as the diff engine needs them — including the TRIAL cycle, which
  * fetchPayPalPlans (dashboard-oriented) drops. Parses REGULAR for price /
  * currency / interval and TRIAL for the trial window.
  */
 export async function fetchCatalogPlans(token: string): Promise<LivePlan[]> {
-  const MAX_PAGES = 10;
-  const collected: PayPalPlan[] = [];
-  let page = 1;
-  let totalPages = 1;
-  do {
+  const collected = await fetchAllPages("plans", async (page) => {
     const { data } = await paypalRequest<{
       plans?: PayPalPlan[];
       total_pages?: number;
@@ -503,48 +558,31 @@ export async function fetchCatalogPlans(token: string): Promise<LivePlan[]> {
       token,
       headers: { Prefer: "return=representation" },
     });
-    collected.push(...(data.plans ?? []));
-    totalPages = data.total_pages ?? 1;
-    page++;
-  } while (page <= totalPages && page <= MAX_PAGES);
-
-  return collected.map((p): LivePlan => {
-    const regular =
-      p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
-      p.billing_cycles?.[0];
-    const trialCycle = p.billing_cycles?.find((c) => c.tenure_type === "TRIAL");
-    const price = parseFloat(
-      regular?.pricing_scheme?.fixed_price?.value ?? "0",
-    );
-    const currency =
-      regular?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
-    const interval = (regular?.frequency?.interval_unit ??
-      "MONTH") as BillingPlan["interval"];
-
-    let trial: LivePlan["trial"];
-    if (trialCycle) {
-      const unit = trialCycle.frequency?.interval_unit ?? "DAY";
-      const count = trialCycle.frequency?.interval_count ?? 0;
-      const perUnit =
-        unit === "DAY" ? 1 : unit === "WEEK" ? 7 : unit === "YEAR" ? 365 : 30;
-      trial = {
-        days: perUnit * count,
-        price: parseFloat(trialCycle.pricing_scheme?.fixed_price?.value ?? "0"),
-      };
-    }
-
-    return {
-      id: p.id,
-      name: p.name,
-      status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
-      price,
-      currency,
-      interval,
-      intervalCount: regular?.frequency?.interval_count ?? 1,
-      ...(trial ? { trial } : {}),
-      ...(p.product_id ? { productId: p.product_id } : {}),
-    };
+    return { items: data.plans ?? [], totalPages: data.total_pages ?? 1 };
   });
+  return collected.map(toLivePlan);
+}
+
+/**
+ * Fetch one plan by id (GET /v1/billing/plans/{id}), or null when it doesn't
+ * exist. Apply uses this to double-check a lockfile-recorded id that's absent
+ * from the paginated list before concluding "create" — the list truncates at
+ * MAX_PAGES, and a false "missing" would mint a duplicate plan.
+ */
+export async function fetchCatalogPlanById(
+  token: string,
+  planId: string,
+): Promise<LivePlan | null> {
+  try {
+    const { data } = await paypalRequest<PayPalPlan>(
+      `/v1/billing/plans/${encodeURIComponent(planId)}`,
+      { token },
+    );
+    return toLivePlan(data);
+  } catch (err) {
+    if (err instanceof PayPalApiError && err.status === 404) return null;
+    throw err;
+  }
 }
 
 // ─── Webhook Endpoints ────────────────────────────────────────────────────────

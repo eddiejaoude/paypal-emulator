@@ -22,13 +22,30 @@ STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
 
 Get credentials at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → **Apps & Credentials** → Sandbox tab. Restart Studio after editing `.env.local` — the setup wizard's final step live-checks whether the server actually picked them up.
 
+## One database file per environment
+
+Each mode keeps its own SQLite file in the data dir — `offline.db`, `sandbox.db`, and `live.db`. Switching modes just **switches files**, so it never destroys anything:
+
+- **Offline → Sandbox** points Studio at `sandbox.db` and shows your last-synced sandbox state immediately (subscribers included). It does **not** sync — click **Sync** when you want to refresh it.
+- **Sandbox → Offline** points Studio at `offline.db`, seeding the sample dataset only if that file is empty.
+
+This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Keeping sandbox data in its own file means a round trip (Sandbox → Offline → Sandbox) leaves it untouched.
+
+Because switching is non-destructive, the environment toggle is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings — it clears only the file for the mode you're currently in.
+
+Webhook deliveries are filed by what they **are**, not by what's on screen: a real delivery arriving through the tunnel is written to `sandbox.db` (or `live.db`) even if the UI happens to be in offline mode, so it's never misfiled.
+
+What's shared across environments lives outside the database, in `.studio/state.json`: the active mode flag and settings such as the sync window.
+
+> Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost.
+
 ## Sample data implies offline
 
-Clicking **Load sample data** forces offline mode _even when real credentials are set_, so a demo can never fire a real API call. The badge and sync chip turn violet ("Mock data"), and the emulator turns on. Open the sync menu and click **Sync real data** to switch back — syncing removes every sample record and disables the emulator.
+Clicking **Load sample data** switches to offline mode _even when real credentials are set_, so a demo can never fire a real API call. The badge and sync chip turn violet ("Mock data"), and the emulator turns on. Switch the environment toggle to **Sandbox** (or click **Sync**) to go back to real data — your sample data stays in `offline.db` for next time.
 
 ## Syncing
 
-**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into a local SQLite database at `.studio/events.db`. Synced rows are **reporting transactions, not Orders v2 objects** — their ids are transaction/capture ids (Orders v2 has no list-all endpoint), and Studio only links a row to an order when PayPal reports a genuine order reference (`paypal_reference_id_type: ODR`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.studio/sandbox.db`). Synced rows are **reporting transactions, not Orders v2 objects** — their ids are transaction/capture ids (Orders v2 has no list-all endpoint), and Studio only links a row to an order when PayPal reports a genuine order reference (`paypal_reference_id_type: ODR`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
 
 ## Offline → sandbox: the same code
 

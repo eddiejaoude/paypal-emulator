@@ -1057,12 +1057,20 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     return unprocessable("INVALID_PARAMETER_VALUE", "name is required.");
   }
 
-  // Real PayPal ties every plan to a product and 422s an unknown product_id.
-  // Validating it here keeps catalog-as-code honest: a plan that applies
-  // offline because its product was created first also applies on sandbox.
+  // Real PayPal REQUIRES product_id on plan create and 422s when it's missing
+  // or unknown. Enforcing both here keeps the offline→sandbox promise honest:
+  // a plan-create that succeeds offline also succeeds on sandbox.
   const productId =
-    typeof body.product_id === "string" ? body.product_id : undefined;
-  if (productId && !(await getProductById(productId))) {
+    typeof body.product_id === "string" && body.product_id.trim()
+      ? body.product_id
+      : undefined;
+  if (!productId) {
+    return unprocessable(
+      "MISSING_REQUIRED_PARAMETER",
+      "product_id is required. Create the product first via POST /v1/catalogs/products, then reference its id.",
+    );
+  }
+  if (!(await getProductById(productId))) {
     return unprocessable(
       "INVALID_RESOURCE_ID",
       `Product ${productId} does not exist. Create it first via POST /v1/catalogs/products.`,
@@ -1207,9 +1215,16 @@ async function handleCreateProduct(body: Json): Promise<EmulatorResponse> {
 
   // PayPal honors a caller-supplied product id (or generates a PROD-… one),
   // so the emulator does too — catalog-as-code sets a stable id derived from
-  // the product key, identical across every environment.
+  // the product key, identical across every environment. PayPal's documented
+  // constraint on a supplied id is length (6–50); enforce it for parity.
   const suppliedId =
     typeof body.id === "string" && body.id.trim() ? body.id.trim() : null;
+  if (suppliedId && (suppliedId.length < 6 || suppliedId.length > 50)) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "id must be 6–50 characters when supplied.",
+    );
+  }
 
   const product: Product = {
     id: suppliedId ?? `PROD-${randomId(12)}`,

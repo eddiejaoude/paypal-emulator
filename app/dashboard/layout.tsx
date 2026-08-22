@@ -7,6 +7,7 @@ import {
   getClientId,
   hasSecret,
   isOffline,
+  forcedOfflineByEnv,
 } from "@/lib/env";
 import { getAllSyncMeta } from "@/lib/sync-store";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
@@ -214,11 +215,12 @@ export default async function DashboardLayout({
   const activityItems = await getActivityItems();
 
   // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when the
-  // mode isn't pinned: credentials must be present, and PAYPAL_ENVIRONMENT must
-  // not force offline or live. Otherwise it renders a locked badge that says why.
+  // mode isn't pinned. Switchability is derived from forcedOfflineByEnv() —
+  // the SAME rule the database-file resolver uses — so the toggle can never
+  // disagree with where reads and writes actually go.
   const forcedOfflineEnv = process.env.PAYPAL_ENVIRONMENT === "offline";
   const isLiveEnv = environment === "live";
-  const envSwitchable = credentialsOk && !forcedOfflineEnv && !isLiveEnv;
+  const envSwitchable = !forcedOfflineByEnv() && !isLiveEnv;
   const envLockReason = envSwitchable
     ? undefined
     : isLiveEnv

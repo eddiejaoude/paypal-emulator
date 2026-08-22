@@ -510,7 +510,7 @@ export default async function SettingsPage() {
             />
             <div className="rounded-lg border border-red-900/30 bg-zinc-900 divide-y divide-red-900/20">
               <div className="px-4 py-4">
-                <ResetButton eventCount={eventCount} />
+                <ResetButton eventCount={eventCount} mode={mode} />
               </div>
             </div>
           </section>

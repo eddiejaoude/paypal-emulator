@@ -41,7 +41,12 @@ export function lockfilePath(): string {
   );
 }
 
-/** Read + parse the lockfile, or an empty one if it's missing/unreadable. */
+/**
+ * Read + parse the lockfile. A MISSING file is a normal state (never applied
+ * to sandbox yet) and reads as empty. A CORRUPT file throws: treating it as
+ * empty would make the next sandbox apply re-create every plan as a duplicate
+ * — plans can never be deleted in PayPal, so that pollution is permanent.
+ */
 export async function readLockfile(): Promise<Lockfile> {
   let text: string;
   try {
@@ -49,18 +54,20 @@ export async function readLockfile(): Promise<Lockfile> {
   } catch {
     return emptyLockfile();
   }
+  let parsed: Partial<Lockfile>;
   try {
-    const parsed = JSON.parse(text) as Partial<Lockfile>;
-    return {
-      version: typeof parsed.version === "number" ? parsed.version : 1,
-      plans:
-        parsed.plans && typeof parsed.plans === "object" ? parsed.plans : {},
-    };
+    parsed = JSON.parse(text) as Partial<Lockfile>;
   } catch {
-    // A corrupt lockfile shouldn't wedge apply — treat it as empty and let the
-    // next apply rewrite it.
-    return emptyLockfile();
+    throw new Error(
+      `${lockfilePath()} is corrupt (not valid JSON). Restore it from git or ` +
+        `fix it by hand — refusing to treat it as empty, because that would ` +
+        `re-create every sandbox plan as a duplicate on the next apply.`,
+    );
   }
+  return {
+    version: typeof parsed.version === "number" ? parsed.version : 1,
+    plans: parsed.plans && typeof parsed.plans === "object" ? parsed.plans : {},
+  };
 }
 
 /** Write the lockfile as pretty JSON (stable key order for clean diffs). */

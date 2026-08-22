@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { PayPalEnvironment } from "@/types";
-import { getDataSource } from "@/lib/sync-store";
+import { resolveDbEnv } from "@/lib/state-store";
 
 /** Where Studio runs in dev — used to build the local emulator URL. */
 const DEFAULT_PORT = "2999";
@@ -37,18 +37,16 @@ export function forcedOfflineByEnv(): boolean {
  *
  * Offline when the environment forces it (no credentials), OR when the persisted
  * data source is "mock" — so loading sample data behaves exactly like having no
- * credentials, even when real keys are present. Async because it reads the
- * persisted data-source flag.
+ * credentials, even when real keys are present. Async to preserve the previous
+ * (DB-backed) signature; the resolution itself is a synchronous state read.
  */
 export async function isOffline(): Promise<boolean> {
-  if (forcedOfflineByEnv()) return true;
-  return (await getDataSource()) === "mock";
+  return resolveDbEnv() === "offline";
 }
 
-/** Resolve the current operating mode. */
+/** Resolve the current operating mode. Also names the active database file. */
 export async function getMode(): Promise<StudioMode> {
-  if (await isOffline()) return "offline";
-  return process.env.PAYPAL_ENVIRONMENT === "live" ? "live" : "sandbox";
+  return resolveDbEnv();
 }
 
 /** Returns the configured environment (defaults to sandbox for safety). */

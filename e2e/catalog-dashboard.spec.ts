@@ -80,7 +80,15 @@ test.describe("Catalog dashboard", () => {
     await expect(page.getByText("23", { exact: true })).toBeVisible(); // added
     await expect(page.getByText("20", { exact: true })).toBeVisible(); // removed
 
-    // Save persists it (to the throwaway STUDIO_CATALOG_FILE in e2e).
+    // Save persists it (to the throwaway STUDIO_CATALOG_FILE in e2e). Apply
+    // and the page READ that file too, so the edit is now the live catalog.
+    await expect(saveBtn).toBeEnabled();
+    await saveBtn.click();
+    await expect(page.getByText(/Saved to paypal\.catalog\.ts/)).toBeVisible();
+
+    // Restore the committed price and save again, so later tests (and the
+    // catalog API spec) diff against the canonical catalog.
+    await usdPrice.fill("20");
     await expect(saveBtn).toBeEnabled();
     await saveBtn.click();
     await expect(page.getByText(/Saved to paypal\.catalog\.ts/)).toBeVisible();

@@ -30,6 +30,29 @@ function errorBody(name: string, message: string, status: number) {
   return NextResponse.json({ name, message }, { status });
 }
 
+/**
+ * CSRF guard for the mutating actions: browsers attach an Origin header to
+ * cross-origin POSTs, so an Origin that doesn't match the host we were
+ * addressed as is a drive-by page (or LAN neighbour) trying to trigger an
+ * apply. Non-browser clients — the catalog CLI, curl — send no Origin and
+ * pass. Same-origin dashboard fetches (if ever added) pass too.
+ */
+function crossOriginBlock(req: Request): NextResponse | null {
+  const origin = req.headers.get("origin");
+  if (!origin) return null;
+  const host = req.headers.get("host");
+  try {
+    if (new URL(origin).host === host) return null;
+  } catch {
+    // Unparseable Origin — treat as cross-origin.
+  }
+  return errorBody(
+    "CATALOG_FORBIDDEN_ORIGIN",
+    "Cross-origin requests to the catalog control endpoint are not allowed.",
+    403,
+  );
+}
+
 /** Reject when the CLI's `env` argument doesn't match Studio's running mode. */
 async function envMismatch(
   requested: string | null,
@@ -73,6 +96,8 @@ export async function POST(req: Request, ctx: Ctx): Promise<NextResponse> {
   if (action !== "plan" && action !== "apply") {
     return errorBody("NOT_FOUND", `Unknown catalog action "${action}".`, 404);
   }
+  const forbidden = crossOriginBlock(req);
+  if (forbidden) return forbidden;
 
   let requested: string | null = null;
   try {

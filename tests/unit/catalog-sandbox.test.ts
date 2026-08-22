@@ -25,6 +25,11 @@ const h = vi.hoisted(() => ({
     trial?: { days: number; price: number };
   }>,
   seq: { n: 0 },
+  // Ids hidden from the LIST fetch (simulating pagination truncation) but
+  // still resolvable by direct GET.
+  hiddenFromList: new Set<string>(),
+  // When > 0, createPayPalPlan succeeds this many times then throws.
+  failAfterCreates: { n: Infinity },
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -36,7 +41,12 @@ vi.mock("@/lib/paypal-api", () => ({
   getPayPalToken: async () => "TOKEN",
   fetchPayPalProducts: async () =>
     h.products.map((p) => ({ id: p.id, name: p.name })),
-  fetchCatalogPlans: async () => h.plans.map((p) => ({ ...p })),
+  fetchCatalogPlans: async () =>
+    h.plans.filter((p) => !h.hiddenFromList.has(p.id)).map((p) => ({ ...p })),
+  fetchCatalogPlanById: async (_t: string, id: string) => {
+    const p = h.plans.find((x) => x.id === id);
+    return p ? { ...p } : null;
+  },
   createPayPalProduct: async (
     _t: string,
     input: { id: string; name: string },
@@ -55,6 +65,10 @@ vi.mock("@/lib/paypal-api", () => ({
       trial?: { days: number; price: number };
     },
   ) => {
+    if (h.failAfterCreates.n <= 0) {
+      throw new Error("simulated network failure mid-apply");
+    }
+    h.failAfterCreates.n--;
     // PayPal assigns the id and ignores any we send — the crux of Phase 3.
     const id = `P-SBX-${++h.seq.n}`;
     h.plans.push({
@@ -147,5 +161,50 @@ describe("sandbox apply (mocked PayPal)", () => {
     expect(h.plans.find((x) => x.id === id)!.price).toBe(p.price);
     const lock2 = await readLockfile();
     expect(getPlanId(lock2, "sandbox", p.key)).toBe(id);
+  });
+
+  it("verifies a locked plan missing from the list by GET — no duplicate", async () => {
+    // Simulate pagination truncation: the plan exists but the list omits it.
+    const p = desired.plans[0];
+    const lock = await readLockfile();
+    const id = getPlanId(lock, "sandbox", p.key)!;
+    h.hiddenFromList.add(id);
+
+    const { diff } = await planCatalog();
+    // Verified individually, so it must NOT be classified as a create.
+    expect(
+      diff.changes.some((c) => c.kind === "plan-create" && c.key === p.key),
+    ).toBe(false);
+
+    const before = h.plans.length;
+    await applyCatalog();
+    expect(h.plans.length).toBe(before); // nothing re-created
+    h.hiddenFromList.clear();
+  });
+
+  it("keeps ids captured before a mid-apply failure (incremental lockfile)", async () => {
+    // Start over: empty environment, empty lockfile → every plan is a create.
+    h.plans.length = 0;
+    rmSync(DIR, { recursive: true, force: true });
+
+    // First create succeeds, then the network "fails".
+    h.failAfterCreates.n = 1;
+    await expect(applyCatalog()).rejects.toThrow(/simulated network failure/);
+
+    // The one id PayPal already assigned survived into the lockfile.
+    const lock = await readLockfile();
+    const captured = desired.plans
+      .map((p) => getPlanId(lock, "sandbox", p.key))
+      .filter(Boolean);
+    expect(captured).toHaveLength(1);
+
+    // Recovery: the next apply creates only the remaining plans — the captured
+    // one is not minted again as a duplicate.
+    h.failAfterCreates.n = Infinity;
+    const res = await applyCatalog();
+    expect(res.applied.filter((a) => a.action === "create-plan")).toHaveLength(
+      desired.plans.length - 1,
+    );
+    expect(h.plans.length).toBe(desired.plans.length);
   });
 });

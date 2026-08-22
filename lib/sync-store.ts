@@ -1,16 +1,18 @@
 /**
- * Sync store — SQLite-backed storage for PayPal-synced data and sync metadata.
+ * Sync store — SQLite-backed storage for PayPal-synced data and sync metadata,
+ * against the CURRENT environment's database file (see lib/db.ts's getDb()).
  *
  * Pattern:
  *   - lib/paypal.ts checks these tables first, falls back to mock if empty
  *   - Sync Server Actions call replace* functions to populate
- *   - clearAllSyncedData() returns pages to mock mode
+ *   - each environment (offline / sandbox / live) has its own file, so
+ *     switching modes swaps files instead of wiping shared state
  */
 
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { db, ensureSchema } from "./db";
+import { getDb } from "./db";
 import type {
   Order,
   BillingPlan,
@@ -88,7 +90,7 @@ const ALL_TYPES: SyncDataType[] = [
 
 /** Returns sync status for all four data types, including never-synced ones. */
 export async function getAllSyncMeta(): Promise<SyncMeta[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(`SELECT * FROM sync_meta`);
   const map = new Map<string, SyncMeta>();
   for (const row of result.rows) {
@@ -110,7 +112,7 @@ export async function setSyncMeta(
   dataType: SyncDataType,
   recordCount: number,
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO sync_meta (data_type, last_synced, record_count)
           VALUES (?, ?, ?)`,
@@ -120,7 +122,7 @@ export async function setSyncMeta(
 
 /** Returns true if at least one sync has ever been completed. */
 export async function hasSynced(): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT 1 FROM sync_meta WHERE last_synced IS NOT NULL LIMIT 1`,
   );
@@ -129,92 +131,32 @@ export async function hasSynced(): Promise<boolean> {
 
 /** Wipe all sync timestamps — pages return to mock data. */
 export async function clearSyncMeta(): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute(`DELETE FROM sync_meta`);
 }
 
-// ─── Config ───────────────────────────────────────────────────────────────────
-
-/** Read a studio config value, returning defaultValue if not set. */
-export async function getConfig(
-  key: string,
-  defaultValue: string,
-): Promise<string> {
-  await ensureSchema();
-  const result = await db.execute({
-    sql: `SELECT value FROM studio_config WHERE key = ? LIMIT 1`,
-    args: [key],
-  });
-  return result.rows[0] ? String(result.rows[0].value) : defaultValue;
-}
-
-/** Upsert a studio config key/value pair. */
-export async function setConfig(key: string, value: string): Promise<void> {
-  await ensureSchema();
-  await db.execute({
-    sql: `INSERT OR REPLACE INTO studio_config (key, value) VALUES (?, ?)`,
-    args: [key, value],
-  });
-}
-
-// ─── Data source ────────────────────────────────────────────────────────────
+// ─── Config, data source & tunnel state (shared, not per-environment) ────────
 //
-// Which dataset the dashboard + emulator are pointed at. "mock" forces offline
-// behaviour even when credentials are present (so loading sample data never
-// fires real API calls); "real" means use the live PayPal credentials. Unset
-// falls back to credential-based detection.
+// These moved OUT of the database into the shared state file (lib/state-store):
+// the data source decides which DB file to open, so it can't live inside one;
+// and settings like the sync window are shared across all environments. Re-
+// exported here so existing importers keep their `@/lib/sync-store` path.
 
-export type DataSource = "mock" | "real";
-
-/** Returns the persisted data source, or null if it has never been set. */
-export async function getDataSource(): Promise<DataSource | null> {
-  const v = await getConfig("data_source", "");
-  return v === "mock" || v === "real" ? v : null;
-}
-
-/** Persist the active data source. */
-export async function setDataSource(value: DataSource): Promise<void> {
-  await setConfig("data_source", value);
-}
-
-// ─── Studio-owned tunnel webhooks ─────────────────────────────────────────────
-//
-// Ids of the PayPal webhook endpoints Studio itself registered for its
-// Quick Tunnel, persisted so cleanup across restarts can prove ownership.
-// Cleanup must NEVER key off the URL shape (*.trycloudflare.com) alone —
-// teammates and other tools use Quick Tunnels against the same PayPal app,
-// and deleting their endpoints breaks them silently.
-
-const TUNNEL_WEBHOOKS_KEY = "studio_tunnel_webhook_ids";
-
-export async function getOwnedTunnelWebhookIds(): Promise<string[]> {
-  const v = await getConfig(TUNNEL_WEBHOOKS_KEY, "[]");
-  try {
-    const arr: unknown = JSON.parse(v);
-    return Array.isArray(arr) ? arr.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function addOwnedTunnelWebhookId(id: string): Promise<void> {
-  const ids = await getOwnedTunnelWebhookIds();
-  if (!ids.includes(id)) ids.push(id);
-  await setConfig(TUNNEL_WEBHOOKS_KEY, JSON.stringify(ids));
-}
-
-export async function removeOwnedTunnelWebhookId(id: string): Promise<void> {
-  const ids = await getOwnedTunnelWebhookIds();
-  await setConfig(
-    TUNNEL_WEBHOOKS_KEY,
-    JSON.stringify(ids.filter((x) => x !== id)),
-  );
-}
+export {
+  getConfig,
+  setConfig,
+  getDataSource,
+  setDataSource,
+  getOwnedTunnelWebhookIds,
+  addOwnedTunnelWebhookId,
+  removeOwnedTunnelWebhookId,
+  type DataSource,
+} from "./state-store";
 
 // ─── Transactions ─────────────────────────────────────────────────────────────
 
 export async function hasSyncedTransactions(): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'transactions' LIMIT 1`,
   );
@@ -222,7 +164,7 @@ export async function hasSyncedTransactions(): Promise<boolean> {
 }
 
 export async function replaceTransactions(orders: Order[]): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   // One batch = one transaction: readers never see a half-replaced table,
   // and a mid-sync failure rolls back to the previous dataset.
   await db.batch(
@@ -279,7 +221,7 @@ function rowToOrder(row: Row): Order {
 }
 
 export async function getSyncedTransactions(): Promise<Order[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT ${ORDER_COLUMNS} FROM synced_transactions ORDER BY created_at DESC`,
   );
@@ -289,7 +231,7 @@ export async function getSyncedTransactions(): Promise<Order[]> {
 /** True if the transactions table has at least one row — a cheap emptiness
  * probe (no full scan) for the offline seed self-heal. */
 export async function hasAnyTransactions(): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(`SELECT 1 FROM synced_transactions LIMIT 1`);
   return result.rows.length > 0;
 }
@@ -335,7 +277,7 @@ export async function getTransactionsPage(
   offset: number,
   filters: TransactionFilters = {},
 ): Promise<Order[]> {
-  await ensureSchema();
+  const db = await getDb();
   const { where, args } = transactionWhere(filters);
   const result = await db.execute({
     sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions ${where}
@@ -349,7 +291,7 @@ export async function getTransactionsPage(
 export async function countTransactions(
   filters: TransactionFilters = {},
 ): Promise<number> {
-  await ensureSchema();
+  const db = await getDb();
   const { where, args } = transactionWhere(filters);
   const result = await db.execute({
     sql: `SELECT COUNT(*) AS count FROM synced_transactions ${where}`,
@@ -379,7 +321,7 @@ export async function getTransactionAggregates(): Promise<{
   revenue: CurrencyBreakdown[];
   completedPayments: number;
 }> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT
        currency,
@@ -417,7 +359,7 @@ export async function getTransactionAggregates(): Promise<{
  * appear in Studio alongside the seeded sample data.
  */
 export async function insertTransaction(order: Order): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_transactions
             (id, status, amount, currency, fee, paypal_order_id, refunded_amount, customer, customer_name, created_at, intent, raw)
@@ -441,7 +383,7 @@ export async function insertTransaction(order: Order): Promise<void> {
 
 /** Look up a single transaction by id, or null if it doesn't exist. */
 export async function getTransactionById(id: string): Promise<Order | null> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions WHERE id = ? LIMIT 1`,
     args: [id],
@@ -455,7 +397,7 @@ export async function setTransactionStatus(
   id: string,
   status: Order["status"],
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `UPDATE synced_transactions SET status = ? WHERE id = ?`,
     args: [status, id],
@@ -468,7 +410,7 @@ export async function setTransactionRefund(
   refundedAmount: number,
   status: Order["status"],
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `UPDATE synced_transactions SET refunded_amount = ?, status = ? WHERE id = ?`,
     args: [refundedAmount, status, id],
@@ -478,7 +420,7 @@ export async function setTransactionRefund(
 // ─── Plans ────────────────────────────────────────────────────────────────────
 
 export async function hasSyncedPlans(): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'plans' LIMIT 1`,
   );
@@ -486,7 +428,7 @@ export async function hasSyncedPlans(): Promise<boolean> {
 }
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   // Atomic swap — see replaceTransactions.
   await db.batch(
     [
@@ -519,7 +461,7 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
 }
 
 export async function getSyncedPlans(): Promise<BillingPlan[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT id, name, description, price, currency, interval_unit,
             interval_count, subscribers, status, trial_price, trial_days,
@@ -550,7 +492,7 @@ export async function getSyncedPlans(): Promise<BillingPlan[]> {
 
 /** Insert a single plan (emulator plan-create endpoint). */
 export async function insertPlan(plan: BillingPlan): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_plans
             (id, name, description, price, currency,
@@ -577,7 +519,7 @@ export async function insertPlan(plan: BillingPlan): Promise<void> {
 
 /** Set a plan's price in place (backs the update-pricing-schemes endpoint). */
 export async function setPlanPrice(id: string, price: number): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `UPDATE synced_plans SET price = ? WHERE id = ?`,
     args: [price, id],
@@ -590,7 +532,7 @@ export async function setPlanPrice(id: string, price: number): Promise<void> {
 // them and validate that a plan-create references a product that exists.
 
 export async function getSyncedProducts(): Promise<Product[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT id, name, description, type, category, created_at
      FROM synced_products ORDER BY created_at DESC`,
@@ -609,7 +551,7 @@ export async function getSyncedProducts(): Promise<Product[]> {
 
 /** Look up a single product by id, or null. */
 export async function getProductById(id: string): Promise<Product | null> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT id, name, description, type, category, created_at
           FROM synced_products WHERE id = ? LIMIT 1`,
@@ -630,7 +572,7 @@ export async function getProductById(id: string): Promise<Product | null> {
 
 /** Insert (or replace) a single product. */
 export async function insertProduct(product: Product): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_products
             (id, name, description, type, category, created_at, raw)
@@ -650,7 +592,7 @@ export async function insertProduct(product: Product): Promise<void> {
 // ─── Webhook endpoints ────────────────────────────────────────────────────────
 
 export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'webhook_endpoints' LIMIT 1`,
   );
@@ -660,7 +602,7 @@ export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
 export async function replaceWebhookEndpoints(
   endpoints: WebhookEndpoint[],
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   // Atomic swap — see replaceTransactions.
   await db.batch(
     [
@@ -682,7 +624,7 @@ export async function replaceWebhookEndpoints(
 }
 
 export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT id, url, events, created_at
      FROM synced_webhook_endpoints ORDER BY created_at DESC`,
@@ -701,7 +643,7 @@ export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
 export async function insertWebhookEndpoint(
   endpoint: WebhookEndpoint,
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_webhook_endpoints (id, url, events, created_at, raw)
           VALUES (?, ?, ?, ?, ?)`,
@@ -717,7 +659,7 @@ export async function insertWebhookEndpoint(
 
 /** Remove a single endpoint from the local cache (after deleting it in PayPal). */
 export async function removeWebhookEndpoint(id: string): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `DELETE FROM synced_webhook_endpoints WHERE id = ?`,
     args: [id],
@@ -749,7 +691,7 @@ function rowToSubscriber(row: Row): Subscriber {
 
 /** All subscribers newest-first, optionally capped (LIMIT in SQL). */
 export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = limit
     ? await db.execute({
         sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
@@ -766,7 +708,7 @@ export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
 export async function getSubscribersByEmail(
   email: string,
 ): Promise<Subscriber[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
           WHERE email = ? ORDER BY created_at DESC`,
@@ -779,7 +721,7 @@ export async function getSubscribersByEmail(
 export async function getSubscriberById(
   id: string,
 ): Promise<Subscriber | null> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT ${SUBSCRIBER_COLUMNS}
           FROM subscribers WHERE id = ? LIMIT 1`,
@@ -790,14 +732,14 @@ export async function getSubscriberById(
 }
 
 export async function hasSubscribers(): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);
   return result.rows.length > 0;
 }
 
 /** Number of subscribers currently in ACTIVE status. */
 export async function countActiveSubscribers(): Promise<number> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT COUNT(*) AS count FROM subscribers WHERE status = 'ACTIVE'`,
   );
@@ -806,7 +748,7 @@ export async function countActiveSubscribers(): Promise<number> {
 
 /** Insert or update a subscriber record from a webhook event. */
 export async function upsertSubscriber(sub: Subscriber): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
@@ -833,7 +775,7 @@ export async function setSubscriberTrialEnd(
   id: string,
   trialEndsAt: string | null,
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `UPDATE subscribers SET trial_ends_at = ? WHERE id = ?`,
     args: [trialEndsAt, id],
@@ -845,7 +787,7 @@ export async function updateSubscriberPlan(
   id: string,
   plan: { planId: string; planName: string; amount: number; currency: string },
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `UPDATE subscribers
           SET plan_id = ?, plan_name = ?, amount = ?, currency = ?
@@ -860,7 +802,7 @@ export async function updateSubscriberStatus(
   status: Subscriber["status"],
   nextBillingDate?: string,
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   if (nextBillingDate) {
     await db.execute({
       sql: `UPDATE subscribers SET status = ?, next_billing_date = ? WHERE id = ?`,
@@ -872,11 +814,6 @@ export async function updateSubscriberStatus(
       args: [status, id],
     });
   }
-}
-
-export async function clearSubscribers(): Promise<void> {
-  await ensureSchema();
-  await db.execute(`DELETE FROM subscribers`);
 }
 
 // ─── Customers (SQL-side join of transactions + subscribers) ─────────────────
@@ -905,7 +842,7 @@ const CUSTOMER_EMAILS_CTE = `
   )`;
 
 export async function countCustomers(): Promise<number> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `${CUSTOMER_EMAILS_CTE} SELECT COUNT(DISTINCT email) AS count FROM people`,
   );
@@ -916,7 +853,7 @@ export async function getCustomerSummariesPage(
   limit: number,
   offset: number,
 ): Promise<CustomerSummary[]> {
-  await ensureSchema();
+  const db = await getDb();
 
   const pageResult = await db.execute({
     sql: `${CUSTOMER_EMAILS_CTE}
@@ -992,7 +929,7 @@ export async function getCustomerRecords(email: string): Promise<{
   orders: Order[];
   subscribers: Subscriber[];
 }> {
-  await ensureSchema();
+  const db = await getDb();
   const [txResult, subscribers] = await Promise.all([
     db.execute({
       sql: `SELECT ${ORDER_COLUMNS} FROM synced_transactions
@@ -1017,7 +954,7 @@ export interface SyncRun {
 }
 
 export async function addSyncRun(run: SyncRun): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO sync_runs
             (id, started_at, finished_at, success, error, counts, kind)
@@ -1035,7 +972,7 @@ export async function addSyncRun(run: SyncRun): Promise<void> {
 }
 
 export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
     args: [limit],
@@ -1055,41 +992,23 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
   );
 }
 
-// ─── Clear all ────────────────────────────────────────────────────────────────
+// ─── Reset this environment ────────────────────────────────────────────────
 
 /**
- * Wipe all synced PayPal data, subscribers, and sync timestamps.
- * Pages automatically return to mock data after this.
- * Does NOT touch webhook_events, sync_runs, or studio_config.
- */
-export async function clearAllSyncedData(): Promise<void> {
-  await ensureSchema();
-  await db.batch(
-    [
-      `DELETE FROM synced_transactions`,
-      `DELETE FROM synced_plans`,
-      `DELETE FROM synced_products`,
-      `DELETE FROM synced_webhook_endpoints`,
-      `DELETE FROM subscribers`,
-      `DELETE FROM sync_meta`,
-    ],
-    "write",
-  );
-}
-
-/**
- * Factory reset — one transaction wiping every table Studio owns, returning
- * .studio/events.db to its first-boot state: synced data, subscribers, sync
- * timestamps, received webhook events, sync history, and saved settings
- * (data source flag, sync window). Backs the Settings "Reset all data"
- * button, whose confirm promises to delete everything.
+ * Reset the CURRENT environment's data — one transaction wiping every table its
+ * database file owns, returning it to first-boot state: synced data,
+ * subscribers, sync timestamps, received webhook events, sync history,
+ * disputes, and recorded API requests. Backs the Settings "Reset all data"
+ * button.
  *
- * After a reset, offline mode self-heals by reseeding the sample dataset on
- * the next page load; with credentials set, Studio returns to the
- * never-synced state.
+ * Scoped to one environment by design (getDb resolves the active file), so
+ * resetting offline never touches sandbox subscribers and vice versa. Shared
+ * settings in state.json (sync window, data source) are left intact. After a
+ * reset, offline mode self-heals by reseeding the sample dataset on the next
+ * page load; a real environment returns to the never-synced state.
  */
 export async function resetAllStudioData(): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.batch(
     [
       `DELETE FROM synced_transactions`,
@@ -1102,7 +1021,6 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM sync_runs`,
       `DELETE FROM disputes`,
       `DELETE FROM api_logs`,
-      `DELETE FROM studio_config`,
     ],
     "write",
   );

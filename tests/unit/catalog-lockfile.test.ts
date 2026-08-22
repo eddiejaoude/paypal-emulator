@@ -51,10 +51,11 @@ describe("lockfile read/write", () => {
     expect(getPlanId(read, "sandbox", "pro-monthly@EUR")).toBe("P-EUR");
   });
 
-  it("treats a corrupt lockfile as empty (never wedges apply)", async () => {
+  it("throws on a corrupt lockfile instead of treating it as empty", async () => {
+    // An "empty" read here would make the next sandbox apply re-create every
+    // plan as a permanent duplicate — fail loudly with a fixable message.
     mkdirSync(DIR, { recursive: true });
     writeFileSync(lockfilePath(), "{ not json", "utf8");
-    const lock = await readLockfile();
-    expect(lock).toEqual({ version: 1, plans: {} });
+    await expect(readLockfile()).rejects.toThrow(/corrupt/);
   });
 });

@@ -21,7 +21,7 @@ import {
   type CatalogDiff,
   type LiveState,
 } from "@/lib/catalog/diff";
-import catalog from "@/paypal.catalog";
+import { loadCatalogInput } from "@/lib/catalog/load";
 
 export type CatalogStatus =
   | "in-sync"
@@ -49,6 +49,9 @@ export interface CatalogView {
 
 export async function loadCatalogView(): Promise<CatalogView> {
   const mode = await getMode();
+  // The catalog as it stands ON DISK — a dashboard Save is visible on the next
+  // render even under `next start`, where the compiled import would be stale.
+  const catalog = await loadCatalogInput();
   const code = catalogToCode(catalog);
 
   let normalized: NormalizedCatalog;

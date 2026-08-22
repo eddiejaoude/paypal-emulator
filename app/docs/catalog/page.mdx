@@ -130,6 +130,37 @@ The **Catalog** page mirrors the CLI and adds a form:
 - **Save** writes the file; **Copy** hands you the code to paste into a PR yourself.
 - **Apply** reconciles the environment, exactly like the CLI.
 
+## CI: fail the build on drift
+
+`catalog:status` exits non-zero when the environment has drifted from the file (or an immutable change is blocked), so a workflow can gate on it. Studio itself must be running — build it once and start it against the offline emulator:
+
+```yaml
+# .github/workflows/catalog-drift.yml
+name: catalog-drift
+on: [pull_request]
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    env:
+      PAYPAL_ENVIRONMENT: offline # emulator only — no credentials in CI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - name: Start Studio
+        run: npx next start -p 2999 &
+      - name: Wait for Studio
+        run: |
+          node -e "(async()=>{for(let i=0;i<60;i++){try{await fetch('http://127.0.0.1:2999');process.exit(0)}catch{}await new Promise(r=>setTimeout(r,1000))}process.exit(1)})()"
+      - run: npm run catalog:apply -- offline # seed the throwaway emulator
+      - run: npm run catalog:status -- offline
+```
+
+Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. Point the same two commands at `sandbox` (with credentials in secrets) to gate on real sandbox drift instead.
+
 ## Not yet
 
 - **Live apply** is intentionally disabled — a browser session (or the CLI) can't mutate production without the revision flow and CI safeguards of a later phase. The resolver and lockfile are ready for it.

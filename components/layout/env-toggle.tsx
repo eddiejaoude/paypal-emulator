@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { syncAll, loadMockData } from "@/app/actions/sync";
+import { switchToSandbox, loadMockData } from "@/app/actions/sync";
 
 type Mode = "offline" | "sandbox" | "live";
 
@@ -32,15 +32,15 @@ const LABEL: Record<Mode, string> = {
 
 /**
  * The sidebar's environment control. When the mode is switchable it flips
- * Offline ⇄ Sandbox in one place (reusing the sync actions underneath), with a
- * short confirm because each direction reshapes the dashboard's data. When it
- * isn't (no credentials, or PAYPAL_ENVIRONMENT pins the mode), it stays a
- * read-only badge with a tooltip explaining why.
+ * Offline ⇄ Sandbox in one click. Switching is non-destructive — each
+ * environment keeps its own database file, so Sandbox lands on its last-synced
+ * state immediately (offer a Sync to refresh) and Offline shows its sample
+ * data; neither wipes the other. When the mode is pinned (no credentials, or
+ * PAYPAL_ENVIRONMENT forces it), it stays a read-only badge with a tooltip.
  */
 export function EnvToggle({ mode, switchable, lockReason }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const target: Mode = mode === "offline" ? "sandbox" : "offline";
@@ -50,15 +50,14 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
     startTransition(async () => {
       try {
         if (mode === "offline") {
-          const res = await syncAll();
+          const res = await switchToSandbox();
           if (!res.success) {
-            setError(res.error ?? "Sync failed");
+            setError(res.error ?? "Switch failed");
             return;
           }
         } else {
           await loadMockData();
         }
-        setConfirming(false);
         router.refresh();
         // Nudge the sync chip + activity feed to re-fetch.
         window.dispatchEvent(new Event("paypal:synced"));
@@ -70,6 +69,7 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
 
   const badge = (
     <span
+      data-testid="env-badge"
       className={`flex items-center gap-1.5 font-mono text-xs font-medium ${TEXT[mode]}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${DOT[mode]}`} />
@@ -77,7 +77,9 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
     </span>
   );
 
-  // Locked — read-only badge with an explanation.
+  // Locked — read-only badge with an explanation. The reason is also rendered
+  // as screen-reader text: a title attribute alone is invisible to keyboard
+  // and assistive-tech users.
   if (!switchable) {
     return (
       <div
@@ -85,61 +87,38 @@ export function EnvToggle({ mode, switchable, lockReason }: Props) {
         title={lockReason}
       >
         <span className="text-xs text-zinc-500">Environment</span>
+        {lockReason && <span className="sr-only">{lockReason}</span>}
         {badge}
       </div>
     );
   }
 
-  // Confirm step — each direction reshapes the data.
-  if (confirming) {
-    return (
-      <div className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2.5">
-        <p className="text-[11px] leading-relaxed text-zinc-400">
-          {mode === "offline"
-            ? "Switch to Sandbox? Pulls your real sandbox data and replaces the sample data."
-            : "Switch to Offline? Loads sample data and starts the local emulator."}
-        </p>
-        <div className="mt-2 flex gap-2">
-          <button
-            type="button"
-            onClick={() => setConfirming(false)}
-            disabled={isPending}
-            className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={doSwitch}
-            disabled={isPending}
-            className="flex-1 rounded border border-blue-700 bg-blue-800/50 px-2 py-1 text-[11px] font-medium text-blue-200 transition-colors hover:bg-blue-700/50 disabled:cursor-wait disabled:opacity-60"
-          >
-            {isPending ? "Switching…" : `Switch to ${LABEL[target]}`}
-          </button>
-        </div>
-        {error && <p className="mt-1.5 text-[11px] text-red-400">{error}</p>}
-      </div>
-    );
-  }
-
-  // Idle — the badge is a button.
+  // Switching is non-destructive, so the badge is a one-click toggle — no
+  // confirm gate. An inline error appears if the switch is rejected.
   return (
-    <button
-      type="button"
-      onClick={() => setConfirming(true)}
-      title={`Switch to ${LABEL[target]}`}
-      className="group flex w-full items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-600"
-    >
-      <span className="text-xs text-zinc-500">Environment</span>
-      <span className="flex items-center gap-2">
-        {badge}
-        <span
-          aria-hidden
-          className="text-[11px] text-zinc-600 transition-colors group-hover:text-zinc-300"
-        >
-          ⇄
+    <div>
+      <button
+        type="button"
+        data-testid="env-toggle"
+        onClick={doSwitch}
+        disabled={isPending}
+        title={`Switch to ${LABEL[target]}`}
+        className="group flex w-full items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-600 disabled:cursor-wait disabled:opacity-60"
+      >
+        <span className="text-xs text-zinc-500">
+          {isPending ? `Switching to ${LABEL[target]}…` : "Environment"}
         </span>
-      </span>
-    </button>
+        <span className="flex items-center gap-2">
+          {badge}
+          <span
+            aria-hidden
+            className="text-[11px] text-zinc-600 transition-colors group-hover:text-zinc-300"
+          >
+            ⇄
+          </span>
+        </span>
+      </button>
+      {error && <p className="mt-1.5 text-[11px] text-red-400">{error}</p>}
+    </div>
   );
 }

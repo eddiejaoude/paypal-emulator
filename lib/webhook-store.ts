@@ -1,10 +1,10 @@
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { db, ensureSchema } from "./db";
+import { getDb } from "./db";
 
 /**
- * Webhook event store — backed by .studio/events.db (SQLite via libsql).
+ * Webhook event store — backed by the current environment's SQLite file.
  *
  * All functions are async. Data survives server restarts.
  * Max 200 events returned per query — sufficient for local dev use.
@@ -69,20 +69,10 @@ export function isMockEvent(event: Pick<ReceivedEvent, "id">): boolean {
   return event.id.startsWith(MOCK_EVENT_ID_PREFIX);
 }
 
-/**
- * Delete every synthetic event — seeded samples AND emulator/simulator-fired
- * deliveries — keeping only genuine tunnel events. Called when a real sync
- * exits mock mode, so offline artifacts don't linger in the event feed or
- * skew the dashboard's delivery stats. Events fired from the Sandbox later,
- * while in real mode, are unaffected (they're created after this runs).
- */
-export async function clearMockEvents(): Promise<void> {
-  await ensureSchema();
-  await db.execute({
-    sql: `DELETE FROM webhook_events WHERE id LIKE ? OR id LIKE ?`,
-    args: [`${MOCK_EVENT_ID_PREFIX}%`, `${MOCK_DELIVERY_ID_PREFIX}%`],
-  });
-}
+// Note: synthetic events (MOCK-RCV-* / WH-MOCK-*) no longer need a bulk purge.
+// With one database file per environment, offline artifacts live in offline.db
+// and never sit next to real sandbox/live data, so switching modes can't mix
+// them. clearAllEvents() (settings reset) still wipes an environment wholesale.
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -123,7 +113,7 @@ function eventInsertArgs(event: ReceivedEvent) {
  * seeder, where re-running intentionally refreshes the fixed-id sample rows.
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO webhook_events
             (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
@@ -149,7 +139,7 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
  * because they key rows differently.
  */
 export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   // PayPal event ids are [A-Z0-9-]; strip LIKE wildcards defensively anyway.
   const clean = eventId.replace(/[%_]/g, "");
   if (!clean) return false;
@@ -161,7 +151,7 @@ export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
 }
 
 export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `INSERT INTO webhook_events
             (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
@@ -174,7 +164,7 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
 
 /** Return the 200 most recent events, newest first. */
 export async function getEvents(): Promise<ReceivedEvent[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT 200`,
   );
@@ -191,7 +181,7 @@ export async function getEventsPage(opts: {
   offset?: number;
   excludeMockSeeds?: boolean;
 }): Promise<ReceivedEvent[]> {
-  await ensureSchema();
+  const db = await getDb();
   const where = opts.excludeMockSeeds ? `WHERE id NOT LIKE ?` : "";
   const args: (string | number)[] = opts.excludeMockSeeds
     ? [`${MOCK_EVENT_ID_PREFIX}%`]
@@ -226,7 +216,7 @@ export interface CoverageStat {
  * and count.
  */
 export async function getCoverageStats(): Promise<CoverageStat[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT type,
                  COUNT(*) AS total,
@@ -251,7 +241,7 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
 
 /** Total stored events, optionally excluding seeded MOCK-RCV-* samples. */
 export async function countEvents(excludeMockSeeds = false): Promise<number> {
-  await ensureSchema();
+  const db = await getDb();
   const result = excludeMockSeeds
     ? await db.execute({
         sql: `SELECT COUNT(*) AS count FROM webhook_events WHERE id NOT LIKE ?`,
@@ -263,7 +253,7 @@ export async function countEvents(excludeMockSeeds = false): Promise<number> {
 
 /** Return a single event by its transmission ID. */
 export async function getEvent(id: string): Promise<ReceivedEvent | undefined> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT * FROM webhook_events WHERE id = ? LIMIT 1`,
     args: [id],
@@ -273,7 +263,7 @@ export async function getEvent(id: string): Promise<ReceivedEvent | undefined> {
 
 /** Return the total number of stored events. */
 export async function getEventCount(): Promise<number> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(
     `SELECT COUNT(*) as count FROM webhook_events`,
   );
@@ -282,7 +272,7 @@ export async function getEventCount(): Promise<number> {
 
 /** Delete all stored events — used by the settings reset button. */
 export async function clearAllEvents(): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute(`DELETE FROM webhook_events`);
 }
 
@@ -296,7 +286,7 @@ export async function addAttempt(
   id: string,
   attempt: ForwardAttempt,
 ): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
 
   // Load current attempts so we can append
   const result = await db.execute({

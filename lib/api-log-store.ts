@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { db, ensureSchema } from "./db";
+import { getDb } from "./db";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -55,12 +55,12 @@ function rowToEntry(row: Row): ApiLogEntry {
  * recordings and survive both a sample reload and the first real sync.
  */
 export async function clearSampleApiLogs(): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute(`DELETE FROM api_logs WHERE id LIKE 'MOCK-REQ-%'`);
 }
 
 export async function addApiLog(entry: ApiLogEntry): Promise<void> {
-  await ensureSchema();
+  const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
@@ -90,7 +90,7 @@ export async function addApiLog(entry: ApiLogEntry): Promise<void> {
 
 /** Most recent requests, newest first. */
 export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute({
     sql: `SELECT * FROM api_logs ORDER BY created_at DESC LIMIT ?`,
     args: [limit],
@@ -99,7 +99,7 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 }
 
 export async function countApiLogs(): Promise<number> {
-  await ensureSchema();
+  const db = await getDb();
   const result = await db.execute(`SELECT COUNT(*) AS count FROM api_logs`);
   return Number(result.rows[0]?.count ?? 0);
 }

@@ -119,16 +119,39 @@ export interface NormalizedCatalog {
 const DEFAULT_TYPE = "SERVICE";
 const DEFAULT_CATEGORY = "SOFTWARE";
 
+/** Runtime copy of the BillingInterval union — inputs arrive as untyped JSON. */
+const INTERVAL_UNITS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
+
 /**
  * Expand a CatalogInput into the flat list of PayPal resources it describes.
  * Validates as it goes and throws CatalogError with a fixable message on the
- * first problem — currency codes, positive prices, sane intervals.
+ * first problem — currency codes, positive prices, sane intervals. Runtime
+ * validation matters because the dashboard editor submits this shape as plain
+ * JSON: a bad value caught here is a clear author-time error instead of a
+ * cryptic PayPal 422 mid-apply.
  */
 export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
   const products: NormalizedProduct[] = [];
   const seenProductIds = new Map<string, string>();
 
   for (const [key, p] of Object.entries(input.products)) {
+    if (typeof p.name !== "string" || !p.name.trim()) {
+      throw new CatalogError(`Product "${key}" needs a non-empty name.`);
+    }
+    const type = p.type ?? DEFAULT_TYPE;
+    if (!(PRODUCT_TYPES as readonly string[]).includes(type)) {
+      throw new CatalogError(
+        `Product "${key}" has type "${type}" — expected one of ` +
+          `${PRODUCT_TYPES.join(", ")}.`,
+      );
+    }
+    const category = p.category ?? DEFAULT_CATEGORY;
+    if (!/^[A-Z0-9_]+$/.test(category)) {
+      throw new CatalogError(
+        `Product "${key}" has category "${category}" — expected a PayPal ` +
+          `category code like SOFTWARE (uppercase letters, digits, underscores).`,
+      );
+    }
     const id = productIdForKey(key);
     const clash = seenProductIds.get(id);
     if (clash) {
@@ -143,8 +166,8 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
       id,
       name: p.name,
       description: p.description ?? "",
-      type: p.type ?? DEFAULT_TYPE,
-      category: p.category ?? DEFAULT_CATEGORY,
+      type,
+      category,
     });
   }
 
@@ -156,11 +179,39 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
         `Plan "${planKey}" references unknown product "${plan.product}".`,
       );
     }
+    if (typeof plan.name !== "string" || !plan.name.trim()) {
+      throw new CatalogError(`Plan "${planKey}" needs a non-empty name.`);
+    }
+    if (!(INTERVAL_UNITS as readonly string[]).includes(plan.interval?.unit)) {
+      throw new CatalogError(
+        `Plan "${planKey}" has interval unit "${String(plan.interval?.unit)}" ` +
+          `— expected one of ${INTERVAL_UNITS.join(", ")}.`,
+      );
+    }
     const count = plan.interval.count ?? 1;
     if (!Number.isInteger(count) || count < 1) {
       throw new CatalogError(
         `Plan "${planKey}" has interval count ${count} — must be a positive integer.`,
       );
+    }
+    if (plan.trial) {
+      if (!Number.isInteger(plan.trial.days) || plan.trial.days < 1) {
+        throw new CatalogError(
+          `Plan "${planKey}" has trial days ${String(plan.trial.days)} — ` +
+            `must be a positive integer.`,
+        );
+      }
+      const trialPrice = plan.trial.price ?? 0;
+      if (
+        typeof trialPrice !== "number" ||
+        !Number.isFinite(trialPrice) ||
+        trialPrice < 0
+      ) {
+        throw new CatalogError(
+          `Plan "${planKey}" has trial price ${String(plan.trial.price)} — ` +
+            `must be a non-negative number.`,
+        );
+      }
     }
     for (const [currency, price] of Object.entries(plan.prices)) {
       if (!/^[A-Z]{3}$/.test(currency)) {
