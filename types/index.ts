@@ -138,17 +138,6 @@ export function orderIntent(payment: PaymentRecord): OrderIntent | undefined {
   return isOrder(payment) ? payment.intent : undefined;
 }
 
-/**
- * The Orders v2 id a reporting row belongs to, only when PayPal said the
- * reference IS an order (type ODR). An order's own id is returned as-is.
- */
-export function relatedOrderId(payment: PaymentRecord): string | undefined {
-  if (isOrder(payment)) return payment.id;
-  return payment.paypalReferenceType === "ODR"
-    ? payment.paypalReferenceId
-    : undefined;
-}
-
 // Subscription / billing types
 export type PlanStatus = "ACTIVE" | "INACTIVE";
 // APPROVAL_PENDING = created, awaiting buyer approval (PayPal's real

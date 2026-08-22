@@ -32,14 +32,14 @@ export function PaymentsFilter({ initialQ, initialFrom, initialTo }: Props) {
     if (from) params.set("from", from);
     if (to) params.set("to", to);
     const query = params.toString();
-    router.push(`/dashboard/orders${query ? `?${query}` : ""}`);
+    router.push(`/dashboard/payments${query ? `?${query}` : ""}`);
   }
 
   function clear() {
     setQ("");
     setFrom("");
     setTo("");
-    router.push("/dashboard/orders");
+    router.push("/dashboard/payments");
   }
 
   return (

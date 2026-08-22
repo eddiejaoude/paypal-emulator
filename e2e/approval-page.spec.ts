@@ -59,8 +59,8 @@ test.describe("Buyer approval page", () => {
     baseURL,
   }) => {
     const { id, approveUrl } = await createOrder(request, {
-      return_url: `${baseURL}/dashboard/orders?e2e=return`,
-      cancel_url: `${baseURL}/dashboard/orders?e2e=cancel`,
+      return_url: `${baseURL}/dashboard/payments?e2e=return`,
+      cancel_url: `${baseURL}/dashboard/payments?e2e=cancel`,
     });
 
     // Browser navigation content-negotiates into the interstitial page
@@ -89,7 +89,7 @@ test.describe("Buyer approval page", () => {
     baseURL,
   }) => {
     const { id, approveUrl } = await createOrder(request, {
-      cancel_url: `${baseURL}/dashboard/orders?e2e=cancel`,
+      cancel_url: `${baseURL}/dashboard/payments?e2e=cancel`,
     });
 
     await page.goto(approveUrl);

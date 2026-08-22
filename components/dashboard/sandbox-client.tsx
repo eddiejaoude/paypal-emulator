@@ -3,6 +3,7 @@
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { orderIntent } from "@/types";
 import type {
   BillingPlan,
   WebhookEndpoint,
@@ -67,7 +68,7 @@ function buildResourceOptions(
           type: "order",
           // Only an Orders v2 order carries an intent — a reporting row
           // leaves it unset rather than claiming CAPTURE.
-          intent: p.kind === "order" ? p.intent : undefined,
+          intent: orderIntent(p),
           amount: p.amount,
           currency: p.currency,
           customer: p.customer,
@@ -248,7 +249,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
                 </a>
               ) : k === "orderId" ? (
                 <Link
-                  href={`/dashboard/orders/${v}`}
+                  href={`/dashboard/payments/${v}`}
                   className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                 >
                   {v} →

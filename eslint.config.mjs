@@ -12,6 +12,22 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-require-imports": "off",
     },
   },
+  // A leading underscore marks a deliberately unused binding — mock function
+  // signatures that document the real shape (see tests/unit/poller.test.ts),
+  // required-but-ignored callback params, and destructuring rest patterns.
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+          destructuredArrayIgnorePattern: "^_",
+        },
+      ],
+    },
+  },
   // The MCP tool registry MUST stay free of heavy/app imports so the unit
   // tests can load it without a database or Next server. Handlers reach their
   // dependencies via `await import(...)` (dynamic imports are not restricted);

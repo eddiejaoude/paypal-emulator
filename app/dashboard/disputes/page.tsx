@@ -156,7 +156,7 @@ export default async function DisputesPage() {
                   </td>
                   <td className="px-5 py-4">
                     <Link
-                      href={`/dashboard/orders/${encodeURIComponent(dispute.orderId)}`}
+                      href={`/dashboard/payments/${encodeURIComponent(dispute.orderId)}`}
                       className="font-mono text-xs text-zinc-400 transition-colors hover:text-blue-400"
                     >
                       {dispute.transactionId}

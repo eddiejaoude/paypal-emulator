@@ -73,7 +73,7 @@ export async function GET(): Promise<NextResponse<SearchItem[]>> {
           id: p.id,
           label: p.id,
           sub: `${p.customerName ?? p.customer} · ${fmtCurrency(p.amount, p.currency)} · ${p.status}`,
-          href: `/dashboard/orders/${encodeURIComponent(p.id)}`,
+          href: `/dashboard/payments/${encodeURIComponent(p.id)}`,
         }),
       ),
       ...events.map(

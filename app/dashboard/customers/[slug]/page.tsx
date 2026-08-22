@@ -14,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
+import { isOrder } from "@/types";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -353,7 +354,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                   >
                     <td className="px-5 py-4">
                       <Link
-                        href={`/dashboard/orders/${payment.id}`}
+                        href={`/dashboard/payments/${payment.id}`}
                         className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
                         title={payment.id}
                       >
@@ -372,12 +373,12 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                       <span
                         className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
                         title={
-                          payment.kind === "order"
+                          isOrder(payment)
                             ? "An Orders v2 order — intent is a real field of the order"
                             : "A Transaction Search reporting row — PayPal reports no intent"
                         }
                       >
-                        {payment.kind === "order"
+                        {isOrder(payment)
                           ? `Order · ${payment.intent}`
                           : "Transaction"}
                       </span>

@@ -11,7 +11,7 @@ const MOCK = "/api/mock";
 test.describe("Seeded showcase data", () => {
   test("every interactive order state is one click away", async ({ page }) => {
     // Ready-to-capture order (APPROVED, CAPTURE intent)
-    await page.goto("/dashboard/orders?q=ORD-APCAP1");
+    await page.goto("/dashboard/payments?q=ORD-APCAP1");
     const capRow = page.locator("tbody tr").filter({ hasText: "ORD-APCAP1" });
     await expect(capRow.getByText("APPROVED", { exact: true })).toBeVisible();
     await expect(
@@ -20,14 +20,14 @@ test.describe("Seeded showcase data", () => {
     await expect(capRow.getByText("Daniel Wu")).toBeVisible();
 
     // Ready-to-authorize order (APPROVED, AUTHORIZE intent)
-    await page.goto("/dashboard/orders?q=ORD-APAUT1");
+    await page.goto("/dashboard/payments?q=ORD-APAUT1");
     const authRow = page.locator("tbody tr").filter({ hasText: "ORD-APAUT1" });
     await expect(
       authRow.getByRole("button", { name: "Authorize", exact: true }),
     ).toBeVisible();
 
     // Reserved funds (AUTHORIZED): capture or void
-    await page.goto("/dashboard/orders?q=ORD-AUTHZ1");
+    await page.goto("/dashboard/payments?q=ORD-AUTHZ1");
     const reservedRow = page
       .locator("tbody tr")
       .filter({ hasText: "ORD-AUTHZ1" });
@@ -42,7 +42,7 @@ test.describe("Seeded showcase data", () => {
     ).toBeVisible();
 
     // Currency + display-name variety
-    await page.goto("/dashboard/orders?q=ORD-EU4021");
+    await page.goto("/dashboard/payments?q=ORD-EU4021");
     const eurRow = page.locator("tbody tr").filter({ hasText: "ORD-EU4021" });
     await expect(eurRow.getByText("Lena Fischer")).toBeVisible();
     await expect(eurRow.getByText("€129.50")).toBeVisible();
@@ -53,7 +53,7 @@ test.describe("Seeded showcase data", () => {
     request,
   }) => {
     // The seeded .19 order exists as PENDING with an explanatory name
-    await page.goto("/dashboard/orders?q=ORD-MAGIC1");
+    await page.goto("/dashboard/payments?q=ORD-MAGIC1");
     const row = page.locator("tbody tr").filter({ hasText: "ORD-MAGIC1" });
     await expect(row.getByText("Magic: always declines")).toBeVisible();
 

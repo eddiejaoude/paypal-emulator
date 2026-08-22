@@ -30,7 +30,7 @@ import { IconX } from "@/components/ui/icons";
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Overview",
-  "/dashboard/orders": "Payments",
+  "/dashboard/payments": "Payments",
   "/dashboard/subscriptions": "Subscriptions",
   "/dashboard/customers": "Customers",
   "/dashboard/webhooks": "Webhooks",
@@ -299,7 +299,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                 {
                   label: "Payments",
                   sub: "Orders & transactions",
-                  href: "/dashboard/orders",
+                  href: "/dashboard/payments",
                 },
                 {
                   label: "Webhooks",

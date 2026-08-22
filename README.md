@@ -325,7 +325,7 @@ studio/
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
 │       ├── connect/             # Point your app at the emulator; go-live guide
-│       ├── orders/              # Payments list + timeline (+ detail pages)
+│       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
 │       ├── customers/           # Customer profiles (payments + subs joined on email)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager

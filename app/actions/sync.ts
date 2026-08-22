@@ -216,7 +216,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
           counts: { transactions: items.length },
           kind: "sync",
         });
-        revalidatePath("/dashboard/orders");
+        revalidatePath("/dashboard/payments");
         revalidatePath("/dashboard");
         eventBus.emit(REFRESH_UI);
         return { success: true, counts: { transactions: items.length } };

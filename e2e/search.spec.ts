@@ -18,7 +18,7 @@ test.describe("Cmd+K search", () => {
     ).toBeVisible();
 
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard\/orders\/ORD-8F3K2P/);
+    await expect(page).toHaveURL(/\/dashboard\/payments\/ORD-8F3K2P/);
   });
 
   test("Escape closes the overlay", async ({ page }) => {

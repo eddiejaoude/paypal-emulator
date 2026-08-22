@@ -3,6 +3,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type { PaymentWithTimeline, PaymentTimelineEvent } from "@/types";
 import {
   fmtCurrency,
@@ -242,7 +243,7 @@ export function PaymentsClient({
                       </td>
                       <td className="px-5 py-4">
                         <Link
-                          href={`/dashboard/orders/${payment.id}`}
+                          href={`/dashboard/payments/${payment.id}`}
                           onClick={(e) => e.stopPropagation()}
                           className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
                           title={payment.id}
@@ -251,7 +252,7 @@ export function PaymentsClient({
                             ? `${payment.id.slice(0, 10)}…${payment.id.slice(-6)}`
                             : payment.id}
                         </Link>
-                        {payment.kind === "transaction" &&
+                        {isPaymentTransaction(payment) &&
                           payment.paypalReferenceId && (
                             <p
                               className="mt-0.5 font-mono text-[10px] text-zinc-500"
@@ -275,7 +276,7 @@ export function PaymentsClient({
                         </Link>
                       </td>
                       <td className="px-5 py-4">
-                        {payment.kind === "order" ? (
+                        {isOrder(payment) ? (
                           <span className="font-mono text-xs text-zinc-500">
                             Order · {payment.intent}
                           </span>
@@ -312,11 +313,7 @@ export function PaymentsClient({
                           <PaymentActions
                             paymentId={payment.id}
                             status={payment.status}
-                            intent={
-                              payment.kind === "order"
-                                ? payment.intent
-                                : undefined
-                            }
+                            intent={orderIntent(payment)}
                             amount={payment.amount}
                             refundedAmount={payment.refundedAmount}
                             offline={offline}
@@ -350,7 +347,7 @@ export function PaymentsClient({
           page={page}
           pageSize={pageSize}
           total={total}
-          basePath="/dashboard/orders"
+          basePath="/dashboard/payments"
           label={hasFilters ? "matching payments" : "payments"}
           hint="click a row to expand its timeline"
           extraParams={filterParams}

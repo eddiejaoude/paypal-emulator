@@ -451,7 +451,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
           <p className="text-xs text-zinc-500">
             Orders you create land in the{" "}
             <Link
-              href="/dashboard/orders"
+              href="/dashboard/payments"
               className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
             >
               Orders

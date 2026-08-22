@@ -17,6 +17,7 @@
 
 import { cache } from "react";
 
+import { isOrder } from "@/types";
 import type {
   PaymentRecord,
   BillingPlan,
@@ -359,7 +360,7 @@ export async function getCustomerTimeline(
                   ? "Order approved — awaiting capture"
                   : payment.status === "AUTHORIZED"
                     ? "Payment authorized — awaiting capture or void"
-                    : payment.kind === "order"
+                    : isOrder(payment)
                       ? "Order pending approval"
                       : "Payment pending";
 
@@ -370,7 +371,7 @@ export async function getCustomerTimeline(
       detail: `${fmtCurrency(payment.amount, payment.currency)} · ${payment.id}`,
       timestamp: payment.createdAt,
       color,
-      href: `/dashboard/orders/${payment.id}`,
+      href: `/dashboard/payments/${payment.id}`,
     });
   }
 
@@ -603,7 +604,7 @@ function buildTimeline(
   // rows are Transaction Search records with only a final status and one
   // timestamp, so their entries must not invent orders-style steps (an
   // "Intent:" line above all).
-  const isOrderResource = payment.kind === "order";
+  const isOrderResource = isOrder(payment);
 
   // 1. Creation — always present
   events.push(

@@ -13,6 +13,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type {
   Order,
   PaymentRecord,
@@ -170,12 +171,20 @@ export async function hasSyncedTransactions(): Promise<boolean> {
   return result.rows.length > 0 && result.rows[0].last_synced !== null;
 }
 
-/** The column list + values for one payment row, shared by both writers. */
+/**
+ * The column list + values for one payment row, shared by both writers.
+ *
+ * INSERT OR REPLACE is deliberate for both: insertPayment upserts by design,
+ * and inside replacePayments a duplicate id keeps the newest row instead of
+ * aborting the whole sync on the UNIQUE constraint — Transaction Search
+ * pagination can return the same transaction on two pages when the account's
+ * data shifts between page fetches.
+ */
 function paymentInsert(payment: PaymentRecord): {
   sql: string;
   args: (string | number | null)[];
 } {
-  const transaction = payment.kind === "transaction" ? payment : null;
+  const transaction = isPaymentTransaction(payment) ? payment : null;
   return {
     sql: `INSERT OR REPLACE INTO synced_transactions
             (id, kind, status, amount, currency, fee, paypal_reference_id,
@@ -196,7 +205,7 @@ function paymentInsert(payment: PaymentRecord): {
       payment.customerName ?? "",
       payment.createdAt,
       // NULL for reporting rows — Transaction Search reports no intent.
-      payment.kind === "order" ? payment.intent : null,
+      orderIntent(payment) ?? null,
       JSON.stringify(payment),
     ],
   };
@@ -451,7 +460,7 @@ export async function getPaymentById(
  */
 export async function getOrderById(id: string): Promise<Order | null> {
   const payment = await getPaymentById(id);
-  return payment?.kind === "order" ? payment : null;
+  return payment && isOrder(payment) ? payment : null;
 }
 
 /** Update the status of a stored payment (e.g. PENDING → COMPLETED). */
@@ -491,7 +500,7 @@ export async function hasSyncedPlans(): Promise<boolean> {
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
   const db = await getDb();
-  // Atomic swap — see replaceTransactions.
+  // Atomic swap — see replacePayments.
   await db.batch(
     [
       `DELETE FROM synced_plans`,
@@ -524,7 +533,7 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
 
 export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   const db = await getDb();
-  // Negative LIMIT = unbounded; see getSyncedTransactions.
+  // Negative LIMIT = unbounded; see getSyncedPayments.
   const result = await db.execute({
     sql: `SELECT id, name, description, price, currency, interval_unit,
                  interval_count, subscribers, status, trial_price, trial_days,
@@ -667,7 +676,7 @@ export async function replaceWebhookEndpoints(
   endpoints: WebhookEndpoint[],
 ): Promise<void> {
   const db = await getDb();
-  // Atomic swap — see replaceTransactions.
+  // Atomic swap — see replacePayments.
   await db.batch(
     [
       `DELETE FROM synced_webhook_endpoints`,
@@ -756,7 +765,7 @@ function rowToSubscriber(row: Row): Subscriber {
 /** All subscribers newest-first, optionally capped (LIMIT in SQL). */
 export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
   const db = await getDb();
-  // Negative LIMIT = unbounded; see getSyncedTransactions.
+  // Negative LIMIT = unbounded; see getSyncedPayments.
   const result = await db.execute({
     sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
           ORDER BY created_at DESC LIMIT ?`,

@@ -2,7 +2,7 @@
 
 /**
  * Order lifecycle Server Actions — capture, refund, authorize, and void
- * straight from the Orders page.
+ * straight from the Payments page.
  *
  * All of them go through the same API client the sync and Sandbox flows use,
  * so offline they drive the emulator (which updates the row and fires the

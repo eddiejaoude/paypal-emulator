@@ -283,7 +283,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     ).toBe("CAPTURE_STATUS_NOT_COMPLETED");
 
     // The row shows the settling state with Settle actions
-    await page.goto(`/dashboard/orders?q=${id}`);
+    await page.goto(`/dashboard/payments?q=${id}`);
     const row = page.locator("tbody tr").filter({ hasText: id }).first();
     await expect(
       row.getByText("PENDING_SETTLEMENT", { exact: true }),
@@ -315,7 +315,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     await request.get(`${MOCK}/approve?token=${id}`);
     await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`);
 
-    await page.goto(`/dashboard/orders?q=${id}`);
+    await page.goto(`/dashboard/payments?q=${id}`);
     const row = page.locator("tbody tr").filter({ hasText: id }).first();
     await row.getByRole("button", { name: "Fail settlement" }).click();
     await expect(row.getByText("DECLINED", { exact: true })).toBeVisible();
@@ -392,7 +392,7 @@ test.describe("Partial refunds", () => {
       },
     );
 
-    await page.goto(`/dashboard/orders?q=${id}`);
+    await page.goto(`/dashboard/payments?q=${id}`);
     const row = page.locator("tbody tr").filter({ hasText: id }).first();
     await expect(
       row.getByText("PARTIALLY_REFUNDED", { exact: true }),

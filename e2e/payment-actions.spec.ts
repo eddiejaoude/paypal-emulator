@@ -51,7 +51,7 @@ async function clickRowAction(
   }).toPass({ timeout: 10_000 });
 }
 
-test.describe("Orders page actions", () => {
+test.describe("Payments page actions", () => {
   test("capture then refund (with confirm) a CAPTURE-intent order", async ({
     page,
     request,
@@ -59,7 +59,7 @@ test.describe("Orders page actions", () => {
     const id = await createOrder(request, "CAPTURE", "61.00");
     await approve(request, id);
 
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
     await expect(row.getByText("APPROVED", { exact: true })).toBeVisible();
 
@@ -94,7 +94,7 @@ test.describe("Orders page actions", () => {
   }) => {
     const id = await createOrder(request, "CAPTURE", "62.00");
 
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
     await expect(row.getByText("PENDING", { exact: true })).toBeVisible();
 
@@ -115,7 +115,7 @@ test.describe("Orders page actions", () => {
     const id = await createOrder(request, "AUTHORIZE", "63.00");
     await approve(request, id);
 
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
 
     await clickRowAction(row, "Authorize", async () => {
@@ -138,7 +138,7 @@ test.describe("Orders page actions", () => {
     const id = await createOrder(request, "AUTHORIZE", "64.00");
     await approve(request, id);
 
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
 
     await clickRowAction(row, "Authorize", async () => {

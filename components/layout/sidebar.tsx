@@ -51,7 +51,7 @@ function IconOverview() {
   );
 }
 
-function IconOrders() {
+function IconPayments() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
       <rect
@@ -316,7 +316,7 @@ function IconConnect() {
 const navItems = [
   { href: "/dashboard", label: "Overview", icon: <IconOverview /> },
   { href: "/dashboard/connect", label: "Connect", icon: <IconConnect /> },
-  { href: "/dashboard/orders", label: "Payments", icon: <IconOrders /> },
+  { href: "/dashboard/payments", label: "Payments", icon: <IconPayments /> },
   {
     href: "/dashboard/subscriptions",
     label: "Subscriptions",

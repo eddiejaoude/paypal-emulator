@@ -37,7 +37,7 @@ export async function getActivityItems(): Promise<ActivityItem[]> {
         id: `payment-${p.id}`,
         label: p.id,
         sub: `${p.customer.split("@")[0]} · $${p.amount}`,
-        href: "/dashboard/orders",
+        href: "/dashboard/payments",
         timestamp: p.createdAt,
         dot:
           p.status === "COMPLETED"

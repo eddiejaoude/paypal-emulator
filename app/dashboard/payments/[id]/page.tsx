@@ -9,6 +9,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyPanel } from "@/components/ui/empty-state";
+import { isOrder, isPaymentTransaction } from "@/types";
 import type { PaymentTimelineEvent } from "@/types";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -59,7 +60,8 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   // (samples purged on real sync, real rows wiped by "Load mock data"). The
   // page re-renders in place via router.refresh(), so a 404 would strand the
   // user — send them to the list with a note instead.
-  if (!payment) redirect(`/dashboard/orders?missing=${encodeURIComponent(id)}`);
+  if (!payment)
+    redirect(`/dashboard/payments?missing=${encodeURIComponent(id)}`);
 
   // Truncated ID for display in breadcrumb / header
   const shortId =
@@ -72,7 +74,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-zinc-500">
         <Link
-          href="/dashboard/orders"
+          href="/dashboard/payments"
           className="hover:text-zinc-400 transition-colors"
         >
           Payments
@@ -99,7 +101,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           >
             {payment.customer}
           </Link>
-          {payment.kind === "transaction" && payment.paypalReferenceId && (
+          {isPaymentTransaction(payment) && payment.paypalReferenceId && (
             <>
               {" · "}
               <span
@@ -127,7 +129,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                 : payment.status.toLowerCase()
           }
         />
-        {payment.kind === "order" ? (
+        {isOrder(payment) ? (
           <StatCard
             label="Intent"
             value={payment.intent}

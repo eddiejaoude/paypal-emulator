@@ -46,8 +46,8 @@ async function openOverlay(
   linkName: string,
 ): Promise<void> {
   await expect(async () => {
-    if (!page.url().includes("/dashboard/orders")) {
-      await page.goto("/dashboard/orders");
+    if (!page.url().includes("/dashboard/payments")) {
+      await page.goto("/dashboard/payments");
     }
     await orderRow(page, orderId).getByRole("link", { name: linkName }).click();
     await expect(dialog(page)).toBeVisible({ timeout: 2_000 });
@@ -61,7 +61,7 @@ test.describe("Approval overlay", () => {
   }) => {
     const id = await createOrder(request, "81.00");
 
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
     await openOverlay(page, id, "Approve →");
 
     // The consent rendered in the dialog, URL masked to /approve
@@ -75,7 +75,7 @@ test.describe("Approval overlay", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
-    await expect(page).toHaveURL(/\/dashboard\/orders/);
+    await expect(page).toHaveURL(/\/dashboard\/payments/);
   });
 
   test("approving in the overlay updates the row after close", async ({
@@ -84,7 +84,7 @@ test.describe("Approval overlay", () => {
   }) => {
     const id = await createOrder(request, "82.00");
 
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
     await openOverlay(page, id, "Approve →");
 
     await expect(async () => {

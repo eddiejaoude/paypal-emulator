@@ -4,7 +4,7 @@ interface PaginationProps {
   page: number;
   pageSize: number;
   total: number;
-  /** Path the ?page= links point at, e.g. "/dashboard/orders". */
+  /** Path the ?page= links point at, e.g. "/dashboard/payments". */
   basePath: string;
   /** Noun for the count line, e.g. "orders". */
   label: string;

@@ -9,6 +9,16 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["cloudflared"],
   // The docs section (/docs) is written in MDX.
   pageExtensions: ["ts", "tsx", "md", "mdx"],
+  async redirects() {
+    return [
+      {
+        // The page was renamed Orders → Payments; keep old links working.
+        source: "/dashboard/orders/:path*",
+        destination: "/dashboard/payments/:path*",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 const withMDX = createMDX({

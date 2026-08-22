@@ -54,7 +54,7 @@ test.describe("Journeys", () => {
     await page.goto("/dashboard/sandbox");
     await runJourney(page, "purchase-refund");
 
-    await page.goto("/dashboard/orders?q=journey.buyer");
+    await page.goto("/dashboard/payments?q=journey.buyer");
     await expect(
       page.getByText("REFUNDED", { exact: true }).first(),
     ).toBeVisible();
@@ -83,7 +83,7 @@ test.describe("Journeys", () => {
     ).toBeVisible();
 
     // The .09 async denial left a DECLINED order for the journey buyer
-    await page.goto("/dashboard/orders?q=journey.buyer");
+    await page.goto("/dashboard/payments?q=journey.buyer");
     await expect(
       page.getByText("DECLINED", { exact: true }).first(),
     ).toBeVisible();

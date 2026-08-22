@@ -128,7 +128,7 @@ export default async function OverviewPage() {
           value={stats.completedPayments.toLocaleString()}
           sub="Currently captured"
           icon={<IconOrders />}
-          href="/dashboard/orders"
+          href="/dashboard/payments"
         />
         <StatCard
           label="Active Subscriptions"
@@ -155,7 +155,7 @@ export default async function OverviewPage() {
               Recent Payments
             </h2>
             <Link
-              href="/dashboard/orders"
+              href="/dashboard/payments"
               className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
             >
               View all →
@@ -170,7 +170,7 @@ export default async function OverviewPage() {
             {recentPayments.map((payment) => (
               <li key={payment.id}>
                 <Link
-                  href={`/dashboard/orders/${payment.id}`}
+                  href={`/dashboard/payments/${payment.id}`}
                   className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                 >
                   <div>

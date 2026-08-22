@@ -5,11 +5,11 @@ import { test, expect } from "@playwright/test";
  * honest empty states.
  */
 
-test.describe("Orders filters", () => {
+test.describe("Payments filters", () => {
   test("search narrows to matching orders and updates the count", async ({
     page,
   }) => {
-    await page.goto("/dashboard/orders");
+    await page.goto("/dashboard/payments");
 
     await page.getByLabel("Search").fill("ORD-8F3K2P");
     await page.getByRole("button", { name: "Apply" }).click();
@@ -22,12 +22,12 @@ test.describe("Orders filters", () => {
 
     // Clear restores the unfiltered list
     await page.getByRole("button", { name: "Clear" }).click();
-    await page.waitForURL(/\/dashboard\/orders$/);
+    await page.waitForURL(/\/dashboard\/payments$/);
     await expect(page.getByText(/\d+ payments/)).toBeVisible();
   });
 
   test("search matches customer emails too", async ({ page }) => {
-    await page.goto("/dashboard/orders?q=sarah.chen");
+    await page.goto("/dashboard/payments?q=sarah.chen");
     await expect(
       page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
     ).toBeVisible();
@@ -37,7 +37,7 @@ test.describe("Orders filters", () => {
   test("an impossible date range shows the filtered empty state", async ({
     page,
   }) => {
-    await page.goto("/dashboard/orders?from=2099-01-01");
+    await page.goto("/dashboard/payments?from=2099-01-01");
     await expect(
       page.getByText("No payments match your filters."),
     ).toBeVisible();
@@ -46,7 +46,7 @@ test.describe("Orders filters", () => {
     // A wide-open range composed with search finds the seeded order again
     // (search included: the row count exceeds one page in full-suite runs)
     await page.goto(
-      "/dashboard/orders?from=2020-01-01&to=2099-12-31&q=ORD-8F3K2P",
+      "/dashboard/payments?from=2020-01-01&to=2099-12-31&q=ORD-8F3K2P",
     );
     await expect(
       page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
@@ -54,7 +54,7 @@ test.describe("Orders filters", () => {
   });
 
   test("filters survive in pagination links", async ({ page }) => {
-    await page.goto("/dashboard/orders?q=ORD");
+    await page.goto("/dashboard/payments?q=ORD");
     // Whether or not a second page exists, the footer nav carries the filter
     const nav = page.getByRole("navigation", { name: /payments pagination/ });
     await expect(nav).toBeVisible();
