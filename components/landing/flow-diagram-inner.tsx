@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -18,6 +18,12 @@ import "@xyflow/react/dist/style.css";
  * dragging, zooming, and selection are disabled so the canvas reads as an
  * illustration, not an editor. A mode toggle re-lights the edges to show the
  * one-variable switch between the offline emulator and real PayPal.
+ *
+ * The modes auto-cycle so a visitor sees all three stories without clicking;
+ * the active chip fills left-to-right as a countdown, and the fill's
+ * `animationend` — not a timer — advances the mode, so bar and switch can
+ * never drift apart. Clicking any chip stops the cycle for good: once someone
+ * has chosen a mode, moving it out from under them is hostile.
  */
 
 // Tunnel and poll mode are the product's two mutually-exclusive webhook relay
@@ -380,27 +386,67 @@ const MODES: Array<{ id: Mode; label: string; activeChip: string }> = [
 const IDLE_CHIP =
   "border-zinc-800 bg-zinc-900 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300";
 
+const NEXT_MODE: Record<Mode, Mode> = {
+  offline: "tunnel",
+  tunnel: "poll",
+  poll: "offline",
+};
+
 export default function FlowDiagramInner() {
   const [mode, setMode] = useState<Mode>("offline");
+  // Autoplay is motion the visitor did not ask for, so honour the OS setting.
+  // Safe to read during init: this component is loaded with `ssr: false`, so
+  // there is no server render to mismatch.
+  const [cycling, setCycling] = useState(
+    () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   const nodes = useMemo(() => buildNodes(mode), [mode]);
   const edges = useMemo(() => buildEdges(mode), [mode]);
+
+  const pick = useCallback((m: Mode) => {
+    setMode(m);
+    setCycling(false);
+  }, []);
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        {MODES.map((m) => (
+        {MODES.map((m) => {
+          const active = mode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => pick(m.id)}
+              className={`relative overflow-hidden rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                active ? m.activeChip : IDLE_CHIP
+              }`}
+            >
+              {active && cycling && (
+                <span
+                  // Keyed by mode so the fill restarts from empty on each
+                  // switch; its end is what advances the cycle. The dwell time
+                  // is the animation's duration, in globals.css.
+                  key={mode}
+                  aria-hidden
+                  onAnimationEnd={() => setMode(NEXT_MODE[mode])}
+                  className="absolute inset-0 origin-left animate-tab-progress bg-current opacity-15"
+                />
+              )}
+              <span className="relative">{m.label}</span>
+            </button>
+          );
+        })}
+        {!cycling && (
           <button
-            key={m.id}
             type="button"
-            aria-pressed={mode === m.id}
-            onClick={() => setMode(m.id)}
-            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-              mode === m.id ? m.activeChip : IDLE_CHIP
-            }`}
+            onClick={() => setCycling(true)}
+            className="rounded-full px-2 py-1.5 text-xs text-zinc-600 transition-colors hover:text-zinc-400"
           >
-            {m.label}
+            Auto-cycle
           </button>
-        ))}
+        )}
       </div>
 
       <div

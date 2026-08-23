@@ -3,6 +3,23 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* The landing diagram's mode chips auto-cycle; the active chip fills
+     left-to-right as a countdown to the next mode, and the fill's
+     `animationend` is what advances it — so this duration IS the dwell time.
+     Registered here rather than as a bare @keyframes block because Tailwind 4
+     drops keyframes no utility references. Autoplay is disabled in JS under
+     reduced-motion, so this never runs then. */
+  --animate-tab-progress: tab-progress 9s linear forwards;
+
+  @keyframes tab-progress {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
 }
 
 /* Tailwind 4 preflight leaves buttons on cursor: default (native-app
