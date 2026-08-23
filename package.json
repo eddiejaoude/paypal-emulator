@@ -55,5 +55,13 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eddiejaoude/paypal-dev-studio.git"
+  },
+  "homepage": "https://github.com/eddiejaoude/paypal-dev-studio#readme",
+  "bugs": {
+    "url": "https://github.com/eddiejaoude/paypal-dev-studio/issues"
   }
 }

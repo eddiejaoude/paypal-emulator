@@ -129,7 +129,7 @@ Upgrading from an earlier Studio? Your database is migrated in place the first t
 ### 1. Clone the repo
 
 ```bash
-git clone <your-repo-url> paypal-studio
+git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio
 cd paypal-studio
 npm install
 ```
