@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
+import { isOrder, isPaymentTransaction } from "@/types";
 import type { PaymentWithTimeline, PaymentTimelineEvent } from "@/types";
 import {
   fmtCurrency,
@@ -147,7 +147,7 @@ export function PaymentsClient({
           <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
           <p className="mt-1 text-sm text-zinc-500">
             {synced
-              ? "Transactions reported by PayPal Transaction Search. Ids are transaction/capture ids — the PayPal order id is shown when PayPal reports one."
+              ? "Reporting records from PayPal Transaction Search. Ids are PayPal transaction_ids — the related PayPal resource is shown when PayPal reports one."
               : "One-off payments across your integration."}
           </p>
         </div>
@@ -310,14 +310,28 @@ export function PaymentsClient({
                       </td>
                       {showActions && (
                         <td className="px-5 py-4">
-                          <PaymentActions
-                            paymentId={payment.id}
-                            status={payment.status}
-                            intent={orderIntent(payment)}
-                            amount={payment.amount}
-                            refundedAmount={payment.refundedAmount}
-                            offline={offline}
-                          />
+                          {isOrder(payment) ? (
+                            <PaymentActions
+                              paymentId={payment.id}
+                              status={payment.status}
+                              intent={payment.intent}
+                              amount={payment.amount}
+                              refundedAmount={payment.refundedAmount}
+                              offline={offline}
+                            />
+                          ) : (
+                            // No lifecycle actions for a reporting row: its
+                            // id is a transaction_id, not necessarily a
+                            // capture id, so Studio never sends it to order
+                            // or capture endpoints (the server actions
+                            // refuse it too).
+                            <span
+                              className="text-xs text-zinc-600"
+                              title="A Transaction Search reporting row — Studio drives the Orders v2 lifecycle only. Manage this payment from your PayPal account."
+                            >
+                              —
+                            </span>
+                          )}
                         </td>
                       )}
                     </tr>

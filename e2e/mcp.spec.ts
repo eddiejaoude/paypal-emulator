@@ -97,19 +97,29 @@ test.describe("MCP endpoint", () => {
     expect(status.offline).toBe(true);
 
     // A read tool returns the sample dataset offline.
+    // A generous limit: earlier specs create emulator orders on this shared
+    // database, and the seeded reporting rows must still be inside the page.
     const payments = await rpc(request, "tools/call", {
       name: "list_payments",
-      arguments: { limit: 3 },
+      arguments: { limit: 200 },
     });
     const paymentsBody = await payments.json();
     const rows = JSON.parse(paymentsBody.result.content[0].text);
     expect(Array.isArray(rows)).toBe(true);
-    // Offline the sample dataset is Orders v2 orders, so every row is tagged
-    // as one and carries a real intent — nothing is an untagged "order".
+    // Every row carries the kind split: an order always has a real intent, a
+    // Transaction Search reporting record never has one (the sample set
+    // seeds both kinds, so both appear).
+    const kinds = new Set<string>();
     for (const row of rows as Array<Record<string, unknown>>) {
-      expect(row.kind).toBe("order");
-      expect(["CAPTURE", "AUTHORIZE"]).toContain(row.intent);
+      expect(["order", "transaction"]).toContain(row.kind);
+      kinds.add(String(row.kind));
+      if (row.kind === "order") {
+        expect(["CAPTURE", "AUTHORIZE"]).toContain(row.intent);
+      } else {
+        expect(row).not.toHaveProperty("intent");
+      }
     }
+    expect(kinds).toEqual(new Set(["order", "transaction"]));
 
     // An unknown tool is a protocol error, not a success.
     const bad = await rpc(request, "tools/call", {

@@ -43,22 +43,34 @@ beforeAll(async () => {
         intent          TEXT NOT NULL DEFAULT 'CAPTURE',
         raw             TEXT NOT NULL DEFAULT '{}'
       )`,
-      // A synced reporting row that PayPal tied to a real order (ODR).
+      // A synced reporting row that PayPal tied to a real order (ODR). Its
+      // raw archive is what the pre-split code wrote: Studio's own mapped
+      // object, invented "intent": "CAPTURE" included.
       `INSERT INTO synced_transactions
-         (id, status, amount, currency, fee, paypal_order_id, customer, created_at, intent)
+         (id, status, amount, currency, fee, paypal_order_id, customer, created_at, intent, raw)
        VALUES ('5TY05013RG002845M', 'COMPLETED', 149.99, 'USD', -4.65,
                '5O190127TN364715T', 'sarah.chen@email.com',
-               '2026-06-14T14:23:01Z', 'CAPTURE')`,
+               '2026-06-14T14:23:01Z', 'CAPTURE',
+               '{"id":"5TY05013RG002845M","status":"COMPLETED","amount":149.99,"currency":"USD","fee":-4.65,"paypalOrderId":"5O190127TN364715T","customer":"sarah.chen@email.com","createdAt":"2026-06-14T14:23:01Z","intent":"CAPTURE"}')`,
       // A synced reporting row with no related order at all.
       `INSERT INTO synced_transactions
-         (id, status, amount, currency, customer, created_at, intent)
+         (id, status, amount, currency, customer, created_at, intent, raw)
        VALUES ('9JU83741FF2938471', 'REFUNDED', 25.00, 'USD',
-               'marcus.obi@email.com', '2026-06-13T09:12:44Z', 'CAPTURE')`,
+               'marcus.obi@email.com', '2026-06-13T09:12:44Z', 'CAPTURE',
+               '{"id":"9JU83741FF2938471","status":"REFUNDED","amount":25,"currency":"USD","customer":"marcus.obi@email.com","createdAt":"2026-06-13T09:12:44Z","intent":"CAPTURE"}')`,
+      // A reporting row whose raw archive is corrupt — the migration must
+      // carry it through untouched rather than fail on it.
+      `INSERT INTO synced_transactions
+         (id, status, amount, currency, customer, created_at, intent, raw)
+       VALUES ('2KL55555MN0000001', 'COMPLETED', 10.00, 'USD',
+               'broken.raw@email.com', '2026-06-11T08:00:00Z', 'CAPTURE',
+               'not json {')`,
       // An emulator Orders v2 order whose AUTHORIZE intent is genuine.
       `INSERT INTO synced_transactions
-         (id, status, amount, currency, customer, created_at, intent)
+         (id, status, amount, currency, customer, created_at, intent, raw)
        VALUES ('ORD-AUTHZ1', 'AUTHORIZED', 520.00, 'USD',
-               'acme-corp@enterprise.com', '2026-06-12T09:00:00Z', 'AUTHORIZE')`,
+               'acme-corp@enterprise.com', '2026-06-12T09:00:00Z', 'AUTHORIZE',
+               '{"id":"ORD-AUTHZ1","status":"AUTHORIZED","amount":520,"currency":"USD","customer":"acme-corp@enterprise.com","createdAt":"2026-06-12T09:00:00Z","intent":"AUTHORIZE"}')`,
     ],
     "write",
   );
@@ -121,6 +133,50 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     expect(none.rows[0].paypal_reference_id_type).toBeNull();
   });
 
+  it("strips the invented intent from reporting rows' raw JSON only", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    const res = await db.execute(
+      `SELECT id, raw FROM synced_transactions
+       WHERE id IN ('5TY05013RG002845M', '9JU83741FF2938471', 'ORD-AUTHZ1')
+       ORDER BY id`,
+    );
+    const [reported, other, order] = res.rows.map((r) => ({
+      id: String(r.id),
+      raw: JSON.parse(String(r.raw)) as Record<string, unknown>,
+    }));
+
+    // Reporting rows: the fabricated "CAPTURE" is gone from the archive too,
+    // while everything PayPal-derived survives verbatim.
+    expect(reported.raw).not.toHaveProperty("intent");
+    expect(reported.raw).toMatchObject({
+      id: "5TY05013RG002845M",
+      amount: 149.99,
+      fee: -4.65,
+      paypalOrderId: "5O190127TN364715T",
+    });
+    expect(other.raw).not.toHaveProperty("intent");
+
+    // The order's archived intent is genuine and stays.
+    expect(order.raw).toMatchObject({ id: "ORD-AUTHZ1", intent: "AUTHORIZE" });
+  });
+
+  it("carries malformed raw through untouched instead of failing", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    const res = await db.execute(
+      `SELECT kind, intent, raw FROM synced_transactions
+       WHERE id = '2KL55555MN0000001'`,
+    );
+    expect(res.rows[0]).toMatchObject({
+      kind: "transaction",
+      intent: null,
+      raw: "not json {",
+    });
+  });
+
   it("loses no row and no money", async () => {
     const { getDbForEnv } = await import("@/lib/db");
     const db = await getDbForEnv("offline");
@@ -129,8 +185,8 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
       `SELECT COUNT(*) AS n, SUM(amount) AS total, SUM(fee) AS fees
        FROM synced_transactions`,
     );
-    expect(Number(res.rows[0].n)).toBe(3);
-    expect(Number(res.rows[0].total)).toBeCloseTo(694.99);
+    expect(Number(res.rows[0].n)).toBe(4);
+    expect(Number(res.rows[0].total)).toBeCloseTo(704.99);
     expect(Number(res.rows[0].fees)).toBeCloseTo(-4.65);
   });
 
@@ -167,6 +223,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     expect(
       res.rows.map((r) => [String(r.id), String(r.kind), r.intent]),
     ).toEqual([
+      ["2KL55555MN0000001", "transaction", null],
       ["5TY05013RG002845M", "transaction", null],
       ["9JU83741FF2938471", "transaction", null],
       ["ORD-AUTHZ1", "order", "AUTHORIZE"],

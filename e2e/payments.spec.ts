@@ -37,6 +37,8 @@ test.describe("Payments", () => {
     await expander.click();
     await expect(expander).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByText("Payment timeline")).toBeVisible();
+    // A completed ORDER keeps capture language — that lifecycle is real.
+    await expect(page.getByText("Payment captured").first()).toBeVisible();
   });
 
   test("order id links to the detail page", async ({ page }) => {
@@ -44,6 +46,8 @@ test.describe("Payments", () => {
     await page.getByRole("link", { name: "ORD-8F3K2P", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard\/payments\/ORD-8F3K2P/);
     await expect(page.getByText("ORD-8F3K2P").first()).toBeVisible();
+    // Order detail keeps "Captured" — an order's capture is a real event.
+    await expect(page.getByText("Captured", { exact: true })).toBeVisible();
   });
 
   test("a vanished order redirects to the list with a notice", async ({
@@ -71,6 +75,45 @@ test.describe("Payments", () => {
     await expect(
       page.getByRole("link", { name: id, exact: true }),
     ).toBeVisible();
+  });
+
+  test("a reporting transaction shows no intent, its reference pair, and no actions", async ({
+    page,
+  }) => {
+    // The sample dataset seeds a Transaction Search reporting record — the
+    // same shape a real sync writes — so this branch is testable offline.
+    await page.goto("/dashboard/payments?q=7AB12345CD6789012");
+    const row = page.locator("tr", {
+      has: page.getByRole("link", { name: "7AB12345CD6789012", exact: true }),
+    });
+    // Labelled by what it is; no invented CAPTURE/AUTHORIZE anywhere.
+    await expect(row.getByText("Transaction", { exact: true })).toBeVisible();
+    await expect(row.getByText(/CAPTURE|AUTHORIZE/)).toHaveCount(0);
+    // The reference pair renders as what PayPal said it is (ODR → order).
+    await expect(row.getByText("order 5O190127TN364715T")).toBeVisible();
+    // No lifecycle buttons: a transaction_id is not necessarily a capture id.
+    await expect(
+      row.getByRole("button", { name: /Refund|Capture|Authorize|Void|Settle/ }),
+    ).toHaveCount(0);
+
+    // The expanded timeline speaks reporting language: status S means the
+    // transaction completed successfully, not that it was a capture.
+    await row
+      .getByRole("button", { name: /timeline for payment 7AB12345CD6789012/ })
+      .click();
+    await expect(page.getByText("Transaction completed")).toBeVisible();
+    await expect(page.getByText("Reported successful by PayPal")).toBeVisible();
+    await expect(page.getByText(/captured/i)).toHaveCount(0);
+
+    // Detail page: a Type card instead of an Intent card, reference intact,
+    // and the same neutral wording — never "Captured".
+    await page.goto("/dashboard/payments/7AB12345CD6789012");
+    await expect(page.getByText("Type", { exact: true })).toBeVisible();
+    await expect(page.getByText("Intent", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Intent:/)).toHaveCount(0);
+    await expect(page.getByText("order 5O190127TN364715T")).toBeVisible();
+    await expect(page.getByText("Transaction completed")).toBeVisible();
+    await expect(page.getByText(/captured/i)).toHaveCount(0);
   });
 
   test("labels each row by what it is, with intent only on orders", async ({

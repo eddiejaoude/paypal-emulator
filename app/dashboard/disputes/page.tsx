@@ -6,6 +6,7 @@ import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { isOrder } from "@/types";
 import type { Dispute } from "@/types";
 
 const REASON_LABELS: Record<Dispute["reason"], string> = {
@@ -53,12 +54,15 @@ export default async function DisputesPage() {
   ]);
 
   const open = disputes.filter((d) => d.status !== "RESOLVED").length;
+  // Orders only: dispute simulation replays an Orders v2 capture lifecycle,
+  // and simulateDispute refuses a reporting row server-side anyway.
   const completedOrders = payments
-    .filter((p) => p.status === "COMPLETED")
+    .filter(isOrder)
+    .filter((o) => o.status === "COMPLETED")
     .slice(0, 50)
-    .map((p) => ({
-      id: p.id,
-      label: `${p.id} · ${p.customer} · ${fmtCurrency(p.amount, p.currency)}`,
+    .map((o) => ({
+      id: o.id,
+      label: `${o.id} · ${o.customer} · ${fmtCurrency(o.amount, o.currency)}`,
     }));
 
   return (

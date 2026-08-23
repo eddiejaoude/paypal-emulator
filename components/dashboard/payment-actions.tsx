@@ -18,12 +18,12 @@ interface Props {
   paymentId: string;
   status: PaymentStatus;
   /**
-   * The order's intent, when the row IS an Orders v2 order. Reporting rows
-   * pass undefined — they have no intent, and the capture/authorize branch
-   * below is unreachable for them anyway (Transaction Search never reports
-   * APPROVED).
+   * The order's genuine intent. Only Orders v2 orders are ever given actions
+   * — the Payments table renders nothing here for a Transaction Search
+   * reporting row, and the server actions refuse one anyway — so this is
+   * required, never invented.
    */
-  intent?: Order["intent"];
+  intent: Order["intent"];
   /** Capture amount — the ceiling for refunds. */
   amount: number;
   /** Already refunded (partial refunds) — remaining = amount − this. */

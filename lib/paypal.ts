@@ -330,7 +330,8 @@ export async function getCustomerTimeline(
   // Payments — one timeline entry per payment reflecting its final status.
   // APPROVED / AUTHORIZED / "pending approval" describe an Orders v2
   // lifecycle, so those labels only ever apply to an order; a reporting row
-  // just says what PayPal reported about money that already moved.
+  // just restates the status Transaction Search reported (which can be
+  // pending or denied — not necessarily money that moved).
   for (const payment of customer.payments) {
     const color: CustomerTimelineEvent["color"] =
       payment.status === "COMPLETED"
@@ -345,13 +346,22 @@ export async function getCustomerTimeline(
                 ? "blue"
                 : "amber";
 
+    // Reporting rows use reporting language: status S/V/D says how the
+    // transaction ended, not that it was a capture or refund event.
+    const order = isOrder(payment);
     const label =
       payment.status === "COMPLETED"
-        ? "Payment captured"
+        ? order
+          ? "Payment captured"
+          : "Transaction completed"
         : payment.status === "DECLINED"
-          ? "Payment declined"
+          ? order
+            ? "Payment declined"
+            : "Transaction denied"
           : payment.status === "REFUNDED"
-            ? "Refund issued"
+            ? order
+              ? "Refund issued"
+              : "Transaction reversed"
             : payment.status === "PARTIALLY_REFUNDED"
               ? "Partially refunded"
               : payment.status === "VOIDED"
@@ -360,9 +370,9 @@ export async function getCustomerTimeline(
                   ? "Order approved — awaiting capture"
                   : payment.status === "AUTHORIZED"
                     ? "Payment authorized — awaiting capture or void"
-                    : isOrder(payment)
+                    : order
                       ? "Order pending approval"
-                      : "Payment pending";
+                      : "Transaction pending";
 
     events.push({
       id: `payment-${payment.id}`,
@@ -624,7 +634,53 @@ function buildTimeline(
   );
 
   // 2. Status-derived events (best approximation without per-event timestamps)
-  if (payment.status === "COMPLETED") {
+  //
+  // Reporting rows get REPORTING language only: Transaction Search's status
+  // (S/V/P/D) says how the transaction ended, not WHAT the event was — that
+  // would take transaction_event_code, which Studio does not persist. So a
+  // successful reporting row is "completed", never "captured", and a
+  // reversed one gets no invented capture step before it.
+  if (!isOrderResource) {
+    if (payment.status === "COMPLETED") {
+      events.push({
+        label: "Transaction completed",
+        detail: "Reported successful by PayPal (status S)",
+        timestamp: payment.createdAt,
+        type: "success",
+      });
+    } else if (payment.status === "REFUNDED") {
+      events.push({
+        label: "Transaction reversed",
+        detail: "Reported reversed by PayPal (status V)",
+        timestamp: payment.createdAt,
+        type: "error",
+      });
+    } else if (payment.status === "PARTIALLY_REFUNDED") {
+      // Legacy rows only: an old Studio version wrote this running total
+      // itself, so the amounts are factual — but still no capture step.
+      events.push({
+        label: "Partially refunded",
+        detail: `${fmtCurrency(payment.refundedAmount ?? 0, payment.currency)} of ${fmtCurrency(payment.amount, payment.currency)} refunded so far`,
+        timestamp: payment.createdAt,
+        type: "error",
+      });
+    } else if (payment.status === "DECLINED") {
+      events.push({
+        label: "Transaction denied",
+        detail: "Reported denied by PayPal or merchant rules (status D)",
+        timestamp: payment.createdAt,
+        type: "error",
+      });
+    } else {
+      // PENDING (and the legacy-only PENDING_SETTLEMENT) — just pending.
+      events.push({
+        label: "Transaction pending",
+        detail: "Reported pending by PayPal (settlement or review)",
+        timestamp: payment.createdAt,
+        type: "info",
+      });
+    }
+  } else if (payment.status === "COMPLETED") {
     events.push({
       label: "Payment captured",
       detail: `${fmtCurrency(payment.amount, payment.currency)} captured`,
@@ -640,9 +696,7 @@ function buildTimeline(
     });
     events.push({
       label: "Refunded",
-      detail: isOrderResource
-        ? `Full refund of ${fmtCurrency(payment.amount, payment.currency)}`
-        : "Reported reversed/refunded by PayPal (status V)",
+      detail: `Full refund of ${fmtCurrency(payment.amount, payment.currency)}`,
       timestamp: payment.createdAt,
       type: "error",
     });
@@ -677,9 +731,7 @@ function buildTimeline(
   } else if (payment.status === "DECLINED") {
     events.push({
       label: "Payment declined",
-      detail: isOrderResource
-        ? "Declined (simulated failure)"
-        : "Denied by PayPal or merchant rules (status D)",
+      detail: "Declined (simulated failure)",
       timestamp: payment.createdAt,
       type: "error",
     });
@@ -698,20 +750,11 @@ function buildTimeline(
       type: "info",
     });
   } else if (payment.status === "PENDING") {
-    events.push(
-      isOrderResource
-        ? {
-            label: "Awaiting payer approval",
-            timestamp: payment.createdAt,
-            type: "info",
-          }
-        : {
-            label: "Pending",
-            detail: "Reported pending by PayPal (settlement or review)",
-            timestamp: payment.createdAt,
-            type: "info",
-          },
-    );
+    events.push({
+      label: "Awaiting payer approval",
+      timestamp: payment.createdAt,
+      type: "info",
+    });
   }
 
   // 3. Enrich with matching webhook events received via the tunnel.

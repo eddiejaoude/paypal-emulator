@@ -8,11 +8,14 @@
 //                      AUTHORIZE — that drives its lifecycle. Studio's offline
 //                      emulator creates these; its ids are Studio's `ORD-…`.
 //
-//   PaymentTransaction a reporting row from Transaction Search
-//                      (GET /v1/reporting/transactions). A record of money
-//                      that ALREADY moved. It has no intent — the API never
-//                      reports one — and its id is a transaction/capture id,
-//                      never an order id. Its only tie to an order is
+//   PaymentTransaction a reporting record from Transaction Search
+//                      (GET /v1/reporting/transactions): one row per
+//                      transaction event on the account, whose status may be
+//                      pending, denied, successful, or reversed — so a row is
+//                      not necessarily money that moved. It has no intent —
+//                      the API never reports one — and its id is PayPal's
+//                      `transaction_id`, which is not guaranteed to identify
+//                      a capture. Its tie to another PayPal resource is
 //                      `paypal_reference_id` + `paypal_reference_id_type`.
 //
 // Both are listed on the Payments page, so they share PaymentBase and are
@@ -38,11 +41,11 @@ export type PaymentStatus =
   | "DECLINED";
 
 /**
- * The statuses a reporting row can hold. APPROVED / AUTHORIZED / VOIDED are
- * Orders v2 lifecycle states — Transaction Search has no code for them (see
- * lib/transaction-status.ts), so they can only ever describe an Order.
- * PARTIALLY_REFUNDED stays reachable: refunding a synced capture through
- * Studio updates the mirrored row.
+ * The statuses a reporting record can hold. APPROVED / AUTHORIZED / VOIDED
+ * are Orders v2 lifecycle states — Transaction Search has no code for them
+ * (see lib/transaction-status.ts), so they can only ever describe an Order.
+ * PARTIALLY_REFUNDED stays in the union for round-tripping: pre-split Studio
+ * versions could write it to a synced row, and migrated databases keep it.
  */
 export type TransactionStatus = Exclude<
   PaymentStatus,

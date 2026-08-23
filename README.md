@@ -95,19 +95,19 @@ Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and 
 
 The Payments page lists two genuinely different PayPal objects. Studio keeps them apart instead of flattening one into the other, and tags every row with its `kind`:
 
-|                     | **Order** (`kind: "order"`)                                 | **Transaction** (`kind: "transaction"`)               |
-| ------------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
-| PayPal API          | Orders v2 — `POST /v2/checkout/orders`                      | Transaction Search — `GET /v1/reporting/transactions` |
-| What it is          | A checkout resource you created                             | A report of money that already moved                  |
-| Id                  | Studio's `ORD-…` (minted by the emulator)                   | PayPal's transaction/capture id                       |
-| `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`; it gates the lifecycle | **None** — the reporting API does not report one      |
-| Where it comes from | The offline emulator, as you build against it               | A sync against your sandbox or live account           |
+|                     | **Order** (`kind: "order"`)                                 | **Transaction** (`kind: "transaction"`)                                              |
+| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| PayPal API          | Orders v2 — `POST /v2/checkout/orders`                      | Transaction Search — `GET /v1/reporting/transactions`                                |
+| What it is          | A checkout resource you created                             | A reporting record of a transaction event — pending, denied, successful, or reversed |
+| Id                  | Studio's `ORD-…` (minted by the emulator)                   | PayPal's `transaction_id` (not necessarily a capture id)                             |
+| `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`; it gates the lifecycle | **None** — the reporting API does not report one                                     |
+| Where it comes from | The offline emulator, as you build against it               | A sync against your sandbox or live account (sample rows stand in offline)           |
 
-Transaction Search returns no intent, so a synced row showing `CAPTURE` would be a value PayPal never sent. Studio stores `NULL` and the UI says **Transaction**. An order's intent, by contrast, is real data: the table shows `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**.
+Transaction Search returns no intent, so a synced row showing `CAPTURE` would be a value PayPal never sent. Studio stores `NULL` and the UI says **Transaction**. An order's intent, by contrast, is real data: the table shows `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all — its `transaction_id` is not guaranteed to identify a capture, so Studio never calls order or capture endpoints with one (the server actions refuse it too).
 
-A reporting row's only link to an order is the pair PayPal actually sends — `paypal_reference_id` and `paypal_reference_id_type`. Both are kept verbatim, and the reference is called an _order_ only when the type is `ODR`; `TXN`, `SUB`, and `PAP` are labelled as the transaction, subscription, or pre-approved payment they are.
+A reporting record's relationship to another PayPal resource is the pair PayPal actually sends — `paypal_reference_id` and `paypal_reference_id_type`. Both are kept verbatim, and the reference is called an _order_ only when the type is `ODR`; `TXN`, `SUB`, and `PAP` are labelled as the transaction, subscription, or pre-approved payment they are.
 
-Upgrading from an earlier Studio? Your database is migrated in place the first time it opens: rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent; every other row becomes a transaction with its invented `CAPTURE` cleared; and any stored order id moves into the reference pair it came from.
+Upgrading from an earlier Studio? Your database is migrated in place the first time it opens: rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent; every other row becomes a transaction with its invented `CAPTURE` cleared (from the row and from its archived raw JSON); and any stored order id moves into the reference pair it came from.
 
 ---
 

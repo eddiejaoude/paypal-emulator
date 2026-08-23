@@ -396,6 +396,13 @@ export async function ensureSchema(db: Client): Promise<void> {
  * reported `paypal_reference_id_type: "ODR"`, so it moves into the reference
  * pair it came from.
  *
+ * The `raw` column needs the same treatment as the `intent` column: legacy
+ * rows archived Studio's own mapped object, so a reporting row's raw JSON
+ * carries the invented `"intent": "CAPTURE"` too. It is stripped with
+ * json_remove for reporting rows only — an order's raw keeps its genuine
+ * intent, and raw that isn't valid JSON is copied untouched rather than
+ * failing the migration.
+ *
  * Idempotent — a table that already has `kind` and a nullable `intent` is left
  * alone, so this is safe to call on every open.
  */
@@ -420,6 +427,15 @@ async function migratePaymentsTable(db: Client): Promise<void> {
   const legacyOrderId = columns.has("paypal_order_id")
     ? "paypal_order_id"
     : "NULL";
+  // Reporting rows lose the fabricated intent from their archived JSON as
+  // well; json_valid guards malformed archives (copied verbatim instead).
+  const rawExpr = columns.has("raw")
+    ? `CASE
+         WHEN ${orderTest} THEN raw
+         WHEN json_valid(raw) THEN json_remove(raw, '$.intent')
+         ELSE raw
+       END`
+    : `'{}'`;
 
   await db.batch(
     [
@@ -457,7 +473,7 @@ async function migratePaymentsTable(db: Client): Promise<void> {
          ${col("customer_name", "''")},
          created_at,
          ${intentExpr},
-         ${col("raw", "'{}'")}
+         ${rawExpr}
        FROM synced_transactions`,
       `DROP TABLE synced_transactions`,
       `ALTER TABLE synced_transactions_migrated RENAME TO synced_transactions`,

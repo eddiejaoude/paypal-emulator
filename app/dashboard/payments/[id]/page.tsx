@@ -125,7 +125,11 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             payment.fee != null && payment.fee !== 0
               ? `PayPal fee ${fmtCurrency(Math.abs(payment.fee), payment.currency)}`
               : payment.status === "COMPLETED"
-                ? "Captured"
+                ? // "Captured" is order language — a successful reporting row
+                  // (status S) is not necessarily a capture.
+                  isOrder(payment)
+                  ? "Captured"
+                  : "Reported successful"
                 : payment.status.toLowerCase()
           }
         />

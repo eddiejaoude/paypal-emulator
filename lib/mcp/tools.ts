@@ -126,12 +126,13 @@ export const TOOLS: McpTool[] = [
     description:
       "List payments from Studio's local mirror, newest first. Each row is " +
       'tagged `kind`: "order" is an Orders v2 resource and carries a real ' +
-      '`intent`; "transaction" is a Transaction Search reporting row, which ' +
-      "has NO intent and whose id is a transaction/capture id (its link to an " +
-      "order, when PayPal reports one, is paypalReferenceId + " +
-      "paypalReferenceType ODR). Offline (or before a sync) these are the " +
-      "sample dataset; after a sync they are your real sandbox transactions. " +
-      "Run `sync` first for authoritative sandbox data.",
+      '`intent`; "transaction" is a Transaction Search reporting record, ' +
+      "which has NO intent and whose id is PayPal's transaction_id — not " +
+      "necessarily a capture id (its link to another PayPal resource, when " +
+      "PayPal reports one, is paypalReferenceId + paypalReferenceType). " +
+      "Offline (or before a sync) these are the sample dataset; after a sync " +
+      "they are your real sandbox transactions. Run `sync` first for " +
+      "authoritative sandbox data.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
       const { listPayments } = await import("@/lib/paypal");

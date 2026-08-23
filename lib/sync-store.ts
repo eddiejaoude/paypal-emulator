@@ -215,9 +215,10 @@ function paymentInsert(payment: PaymentRecord): {
  * Replace every payment row with `payments`.
  *
  * Used by the transactions sync (which passes PaymentTransaction rows) and by
- * the offline seed (which passes the sample Orders v2 orders). Replacing the
- * whole table is deliberate — it is a mirror of one environment's data, and
- * emulator orders only ever exist in the offline file.
+ * the offline seed (which passes the sample set — orders plus a couple of
+ * sample reporting records). Replacing the whole table is deliberate — it is
+ * a mirror of one environment's data, and emulator orders only ever exist in
+ * the offline file.
  */
 export async function replacePayments(
   payments: PaymentRecord[],
@@ -388,8 +389,9 @@ export async function countPayments(
  *              deducted, positive when reversed), so -SUM(fee) is fees paid.
  *   net      — gross − refunded − fees.
  *
- * Both payment kinds count: money moved is money moved, whether the row came
- * from Transaction Search or an order the emulator captured.
+ * Both payment kinds count toward the same figures — only the row's status
+ * matters (COMPLETED / PARTIALLY_REFUNDED and the reversal rows), whether it
+ * came from Transaction Search or from an order the emulator captured.
  *
  * Known limitation: Transaction Search only flips the status on a full
  * reversal, so partial refunds of synced rows are not reflected in `refunded`.

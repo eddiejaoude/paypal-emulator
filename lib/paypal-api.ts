@@ -142,9 +142,10 @@ interface PayPalTransactionDetail {
  * Fetch transactions from the PayPal Transaction Search API.
  * Uses /v1/reporting/transactions (Orders v2 has no list-all endpoint).
  *
- * These are reporting rows, NOT Orders v2 objects: they carry no intent and
- * their ids are transaction/capture ids, so they map to PaymentTransaction —
- * never to Order. See types/index.ts for the split.
+ * These are reporting records, NOT Orders v2 objects: they carry no intent
+ * and their ids are transaction_ids (not guaranteed to identify a capture),
+ * so they map to PaymentTransaction — never to Order. See types/index.ts for
+ * the split.
  *
  * Paginated: 500 per page (the API maximum), following total_pages up to a
  * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in

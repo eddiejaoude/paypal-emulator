@@ -17,7 +17,6 @@ import {
   setPaymentStatus,
   setPaymentRefund,
   getPaymentById,
-  getOrderById,
 } from "@/lib/sync-store";
 import {
   getPayPalToken,
@@ -32,12 +31,38 @@ import {
   authorizationIdFor,
   emitWebhook,
 } from "@/lib/emulator/events";
-import { WEBHOOK_EVENTS } from "@/types";
-import type { PaymentStatus } from "@/types";
+import { WEBHOOK_EVENTS, isOrder } from "@/types";
+import type { Order, PaymentStatus } from "@/types";
 
 export interface OrderActionResult {
   success: boolean;
   error?: string;
+}
+
+/**
+ * Every action in this file drives the Orders v2 / Payments v2 lifecycle, so
+ * it must be handed an Orders v2 order. A Transaction Search reporting row is
+ * refused HERE, server-side — the UI also hides the buttons, but hiding is
+ * not enforcement. A reporting row's id is PayPal's transaction_id, which is
+ * not guaranteed to identify a capture (Transaction Search reports many event
+ * types), so calling capture/refund/authorization endpoints with it would
+ * target the wrong resource.
+ */
+async function requireOrder(
+  id: string,
+): Promise<{ order: Order; error?: never } | { order?: never; error: string }> {
+  const payment = await getPaymentById(id);
+  if (!payment) return { error: `Payment ${id} not found` };
+  if (!isOrder(payment)) {
+    return {
+      error:
+        `${id} is a Transaction Search reporting row, not an Orders v2 order. ` +
+        `Its id is a transaction_id — not necessarily a capture id — so Studio ` +
+        `won't call order or capture endpoints with it. Manage the underlying ` +
+        `payment from your PayPal account.`,
+    };
+  }
+  return { order: payment };
 }
 
 async function run(
@@ -45,6 +70,10 @@ async function run(
   call: (token: string) => Promise<unknown>,
   onlineMirrorStatus: PaymentStatus | null,
 ): Promise<OrderActionResult> {
+  const guard = await requireOrder(orderId);
+  if (guard.error !== undefined) {
+    return { success: false, error: guard.error };
+  }
   try {
     const token = await getPayPalToken();
     await call(token);
@@ -81,29 +110,31 @@ export async function refundOrderAction(
   orderId: string,
   amount?: number,
 ): Promise<OrderActionResult> {
+  const guard = await requireOrder(orderId);
+  if (guard.error !== undefined) {
+    return { success: false, error: guard.error };
+  }
+  const order = guard.order;
   try {
-    const payment = await getPaymentById(orderId);
-    if (!payment) return { success: false, error: "Payment not found" };
-
     const token = await getPayPalToken();
     await refundCaptureById(
       token,
       captureIdFor(orderId),
       amount != null
-        ? { value: amount.toFixed(2), currencyCode: payment.currency }
+        ? { value: amount.toFixed(2), currencyCode: order.currency }
         : undefined,
     );
 
     if (!(await isOffline())) {
-      const already = payment.refundedAmount ?? 0;
+      const already = order.refundedAmount ?? 0;
       const refunded = Math.min(
-        payment.amount,
-        already + (amount ?? payment.amount - already),
+        order.amount,
+        already + (amount ?? order.amount - already),
       );
       await setPaymentRefund(
         orderId,
         refunded,
-        refunded >= payment.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+        refunded >= order.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
       );
     }
 
@@ -134,9 +165,12 @@ export async function settleCaptureAction(
         "Settlement time-travel is offline-only — real eChecks settle on PayPal's clock.",
     };
   }
+  const guard = await requireOrder(orderId);
+  if (guard.error !== undefined) {
+    return { success: false, error: guard.error };
+  }
+  const order = guard.order;
   try {
-    const order = await getOrderById(orderId);
-    if (!order) return { success: false, error: "Order not found" };
     if (order.status !== "PENDING_SETTLEMENT") {
       return {
         success: false,

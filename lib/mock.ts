@@ -1,10 +1,10 @@
 import type {
-  Order,
   BillingPlan,
   Subscriber,
   WebhookEndpoint,
   WebhookEvent,
   DashboardStats,
+  PaymentRecord,
   PaymentWithTimeline,
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
@@ -24,13 +24,41 @@ export const mockStats: DashboardStats = {
 };
 
 /**
- * Studio's sample payments. Every one is an Orders v2 order: this dataset
- * seeds the offline emulator, where orders are the only thing that exists
- * (Transaction Search is an online-only reporting API), and it doubles as the
- * pre-sync placeholder online. Synced PaymentTransaction rows only ever come
- * from a real sync — none are faked here.
+ * Studio's sample payments — mostly Orders v2 orders (the emulator's native
+ * resource), plus a couple of sample Transaction Search reporting records so
+ * the "Transaction" branch of the UI is visible offline too. Like every
+ * sample row they are fixtures, but they fabricate no FIELD PayPal wouldn't
+ * send: the reporting rows carry no intent, and their reference pair stays
+ * id + type. A real sync replaces the whole set.
  */
-export const mockPayments: Order[] = [
+export const mockPayments: PaymentRecord[] = [
+  // ── Sample reporting records (Transaction Search shape) ──────────────────
+  // What a sync produces: transaction_ids (not ORD-…), no intent, and the
+  // paypal_reference_id + paypal_reference_id_type pair when PayPal ties the
+  // event to another resource. No lifecycle actions attach to these.
+  {
+    kind: "transaction",
+    id: "7AB12345CD6789012",
+    status: "COMPLETED",
+    amount: 64.0,
+    currency: "USD",
+    fee: -2.16,
+    paypalReferenceId: "5O190127TN364715T",
+    paypalReferenceType: "ODR",
+    customer: "synced.buyer@email.com",
+    customerName: "Synced Buyer",
+    createdAt: hoursAgo(3),
+  },
+  {
+    kind: "transaction",
+    id: "9CD98765EF4321098",
+    status: "PENDING",
+    amount: 180.0,
+    currency: "USD",
+    customer: "synced.buyer@email.com",
+    customerName: "Synced Buyer",
+    createdAt: hoursAgo(5),
+  },
   // ── Showcase rows (recent timestamps, so they lead the table) ────────────
   // One order per interactive state, so every Orders-page action is
   // clickable from the seeded data alone.
@@ -401,6 +429,37 @@ export const mockPaymentTimelines: Record<
   string,
   PaymentWithTimeline["timeline"]
 > = {
+  // Reporting records get reporting-shaped timelines: one "recorded" entry
+  // plus the reported outcome — never an "Order created / Intent:" step, and
+  // never "captured" (status S says successful, not that it was a capture).
+  "7AB12345CD6789012": [
+    {
+      label: "Transaction recorded",
+      detail: "$64.00 USD",
+      timestamp: hoursAgo(3),
+      type: "info",
+    },
+    {
+      label: "Transaction completed",
+      detail: "Reported successful by PayPal (status S)",
+      timestamp: hoursAgo(3),
+      type: "success",
+    },
+  ],
+  "9CD98765EF4321098": [
+    {
+      label: "Transaction recorded",
+      detail: "$180.00 USD",
+      timestamp: hoursAgo(5),
+      type: "info",
+    },
+    {
+      label: "Transaction pending",
+      detail: "Reported pending by PayPal (settlement or review)",
+      timestamp: hoursAgo(5),
+      type: "info",
+    },
+  ],
   "ORD-APCAP1": [
     {
       label: "Order created",

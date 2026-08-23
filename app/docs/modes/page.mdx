@@ -51,19 +51,19 @@ Clicking **Load sample data** switches to offline mode _even when real credentia
 
 The Payments page lists two genuinely different PayPal objects, and Studio keeps them apart rather than flattening one into the other. Every row is tagged with its `kind`:
 
-|                     | **Order** (`kind: "order"`)                                     | **Transaction** (`kind: "transaction"`)               |
-| ------------------- | --------------------------------------------------------------- | ----------------------------------------------------- |
-| PayPal API          | Orders v2 — `POST /v2/checkout/orders`                          | Transaction Search — `GET /v1/reporting/transactions` |
-| What it is          | A checkout resource you created                                 | A report of money that already moved                  |
-| Id                  | Studio's `ORD-…` (the emulator mints it)                        | PayPal's transaction/capture id                       |
-| `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`, and it gates the lifecycle | **None.** The reporting API does not report one       |
-| Where it comes from | The offline emulator, as you build against it                   | A sync against your sandbox or live account           |
+|                     | **Order** (`kind: "order"`)                                     | **Transaction** (`kind: "transaction"`)                                              |
+| ------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| PayPal API          | Orders v2 — `POST /v2/checkout/orders`                          | Transaction Search — `GET /v1/reporting/transactions`                                |
+| What it is          | A checkout resource you created                                 | A reporting record of a transaction event — pending, denied, successful, or reversed |
+| Id                  | Studio's `ORD-…` (the emulator mints it)                        | PayPal's `transaction_id` (not necessarily a capture id)                             |
+| `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`, and it gates the lifecycle | **None.** The reporting API does not report one                                      |
+| Where it comes from | The offline emulator, as you build against it                   | A sync against your sandbox or live account (sample rows stand in offline)           |
 
-Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. Studio stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data — the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**.
+Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. Studio stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data — the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all: its `transaction_id` is not guaranteed to identify a capture, so Studio never calls order or capture endpoints with one, and the server actions refuse it even when invoked directly.
 
-A reporting row's only tie to an order is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR` — the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labelled as such.
+A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR` — the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labelled as such.
 
-> Upgrading? Your existing database is migrated in place on first open. Rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent, everything else becomes a transaction with its invented `CAPTURE` cleared, and any stored order id moves into the reference pair it came from.
+> Upgrading? Your existing database is migrated in place on first open. Rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent, everything else becomes a transaction with its invented `CAPTURE` cleared (from the row and from its archived raw JSON), and any stored order id moves into the reference pair it came from.
 
 ## Offline → sandbox: the same code
 
