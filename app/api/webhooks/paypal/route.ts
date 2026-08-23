@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import {
   getEnvironment,
   getForwardUrl,
+  getUnverifiedForwardOverride,
   hasCredentials,
   isOffline,
 } from "@/lib/env";
@@ -9,15 +10,30 @@ import { withDbEnv } from "@/lib/db";
 import {
   addEventIfNew,
   addAttempt,
+  findEventsByPayloadId,
   getEvent,
-  type EventVerification,
+  resolvePendingVerification,
+  setProcessed,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
+import {
+  decideForward,
+  FORWARD_BLOCK_REASONS,
+  UNVERIFIED_FORWARD_ENV,
+  type DeliveryOrigin,
+  type EventVerification,
+  type ForwardBlockReason,
+  type ForwardDecision,
+} from "@/lib/webhook-policy";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
-import { getTunnelState } from "@/lib/tunnel";
+import { getRegisteredWebhookId } from "@/lib/tunnel";
 import { getPayPalToken, verifyPayPalWebhookSignature } from "@/lib/paypal-api";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { processWebhookEvent } from "@/lib/webhook-processing";
+import {
+  isStudioTransmissionId,
+  verifyRawDelivery,
+} from "@/lib/emulator/signature";
 import { isLocalHostHeader } from "@/lib/request-origin";
 
 /**
@@ -62,32 +78,47 @@ async function readBodyCapped(
  * PayPal Studio webhook proxy.
  *
  * PayPal sends events here (via the Cloudflare tunnel). Studio:
- *   1. Stores the raw payload + headers in .studio/events.db (persisted).
- *      Duplicate transmission ids are replays and are acknowledged but not
- *      stored, forwarded, or processed again.
- *   2. If STUDIO_FORWARD_URL is set, forwards to the developer's local app
- *   3. Logs every attempt (status + latency) for the Webhooks UI
- *   4. Always returns 200 to PayPal so PayPal doesn't retry at us —
- *      retries from Studio are UI-driven and handled via the PUT endpoint.
+ *   1. Stores the raw payload + headers in the environment's SQLite file
+ *      (persisted). Duplicate transmission ids are replays and are
+ *      acknowledged but not stored, forwarded, or processed again.
+ *   2. Establishes what the delivery IS (see resolveVerification).
+ *   3. Forwards it to STUDIO_FORWARD_URL — only if the forward policy allows
+ *      it (lib/webhook-policy.ts).
+ *   4. Logs every attempt (status + latency) for the Webhooks UI.
+ *   5. Answers PayPal with a 2xx for every SETTLED outcome — verified,
+ *      failed, or terminally unverified — so PayPal stops redelivering.
+ *      The one exception is a delivery held as verification-pending, which
+ *      gets a 503 so PayPal redelivers and the recovery path can resolve it.
+ *      UI-driven actions use the other methods: PUT re-forwards, PATCH
+ *      re-verifies a held delivery.
+ *
+ * "Received", "verified", "forwarded" and "processed" are INDEPENDENT states.
+ * A delivery can be received and rejected; received, forwarded and refused by
+ * the handler; or verified and never forwarded. Nothing here reports one as
+ * another.
  *
  * Fail-closed rules for the internet-facing path:
  *   • Tunnel-origin deliveries are refused outright when Studio has no
  *     registered tunnel webhook — with nothing registered, nothing legitimate
  *     can be arriving, so anything that does is forged.
+ *   • A delivery Studio could not authenticate is NOT relayed to the
+ *     developer's app. Studio stores it, shows it with the rejection reason,
+ *     and stops there: passing a forged payload on with a "couldn't check
+ *     this" header would make Studio the attacker's delivery mechanism.
  *   • Studio only acts on (mutates its tables for) events whose signature
- *     PayPal confirmed. Unverified events are still stored and forwarded —
- *     flagged via x-studio-signature-verification — because the developer's
- *     app is expected to verify deliveries itself.
+ *     PayPal confirmed.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const isTunnelOrigin = !isLocalHostHeader(req.headers.get("host") ?? "");
-  const tunnelWebhookId = getTunnelState().webhookId;
+  const tunnelWebhookId = getRegisteredWebhookId();
 
   // Tunnel traffic with no registered webhook can only be forged or stray —
   // reject it before reading anything. Empty 404, matching the host gate.
   if (isTunnelOrigin && !tunnelWebhookId) {
     return new NextResponse(null, { status: 404 });
   }
+
+  const origin: DeliveryOrigin = isTunnelOrigin ? "tunnel" : "local";
 
   // A tunnel delivery is a REAL PayPal webhook — it must be written to the real
   // environment's database file, not whatever mode is on screen. A subscriber
@@ -97,14 +128,314 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // and Sandbox simulator) follow the current mode via the default resolution.
   if (isTunnelOrigin) {
     const deliveryEnv = getEnvironment() === "live" ? "live" : "sandbox";
-    return withDbEnv(deliveryEnv, () => handleDelivery(req, tunnelWebhookId));
+    return withDbEnv(deliveryEnv, () =>
+      handleDelivery(req, tunnelWebhookId, origin),
+    );
   }
-  return handleDelivery(req, tunnelWebhookId);
+  return handleDelivery(req, tunnelWebhookId, origin);
+}
+
+/**
+ * Establish what a delivery is. The check depends on where it came from, and
+ * the two paths must never be swapped:
+ *
+ *   tunnel — internet-reachable, so ONLY PayPal's verify-webhook-signature
+ *            counts. Studio's offline signing key is published (SECURITY.md),
+ *            so a Studio-signed tunnel delivery proves nothing: anyone could
+ *            have signed it. Never checked against the offline scheme.
+ *   local  — reached loopback, which already implies access to this machine.
+ *            Deliveries carrying a transmission id Studio itself issues
+ *            (emulator, simulator, poll-mode forwards) are checked against the
+ *            documented offline HMAC, so tampering with one is caught and the
+ *            untampered ones stop being reported as "unverified". Anything
+ *            else local — a replayed real PayPal delivery, a hand-rolled curl
+ *            — carries no signature Studio can check and stays "unverified".
+ */
+async function resolveVerification(opts: {
+  origin: DeliveryOrigin;
+  tunnelWebhookId: string | null;
+  transmissionId: string;
+  headers: Record<string, string>;
+  rawBody: string;
+  /**
+   * Whether this delivery is even a candidate for the pending state — see
+   * isPlausiblySigned. Garbage without signature headers is answered
+   * definitively, never held.
+   */
+  recoverable: boolean;
+}): Promise<EventVerification> {
+  if (opts.origin === "tunnel") {
+    // Needs the id of the endpoint PayPal delivered to — the tunnel's
+    // auto-registered webhook. Without credentials or while offline there is
+    // no way to ask PayPal, and no retry will change that, so the delivery is
+    // terminally unverified (and unrelayed) rather than held.
+    if (!opts.tunnelWebhookId) return "unverified";
+    if (!hasCredentials() || (await isOffline())) return "unverified";
+    let status;
+    try {
+      const token = await getPayPalToken();
+      status = await verifyPayPalWebhookSignature(
+        token,
+        opts.tunnelWebhookId,
+        opts.headers,
+        opts.rawBody,
+      );
+    } catch {
+      // Token exchange failed — no verdict, same as an unreachable API.
+      status = "UNAVAILABLE" as const;
+    }
+    if (status === "SUCCESS") return "verified";
+    if (status === "FAILURE") return "failed";
+    // PayPal refused the QUESTION (400/422): the signature values are junk it
+    // will not even evaluate. Terminal — the identical question draws the
+    // identical refusal — so it settles as unverified rather than being held.
+    // This is the second half of the DoS guard: isPlausiblySigned stops
+    // signature-LESS garbage from being held, and this stops garbage wearing
+    // junk signature values from being held via PayPal's 400.
+    if (status === "REJECTED") return "unverified";
+    // No answer from PayPal. For a plausibly-signed delivery that is a
+    // temporary condition, not a verdict: hold it and ask for a redelivery.
+    return opts.recoverable ? "verification-pending" : "unverified";
+  }
+
+  if (!isStudioTransmissionId(opts.transmissionId)) return "unverified";
+  return verifyRawDelivery({
+    transmissionId: opts.transmissionId,
+    transmissionTime: opts.headers["paypal-transmission-time"] ?? "",
+    transmissionSig: opts.headers["paypal-transmission-sig"] ?? "",
+    rawBody: opts.rawBody,
+  })
+    ? "studio-signed"
+    : "failed";
+}
+
+/**
+ * The headers PayPal signs every genuine delivery with. All five are needed
+ * to even ASK verify-webhook-signature a meaningful question.
+ */
+const SIGNATURE_HEADERS = [
+  "paypal-transmission-id",
+  "paypal-transmission-time",
+  "paypal-transmission-sig",
+  "paypal-cert-url",
+  "paypal-auth-algo",
+] as const;
+
+/**
+ * Gate for the pending state: only a delivery that LOOKS like a real signed
+ * PayPal event may be held for re-verification.
+ *
+ * Without this, any internet sender could post signature-less junk at the
+ * tunnel during a PayPal outage and have Studio answer 503 forever, growing an
+ * unresolvable queue behind a retryable status. Unsigned garbage gets a
+ * definitive answer (unverified → blocked) and a 2xx, so it is stored once,
+ * never forwarded, and never retried at us.
+ */
+function isPlausiblySigned(
+  headers: Record<string, string>,
+  bodyParsed: boolean,
+): boolean {
+  if (!bodyParsed) return false;
+  return SIGNATURE_HEADERS.every((h) => (headers[h] ?? "").trim().length > 0);
+}
+
+/**
+ * PayPal's own event id, from inside the body. This is the identifier PayPal
+ * documents for deduplication and the only one that is stable across delivery
+ * attempts — the transmission id in the header identifies one ATTEMPT, and
+ * PayPal does not document whether a retry reuses it. Nothing here assumes
+ * either way: recovery is keyed on this id, and the transmission-id primary
+ * key keeps its own duplicate check underneath.
+ */
+function payloadEventId(rawBody: string): string | null {
+  try {
+    const body = JSON.parse(rawBody) as { id?: unknown };
+    return typeof body.id === "string" && body.id ? body.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is this redelivery the same event Studio is already holding?
+ *
+ * The body must be identical — a different payload wearing the same event id
+ * is somebody else's, and must not touch the held row. The per-attempt
+ * signature headers (transmission id, time, signature) are EXPECTED to differ:
+ * PayPal re-signs each attempt. What must not change is who signed it, so the
+ * certificate and algorithm are compared instead.
+ */
+function isSameSignedDelivery(
+  stored: ReceivedEvent,
+  rawBody: string,
+  headers: Record<string, string>,
+): boolean {
+  if (stored.rawBody !== rawBody) return false;
+  const same = (h: string) => (stored.headers[h] ?? "") === (headers[h] ?? "");
+  return same("paypal-cert-url") && same("paypal-auth-algo");
+}
+
+/** Forward a stored delivery to the app and record the attempt. */
+async function forwardStored(opts: {
+  rowId: string;
+  headers: Record<string, string>;
+  rawBody: string;
+  verification: EventVerification;
+  decision: ForwardDecision;
+}): Promise<boolean> {
+  const forwardUrl = getForwardUrl();
+  if (!forwardUrl || !opts.decision.forward) return false;
+  const result = await forwardToApp(
+    forwardUrl,
+    buildForwardHeaders(opts.headers, {
+      "x-studio-signature-verification": opts.verification,
+      // A relayed-despite-rejection delivery says so on the wire, so a
+      // handler can refuse it even if the developer forgot the flag is on.
+      ...(opts.decision.overridden
+        ? { "x-studio-forward-override": opts.decision.blockReason ?? "" }
+        : {}),
+    }),
+    opts.rawBody,
+  );
+  await addAttempt(opts.rowId, result.attempt);
+  return result.ok;
+}
+
+/**
+ * Apply a verified event to Studio's own tables, recording the outcome as an
+ * explicit true/false. Fire-and-forget: the delivery is already stored, and a
+ * slow handler must not stall the acknowledgement PayPal is waiting for.
+ */
+function processStored(rowId: string, eventType: string, rawBody: string) {
+  processWebhookEvent(eventType, rawBody)
+    .then(() => setProcessed(rowId, true))
+    .catch(() => setProcessed(rowId, false).catch(() => undefined));
+}
+
+/** One line per refusal (or bypassed refusal) in the server log. */
+function logForwardDecision(
+  transmissionId: string,
+  eventType: string,
+  reason: ForwardBlockReason,
+  overridden: boolean,
+): void {
+  const what = `${eventType} (${transmissionId})`;
+  if (overridden) {
+    console.warn(
+      `[studio] FORWARDING REJECTED WEBHOOK ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
+        `Relayed anyway because ${UNVERIFIED_FORWARD_ENV}=true — development only.`,
+    );
+    return;
+  }
+  console.warn(
+    `[studio] Not forwarding ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
+      `Inspect it on /dashboard/webhooks.`,
+  );
+}
+
+/**
+ * A redelivery of an event Studio already has a row for.
+ *
+ * Two jobs, and the order matters:
+ *
+ *   1. An event that already reached a verdict — verified, failed, or
+ *      terminally unverified — is acknowledged and nothing else. No second
+ *      forward, no second processing pass. This is what keeps PayPal's
+ *      at-least-once delivery from becoming at-least-twice handling.
+ *   2. An event still HELD for verification is resolved by this attempt: if
+ *      PayPal now answers SUCCESS the row is promoted and the app finally
+ *      gets it; if FAILURE, it becomes terminally failed; if there is still
+ *      no answer, Studio keeps holding and asks for another redelivery.
+ *
+ * Exactly-once, honestly scoped: the conditional UPDATE in
+ * resolvePendingVerification means only one concurrent redelivery can promote
+ * the row, so only one forwards. It is not exactly-once ACROSS A CRASH — if
+ * Studio dies between the promotion and the forward, the row is left verified
+ * and unforwarded, visible in the UI with retry available. That is the honest
+ * trade: a visible, retryable gap rather than a silent double-delivery.
+ */
+async function redelivery(opts: {
+  existing: ReceivedEvent;
+  verification: EventVerification;
+  eventType: string;
+  headers: Record<string, string>;
+  rawBody: string;
+}): Promise<NextResponse> {
+  const { existing, verification, eventType, headers, rawBody } = opts;
+
+  if (existing.verification !== "verification-pending") {
+    // Settled already. Acknowledge so PayPal stops, and touch nothing.
+    return NextResponse.json(
+      { received: true, duplicate: true },
+      { status: 200 },
+    );
+  }
+
+  if (verification === "verified") {
+    const won = await resolvePendingVerification(existing.id, {
+      verification: "verified",
+      blockReason: null,
+      // The attempt that verified carries its own transmission id, time and
+      // signature — store those, so a later re-forward sends headers the
+      // developer's handler can verify against PayPal itself.
+      headers,
+    });
+    if (won) {
+      const decision = decideForward({
+        verification: "verified",
+        origin: "tunnel",
+      });
+      await forwardStored({
+        rowId: existing.id,
+        headers,
+        rawBody,
+        verification: "verified",
+        decision,
+      });
+      processStored(existing.id, eventType, rawBody);
+      eventBus.emit(WEBHOOK_RECEIVED);
+      console.warn(
+        `[studio] Verification recovered for ${eventType} (${existing.id}): ` +
+          `PayPal confirmed the signature on redelivery; forwarded once.`,
+      );
+    }
+    return NextResponse.json(
+      { received: true, verification: "verified", recovered: won },
+      { status: 200 },
+    );
+  }
+
+  if (verification === "failed") {
+    // A FAILURE verdict on a matching redelivery is trusted and settles the
+    // row. Accepted trade: someone who knows the held delivery's EXACT body
+    // bytes could replay it with a junk signature, draw FAILURE, and settle
+    // the row before PayPal's genuine retry (which then acks as a duplicate).
+    // Only the original sender can know those bytes, so the capability adds
+    // nothing an attacker doesn't already have — and a mistaken settle stays
+    // visible in the UI rather than being forwarded.
+    await resolvePendingVerification(existing.id, {
+      verification: "failed",
+      blockReason: "signature-failed",
+      headers,
+    });
+    eventBus.emit(WEBHOOK_RECEIVED);
+    return NextResponse.json(
+      { received: true, verification: "failed" },
+      { status: 200 },
+    );
+  }
+
+  // Still no verdict — keep holding and ask PayPal to try again.
+  return NextResponse.json(
+    { received: true, verification: "verification-pending" },
+    { status: 503, headers: { "Retry-After": "60" } },
+  );
 }
 
 async function handleDelivery(
   req: NextRequest,
   tunnelWebhookId: string | null,
+  origin: DeliveryOrigin,
 ): Promise<NextResponse> {
   const rawBody = await readBodyCapped(req, MAX_BODY_BYTES);
   if (rawBody === null) {
@@ -119,8 +450,10 @@ async function handleDelivery(
 
   // Parse event type from body — fail gracefully if malformed
   let eventType = "UNKNOWN";
+  let bodyParsed = false;
   try {
     const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+    bodyParsed = true;
     if (typeof parsed.event_type === "string") eventType = parsed.event_type;
   } catch {
     // keep UNKNOWN
@@ -129,24 +462,64 @@ async function handleDelivery(
   const transmissionId =
     req.headers.get("paypal-transmission-id") ?? `studio-${Date.now()}`;
 
-  // Verify the delivery signature with PayPal. Needs the id of the endpoint
-  // PayPal delivered to — the tunnel's auto-registered webhook.
-  let verification: EventVerification = "unverified";
-  if (tunnelWebhookId && hasCredentials() && !(await isOffline())) {
-    try {
-      const token = await getPayPalToken();
-      const status = await verifyPayPalWebhookSignature(
-        token,
-        tunnelWebhookId,
-        headers,
-        rawBody,
-      );
-      if (status === "SUCCESS") verification = "verified";
-      else if (status === "FAILURE") verification = "failed";
-    } catch {
-      // Verification unavailable — leave as "unverified"
+  // ── Is this a redelivery of an event Studio already holds? ──────────────
+  // PayPal redelivers any event it did not get a 2xx for, which is exactly
+  // what Studio answers while a verification is pending. Keyed on the event
+  // id in the BODY, the identifier that survives across attempts.
+  //
+  // Looked up BEFORE asking PayPal anything: a redelivery of an event that
+  // already reached a verdict needs no verification call at all, so a
+  // redelivery storm cannot become a storm of verify-webhook-signature calls.
+  let held: ReceivedEvent | undefined;
+  if (origin === "tunnel") {
+    const eventId = payloadEventId(rawBody);
+    const candidates = eventId ? await findEventsByPayloadId(eventId) : [];
+    // Match against ALL rows sharing the event id, not just the oldest: an
+    // older imposter row wearing this id must not shadow the row this
+    // redelivery actually belongs to. A different body claiming the same
+    // event id matches nothing here — the stored rows are left untouched and
+    // the delivery is judged on its own merits by the normal path below.
+    const existing = candidates.find((c) =>
+      isSameSignedDelivery(c, rawBody, headers),
+    );
+    if (existing) {
+      if (existing.verification !== "verification-pending") {
+        // Settled already. Acknowledge so PayPal stops, and touch nothing.
+        return NextResponse.json(
+          { received: true, duplicate: true },
+          { status: 200 },
+        );
+      }
+      held = existing;
     }
   }
+
+  const verification = await resolveVerification({
+    origin,
+    tunnelWebhookId,
+    transmissionId,
+    headers,
+    rawBody,
+    recoverable: isPlausiblySigned(headers, bodyParsed),
+  });
+
+  if (held) {
+    return redelivery({
+      existing: held,
+      verification,
+      eventType,
+      headers,
+      rawBody,
+    });
+  }
+
+  // What may leave Studio is decided ONCE, here, and recorded on the event.
+  const override = getUnverifiedForwardOverride();
+  const decision = decideForward({
+    verification,
+    origin,
+    overrideActive: override.active,
+  });
 
   const event: ReceivedEvent = {
     id: transmissionId,
@@ -157,6 +530,14 @@ async function handleDelivery(
     forwarded: false,
     attempts: [],
     verification,
+    origin,
+    // Which endpoint id PayPal delivered to, so a held delivery can be
+    // re-verified against the same one later.
+    verificationWebhookId: origin === "tunnel" ? tunnelWebhookId : null,
+    forwardBlockReason: decision.blockReason,
+    // Tracked from here on: an explicit false, never the NULL that means
+    // "this row predates processing tracking".
+    processed: false,
   };
 
   // Persist BEFORE forwarding. The transmission id is attacker-controllable,
@@ -167,39 +548,101 @@ async function handleDelivery(
     return NextResponse.json({ received: true, duplicate: true });
   }
 
-  // Forward to developer's app if configured
-  const forwardUrl = getForwardUrl();
-  if (forwardUrl) {
-    const result = await forwardToApp(
-      forwardUrl,
-      buildForwardHeaders(headers, {
-        "x-studio-signature-verification": verification,
-      }),
-      rawBody,
+  if (decision.blockReason) {
+    logForwardDecision(
+      transmissionId,
+      eventType,
+      decision.blockReason,
+      decision.overridden,
     );
-    await addAttempt(transmissionId, result.attempt);
   }
+
+  // Forward to the developer's app — only when the policy allows it.
+  const forwarded = await forwardStored({
+    rowId: transmissionId,
+    headers,
+    rawBody,
+    verification,
+    decision,
+  });
 
   // Notify all connected SSE clients so the UI updates without polling
   eventBus.emit(WEBHOOK_RECEIVED);
 
-  // Act on the event only when PayPal confirmed the signature — a forged or
-  // unverifiable delivery must not mutate Studio's tables. (The event is
-  // still stored above and visible in the UI with its verification state.)
+  // Act on the event only when PayPal confirmed the signature — a forged,
+  // held, or unverifiable delivery must not mutate Studio's tables. (The
+  // event is still stored above and visible in the UI with its state.)
+  // Locally Studio-signed deliveries are NOT processed here: the emulator
+  // action that fired one already applied its own transition.
   if (verification === "verified") {
-    processWebhookEvent(eventType, rawBody).catch(() => undefined);
+    processStored(transmissionId, eventType, rawBody);
   }
 
-  return NextResponse.json({ received: true }, { status: 200 });
+  // A delivery Studio could not get a verdict for is NOT acknowledged: a 2xx
+  // would tell PayPal the event is handled and it would never send it again,
+  // stranding a legitimate event behind a temporary outage. 503 asks PayPal
+  // to redeliver (up to 25 times over 3 days, per its documented retry
+  // policy), and the redelivery branch above completes the recovery.
+  if (verification === "verification-pending") {
+    return NextResponse.json(
+      { received: true, verification },
+      { status: 503, headers: { "Retry-After": "60" } },
+    );
+  }
+
+  // Tunnel-origin callers get a bare acknowledgement — Studio owes an
+  // unauthenticated sender nothing beyond "your bytes arrived". Local callers
+  // (curl, the emulator, your own scripts) get the outcome, so a refusal is
+  // never mistaken for a successful delivery.
+  if (origin === "tunnel") {
+    return NextResponse.json({ received: true }, { status: 200 });
+  }
+  return NextResponse.json(
+    {
+      received: true,
+      verification,
+      forwarded,
+      ...(decision.blockReason
+        ? {
+            blocked: !decision.forward,
+            blockReason: decision.blockReason,
+            detail: FORWARD_BLOCK_REASONS[decision.blockReason],
+            ...(decision.overridden ? { overridden: true } : {}),
+          }
+        : {}),
+    },
+    { status: 200 },
+  );
+}
+
+/**
+ * The tunnel is allowed to reach exactly one thing: POST (a delivery). The
+ * host gate in proxy.ts already refuses everything else, and these management
+ * endpoints refuse it a second time — an empty 404, same as the gate — so
+ * neither layer is the only thing standing between the internet and Studio's
+ * own controls.
+ */
+function refuseTunnelOrigin(req: NextRequest): NextResponse | null {
+  if (isLocalHostHeader(req.headers.get("host") ?? "")) return null;
+  return new NextResponse(null, { status: 404 });
 }
 
 /**
  * Retry endpoint — re-sends a stored event's payload to STUDIO_FORWARD_URL.
  * Called from the Webhooks UI retry button. Does not involve PayPal at all.
  *
+ * Obeys the SAME forward policy as the receive path: a delivery Studio
+ * refused to relay cannot be relayed by clicking retry either. Re-deciding it
+ * here (rather than trusting the stored flag alone) also means an event
+ * blocked while the bypass was off becomes retryable once it is on, and stops
+ * being retryable the moment it is turned back off.
+ *
  * Body: { eventId: string }
  */
 export async function PUT(req: NextRequest): Promise<NextResponse> {
+  const guard = refuseTunnelOrigin(req);
+  if (guard) return guard;
+
   let body: { eventId?: string };
   try {
     body = (await req.json()) as { eventId?: string };
@@ -223,14 +666,49 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Recompute from what the delivery IS — its verification and its origin —
+  // rather than trusting the block reason stored on the row. That column
+  // records what was decided AT RECEIPT, and it is NULL for every event
+  // stored before it existed: trusting it would let a pre-upgrade `failed`
+  // delivery retry straight past the policy. An origin Studio never recorded
+  // reads as "unknown", which fails closed.
+  const override = getUnverifiedForwardOverride();
+  const verification = event.verification ?? "unverified";
+  const origin = event.origin ?? "unknown";
+  const decision = decideForward({
+    verification,
+    origin,
+    overrideActive: override.active,
+  });
+
+  if (!decision.forward) {
+    return NextResponse.json(
+      {
+        error: decision.blockReason
+          ? FORWARD_BLOCK_REASONS[decision.blockReason]
+          : "Studio will not forward this delivery.",
+        blockReason: decision.blockReason,
+        verification,
+        origin,
+      },
+      { status: 403 },
+    );
+  }
+
   const result = await forwardToApp(
     forwardUrl,
     buildForwardHeaders(event.headers, {
       "x-studio-retry": "1",
-      "x-studio-signature-verification": event.verification ?? "unverified",
+      "x-studio-signature-verification": verification,
+      ...(decision.overridden && decision.blockReason
+        ? { "x-studio-forward-override": decision.blockReason }
+        : {}),
     }),
     event.rawBody,
   );
+  if (decision.overridden && decision.blockReason) {
+    logForwardDecision(body.eventId, event.type, decision.blockReason, true);
+  }
   await addAttempt(body.eventId, result.attempt);
 
   if (!result.ok && result.status === null) {
@@ -240,4 +718,160 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     );
   }
   return NextResponse.json({ ok: result.ok, attempt: result.attempt });
+}
+
+/**
+ * Re-verify endpoint — asks PayPal AGAIN about a delivery Studio is holding.
+ * Called from the Webhooks UI's "Re-verify signature" button, which replaces
+ * the retry button for held events: a retry would only re-send a payload
+ * whose authenticity is still unknown, and no amount of forwarding can
+ * establish a signature. This is the action that actually resolves one.
+ *
+ * Body: { eventId: string }
+ */
+export async function PATCH(req: NextRequest): Promise<NextResponse> {
+  const guard = refuseTunnelOrigin(req);
+  if (guard) return guard;
+
+  let body: { eventId?: string };
+  try {
+    body = (await req.json()) as { eventId?: string };
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (!body.eventId) {
+    return NextResponse.json({ error: "Missing eventId" }, { status: 400 });
+  }
+
+  const event = await getEvent(body.eventId);
+  if (!event) {
+    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+  }
+  if (event.verification !== "verification-pending") {
+    return NextResponse.json(
+      {
+        error:
+          "Only a delivery awaiting verification can be re-verified. This " +
+          `one is already ${event.verification ?? "unverified"}.`,
+        verification: event.verification ?? "unverified",
+      },
+      { status: 409 },
+    );
+  }
+  if (!hasCredentials() || (await isOffline())) {
+    return NextResponse.json(
+      {
+        error:
+          "Re-verification asks PayPal directly, so it needs credentials and " +
+          "an online mode.",
+        verification: event.verification,
+      },
+      { status: 409 },
+    );
+  }
+  // PayPal's signature covers the webhook id, so the check has to use the id
+  // of the endpoint that received THIS delivery. A newer tunnel's id would
+  // answer FAILURE for a delivery that is perfectly good — better to say we
+  // cannot check than to record a verdict that isn't one.
+  if (!event.verificationWebhookId) {
+    return NextResponse.json(
+      {
+        error:
+          "Studio did not record which webhook endpoint received this " +
+          "delivery, so it cannot re-verify it against the right one.",
+        verification: event.verification,
+      },
+      { status: 409 },
+    );
+  }
+
+  let status;
+  try {
+    const token = await getPayPalToken();
+    status = await verifyPayPalWebhookSignature(
+      token,
+      event.verificationWebhookId,
+      event.headers,
+      event.rawBody,
+    );
+  } catch {
+    status = "UNAVAILABLE" as const;
+  }
+
+  if (status === "SUCCESS") {
+    const won = await resolvePendingVerification(event.id, {
+      verification: "verified",
+      blockReason: null,
+    });
+    let forwarded = false;
+    if (won) {
+      const decision = decideForward({
+        verification: "verified",
+        origin: event.origin ?? "tunnel",
+      });
+      forwarded = await forwardStored({
+        rowId: event.id,
+        headers: event.headers,
+        rawBody: event.rawBody,
+        verification: "verified",
+        decision,
+      });
+      processStored(event.id, event.type, event.rawBody);
+    }
+    eventBus.emit(WEBHOOK_RECEIVED);
+    return NextResponse.json({
+      verification: "verified",
+      recovered: won,
+      forwarded,
+    });
+  }
+
+  if (status === "FAILURE") {
+    await resolvePendingVerification(event.id, {
+      verification: "failed",
+      blockReason: "signature-failed",
+    });
+    eventBus.emit(WEBHOOK_RECEIVED);
+    logForwardDecision(event.id, event.type, "signature-failed", false);
+    return NextResponse.json({
+      verification: "failed",
+      blocked: true,
+      blockReason: "signature-failed",
+      detail: FORWARD_BLOCK_REASONS["signature-failed"],
+    });
+  }
+
+  if (status === "REJECTED") {
+    // PayPal refused the question itself (400/422): these signature values
+    // will never be evaluated, so holding the row would leave it stuck
+    // forever behind a re-verify that always draws the same refusal. Settled
+    // as terminally unverified — blocked, but not "failed": PayPal returned
+    // no verdict on the signature.
+    await resolvePendingVerification(event.id, {
+      verification: "unverified",
+      blockReason: "unverified-tunnel",
+    });
+    eventBus.emit(WEBHOOK_RECEIVED);
+    logForwardDecision(event.id, event.type, "unverified-tunnel", false);
+    return NextResponse.json({
+      verification: "unverified",
+      blocked: true,
+      blockReason: "unverified-tunnel",
+      detail:
+        "PayPal rejected the verification request itself (invalid signature " +
+        "fields), so this delivery's authenticity can never be established. " +
+        "It is stored for inspection and will not be forwarded.",
+    });
+  }
+
+  // Still no answer — the delivery stays held, and stays re-verifiable.
+  return NextResponse.json(
+    {
+      verification: "verification-pending",
+      error:
+        "PayPal still could not be reached to verify this delivery. It is " +
+        "held, not rejected — try again, or wait for PayPal to redeliver.",
+    },
+    { status: 503, headers: { "Retry-After": "60" } },
+  );
 }

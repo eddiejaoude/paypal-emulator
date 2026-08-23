@@ -2,6 +2,12 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import {
+  FORWARD_BLOCK_REASONS,
+  type DeliveryOrigin,
+  type EventVerification,
+  type ForwardBlockReason,
+} from "./webhook-policy";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -20,19 +26,11 @@ export interface ForwardAttempt {
 }
 
 /**
- * Signature verification result for a received event:
- *   verified   — PayPal's verify-webhook-signature API returned SUCCESS
- *   failed     — the API returned FAILURE: treat the payload as untrusted
- *   unverified — could not verify (offline, no credentials, tunnel webhook id
- *                unknown, or the verification call itself errored)
+ * Verification state and the forward-policy vocabulary live in
+ * lib/webhook-policy.ts (pure, so the rules are unit-testable). Re-exported
+ * here because the store is where most callers meet them.
  */
-export type EventVerification =
-  | "verified"
-  | "failed"
-  | "unverified"
-  /** Fetched from PayPal's webhook-events API (pull mode) — authentic by
-   * provenance, but there was no delivery to signature-check. */
-  | "polled";
+export type { DeliveryOrigin, EventVerification, ForwardBlockReason };
 
 export interface ReceivedEvent {
   /** PayPal-Transmission-Id header — unique per delivery attempt. */
@@ -42,12 +40,54 @@ export interface ReceivedEvent {
   receivedAt: string;
   headers: Record<string, string>;
   rawBody: string;
-  /** Whether Studio successfully forwarded this to STUDIO_FORWARD_URL. */
+  /**
+   * Whether the forward target ACCEPTED this event (2xx). Independent of
+   * `receivedAt` (Studio has it either way), of `verification`, and of
+   * `processed`.
+   */
   forwarded: boolean;
   /** One entry per forward attempt (initial + any retries triggered from the UI). */
   attempts: ForwardAttempt[];
   /** Signature verification result. Optional on write; defaults to "unverified". */
   verification?: EventVerification;
+  /**
+   * Where the delivery entered Studio. Optional on write; reads back as
+   * "unknown" for rows stored before Studio tracked it. The forward policy
+   * needs it as much as it needs `verification` — "unverified" means something
+   * different off the internet than it does on loopback.
+   */
+  origin?: DeliveryOrigin;
+  /**
+   * Why the forward policy refused to relay this delivery — null/absent when
+   * it was allowed. Set even when the development bypass then forwarded it
+   * anyway, so the feed can say a rejected payload was relayed.
+   *
+   * A record of what was decided AT RECEIPT, for display. It is never the
+   * input to a later decision: the retry path recomputes from verification +
+   * origin, so a row stored before this column existed cannot slip through
+   * on a NULL.
+   */
+  forwardBlockReason?: ForwardBlockReason | null;
+  /**
+   * The webhook endpoint id PayPal delivered to, recorded so a delivery held
+   * for verification can be re-checked against the SAME endpoint. PayPal's
+   * signature covers the webhook id, so checking a stored delivery against a
+   * newer tunnel's id would answer FAILURE for a perfectly good event.
+   */
+  verificationWebhookId?: string | null;
+  /**
+   * Whether Studio applied this event to its own tables — three states, not
+   * two: true (applied), false (tracked, not applied), null/undefined
+   * (unknown; the row predates processing tracking). Never inferred from
+   * `verification`: the code that wrote those rows swallowed processing
+   * errors, so a retroactive "applied" would be a guess.
+   */
+  processed?: boolean | null;
+}
+
+/** Human-readable text for a stored block reason. */
+export function blockReasonText(reason: ForwardBlockReason): string {
+  return FORWARD_BLOCK_REASONS[reason];
 }
 
 /**
@@ -72,12 +112,28 @@ export function isMockEvent(event: Pick<ReceivedEvent, "id">): boolean {
 // Note: synthetic events (MOCK-RCV-* / WH-MOCK-*) no longer need a bulk purge.
 // With one database file per environment, offline artifacts live in offline.db
 // and never sit next to real sandbox/live data, so switching modes can't mix
-// them. clearAllEvents() (settings reset) still wipes an environment wholesale.
+// them. The factory reset in Settings (resetAllStudioData) still wipes an
+// environment wholesale; re-seeding only ever touches the samples.
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+const VERIFICATIONS = new Set<string>([
+  "verified",
+  "studio-signed",
+  "polled",
+  "failed",
+  "unverified",
+  "verification-pending",
+]);
+
+const ORIGINS = new Set<string>(["tunnel", "local"]);
+
 function rowToEvent(row: Row): ReceivedEvent {
   const v = String(row.verification ?? "");
+  const blocked = row.forward_block_reason
+    ? String(row.forward_block_reason)
+    : null;
+  const origin = row.delivery_origin ? String(row.delivery_origin) : "";
   return {
     id: String(row.id),
     type: String(row.type),
@@ -86,10 +142,23 @@ function rowToEvent(row: Row): ReceivedEvent {
     rawBody: String(row.raw_body),
     forwarded: Number(row.forwarded) === 1,
     attempts: JSON.parse(String(row.attempts)) as ForwardAttempt[],
-    verification:
-      v === "verified" || v === "failed" || v === "polled"
-        ? (v as EventVerification)
-        : "unverified",
+    verification: VERIFICATIONS.has(v)
+      ? (v as EventVerification)
+      : "unverified",
+    origin: ORIGINS.has(origin) ? (origin as DeliveryOrigin) : "unknown",
+    verificationWebhookId: row.verification_webhook_id
+      ? String(row.verification_webhook_id)
+      : null,
+    forwardBlockReason:
+      blocked && blocked in FORWARD_BLOCK_REASONS
+        ? (blocked as ForwardBlockReason)
+        : null,
+    // NULL survives as null — "we never tracked this" is not "it was not
+    // applied", and only the three-state value can say so.
+    processed:
+      row.processed_state === null || row.processed_state === undefined
+        ? null
+        : Number(row.processed_state) === 1,
   };
 }
 
@@ -105,6 +174,16 @@ function eventInsertArgs(event: ReceivedEvent) {
     event.forwarded ? 1 : 0,
     JSON.stringify(event.attempts),
     event.verification ?? "unverified",
+    // "unknown" is a read-time reading of a missing value, never a written
+    // one: a row Studio writes today always knows where it came from.
+    event.origin && event.origin !== "unknown" ? event.origin : null,
+    event.forwardBlockReason ?? null,
+    event.processed === null || event.processed === undefined
+      ? null
+      : event.processed
+        ? 1
+        : 0,
+    event.verificationWebhookId ?? null,
   ];
 }
 
@@ -116,8 +195,10 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO webhook_events
-            (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, type, received_at, headers, raw_body, forwarded, attempts,
+             verification, delivery_origin, forward_block_reason,
+             processed_state, verification_webhook_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: eventInsertArgs(event),
   });
 }
@@ -154,8 +235,10 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute({
     sql: `INSERT INTO webhook_events
-            (id, type, received_at, headers, raw_body, forwarded, attempts, verification)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (id, type, received_at, headers, raw_body, forwarded, attempts,
+             verification, delivery_origin, forward_block_reason,
+             processed_state, verification_webhook_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO NOTHING`,
     args: eventInsertArgs(event),
   });
@@ -205,6 +288,11 @@ export interface CoverageStat {
   accepted: number;
   /** Events with at least one forward attempt (accepted or not). */
   attempted: number;
+  /**
+   * Events the forward policy refused to relay (failed/unverified signature).
+   * Counted separately so a refusal never reads as a handler failure.
+   */
+  blocked: number;
   lastReceivedAt: string | null;
   lastAcceptedAt: string | null;
 }
@@ -223,6 +311,8 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
                  COUNT(*) AS total,
                  SUM(forwarded) AS accepted,
                  SUM(CASE WHEN attempts != '[]' THEN 1 ELSE 0 END) AS attempted,
+                 SUM(CASE WHEN forward_block_reason IS NOT NULL
+                           AND attempts = '[]' THEN 1 ELSE 0 END) AS blocked,
                  MAX(received_at) AS last_received,
                  MAX(CASE WHEN forwarded = 1 THEN received_at END) AS last_accepted
           FROM webhook_events
@@ -235,6 +325,7 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
     total: Number(row.total),
     accepted: Number(row.accepted ?? 0),
     attempted: Number(row.attempted ?? 0),
+    blocked: Number(row.blocked ?? 0),
     lastReceivedAt: row.last_received ? String(row.last_received) : null,
     lastAcceptedAt: row.last_accepted ? String(row.last_accepted) : null,
   }));
@@ -271,10 +362,25 @@ export async function getEventCount(): Promise<number> {
   return Number(result.rows[0]?.count ?? 0);
 }
 
-/** Delete all stored events — used by the settings reset button. */
-export async function clearAllEvents(): Promise<void> {
+/**
+ * Delete the seeded MOCK-RCV-* sample events, and only those.
+ *
+ * The offline seeder re-runs whenever the payments table is empty — including
+ * on an offline "Reload samples" — so it must be able to refresh its own
+ * fixtures without touching deliveries Studio actually RECEIVED. Those are the
+ * record of what arrived: fixtures downloaded from them, handler coverage
+ * measured from them, and (for tunnel and poll deliveries) data PayPal will
+ * never hand back. Same rule as clearSampleApiLogs().
+ *
+ * The factory reset in Settings is the one thing that wipes the table
+ * wholesale — see resetAllStudioData() in lib/sync-store.
+ */
+export async function clearSampleEvents(): Promise<void> {
   const db = await getDb();
-  await db.execute(`DELETE FROM webhook_events`);
+  await db.execute({
+    sql: `DELETE FROM webhook_events WHERE id LIKE ?`,
+    args: [`${MOCK_EVENT_ID_PREFIX}%`],
+  });
 }
 
 /**
@@ -310,4 +416,152 @@ export async function addAttempt(
     sql: `UPDATE webhook_events SET attempts = ?, forwarded = ? WHERE id = ?`,
     args: [JSON.stringify(current), nowForwarded ? 1 : 0, id],
   });
+}
+
+/**
+ * Record whether Studio applied this event to its own tables. Separate from
+ * forwarding on purpose: an event can be processed but never forwarded (no
+ * STUDIO_FORWARD_URL), or forwarded but never processed (Studio only acts on
+ * events PayPal confirmed, or that it fetched itself).
+ *
+ * Always writes an explicit true/false. NULL is reserved for rows written
+ * before this was tracked at all.
+ */
+export async function setProcessed(
+  id: string,
+  applied: boolean,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE webhook_events SET processed_state = ? WHERE id = ?`,
+    args: [applied ? 1 : 0, id],
+  });
+}
+
+/**
+ * How many stored deliveries the forward policy REJECTED and never sent (i.e.
+ * the bypass did not override them). Deliveries merely held for verification
+ * are counted by countPendingVerification instead — they were not rejected,
+ * and reporting them as such would misdescribe a temporary state.
+ */
+export async function countBlockedEvents(): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT COUNT(*) AS count FROM webhook_events
+      WHERE forward_block_reason IS NOT NULL
+        AND attempts = '[]'
+        AND verification != 'verification-pending'`,
+  );
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * Find every stored delivery for a PayPal EVENT id — the id inside the body,
+ * which is the identifier PayPal documents as the deduplication key and the
+ * only one that is stable across delivery attempts. (The transmission id in
+ * the header identifies one ATTEMPT; PayPal does not document it as stable
+ * across retries, so nothing here depends on it being either way.)
+ *
+ * Returns ALL matches (oldest first) rather than the first: several rows can
+ * legitimately share an event id — a settled row plus an imposter wearing the
+ * same id — and only the caller holds the raw bytes that tell which one an
+ * incoming redelivery belongs to. Returning just the oldest would let an
+ * earlier row shadow the one the redelivery actually matches.
+ *
+ * The LIKE narrows the scan; the match is then confirmed by parsing, so an
+ * event that merely MENTIONS the id somewhere in its payload is not mistaken
+ * for the event itself.
+ */
+export async function findEventsByPayloadId(
+  eventId: string,
+): Promise<ReceivedEvent[]> {
+  const clean = eventId.replace(/[%_]/g, "");
+  if (!clean) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM webhook_events
+           WHERE id = ? OR raw_body LIKE ?
+           ORDER BY received_at ASC`,
+    args: [clean, `%"id":"${clean}"%`],
+  });
+  const matches: ReceivedEvent[] = [];
+  for (const row of result.rows) {
+    const event = rowToEvent(row);
+    if (event.id === eventId) {
+      matches.push(event);
+      continue;
+    }
+    try {
+      const body = JSON.parse(event.rawBody) as { id?: unknown };
+      if (typeof body.id === "string" && body.id === eventId) {
+        matches.push(event);
+      }
+    } catch {
+      // Unparseable body can't be the event we're looking for.
+    }
+  }
+  return matches;
+}
+
+/**
+ * Resolve a delivery that was held awaiting verification, ONCE.
+ *
+ * The `WHERE ... AND verification = 'verification-pending'` is the whole
+ * point: two concurrent redeliveries of the same event both verify with
+ * PayPal, and both then try to promote the row. SQLite settles it — only the
+ * caller whose UPDATE reports a changed row gets `true` and goes on to
+ * forward and process, so the app sees the event exactly once.
+ *
+ * `headers` replaces the stored ones when given: for a PayPal REDELIVERY the
+ * attempt that verified carries its own transmission id, time and signature,
+ * and those are the headers a later re-forward must send if the developer's
+ * handler is to verify it against PayPal itself.
+ *
+ * "unverified" is a settlement too: when PayPal REJECTS the verification
+ * request itself (400/422 — see WebhookSignatureCheck), the question can never
+ * be answered and holding the row would leave it stuck forever. It settles as
+ * terminally unverified — blocked, never as failed, because PayPal returned
+ * no verdict on the signature.
+ */
+export async function resolvePendingVerification(
+  id: string,
+  next: {
+    verification: Extract<
+      EventVerification,
+      "verified" | "failed" | "unverified"
+    >;
+    blockReason: ForwardBlockReason | null;
+    headers?: Record<string, string>;
+  },
+): Promise<boolean> {
+  const db = await getDb();
+  const result = next.headers
+    ? await db.execute({
+        sql: `UPDATE webhook_events
+                 SET verification = ?, forward_block_reason = ?, headers = ?
+               WHERE id = ? AND verification = 'verification-pending'`,
+        args: [
+          next.verification,
+          next.blockReason,
+          JSON.stringify(next.headers),
+          id,
+        ],
+      })
+    : await db.execute({
+        sql: `UPDATE webhook_events
+                 SET verification = ?, forward_block_reason = ?
+               WHERE id = ? AND verification = 'verification-pending'`,
+        args: [next.verification, next.blockReason, id],
+      });
+  return result.rowsAffected > 0;
+}
+
+/** How many stored deliveries are still waiting on a verification answer. */
+export async function countPendingVerification(): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT COUNT(*) AS count FROM webhook_events
+      WHERE verification = 'verification-pending'`,
+  );
+  return Number(result.rows[0]?.count ?? 0);
 }

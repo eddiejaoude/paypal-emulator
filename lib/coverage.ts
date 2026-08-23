@@ -21,6 +21,12 @@ export type CoverageStatus =
   | "failing"
   /** Events exist but were never forwarded (no STUDIO_FORWARD_URL). */
   | "unforwarded"
+  /**
+   * Every delivery of this type was refused by Studio's forward policy —
+   * they failed signature verification, so the handler never saw them. Not a
+   * handler problem, and never counted as one.
+   */
+  | "blocked"
   /** No event of this type has ever been seen. */
   | "never";
 
@@ -34,6 +40,8 @@ export interface CoverageRow {
   total: number;
   accepted: number;
   attempted: number;
+  /** Deliveries Studio refused to forward (failed/unverified signature). */
+  blocked: number;
   lastAcceptedAt: string | null;
   /** True when the Sandbox simulator can fire this type directly. */
   simulatable: boolean;
@@ -158,9 +166,13 @@ function statusFor(stat: {
   total: number;
   accepted: number;
   attempted: number;
+  blocked: number;
 }): CoverageStatus {
   if (stat.accepted > 0) return "covered";
   if (stat.attempted > 0) return "failing";
+  // Refused deliveries never reached the handler, so they can't be evidence
+  // for or against it — say so instead of blaming a missing forward URL.
+  if (stat.blocked > 0) return "blocked";
   if (stat.total > 0) return "unforwarded";
   return "never";
 }
@@ -183,6 +195,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       total: 0,
       accepted: 0,
       attempted: 0,
+      blocked: 0,
       lastReceivedAt: null,
       lastAcceptedAt: null,
     };
@@ -192,6 +205,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       total: stat.total,
       accepted: stat.accepted,
       attempted: stat.attempted,
+      blocked: stat.blocked,
       lastAcceptedAt: stat.lastAcceptedAt,
     };
   });
@@ -208,6 +222,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       total: s.total,
       accepted: s.accepted,
       attempted: s.attempted,
+      blocked: s.blocked,
       lastAcceptedAt: s.lastAcceptedAt,
     }))
     .sort((a, b) => a.type.localeCompare(b.type));

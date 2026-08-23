@@ -63,7 +63,14 @@ export async function getActivityItems(): Promise<ActivityItem[]> {
       (e): ActivityItem => ({
         id: `webhook-${e.id}`,
         label: e.type.split(".").slice(1).join(".").toLowerCase(),
-        sub: e.resourceId,
+        // A refused delivery says so in the feed rather than sitting in the
+        // amber "pending" pile, where it would read as "still on its way".
+        sub:
+          e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
+        title:
+          e.status === "BLOCKED"
+            ? "Studio refused to forward this delivery — its signature did not verify. It was never sent to your app."
+            : undefined,
         href: "/dashboard/webhooks",
         timestamp: e.timestamp,
         dot:
@@ -71,7 +78,9 @@ export async function getActivityItems(): Promise<ActivityItem[]> {
             ? "bg-blue-400"
             : e.status === "FAILED"
               ? "bg-red-400"
-              : "bg-amber-400",
+              : e.status === "BLOCKED"
+                ? "bg-orange-400"
+                : "bg-amber-400",
       }),
     ),
     ...subscribers.map(

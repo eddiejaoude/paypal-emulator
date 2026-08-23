@@ -1,3 +1,9 @@
+import type {
+  DeliveryOrigin,
+  EventVerification,
+  ForwardBlockReason,
+} from "@/lib/webhook-policy";
+
 // ─── Payments: two distinct PayPal models ────────────────────────────────────
 //
 // PayPal exposes money in two shapes and Studio keeps them apart, because
@@ -252,7 +258,19 @@ export interface Subscriber {
 }
 
 // Webhook types
-export type WebhookDeliveryStatus = "DELIVERED" | "FAILED" | "PENDING";
+//
+// Forwarding state — what happened between Studio and YOUR app. It says
+// nothing about whether the event was verified or processed; those are
+// separate fields on WebhookEvent.
+//   DELIVERED — your handler returned 2xx
+//   FAILED    — forwarded, but your handler errored, refused, or timed out
+//   BLOCKED   — Studio refused to forward it (see blockReason)
+//   PENDING   — never forwarded (no STUDIO_FORWARD_URL configured)
+export type WebhookDeliveryStatus =
+  | "DELIVERED"
+  | "FAILED"
+  | "BLOCKED"
+  | "PENDING";
 
 export interface WebhookEndpoint {
   id: string;
@@ -288,15 +306,30 @@ export interface WebhookEvent {
    */
   relatedSubscriptionId?: string;
   /**
-   * How this event's authenticity was established:
-   *   verified   — PayPal confirmed the delivery signature
-   *   failed     — the signature did NOT verify
-   *   polled     — fetched from PayPal's webhook-events API (pull mode);
-   *                authentic by API provenance, but carries no delivery
-   *                signature for the app to verify
-   *   unverified — received but not checked
+   * How this event's authenticity was established. See EventVerification in
+   * lib/webhook-policy.ts for the full definition of each state.
    */
-  verification?: "verified" | "failed" | "unverified" | "polled";
+  verification?: EventVerification;
+  /**
+   * Why Studio's forward policy refused to relay this delivery — null when it
+   * was allowed. Present alongside a DELIVERED/FAILED status only when the
+   * development bypass forwarded a rejected delivery anyway.
+   */
+  blockReason?: ForwardBlockReason | null;
+  /**
+   * Where the delivery entered Studio. "unknown" for events stored before
+   * Studio tracked it — the forward policy treats that strictly.
+   */
+  origin?: DeliveryOrigin;
+  /**
+   * Whether Studio applied this event to its own tables:
+   *   true  — applied
+   *   false — tracked, and not applied
+   *   null  — unknown; the event predates processing tracking, and the code
+   *           that stored it swallowed processing errors, so neither answer
+   *           can be claimed. Renders as "Processing history unavailable".
+   */
+  processed?: boolean | null;
   timestamp: string;
   retries: number;
   payload: Record<string, unknown>;
@@ -409,6 +442,8 @@ export interface ActivityItem {
   id: string;
   label: string;
   sub: string;
+  /** Hover explanation — used where two words can't carry the whole story. */
+  title?: string;
   href: string;
   timestamp: string;
   dot: string; // tailwind bg colour class

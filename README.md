@@ -207,11 +207,15 @@ This is where Studio shines. The full flow:
 1. Set `STUDIO_FORWARD_URL` in `.env.local` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`)
 2. Click **Tunnel** in the header — Studio spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
 3. Trigger a payment or subscription event in your integration
-4. PayPal sends the webhook to the tunnel → Studio receives it → Studio forwards it to your local handler
+4. PayPal sends the webhook to the tunnel → Studio verifies the signature with PayPal → Studio forwards it to your local handler
 5. Watch the event appear in real time on the **Webhooks** page, including the payload, delivery status, and any forwarding errors
 6. From the payload drawer, **Copy TS type** to get generated TypeScript interfaces for the exact payload delivered, or **Download fixture** to save the body as JSON for your test suite
 
 No Cloudflare account needed. The tunnel URL changes on each restart (Quick Tunnels are ephemeral), but Studio re-registers it with PayPal automatically.
+
+**Studio fails closed.** A delivery whose signature verification returns `FAILURE`, or one that arrives through the public tunnel with no confirmed signature, is **stored and shown with its rejection reason — and never forwarded to your app**. "Received", "verified", "forwarded" and "processed" are tracked as four independent states, so a rejected event is never reported as delivered. Verified deliveries, offline Studio-signed events, and polled events forward exactly as before. The one escape hatch, `STUDIO_FORWARD_UNVERIFIED=true`, is for local development only — see [the webhook docs](http://localhost:2999/docs/webhooks) or `.env.example`.
+
+**A PayPal outage doesn't lose events.** If Studio can't _reach_ PayPal to check a signature, that isn't a failure — it's a missing answer. The delivery is held as `verification-pending`, nothing is forwarded, and Studio answers with a retryable status so PayPal redelivers (a 2xx would tell PayPal the event was handled and it would never send it again). When a redelivery verifies, the held event is promoted and forwarded exactly once; you can also hit **Re-verify signature** in the UI to ask PayPal yourself.
 
 **No tunnel possible?** Open the chevron next to **Enable tunnel** and pick **Poll PayPal**: Studio pulls new events from PayPal's API every few seconds and forwards them identically — no inbound connectivity needed (the chip shows orange while polling). Signature verification still works: forwards are Studio-signed, and the `/api/paypal` proxy answers `verify-webhook-signature` for them locally (real tamper-detection included) — so a handler that verifies through Studio's API base behaves identically to tunnel mode, with no dev-only branching. Duplicates are impossible: events are deduped durably by PayPal's event id (plus a cross-mode check against tunnel-received deliveries).
 
@@ -227,7 +231,7 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 ### Handler coverage report
 
-The **Webhooks** page includes a per-event-type coverage report: which of the seventeen must-handle event types (captures, pending settlements, refunds, denials, subscription lifecycle, plan changes, renewals, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
+The **Webhooks** page includes a per-event-type coverage report: which of the seventeen must-handle event types (captures, pending settlements, refunds, denials, subscription lifecycle, plan changes, renewals, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, which Studio refused to forward (failed verification), and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
 
 > The Sandbox page makes live API calls to PayPal. Make sure `PAYPAL_ENVIRONMENT=sandbox` is set so no real money moves.
 
@@ -235,15 +239,18 @@ The **Webhooks** page includes a per-event-type coverage report: which of the se
 
 ## Configuration
 
-| Variable                  | Required | Description                                                                                                           |
-| ------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`        | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                 |
-| `PAYPAL_CLIENT_SECRET`    | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                           |
-| `PAYPAL_ENVIRONMENT`      | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                       |
-| `STUDIO_FORWARD_URL`      | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler           |
-| `STUDIO_MOCK_URL`         | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock` |
-| `STUDIO_ALLOW_LIVE`       | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                     |
-| `STUDIO_POLL_INTERVAL_MS` | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                          |
+| Variable                    | Required | Description                                                                                                              |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                    |
+| `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                              |
+| `PAYPAL_ENVIRONMENT`        | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                          |
+| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler              |
+| `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`    |
+| `STUDIO_ALLOW_LIVE`         | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                        |
+| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode |
+| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                   |
+| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                |
+| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                             |
 
 ---
 

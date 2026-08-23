@@ -1044,10 +1044,26 @@ function AppIndicator() {
     );
   }
 
+  // The fail-closed bypass outranks reachability: while it is on, Studio is
+  // relaying deliveries it judged forged, and that must be visible on every
+  // page rather than only on the Webhooks one.
+  if (health.unverifiedBypass) {
+    return (
+      <Link
+        href="/dashboard/webhooks"
+        title={`STUDIO_FORWARD_UNVERIFIED=true — deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
+        className="flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/60"
+      >
+        {glyph}
+        Forwarding unverified
+      </Link>
+    );
+  }
+
   if (health.reachable) {
     return (
       <div
-        title={`Forwarding incoming PayPal webhook events to ${health.url}. Your dev server is responding.`}
+        title={`Forwarding incoming PayPal webhook events to ${health.url}. Your dev server is responding. Deliveries that fail signature verification are never forwarded.`}
         className="flex items-center gap-1.5 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400"
       >
         {glyph}

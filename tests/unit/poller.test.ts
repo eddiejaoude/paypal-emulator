@@ -26,6 +26,7 @@ const hoisted = vi.hoisted(() => ({
   ),
   addEventIfNew: vi.fn(async (_event: Record<string, unknown>) => true),
   addAttempt: vi.fn(async (_id: string, _attempt: unknown) => undefined),
+  setProcessed: vi.fn(async (_id: string, _applied: boolean) => undefined),
   hasEventWithPayloadId: vi.fn(async (_eventId: string) => false),
   forwardToApp: vi.fn(
     async (_url: string, _headers: Record<string, string>, _body: string) => ({
@@ -62,6 +63,7 @@ vi.mock("@/lib/paypal-api", () => ({
 vi.mock("@/lib/webhook-store", () => ({
   addEventIfNew: hoisted.addEventIfNew,
   addAttempt: hoisted.addAttempt,
+  setProcessed: hoisted.setProcessed,
   hasEventWithPayloadId: hoisted.hasEventWithPayloadId,
 }));
 vi.mock("@/lib/forward", () => ({
@@ -168,9 +170,20 @@ describe("relaying", () => {
     const first = hoisted.addEventIfNew.mock.calls[0][0] as {
       verification: string;
       rawBody: string;
+      forwardBlockReason: string | null;
+      processed: boolean;
+      origin: string;
     };
     expect(first.verification).toBe("polled");
     expect(JSON.parse(first.rawBody).id).toBe("WH-OLD");
+    // Polled events pass the forward policy — nothing to block, so no reason
+    // is recorded, and they are forwarded below.
+    expect(first.forwardBlockReason).toBeNull();
+    // "Processed" is recorded separately from "forwarded", and always as an
+    // explicit true/false — never left at the NULL that means "unknown".
+    expect(first.processed).toBe(false);
+    expect(first.origin).toBe("local");
+    expect(hoisted.setProcessed).toHaveBeenCalledWith("WH-OLD", true);
 
     // Forwarded with the honest signature marker
     expect(hoisted.forwardToApp).toHaveBeenCalledTimes(2);

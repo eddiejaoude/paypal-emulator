@@ -2,6 +2,11 @@ import "server-only";
 
 import type { PayPalEnvironment } from "@/types";
 import { resolveDbEnv } from "@/lib/state-store";
+import { isLocalOrigin } from "@/lib/request-origin";
+import {
+  resolveUnverifiedForwardOverride,
+  type UnverifiedForwardOverride,
+} from "@/lib/webhook-policy";
 
 /** Where Studio runs in dev — used to build the local emulator URL. */
 const DEFAULT_PORT = "2999";
@@ -80,9 +85,64 @@ export function getMockPublicUrl(): string {
  */
 export async function getApiBase(): Promise<string> {
   if (await isOffline()) return getMockBaseUrl();
+  const override = getApiBaseOverride();
+  if (override) return override;
   return getEnvironment() === "live"
     ? "https://api-m.paypal.com"
     : "https://api-m.sandbox.paypal.com";
+}
+
+/**
+ * Deliberate test seam: point Studio's PayPal client at a local stand-in.
+ *
+ * Webhook signature verification is a security path, and the only way to
+ * exercise its SUCCESS / FAILURE / no-answer branches end-to-end is to
+ * control what PayPal replies. This exists for that, and is fenced so it can
+ * never become a production bypass:
+ *
+ *   • environment variable only — a browser session, or anything that reaches
+ *     Studio's unauthenticated UI, can never set it (same rule as
+ *     STUDIO_ALLOW_LIVE);
+ *   • LOOPBACK ONLY — the value must resolve to this machine, so it cannot
+ *     redirect Studio's credentialed calls to somebody else's host;
+ *   • inert in live mode — with PAYPAL_ENVIRONMENT=live it is ignored
+ *     outright, so production traffic always goes to PayPal.
+ */
+export function getApiBaseOverride(): string | null {
+  const raw = process.env.STUDIO_PAYPAL_API_BASE?.trim();
+  if (!raw) return null;
+  if (getEnvironment() === "live") {
+    warnOnce(
+      "live-api-base-override",
+      "[studio] Ignoring STUDIO_PAYPAL_API_BASE: Studio is pointed at live " +
+        "PayPal, where the API base is never overridden.",
+    );
+    return null;
+  }
+  if (!isLocalOrigin(raw)) {
+    warnOnce(
+      "remote-api-base-override",
+      `[studio] Ignoring STUDIO_PAYPAL_API_BASE=${raw}: only a loopback ` +
+        "address is accepted, so credentialed calls cannot be redirected off " +
+        "this machine.",
+    );
+    return null;
+  }
+  warnOnce(
+    "api-base-override",
+    `[studio] STUDIO_PAYPAL_API_BASE=${raw} — PayPal API calls (including ` +
+      "webhook signature verification) go to that local stand-in, not to " +
+      "PayPal. For testing only.",
+  );
+  return raw.replace(/\/+$/, "");
+}
+
+/** Log a given warning once per process, so a per-request check stays quiet. */
+const warned = new Set<string>();
+function warnOnce(key: string, message: string): void {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(message);
 }
 
 /**
@@ -143,4 +203,21 @@ export function getForwardUrl(): string {
 /** Returns whether a forward target is configured. */
 export function hasForwardUrl(): boolean {
   return !!process.env.STUDIO_FORWARD_URL;
+}
+
+/**
+ * Resolved state of the development-only forward bypass.
+ *
+ * By default Studio does NOT relay a delivery it could not authenticate (see
+ * lib/webhook-policy.ts). STUDIO_FORWARD_UNVERIFIED=true lifts that for local
+ * development — so you can drive your handler's own rejection path with a
+ * payload Studio has already judged forged — and is refused outright in live
+ * mode. Like STUDIO_ALLOW_LIVE it is an environment variable, never a UI
+ * toggle: only whoever starts the process can grant it.
+ */
+export function getUnverifiedForwardOverride(): UnverifiedForwardOverride {
+  return resolveUnverifiedForwardOverride({
+    flag: process.env.STUDIO_FORWARD_UNVERIFIED,
+    environment: getEnvironment(),
+  });
 }

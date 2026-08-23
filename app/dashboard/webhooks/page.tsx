@@ -4,6 +4,7 @@ import {
   listWebhookEndpoints,
 } from "@/lib/paypal";
 import { getTunnelStatus } from "@/app/actions/tunnel";
+import { getUnverifiedForwardOverride } from "@/lib/env";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
 import { getCoverageReport } from "@/lib/coverage";
 import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
@@ -20,6 +21,7 @@ export default async function WebhooksPage({
   // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
   // search results). Reading searchParams also keeps this page dynamic.
   const { event, page: pageParam } = await searchParams;
+  const override = getUnverifiedForwardOverride();
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
   const [{ events, total }, recentEvents, endpoints, tunnelState, coverage] =
@@ -33,12 +35,23 @@ export default async function WebhooksPage({
       getCoverageReport(),
     ]);
 
+  // Four independent states, counted separately — a delivery Studio refused
+  // to forward is not a handler failure, and must never be reported as one.
   const delivered = recentEvents.filter((e) => e.status === "DELIVERED").length;
   const failed = recentEvents.filter((e) => e.status === "FAILED").length;
+  // Held deliveries are counted apart from rejected ones: Studio has not
+  // judged them, it just has no answer yet.
+  const heldForVerification = recentEvents.filter(
+    (e) => e.verification === "verification-pending",
+  ).length;
+  const blocked = recentEvents.filter(
+    (e) => e.status === "BLOCKED" && e.verification !== "verification-pending",
+  ).length;
+  // Rate over the events Studio actually offered to the handler. Blocked and
+  // never-forwarded events aren't evidence about the handler either way.
+  const attempted = delivered + failed;
   const deliveryRate =
-    recentEvents.length > 0
-      ? Math.round((delivered / recentEvents.length) * 100)
-      : 0;
+    attempted > 0 ? Math.round((delivered / attempted) * 100) : 0;
 
   // Strip payloads before crossing to the client — the drawer fetches the
   // full event on demand.
@@ -56,7 +69,12 @@ export default async function WebhooksPage({
       page={page}
       pageSize={PAGE_SIZE}
       endpoints={endpoints}
-      stats={{ delivered, failed, deliveryRate }}
+      stats={{ delivered, failed, blocked, heldForVerification, deliveryRate }}
+      forwardPolicy={{
+        overrideRequested: override.requested,
+        overrideActive: override.active,
+        overrideBlockedBy: override.blockedBy,
+      }}
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
       initialEventId={event ?? null}

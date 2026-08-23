@@ -71,6 +71,12 @@ function sampleEvent(opts: {
     rawBody,
     forwarded: opts.forwarded,
     attempts: opts.attempts,
+    // Signed above with Studio's offline key over this exact body — so the
+    // feed reports what these are rather than calling them "unverified".
+    verification: "studio-signed",
+    origin: "local",
+    // Samples represent history that has already shaped the seeded data.
+    processed: true,
   };
 }
 

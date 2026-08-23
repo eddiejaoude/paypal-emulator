@@ -27,6 +27,7 @@ import type {
   PaymentTimelineEvent,
   PaymentWithTimeline,
   HealthCheck,
+  HealthStatus,
   DashboardStats,
   Customer,
   CurrencyTotal,
@@ -66,9 +67,12 @@ import {
   getEvents,
   getEventsPage,
   countEvents,
+  countBlockedEvents,
+  countPendingVerification,
   isMockEvent,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
+import { describeOverride } from "@/lib/webhook-policy";
 import { toWebhookEvent } from "@/lib/event-mapping";
 import { getPayPalToken } from "@/lib/paypal-api";
 import {
@@ -78,6 +82,7 @@ import {
   getForwardUrl,
   getMockBaseUrl,
   getMockPublicUrl,
+  getUnverifiedForwardOverride,
   isOffline,
 } from "@/lib/env";
 import { fmtCurrency } from "@/lib/format";
@@ -342,7 +347,8 @@ export interface CustomerTimelineEvent {
   label: string;
   detail?: string;
   timestamp: string;
-  color: "green" | "red" | "amber" | "blue" | "zinc";
+  /** "orange" is Studio's blocked/refused treatment (see components/ui/badge). */
+  color: "green" | "red" | "amber" | "blue" | "orange" | "zinc";
   href?: string;
 }
 
@@ -467,19 +473,26 @@ export async function getCustomerTimeline(
         subIds.has(we.relatedSubscriptionId));
     if (!matchesOrder && !matchesSub) continue;
 
+    // BLOCKED is its own outcome, never folded into "pending": Studio refused
+    // to forward it, which is neither a handler failure nor something still
+    // on its way. Orange matches the BLOCKED badge in components/ui/badge.
     const color: CustomerTimelineEvent["color"] =
       we.status === "DELIVERED"
         ? "blue"
         : we.status === "FAILED"
           ? "red"
-          : "zinc";
+          : we.status === "BLOCKED"
+            ? "orange"
+            : "zinc";
 
     const deliveryDetail =
       we.status === "DELIVERED"
         ? `Delivered${we.attempts[0]?.latencyMs != null ? ` · ${we.attempts[0].latencyMs}ms` : ""}`
         : we.status === "FAILED"
           ? "Delivery failed"
-          : "Pending";
+          : we.status === "BLOCKED"
+            ? "Blocked by Studio — signature not verified, never forwarded"
+            : "Not forwarded";
 
     events.push({
       id: `webhook-${we.id}`,
@@ -899,24 +912,123 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
   const recentEvents = await getEvents().catch(() => []);
   if (recentEvents.length === 0) return null;
 
+  // Measured only over deliveries Studio actually ATTEMPTED. An event Studio
+  // refused to forward, or never had a target for, says nothing about the
+  // handler — folding either into a "success rate" would misreport both.
   const sample = recentEvents.slice(0, 10);
-  const failed = sample.filter((e) => !e.forwarded && e.attempts.length > 0);
-  const rate = Math.round(
-    ((sample.length - failed.length) / sample.length) * 100,
+  const attempted = sample.filter((e) => e.attempts.length > 0);
+  const failed = attempted.filter((e) => !e.forwarded);
+  const blocked = sample.filter(
+    (e) => e.forwardBlockReason && e.attempts.length === 0,
   );
+  const rate =
+    attempted.length > 0
+      ? Math.round(
+          ((attempted.length - failed.length) / attempted.length) * 100,
+        )
+      : 0;
 
+  const status: HealthStatus =
+    failed.length === 0 ? (blocked.length > 0 ? "warn" : "pass") : "fail";
+
+  let detail: string;
+  if (failed.length > 0) {
+    detail = `${failed.length} of ${attempted.length} forwarded events were rejected by your handler · ${rate}% accepted`;
+  } else if (attempted.length === 0) {
+    detail = blocked.length
+      ? `Nothing forwarded from the last ${sample.length} events — ${blocked.length} refused by Studio (failed verification)`
+      : `No forward attempts in the last ${sample.length} events`;
+  } else {
+    detail = `Your handler accepted all ${attempted.length} forwarded events`;
+    if (blocked.length > 0) {
+      detail += ` · ${blocked.length} refused by Studio (failed verification)`;
+    }
+  }
+
+  const needsAttention = failed.length > 0 || blocked.length > 0;
   return {
     id: "webhook-delivery",
     label: "Recent webhook deliveries",
     description:
-      "Checks that your last 10 received events were forwarded successfully.",
-    status: failed.length === 0 ? "pass" : failed.length <= 2 ? "warn" : "fail",
+      "Of your last 10 received events, how many your handler accepted — " +
+      "and how many Studio refused to forward.",
+    status,
+    detail,
+    fixUrl: needsAttention ? "/dashboard/webhooks" : undefined,
+    fixLabel: needsAttention ? "View in Webhooks" : undefined,
+  };
+}
+
+/**
+ * The fail-closed forward policy itself — a check, not a statistic. It is the
+ * one place that says out loud whether Studio is currently relaying payloads
+ * it could not authenticate.
+ */
+async function forwardPolicyCheck(): Promise<HealthCheck> {
+  const override = getUnverifiedForwardOverride();
+  const [blocked, held] = await Promise.all([
+    countBlockedEvents().catch(() => 0),
+    countPendingVerification().catch(() => 0),
+  ]);
+
+  // Held deliveries outrank everything else here: they are the state that
+  // needs an operator, and PayPal is redelivering them meanwhile.
+  if (held > 0 && !override.active) {
+    return {
+      id: "webhook-forward-policy",
+      label: "Webhook deliveries awaiting verification",
+      description:
+        "Studio could not reach PayPal to check these signatures, so it is " +
+        "holding them rather than judging them.",
+      status: "warn",
+      detail:
+        `${held} ${held === 1 ? "delivery is" : "deliveries are"} held. ` +
+        "PayPal was asked to redeliver; you can also re-verify each one from " +
+        "the Webhooks page.",
+      fixUrl: "/dashboard/webhooks",
+      fixLabel: "Re-verify them",
+    };
+  }
+
+  if (override.active) {
+    return {
+      id: "webhook-forward-policy",
+      label: "Webhook forward policy — BYPASSED",
+      description:
+        "By default Studio never forwards a delivery that fails signature " +
+        "verification. An environment variable is currently lifting that.",
+      status: "warn",
+      detail: describeOverride(override),
+      fixUrl: "/docs/webhooks",
+      fixLabel: "How the bypass works",
+    };
+  }
+
+  if (override.requested) {
+    return {
+      id: "webhook-forward-policy",
+      label: "Webhook forward policy (bypass refused)",
+      description:
+        "Deliveries that fail signature verification are stored but never " +
+        "forwarded to your app.",
+      status: "pass",
+      detail: describeOverride(override),
+    };
+  }
+
+  return {
+    id: "webhook-forward-policy",
+    label: "Webhook forward policy",
+    description:
+      "Deliveries that fail signature verification are stored for inspection " +
+      "but never forwarded to your app.",
+    status: "pass",
     detail:
-      failed.length === 0
-        ? `All ${sample.length} recent events forwarded successfully`
-        : `${failed.length} failed in last ${sample.length} events · ${rate}% success rate`,
-    fixUrl: failed.length > 0 ? "/dashboard/webhooks" : undefined,
-    fixLabel: failed.length > 0 ? "View in Webhooks" : undefined,
+      blocked > 0
+        ? `Fail-closed · ${blocked} stored ${blocked === 1 ? "delivery" : "deliveries"} refused so far`
+        : "Fail-closed · no refused deliveries stored",
+    fixUrl: blocked > 0 ? "/dashboard/webhooks" : undefined,
+    fixLabel: blocked > 0 ? "Inspect them" : undefined,
   };
 }
 
@@ -1016,10 +1128,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       fixLabel: credOk ? undefined : "Open Settings",
     });
 
-    // 4–5. Local checks shared with online mode
+    // 4–6. Local checks shared with online mode
     const deliveries = await recentDeliveriesCheck();
     if (deliveries) checks.push(deliveries);
     checks.push(forwardUrlCheck());
+    checks.push(await forwardPolicyCheck());
 
     return checks;
   }
@@ -1139,6 +1252,9 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
 
   // 6. Forward URL
   checks.push(forwardUrlCheck());
+
+  // 7. Fail-closed forward policy
+  checks.push(await forwardPolicyCheck());
 
   return checks;
 }

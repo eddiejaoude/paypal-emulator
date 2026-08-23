@@ -38,8 +38,10 @@ import {
   addEventIfNew,
   addAttempt,
   hasEventWithPayloadId,
+  setProcessed,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
+import { decideForward } from "@/lib/webhook-policy";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { processWebhookEvent } from "@/lib/webhook-processing";
 import {
@@ -229,6 +231,14 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
         "x-studio-source": "poll",
       };
 
+      // Polled events go through the same gate as every other delivery, so
+      // there is exactly one place that decides what may reach the app. They
+      // pass: Studio fetched them from PayPal itself, over authenticated TLS.
+      const decision = decideForward({
+        verification: "polled",
+        origin: "local",
+      });
+
       const event: ReceivedEvent = {
         id: envelope.id,
         type: envelope.eventType,
@@ -238,13 +248,18 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
         forwarded: false,
         attempts: [],
         verification: "polled",
+        // Studio fetched this itself, outbound: nothing arrived at the tunnel,
+        // so it carries the same origin as any other local delivery.
+        origin: "local",
+        forwardBlockReason: decision.blockReason,
+        processed: false,
       };
       const isNew = await addEventIfNew(event);
       if (!isNew) continue;
       g.state.eventsSeen++;
 
       const forwardUrl = getForwardUrl();
-      if (forwardUrl) {
+      if (forwardUrl && decision.forward) {
         const result = await forwardToApp(
           forwardUrl,
           buildForwardHeaders(deliveryHeaders, {
@@ -259,9 +274,18 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
 
       // Polled events are authentic by provenance (fetched from PayPal over
       // authenticated TLS) — apply state transitions like verified ones.
-      await processWebhookEvent(envelope.eventType, rawBody).catch(
-        () => undefined,
-      );
+      // "Processed" is recorded separately from "forwarded": an event can be
+      // applied to Studio's tables while the app's handler rejected it.
+      const processed = await processWebhookEvent(envelope.eventType, rawBody)
+        .then(() => true)
+        .catch(() => false);
+      try {
+        // Explicit either way: false here means "tracked, and it did not
+        // apply", which is a different statement from a NULL "unknown".
+        await setProcessed(envelope.id, processed);
+      } catch {
+        // Bookkeeping only — never let it interrupt the relay loop.
+      }
       eventBus.emit(WEBHOOK_RECEIVED);
     }
 

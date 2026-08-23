@@ -544,6 +544,14 @@ export async function deliverWebhookToApp(
     rawBody,
     forwarded: result.ok,
     attempts: [result.attempt],
+    // Studio built and signed this delivery with its own offline key, and
+    // it never left the machine — the forward policy allows it (a local,
+    // Studio-signed delivery). See lib/webhook-policy.ts.
+    verification: "studio-signed",
+    origin: "local",
+    // The action that fired this event applied the matching transition to
+    // Studio's tables before delivering it.
+    processed: true,
   };
   await addEvent(studioEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
@@ -585,6 +593,9 @@ export async function emitWebhook(
     rawBody,
     forwarded: false,
     attempts: [],
+    verification: "studio-signed",
+    origin: "local",
+    processed: true,
   };
   await addEvent(studioEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);

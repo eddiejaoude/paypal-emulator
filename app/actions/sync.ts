@@ -93,7 +93,8 @@ export async function syncAll(): Promise<SyncResult> {
   const startedAt = new Date().toISOString();
 
   // No reachable PayPal account (no credentials) → reload the sample dataset
-  // and stay offline. "Sync" here just refreshes the samples.
+  // and stay offline. "Sync" here just refreshes the samples: webhook
+  // deliveries Studio received are left alone (see seedOfflineData).
   if (forcedOfflineByEnv()) {
     await seedOfflineData();
     revalidatePath("/dashboard", "layout");

@@ -1048,25 +1048,59 @@ export async function simulatePayPalWebhook(
 // ─── Webhook signature verification ───────────────────────────────────────────
 
 /**
+ * Outcome of asking PayPal about a delivery.
+ *
+ *   SUCCESS / FAILURE — PayPal answered. Both are DEFINITIVE, and FAILURE is
+ *                       final: the payload is forged or was modified.
+ *   REJECTED          — PayPal refused the QUESTION: it answered 400/422,
+ *                       meaning the verification request itself is invalid
+ *                       (junk cert_url, malformed fields). Also final —
+ *                       asking the identical question again cannot change the
+ *                       answer — but it is a verdict on the request, not on
+ *                       the signature, so callers settle it as unverified,
+ *                       never as failed.
+ *   UNAVAILABLE       — PayPal did not answer, or answered something Studio
+ *                       cannot read: network error, timeout, token failure,
+ *                       auth/config trouble (401/403/404), rate limit,
+ *                       outage, unexpected `verification_status`. Says nothing
+ *                       about the delivery, so it must never be treated as a
+ *                       failure — asking again can still produce the answer.
+ */
+export type WebhookSignatureCheck =
+  | "SUCCESS"
+  | "FAILURE"
+  | "REJECTED"
+  | "UNAVAILABLE";
+
+/** The statuses that mean PayPal read the request and rejected its content. */
+const REJECTED_STATUSES = new Set([400, 422]);
+
+/**
  * Ask PayPal whether a received webhook delivery is genuine, via
  * POST /v1/notifications/verify-webhook-signature.
  *
  * `webhookId` must be the id of the endpoint PayPal delivered to — for Studio
- * that's the tunnel's auto-registered webhook. Returns null when the check
- * couldn't be performed (malformed body, API error) as opposed to FAILURE,
- * which is a definitive "this signature does not verify".
+ * that's the tunnel's auto-registered webhook. The four-way return keeps
+ * "PayPal says no" apart from "Studio could not ask" — the whole basis of the
+ * recoverable pending state (lib/webhook-policy.ts) — and apart from "PayPal
+ * refused to be asked", which must NOT become pending: junk signature values
+ * draw a 400 every time, and holding them would let any internet sender grow
+ * an unresolvable held queue behind a retryable 503.
  */
 export async function verifyPayPalWebhookSignature(
   token: string,
   webhookId: string,
   headers: Record<string, string>,
   rawBody: string,
-): Promise<"SUCCESS" | "FAILURE" | null> {
+): Promise<WebhookSignatureCheck> {
   let webhookEvent: unknown;
   try {
     webhookEvent = JSON.parse(rawBody);
   } catch {
-    return null;
+    // Not JSON, so PayPal was never going to be able to verify it. Reported
+    // as UNAVAILABLE, and the caller's plausibility gate (which requires a
+    // parsed body) keeps it out of the pending state.
+    return "UNAVAILABLE";
   }
 
   let data: { verification_status?: string };
@@ -1088,13 +1122,24 @@ export async function verifyPayPalWebhookSignature(
       },
     );
     data = res.data;
-  } catch {
-    return null;
+  } catch (err) {
+    if (
+      err instanceof PayPalApiError &&
+      err.status !== null &&
+      REJECTED_STATUSES.has(err.status)
+    ) {
+      return "REJECTED";
+    }
+    // Transport, auth or API error — no verdict was received. (401/403/404
+    // stay here on purpose: an expired token or a misconfigured base is
+    // Studio-side and temporary, so the delivery stays recoverable.)
+    return "UNAVAILABLE";
   }
 
   if (data.verification_status === "SUCCESS") return "SUCCESS";
   if (data.verification_status === "FAILURE") return "FAILURE";
-  return null;
+  // A 200 whose body Studio cannot read is not a verdict either.
+  return "UNAVAILABLE";
 }
 
 // ─── Webhook Events ───────────────────────────────────────────────────────────

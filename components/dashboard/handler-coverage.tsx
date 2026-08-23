@@ -13,6 +13,7 @@ const STATUS_CHIP: Record<CoverageRow["status"], string> = {
   covered: "border-green-900/50 bg-green-950/40 text-green-400",
   failing: "border-red-900/50 bg-red-950/40 text-red-400",
   unforwarded: "border-amber-900/50 bg-amber-950/40 text-amber-400",
+  blocked: "border-orange-900/50 bg-orange-950/40 text-orange-400",
   never: "border-zinc-700 bg-zinc-800 text-zinc-400",
 };
 
@@ -20,6 +21,7 @@ const STATUS_LABEL: Record<CoverageRow["status"], string> = {
   covered: "Covered",
   failing: "Failing",
   unforwarded: "Not forwarded",
+  blocked: "Blocked",
   never: "Never seen",
 };
 
@@ -42,6 +44,13 @@ function StatusDetail({ row }: { row: CoverageRow }) {
       return (
         <span className="text-xs text-amber-400/90">
           Seen {row.total}× but never delivered — set STUDIO_FORWARD_URL
+        </span>
+      );
+    case "blocked":
+      return (
+        <span className="text-xs text-orange-400/90">
+          {row.blocked}× refused by Studio — signature verification failed, so
+          your handler never saw them
         </span>
       );
     case "never":

@@ -393,6 +393,7 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
             <li key={item.id}>
               <Link
                 href={item.href}
+                title={item.title}
                 className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-zinc-900"
               >
                 <span

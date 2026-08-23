@@ -206,7 +206,26 @@ export async function ensureSchema(db: Client): Promise<void> {
         raw_body     TEXT NOT NULL DEFAULT '',
         forwarded    INTEGER NOT NULL DEFAULT 0,
         attempts     TEXT NOT NULL DEFAULT '[]',
-        verification TEXT NOT NULL DEFAULT 'unverified'
+        verification TEXT NOT NULL DEFAULT 'unverified',
+        -- Why the forward policy refused to relay this delivery (NULL = it
+        -- was allowed). Independent of the forwarded flag: a refused
+        -- delivery is still received and inspectable (lib/webhook-policy.ts).
+        forward_block_reason TEXT,
+        -- 'tunnel' | 'local'. NULL means the row predates origin tracking,
+        -- which the policy reads as the strict 'unknown' origin — the retry
+        -- decision is recomputed from verification + origin, never from a
+        -- stored verdict alone.
+        delivery_origin TEXT,
+        -- Whether Studio applied this event to its own tables: 1 applied,
+        -- 0 not applied, NULL unknown (the row predates this column, and the
+        -- code that wrote it swallowed processing errors — success cannot be
+        -- proven retroactively, so it is never claimed).
+        processed_state INTEGER,
+        -- The webhook endpoint id PayPal delivered to, kept so a delivery
+        -- awaiting verification can be re-checked against the SAME endpoint.
+        -- PayPal's signature covers the webhook id, so re-verifying against a
+        -- newer tunnel's id would answer FAILURE for a delivery that is fine.
+        verification_webhook_id TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -387,6 +406,22 @@ export async function ensureSchema(db: Client): Promise<void> {
   );
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification TEXT NOT NULL DEFAULT 'unverified'`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN forward_block_reason TEXT`,
+  );
+  await addColumn(`ALTER TABLE webhook_events ADD COLUMN delivery_origin TEXT`);
+  // Nullable on purpose, and deliberately NOT the earlier `processed
+  // INTEGER NOT NULL DEFAULT 0`: that column cannot represent "unknown", and
+  // SQLite cannot drop a NOT NULL constraint with ALTER. Every row that
+  // existed before this column was added stays NULL — honest for a legacy
+  // database, and equally honest for one written by the pre-release draft
+  // schema, where the old flag defaulted to 0 for rows nobody ever tracked.
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN processed_state INTEGER`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN verification_webhook_id TEXT`,
   );
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);

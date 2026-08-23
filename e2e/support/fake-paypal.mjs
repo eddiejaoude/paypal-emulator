@@ -1,0 +1,123 @@
+/**
+ * A stand-in for PayPal's REST API, for tests that need to control what
+ * verify-webhook-signature answers.
+ *
+ * Studio's whole fail-closed design turns on three different answers to one
+ * question — SUCCESS, FAILURE, and "no answer at all" — and the last one is
+ * unreachable in a test suite that can only talk to the real PayPal. This
+ * serves the two endpoints Studio calls on that path and lets a spec choose
+ * the reply:
+ *
+ *   POST /v1/oauth2/token                            → an access token
+ *   POST /v1/notifications/verify-webhook-signature  → the configured answer
+ *   GET  /v1/notifications/webhooks-events           → events for poll mode
+ *   POST /_mode  {"mode":"SUCCESS"}                  → set the answer
+ *   POST /_events {"events":[…]}                     → queue polled events
+ *   GET  /_mode                                      → read it (readiness probe)
+ *
+ * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
+ *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
+ *        exchange itself fails).
+ *
+ * Studio only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
+ * which is loopback-only and refused in live mode (see lib/env.ts).
+ */
+import { createServer } from "node:http";
+
+const PORT = Number(process.env.FAKE_PAYPAL_PORT ?? 3993);
+let mode = "SUCCESS";
+/** What GET /v1/notifications/webhooks-events returns (poll mode). */
+let pollEvents = [];
+/** Every verification request received, so specs can assert Studio asked. */
+const verifications = [];
+
+function json(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => resolve(raw));
+  });
+}
+
+createServer((req, res) => {
+  const url = (req.url ?? "/").split("?")[0];
+
+  if (req.method === "GET" && url === "/_mode") {
+    return json(res, 200, { mode, verifications: verifications.length });
+  }
+  if (req.method === "GET" && url === "/_verifications") {
+    return json(res, 200, verifications);
+  }
+  if (req.method === "GET" && url === "/v1/notifications/webhooks-events") {
+    return json(res, 200, { events: pollEvents });
+  }
+
+  void readBody(req).then((raw) => {
+    if (req.method === "POST" && url === "/_mode") {
+      const next = JSON.parse(raw || "{}");
+      mode = String(next.mode ?? "SUCCESS");
+      if (next.reset) verifications.length = 0;
+      return json(res, 200, { mode });
+    }
+
+    if (req.method === "POST" && url === "/_events") {
+      const next = JSON.parse(raw || "{}");
+      pollEvents = Array.isArray(next.events) ? next.events : [];
+      return json(res, 200, { events: pollEvents.length });
+    }
+
+    if (req.method === "POST" && url === "/v1/oauth2/token") {
+      if (mode === "TOKEN_ERROR") {
+        return json(res, 500, { error: "server_error" });
+      }
+      // Short-lived on purpose: Studio caches tokens per API base, and a long
+      // TTL would let one spec's token outlive the mode it was minted under.
+      return json(res, 200, { access_token: "FAKE-TOKEN", expires_in: 60 });
+    }
+
+    if (
+      req.method === "POST" &&
+      url === "/v1/notifications/verify-webhook-signature"
+    ) {
+      let payload = {};
+      try {
+        payload = JSON.parse(raw || "{}");
+      } catch {
+        // recorded as-is below
+      }
+      verifications.push({
+        webhook_id: payload.webhook_id,
+        transmission_id: payload.transmission_id,
+        transmission_time: payload.transmission_time,
+        eventId: payload.webhook_event?.id,
+        mode,
+      });
+
+      if (mode === "ERROR") return json(res, 500, { name: "INTERNAL" });
+      if (mode === "GARBAGE") return json(res, 200, { unexpected: true });
+      // What real PayPal answers when the verification request itself is
+      // invalid — junk cert_url, malformed fields. A verdict on the QUESTION,
+      // not the signature: Studio must settle these, never hold them.
+      if (mode === "INVALID") {
+        return json(res, 400, {
+          name: "VALIDATION_ERROR",
+          message: "Invalid data provided",
+          debug_id: "fake-debug-id",
+        });
+      }
+      return json(res, 200, {
+        verification_status: mode === "FAILURE" ? "FAILURE" : "SUCCESS",
+      });
+    }
+
+    // Anything else Studio might call while these specs run.
+    return json(res, 404, { name: "RESOURCE_NOT_FOUND" });
+  });
+}).listen(PORT, "127.0.0.1");

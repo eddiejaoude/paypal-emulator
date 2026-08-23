@@ -51,11 +51,16 @@ export function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     // malformed body — leave fields empty
   }
 
+  // Four independent facts, one presented status. Order matters: a rejected
+  // delivery that the development bypass relayed anyway HAS attempts, so it
+  // reports its real delivery outcome and carries blockReason alongside.
   const status: WebhookDeliveryStatus = e.forwarded
     ? "DELIVERED"
     : e.attempts.length > 0
       ? "FAILED"
-      : "PENDING";
+      : e.forwardBlockReason
+        ? "BLOCKED"
+        : "PENDING";
 
   const attempts: WebhookDeliveryAttempt[] = e.attempts.map((a) => ({
     timestamp: a.timestamp,
@@ -74,6 +79,11 @@ export function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     relatedOrderId,
     relatedSubscriptionId,
     verification: e.verification ?? "unverified",
+    blockReason: e.forwardBlockReason ?? null,
+    origin: e.origin ?? "unknown",
+    // `?? false` would erase the third state: an event stored before Studio
+    // tracked processing is UNKNOWN, not "not applied".
+    processed: e.processed ?? null,
     timestamp: e.receivedAt,
     retries: Math.max(0, e.attempts.length - 1),
     payload,

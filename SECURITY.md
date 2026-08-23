@@ -46,6 +46,47 @@ and doesn't expose helps you judge what matters:
   closed: deliveries are refused while no webhook is registered, replayed
   transmission ids are ignored, bodies are size-capped, and Studio only acts
   on events whose signature PayPal verified.
+- **Studio does not relay what it cannot authenticate.** A delivery whose
+  signature verification returns `FAILURE`, and any tunnel-origin delivery
+  Studio could not verify at all, is stored and shown in the Webhooks page
+  with its rejection reason — and is **never forwarded to
+  `STUDIO_FORWARD_URL`**. Studio stands between the internet and your app;
+  passing a forged payload on with a "we could not check this" header would
+  make Studio the attacker's delivery mechanism. "Received", "verified",
+  "forwarded" and "processed" are tracked independently, so a refused
+  delivery is never reported as delivered. The rules live in one pure module
+  (`lib/webhook-policy.ts`) and are unit-tested state by state.
+- **A signature that could not be CHECKED is not a signature that failed.**
+  When PayPal cannot be reached — network error, token failure, outage,
+  unreadable answer — Studio stores the delivery as `verification-pending`,
+  forwards nothing, and answers the tunnel with a retryable **503** instead of
+  a 2xx, so PayPal redelivers rather than treating a legitimate event as
+  handled. Only a delivery carrying the complete set of `paypal-transmission-*`
+  headers can be held that way, so unsigned traffic cannot park an
+  unresolvable queue behind 503s — and when PayPal rejects the verification
+  request itself (`400`/`422` for junk signature values), that refusal is
+  terminal, so the delivery settles as unverified instead of being held:
+  junk wearing signature headers cannot park a queue either. A held delivery
+  is resolved by PayPal's
+  redelivery (matched on the event id in the body) or by the UI's **Re-verify
+  signature** action — never by a manual re-forward, which cannot establish a
+  signature. The promotion to verified is a conditional UPDATE, so concurrent
+  redeliveries forward exactly once; a crash between promotion and forward
+  leaves a verified, unforwarded row visible in the UI rather than risking a
+  silent double delivery.
+- **The one bypass is development-only and loud.**
+  `STUDIO_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
+  you can exercise your handler's own rejection path. Like `STUDIO_ALLOW_LIVE`
+  it is an environment variable — a browser session can never grant it — it is
+  **ignored outright in live mode**, every relayed reject is logged and
+  carries `x-studio-forward-override`, and while it is on the header chip, the
+  Webhooks page and the health check all say so.
+- **Studio's offline signing key is published, and never trusted off the
+  internet.** The documented HMAC (`lib/emulator/signature.ts`) gives
+  tamper-detection mechanics for local testing — anyone can compute it — so
+  Studio checks it only for deliveries that arrived on loopback (the
+  emulator, the simulator, poll-mode forwards). A tunnel delivery signed with
+  it proves nothing and is treated as unverified.
 - **The emulator (`/api/mock`) is server-to-server only.** It sends no CORS
   headers, so browser pages cannot drive it, and it is unreachable through
   the tunnel.
@@ -53,12 +94,31 @@ and doesn't expose helps you judge what matters:
   other local dev data — it can contain real sandbox/live transaction
   metadata after a sync.
 
+## Test seams in the verification path
+
+Two environment variables exist so the security path itself can be tested —
+without them, no test can reach the case where PayPal answers `SUCCESS`,
+`FAILURE`, or nothing at all. Both are deliberately fenced:
+
+- `STUDIO_PAYPAL_API_BASE` points Studio's PayPal client at a local stand-in.
+  It is accepted **only for a loopback address**, so it cannot redirect
+  credentialed calls to another host, and is **ignored in live mode**.
+- `STUDIO_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
+  verifies against, which normally only exists after a real tunnel
+  registration. It is **ignored in live mode**, and it only names an endpoint
+  id — every signature is still checked against whatever the API base answers.
+
+Like `STUDIO_ALLOW_LIVE`, both are environment variables: a browser session, or
+anything that reaches Studio's unauthenticated UI, can never set them. Neither
+skips verification; they only decide who is asked.
+
 ## Reporting a vulnerability
 
 If you find a way to defeat any of the above — reach Studio's pages or
-actions through the tunnel, extract credentials, or make a forged webhook
-mutate data as verified — please report it privately rather than opening a
-public issue:
+actions through the tunnel, extract credentials, make a forged webhook mutate
+data as verified, or get an unverified delivery forwarded to
+`STUDIO_FORWARD_URL` with the bypass off — please report it privately rather
+than opening a public issue:
 
 - Use GitHub's **"Report a vulnerability"** (Security → Advisories) on this
   repository, or

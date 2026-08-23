@@ -1,0 +1,582 @@
+import { test, expect, type APIRequestContext } from "@playwright/test";
+import { FAKE_PAYPAL_URL, SINK_URL } from "./support/ports";
+
+/**
+ * The registered-tunnel path — where PayPal's verify-webhook-signature
+ * actually answers, and where every one of Studio's verification states is
+ * decided.
+ *
+ * This is the seam the rest of the suite cannot reach: it needs credentials,
+ * a registered webhook endpoint, and control over what PayPal replies. The
+ * server for this project has all three (a seeded webhook id and a fake
+ * PayPal on loopback — see playwright.config.ts), so SUCCESS, FAILURE and
+ * "PayPal did not answer" are all reachable, and every assertion about
+ * forwarding is made at the RECORDING SINK rather than against Studio's own
+ * account of itself.
+ */
+
+const ROUTE = "/api/webhooks/paypal";
+const TUNNEL_HOST = "e2e-verify.trycloudflare.com";
+
+type Mode =
+  | "SUCCESS"
+  | "FAILURE"
+  | "ERROR"
+  | "GARBAGE"
+  | "TOKEN_ERROR"
+  | "INVALID";
+
+async function setPayPalMode(
+  request: APIRequestContext,
+  mode: Mode,
+): Promise<void> {
+  const res = await request.post(`${FAKE_PAYPAL_URL}/_mode`, {
+    data: { mode },
+  });
+  expect(res.ok()).toBe(true);
+}
+
+/** A complete, plausibly-signed PayPal delivery. */
+function delivery(eventId: string, transmissionId: string) {
+  return {
+    headers: {
+      host: TUNNEL_HOST,
+      "content-type": "application/json",
+      "paypal-transmission-id": transmissionId,
+      "paypal-transmission-time": new Date().toISOString(),
+      "paypal-transmission-sig": "ZmFrZS1zaWduYXR1cmU=",
+      "paypal-cert-url":
+        "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-E2E",
+      "paypal-auth-algo": "SHA256withRSA",
+    },
+    data: JSON.stringify({
+      id: eventId,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      resource_type: "capture",
+      resource: {
+        id: `CAP-${eventId}`,
+        status: "COMPLETED",
+        amount: { value: "31.00", currency_code: "USD" },
+      },
+    }),
+  };
+}
+
+interface SinkDelivery {
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** What the developer's app actually received, keyed by PayPal event id. */
+async function sinkDeliveriesFor(
+  request: APIRequestContext,
+  eventId: string,
+): Promise<SinkDelivery[]> {
+  const res = await request.get(`${SINK_URL}/_received`);
+  const all = (await res.json()) as SinkDelivery[];
+  return all.filter((d) => {
+    try {
+      return (JSON.parse(d.body) as { id?: string }).id === eventId;
+    } catch {
+      return false;
+    }
+  });
+}
+
+test.describe("Tunnel deliveries with a registered webhook", () => {
+  test("PayPal SUCCESS → verified, forwarded, processed", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-OK-${Date.now()}`;
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+
+    expect(res.status()).toBe(200);
+    const delivered = await sinkDeliveriesFor(request, eventId);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+      "verified",
+    );
+    expect(delivered[0].headers["x-studio-forward-override"]).toBe(undefined);
+  });
+
+  test("PayPal FAILURE → stored, never forwarded, terminally failed", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "FAILURE");
+    const eventId = `WH-FORGED-${Date.now()}`;
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+
+    // Acknowledged: a forged delivery is settled, so PayPal must not retry.
+    expect(res.status()).toBe(200);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+  });
+
+  test("PayPal unreachable → held, retryable status, nothing forwarded", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-OUTAGE-${Date.now()}`;
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+
+    // NOT a 2xx: a 2xx would tell PayPal the event is handled and it would
+    // never send it again, stranding a legitimate event behind an outage.
+    expect(res.status()).toBe(503);
+    expect(res.headers()["retry-after"]).toBeTruthy();
+    const body = (await res.json()) as { verification: string };
+    expect(body.verification).toBe("verification-pending");
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+  });
+
+  test("an unreadable answer is also 'no answer', not a failure", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "GARBAGE");
+    const eventId = `WH-GARBAGE-${Date.now()}`;
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+    expect(res.status()).toBe(503);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+  });
+
+  test("a token failure is 'no answer' too", async ({ request }) => {
+    await setPayPalMode(request, "TOKEN_ERROR");
+    const eventId = `WH-TOKEN-${Date.now()}`;
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+    expect(res.status()).toBe(503);
+    await setPayPalMode(request, "SUCCESS");
+  });
+
+  test("signature-less tunnel garbage is settled, not held", async ({
+    request,
+  }) => {
+    // The plausibility gate: without it, any internet sender could park an
+    // unresolvable queue behind 503s during an outage.
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-JUNK-${Date.now()}`;
+    const res = await request.post(ROUTE, {
+      headers: { host: TUNNEL_HOST, "content-type": "application/json" },
+      data: JSON.stringify({ id: eventId, event_type: "JUNK" }),
+    });
+    expect(res.status()).toBe(200);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+    await setPayPalMode(request, "SUCCESS");
+  });
+
+  test("junk signature values PayPal rejects (HTTP 400) are settled, not held", async ({
+    request,
+  }) => {
+    // The other half of the DoS guard: signature headers can be PRESENT but
+    // junk, and real PayPal answers 400 for those rather than FAILURE. That
+    // refusal is terminal — the identical question draws the identical 400 —
+    // so the delivery must settle as unverified, never become held.
+    await setPayPalMode(request, "INVALID");
+    const eventId = `WH-INVALID-${Date.now()}`;
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+
+    // Settled with a 2xx: PayPal (or the junk's sender) is not told to retry.
+    expect(res.status()).toBe(200);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    // Proof it was settled rather than held: a held row answers a repeat with
+    // 503, a settled one acknowledges it as a duplicate.
+    const again = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+    expect(again.status()).toBe(200);
+    expect(((await again.json()) as { duplicate?: boolean }).duplicate).toBe(
+      true,
+    );
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+    await setPayPalMode(request, "SUCCESS");
+  });
+
+  test("a held delivery is forwarded exactly once when PayPal later verifies it", async ({
+    request,
+  }) => {
+    // 1. The outage: PayPal cannot be reached, so Studio holds the event.
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-RECOVER-${Date.now()}`;
+    const first = await request.post(
+      ROUTE,
+      delivery(eventId, `tx1-${eventId}`),
+    );
+    expect(first.status()).toBe(503);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    // 2. PayPal redelivers — a new attempt, with its own transmission id,
+    //    because PayPal does not document the id as stable across retries.
+    await setPayPalMode(request, "SUCCESS");
+    const second = await request.post(
+      ROUTE,
+      delivery(eventId, `tx2-${eventId}`),
+    );
+    expect(second.status()).toBe(200);
+    const recovered = (await second.json()) as {
+      verification: string;
+      recovered: boolean;
+    };
+    expect(recovered.verification).toBe("verified");
+    expect(recovered.recovered).toBe(true);
+
+    // The app gets it — once.
+    const delivered = await sinkDeliveriesFor(request, eventId);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+      "verified",
+    );
+
+    // 3. A third attempt (PayPal did not see the 200 in time) changes
+    //    nothing: settled events are acknowledged and dropped.
+    const third = await request.post(
+      ROUTE,
+      delivery(eventId, `tx3-${eventId}`),
+    );
+    expect(third.status()).toBe(200);
+    expect(((await third.json()) as { duplicate?: boolean }).duplicate).toBe(
+      true,
+    );
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+  });
+
+  test("a held delivery that later FAILS verification stays unforwarded", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-HELD-FORGED-${Date.now()}`;
+    expect(
+      (await request.post(ROUTE, delivery(eventId, `tx1-${eventId}`))).status(),
+    ).toBe(503);
+
+    await setPayPalMode(request, "FAILURE");
+    const second = await request.post(
+      ROUTE,
+      delivery(eventId, `tx2-${eventId}`),
+    );
+    expect(second.status()).toBe(200);
+    expect(
+      ((await second.json()) as { verification: string }).verification,
+    ).toBe("failed");
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+    await setPayPalMode(request, "SUCCESS");
+  });
+
+  test("a duplicate of a verified delivery is not forwarded or processed again", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-DUP-${Date.now()}`;
+    await request.post(ROUTE, delivery(eventId, `tx1-${eventId}`));
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+
+    // A settled event is recognised BEFORE PayPal is asked anything, so a
+    // redelivery storm cannot become a storm of verification calls.
+    const countVerifications = async () =>
+      (
+        (await (await request.get(`${FAKE_PAYPAL_URL}/_mode`)).json()) as {
+          verifications: number;
+        }
+      ).verifications;
+    const before = await countVerifications();
+
+    const again = await request.post(
+      ROUTE,
+      delivery(eventId, `tx2-${eventId}`),
+    );
+    expect(again.status()).toBe(200);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+    expect(await countVerifications()).toBe(before);
+  });
+
+  test("a different body wearing a held event's id never touches the held row", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-IMPOSTER-${Date.now()}`;
+    expect(
+      (await request.post(ROUTE, delivery(eventId, `tx1-${eventId}`))).status(),
+    ).toBe(503);
+
+    // Same event id, different payload, and now PayPal says FAILURE for it.
+    await setPayPalMode(request, "FAILURE");
+    const imposter = await request.post(ROUTE, {
+      headers: delivery(eventId, `tx-imposter-${eventId}`).headers,
+      data: JSON.stringify({
+        id: eventId,
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource: { id: "CAP-SOMETHING-ELSE", amount: { value: "9999.00" } },
+      }),
+    });
+    expect(imposter.status()).toBe(200);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    // The original is still held, so PayPal's genuine redelivery can still
+    // rescue it.
+    await setPayPalMode(request, "SUCCESS");
+    const genuine = await request.post(
+      ROUTE,
+      delivery(eventId, `tx2-${eventId}`),
+    );
+    expect(genuine.status()).toBe(200);
+    expect(((await genuine.json()) as { recovered?: boolean }).recovered).toBe(
+      true,
+    );
+  });
+});
+
+test.describe("Re-verifying a held delivery from the UI", () => {
+  test("asks PayPal again, and forwards once it answers SUCCESS", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-REVERIFY-${Date.now()}`;
+    const transmissionId = `tx-${eventId}`;
+    expect(
+      (await request.post(ROUTE, delivery(eventId, transmissionId))).status(),
+    ).toBe(503);
+
+    // Retry-forward must NEVER stand in for verification.
+    const retry = await request.put(ROUTE, {
+      data: { eventId: transmissionId },
+    });
+    expect(retry.status()).toBe(403);
+    expect(((await retry.json()) as { blockReason: string }).blockReason).toBe(
+      "verification-pending",
+    );
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    // Re-verify while PayPal is still down: still held, still not forwarded.
+    const held = await request.fetch(ROUTE, {
+      method: "PATCH",
+      data: { eventId: transmissionId },
+    });
+    expect(held.status()).toBe(503);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    // PayPal comes back; re-verify resolves it and the app finally gets it.
+    await setPayPalMode(request, "SUCCESS");
+    const ok = await request.fetch(ROUTE, {
+      method: "PATCH",
+      data: { eventId: transmissionId },
+    });
+    expect(ok.status()).toBe(200);
+    const body = (await ok.json()) as {
+      verification: string;
+      recovered: boolean;
+      forwarded: boolean;
+    };
+    expect(body).toMatchObject({
+      verification: "verified",
+      recovered: true,
+      forwarded: true,
+    });
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+
+    // Re-verifying a settled delivery is refused, not repeated.
+    const again = await request.fetch(ROUTE, {
+      method: "PATCH",
+      data: { eventId: transmissionId },
+    });
+    expect(again.status()).toBe(409);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+  });
+
+  test("records PayPal's FAILURE verdict and keeps the delivery blocked", async ({
+    request,
+  }) => {
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-REVERIFY-FAIL-${Date.now()}`;
+    const transmissionId = `tx-${eventId}`;
+    await request.post(ROUTE, delivery(eventId, transmissionId));
+
+    await setPayPalMode(request, "FAILURE");
+    const res = await request.fetch(ROUTE, {
+      method: "PATCH",
+      data: { eventId: transmissionId },
+    });
+    expect(res.status()).toBe(200);
+    expect((await res.json()) as { verification: string }).toMatchObject({
+      verification: "failed",
+      blockReason: "signature-failed",
+    });
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+    await setPayPalMode(request, "SUCCESS");
+  });
+
+  test("settles a held delivery when PayPal rejects the question (HTTP 400)", async ({
+    request,
+  }) => {
+    // A held row must always have an exit: if PayPal answers 400 to the
+    // re-verification, the same question will draw the same refusal forever,
+    // so the row settles as terminally unverified instead of staying stuck.
+    await setPayPalMode(request, "ERROR");
+    const eventId = `WH-REVERIFY-INVALID-${Date.now()}`;
+    const transmissionId = `tx-${eventId}`;
+    expect(
+      (await request.post(ROUTE, delivery(eventId, transmissionId))).status(),
+    ).toBe(503);
+
+    await setPayPalMode(request, "INVALID");
+    const res = await request.fetch(ROUTE, {
+      method: "PATCH",
+      data: { eventId: transmissionId },
+    });
+    expect(res.status()).toBe(200);
+    expect((await res.json()) as { verification: string }).toMatchObject({
+      verification: "unverified",
+      blocked: true,
+      blockReason: "unverified-tunnel",
+    });
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    // Settled means settled: no second re-verification, and still nothing
+    // reaches the app.
+    const again = await request.fetch(ROUTE, {
+      method: "PATCH",
+      data: { eventId: transmissionId },
+    });
+    expect(again.status()).toBe(409);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+    await setPayPalMode(request, "SUCCESS");
+  });
+
+  test("the management endpoints are closed to the tunnel", async ({
+    request,
+  }) => {
+    for (const method of ["PUT", "PATCH"] as const) {
+      const res = await request.fetch(ROUTE, {
+        method,
+        headers: { host: TUNNEL_HOST },
+        data: { eventId: "anything" },
+      });
+      expect(res.status()).toBe(404);
+      expect(await res.text()).toBe("");
+    }
+  });
+});
+
+test.describe("What the Webhooks page shows", () => {
+  test("held, verified and failed deliveries each read honestly", async ({
+    request,
+    page,
+  }) => {
+    // One of each, so the page is judged on the whole set.
+    await setPayPalMode(request, "SUCCESS");
+    const okId = `WH-UI-OK-${Date.now()}`;
+    await request.post(ROUTE, delivery(okId, `tx-${okId}`));
+
+    await setPayPalMode(request, "FAILURE");
+    const failedId = `WH-UI-FAILED-${Date.now()}`;
+    await request.post(ROUTE, delivery(failedId, `tx-${failedId}`));
+
+    await setPayPalMode(request, "ERROR");
+    const heldId = `WH-UI-HELD-${Date.now()}`;
+    await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
+    await setPayPalMode(request, "SUCCESS");
+
+    await page.goto("/dashboard/webhooks");
+    // The held delivery is announced, and never called blocked or rejected.
+    const banner = page.getByTestId("verification-pending-banner");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("awaiting signature verification");
+
+    // Verified delivery: delivered to the app, applied to Studio's data.
+    await page.goto(`/dashboard/webhooks?event=tx-${okId}`);
+    let dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Verified by PayPal")).toBeVisible();
+    await expect(dialog.getByText("DELIVERED").first()).toBeVisible();
+    await expect(dialog.getByText("Applied to Studio's data")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Failed delivery: stored with its reason, not forwarded, not applied.
+    await page.goto(`/dashboard/webhooks?event=tx-${failedId}`);
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("BLOCKED").first()).toBeVisible();
+    await expect(dialog.getByTestId("forward-rejection")).toContainText(
+      "Not forwarded to your app",
+    );
+    await expect(dialog.getByText("Not applied")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Held delivery: the action offered is RE-VERIFY, not retry.
+    await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
+    dialog = page.getByRole("dialog");
+    await expect(
+      dialog.getByText("Verification pending", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByTestId("reverify-button")).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: /Retry forward/ }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByText(/manual retry can never stand in for verification/),
+    ).toBeVisible();
+  });
+});
+
+test.describe("Poll mode against the same server", () => {
+  test("a polled event is stored, Studio-signed and forwarded once", async ({
+    request,
+    page,
+  }) => {
+    // Poll mode is the tunnel-free relay: Studio FETCHES events instead of
+    // receiving them, so there is no delivery signature to check. It is the
+    // one verification state that arrives without a PayPal verdict, and it
+    // still has to reach the app.
+    const eventId = `WH-POLLED-${Date.now()}`;
+    const queued = await request.post(`${FAKE_PAYPAL_URL}/_events`, {
+      data: {
+        events: [
+          {
+            id: eventId,
+            event_type: "PAYMENT.CAPTURE.COMPLETED",
+            create_time: new Date().toISOString(),
+            resource_type: "capture",
+            resource: { id: `CAP-${eventId}`, status: "COMPLETED" },
+          },
+        ],
+      },
+    });
+    expect(queued.ok()).toBe(true);
+
+    await page.goto("/dashboard");
+    await page
+      .getByRole("button", { name: "Choose webhook relay mode" })
+      .click();
+    await page
+      .getByRole("menu", { name: "Webhook relay mode" })
+      .getByRole("menuitem", { name: /Poll PayPal/ })
+      .click();
+
+    // The relay forwards on its first pass; assert at the far end.
+    await expect
+      .poll(async () => (await sinkDeliveriesFor(request, eventId)).length, {
+        timeout: 15_000,
+      })
+      .toBe(1);
+
+    const delivered = await sinkDeliveriesFor(request, eventId);
+    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+      "polled",
+    );
+    expect(delivered[0].headers["x-studio-source"]).toBe("poll");
+    // Studio signs its own forward, so a handler verifying through Studio's
+    // API base still gets a real signature to check.
+    expect(delivered[0].headers["paypal-transmission-id"]).toContain(
+      "STUDIO-POLL-",
+    );
+
+    // Stop the relay so it cannot keep polling behind later tests. The
+    // control lives in the chip's popover, so open that first.
+    await page
+      .getByRole("button", { name: /Polling PayPal|Polling —/ })
+      .click();
+    await page.getByRole("button", { name: "Stop polling" }).click();
+    await expect(
+      page.getByRole("button", { name: /Polling PayPal|Polling —/ }),
+    ).toHaveCount(0);
+
+    // ...and the stored event reads honestly in the feed.
+    await page.goto(`/dashboard/webhooks?event=${eventId}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Polled", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("DELIVERED").first()).toBeVisible();
+  });
+});

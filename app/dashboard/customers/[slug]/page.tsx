@@ -27,6 +27,7 @@ const DOT: Record<CustomerTimelineEvent["color"], string> = {
   red: "bg-red-400",
   amber: "bg-amber-400",
   blue: "bg-blue-400",
+  orange: "bg-orange-400",
   zinc: "bg-zinc-500",
 };
 
@@ -35,6 +36,7 @@ const LABEL: Record<CustomerTimelineEvent["color"], string> = {
   red: "text-red-400",
   amber: "text-amber-400",
   blue: "text-blue-400",
+  orange: "text-orange-400",
   zinc: "text-zinc-400",
 };
 

@@ -1,4 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
+import {
+  BASE_PORT,
+  BYPASS_PORT,
+  FAKE_PAYPAL_PORT,
+  FORWARD_PORT,
+  LIVE_REFUSED_PORT,
+  SINK_HOOK_URL,
+  SINK_PORT,
+  SWITCH_PORT,
+  TUNNEL_PORT,
+} from "./e2e/support/ports";
 
 /**
  * E2E suite — two Studio servers:
@@ -14,6 +25,23 @@ import { defineConfig, devices } from "@playwright/test";
  *     auto-sync, which 401s fast on the dummy creds — the spec asserts the
  *     switch survives it. Its own data dir (.studio-switch) keeps it isolated.
  *
+ *   • ports 3997 / 3996 (projects "forward" / "forward-bypass"): the same
+ *     build again, this time WITH a STUDIO_FORWARD_URL pointing at a recording
+ *     sink on port 3995. The fail-closed policy is a claim about what never
+ *     reaches the developer's app, so proving it needs somewhere to stand at
+ *     the far end and confirm nothing arrived. The second of the two runs with
+ *     STUDIO_FORWARD_UNVERIFIED=true, so the development bypass is exercised
+ *     for real rather than asserted about.
+ *
+ *   • port 3994 (project "tunnel"): Studio with credentials, a SEEDED tunnel
+ *     webhook registration and its PayPal API base pointed at a fake PayPal on
+ *     3993. That is the only way to reach the registered-tunnel path, where
+ *     verification actually returns SUCCESS / FAILURE / no answer at all.
+ *
+ *   • port 3992 (project "live-refused"): PAYPAL_ENVIRONMENT=live with the
+ *     bypass requested, to prove live mode refuses it. No credentials, so it
+ *     runs offline and can never reach production PayPal.
+ *
  * The switch server reuses the offline server's build: the offline server
  * deletes .next/BUILD_ID before building, and the switch server waits for the
  * fresh BUILD_ID to appear before `next start` — so there is exactly one build
@@ -23,8 +51,10 @@ import { defineConfig, devices } from "@playwright/test";
  * determinism over speed for a suite this size.
  */
 
-const PORT = Number(process.env.E2E_PORT ?? 3999);
-const SWITCH_PORT = PORT - 1;
+const PORT = BASE_PORT;
+
+/** The two forwarding servers wait for the shared build, like "switch" does. */
+const WAIT_FOR_BUILD = `node -e "(function w(){fs.existsSync('.next/BUILD_ID')?process.exit(0):setTimeout(w,500)})()"`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -43,8 +73,10 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${PORT}`,
       },
-      // env-switch.spec.ts needs credentials — it runs under "switch".
-      testIgnore: /env-switch\.spec\.ts/,
+      // These need their own servers (credentials / a forward target), so they
+      // run under the projects below.
+      testIgnore:
+        /(env-switch|webhook-forward-policy|webhook-forward-bypass|webhook-tunnel-verification|webhook-live-refused)\.spec\.ts/,
     },
     {
       name: "switch",
@@ -53,6 +85,38 @@ export default defineConfig({
         baseURL: `http://localhost:${SWITCH_PORT}`,
       },
       testMatch: /env-switch\.spec\.ts/,
+    },
+    {
+      name: "forward",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://localhost:${FORWARD_PORT}`,
+      },
+      testMatch: /webhook-forward-policy\.spec\.ts/,
+    },
+    {
+      name: "forward-bypass",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://localhost:${BYPASS_PORT}`,
+      },
+      testMatch: /webhook-forward-bypass\.spec\.ts/,
+    },
+    {
+      name: "tunnel",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://localhost:${TUNNEL_PORT}`,
+      },
+      testMatch: /webhook-tunnel-verification\.spec\.ts/,
+    },
+    {
+      name: "live-refused",
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://localhost:${LIVE_REFUSED_PORT}`,
+      },
+      testMatch: /webhook-live-refused\.spec\.ts/,
     },
   ],
   webServer: [
@@ -112,6 +176,112 @@ export default defineConfig({
         STUDIO_DATA_DIR: ".studio-switch",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SWITCH_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-switch/paypal.catalog.generated.ts",
+      },
+    },
+    {
+      // The forward target both webhook-forwarding servers deliver to.
+      // Its inbox is what makes "this was never forwarded" provable.
+      command: `node e2e/support/forward-sink.mjs`,
+      url: `http://127.0.0.1:${SINK_PORT}/_received`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { SINK_PORT: String(SINK_PORT) },
+    },
+    {
+      // Fail-closed by default: no STUDIO_FORWARD_UNVERIFIED here.
+      command:
+        `${WAIT_FOR_BUILD} && ` +
+        `node -e "fs.rmSync('.studio-forward',{recursive:true,force:true})" && ` +
+        `npx next start -p ${FORWARD_PORT}`,
+      url: `http://localhost:${FORWARD_PORT}`,
+      reuseExistingServer: false,
+      timeout: 300_000,
+      env: {
+        PAYPAL_ENVIRONMENT: "offline",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_FORWARD_URL: SINK_HOOK_URL,
+        STUDIO_DATA_DIR: ".studio-forward",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-forward/paypal.catalog.generated.ts",
+      },
+    },
+    {
+      // The development bypass, switched on — so the escape hatch and its
+      // warnings are tested, not just described.
+      command:
+        `${WAIT_FOR_BUILD} && ` +
+        `node -e "fs.rmSync('.studio-bypass',{recursive:true,force:true})" && ` +
+        `npx next start -p ${BYPASS_PORT}`,
+      url: `http://localhost:${BYPASS_PORT}`,
+      reuseExistingServer: false,
+      timeout: 300_000,
+      env: {
+        PAYPAL_ENVIRONMENT: "offline",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_FORWARD_URL: SINK_HOOK_URL,
+        STUDIO_FORWARD_UNVERIFIED: "true",
+        STUDIO_DATA_DIR: ".studio-bypass",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${BYPASS_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-bypass/paypal.catalog.generated.ts",
+      },
+    },
+    {
+      // A PayPal that answers whatever the test needs it to.
+      command: `node e2e/support/fake-paypal.mjs`,
+      url: `http://127.0.0.1:${FAKE_PAYPAL_PORT}/_mode`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { FAKE_PAYPAL_PORT: String(FAKE_PAYPAL_PORT) },
+    },
+    {
+      // The registered-tunnel path: credentials present, a webhook id seeded,
+      // and every PayPal call routed to the fake above. Both seams are
+      // environment-variable-only and inert in live mode (lib/env.ts,
+      // lib/tunnel.ts) — they open nothing that production would honour.
+      command:
+        `${WAIT_FOR_BUILD} && ` +
+        `node -e "fs.rmSync('.studio-tunnel',{recursive:true,force:true})" && ` +
+        `npx next start -p ${TUNNEL_PORT}`,
+      url: `http://localhost:${TUNNEL_PORT}`,
+      reuseExistingServer: false,
+      timeout: 300_000,
+      env: {
+        PAYPAL_ENVIRONMENT: "sandbox",
+        PAYPAL_CLIENT_ID: "e2e-tunnel-client",
+        PAYPAL_CLIENT_SECRET: "e2e-tunnel-secret",
+        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
+        STUDIO_TUNNEL_WEBHOOK_ID: "WH-E2E-TUNNEL",
+        STUDIO_FORWARD_URL: SINK_HOOK_URL,
+        STUDIO_DATA_DIR: ".studio-tunnel",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-tunnel/paypal.catalog.generated.ts",
+      },
+    },
+    {
+      // Live mode with the bypass requested — which must be refused. No
+      // credentials on purpose: Studio therefore runs offline and cannot
+      // reach production PayPal, while getEnvironment() still reads "live",
+      // which is exactly the gate under test.
+      command:
+        `${WAIT_FOR_BUILD} && ` +
+        `node -e "fs.rmSync('.studio-live-refused',{recursive:true,force:true})" && ` +
+        `npx next start -p ${LIVE_REFUSED_PORT}`,
+      url: `http://localhost:${LIVE_REFUSED_PORT}`,
+      reuseExistingServer: false,
+      timeout: 300_000,
+      env: {
+        PAYPAL_ENVIRONMENT: "live",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_FORWARD_UNVERIFIED: "true",
+        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
+        STUDIO_TUNNEL_WEBHOOK_ID: "WH-LIVE-SHOULD-BE-IGNORED",
+        STUDIO_FORWARD_URL: SINK_HOOK_URL,
+        STUDIO_DATA_DIR: ".studio-live-refused",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${LIVE_REFUSED_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-live-refused/paypal.catalog.generated.ts",
       },
     },
   ],

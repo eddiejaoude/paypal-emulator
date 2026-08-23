@@ -2,6 +2,11 @@ import "server-only";
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
+import {
+  MOCK_DELIVERY_ID_PREFIX,
+  MOCK_EVENT_ID_PREFIX,
+} from "@/lib/webhook-store";
+
 /**
  * Offline webhook signing.
  *
@@ -51,6 +56,50 @@ export function signWebhookDelivery(
   return createHmac("sha256", STUDIO_SIGNING_KEY)
     .update(`${transmissionId}|${transmissionTime}|${sha256Hex(rawBody)}`)
     .digest("hex");
+}
+
+/**
+ * True when a transmission id is one STUDIO issued — an emulator/simulator
+ * delivery (WH-MOCK-…), a poll-mode forward (STUDIO-POLL-…), or a seeded
+ * sample (MOCK-RCV-…). Only these carry a Studio HMAC, so only these are
+ * worth checking against the offline scheme; a replayed REAL PayPal delivery
+ * carries a PayPal signature that only PayPal can verify, and must not be
+ * mistaken for a tampered Studio one.
+ */
+export function isStudioTransmissionId(transmissionId: string): boolean {
+  return (
+    transmissionId.startsWith(POLL_TRANSMISSION_PREFIX) ||
+    transmissionId.startsWith(MOCK_DELIVERY_ID_PREFIX) ||
+    transmissionId.startsWith(MOCK_EVENT_ID_PREFIX)
+  );
+}
+
+/**
+ * Check a delivery against the offline scheme using the EXACT body bytes that
+ * were received, rather than a re-serialised parse — the receive path has the
+ * raw string, so it can compare what was actually signed.
+ */
+export function verifyRawDelivery(fields: {
+  transmissionId: string;
+  transmissionTime: string;
+  transmissionSig: string;
+  rawBody: string;
+}): boolean {
+  if (
+    !fields.transmissionId ||
+    !fields.transmissionTime ||
+    !fields.transmissionSig
+  ) {
+    return false;
+  }
+  const expected = signWebhookDelivery(
+    fields.transmissionId,
+    fields.transmissionTime,
+    fields.rawBody,
+  );
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(String(fields.transmissionSig), "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /**

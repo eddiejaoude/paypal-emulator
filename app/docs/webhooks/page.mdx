@@ -6,7 +6,7 @@ Webhooks are where PayPal integrations actually break — and where Studio does 
 
 1. Set `STUDIO_FORWARD_URL` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`).
 2. Click **Tunnel** in the header. Studio spins up a Cloudflare Quick Tunnel (no account needed — install the version-pinned binary once with `npm run tunnel:install`) and **auto-registers the tunnel URL as a webhook endpoint** on your PayPal app. Stale registrations **Studio itself created** are swept first (tracked by endpoint id — other tools' or teammates' `trycloudflare` webhooks are never touched), and registration failures turn the chip amber — never a false green.
-3. PayPal delivers to the tunnel → Studio stores the event → forwards it to your local handler with all `paypal-*` signature headers intact — plus `x-studio-forwarded: 1` and `x-studio-signature-verification`.
+3. PayPal delivers to the tunnel → Studio stores the event → **asks PayPal to verify the signature** → forwards it to your local handler with all `paypal-*` signature headers intact, plus `x-studio-forwarded: 1` and `x-studio-signature-verification`. A delivery that fails that check is stored but **not** forwarded (see below).
 4. Every delivery attempt (status, latency, errors, retries) is visible in the event feed, and any event can be **re-forwarded** from the payload drawer without involving PayPal.
 
 **Auto-recovery:** cloudflared absorbs brief network drops on its own (same URL, no action needed). If the **process** dies — crash, kill, machine sleep — Studio respawns it with exponential backoff (up to 8 attempts over ~2 minutes) and re-registers the webhook on the new Quick Tunnel URL. The header chip shows amber **"Tunnel reconnecting…"** with the attempt count while this runs; if every attempt fails it becomes a red error instead of retrying forever. Events PayPal delivers while the tunnel is down never reach Studio — PayPal retries them against the old, dead URL.
@@ -21,7 +21,150 @@ No tunnel allowed on your network? The chevron next to **Enable tunnel** opens t
 
 The one caveat: a handler that calls PayPal's sandbox hostname _directly_ for verification (bypassing Studio's base URL) can't verify polled events — PayPal never delivered them. For that setup, branch on the `x-studio-signature-verification: polled` forward header in dev. Events created while polling was **off** are history, not deliveries: enabling poll mode relays from that moment on, like starting a tunnel.
 
-Security posture: the tunnel exposes exactly one route. Everything else — pages, server actions, the emulator — is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, replayed transmission ids are acknowledged but ignored, bodies are size-capped, and Studio only mutates its own tables for events whose signature PayPal confirmed.
+Security posture: the tunnel exposes exactly one route. Everything else — pages, server actions, the emulator — is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, replayed transmission ids are acknowledged but ignored, bodies are size-capped, deliveries that fail signature verification are stored but never forwarded to your app, and Studio only mutates its own tables for events whose signature PayPal confirmed (or that it fetched from PayPal itself).
+
+## What gets forwarded — Studio fails closed
+
+Studio sits between the public internet and your handler, so it does not relay
+anything it could not authenticate. Four states are tracked **independently**,
+and the Webhooks page shows all four for every event:
+
+| State         | Meaning                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Received**  | Studio stored the raw body and headers. Always true for a listed event.                                                                                |
+| **Verified**  | How its authenticity was established — see the table below.                                                                                            |
+| **Forwarded** | What happened between Studio and your app: delivered, failed, blocked, or never attempted.                                                             |
+| **Processed** | Whether Studio applied it to its own tables — **or unknown**, for events stored before Studio tracked this. Never guessed from the verification state. |
+
+None implies another. An event can be received and rejected, forwarded and
+refused by your handler, or verified and never forwarded.
+
+Upgrading an existing Studio never invents history for events it already held:
+their origin reads as **unknown** — which the forward policy treats strictly, so
+an unverified event of unknown origin is not forwarded — and their processing
+state reads **"Processing history unavailable"** rather than claiming they were
+or were not applied.
+
+### The verification states
+
+| Verification             | How it is established                                                                                          | Forwarded by default                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| **verified**             | PayPal's `verify-webhook-signature` returned `SUCCESS`                                                         | ✅ yes                                |
+| **studio-signed**        | Studio's own offline HMAC checked out — an emulator, simulator, or poll-mode delivery that arrived on loopback | ✅ yes                                |
+| **polled**               | Studio fetched the event from PayPal's webhook-events API itself, over authenticated TLS                       | ✅ yes                                |
+| **failed**               | A signature was presented and did **not** verify — forged, or modified in transit                              | ❌ **never**                          |
+| **verification-pending** | Studio could not REACH PayPal to ask: network error, token failure, timeout, outage, unreadable answer         | ❌ not yet — see below                |
+| **unverified**           | Nothing could be checked, and nothing will change that: no credentials, offline, or no signature at all        | ❌ from the tunnel · ✅ from loopback |
+
+A blocked delivery is **not** a lost delivery: it appears in the event feed
+with a **BLOCKED** status, an "invalid signature" tag, and the exact reason it
+was refused. Payload, headers, TS-type generation and fixture download all work
+on it — inspecting a forged delivery is the point. Only the hop to your app is
+withheld. Retry stays disabled for it: re-sending cannot change what the
+signature said.
+
+Two rules are worth stating outright, because they look similar and are not:
+
+- **A Studio signature never vouches for a tunnel delivery.** The offline
+  signing key below is published — anyone can compute it — so Studio only ever
+  checks it for deliveries that arrived on loopback. Off the internet, PayPal's
+  verification is the only thing that counts.
+- **A local delivery with no signature is still forwarded.** Reaching loopback
+  already implies access to your machine, so `curl`-ing a captured payload into
+  Studio to re-drive your handler works exactly as before. Only a delivery that
+  _claims_ a Studio signature and fails it is refused.
+
+### "PayPal said no" is not "Studio could not ask"
+
+Those two look alike and could not be more different, so Studio keeps them
+apart.
+
+**PayPal answered FAILURE.** The delivery is forged or was modified in transit.
+That is final: it is stored, never forwarded, and **acknowledged with a 2xx** —
+there is nothing to retry, and withholding the acknowledgement would only make
+PayPal resend a payload that is already settled.
+
+**Studio could not reach PayPal.** No verdict exists yet, so Studio refuses to
+invent one. The delivery is stored as **verification-pending** — held, not
+judged — and Studio answers with a **retryable 503**. A 2xx here would be the
+real damage: PayPal treats it as "handled" and never sends that event again, so
+a legitimate payment event would be lost to a thirty-second outage. A non-2xx
+means PayPal redelivers (its documented policy is up to 25 attempts over three
+days), which is exactly the second chance the situation needs.
+
+**How a held delivery gets resolved — two ways, same outcome:**
+
+1. **PayPal redelivers.** Studio matches the redelivery to the held event by the
+   event id in the body — PayPal's documented deduplication key, and the only
+   identifier that is stable across attempts. (The `PAYPAL-TRANSMISSION-ID`
+   header identifies one _attempt_; PayPal does not document whether a retry
+   reuses it, so Studio depends on it either way.) If verification now answers
+   SUCCESS the held event is promoted to **verified** and forwarded **once** — a
+   conditional update means only one of several concurrent redeliveries can
+   promote it. If it answers FAILURE, the event becomes terminally failed. Still
+   no answer? Studio keeps holding, and asks PayPal to try again.
+2. **You re-verify it yourself.** Open the delivery on the Webhooks page and
+   choose **Re-verify signature**. That calls `verify-webhook-signature` again
+   for the stored delivery, against the same webhook endpoint id that received
+   it. It is deliberately _not_ the retry button: re-sending a payload cannot
+   establish its signature, and Studio never lets a manual forward stand in for
+   verification.
+
+Three guards keep this from becoming a denial-of-service surface:
+
+- **Only a plausibly-signed delivery is ever held.** All five
+  `paypal-transmission-*` headers must be present and the body must parse.
+  Signature-less junk arriving at the tunnel is settled immediately
+  (unverified → blocked, 2xx), so nobody can inflate an unresolvable queue
+  behind 503s.
+- **A rejected question is not an outage.** When PayPal answers the
+  verification request itself with `400`/`422` — junk signature values it will
+  not even evaluate — that refusal is terminal: the identical question draws
+  the identical answer forever. The delivery settles as unverified → blocked
+  with a 2xx instead of being held, so junk _wearing_ signature headers cannot
+  park a queue either. Held status is reserved for conditions a retry can
+  actually change: network errors, timeouts, token failures, outages.
+- **A different body wearing a held event's id changes nothing.** A redelivery
+  must carry the identical body, certificate and algorithm to count as the same
+  event. Anything else is judged on its own merits and leaves the held row
+  untouched.
+
+**One honest limit:** exactly-once holds under concurrency, not across a crash.
+If Studio dies between promoting an event to verified and forwarding it, the row
+is left verified and unforwarded — visible in the UI, with retry available. That
+is a deliberate trade: a visible, retryable gap rather than a silent double
+delivery.
+
+### The development-only bypass
+
+Testing your handler's own rejection path sometimes means sending it something
+Studio has already judged forged. `STUDIO_FORWARD_UNVERIFIED=true` in
+`.env.local` lifts the block:
+
+```bash
+# .env.local — development only, leave unset otherwise
+STUDIO_FORWARD_UNVERIFIED=true
+```
+
+While it is on, nothing about it is quiet:
+
+- The header chip turns red and reads **"Forwarding unverified"** on every page.
+- The Webhooks page carries a standing red banner, and the Health page's
+  **Webhook forward policy** check reports `BYPASSED`.
+- Every relayed reject is logged server-side and carries
+  `x-studio-forward-override: <reason>` alongside
+  `x-studio-signature-verification: failed`, so your handler can still refuse it.
+- The event keeps its rejection reason in the feed — it reads "Forwarded despite
+  failing verification", never "delivered successfully".
+
+It is **ignored outright when `PAYPAL_ENVIRONMENT=live`** — the Webhooks page
+says the flag was ignored rather than pretending it took effect — and, like
+`STUDIO_ALLOW_LIVE`, it can only be set by whoever starts the process: no UI
+toggle, no browser session, no request header can turn it on.
+
+It also does **not** lift a `verification-pending` hold. That is not a verdict
+to override — the answer is still on its way, and forwarding early would break
+the exactly-once promotion. Re-verify instead.
 
 ## Signature verification — real, even offline
 
@@ -61,12 +204,13 @@ Fixtures are the raw webhook **body** only. If your test needs signed deliveries
 
 The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across the seventeen tracked types (eleven critical — captures, pending settlements, refunds, denials, subscription lifecycle, plan changes, renewals, disputes):
 
-| Verdict           | Meaning                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------ |
-| **Covered**       | Your forward target returned 2xx for this type at least once                                     |
-| **Failing**       | Deliveries were attempted but never accepted                                                     |
-| **Not forwarded** | Seen by Studio but never delivered (no `STUDIO_FORWARD_URL`)                                     |
-| **Never seen**    | No event of this type yet — the row deep-links to the Sandbox simulator preloaded with that type |
+| Verdict           | Meaning                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| **Covered**       | Your forward target returned 2xx for this type at least once                                             |
+| **Failing**       | Deliveries were attempted but never accepted                                                             |
+| **Not forwarded** | Seen by Studio but never delivered (no `STUDIO_FORWARD_URL`)                                             |
+| **Blocked**       | Every delivery of this type failed verification, so Studio refused to forward it — not a handler failure |
+| **Never seen**    | No event of this type yet — the row deep-links to the Sandbox simulator preloaded with that type         |
 
 Seeded sample events are excluded at the query level: coverage reflects your real handler, not fixtures.
 

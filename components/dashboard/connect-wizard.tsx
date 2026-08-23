@@ -555,7 +555,10 @@ PAYPAL_ENVIRONMENT=sandbox`;
               <code className="font-mono text-zinc-500">
                 x-studio-signature-verification
               </code>{" "}
-              (verified / failed / unverified).
+              (verified / studio-signed / polled / unverified). A delivery that
+              FAILS verification never reaches this endpoint at all — Studio
+              stores it, shows it on the Webhooks page with the reason, and
+              stops there.
             </p>
           </div>
         </div>

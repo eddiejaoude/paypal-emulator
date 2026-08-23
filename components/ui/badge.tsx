@@ -31,6 +31,8 @@ const variantStyles: Record<string, string> = {
   // Webhooks
   DELIVERED: "bg-green-950 text-green-400 border-green-900",
   FAILED: "bg-red-950 text-red-400 border-red-900",
+  // Studio refused to forward it — a policy decision, not a handler failure.
+  BLOCKED: "bg-orange-950 text-orange-400 border-orange-900",
 };
 
 const dotStyles: Record<string, string> = {
@@ -50,6 +52,7 @@ const dotStyles: Record<string, string> = {
   INACTIVE: "bg-zinc-400",
   DELIVERED: "bg-green-400",
   FAILED: "bg-red-400",
+  BLOCKED: "bg-orange-400",
 };
 
 interface BadgeProps {

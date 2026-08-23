@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getForwardUrl } from "@/lib/env";
+import { getForwardUrl, getUnverifiedForwardOverride } from "@/lib/env";
 
 export interface ForwardTargetHealth {
   configured: boolean;
@@ -7,6 +7,13 @@ export interface ForwardTargetHealth {
   /** Just the host:port portion — safe to display in the nav. */
   host: string | null;
   reachable: boolean | null;
+  /**
+   * True while STUDIO_FORWARD_UNVERIFIED=true is lifting the fail-closed
+   * default — i.e. deliveries that FAILED signature verification are being
+   * forwarded to the app. Surfaced in the header so it can never run
+   * unnoticed for a whole session.
+   */
+  unverifiedBypass: boolean;
 }
 
 /**
@@ -18,6 +25,7 @@ export interface ForwardTargetHealth {
  */
 export async function GET(): Promise<NextResponse<ForwardTargetHealth>> {
   const forwardUrl = getForwardUrl();
+  const unverifiedBypass = getUnverifiedForwardOverride().active;
 
   if (!forwardUrl) {
     return NextResponse.json({
@@ -25,6 +33,7 @@ export async function GET(): Promise<NextResponse<ForwardTargetHealth>> {
       url: null,
       host: null,
       reachable: null,
+      unverifiedBypass,
     });
   }
 
@@ -40,6 +49,7 @@ export async function GET(): Promise<NextResponse<ForwardTargetHealth>> {
       url: forwardUrl,
       host: forwardUrl,
       reachable: false,
+      unverifiedBypass,
     });
   }
 
@@ -60,5 +70,6 @@ export async function GET(): Promise<NextResponse<ForwardTargetHealth>> {
     url: forwardUrl,
     host,
     reachable,
+    unverifiedBypass,
   });
 }

@@ -47,6 +47,10 @@ next-env.d.ts
 # e2e artifacts
 /.studio-e2e/
 /.studio-switch/
+/.studio-forward/
+/.studio-bypass/
+/.studio-tunnel/
+/.studio-live-refused/
 /playwright-report/
 /test-results/
 

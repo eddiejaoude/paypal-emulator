@@ -170,7 +170,13 @@ export const TOOLS: McpTool[] = [
     name: "list_webhook_events",
     description:
       "List webhook events Studio has received (via tunnel/poller), newest " +
-      "first — what your handler was actually delivered.",
+      "first — what your handler was actually delivered. Each event carries " +
+      "four independent states: `status` (DELIVERED / FAILED / BLOCKED — " +
+      "Studio refused to forward it / PENDING — no forward target), " +
+      "`verification` (verified | studio-signed | polled | failed | " +
+      "verification-pending | unverified), `origin` (tunnel | local | " +
+      "unknown), and `processed` (true, false, or null when the event " +
+      "predates Studio tracking it — null means unknown, not 'no').",
     inputSchema: object(limitProp(200)),
     handler: async (args) => {
       const { listWebhookEvents } = await import("@/lib/paypal");

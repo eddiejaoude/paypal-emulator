@@ -52,7 +52,7 @@ const FEATURES: Array<{ title: string; desc: string; href: string }> = [
   },
   {
     title: "Webhooks without a deploy",
-    desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall — either way, deliveries are forwarded to your local handler.",
+    desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall. Verified deliveries reach your handler, forged ones never do, and an event Studio couldn't check is held for redelivery rather than lost.",
     href: "/docs/webhooks",
   },
   {

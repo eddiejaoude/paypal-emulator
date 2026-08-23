@@ -16,6 +16,7 @@ import {
   createWebhookEndpoint,
   type DeleteWebhookResult,
 } from "@/app/actions/webhook";
+import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
@@ -30,6 +31,67 @@ import { Pagination } from "@/components/ui/pagination";
  */
 function isSyntheticEvent(id: string): boolean {
   return id.startsWith("MOCK-RCV-") || id.startsWith("WH-MOCK-");
+}
+
+/** Short label + colour for the verification state, used in the drawer. */
+function verificationChip(event: WebhookEvent): {
+  label: string;
+  className: string;
+} {
+  switch (event.verification) {
+    case "verified":
+      return { label: "Verified by PayPal", className: "text-green-400" };
+    case "studio-signed":
+      return { label: "Studio-signed", className: "text-sky-400" };
+    case "polled":
+      return { label: "Polled", className: "text-orange-400" };
+    case "failed":
+      return { label: "FAILED", className: "text-red-400" };
+    case "verification-pending":
+      return { label: "Verification pending", className: "text-amber-400" };
+    default:
+      return {
+        label: isSyntheticEvent(event.id) ? "Studio-signed" : "Unverified",
+        className: "text-zinc-500",
+      };
+  }
+}
+
+/** The full explanation shown under "Signature". */
+function verificationDetail(event: WebhookEvent): string {
+  switch (event.verification) {
+    case "verified":
+      return "Verified — PayPal confirmed this delivery's signature.";
+    case "studio-signed":
+      return (
+        "Studio-signed — signed with Studio\u2019s offline key over this exact " +
+        "body and checked locally, so tampering is caught. Verifiable against " +
+        "the emulator; PayPal never delivered it."
+      );
+    case "polled":
+      return (
+        "Polled — fetched from PayPal's API and re-signed with Studio's " +
+        "offline key. Verifiable through Studio's proxy/emulator; PayPal " +
+        "itself never delivered it, so PayPal cannot verify it."
+      );
+    case "failed":
+      return (
+        "FAILED — the signature did not verify. Treat this payload as " +
+        "untrusted: Studio did not act on it."
+      );
+    case "verification-pending":
+      return (
+        "Verification pending — Studio could not reach PayPal to check this " +
+        "signature, so it is being held rather than judged. PayPal was asked " +
+        "to deliver it again (Studio answered with a retryable status), and " +
+        "you can ask PayPal now with Re-verify. Nothing is forwarded or " +
+        "applied until an answer arrives."
+      );
+    default:
+      return isSyntheticEvent(event.id)
+        ? "Synthetic event (sample or simulator) \u2014 signed with Studio\u2019s offline key; verifiable against the emulator."
+        : "Not verified — needs credentials and an active tunnel-registered webhook.";
+  }
 }
 
 // ─── Icons (local — not shared elsewhere) ────────────────────────────────────
@@ -151,9 +213,12 @@ type ResendState = "idle" | "pending" | "success" | "error";
 function EventDrawer({
   eventId,
   onClose,
+  overrideActive,
 }: {
   eventId: string;
   onClose: () => void;
+  /** True when STUDIO_FORWARD_UNVERIFIED=true is in force on the server. */
+  overrideActive: boolean;
 }) {
   const router = useRouter();
   const [event, setEvent] = useState<WebhookEvent | null>(null);
@@ -162,6 +227,8 @@ function EventDrawer({
   const [typesCopied, setTypesCopied] = useState(false);
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
+  const [reverifyState, setReverifyState] = useState<ResendState>("idle");
+  const [reverifyMessage, setReverifyMessage] = useState("");
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -281,6 +348,57 @@ function EventDrawer({
     setTimeout(() => setResendState("idle"), 3000);
   }
 
+  /**
+   * Ask PayPal about a held delivery again. This is deliberately NOT the
+   * retry button: re-sending a payload whose signature is unknown cannot
+   * establish the signature, and Studio must never let a manual forward stand
+   * in for verification.
+   */
+  async function reverify() {
+    setReverifyState("pending");
+    setReverifyMessage("");
+    try {
+      const res = await fetch("/api/webhooks/paypal", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId }),
+      });
+      const data = (await res.json()) as {
+        verification?: string;
+        forwarded?: boolean;
+        error?: string;
+      };
+      if (data.verification === "verified") {
+        setReverifyState("success");
+        setReverifyMessage(
+          data.forwarded
+            ? "Verified by PayPal and forwarded to your app."
+            : "Verified by PayPal.",
+        );
+      } else if (data.verification === "failed") {
+        setReverifyState("error");
+        setReverifyMessage(
+          "PayPal says this signature does NOT verify. Not forwarded.",
+        );
+      } else {
+        setReverifyState("error");
+        setReverifyMessage(data.error ?? "PayPal could not be reached.");
+      }
+    } catch {
+      setReverifyState("error");
+      setReverifyMessage("Network error");
+    }
+    void load();
+    router.refresh();
+    setTimeout(() => setReverifyState("idle"), 4000);
+  }
+
+  // A delivery the policy refused stays refused: the retry endpoint returns
+  // 403 for it, so the button says why instead of pretending it might work.
+  const retryRefused = !!event?.blockReason && !overrideActive;
+  // A held delivery gets a different action entirely.
+  const awaitingVerification = event?.verification === "verification-pending";
+
   if (loadFailed) {
     return (
       <>
@@ -387,13 +505,49 @@ function EventDrawer({
 
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
-          {/* Meta */}
+          {/* Meta — four INDEPENDENT states: received, verified, forwarded,
+              processed. None of them implies another. */}
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Status</p>
+              <p className="text-xs text-zinc-500">Received</p>
+              <p className="mt-1 text-xs text-zinc-300">
+                {fmtTimeWithSeconds(event.timestamp)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-500">Verified</p>
+              <p
+                className={`mt-1 text-xs ${verificationChip(event).className}`}
+              >
+                {verificationChip(event).label}
+              </p>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-500">Forwarded</p>
               <div className="mt-1">
                 <Badge status={event.status} />
               </div>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
+              <p className="text-xs text-zinc-500">Processed</p>
+              <p
+                className={`mt-1 text-xs ${
+                  event.processed === true ? "text-zinc-300" : "text-zinc-500"
+                }`}
+                title={
+                  event.processed === true
+                    ? "Studio applied this event to its own tables."
+                    : event.processed === false
+                      ? "Studio did not apply this event to its own tables — it only acts on events PayPal confirmed, or that it fetched itself."
+                      : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors — so neither answer can be claimed."
+                }
+              >
+                {event.processed === true
+                  ? "Applied to Studio's data"
+                  : event.processed === false
+                    ? "Not applied"
+                    : "Processing history unavailable"}
+              </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-500">Resource</p>
@@ -402,12 +556,6 @@ function EventDrawer({
               </p>
               <p className="font-mono text-xs text-zinc-500 truncate">
                 {event.resourceId}
-              </p>
-            </div>
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Received</p>
-              <p className="mt-1 text-xs text-zinc-300">
-                {fmtTimeWithSeconds(event.timestamp)}
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
@@ -421,27 +569,36 @@ function EventDrawer({
             <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
               <p className="text-xs text-zinc-500">Signature</p>
               <p
-                className={`mt-1 text-xs ${
-                  event.verification === "verified"
-                    ? "text-green-400"
-                    : event.verification === "failed"
-                      ? "text-red-400"
-                      : event.verification === "polled"
-                        ? "text-orange-400"
-                        : "text-zinc-500"
-                }`}
+                className={`mt-1 text-xs ${verificationChip(event).className}`}
               >
-                {event.verification === "verified"
-                  ? "Verified — PayPal confirmed this delivery's signature."
-                  : event.verification === "failed"
-                    ? "FAILED — the signature did not verify. Treat this payload as untrusted; Studio did not act on it."
-                    : event.verification === "polled"
-                      ? "Polled — fetched from PayPal's API and re-signed with Studio's offline key. Verifiable through Studio's proxy/emulator; PayPal itself never delivered it, so PayPal cannot verify it."
-                      : isSyntheticEvent(event.id)
-                        ? "Synthetic event (sample or simulator) — signed with Studio\u2019s offline key; verifiable against the emulator."
-                        : "Not verified — needs credentials and an active tunnel-registered webhook."}
+                {verificationDetail(event)}
               </p>
             </div>
+            {event.blockReason && (
+              <div
+                className={`col-span-2 rounded-lg border px-3 py-2.5 ${
+                  event.status === "BLOCKED"
+                    ? "border-orange-900 bg-orange-950/30"
+                    : "border-red-900 bg-red-950/30"
+                }`}
+                data-testid="forward-rejection"
+              >
+                <p className="text-xs font-medium text-orange-300">
+                  {event.status === "BLOCKED"
+                    ? "Not forwarded to your app"
+                    : "Forwarded despite failing verification"}
+                </p>
+                <p className="mt-1 text-xs text-orange-200/80">
+                  {FORWARD_BLOCK_REASONS[event.blockReason]}
+                </p>
+                {event.status !== "BLOCKED" && (
+                  <p className="mt-1 text-xs text-red-300">
+                    Relayed because STUDIO_FORWARD_UNVERIFIED=true. Unset it to
+                    restore the fail-closed default.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Delivery timeline */}
@@ -509,31 +666,66 @@ function EventDrawer({
 
         {/* Footer actions */}
         <div className="border-t border-zinc-800 px-5 py-4">
-          <button
-            type="button"
-            onClick={() => void resend()}
-            disabled={resendState === "pending"}
-            className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
-              resendState === "success"
-                ? "border border-green-800 bg-green-950 text-green-400"
-                : resendState === "error"
-                  ? "border border-red-800 bg-red-950 text-red-400"
-                  : "border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50"
-            }`}
-          >
-            <IconRefresh />
-            {resendState === "success"
-              ? "Forwarded!"
-              : resendState === "error"
-                ? resendError
-                : resendState === "pending"
-                  ? "Forwarding…"
-                  : "Retry forward"}
-          </button>
-          <p className="mt-2 text-center text-xs text-zinc-500">
-            Re-sends the raw payload to your configured forward target
-            (STUDIO_FORWARD_URL).
-          </p>
+          {awaitingVerification ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void reverify()}
+                disabled={reverifyState === "pending"}
+                data-testid="reverify-button"
+                className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                  reverifyState === "success"
+                    ? "border border-green-800 bg-green-950 text-green-400"
+                    : reverifyState === "error"
+                      ? "border border-red-800 bg-red-950 text-red-400"
+                      : "border border-amber-800 bg-amber-950/60 text-amber-300 hover:bg-amber-900/50"
+                }`}
+              >
+                <IconShield />
+                {reverifyState === "pending"
+                  ? "Asking PayPal…"
+                  : "Re-verify signature"}
+              </button>
+              <p className="mt-2 text-center text-xs text-zinc-500">
+                {reverifyMessage ||
+                  "Asks PayPal's verify-webhook-signature about this delivery again. Forwarding stays off until PayPal answers — a manual retry can never stand in for verification."}
+              </p>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => void resend()}
+                disabled={resendState === "pending" || retryRefused}
+                title={
+                  retryRefused
+                    ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."
+                    : undefined
+                }
+                className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                  resendState === "success"
+                    ? "border border-green-800 bg-green-950 text-green-400"
+                    : resendState === "error"
+                      ? "border border-red-800 bg-red-950 text-red-400"
+                      : "border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50"
+                }`}
+              >
+                <IconRefresh />
+                {resendState === "success"
+                  ? "Forwarded!"
+                  : resendState === "error"
+                    ? resendError
+                    : resendState === "pending"
+                      ? "Forwarding…"
+                      : "Retry forward"}
+              </button>
+              <p className="mt-2 text-center text-xs text-zinc-500">
+                {retryRefused
+                  ? "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
+                  : "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."}
+              </p>
+            </>
+          )}
         </div>
       </aside>
     </>
@@ -545,6 +737,9 @@ function EventDrawer({
 const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
   DELIVERED: "Studio forwarded the event and your endpoint returned 2xx.",
   FAILED: "Delivery failed — endpoint returned an error or timed out.",
+  BLOCKED:
+    "Studio refused to forward this delivery — it did not pass signature " +
+    "verification. Stored here for inspection; your app never received it.",
   PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
 };
 
@@ -776,8 +971,25 @@ interface Props {
   page: number;
   pageSize: number;
   endpoints: WebhookEndpoint[];
-  /** Delivery stats computed server-side over the recent (≤200) events. */
-  stats: { delivered: number; failed: number; deliveryRate: number };
+  /**
+   * Delivery stats computed server-side over the recent (≤200) events.
+   * `blocked` counts deliveries Studio refused to forward — never mixed into
+   * `failed`, which means "your handler didn't accept it".
+   */
+  stats: {
+    delivered: number;
+    failed: number;
+    blocked: number;
+    /** Deliveries Studio is holding until PayPal answers — not rejected. */
+    heldForVerification: number;
+    deliveryRate: number;
+  };
+  /** Resolved state of the fail-closed forward policy (see lib/webhook-policy). */
+  forwardPolicy: {
+    overrideRequested: boolean;
+    overrideActive: boolean;
+    overrideBlockedBy: "live-mode" | null;
+  };
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
   /** Event to preselect in the drawer (from ?event= deep links). */
@@ -792,6 +1004,7 @@ export function WebhooksClient({
   pageSize,
   endpoints,
   stats,
+  forwardPolicy,
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
@@ -799,7 +1012,8 @@ export function WebhooksClient({
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
-  const { delivered, failed, deliveryRate } = stats;
+  const { delivered, failed, blocked, heldForVerification, deliveryRate } =
+    stats;
 
   return (
     <>
@@ -823,8 +1037,65 @@ export function WebhooksClient({
           </a>
         </div>
 
+        {heldForVerification > 0 && (
+          <div
+            role="alert"
+            data-testid="verification-pending-banner"
+            className="rounded-lg border border-amber-800 bg-amber-950/40 px-4 py-3"
+          >
+            <p className="text-sm font-medium text-amber-300">
+              {heldForVerification}{" "}
+              {heldForVerification === 1 ? "delivery is" : "deliveries are"}{" "}
+              held awaiting signature verification.
+            </p>
+            <p className="mt-1 text-xs text-amber-200/80">
+              Studio could not reach PayPal to check them, so it answered with a
+              retryable status instead of accepting them — PayPal will deliver
+              them again. Open one and choose{" "}
+              <strong>Re-verify signature</strong> to ask PayPal now. Nothing is
+              forwarded or applied until an answer arrives.
+            </p>
+          </div>
+        )}
+
+        {/* The bypass is loud on purpose: while it is on, Studio relays
+            payloads it has already judged forged. */}
+        {forwardPolicy.overrideActive && (
+          <div
+            role="alert"
+            data-testid="unverified-forward-banner"
+            className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-3"
+          >
+            <p className="text-sm font-medium text-red-300">
+              STUDIO_FORWARD_UNVERIFIED=true — deliveries that fail signature
+              verification are being forwarded to your app.
+            </p>
+            <p className="mt-1 text-xs text-red-200/80">
+              Development only. Forwarded rejects carry
+              <code className="mx-1 font-mono">x-studio-forward-override</code>
+              so your handler can still refuse them. Unset the variable and
+              restart Studio to restore the fail-closed default.
+            </p>
+          </div>
+        )}
+        {forwardPolicy.overrideRequested && !forwardPolicy.overrideActive && (
+          <div
+            role="alert"
+            data-testid="unverified-forward-refused"
+            className="rounded-lg border border-amber-800 bg-amber-950/40 px-4 py-3"
+          >
+            <p className="text-sm font-medium text-amber-300">
+              STUDIO_FORWARD_UNVERIFIED=true was ignored.
+            </p>
+            <p className="mt-1 text-xs text-amber-200/80">
+              Studio is pointed at live PayPal, where deliveries that fail
+              verification are never forwarded.
+            </p>
+          </div>
+        )}
+
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-4 gap-4">
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
             <p className="text-xs text-zinc-500">Total Events</p>
             <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
@@ -843,6 +1114,17 @@ export function WebhooksClient({
               className={`mt-2 font-mono text-2xl font-semibold ${failed > 0 ? "text-red-400" : "text-zinc-50"}`}
             >
               {failed}
+            </p>
+          </div>
+          <div
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
+            title="Deliveries Studio refused to forward because they failed signature verification. Not handler failures — your app never saw them."
+          >
+            <p className="text-xs text-zinc-500">Blocked</p>
+            <p
+              className={`mt-2 font-mono text-2xl font-semibold ${blocked > 0 ? "text-orange-400" : "text-zinc-50"}`}
+            >
+              {blocked}
             </p>
           </div>
         </div>
@@ -948,8 +1230,27 @@ export function WebhooksClient({
                               {event.type}
                             </span>
                             {event.verification === "failed" && (
-                              <span className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400">
+                              <span
+                                className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
+                                title="The signature did not verify — this payload is forged or was modified in transit."
+                              >
                                 invalid signature
+                              </span>
+                            )}
+                            {event.verification === "verification-pending" && (
+                              <span
+                                className="ml-2 rounded border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
+                                title="Studio could not reach PayPal to verify this delivery. It is held, not rejected — re-verify it from the drawer."
+                              >
+                                verification pending
+                              </span>
+                            )}
+                            {event.status === "BLOCKED" && (
+                              <span
+                                className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                                title="Studio did not forward this delivery to your app."
+                              >
+                                not forwarded
                               </span>
                             )}
                             {event.verification === "polled" && (
@@ -1016,7 +1317,13 @@ export function WebhooksClient({
       </div>
 
       {/* Drawer */}
-      {selectedId && <EventDrawer eventId={selectedId} onClose={closeDrawer} />}
+      {selectedId && (
+        <EventDrawer
+          eventId={selectedId}
+          onClose={closeDrawer}
+          overrideActive={forwardPolicy.overrideActive}
+        />
+      )}
     </>
   );
 }

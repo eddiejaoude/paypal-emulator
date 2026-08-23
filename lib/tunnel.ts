@@ -27,6 +27,7 @@ import { Tunnel, bin } from "cloudflared";
 import { existsSync } from "node:fs";
 import type { TunnelState } from "@/types";
 import { registerTunnelWebhook } from "@/lib/tunnel-webhook";
+import { getEnvironment } from "@/lib/env";
 
 /** Backoff schedule: 1s, 2s, 4s, 8s, 16s, then 30s — ~2 minutes total. */
 const MAX_RECONNECT_ATTEMPTS = 8;
@@ -70,6 +71,24 @@ function getGlobal(): TunnelGlobal {
     };
   }
   return globalThis.__studioTunnel;
+}
+
+/**
+ * The webhook endpoint id the receive route verifies tunnel deliveries
+ * against — normally the one Studio registered when the tunnel came up.
+ *
+ * STUDIO_TUNNEL_WEBHOOK_ID seeds it for tests, which otherwise cannot reach
+ * the registered-tunnel path at all (registration needs a real tunnel and a
+ * real PayPal app). Fenced like the API-base seam: environment variable only,
+ * never in live mode, and it only ever names an endpoint id — signatures are
+ * still checked against whatever the PayPal API base answers.
+ */
+export function getRegisteredWebhookId(): string | null {
+  const registered = getGlobal().state.webhookId;
+  if (registered) return registered;
+  if (getEnvironment() === "live") return null;
+  const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID?.trim();
+  return seeded ? seeded : null;
 }
 
 /** Returns a snapshot of the current tunnel state. */

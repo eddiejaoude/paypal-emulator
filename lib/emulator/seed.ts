@@ -9,7 +9,9 @@
  * next to the seeded sample data.
  *
  * Re-runs automatically whenever the payments table is empty (e.g. after a
- * data reset), so offline mode is always self-healing.
+ * data reset), so offline mode is always self-healing. Re-seeding refreshes
+ * the SAMPLE rows only — received webhook events and genuinely-recorded API
+ * requests survive it.
  */
 
 import {
@@ -28,7 +30,7 @@ import {
   hasAnyPayments,
   addSyncRun,
 } from "@/lib/sync-store";
-import { addEvent, clearAllEvents } from "@/lib/webhook-store";
+import { addEvent, clearSampleEvents } from "@/lib/webhook-store";
 import { addApiLog, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
@@ -59,7 +61,12 @@ export async function seedOfflineData(): Promise<void> {
     await upsertSubscriber(sub);
   }
 
-  await clearAllEvents();
+  // Only the previous SAMPLES are cleared — deliveries Studio actually
+  // received stay. This runs on every offline "Reload samples", and the event
+  // feed is the record of what arrived: wiping it would throw away tunnel and
+  // poll deliveries PayPal can never re-send, the fixtures developers pull
+  // from them, and the handler-coverage evidence built on them.
+  await clearSampleEvents();
   for (const event of SAMPLE_RECEIVED_EVENTS) {
     await addEvent(event).catch(() => undefined);
   }

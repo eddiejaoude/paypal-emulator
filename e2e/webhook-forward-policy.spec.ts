@@ -1,0 +1,405 @@
+import { createHash, createHmac } from "node:crypto";
+import { createClient } from "@libsql/client";
+import { test, expect, type APIRequestContext } from "@playwright/test";
+import { SINK_URL } from "./support/ports";
+
+/**
+ * The fail-closed forward policy — Studio's promise that a delivery it could
+ * not authenticate never reaches the developer's app.
+ *
+ * Runs against a Studio server whose STUDIO_FORWARD_URL points at a recording
+ * sink (see playwright.config.ts), because "was never forwarded" can only be
+ * proven from the far end: the assertions read the sink's inbox, not Studio's
+ * own account of itself.
+ *
+ * Every verification state Studio can reach without real PayPal credentials is
+ * covered here: studio-signed, failed, and unverified — plus the tunnel-origin
+ * refusal. The `verified` and `polled` states need PayPal (or the poller) and
+ * are pinned in tests/unit/webhook-policy.test.ts and tests/unit/poller.test.ts.
+ */
+
+const ROUTE = "/api/webhooks/paypal";
+const SIGNING_KEY = "paypal-studio-offline-signing-key";
+
+/** Studio's documented offline scheme, reimplemented the way a user would. */
+function sign(
+  transmissionId: string,
+  transmissionTime: string,
+  rawBody: string,
+): string {
+  const bodyHash = createHash("sha256").update(rawBody).digest("hex");
+  return createHmac("sha256", SIGNING_KEY)
+    .update(`${transmissionId}|${transmissionTime}|${bodyHash}`)
+    .digest("hex");
+}
+
+function envelope(id: string, eventType = "PAYMENT.CAPTURE.COMPLETED") {
+  return {
+    id,
+    event_type: eventType,
+    resource_type: "capture",
+    resource: {
+      id: `CAP-${id}`,
+      status: "COMPLETED",
+      amount: { value: "12.00", currency_code: "USD" },
+    },
+  };
+}
+
+interface SinkDelivery {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** Everything the sink received for this transmission id. */
+async function sinkDeliveries(
+  request: APIRequestContext,
+  transmissionId: string,
+): Promise<SinkDelivery[]> {
+  const res = await request.get(`${SINK_URL}/_received`);
+  expect(res.ok()).toBe(true);
+  const all = (await res.json()) as SinkDelivery[];
+  return all.filter(
+    (d) => d.headers["paypal-transmission-id"] === transmissionId,
+  );
+}
+
+/** POST a Studio-signed delivery; `tamper` breaks the signature's subject. */
+async function deliver(
+  request: APIRequestContext,
+  opts: { transmissionId: string; signedBody?: string; body?: unknown },
+) {
+  const rawBody = JSON.stringify(opts.body ?? envelope(opts.transmissionId));
+  const time = new Date().toISOString();
+  return request.post(ROUTE, {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": opts.transmissionId,
+      "paypal-transmission-time": time,
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-transmission-sig": sign(
+        opts.transmissionId,
+        time,
+        opts.signedBody ?? rawBody,
+      ),
+    },
+    data: rawBody,
+  });
+}
+
+interface DeliveryResult {
+  received: boolean;
+  verification: string;
+  forwarded: boolean;
+  blocked?: boolean;
+  blockReason?: string;
+  detail?: string;
+}
+
+/**
+ * Offline Studio seeds its sample dataset on the first dashboard render, and
+ * that seed RESETS the event store. Touch the dashboard once before any
+ * delivery so the seed is done — otherwise a delivery stored before it would
+ * be wiped, and this suite would be testing the seeder, not the policy.
+ */
+test.beforeAll(async ({ request }) => {
+  const res = await request.get("/dashboard");
+  expect(res.ok()).toBe(true);
+});
+
+test.describe("Fail-closed webhook forwarding", () => {
+  test("a valid Studio-signed delivery verifies and is forwarded", async ({
+    request,
+  }) => {
+    const id = `WH-MOCK-ok-${Date.now()}`;
+    const res = await deliver(request, { transmissionId: id });
+    expect(res.status()).toBe(200);
+
+    const body = (await res.json()) as DeliveryResult;
+    expect(body.verification).toBe("studio-signed");
+    expect(body.forwarded).toBe(true);
+    expect(body.blocked).toBe(undefined);
+
+    const delivered = await sinkDeliveries(request, id);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+      "studio-signed",
+    );
+    // No bypass involved, so no override marker.
+    expect(delivered[0].headers["x-studio-forward-override"]).toBe(undefined);
+  });
+
+  test("a tampered Studio-signed delivery is stored, marked failed, and NEVER forwarded", async ({
+    request,
+  }) => {
+    const id = `WH-MOCK-tampered-${Date.now()}`;
+    // Signed over a different body than the one actually sent — exactly what
+    // an in-transit modification looks like.
+    const res = await deliver(request, {
+      transmissionId: id,
+      signedBody: JSON.stringify(envelope(`${id}-original`)),
+    });
+    expect(res.status()).toBe(200);
+
+    const body = (await res.json()) as DeliveryResult;
+    expect(body.received).toBe(true);
+    expect(body.verification).toBe("failed");
+    expect(body.forwarded).toBe(false);
+    expect(body.blocked).toBe(true);
+    expect(body.blockReason).toBe("signature-failed");
+    expect(body.detail).toMatch(/forged or was modified/i);
+
+    // The claim that matters: the app never saw it.
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("retrying a rejected delivery is refused, so it cannot be forwarded later", async ({
+    request,
+  }) => {
+    const id = `WH-MOCK-retry-${Date.now()}`;
+    await deliver(request, {
+      transmissionId: id,
+      signedBody: "{}",
+    });
+
+    const retry = await request.put(ROUTE, { data: { eventId: id } });
+    expect(retry.status()).toBe(403);
+    const error = (await retry.json()) as {
+      error: string;
+      blockReason: string;
+    };
+    expect(error.blockReason).toBe("signature-failed");
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("an unsigned LOCAL delivery still forwards — loopback is inside the trust boundary", async ({
+    request,
+  }) => {
+    const id = `e2e-local-unsigned-${Date.now()}`;
+    const res = await request.post(ROUTE, {
+      headers: { "paypal-transmission-id": id },
+      data: envelope(id, "PAYMENT.CAPTURE.REFUNDED"),
+    });
+    expect(res.status()).toBe(200);
+
+    const body = (await res.json()) as DeliveryResult;
+    expect(body.verification).toBe("unverified");
+    expect(body.forwarded).toBe(true);
+    expect(await sinkDeliveries(request, id)).toHaveLength(1);
+  });
+
+  test("a tunnel-origin delivery is refused before anything can be forwarded", async ({
+    request,
+  }) => {
+    const id = `e2e-tunnel-${Date.now()}`;
+    const res = await request.post(ROUTE, {
+      headers: {
+        host: "e2e-forward.trycloudflare.com",
+        "paypal-transmission-id": id,
+      },
+      data: envelope(id),
+    });
+    // No tunnel webhook is registered, so the route never even reads it.
+    expect(res.status()).toBe(404);
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("replays of a rejected delivery are still deduped", async ({
+    request,
+  }) => {
+    const id = `WH-MOCK-replay-${Date.now()}`;
+    const signedBody = "{}";
+    await deliver(request, { transmissionId: id, signedBody });
+    const replay = await deliver(request, { transmissionId: id, signedBody });
+
+    expect(((await replay.json()) as { duplicate?: boolean }).duplicate).toBe(
+      true,
+    );
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("the feed shows a rejected delivery with its reason, and offers no retry", async ({
+    request,
+    page,
+  }) => {
+    const id = `WH-MOCK-ui-${Date.now()}`;
+    await deliver(request, {
+      transmissionId: id,
+      signedBody: "{}",
+      body: envelope(id, "PAYMENT.CAPTURE.DENIED"),
+    });
+
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+
+    // Four independent states, all shown.
+    await expect(dialog.getByText("Received", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Verified", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Forwarded", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Processed", { exact: true })).toBeVisible();
+
+    // ...saying what actually happened, with the reason.
+    await expect(dialog.getByText("BLOCKED")).toBeVisible();
+    await expect(dialog.getByText("FAILED", { exact: true })).toBeVisible();
+    await expect(dialog.getByTestId("forward-rejection")).toContainText(
+      "Not forwarded to your app",
+    );
+    await expect(dialog.getByText("Not applied")).toBeVisible();
+
+    // Nothing here claims a successful delivery, and retry is disabled.
+    const retry = dialog.getByRole("button", { name: /Retry forward/ });
+    await expect(retry).toBeDisabled();
+    await expect(dialog.getByText(/Retry is disabled/)).toBeVisible();
+
+    await page.keyboard.press("Escape");
+  });
+
+  test("blocked deliveries are counted apart from handler failures", async ({
+    request,
+    page,
+  }) => {
+    const id = `WH-MOCK-stats-${Date.now()}`;
+    await deliver(request, { transmissionId: id, signedBody: "{}" });
+
+    await page.goto("/dashboard/webhooks");
+    const blockedTile = page
+      .locator("div")
+      .filter({ hasText: /^Blocked/ })
+      .first();
+    await expect(blockedTile).toBeVisible();
+    // The row itself is tagged in the feed.
+    await expect(
+      page.getByRole("button", { name: new RegExp(id) }).first(),
+    ).toContainText("not forwarded");
+  });
+
+  test("re-seeding the samples keeps deliveries Studio already received", async ({
+    request,
+    page,
+  }) => {
+    // The offline "Reload samples" action re-runs the seeder. It used to wipe
+    // the event store outright, silently destroying every received delivery —
+    // including tunnel and poll deliveries PayPal can never re-send.
+    const id = `WH-MOCK-reseed-${Date.now()}`;
+    await deliver(request, { transmissionId: id });
+
+    // An emulator order gives the reseed something observable to destroy, so
+    // this test can prove the seed actually ran rather than assuming it did.
+    const order = await request.post("/api/mock/v2/checkout/orders", {
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "77.00" } }],
+      },
+    });
+    expect(order.status()).toBe(201);
+    const orderId = ((await order.json()) as { id: string }).id;
+
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "Mock data" }).click();
+    await page.getByRole("button", { name: "Reload samples" }).click();
+
+    // The order is gone — the samples really were reloaded.
+    await page.goto(`/dashboard/payments?q=${encodeURIComponent(orderId)}`);
+    await expect(page.getByText(orderId)).toHaveCount(0);
+
+    // ...and the delivery survived it, with its state intact.
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Studio-signed").first()).toBeVisible();
+    await expect(
+      dialog.getByText("This event could not be loaded", { exact: false }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // The seeded samples are back too — a refresh, not a purge.
+    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await expect(page.getByRole("dialog")).toContainText("CAP-8F3K2P");
+  });
+
+  test("a delivery migrated from an older Studio cannot be retried into the app", async ({
+    request,
+    page,
+  }) => {
+    // Rows written before item #3 have no origin and no block reason — NULL
+    // in both columns after migration. Written straight into the server's
+    // database file, because that is exactly the state an upgrade produces
+    // and no HTTP path can create it.
+    const id = `legacy-failed-${Date.now()}`;
+    const db = createClient({ url: "file:.studio-forward/offline.db" });
+    await db.execute({
+      sql: `INSERT INTO webhook_events
+              (id, type, received_at, headers, raw_body, forwarded,
+               attempts, verification)
+            VALUES (?, ?, ?, ?, ?, 0, '[]', 'failed')`,
+      args: [
+        id,
+        "PAYMENT.CAPTURE.COMPLETED",
+        new Date().toISOString(),
+        JSON.stringify({ "paypal-transmission-id": id }),
+        JSON.stringify({
+          id: `WH-${id}`,
+          event_type: "PAYMENT.CAPTURE.COMPLETED",
+        }),
+      ],
+    });
+    db.close();
+
+    // The hole this closes: the retry route must recompute the decision, not
+    // read the (NULL) stored reason and conclude "nothing refused this".
+    const retry = await request.put(ROUTE, { data: { eventId: id } });
+    expect(retry.status()).toBe(403);
+    const refusal = (await retry.json()) as {
+      blockReason: string;
+      origin: string;
+      verification: string;
+    };
+    expect(refusal.blockReason).toBe("signature-failed");
+    expect(refusal.verification).toBe("failed");
+    expect(refusal.origin).toBe("unknown");
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+
+    // And its processing history is reported as unknown, not as "not applied".
+    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByText("Processing history unavailable"),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
+
+  test("a migrated unverified delivery of unknown origin also stays blocked", async ({
+    request,
+  }) => {
+    const id = `legacy-unverified-${Date.now()}`;
+    const db = createClient({ url: "file:.studio-forward/offline.db" });
+    await db.execute({
+      sql: `INSERT INTO webhook_events
+              (id, type, received_at, headers, raw_body, forwarded,
+               attempts, verification)
+            VALUES (?, ?, ?, '{}', '{}', 0, '[]', 'unverified')`,
+      args: [id, "PAYMENT.CAPTURE.COMPLETED", new Date().toISOString()],
+    });
+    db.close();
+
+    // Unverified is only safe when Studio knows it came from loopback. For a
+    // row that predates origin tracking, it does not.
+    const retry = await request.put(ROUTE, { data: { eventId: id } });
+    expect(retry.status()).toBe(403);
+    expect(((await retry.json()) as { blockReason: string }).blockReason).toBe(
+      "unverified-unknown-origin",
+    );
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("the health page reports the fail-closed policy", async ({ page }) => {
+    await page.goto("/dashboard/health");
+    await expect(page.getByText("Webhook forward policy")).toBeVisible();
+    await expect(page.getByText(/Fail-closed/)).toBeVisible();
+    // No bypass on this server, so no warning banner anywhere.
+    await expect(page.getByText(/BYPASSED/)).toHaveCount(0);
+  });
+});
