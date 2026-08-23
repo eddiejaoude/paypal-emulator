@@ -7,6 +7,7 @@ import {
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
+import { paypalIdFor } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -170,12 +171,15 @@ export default async function OverviewPage() {
             {recentPayments.map((payment) => (
               <li key={payment.id}>
                 <Link
-                  href={`/dashboard/payments/${payment.id}`}
+                  href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
                   className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
+                  title={`Studio row ${payment.id}`}
                 >
                   <div>
+                    {/* PayPal's id — an order id, or a reporting row's
+                        transaction_id. The row key is in the href. */}
                     <p className="font-mono text-xs font-medium text-zinc-300">
-                      {payment.id}
+                      {paypalIdFor(payment)}
                     </p>
                     <p className="mt-0.5 text-xs text-zinc-500">
                       {payment.customer}

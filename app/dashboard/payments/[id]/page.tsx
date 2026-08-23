@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getPaymentWithTimeline } from "@/lib/paypal";
+import {
+  countPaymentsForTransactionId,
+  getPaymentWithTimeline,
+} from "@/lib/paypal";
 import {
   fmtCurrency,
   fmtDateTimeMedium,
@@ -9,7 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyPanel } from "@/components/ui/empty-state";
-import { isOrder, isPaymentTransaction } from "@/types";
+import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type { PaymentTimelineEvent } from "@/types";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -56,18 +59,32 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   const { id } = await params;
   const payment = await getPaymentWithTimeline(id);
 
-  // A sync or mock/real mode switch can remove the record this page shows
-  // (samples purged on real sync, real rows wiped by "Load mock data"). The
-  // page re-renders in place via router.refresh(), so a 404 would strand the
-  // user — send them to the list with a note instead.
-  if (!payment)
-    redirect(`/dashboard/payments?missing=${encodeURIComponent(id)}`);
+  // Nothing resolved. Two different reasons, two different destinations:
+  //
+  //   - The id is a PayPal transaction_id covering SEVERAL reporting rows, so
+  //     it identifies no single row. Show the list filtered by it and let the
+  //     developer pick the row they meant, rather than choosing one for them.
+  //   - Otherwise the record really is gone: a sync or a mock/real mode switch
+  //     can remove it (samples purged on real sync, real rows wiped by "Load
+  //     mock data"). This page re-renders in place via router.refresh(), so a
+  //     404 would strand the user — send them to the list with a note.
+  if (!payment) {
+    const sharing = await countPaymentsForTransactionId(id);
+    redirect(
+      sharing > 1
+        ? `/dashboard/payments?q=${encodeURIComponent(id)}`
+        : `/dashboard/payments?missing=${encodeURIComponent(id)}`,
+    );
+  }
 
-  // Truncated ID for display in breadcrumb / header
+  // The heading names PayPal's id — an order id, or a reporting row's
+  // transaction_id. Studio's row key is what the URL carries and is shown
+  // separately below, so the two are never confused for each other.
+  const paypalId = paypalIdFor(payment);
   const shortId =
-    payment.id.length > 18
-      ? `${payment.id.slice(0, 10)}…${payment.id.slice(-6)}`
-      : payment.id;
+    paypalId.length > 18
+      ? `${paypalId.slice(0, 10)}…${paypalId.slice(-6)}`
+      : paypalId;
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -87,9 +104,42 @@ export default async function PaymentDetailPage({ params }: PageProps) {
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-mono text-lg font-semibold text-zinc-50 break-all">
-            {payment.id}
+            {paypalId}
           </h1>
           <Badge status={payment.status} />
+          <CopyButton text={paypalId} />
+        </div>
+        {isPaymentTransaction(payment) && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+            <span
+              className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
+              title="PayPal's transaction_id — what you search for in the PayPal dashboard. PayPal documents that a transaction ID is not unique in the reporting system, so it can cover more than one row."
+            >
+              PayPal transaction ID
+            </span>
+            <span className="font-mono text-zinc-400 break-all">
+              {payment.transactionId}
+            </span>
+            {payment.eventCode && (
+              <span
+                className="font-mono text-zinc-500"
+                title="transaction_event_code — what this particular row records, and the field that tells two rows sharing a transaction_id apart."
+              >
+                · event {payment.eventCode}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+          <span
+            className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
+            title="Studio's key for this row — what addresses it in Studio's URLs and database. It is not a PayPal id; never send it to a PayPal API."
+          >
+            Studio row key
+          </span>
+          <span className="font-mono text-zinc-400 break-all">
+            {payment.id}
+          </span>
           <CopyButton text={payment.id} />
         </div>
         <p className="text-sm text-zinc-500">

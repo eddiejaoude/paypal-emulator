@@ -34,7 +34,10 @@ beforeAll(async () => {
   const store = await storePromise;
   await store.insertPayment({
     kind: "transaction",
-    id: "1TX00000GUARD0001",
+    // Studio's row key, then PayPal's transaction_id — the guard must refuse
+    // the row whichever of the two the caller reached it by.
+    id: "1TX00000GUARD0001~T0006~deadbeefdeadbeef",
+    transactionId: "1TX00000GUARD0001",
     status: "COMPLETED",
     amount: 42,
     currency: "USD",

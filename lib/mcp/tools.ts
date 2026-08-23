@@ -127,9 +127,15 @@ export const TOOLS: McpTool[] = [
       "List payments from Studio's local mirror, newest first. Each row is " +
       'tagged `kind`: "order" is an Orders v2 resource and carries a real ' +
       '`intent`; "transaction" is a Transaction Search reporting record, ' +
-      "which has NO intent and whose id is PayPal's transaction_id — not " +
-      "necessarily a capture id (its link to another PayPal resource, when " +
-      "PayPal reports one, is paypalReferenceId + paypalReferenceType). " +
+      "which has NO intent (its link to another PayPal resource, when PayPal " +
+      "reports one, is paypalReferenceId + paypalReferenceType). " +
+      "IDS: `id` is STUDIO's row key — it addresses one row in this mirror " +
+      "and is not a PayPal id, so never send it to a PayPal API. A " +
+      "transaction's PayPal id is `transactionId` (PayPal's transaction_id, " +
+      "not necessarily a capture id); an order's PayPal id is its `id`. " +
+      "PayPal documents that a transaction ID is not unique in the reporting " +
+      "system, so several rows can share one — `eventCode` " +
+      "(transaction_event_code) is what tells them apart. " +
       "Offline (or before a sync) these are the sample dataset; after a sync " +
       "they are your real sandbox transactions. Run `sync` first for " +
       "authoritative sandbox data.",
@@ -387,7 +393,9 @@ export const TOOLS: McpTool[] = [
     name: "refund_order",
     description:
       "Refund a captured payment, fully or (with `amount`) partially. Targets " +
-      "an order already in Studio's store.",
+      "an order already in Studio's store — pass its Orders v2 id. A " +
+      "Transaction Search reporting row is refused: it has no order lifecycle " +
+      "to advance, and its transactionId is not necessarily a capture id.",
     inputSchema: object(
       {
         orderId: { type: "string" },

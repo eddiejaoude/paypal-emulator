@@ -17,7 +17,7 @@
 
 import { cache } from "react";
 
-import { isOrder } from "@/types";
+import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type {
   PaymentRecord,
   BillingPlan,
@@ -45,6 +45,7 @@ import {
   hasSyncedTransactions,
   getSyncedPayments,
   getPaymentById,
+  countPaymentsByTransactionId,
   getPaymentsPage,
   countPayments,
   type PaymentFilters,
@@ -117,11 +118,42 @@ export const listPayments = cache(
   },
 );
 
+/**
+ * Find a sample payment by Studio's row key, falling back to PayPal's
+ * transaction_id when it identifies exactly one row — the same resolution the
+ * store does, so a link behaves identically before and after a sync.
+ */
+function findMockPayment(id: string): PaymentRecord | undefined {
+  const byRowKey = mockPayments.find((p) => p.id === id);
+  if (byRowKey) return byRowKey;
+  const byTransactionId = mockPayments.filter(
+    (p) => isPaymentTransaction(p) && p.transactionId === id,
+  );
+  return byTransactionId.length === 1 ? byTransactionId[0] : undefined;
+}
+
 export async function getPayment(id: string): Promise<PaymentRecord | null> {
   if (await hasSyncedTransactions()) {
     return getPaymentById(id);
   }
-  return mockPayments.find((p) => p.id === id) ?? null;
+  return findMockPayment(id) ?? null;
+}
+
+/**
+ * How many stored rows PayPal reported under one transaction_id. A detail
+ * page uses it to tell "this record is gone" apart from "that transaction_id
+ * covers several reporting rows" — the second deserves a list, not a
+ * not-found.
+ */
+export async function countPaymentsForTransactionId(
+  transactionId: string,
+): Promise<number> {
+  if (await hasSyncedTransactions()) {
+    return countPaymentsByTransactionId(transactionId);
+  }
+  return mockPayments.filter(
+    (p) => isPaymentTransaction(p) && p.transactionId === transactionId,
+  ).length;
 }
 
 export async function getPaymentWithTimeline(
@@ -131,7 +163,7 @@ export async function getPaymentWithTimeline(
 
   if (!synced) {
     // Pre-sync: search the sample payments with their pre-baked timelines
-    const payment = mockPayments.find((p) => p.id === id);
+    const payment = findMockPayment(id);
     if (!payment) return null;
     return { ...payment, timeline: mockPaymentTimelines[payment.id] ?? [] };
   }
@@ -378,10 +410,12 @@ export async function getCustomerTimeline(
       id: `payment-${payment.id}`,
       kind: "payment",
       label,
-      detail: `${fmtCurrency(payment.amount, payment.currency)} · ${payment.id}`,
+      // The PayPal-side id is what a developer recognises here; the row key
+      // is in the href, where it belongs.
+      detail: `${fmtCurrency(payment.amount, payment.currency)} · ${paypalIdFor(payment)}`,
       timestamp: payment.createdAt,
       color,
-      href: `/dashboard/payments/${payment.id}`,
+      href: `/dashboard/payments/${encodeURIComponent(payment.id)}`,
     });
   }
 
@@ -418,7 +452,9 @@ export async function getCustomerTimeline(
   // IDs. Capture events reference the order via relatedOrderId, and sale
   // events reference their subscription via relatedSubscriptionId, not
   // resourceId.
-  const orderIds = new Set(customer.payments.map((p) => p.id));
+  // Matched on the PAYPAL-side id: webhook resource ids are PayPal's, and a
+  // reporting row's Studio row key is not one of them.
+  const orderIds = new Set(customer.payments.map(paypalIdFor));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
 
   for (const we of webhookEvents) {
@@ -627,7 +663,15 @@ function buildTimeline(
         }
       : {
           label: "Transaction recorded",
-          detail: fmtCurrency(payment.amount, payment.currency),
+          // The event code, when PayPal reported one, says WHAT the row
+          // records — the honest way to describe a reporting row without
+          // inventing an order step.
+          detail: [
+            fmtCurrency(payment.amount, payment.currency),
+            payment.eventCode && `event ${payment.eventCode}`,
+          ]
+            .filter(Boolean)
+            .join(" · "),
           timestamp: payment.createdAt,
           type: "info",
         },
@@ -799,9 +843,14 @@ export async function listPaymentsWithTimelinePage(
   if (!synced) {
     const q = filters.q?.toLowerCase();
     const filtered = mockPayments.filter((p) => {
+      // Mirrors paymentWhere() in lib/sync-store: Studio's row key AND
+      // PayPal's transaction_id both match, so a search behaves the same
+      // before and after a sync.
+      const paypalId = isPaymentTransaction(p) ? p.transactionId : "";
       if (
         q &&
         !p.id.toLowerCase().includes(q) &&
+        !paypalId.toLowerCase().includes(q) &&
         !p.customer.toLowerCase().includes(q) &&
         !(p.customerName ?? "").toLowerCase().includes(q)
       ) {

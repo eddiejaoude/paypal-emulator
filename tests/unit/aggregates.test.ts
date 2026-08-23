@@ -20,7 +20,14 @@ process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
 // Import AFTER the env var is set — lib/db resolves its path at module load.
 const storePromise = import("@/lib/sync-store");
 
-/** A Transaction Search reporting row — deliberately has no `intent`. */
+/**
+ * A Transaction Search reporting row — deliberately has no `intent`.
+ *
+ * These fixtures set `id` (Studio's row key) by hand so the assertions can
+ * name rows readably; a real sync derives it with withRowKey(). PayPal's
+ * transaction_id defaults to the same value, which is what the pre-row-key
+ * data looked like.
+ */
 function tx(
   partial: Partial<PaymentTransaction> &
     Pick<PaymentTransaction, "id" | "amount">,
@@ -31,6 +38,7 @@ function tx(
     currency: "USD",
     customer: "buyer@example.com",
     createdAt: "2026-08-01T00:00:00Z",
+    transactionId: partial.id,
     ...partial,
   };
 }

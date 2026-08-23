@@ -227,11 +227,29 @@ export async function ensureSchema(db: Client): Promise<void> {
       //                   paypal_reference_id_type ('ODR' = an order).
       //   'order'       — an Orders v2 resource created by the emulator,
       //                   whose `intent` is genuine and NOT NULL in practice.
+      //
+      // IDENTITY: the primary key is `row_key`, STUDIO's key for one row —
+      // NOT PayPal's transaction_id. PayPal states outright that a
+      // transaction ID "is not unique in the reporting system" and that a
+      // response can list two rows with the same one, each carrying its own
+      // transaction_event_code; while transaction_id WAS the primary key,
+      // any two rows sharing one silently replaced each other. `row_key` is
+      // derived from the reporting fields PayPal documents as fixed —
+      // transaction_id, transaction_event_code, transaction_initiation_date
+      // and the reference pair (lib/payment-key.ts). The mutable ones, above
+      // all transaction_updated_date, are excluded on purpose: a row whose
+      // status advances must keep the key (and the URL) it already had.
+      // An order's row_key is its Orders v2 id.
+      //
+      // `transaction_id` keeps PayPal's own id for search and display
+      // (indexed); NULL on an order, which has none.
       // customer = payer email (identity/join key); customer_name = display name.
       // Table name kept for continuity with existing databases.
       `CREATE TABLE IF NOT EXISTS synced_transactions (
-        id                       TEXT PRIMARY KEY,
+        row_key                  TEXT PRIMARY KEY,
+        transaction_id           TEXT,
         kind                     TEXT NOT NULL DEFAULT 'transaction',
+        event_code               TEXT,
         status                   TEXT NOT NULL,
         amount                   REAL NOT NULL,
         currency                 TEXT NOT NULL,
@@ -242,6 +260,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         customer                 TEXT NOT NULL DEFAULT '',
         customer_name            TEXT NOT NULL DEFAULT '',
         created_at               TEXT NOT NULL,
+        updated_at               TEXT,
         intent                   TEXT,
         raw                      TEXT NOT NULL DEFAULT '{}'
       )`,
@@ -374,37 +393,65 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
 
   await migratePaymentsTable(db);
+
+  // Only safe once migratePaymentsTable has run: an un-upgraded file has no
+  // transaction_id column yet, and CREATE INDEX on a missing column fails the
+  // whole batch. By here the table is either brand new or rebuilt, so the
+  // column is guaranteed to exist.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_st_txn_id ON synced_transactions (transaction_id)`,
+  );
 }
 
 /**
- * Bring a pre-existing synced_transactions table onto the two-model shape.
+ * Bring a pre-existing synced_transactions table onto the CURRENT shape:
+ * the two-model split (`kind` + nullable `intent`) and the row-key identity
+ * (`row_key` primary key + PayPal's `transaction_id` alongside it).
  *
- * The old table stored every row as an order: one NOT NULL `intent` column
- * defaulting to 'CAPTURE', which meant every synced Transaction Search row
- * carried an intent PayPal never sent. Making `intent` nullable and adding
- * `kind` needs a table rebuild — SQLite cannot drop a NOT NULL constraint in
- * place — so this is the standard create-copy-drop-rename, run as ONE write
- * batch (a transaction) so a crash mid-way leaves the old table intact.
+ * Two older shapes exist in the wild and both land here:
  *
- * How rows are classified: Studio's emulator is the only writer of Orders v2
- * rows and always mints `ORD-<suffix>` ids, while Transaction Search ids are
- * PayPal's own (never prefixed). The codebase already relied on exactly this
+ *   1. Pre-split. Every row was stored as an order: one NOT NULL `intent`
+ *      column defaulting to 'CAPTURE', so every synced Transaction Search row
+ *      carried an intent PayPal never sent, and an ODR reference was
+ *      flattened into a bare `paypal_order_id`.
+ *   2. Pre-row-key. `id` (PayPal's transaction_id) was the primary key, so a
+ *      second reporting row for the same transaction — a fee, a reversal —
+ *      replaced the first instead of being stored beside it.
+ *
+ * Both fixes need a table rebuild (SQLite cannot drop a NOT NULL constraint
+ * or repoint a primary key in place), so this is the standard
+ * create-copy-drop-rename, run as ONE write batch (a transaction) so a crash
+ * mid-way leaves the old table intact.
+ *
+ * How rows are classified: `kind` when the file already has it, otherwise by
+ * id prefix — Studio's emulator is the only writer of Orders v2 rows and
+ * always mints `ORD-<suffix>` ids, while Transaction Search ids are PayPal's
+ * own (never prefixed). The codebase already relied on exactly this
  * distinction to decide which timeline to render, so it reclassifies existing
  * data without guessing at anything new.
  *
- * No data is dropped: `paypal_order_id` was only ever written when PayPal
- * reported `paypal_reference_id_type: "ODR"`, so it moves into the reference
- * pair it came from.
+ * No data is dropped, and no row is re-keyed: each existing row keeps its
+ * current id AS its row_key. That is what makes the upgrade safe — the old
+ * primary key was unique, so the new one is too — and it keeps every
+ * bookmarked `/dashboard/payments/<id>` URL working. Existing reporting rows
+ * therefore keep a transaction-id-shaped row key until the next sync rewrites
+ * the table with derived ones; both forms resolve (see getPaymentById).
+ * `transaction_id` is backfilled from that same id for reporting rows, and
+ * left NULL for orders, which have none.
  *
- * The `raw` column needs the same treatment as the `intent` column: legacy
+ * `paypal_order_id` was only ever written when PayPal reported
+ * `paypal_reference_id_type: "ODR"`, so it moves into the reference pair it
+ * came from.
+ *
+ * The `raw` column needs the same treatment as the `intent` column: pre-split
  * rows archived Studio's own mapped object, so a reporting row's raw JSON
  * carries the invented `"intent": "CAPTURE"` too. It is stripped with
  * json_remove for reporting rows only — an order's raw keeps its genuine
  * intent, and raw that isn't valid JSON is copied untouched rather than
  * failing the migration.
  *
- * Idempotent — a table that already has `kind` and a nullable `intent` is left
- * alone, so this is safe to call on every open.
+ * Idempotent — a table already on the current shape is left alone, so this is
+ * safe to call on every open.
  */
 async function migratePaymentsTable(db: Client): Promise<void> {
   const info = await db.execute(`PRAGMA table_info(synced_transactions)`);
@@ -412,26 +459,36 @@ async function migratePaymentsTable(db: Client): Promise<void> {
 
   const columns = new Map(info.rows.map((r) => [String(r.name), r]));
   const intentIsNotNull = Number(columns.get("intent")?.notnull ?? 0) === 1;
-  if (columns.has("kind") && !intentIsNotNull) return; // Already migrated.
+  const hasKind = columns.has("kind");
+  const hasRowKey = columns.has("row_key");
+  if (hasKind && hasRowKey && !intentIsNotNull) return; // Already current.
 
+  // Whatever the file calls its primary key today becomes row_key.
+  const keyCol = hasRowKey ? "row_key" : "id";
+  // Trust a stored `kind`; fall back to the id prefix on a pre-split file.
+  const isOrderRow = hasKind ? `kind = 'order'` : `${keyCol} LIKE 'ORD-%'`;
   // A row the emulator created keeps its genuine intent; a reporting row gets
   // NULL. `intent` has existed since the table was first created, but fall
   // back to Orders v2's own default rather than failing on an exotic file.
-  const orderTest = `id LIKE 'ORD-%'`;
   const intentExpr = columns.has("intent")
-    ? `CASE WHEN ${orderTest} THEN intent ELSE NULL END`
-    : `CASE WHEN ${orderTest} THEN 'CAPTURE' ELSE NULL END`;
+    ? `CASE WHEN ${isOrderRow} THEN intent ELSE NULL END`
+    : `CASE WHEN ${isOrderRow} THEN 'CAPTURE' ELSE NULL END`;
   // Columns added by earlier migrations may be absent on a very old file.
   const col = (name: string, fallback: string) =>
     columns.has(name) ? name : fallback;
   const legacyOrderId = columns.has("paypal_order_id")
     ? "paypal_order_id"
     : "NULL";
+  // PayPal's own id: already stored on a newer file, otherwise recovered from
+  // the primary key it used to be. An order has no transaction_id at all.
+  const transactionIdExpr = columns.has("transaction_id")
+    ? "transaction_id"
+    : `CASE WHEN ${isOrderRow} THEN NULL ELSE ${keyCol} END`;
   // Reporting rows lose the fabricated intent from their archived JSON as
   // well; json_valid guards malformed archives (copied verbatim instead).
   const rawExpr = columns.has("raw")
     ? `CASE
-         WHEN ${orderTest} THEN raw
+         WHEN ${isOrderRow} THEN raw
          WHEN json_valid(raw) THEN json_remove(raw, '$.intent')
          ELSE raw
        END`
@@ -440,8 +497,10 @@ async function migratePaymentsTable(db: Client): Promise<void> {
   await db.batch(
     [
       `CREATE TABLE synced_transactions_migrated (
-        id                       TEXT PRIMARY KEY,
+        row_key                  TEXT PRIMARY KEY,
+        transaction_id           TEXT,
         kind                     TEXT NOT NULL DEFAULT 'transaction',
+        event_code               TEXT,
         status                   TEXT NOT NULL,
         amount                   REAL NOT NULL,
         currency                 TEXT NOT NULL,
@@ -452,26 +511,34 @@ async function migratePaymentsTable(db: Client): Promise<void> {
         customer                 TEXT NOT NULL DEFAULT '',
         customer_name            TEXT NOT NULL DEFAULT '',
         created_at               TEXT NOT NULL,
+        updated_at               TEXT,
         intent                   TEXT,
         raw                      TEXT NOT NULL DEFAULT '{}'
       )`,
       `INSERT INTO synced_transactions_migrated
-         (id, kind, status, amount, currency, fee, paypal_reference_id,
-          paypal_reference_id_type, refunded_amount, customer, customer_name,
-          created_at, intent, raw)
+         (row_key, transaction_id, kind, event_code, status, amount, currency,
+          fee, paypal_reference_id, paypal_reference_id_type, refunded_amount,
+          customer, customer_name, created_at, updated_at, intent, raw)
        SELECT
-         id,
-         CASE WHEN ${orderTest} THEN 'order' ELSE 'transaction' END,
+         ${keyCol},
+         ${transactionIdExpr},
+         CASE WHEN ${isOrderRow} THEN 'order' ELSE 'transaction' END,
+         ${col("event_code", "NULL")},
          status,
          amount,
          currency,
          ${col("fee", "NULL")},
-         ${legacyOrderId},
-         CASE WHEN ${legacyOrderId} IS NOT NULL THEN 'ODR' ELSE NULL END,
+         ${columns.has("paypal_reference_id") ? "paypal_reference_id" : legacyOrderId},
+         ${
+           columns.has("paypal_reference_id_type")
+             ? "paypal_reference_id_type"
+             : `CASE WHEN ${legacyOrderId} IS NOT NULL THEN 'ODR' ELSE NULL END`
+         },
          ${col("refunded_amount", "0")},
          customer,
          ${col("customer_name", "''")},
          created_at,
+         ${col("updated_at", "NULL")},
          ${intentExpr},
          ${rawExpr}
        FROM synced_transactions`,
@@ -480,6 +547,7 @@ async function migratePaymentsTable(db: Client): Promise<void> {
       // Dropping the old table dropped its indexes with it.
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
+      `CREATE INDEX IF NOT EXISTS idx_st_txn_id     ON synced_transactions (transaction_id)`,
     ],
     "write",
   );

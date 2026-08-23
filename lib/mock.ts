@@ -8,6 +8,7 @@ import type {
   PaymentWithTimeline,
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
+import { withRowKey } from "@/lib/payment-key";
 
 /** Relative timestamps so the showcase rows sit at the top and never look stale. */
 function hoursAgo(h: number): string {
@@ -24,6 +25,46 @@ export const mockStats: DashboardStats = {
 };
 
 /**
+ * Sample reporting records (Transaction Search shape).
+ *
+ * What a sync produces: PayPal's transaction_id (not an ORD-… order id), an
+ * event code saying what the row records, no intent, and the
+ * paypal_reference_id + paypal_reference_id_type pair when PayPal ties the
+ * event to another resource. No lifecycle actions attach to these.
+ *
+ * Their `id` — Studio's row key — is DERIVED by withRowKey() rather than
+ * written by hand, exactly as the real mapper derives it, so the sample set
+ * exercises the same identity the sync does. Named consts because the
+ * timelines below key off those derived values.
+ */
+const sampleCompletedTransaction = withRowKey({
+  kind: "transaction",
+  transactionId: "7AB12345CD6789012",
+  eventCode: "T0006",
+  status: "COMPLETED",
+  amount: 64.0,
+  currency: "USD",
+  fee: -2.16,
+  paypalReferenceId: "5O190127TN364715T",
+  paypalReferenceType: "ODR",
+  customer: "synced.buyer@email.com",
+  customerName: "Synced Buyer",
+  createdAt: hoursAgo(3),
+});
+
+const samplePendingTransaction = withRowKey({
+  kind: "transaction",
+  transactionId: "9CD98765EF4321098",
+  eventCode: "T0006",
+  status: "PENDING",
+  amount: 180.0,
+  currency: "USD",
+  customer: "synced.buyer@email.com",
+  customerName: "Synced Buyer",
+  createdAt: hoursAgo(5),
+});
+
+/**
  * Studio's sample payments — mostly Orders v2 orders (the emulator's native
  * resource), plus a couple of sample Transaction Search reporting records so
  * the "Transaction" branch of the UI is visible offline too. Like every
@@ -32,33 +73,8 @@ export const mockStats: DashboardStats = {
  * id + type. A real sync replaces the whole set.
  */
 export const mockPayments: PaymentRecord[] = [
-  // ── Sample reporting records (Transaction Search shape) ──────────────────
-  // What a sync produces: transaction_ids (not ORD-…), no intent, and the
-  // paypal_reference_id + paypal_reference_id_type pair when PayPal ties the
-  // event to another resource. No lifecycle actions attach to these.
-  {
-    kind: "transaction",
-    id: "7AB12345CD6789012",
-    status: "COMPLETED",
-    amount: 64.0,
-    currency: "USD",
-    fee: -2.16,
-    paypalReferenceId: "5O190127TN364715T",
-    paypalReferenceType: "ODR",
-    customer: "synced.buyer@email.com",
-    customerName: "Synced Buyer",
-    createdAt: hoursAgo(3),
-  },
-  {
-    kind: "transaction",
-    id: "9CD98765EF4321098",
-    status: "PENDING",
-    amount: 180.0,
-    currency: "USD",
-    customer: "synced.buyer@email.com",
-    customerName: "Synced Buyer",
-    createdAt: hoursAgo(5),
-  },
+  sampleCompletedTransaction,
+  samplePendingTransaction,
   // ── Showcase rows (recent timestamps, so they lead the table) ────────────
   // One order per interactive state, so every Orders-page action is
   // clickable from the seeded data alone.
@@ -432,10 +448,10 @@ export const mockPaymentTimelines: Record<
   // Reporting records get reporting-shaped timelines: one "recorded" entry
   // plus the reported outcome — never an "Order created / Intent:" step, and
   // never "captured" (status S says successful, not that it was a capture).
-  "7AB12345CD6789012": [
+  [sampleCompletedTransaction.id]: [
     {
       label: "Transaction recorded",
-      detail: "$64.00 USD",
+      detail: "$64.00 USD · event T0006",
       timestamp: hoursAgo(3),
       type: "info",
     },
@@ -446,10 +462,10 @@ export const mockPaymentTimelines: Record<
       type: "success",
     },
   ],
-  "9CD98765EF4321098": [
+  [samplePendingTransaction.id]: [
     {
       label: "Transaction recorded",
-      detail: "$180.00 USD",
+      detail: "$180.00 USD · event T0006",
       timestamp: hoursAgo(5),
       type: "info",
     },

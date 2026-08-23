@@ -13,6 +13,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { orderRowKey } from "./payment-key";
 import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type {
   Order,
@@ -174,11 +175,19 @@ export async function hasSyncedTransactions(): Promise<boolean> {
 /**
  * The column list + values for one payment row, shared by both writers.
  *
- * INSERT OR REPLACE is deliberate for both: insertPayment upserts by design,
- * and inside replacePayments a duplicate id keeps the newest row instead of
- * aborting the whole sync on the UNIQUE constraint — Transaction Search
- * pagination can return the same transaction on two pages when the account's
- * data shifts between page fetches.
+ * Rows are keyed by `row_key` — Studio's key, never PayPal's transaction_id.
+ * A reporting row's key is the one lib/payment-key.ts derives, so two rows
+ * sharing a transaction_id are stored side by side instead of one overwriting
+ * the other. That key is built from immutable reporting fields only, which is
+ * what lets a row's status advance without moving it: a re-sync rewrites the
+ * same row_key and updates the row in place.
+ *
+ * INSERT OR REPLACE is deliberate for both writers: insertPayment upserts by
+ * design, and inside replacePayments a repeated row_key keeps the last copy
+ * instead of aborting the whole sync on the UNIQUE constraint. withRowKeys()
+ * has already reconciled a response before it gets here — exact repeats
+ * dropped, rows that still share an identity numbered apart — so a repeat at
+ * this level means the caller handed us the same row twice.
  */
 function paymentInsert(payment: PaymentRecord): {
   sql: string;
@@ -187,13 +196,19 @@ function paymentInsert(payment: PaymentRecord): {
   const transaction = isPaymentTransaction(payment) ? payment : null;
   return {
     sql: `INSERT OR REPLACE INTO synced_transactions
-            (id, kind, status, amount, currency, fee, paypal_reference_id,
-             paypal_reference_id_type, refunded_amount, customer,
-             customer_name, created_at, intent, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (row_key, transaction_id, kind, event_code, status, amount,
+             currency, fee, paypal_reference_id, paypal_reference_id_type,
+             refunded_amount, customer, customer_name, created_at, updated_at,
+             intent, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
-      payment.id,
+      // An order's row key is its Orders v2 id; a reporting row's was minted
+      // by withRowKey() at the mapping boundary and travels in `id`.
+      isOrder(payment) ? orderRowKey(payment.id) : payment.id,
+      // PayPal's own id, preserved for search and display. An order has none.
+      transaction?.transactionId ?? null,
       payment.kind,
+      transaction?.eventCode ?? null,
       payment.status,
       payment.amount,
       payment.currency,
@@ -204,6 +219,7 @@ function paymentInsert(payment: PaymentRecord): {
       payment.customer,
       payment.customerName ?? "",
       payment.createdAt,
+      transaction?.updatedAt ?? null,
       // NULL for reporting rows — Transaction Search reports no intent.
       orderIntent(payment) ?? null,
       JSON.stringify(payment),
@@ -238,13 +254,15 @@ export async function replacePayments(
  * double the bytes read on every scan for data nothing consumes.
  */
 const PAYMENT_COLUMNS =
-  "id, kind, status, amount, currency, fee, paypal_reference_id, " +
-  "paypal_reference_id_type, refunded_amount, customer, customer_name, " +
-  "created_at, intent";
+  "row_key, transaction_id, kind, event_code, status, amount, currency, fee, " +
+  "paypal_reference_id, paypal_reference_id_type, refunded_amount, customer, " +
+  "customer_name, created_at, updated_at, intent";
 
 function rowToPayment(row: Row): PaymentRecord {
   const base = {
-    id: String(row.id),
+    // `id` on the record is Studio's row key — see types/index.ts. PayPal's
+    // transaction_id rides along separately on a reporting row.
+    id: String(row.row_key),
     status: parseEnum(row.status, PAYMENT_STATUSES, "PENDING"),
     amount: Number(row.amount),
     currency: String(row.currency),
@@ -262,6 +280,14 @@ function rowToPayment(row: Row): PaymentRecord {
     return {
       ...base,
       kind: "transaction",
+      // PayPal's transaction_id. A row migrated from before the row-key
+      // change was keyed BY that id, so the key is the honest fallback for
+      // the handful of rows written before the column existed.
+      transactionId: row.transaction_id
+        ? String(row.transaction_id)
+        : String(row.row_key),
+      eventCode: row.event_code ? String(row.event_code) : undefined,
+      updatedAt: row.updated_at ? String(row.updated_at) : undefined,
       // A row can only reach an Orders-v2-only status by being an order, so
       // fall back rather than let a bad value widen the reporting type.
       status: parseEnum(
@@ -297,7 +323,7 @@ export async function getSyncedPayments(
   // not "everything"). Same shape as getSyncRuns/getEvents.
   const result = await db.execute({
     sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
-          ORDER BY created_at DESC LIMIT ?`,
+          ORDER BY created_at DESC, row_key DESC LIMIT ?`,
     args: [limit ?? -1],
   });
   return result.rows.map(rowToPayment);
@@ -313,7 +339,12 @@ export async function hasAnyPayments(): Promise<boolean> {
 
 /** Search / date-range filters for the Payments list. */
 export interface PaymentFilters {
-  /** Substring match against payment id, customer email, and display name. */
+  /**
+   * Substring match against Studio's row key, PayPal's transaction_id,
+   * customer email, and display name. Both ids are searched so pasting a
+   * transaction_id from the PayPal dashboard finds every row reported under
+   * it, not just the one whose row key happens to start with it.
+   */
   q?: string;
   /** Inclusive ISO dates (yyyy-mm-dd). */
   from?: string;
@@ -327,9 +358,12 @@ function paymentWhere(filters: PaymentFilters): {
   const clauses: string[] = [];
   const args: (string | number)[] = [];
   if (filters.q) {
-    clauses.push("(id LIKE ? OR customer LIKE ? OR customer_name LIKE ?)");
+    clauses.push(
+      "(row_key LIKE ? OR transaction_id LIKE ? OR customer LIKE ? " +
+        "OR customer_name LIKE ?)",
+    );
     const like = `%${filters.q}%`;
-    args.push(like, like, like);
+    args.push(like, like, like, like);
   }
   if (filters.from) {
     clauses.push("created_at >= ?");
@@ -346,7 +380,15 @@ function paymentWhere(filters: PaymentFilters): {
   };
 }
 
-/** One page of payments, newest first (uses idx_st_created_at). */
+/**
+ * One page of payments, newest first (uses idx_st_created_at).
+ *
+ * row_key breaks ties on created_at. Reporting rows routinely share a
+ * timestamp to the second — two events on one transaction especially — and
+ * SQLite is free to return equal-ranked rows in any order, so without a total
+ * ordering the same row could appear on page 2 and again on page 3 while
+ * another never appears at all.
+ */
 export async function getPaymentsPage(
   limit: number,
   offset: number,
@@ -356,7 +398,7 @@ export async function getPaymentsPage(
   const { where, args } = paymentWhere(filters);
   const result = await db.execute({
     sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions ${where}
-          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+          ORDER BY created_at DESC, row_key DESC LIMIT ? OFFSET ?`,
     args: [...args, limit, offset],
   });
   return result.rows.map(rowToPayment);
@@ -442,17 +484,55 @@ export async function insertPayment(payment: PaymentRecord): Promise<void> {
   await db.execute(paymentInsert(payment));
 }
 
-/** Look up a single payment by id, or null if it doesn't exist. */
+/**
+ * Look up a single payment by Studio's row key, or null if it doesn't exist.
+ *
+ * A row key is what every Studio URL and link carries. PayPal's
+ * transaction_id is accepted as a FALLBACK — but only when it identifies
+ * exactly one row, so that a link saved before the row-key change (and a
+ * transaction_id pasted straight from the PayPal dashboard) still resolves,
+ * while an id covering several reporting rows resolves to none of them rather
+ * than picking one arbitrarily. Callers that want to show the choice can ask
+ * countPaymentsByTransactionId() how many there were.
+ */
 export async function getPaymentById(
   id: string,
 ): Promise<PaymentRecord | null> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions WHERE id = ? LIMIT 1`,
+    sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
+          WHERE row_key = ? LIMIT 1`,
     args: [id],
   });
   const row = result.rows[0];
-  return row ? rowToPayment(row) : null;
+  if (row) return rowToPayment(row);
+
+  // LIMIT 2 — enough to tell "one match" from "more than one", and no more.
+  const byTransactionId = await db.execute({
+    sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
+          WHERE transaction_id = ? LIMIT 2`,
+    args: [id],
+  });
+  return byTransactionId.rows.length === 1
+    ? rowToPayment(byTransactionId.rows[0])
+    : null;
+}
+
+/**
+ * How many stored rows PayPal reported under one transaction_id. Lets the
+ * detail page tell "no such payment" apart from "that transaction_id covers
+ * several reporting rows — pick one", instead of showing a bare not-found.
+ */
+export async function countPaymentsByTransactionId(
+  transactionId: string,
+): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM synced_transactions
+          WHERE transaction_id = ?`,
+    args: [transactionId],
+  });
+  return Number(result.rows[0]?.count ?? 0);
 }
 
 /**
@@ -465,19 +545,23 @@ export async function getOrderById(id: string): Promise<Order | null> {
   return payment && isOrder(payment) ? payment : null;
 }
 
-/** Update the status of a stored payment (e.g. PENDING → COMPLETED). */
+/**
+ * Update the status of a stored payment (e.g. PENDING → COMPLETED), keyed by
+ * Studio's row key. Only orders reach here, and an order's row key is its
+ * Orders v2 id.
+ */
 export async function setPaymentStatus(
   id: string,
   status: PaymentStatus,
 ): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `UPDATE synced_transactions SET status = ? WHERE id = ?`,
+    sql: `UPDATE synced_transactions SET status = ? WHERE row_key = ?`,
     args: [status, id],
   });
 }
 
-/** Record a refund: the new running total and the resulting status. */
+/** Record a refund against one row key: the new running total and status. */
 export async function setPaymentRefund(
   id: string,
   refundedAmount: number,
@@ -485,7 +569,8 @@ export async function setPaymentRefund(
 ): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `UPDATE synced_transactions SET refunded_amount = ?, status = ? WHERE id = ?`,
+    sql: `UPDATE synced_transactions SET refunded_amount = ?, status = ?
+          WHERE row_key = ?`,
     args: [refundedAmount, status, id],
   });
 }
@@ -1006,7 +1091,7 @@ export async function getCustomerRecords(email: string): Promise<{
   const [paymentResult, subscribers] = await Promise.all([
     db.execute({
       sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
-            WHERE customer = ? ORDER BY created_at DESC`,
+            WHERE customer = ? ORDER BY created_at DESC, row_key DESC`,
       args: [email],
     }),
     getSubscribersByEmail(email),

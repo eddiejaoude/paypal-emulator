@@ -116,6 +116,47 @@ test.describe("Payments", () => {
     await expect(page.getByText(/captured/i)).toHaveCount(0);
   });
 
+  test("separates Studio's row key from PayPal's transaction id", async ({
+    page,
+  }) => {
+    // PayPal documents that a transaction ID is not unique in the reporting
+    // system, so it cannot address one row. Studio keys rows itself; the UI
+    // must never blur the two together.
+    await page.goto("/dashboard/payments?q=7AB12345CD6789012");
+
+    // The list shows PayPal's id — the one a developer recognises — under a
+    // column that says whose id it is, plus the event code that tells rows
+    // sharing a transaction_id apart.
+    const row = page.locator("tr", {
+      has: page.getByRole("link", { name: "7AB12345CD6789012", exact: true }),
+    });
+    await expect(
+      page.getByRole("columnheader", { name: "PayPal ID" }),
+    ).toBeVisible();
+    await expect(row.getByText("event T0006")).toBeVisible();
+
+    // Following the link lands on a URL keyed by the ROW, not by the
+    // transaction id — and the two are visibly different values.
+    await row.getByRole("link", { name: "7AB12345CD6789012" }).click();
+    await page.waitForURL(/\/dashboard\/payments\/.+/);
+    const rowKey = decodeURIComponent(
+      new URL(page.url()).pathname.split("/").pop() ?? "",
+    );
+    expect(rowKey).not.toBe("7AB12345CD6789012");
+    expect(rowKey).toContain("7AB12345CD6789012");
+
+    // Both ids are on the page, each behind a label naming whose it is.
+    await expect(page.getByText("PayPal transaction ID")).toBeVisible();
+    await expect(page.getByText("Studio row key")).toBeVisible();
+    await expect(page.getByText(rowKey, { exact: true })).toBeVisible();
+
+    // A pre-row-key link — the bare transaction_id — still resolves while it
+    // identifies exactly one row.
+    await page.goto("/dashboard/payments/7AB12345CD6789012");
+    await expect(page.getByText("Studio row key")).toBeVisible();
+    await expect(page.getByText(rowKey, { exact: true })).toBeVisible();
+  });
+
   test("labels each row by what it is, with intent only on orders", async ({
     page,
     request,

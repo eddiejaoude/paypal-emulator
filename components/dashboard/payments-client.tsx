@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { isOrder, isPaymentTransaction } from "@/types";
+import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type { PaymentWithTimeline, PaymentTimelineEvent } from "@/types";
 import {
   fmtCurrency,
@@ -28,6 +28,11 @@ const REFERENCE_LABELS: Record<string, string> = {
   SUB: "subscription",
   PAP: "pre-approved payment",
 };
+
+/** Keep a long id readable in a table cell; the full value stays in `title`. */
+function shorten(id: string): string {
+  return id.length > 20 ? `${id.slice(0, 10)}…${id.slice(-6)}` : id;
+}
 
 // ─── Timeline dot colors ──────────────────────────────────────────────────────
 
@@ -147,7 +152,7 @@ export function PaymentsClient({
           <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
           <p className="mt-1 text-sm text-zinc-500">
             {synced
-              ? "Reporting records from PayPal Transaction Search. Ids are PayPal transaction_ids — the related PayPal resource is shown when PayPal reports one."
+              ? "Reporting records from PayPal Transaction Search, each classified by its own transaction event code. PayPal documents that a transaction ID is not unique across these rows, so Studio keys every row itself and shows the event code alongside."
               : "One-off payments across your integration."}
           </p>
         </div>
@@ -176,8 +181,11 @@ export function PaymentsClient({
             <thead>
               <tr className="border-b border-zinc-800">
                 <th className="w-8 px-3 py-3.5" />
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
-                  ID
+                <th
+                  className="px-5 py-3.5 text-left font-medium text-zinc-500"
+                  title="PayPal's id — an order id, or a reporting row's transaction_id. Follow the link for Studio's row key."
+                >
+                  PayPal ID
                 </th>
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
                   Customer
@@ -235,23 +243,40 @@ export function PaymentsClient({
                             toggle(payment.id);
                           }}
                           aria-expanded={isOpen}
-                          aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${payment.id}`}
+                          // PayPal's id first (what the developer reads),
+                          // then the row key — two rows CAN share a
+                          // transaction_id, and identical labels would make
+                          // them indistinguishable to a screen reader.
+                          aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, Studio row ${payment.id}`}
                           className="rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
                         >
                           <IconChevron open={isOpen} />
                         </button>
                       </td>
                       <td className="px-5 py-4">
+                        {/* The link TEXT is PayPal's id — the one a developer
+                            recognises — while the href carries Studio's row
+                            key, which is what actually addresses this row. */}
                         <Link
-                          href={`/dashboard/payments/${payment.id}`}
+                          href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
                           onClick={(e) => e.stopPropagation()}
                           className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                          title={payment.id}
+                          title={
+                            isPaymentTransaction(payment)
+                              ? `PayPal transaction_id ${payment.transactionId} · Studio row ${payment.id}`
+                              : payment.id
+                          }
                         >
-                          {payment.id.length > 20
-                            ? `${payment.id.slice(0, 10)}…${payment.id.slice(-6)}`
-                            : payment.id}
+                          {shorten(paypalIdFor(payment))}
                         </Link>
+                        {isPaymentTransaction(payment) && payment.eventCode && (
+                          <p
+                            className="mt-0.5 font-mono text-[10px] text-zinc-500"
+                            title={`transaction_event_code ${payment.eventCode} — PayPal's five-digit classification of what this row records. Where a transaction_id covers more than one row, this is what tells them apart.`}
+                          >
+                            event {payment.eventCode}
+                          </p>
+                        )}
                         {isPaymentTransaction(payment) &&
                           payment.paypalReferenceId && (
                             <p

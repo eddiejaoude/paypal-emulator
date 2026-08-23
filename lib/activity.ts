@@ -11,6 +11,7 @@
  */
 
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
+import { paypalIdFor } from "@/types";
 import type { ActivityItem } from "@/types";
 
 /** Max items shown in the sidebar feed. */
@@ -35,7 +36,10 @@ export async function getActivityItems(): Promise<ActivityItem[]> {
     ...payments.map(
       (p): ActivityItem => ({
         id: `payment-${p.id}`,
-        label: p.id,
+        // PayPal's id — an order id, or a reporting row's transaction_id.
+        // The row key keys the feed item, but it is not what a developer
+        // recognises at a glance.
+        label: paypalIdFor(p),
         sub: `${p.customer.split("@")[0]} · $${p.amount}`,
         href: "/dashboard/payments",
         timestamp: p.createdAt,

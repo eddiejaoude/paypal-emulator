@@ -14,7 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
-import { isOrder } from "@/types";
+import { isOrder, paypalIdFor } from "@/types";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -353,14 +353,16 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     className="transition-colors hover:bg-zinc-800/40"
                   >
                     <td className="px-5 py-4">
+                      {/* PayPal's id is the label; Studio's row key is what
+                          the link addresses. */}
                       <Link
-                        href={`/dashboard/payments/${payment.id}`}
+                        href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
                         className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                        title={payment.id}
+                        title={`${paypalIdFor(payment)} · Studio row ${payment.id}`}
                       >
-                        {payment.id.length > 20
-                          ? `${payment.id.slice(0, 8)}…${payment.id.slice(-6)}`
-                          : payment.id}
+                        {paypalIdFor(payment).length > 20
+                          ? `${paypalIdFor(payment).slice(0, 8)}…${paypalIdFor(payment).slice(-6)}`
+                          : paypalIdFor(payment)}
                       </Link>
                     </td>
                     <td className="px-5 py-4">

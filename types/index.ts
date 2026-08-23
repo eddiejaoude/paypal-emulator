@@ -9,14 +9,18 @@
 //                      emulator creates these; its ids are Studio's `ORD-…`.
 //
 //   PaymentTransaction a reporting record from Transaction Search
-//                      (GET /v1/reporting/transactions): one row per
-//                      transaction event on the account, whose status may be
+//                      (GET /v1/reporting/transactions), classified by its own
+//                      `transaction_event_code` and whose status may be
 //                      pending, denied, successful, or reversed — so a row is
 //                      not necessarily money that moved. It has no intent —
-//                      the API never reports one — and its id is PayPal's
-//                      `transaction_id`, which is not guaranteed to identify
-//                      a capture. Its tie to another PayPal resource is
-//                      `paypal_reference_id` + `paypal_reference_id_type`.
+//                      the API never reports one — and PayPal's
+//                      `transaction_id` (kept verbatim in `transactionId`) is
+//                      not guaranteed to identify a capture. PayPal states
+//                      outright that a transaction ID "is not unique in the
+//                      reporting system", so Studio keys the row itself: `id`
+//                      (see lib/payment-key.ts). Its tie to another PayPal
+//                      resource is `paypal_reference_id` +
+//                      `paypal_reference_id_type`.
 //
 // Both are listed on the Payments page, so they share PaymentBase and are
 // discriminated by `kind`. Never widen one into the other: an `Order` without
@@ -65,6 +69,16 @@ export type PayPalReferenceType = "ODR" | "TXN" | "SUB" | "PAP" | (string & {});
 
 /** Fields every payment row on the Payments page has, whatever its kind. */
 export interface PaymentBase {
+  /**
+   * STUDIO'S ROW KEY — the primary key of one row in Studio's mirror, and the
+   * `/dashboard/payments/<id>` URL segment. For an `Order` it is the Orders v2
+   * order id, which identifies a single PayPal resource. For a
+   * `PaymentTransaction` it is derived from the immutable reporting fields
+   * that identify the row (lib/payment-key.ts) — PayPal's own
+   * `transaction_id` lives in `transactionId` and does NOT identify a row on
+   * its own. Stable across a row's lifecycle, so the URL survives a status
+   * change. Never send this value to a PayPal API.
+   */
   id: string;
   status: PaymentStatus;
   amount: number;
@@ -110,6 +124,34 @@ export interface PaymentTransaction extends PaymentBase {
   kind: "transaction";
   status: TransactionStatus;
   /**
+   * PayPal's `transaction_id`, verbatim — what you search for in the PayPal
+   * dashboard and quote in a support ticket.
+   *
+   * NOT a row identifier. PayPal's Transaction Search reference states
+   * outright: "A transaction ID is not unique in the reporting system. The
+   * response can list two transactions with the same ID." Every row instead
+   * carries its own `eventCode` classifying what that row records. Studio
+   * therefore keys rows by `id` and treats a shared transaction_id as
+   * ordinary, not as a conflict to resolve by dropping data.
+   */
+  transactionId: string;
+  /**
+   * `transaction_event_code` — PayPal's five-digit code classifying what this
+   * row records: T0006 "Express Checkout payment", T0107 "Payment fee",
+   * T1106 "Payment reversal", T1107 "Payment refund", and so on. The primary
+   * discriminator between two rows sharing a transaction_id, and part of the
+   * row key.
+   */
+  eventCode?: string;
+  /**
+   * `transaction_updated_date` — "the date and time when the transaction was
+   * last changed". Stored because it is real reporting data, but deliberately
+   * NOT part of the row key: it moves on every change, and a key that moved
+   * with it would give the row a new URL each time its status advanced.
+   * `createdAt` holds `transaction_initiation_date`, which does feed the key.
+   */
+  updatedAt?: string;
+  /**
    * PayPal's related-resource id, verbatim from `paypal_reference_id`.
    * Meaningless without its type — read them together.
    */
@@ -139,6 +181,15 @@ export function isPaymentTransaction(
  */
 export function orderIntent(payment: PaymentRecord): OrderIntent | undefined {
   return isOrder(payment) ? payment.intent : undefined;
+}
+
+/**
+ * The PayPal-side id to SHOW for a row — an order's Orders v2 id, or a
+ * reporting row's `transaction_id`. This is the value a developer recognises
+ * and can look up at PayPal; `payment.id` is Studio's row key and is not.
+ */
+export function paypalIdFor(payment: PaymentRecord): string {
+  return isPaymentTransaction(payment) ? payment.transactionId : payment.id;
 }
 
 // Subscription / billing types

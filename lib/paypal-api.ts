@@ -20,6 +20,7 @@ import "server-only";
 import { getApiBase, isOffline } from "@/lib/env";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
+import { withRowKeys, type UnkeyedTransaction } from "@/lib/payment-key";
 import { WEBHOOK_EVENTS } from "@/types";
 import type {
   PaymentTransaction,
@@ -119,9 +120,24 @@ export async function getPayPalToken(): Promise<string> {
 
 // ─── Transaction Search ───────────────────────────────────────────────────────
 
+/**
+ * One `transaction_details` entry, typed only as far as Studio maps it. The
+ * real record carries more (balances, subject, tracking ids, …); the whole
+ * record still counts — it feeds the row's `sourceFingerprint`, so two rows
+ * differing only in an unmapped field are never mistaken for repeats.
+ */
 interface PayPalTransactionDetail {
   transaction_info: {
     transaction_id: string;
+    /**
+     * PayPal: "A five-digit transaction event code that classifies the
+     * transaction type based on money movement and debit or credit" — T0006
+     * "Express Checkout payment", T0107 "Payment fee", T1106 "Payment
+     * reversal", T1107 "Payment refund", and so on. Two rows sharing a
+     * transaction_id are told apart by this first of all, so it is part of
+     * Studio's row key.
+     */
+    transaction_event_code?: string;
     transaction_status: string;
     transaction_amount: { value: string; currency_code: string };
     /** PayPal's fee, reported signed (negative when deducted). */
@@ -130,7 +146,13 @@ interface PayPalTransactionDetail {
     paypal_reference_id?: string;
     /** ODR = order, TXN = transaction, SUB = subscription, PAP = pre-approved payment. */
     paypal_reference_id_type?: string;
+    /** PayPal: "when work on a transaction began" — fixed, so it keys rows. */
     transaction_initiation_date: string;
+    /**
+     * PayPal: "when the transaction was LAST CHANGED". Mutable by definition,
+     * so Studio stores it but never keys on it.
+     */
+    transaction_updated_date?: string;
   };
   payer_info?: {
     email_address?: string;
@@ -143,9 +165,17 @@ interface PayPalTransactionDetail {
  * Uses /v1/reporting/transactions (Orders v2 has no list-all endpoint).
  *
  * These are reporting records, NOT Orders v2 objects: they carry no intent
- * and their ids are transaction_ids (not guaranteed to identify a capture),
- * so they map to PaymentTransaction — never to Order. See types/index.ts for
- * the split.
+ * and their transaction_ids are not guaranteed to identify a capture, so they
+ * map to PaymentTransaction — never to Order. See types/index.ts for the
+ * split.
+ *
+ * PayPal states outright that "A transaction ID is not unique in the
+ * reporting system" and that a response can list two rows with the same one —
+ * each classified by its own `transaction_event_code` — so Studio keys rows
+ * itself. withRowKeys() is
+ * handed the WHOLE response, across every page, because its reconciliation
+ * (drop exact repeats, then number rows that still share an identity) has to
+ * see all the rows at once to be consistent. See lib/payment-key.ts.
  *
  * Paginated: 500 per page (the API maximum), following total_pages up to a
  * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in
@@ -162,7 +192,8 @@ export async function fetchPayPalTransactions(
   const fmt = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "-0000");
 
   const MAX_PAGES = 20;
-  const all: PaymentTransaction[] = [];
+  // Unkeyed until every page is in: see withRowKeys() below.
+  const all: UnkeyedTransaction[] = [];
   let page = 1;
   let totalPages = 1;
 
@@ -214,15 +245,18 @@ export async function fetchPayPalTransactions(
 
       all.push({
         kind: "transaction",
-        id: info.transaction_id,
+        // PayPal's own id, kept verbatim for search and display. It does not
+        // identify the ROW — withRowKeys() below derives that.
+        transactionId: info.transaction_id,
+        eventCode: info.transaction_event_code,
         status: mapTransactionStatus(info.transaction_status),
         amount: parseFloat(info.transaction_amount.value),
         currency: info.transaction_amount.currency_code,
         fee: Number.isFinite(fee) ? fee : undefined,
-        // Kept verbatim, as a pair: the id alone says nothing without the type
-        // that tells you whether it points at an order, another transaction, a
-        // subscription, or a pre-approved payment. Studio never upgrades one
-        // into an "order id" unless the type says ODR.
+        // Kept verbatim, as a pair: the id alone says nothing without the
+        // type that tells you whether it points at an order, another
+        // transaction, a subscription, or a pre-approved payment. Studio
+        // never upgrades one into an "order id" unless the type says ODR.
         paypalReferenceId: info.paypal_reference_id,
         paypalReferenceType: info.paypal_reference_id_type,
         // customer is the identity/join key — subscribers key on email, so a
@@ -231,6 +265,13 @@ export async function fetchPayPalTransactions(
         customer: payer?.email_address || name || "Unknown",
         customerName: name || undefined,
         createdAt: info.transaction_initiation_date,
+        // Stored because it is real reporting data, but kept OUT of the row
+        // key: PayPal restates it whenever the transaction changes, and a key
+        // that moved on every update would break the row's URL.
+        updatedAt: info.transaction_updated_date,
+        // The whole source record, serialized: withRowKeys() judges paging
+        // repeats on every field PayPal sent, not just the ones mapped above.
+        sourceFingerprint: JSON.stringify(d),
         // No intent: Transaction Search does not report one, and inventing
         // "CAPTURE" here would put fabricated data in front of the developer.
       });
@@ -239,7 +280,10 @@ export async function fetchPayPalTransactions(
     page++;
   } while (page <= totalPages && page <= MAX_PAGES);
 
-  return all;
+  // Keyed once, over every page at once — occurrence numbering has to see the
+  // whole response, and a row split across a paging overlap has to be
+  // reconciled against its twin on the other page.
+  return withRowKeys(all);
 }
 
 // ─── Billing Plans ────────────────────────────────────────────────────────────

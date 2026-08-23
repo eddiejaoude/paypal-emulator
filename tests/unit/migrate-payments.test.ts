@@ -1,16 +1,22 @@
 /**
- * Migration test for the Order / PaymentTransaction split.
+ * Migration test for the oldest shape Studio still upgrades: the pre-split,
+ * pre-row-key synced_transactions table.
  *
- * The old synced_transactions table stored every row as an order: `intent`
- * was NOT NULL DEFAULT 'CAPTURE', so every synced Transaction Search row
- * carried an intent PayPal never reported, and an ODR reference was flattened
- * into a bare `paypal_order_id`.
+ * That table stored every row as an order — `intent` was NOT NULL DEFAULT
+ * 'CAPTURE', so every synced Transaction Search row carried an intent PayPal
+ * never reported, and an ODR reference was flattened into a bare
+ * `paypal_order_id` — and it keyed rows on `id`, PayPal's transaction_id.
  *
  * What must hold after the upgrade:
  *   - no row is lost or altered in amount/status/customer
  *   - reporting rows come back with kind='transaction' and intent NULL
  *   - emulator orders keep kind='order' and their genuine intent
  *   - a stored ODR order id is preserved as the reference id + type pair
+ *   - every row keeps its old id AS its row_key, so saved URLs still resolve
+ *   - a reporting row's transaction_id is recovered from that same old id
+ *
+ * The row-key change from the OTHER direction — a table that already has
+ * `kind` — is covered in transaction-identity.test.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
@@ -87,9 +93,9 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     const db = await getDbForEnv("offline");
 
     const res = await db.execute(
-      `SELECT id, kind, intent FROM synced_transactions
-       WHERE id IN ('5TY05013RG002845M', '9JU83741FF2938471')
-       ORDER BY id`,
+      `SELECT row_key, kind, intent FROM synced_transactions
+       WHERE row_key IN ('5TY05013RG002845M', '9JU83741FF2938471')
+       ORDER BY row_key`,
     );
     expect(res.rows.map((r) => [String(r.kind), r.intent])).toEqual([
       ["transaction", null],
@@ -102,7 +108,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     const db = await getDbForEnv("offline");
 
     const res = await db.execute(
-      `SELECT kind, intent, status FROM synced_transactions WHERE id = 'ORD-AUTHZ1'`,
+      `SELECT kind, intent, status FROM synced_transactions WHERE row_key = 'ORD-AUTHZ1'`,
     );
     expect(res.rows[0]).toMatchObject({
       kind: "order",
@@ -117,7 +123,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
 
     const res = await db.execute(
       `SELECT paypal_reference_id, paypal_reference_id_type
-       FROM synced_transactions WHERE id = '5TY05013RG002845M'`,
+       FROM synced_transactions WHERE row_key = '5TY05013RG002845M'`,
     );
     expect(res.rows[0]).toMatchObject({
       paypal_reference_id: "5O190127TN364715T",
@@ -127,7 +133,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     // A row PayPal reported no reference for claims none.
     const none = await db.execute(
       `SELECT paypal_reference_id, paypal_reference_id_type
-       FROM synced_transactions WHERE id = '9JU83741FF2938471'`,
+       FROM synced_transactions WHERE row_key = '9JU83741FF2938471'`,
     );
     expect(none.rows[0].paypal_reference_id).toBeNull();
     expect(none.rows[0].paypal_reference_id_type).toBeNull();
@@ -138,12 +144,12 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     const db = await getDbForEnv("offline");
 
     const res = await db.execute(
-      `SELECT id, raw FROM synced_transactions
-       WHERE id IN ('5TY05013RG002845M', '9JU83741FF2938471', 'ORD-AUTHZ1')
-       ORDER BY id`,
+      `SELECT row_key, raw FROM synced_transactions
+       WHERE row_key IN ('5TY05013RG002845M', '9JU83741FF2938471', 'ORD-AUTHZ1')
+       ORDER BY row_key`,
     );
     const [reported, other, order] = res.rows.map((r) => ({
-      id: String(r.id),
+      id: String(r.row_key),
       raw: JSON.parse(String(r.raw)) as Record<string, unknown>,
     }));
 
@@ -168,13 +174,61 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
 
     const res = await db.execute(
       `SELECT kind, intent, raw FROM synced_transactions
-       WHERE id = '2KL55555MN0000001'`,
+       WHERE row_key = '2KL55555MN0000001'`,
     );
     expect(res.rows[0]).toMatchObject({
       kind: "transaction",
       intent: null,
       raw: "not json {",
     });
+  });
+
+  it("keeps every old id as the row key, so saved URLs still resolve", async () => {
+    const { getDbForEnv } = await import("@/lib/db");
+    const db = await getDbForEnv("offline");
+
+    // Re-keying rows during the upgrade would break every bookmarked
+    // /dashboard/payments/<id>. The old primary key was unique, so reusing it
+    // as row_key is both safe and lossless.
+    const res = await db.execute(
+      `SELECT row_key, transaction_id, kind FROM synced_transactions
+       ORDER BY row_key`,
+    );
+    expect(
+      res.rows.map((r) => [
+        String(r.row_key),
+        r.transaction_id === null ? null : String(r.transaction_id),
+        String(r.kind),
+      ]),
+    ).toEqual([
+      // Reporting rows: the old id WAS PayPal's transaction_id, so it is
+      // recovered into the column that now holds it.
+      ["2KL55555MN0000001", "2KL55555MN0000001", "transaction"],
+      ["5TY05013RG002845M", "5TY05013RG002845M", "transaction"],
+      ["9JU83741FF2938471", "9JU83741FF2938471", "transaction"],
+      // An order has no transaction_id at all — claiming one would invent it.
+      ["ORD-AUTHZ1", null, "order"],
+    ]);
+  });
+
+  it("resolves a migrated row by row key and by transaction id alike", async () => {
+    const store = await import("@/lib/sync-store");
+    const { withDbEnv } = await import("@/lib/db");
+
+    const [byKey, byTransactionId] = await withDbEnv("offline", () =>
+      Promise.all([
+        store.getPaymentById("5TY05013RG002845M"),
+        // Same string, but reached through the transaction_id fallback once a
+        // later sync re-keys the row: it must still be exactly one match.
+        store.countPaymentsByTransactionId("5TY05013RG002845M"),
+      ]),
+    );
+    expect(byKey).toMatchObject({
+      kind: "transaction",
+      id: "5TY05013RG002845M",
+      transactionId: "5TY05013RG002845M",
+    });
+    expect(byTransactionId).toBe(1);
   });
 
   it("loses no row and no money", async () => {
@@ -218,10 +272,10 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     await ensureSchema(db);
 
     const res = await db.execute(
-      `SELECT id, kind, intent FROM synced_transactions ORDER BY id`,
+      `SELECT row_key, kind, intent FROM synced_transactions ORDER BY row_key`,
     );
     expect(
-      res.rows.map((r) => [String(r.id), String(r.kind), r.intent]),
+      res.rows.map((r) => [String(r.row_key), String(r.kind), r.intent]),
     ).toEqual([
       ["2KL55555MN0000001", "transaction", null],
       ["5TY05013RG002845M", "transaction", null],
