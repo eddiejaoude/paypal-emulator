@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 /**
  * First-run experience: the zero-config offline promise — seeded data on

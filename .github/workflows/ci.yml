@@ -19,7 +19,14 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      # test:unit emits monocart V8 coverage into coverage/unit (raw + lcov).
       - run: npm run test:unit
+      - name: Upload unit coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit
+          path: coverage/unit
+          retention-days: 7
       - run: npm run build
       - run: npm audit --omit=dev
 
@@ -34,10 +41,69 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - uses: actions/upload-artifact@v4
-        if: failure()
+      # Builds (COVERAGE=1) via pretest:e2e:coverage, runs the suite with
+      # NODE_V8_COVERAGE per server, then generates coverage/e2e.
+      - run: npm run test:e2e:coverage
+      - name: Flake report (retried-but-passed)
+        if: always()
+        run: node scripts/flaky-report.mjs
+      - name: Upload e2e coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-e2e
+          path: coverage/e2e
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+          if-no-files-found: warn
+
+  coverage:
+    name: Merge & gate coverage
+    needs: [checks, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the patch gate can diff <base>...HEAD.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Download unit coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-unit
+          path: coverage/unit
+      - name: Download e2e coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-e2e
+          path: coverage/e2e
+      - run: npm run coverage:merge
+      - name: Fetch base branch for the patch gate
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+      - name: Coverage gate (floors + patch, step summary + PR comment)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run coverage:gate
+      - name: Upload merged coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-merged
+          path: coverage/merged
+          retention-days: 7
+          if-no-files-found: warn

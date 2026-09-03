@@ -34,6 +34,11 @@ const CONTENT_SECURITY_POLICY = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Client chunks ship without source maps by default, so browser V8 coverage
+  // can't be remapped to .tsx. Under COVERAGE=1 emit them so
+  // e2e/support/coverage-fixture.ts can attribute client coverage; off
+  // otherwise (maps are dead weight in a normal build). See #73 §1.2/§1.6.
+  productionBrowserSourceMaps: process.env.COVERAGE === "1",
   // cloudflared uses __dirname to locate its binary at runtime.
   // If bundled by Next.js, __dirname becomes "/ROOT/" (a fake bundle path)
   // and the spawn call fails with ENOENT. Marking it external forces Next.js

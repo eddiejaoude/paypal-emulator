@@ -10,8 +10,9 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
+# testing — coverage reports (coverage/) and raw V8 dumps (.coverage/)
+/coverage/
+/.coverage/
 
 # next.js
 /.next/

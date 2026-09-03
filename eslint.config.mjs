@@ -66,6 +66,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated coverage reports (monocart HTML app bundles) — not our source.
+    "coverage/**",
+    ".coverage/**",
   ]),
 ]);
 

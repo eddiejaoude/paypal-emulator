@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import { authed } from "./support/api";
 
 test.describe("Payments", () => {
