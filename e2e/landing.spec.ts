@@ -1,9 +1,11 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "./support/coverage-fixture";
+import { FEATURES, LANDING_CARDS } from "@/lib/features";
 
 /**
- * The public landing page at `/`: hero + CTAs render, the ReactFlow
- * architecture diagram mounts client-side and its mode toggle re-lights the
- * edges, and the trademark disclaimer is present.
+ * The public landing page at `/`: hero + CTAs render, the locality claims are
+ * scoped to the mode they hold in, the ReactFlow architecture diagram mounts
+ * client-side and its mode toggle re-lights the edges, every feature is one
+ * click away in the matrix, and the trademark disclaimer is present.
  */
 
 test.describe("Landing page", () => {
@@ -129,3 +131,96 @@ test.describe("Landing page", () => {
     ).toBeVisible();
   });
 });
+
+/**
+ * Issue #2. The stats strip used to read "100% local — data stays on your
+ * machine", which is only true of offline mode: sandbox and live send API
+ * data to PayPal, the tunnel routes webhook traffic through Cloudflare, and
+ * poll mode calls PayPal on an interval. The absence of the old claim is
+ * asserted as well as the presence of the new one — a regression here is
+ * someone re-adding a sentence, not deleting one.
+ */
+test.describe("Landing page locality claims", () => {
+  test("the unconditional local claim is gone", async ({ page }) => {
+    await page.goto("/");
+    const body = await page.locator("body").innerText();
+    expect(body).not.toContain("data stays on your machine");
+    expect(body).not.toContain("100% local");
+  });
+
+  test("what leaves your machine is stated per mode", async ({ page }) => {
+    await page.goto("/");
+
+    // The replacement stat claims only what holds in every mode.
+    await expect(page.getByText("local database, in every mode")).toBeVisible();
+
+    await expect(
+      page.getByRole("heading", { name: "What leaves your machine" }),
+    ).toBeVisible();
+
+    for (const claim of [
+      "No PayPal account and no calls to PayPal",
+      "Your API calls go to PayPal",
+      "Poll mode calls PayPal on an interval",
+      "Webhook traffic reaches you through a Cloudflare tunnel",
+      "The database is a local SQLite file",
+    ]) {
+      await expect(page.getByText(claim, { exact: false })).toBeVisible();
+    }
+
+    // The detail lives with the mode documentation, one click away.
+    await page.getByRole("link", { name: "Modes, in detail →" }).click();
+    await expect(page).toHaveURL(/\/docs\/modes$/);
+    await expect(
+      page.getByRole("heading", { level: 2, name: "What leaves your machine" }),
+    ).toBeVisible();
+  });
+
+  test("offline-only claims stay scoped to offline", async ({ page }) => {
+    await page.goto("/");
+    // The hero's offline claim is the one place "fully offline" belongs, and
+    // it is qualified by "with no PayPal account" in the same breath.
+    await expect(
+      page.getByText("fully offline, with no PayPal account"),
+    ).toBeVisible();
+  });
+});
+
+/**
+ * Issue #8. The grid stays a curated nine; everything Studio ships is one
+ * click away in the matrix. Both surfaces render from `lib/features.ts`, and
+ * that is what makes the "one click" claim hold as features are added — so
+ * the test asserts against the list rather than a copy of it.
+ */
+test.describe("Landing page feature inventory", () => {
+  test("the grid renders exactly the shared list's highlights", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    expect(LANDING_CARDS.length).toBeGreaterThan(0);
+    for (const card of LANDING_CARDS) {
+      await expect(
+        page.getByRole("link", { name: new RegExp(escapeRe(card.title)) }),
+      ).toBeVisible();
+    }
+  });
+
+  test("every feature is one click from the feature section", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "View all features →" }).click();
+    await expect(page).toHaveURL(/\/docs\/features$/);
+
+    const article = page.locator("article");
+    for (const feature of FEATURES) {
+      await expect(
+        article.getByRole("cell", { name: feature.title, exact: true }),
+      ).toBeVisible();
+    }
+  });
+});
+
+function escapeRe(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

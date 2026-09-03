@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "./support/coverage-fixture";
+import { FEATURE_AREAS, FEATURES } from "@/lib/features";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -7,6 +8,7 @@ import { test, expect } from "@playwright/test";
 
 const PAGES: Array<[string, string]> = [
   ["/docs", "PayPal Studio"],
+  ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
   ["/docs/emulator", "Orders & payments"],
   ["/docs/failure-simulation", "Failure simulation"],
@@ -69,6 +71,42 @@ test.describe("Docs", () => {
 
     await page.getByRole("link", { name: "← Back to the dashboard" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
+  test("the feature matrix lists every feature in the shared list", async ({
+    page,
+  }) => {
+    // The matrix is rendered from lib/features.ts, which the landing grid also
+    // reads. Asserting against the list (not a copy of it) is what keeps the
+    // two surfaces from drifting as features are added.
+    await page.goto("/docs/features");
+    const article = page.locator("article");
+
+    for (const area of FEATURE_AREAS) {
+      await expect(
+        article.getByRole("heading", { level: 2, name: area }),
+      ).toBeVisible();
+    }
+
+    for (const feature of FEATURES) {
+      const row = article.getByRole("row").filter({
+        has: page.getByRole("cell", { name: feature.title, exact: true }),
+      });
+      await expect(row).toHaveCount(1);
+      await expect(row.getByRole("link")).toHaveAttribute("href", feature.href);
+    }
+  });
+
+  test("the docs nav reaches the feature matrix", async ({ page }) => {
+    await page.goto("/docs");
+    await page
+      .getByRole("navigation", { name: "Documentation" })
+      .getByRole("link", { name: "Every feature" })
+      .click();
+    await expect(page).toHaveURL(/\/docs\/features$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Every feature" }),
+    ).toBeVisible();
   });
 });
 
