@@ -88,6 +88,50 @@ test.describe("Payments page actions", () => {
     await expect(row.getByText("REFUNDED", { exact: true })).toBeVisible();
   });
 
+  test("capture announces the webhook it fired; a refused refund alerts", async ({
+    page,
+    request,
+  }) => {
+    const id = await createOrder(request, "CAPTURE", "65.00");
+    await approve(request, id);
+
+    await page.goto("/dashboard/payments");
+    const row = orderRow(page, id);
+    const announced = page.getByRole("status", { name: "Action updates" });
+
+    // The row turning COMPLETED never says which webhook the developer's
+    // handler just received. The toast names it.
+    await clickRowAction(row, "Capture", async () => {
+      await expect(announced).toContainText("PAYMENT.CAPTURE.COMPLETED sent", {
+        timeout: 2_000,
+      });
+    });
+    await expect(announced).toContainText("Payment captured");
+
+    // A refund the client itself refuses never reaches the server, and is
+    // announced assertively rather than as an unannounced 11px span.
+    await row.getByRole("button", { name: "Refund", exact: true }).click();
+    await row.getByRole("spinbutton", { name: "Refund amount" }).fill("999.00");
+    const confirmRefund = row.getByRole("button", { name: "Yes, refund" });
+    await confirmRefund.click();
+
+    const alerted = page.getByRole("alert", { name: "Action errors" });
+    await expect(alerted).toContainText("Only 65.00 remains refundable");
+    // …and the payment is untouched: the refund never happened.
+    await expect(row.getByText("COMPLETED", { exact: true })).toBeVisible();
+
+    // Errors stay put, but the stack is capped at three so it can never
+    // grow over the table: a fourth pushes the oldest out.
+    const dismissals = alerted.getByRole("button", {
+      name: "Dismiss notification",
+    });
+    for (let attempt = 0; attempt < 3; attempt++) await confirmRefund.click();
+    await expect(dismissals).toHaveCount(3);
+
+    await dismissals.first().click();
+    await expect(dismissals).toHaveCount(2);
+  });
+
   test("PENDING rows link to the buyer approval page", async ({
     page,
     request,
@@ -158,5 +202,33 @@ test.describe("Payments page actions", () => {
     // Terminal: no money buttons remain on the row
     await expect(row.getByRole("button", { name: "Capture" })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "Refund" })).toHaveCount(0);
+  });
+});
+
+test.describe("Action feedback under reduced motion", () => {
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("the toast arrives in place, with nothing to animate", async ({
+    page,
+    request,
+  }) => {
+    const id = await createOrder(request, "CAPTURE", "66.00");
+    await approve(request, id);
+
+    await page.goto("/dashboard/payments");
+    const row = orderRow(page, id);
+    const toast = page
+      .getByRole("status", { name: "Action updates" })
+      .locator("div")
+      .first();
+
+    await clickRowAction(row, "Capture", async () => {
+      await expect(toast).toBeVisible({ timeout: 2_000 });
+    });
+
+    // No slide and no fade: the card is rendered at its final position with
+    // no transition at all, rather than transitioning faster.
+    await expect(toast).toHaveCSS("transition-duration", "0s");
+    await expect(toast).toHaveCSS("opacity", "1");
   });
 });

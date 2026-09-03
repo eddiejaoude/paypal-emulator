@@ -16,10 +16,18 @@ import {
   handleEmulatorRequest,
   openDisputeForOrder,
 } from "@/lib/emulator/handlers";
+import { WEBHOOK_EVENTS } from "@/types";
 
 export interface DisputeActionResult {
   success: boolean;
   error?: string;
+  /**
+   * The webhook this action fired. Resolutions also refund the capture when
+   * the buyer wins, but only if that capture is still COMPLETED — a
+   * condition this layer cannot see — so only the event that always fires is
+   * reported, never a refund that may not have happened.
+   */
+  firedEvent?: string;
 }
 
 const OFFLINE_ONLY =
@@ -79,7 +87,7 @@ export async function acceptClaim(
     return { success: false, error: emulatorError(res.body) };
   }
   revalidatePath("/dashboard", "layout");
-  return { success: true };
+  return { success: true, firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED };
 }
 
 /** Settle a dispute either way via the sandbox-only adjudicate endpoint. */
@@ -97,5 +105,5 @@ export async function adjudicateDispute(
     return { success: false, error: emulatorError(res.body) };
   }
   revalidatePath("/dashboard", "layout");
-  return { success: true };
+  return { success: true, firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED };
 }

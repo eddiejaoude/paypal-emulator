@@ -12,6 +12,7 @@ import {
   voidAuthorizationAction,
   type OrderActionResult,
 } from "@/app/actions/order";
+import { actionMessage, useToast } from "@/components/ui/toast";
 import type { Order, PaymentStatus } from "@/types";
 
 interface Props {
@@ -54,18 +55,27 @@ export function PaymentActions({
   offline,
 }: Props) {
   const router = useRouter();
+  const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState<Confirming>(null);
-  const [error, setError] = useState<string | null>(null);
   const remaining = Math.round((amount - refundedAmount) * 100) / 100;
   const [refundValue, setRefundValue] = useState("");
 
-  function run(action: () => Promise<OrderActionResult>) {
-    setError(null);
+  /**
+   * Every money action reports, both ways: the row's new status alone never
+   * says which webhook the developer's handler is about to receive, and a
+   * failure that only changes nothing is indistinguishable from a no-op.
+   * `headline` says what happened; the action supplies the event name.
+   */
+  function run(headline: string, action: () => Promise<OrderActionResult>) {
     setConfirming(null);
     startTransition(async () => {
       const result = await action();
-      if (!result.success) setError(result.error ?? "Action failed");
+      if (result.success) {
+        toast.success(actionMessage(headline, result));
+      } else {
+        toast.error(result.error ?? "Action failed");
+      }
       router.refresh();
     });
   }
@@ -96,7 +106,9 @@ export function PaymentActions({
         (intent === "AUTHORIZE" ? (
           <button
             type="button"
-            onClick={() => run(() => authorizeOrderAction(paymentId))}
+            onClick={() =>
+              run("Funds reserved", () => authorizeOrderAction(paymentId))
+            }
             disabled={isPending}
             title="Reserve the funds — fires PAYMENT.AUTHORIZATION.CREATED"
             className={BTN}
@@ -106,7 +118,9 @@ export function PaymentActions({
         ) : (
           <button
             type="button"
-            onClick={() => run(() => captureOrderAction(paymentId))}
+            onClick={() =>
+              run("Payment captured", () => captureOrderAction(paymentId))
+            }
             disabled={isPending}
             title="Capture the payment — fires PAYMENT.CAPTURE.COMPLETED"
             className={BTN}
@@ -130,7 +144,11 @@ export function PaymentActions({
             </button>
             <button
               type="button"
-              onClick={() => run(() => voidAuthorizationAction(paymentId))}
+              onClick={() =>
+                run("Authorization voided", () =>
+                  voidAuthorizationAction(paymentId),
+                )
+              }
               disabled={isPending}
               className={BTN_DANGER}
             >
@@ -141,7 +159,11 @@ export function PaymentActions({
           <>
             <button
               type="button"
-              onClick={() => run(() => captureAuthorizationAction(paymentId))}
+              onClick={() =>
+                run("Authorization captured", () =>
+                  captureAuthorizationAction(paymentId),
+                )
+              }
               disabled={isPending}
               title="Move the reserved funds — fires PAYMENT.CAPTURE.COMPLETED"
               className={BTN}
@@ -165,7 +187,9 @@ export function PaymentActions({
           <button
             type="button"
             onClick={() =>
-              run(() => settleCaptureAction(paymentId, "complete"))
+              run("eCheck settled", () =>
+                settleCaptureAction(paymentId, "complete"),
+              )
             }
             disabled={isPending}
             title="Simulate the eCheck clearing — fires PAYMENT.CAPTURE.COMPLETED"
@@ -175,7 +199,11 @@ export function PaymentActions({
           </button>
           <button
             type="button"
-            onClick={() => run(() => settleCaptureAction(paymentId, "deny"))}
+            onClick={() =>
+              run("Settlement failure simulated", () =>
+                settleCaptureAction(paymentId, "deny"),
+              )
+            }
             disabled={isPending}
             title="Simulate the eCheck bouncing — fires PAYMENT.CAPTURE.DENIED"
             className={BTN_DANGER}
@@ -211,14 +239,18 @@ export function PaymentActions({
               onClick={() => {
                 const parsed = Number(refundValue);
                 if (!Number.isFinite(parsed) || parsed <= 0) {
-                  setError("Enter a refund amount greater than zero");
+                  toast.error("Enter a refund amount greater than zero");
                   return;
                 }
                 if (parsed > remaining + 0.001) {
-                  setError(`Only ${remaining.toFixed(2)} remains refundable`);
+                  toast.error(
+                    `Only ${remaining.toFixed(2)} remains refundable`,
+                  );
                   return;
                 }
-                run(() => refundOrderAction(paymentId, parsed));
+                run(`Refunded ${parsed.toFixed(2)}`, () =>
+                  refundOrderAction(paymentId, parsed),
+                );
               }}
               disabled={isPending}
               className={BTN_DANGER}
@@ -242,10 +274,6 @@ export function PaymentActions({
         ))}
 
       {terminal && <span className="text-[11px] text-zinc-500">—</span>}
-
-      {error && (
-        <span className="basis-full text-[11px] text-red-400">{error}</span>
-      )}
     </span>
   );
 }

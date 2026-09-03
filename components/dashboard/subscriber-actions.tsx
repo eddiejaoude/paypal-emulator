@@ -16,6 +16,7 @@ import {
   type SubscriberActionResult,
 } from "@/app/actions/subscription";
 import type { SubscriptionStatus } from "@/types";
+import { actionMessage, useToast } from "@/components/ui/toast";
 
 interface PlanOption {
   id: string;
@@ -56,9 +57,9 @@ export function SubscriberActions({
   offline,
 }: Props) {
   const router = useRouter();
+  const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [changingPlan, setChangingPlan] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState("");
   /** Set after a successful revise — the buyer-consent step. */
@@ -74,25 +75,41 @@ export function SubscriberActions({
   const planOptions = plans.filter((p) => p.id !== planId);
 
   function requestPlanChange() {
-    setError(null);
     setChangingPlan(false);
     startTransition(async () => {
       const result = await reviseSubscriber(subscriptionId, selectedPlan);
       if (!result.success) {
-        setError(result.error ?? "Plan change failed");
+        toast.error(result.error ?? "Plan change failed");
       } else {
         setApproveLink(result.approveUrl ?? null);
+        // Deliberately no event name: nothing has changed yet. Revise only
+        // produces BILLING.SUBSCRIPTION.UPDATED once the buyer approves.
+        toast.success(
+          "Plan change requested — the buyer must approve it before BILLING.SUBSCRIPTION.UPDATED fires",
+        );
       }
       router.refresh();
     });
   }
 
-  function run(action: () => Promise<SubscriberActionResult>) {
-    setError(null);
+  /**
+   * Every lifecycle and time-travel action reports, both ways: the row's new
+   * status never says which webhook the developer's handler just received,
+   * and that event is the entire point of the button. `headline` says what
+   * happened; the action supplies the event name and the new billing date.
+   */
+  function run(
+    headline: string,
+    action: () => Promise<SubscriberActionResult>,
+  ) {
     setConfirmingCancel(false);
     startTransition(async () => {
       const result = await action();
-      if (!result.success) setError(result.error ?? "Action failed");
+      if (result.success) {
+        toast.success(actionMessage(headline, result));
+      } else {
+        toast.error(result.error ?? "Action failed");
+      }
       router.refresh();
     });
   }
@@ -121,7 +138,11 @@ export function SubscriberActions({
         </button>
         <button
           type="button"
-          onClick={() => run(() => cancelSubscriber(subscriptionId))}
+          onClick={() =>
+            run("Subscription cancelled", () =>
+              cancelSubscriber(subscriptionId),
+            )
+          }
           disabled={isPending}
           className={BTN_DANGER}
         >
@@ -179,7 +200,11 @@ export function SubscriberActions({
       {status === "APPROVAL_PENDING" && offline && (
         <button
           type="button"
-          onClick={() => run(() => approveSubscriber(subscriptionId))}
+          onClick={() =>
+            run("Buyer approval simulated", () =>
+              approveSubscriber(subscriptionId),
+            )
+          }
           disabled={isPending}
           title="Simulate the buyer approving: activates the subscription and fires BILLING.SUBSCRIPTION.ACTIVATED"
           className={BTN}
@@ -192,7 +217,11 @@ export function SubscriberActions({
           {inTrial ? (
             <button
               type="button"
-              onClick={() => run(() => endTrialNow(subscriptionId))}
+              onClick={() =>
+                run("Trial ended, first real payment billed", () =>
+                  endTrialNow(subscriptionId),
+                )
+              }
               disabled={isPending}
               title="Jump to the trial's end: the first real PAYMENT.SALE.COMPLETED fires at the plan's regular price"
               className={BTN}
@@ -203,7 +232,9 @@ export function SubscriberActions({
             <>
               <button
                 type="button"
-                onClick={() => run(() => fireRenewal(subscriptionId))}
+                onClick={() =>
+                  run("Renewal fired", () => fireRenewal(subscriptionId))
+                }
                 disabled={isPending}
                 title="Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date"
                 className={BTN}
@@ -212,7 +243,11 @@ export function SubscriberActions({
               </button>
               <button
                 type="button"
-                onClick={() => run(() => advanceCycles(subscriptionId, 3))}
+                onClick={() =>
+                  run("3 renewals fired", () =>
+                    advanceCycles(subscriptionId, 3),
+                  )
+                }
                 disabled={isPending}
                 title="Time-travel three billing cycles: PAYMENT.SALE.COMPLETED fires three times in order and the next billing date advances three plan intervals"
                 className={BTN}
@@ -223,7 +258,11 @@ export function SubscriberActions({
           )}
           <button
             type="button"
-            onClick={() => run(() => failNextPayment(subscriptionId))}
+            onClick={() =>
+              run("Payment failure simulated", () =>
+                failNextPayment(subscriptionId),
+              )
+            }
             disabled={isPending}
             title="Simulate PayPal exhausting payment retries: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED"
             className={BTN}
@@ -235,7 +274,11 @@ export function SubscriberActions({
       {status === "ACTIVE" && (
         <button
           type="button"
-          onClick={() => run(() => suspendSubscriber(subscriptionId))}
+          onClick={() =>
+            run("Subscription suspended", () =>
+              suspendSubscriber(subscriptionId),
+            )
+          }
           disabled={isPending}
           title="Suspend billing — fires BILLING.SUBSCRIPTION.SUSPENDED. Reversible."
           className={BTN}
@@ -260,7 +303,11 @@ export function SubscriberActions({
       {status === "SUSPENDED" && (
         <button
           type="button"
-          onClick={() => run(() => reactivateSubscriber(subscriptionId))}
+          onClick={() =>
+            run("Subscription reactivated", () =>
+              reactivateSubscriber(subscriptionId),
+            )
+          }
           disabled={isPending}
           title="Reactivate billing — fires BILLING.SUBSCRIPTION.ACTIVATED"
           className={BTN}
@@ -277,9 +324,6 @@ export function SubscriberActions({
       >
         Cancel
       </button>
-      {error && (
-        <span className="basis-full text-[11px] text-red-400">{error}</span>
-      )}
     </span>
   );
 }

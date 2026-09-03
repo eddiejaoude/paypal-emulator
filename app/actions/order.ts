@@ -36,6 +36,12 @@ import type { Order } from "@/types";
 export interface OrderActionResult {
   success: boolean;
   error?: string;
+  /**
+   * The webhook this action fired. Every action here exists to produce one,
+   * so the UI can name it rather than leaving the developer to check the
+   * Webhooks page to see whether anything happened.
+   */
+  firedEvent?: string;
 }
 
 const OFFLINE_ONLY =
@@ -78,6 +84,7 @@ async function requireOrder(
 
 async function run(
   orderId: string,
+  firedEvent: string,
   call: (token: string) => Promise<unknown>,
 ): Promise<OrderActionResult> {
   const guard = await requireOrder(orderId);
@@ -91,7 +98,7 @@ async function run(
     await call(token);
 
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return { success: true, firedEvent };
   } catch (err) {
     return {
       success: false,
@@ -104,7 +111,9 @@ async function run(
 export async function captureOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
-  return run(orderId, (token) => capturePayPalOrder(token, orderId));
+  return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
+    capturePayPalOrder(token, orderId),
+  );
 }
 
 /**
@@ -135,7 +144,7 @@ export async function refundOrderAction(
     );
 
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return { success: true, firedEvent: WEBHOOK_EVENTS.CAPTURE_REFUNDED };
   } catch (err) {
     return {
       success: false,
@@ -176,16 +185,17 @@ export async function settleCaptureAction(
       // Emulator-derived, and only reachable offline (see requireOrder).
       captureId: captureIdFor(order.id),
     };
-    if (outcome === "complete") {
-      await setPaymentStatus(orderId, "COMPLETED");
-      await emitWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource);
-    } else {
-      await setPaymentStatus(orderId, "DECLINED");
-      await emitWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, resource);
-    }
+    // One decision for the row's new status and the event that announces it,
+    // so the two can't disagree.
+    const settled = outcome === "complete";
+    const firedEvent = settled
+      ? WEBHOOK_EVENTS.CAPTURE_COMPLETED
+      : WEBHOOK_EVENTS.CAPTURE_DENIED;
+    await setPaymentStatus(orderId, settled ? "COMPLETED" : "DECLINED");
+    await emitWebhook(firedEvent, resource);
 
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return { success: true, firedEvent };
   } catch (err) {
     return {
       success: false,
@@ -198,7 +208,9 @@ export async function settleCaptureAction(
 export async function authorizeOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
-  return run(orderId, (token) => authorizePayPalOrder(token, orderId));
+  return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_CREATED, (token) =>
+    authorizePayPalOrder(token, orderId),
+  );
 }
 
 /** Capture a reserved authorization (move the funds). */
@@ -208,7 +220,7 @@ export async function captureAuthorizationAction(
   // `authorizationIdFor` is emulator-derived; `run` goes through requireOrder,
   // which refuses outside offline mode, so this id only ever reaches the
   // emulator that minted it.
-  return run(orderId, (token) =>
+  return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
     captureAuthorizationById(token, authorizationIdFor(orderId)),
   );
 }
@@ -218,7 +230,7 @@ export async function voidAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
   // Emulator-derived id, offline-gated by requireOrder — see above.
-  return run(orderId, (token) =>
+  return run(orderId, WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, (token) =>
     voidAuthorizationById(token, authorizationIdFor(orderId)),
   );
 }

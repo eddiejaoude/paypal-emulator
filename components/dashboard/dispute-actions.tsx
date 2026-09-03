@@ -7,6 +7,7 @@ import {
   adjudicateDispute,
   type DisputeActionResult,
 } from "@/app/actions/dispute";
+import { actionMessage, useToast } from "@/components/ui/toast";
 
 interface Props {
   disputeId: string;
@@ -25,16 +26,24 @@ const BTN_DANGER =
  */
 export function DisputeActions({ disputeId, resolved }: Props) {
   const router = useRouter();
+  const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [confirmingAccept, setConfirmingAccept] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  function run(action: () => Promise<DisputeActionResult>) {
-    setError(null);
+  /**
+   * Every resolution reports, both ways: the outcome plus the webhook it
+   * fired, since that event is what the developer's handler has to cope
+   * with. `headline` says what happened; the action supplies the event name.
+   */
+  function run(headline: string, action: () => Promise<DisputeActionResult>) {
     setConfirmingAccept(false);
     startTransition(async () => {
       const result = await action();
-      if (!result.success) setError(result.error ?? "Action failed");
+      if (result.success) {
+        toast.success(actionMessage(headline, result));
+      } else {
+        toast.error(result.error ?? "Action failed");
+      }
       router.refresh();
     });
   }
@@ -58,7 +67,9 @@ export function DisputeActions({ disputeId, resolved }: Props) {
         </button>
         <button
           type="button"
-          onClick={() => run(() => acceptClaim(disputeId))}
+          onClick={() =>
+            run("Claim accepted, buyer refunded", () => acceptClaim(disputeId))
+          }
           disabled={isPending}
           className={BTN_DANGER}
         >
@@ -81,7 +92,11 @@ export function DisputeActions({ disputeId, resolved }: Props) {
       </button>
       <button
         type="button"
-        onClick={() => run(() => adjudicateDispute(disputeId, "SELLER_FAVOR"))}
+        onClick={() =>
+          run("Settled in your favour", () =>
+            adjudicateDispute(disputeId, "SELLER_FAVOR"),
+          )
+        }
         disabled={isPending}
         title="Sandbox-only adjudication: settle in your favour — no refund"
         className={BTN}
@@ -90,16 +105,17 @@ export function DisputeActions({ disputeId, resolved }: Props) {
       </button>
       <button
         type="button"
-        onClick={() => run(() => adjudicateDispute(disputeId, "BUYER_FAVOR"))}
+        onClick={() =>
+          run("Settled for the buyer", () =>
+            adjudicateDispute(disputeId, "BUYER_FAVOR"),
+          )
+        }
         disabled={isPending}
         title="Sandbox-only adjudication: settle in the buyer's favour — refunds the capture"
         className={BTN}
       >
         Buyer wins
       </button>
-      {error && (
-        <span className="basis-full text-[11px] text-red-400">{error}</span>
-      )}
     </span>
   );
 }

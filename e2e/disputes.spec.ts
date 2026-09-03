@@ -184,6 +184,11 @@ test.describe("Disputes page", () => {
     await expect(row.getByText("Accept — refunds the buyer?")).toBeVisible();
     await row.getByRole("button", { name: "Yes, accept" }).click();
     await expect(row.getByText("Buyer won")).toBeVisible();
+    // Resolving a dispute fires CUSTOMER.DISPUTE.RESOLVED; the chip alone
+    // never says so, and screen-reader users got nothing at all before.
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText("Claim accepted, buyer refunded");
+    await expect(announced).toContainText("CUSTOMER.DISPUTE.RESOLVED sent");
 
     // The refund is real: the capture can no longer be refunded again.
     // (The order-level wire status stays COMPLETED, as in production —

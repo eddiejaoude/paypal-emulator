@@ -32,11 +32,20 @@ import {
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { emitWebhook } from "@/lib/emulator/events";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber } from "@/types";
+import type { Subscriber, SubscriptionStatus } from "@/types";
 
 export interface SubscriberActionResult {
   success: boolean;
   error?: string;
+  /**
+   * The webhook this action fired, when it fired one. Pressing the button IS
+   * the event, so the UI can name it instead of sending the developer to the
+   * Webhooks page to find out. A sequence is reported in delivery order
+   * ("A → B"), because that ordering is the thing being simulated.
+   */
+  firedEvent?: string;
+  /** The new next-billing date (ISO yyyy-mm-dd) after time travel. */
+  nextBillingDate?: string;
 }
 
 /** Pull a human-readable error out of an emulator response body. */
@@ -47,6 +56,30 @@ function emulatorError(body: unknown): string {
   } | null;
   return b?.details?.[0]?.description ?? b?.message ?? "Action failed";
 }
+
+/**
+ * What each lifecycle action means downstream: the status the subscriber
+ * lands in, and the webhook PayPal fires for it. One table, so the status
+ * mirrored in online mode and the event reported to the developer can never
+ * drift apart.
+ */
+const LIFECYCLE: Record<
+  "suspend" | "cancel" | "activate",
+  { status: SubscriptionStatus; event: string }
+> = {
+  suspend: {
+    status: "SUSPENDED",
+    event: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+  },
+  cancel: {
+    status: "CANCELLED",
+    event: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
+  },
+  activate: {
+    status: "ACTIVE",
+    event: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+  },
+};
 
 async function lifecycleAction(
   subscriptionId: string,
@@ -75,17 +108,11 @@ async function lifecycleAction(
       }
       // Mirror immediately — the real webhook (if the tunnel is up) applies
       // the same status again, which is harmless.
-      const nextStatus =
-        action === "suspend"
-          ? "SUSPENDED"
-          : action === "cancel"
-            ? "CANCELLED"
-            : "ACTIVE";
-      await updateSubscriberStatus(subscriptionId, nextStatus);
+      await updateSubscriberStatus(subscriptionId, LIFECYCLE[action].status);
     }
 
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return { success: true, firedEvent: LIFECYCLE[action].event };
   } catch (err) {
     return {
       success: false,
@@ -163,7 +190,10 @@ export async function approveSubscriber(
       return { success: false, error: emulatorError(res.body) };
     }
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+    };
   } catch (err) {
     return {
       success: false,
@@ -277,9 +307,13 @@ export async function fireRenewal(
   const { sub } = checked;
 
   try {
-    await renewOnce(sub, sub.nextBillingDate);
+    const nextBillingDate = await renewOnce(sub, sub.nextBillingDate);
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
+      nextBillingDate,
+    };
   } catch (err) {
     return {
       success: false,
@@ -320,7 +354,13 @@ export async function advanceCycles(
       from = await renewOnce(sub, from);
     }
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    // One event name for `count` deliveries — the caller knows how many
+    // cycles it asked for and says so.
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
+      nextBillingDate: from,
+    };
   } catch (err) {
     return {
       success: false,
@@ -365,7 +405,11 @@ export async function endTrialNow(
     });
 
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
+      nextBillingDate: nextBilling,
+    };
   } catch (err) {
     return {
       success: false,
@@ -405,7 +449,13 @@ export async function failNextPayment(
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED, resource);
 
     revalidatePath("/dashboard", "layout");
-    return { success: true };
+    // Both events, in the order they were delivered: the sequence IS what
+    // this simulation is for, so reporting only the first would misdescribe
+    // it.
+    return {
+      success: true,
+      firedEvent: `${WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED} → ${WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED}`,
+    };
   } catch (err) {
     return {
       success: false,
