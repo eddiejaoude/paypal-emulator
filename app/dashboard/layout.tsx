@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
@@ -11,7 +12,11 @@ import {
   isOffline,
   forcedOfflineByEnv,
 } from "@/lib/env";
-import { getAllSyncMeta, hasSynced } from "@/lib/sync-store";
+import { hasSynced } from "@/lib/sync-store";
+import { buildSyncStatus } from "@/lib/sync-status";
+import { forwardTargetConfig } from "@/lib/forward-target";
+import { getTunnelState } from "@/lib/tunnel";
+import { getPollerState } from "@/lib/poller";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
@@ -178,6 +183,19 @@ function MockDataAlert({
 // Applies to all child pages of /dashboard.
 export const dynamic = "force-dynamic";
 
+/**
+ * The document title every dashboard page composes into (#7). Each page sets
+ * `title` to its own `navLabel(...)` from components/layout/nav-items.ts, so a
+ * page's name is defined in exactly one place — the same list the rail, the
+ * drawer and the palette render from.
+ */
+export const metadata: Metadata = {
+  title: {
+    default: "Dashboard · PayPal Studio",
+    template: "%s · PayPal Studio",
+  },
+};
+
 export default async function DashboardLayout({
   children,
   modal,
@@ -200,10 +218,13 @@ export default async function DashboardLayout({
   const credSet = [!!getClientId(), hasSecret()].filter(Boolean).length;
   const credTotal = 2;
 
-  // Read sync meta when offline (seeded) or when credentials are present.
-  const syncMeta =
-    offline || credentialsOk ? await getAllSyncMeta().catch(() => []) : [];
-  const neverSynced = syncMeta.every((m) => !m.lastSynced);
+  // The header's sync chip renders this, and the mock-data alert below reads
+  // the same meta — one DB read, not one per consumer.
+  const syncStatus = await buildSyncStatus();
+  const neverSynced =
+    offline || credentialsOk
+      ? syncStatus.meta.every((m) => !m.lastSynced)
+      : true;
 
   const mockState: MockState = offline
     ? "offline"
@@ -274,7 +295,22 @@ export default async function DashboardLayout({
           {/* min-w-0 so a wide table inside <main> scrolls in its own wrapper
               instead of stretching this column past the viewport. */}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <Header initialMcpEnabled={await isMcpEnabled()} />
+            {/* The whole toolbar's state, read here rather than fetched by
+                each chip on mount: four requests per navigation, every one of
+                them repainting a chip that had already guessed wrong (#94).
+                Free to read: the tunnel and poller snapshots are in-process,
+                and the sync status is the DB read above, which the mock-data
+                alert needs anyway. The forward target is env only — its
+                reachability probe stays client-side, because dialling a dead
+                dev server here would hold this layout (and with it the whole
+                shell) for up to 2s on every navigation. */}
+            <Header
+              initialMcpEnabled={await isMcpEnabled()}
+              initialTunnel={getTunnelState()}
+              initialPolling={getPollerState()}
+              initialSyncStatus={syncStatus}
+              initialForwardTarget={forwardTargetConfig()}
+            />
             <MockDataAlert state={mockState} hasCreds={credentialsOk} />
             {/* tabIndex -1 so the skip link actually MOVES focus here: without
                 it Chrome only shifts the sequential-navigation start point and
