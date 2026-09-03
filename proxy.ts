@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { testRoutesEnabled } from "@/lib/e2e-only";
 import { isLocalHostHeader } from "@/lib/request-origin";
 
 /**
@@ -21,7 +22,25 @@ import { isLocalHostHeader } from "@/lib/request-origin";
 
 const TUNNEL_ALLOWED_PATH = "/api/webhooks/paypal";
 
+/**
+ * The test-only throw routes (lib/e2e-only.ts). Each page also calls
+ * `notFound()` when the gate is off, but that is no longer enough for the one
+ * under /dashboard: app/dashboard/loading.tsx puts a Suspense boundary above
+ * it, so Next has already flushed the streamed shell — and its 200 — by the
+ * time the page runs, and the route answers 200 with not-found UI instead of
+ * 404. Whether a route exists has to be decided before rendering starts, so
+ * it is decided here, with the same empty 404 the host gate below uses.
+ */
+const TEST_ONLY_PATHS: Record<string, true> = {
+  "/studio-throw": true,
+  "/dashboard/studio-throw": true,
+};
+
 export function proxy(request: NextRequest): NextResponse {
+  if (TEST_ONLY_PATHS[request.nextUrl.pathname] && !testRoutesEnabled()) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   const host = request.headers.get("host") ?? "";
   if (isLocalHostHeader(host)) return NextResponse.next();
 

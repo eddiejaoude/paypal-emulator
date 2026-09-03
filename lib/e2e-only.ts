@@ -1,5 +1,3 @@
-import "server-only";
-
 /**
  * Whether Studio exposes its test-only routes.
  *
@@ -15,6 +13,13 @@ import "server-only";
  * and in a production build only under STUDIO_E2E=1, which the e2e suite sets
  * on exactly one server (playwright.config.ts). Everywhere else the routes
  * 404 as if they did not exist.
+ *
+ * No `import "server-only"` here, deliberately: proxy.ts has to ask the same
+ * question, and it answers before any route renders — which is the only place
+ * the answer can still be a real 404 now that app/dashboard/loading.tsx
+ * streams a 200 ahead of the page's own `notFound()`. Keep this module a bare
+ * environment read so both callers can share it; anything that needs the
+ * server-only fence belongs in another file.
  */
 export function testRoutesEnabled(): boolean {
   return (

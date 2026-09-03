@@ -1,0 +1,110 @@
+/**
+ * The test-only route gate (proxy.ts).
+ *
+ * /studio-throw and /dashboard/studio-throw force a throw so the two error
+ * boundaries can be driven (see e2e/error-boundary.spec.ts). Off STUDIO_E2E
+ * they must be indistinguishable from routes that do not exist — otherwise
+ * the seam is a way to crash somebody's Studio.
+ *
+ * Each page also calls `notFound()`, and that used to be enough. It is not
+ * any more for the one under /dashboard: app/dashboard/loading.tsx puts a
+ * Suspense boundary above it, Next flushes the shell — and its 200 — before
+ * the page runs, and a status cannot be changed once the body is streaming.
+ * So the decision moved in front of rendering, into the proxy, and this is
+ * what pins it: production without STUDIO_E2E answers 404, and the two live
+ * modes (development, or STUDIO_E2E=1) still let the request through.
+ *
+ * Unit-tested because the e2e suite can only see one side of it per server.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+import { proxy } from "@/proxy";
+
+const THROW_PATHS = ["/studio-throw", "/dashboard/studio-throw"];
+
+function localRequest(path: string): NextRequest {
+  return new NextRequest(new URL(`http://localhost:2999${path}`), {
+    headers: { host: "localhost:2999" },
+  });
+}
+
+/** `NextResponse.next()` — the request continues to the route. */
+function passesThrough(res: Response): boolean {
+  return res.headers.get("x-middleware-next") === "1";
+}
+
+/** The gate's refusal: an empty 404 that reveals nothing. */
+async function isEmpty404(res: Response): Promise<boolean> {
+  return (
+    res.status === 404 &&
+    !passesThrough(res) &&
+    (await res.text()) === "" &&
+    res.headers.get("content-type") === null
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("proxy — the throw routes off STUDIO_E2E", () => {
+  it("answers a production build with an empty 404", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("STUDIO_E2E", undefined);
+
+    for (const path of THROW_PATHS) {
+      expect(await isEmpty404(proxy(localRequest(path))), path).toBe(true);
+    }
+  });
+
+  it("refuses them however the value is spelled short of exactly 1", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+
+    for (const value of ["", "0", "true", "yes", "2"]) {
+      vi.stubEnv("STUDIO_E2E", value);
+      for (const path of THROW_PATHS) {
+        expect(
+          await isEmpty404(proxy(localRequest(path))),
+          `${path} STUDIO_E2E=${value}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("leaves the neighbouring dashboard routes alone", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("STUDIO_E2E", undefined);
+
+    // Only the two exact paths are gated: no prefix matching, so a route that
+    // merely starts the same way is still served.
+    for (const path of [
+      "/dashboard",
+      "/dashboard/payments",
+      "/studio-throwing",
+      "/dashboard/studio-throw-not",
+    ]) {
+      expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
+    }
+  });
+});
+
+describe("proxy — the throw routes where they are meant to work", () => {
+  it("passes them through in development", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("STUDIO_E2E", undefined);
+
+    for (const path of THROW_PATHS) {
+      expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
+    }
+  });
+
+  it("passes them through in a production build under STUDIO_E2E=1", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("STUDIO_E2E", "1");
+
+    for (const path of THROW_PATHS) {
+      expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
+    }
+  });
+});
