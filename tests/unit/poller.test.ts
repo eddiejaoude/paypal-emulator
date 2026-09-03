@@ -3,13 +3,26 @@
  * mocked: PayPal fetches, the event store, forwarding, and processing.
  * The three dedup layers, the watermark, error handling, and stop/races are
  * all pinned here — polled events must never be forwarded twice.
+ *
+ * Pagination, the persisted cursor and the failure backoff are covered
+ * end-to-end: the "windows and cursor" block swaps the stubbed fetcher for
+ * the REAL fetchPayPalWebhookEventsRaw over a canned HATEOAS transport, so
+ * "the whole window is delivered" is proved through the actual `next`-link
+ * loop rather than a hand-fed array.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as PayPalApiModule from "@/lib/paypal-api";
+import type * as PayPalHttpModule from "@/lib/paypal-http";
 
 const hoisted = vi.hoisted(() => ({
   hasCredentials: vi.fn(() => true),
   isOffline: vi.fn(async () => false),
+  getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
+  assertLiveMutationAllowed: vi.fn(async () => undefined),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
+  /** The shared config store, standing in for .studio/state.json. */
+  config: new Map<string, string>(),
+  paypalRequest: vi.fn(),
   getPayPalToken: vi.fn(async () => "TOKEN"),
   fetchPayPalWebhookEventsRaw: vi.fn(
     async (
@@ -55,6 +68,25 @@ vi.mock("@/lib/env", () => ({
   hasCredentials: hoisted.hasCredentials,
   isOffline: hoisted.isOffline,
   getForwardUrl: hoisted.getForwardUrl,
+  // The real lib/paypal-api and lib/paypal-http (imported for the pagination
+  // and Retry-After tests) pull these in at module load.
+  getApiBase: hoisted.getApiBase,
+  assertLiveMutationAllowed: hoisted.assertLiveMutationAllowed,
+}));
+// Everything but the transport is real, so the poller narrows on the same
+// PayPalApiError class the tests construct.
+vi.mock("@/lib/paypal-http", async (importOriginal) => ({
+  ...(await importOriginal<typeof PayPalHttpModule>()),
+  paypalRequest: hoisted.paypalRequest,
+}));
+vi.mock("@/lib/sync-store", () => ({
+  getConfig: vi.fn(
+    async (key: string, defaultValue: string) =>
+      hoisted.config.get(key) ?? defaultValue,
+  ),
+  setConfig: vi.fn(async (key: string, value: string) => {
+    hoisted.config.set(key, value);
+  }),
 }));
 vi.mock("@/lib/paypal-api", () => ({
   getPayPalToken: hoisted.getPayPalToken,
@@ -79,6 +111,9 @@ vi.mock("@/lib/event-bus", () => ({
 }));
 
 import { getPollerState, startPolling, stopPolling } from "@/lib/poller";
+// The transport is stubbed above, but the error class is the real one, so a
+// 429 raised here is exactly what the poller narrows on.
+import { PayPalApiError } from "@/lib/paypal-http";
 // Deliberately NOT mocked: the real signing contract, so these tests prove
 // polled forwards carry signatures the proxy/emulator will actually accept.
 import {
@@ -118,6 +153,8 @@ beforeEach(() => {
     },
   });
   delete process.env.STUDIO_POLL_INTERVAL_MS;
+  // A fresh "disk": no persisted cursor unless a test writes one.
+  hoisted.config.clear();
   delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
 });
 
@@ -338,7 +375,9 @@ describe("errors and stopping", () => {
       lastError: "PayPal 503",
     });
 
-    await vi.advanceTimersByTimeAsync(10_000); // next tick retries
+    // The retry waits out the backoff (2 × the 10s interval), not the
+    // interval — hammering a failing API is what earns a rate limit.
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(2);
     expect(getPollerState().lastError).toBeNull();
   });
@@ -371,5 +410,253 @@ describe("errors and stopping", () => {
 
     expect(getPollerState().active).toBe(false);
     expect(getPollerState().lastPollAt).toBeNull(); // stale result discarded
+  });
+});
+
+/**
+ * A window of `count` events inside the poller's 60s overlap, oldest first
+ * and 400ms apart, in the shape /v1/notifications/webhooks-events returns.
+ */
+function windowEvents(count: number): Array<Record<string, unknown>> {
+  const base = Date.now() - 59_000;
+  return Array.from({ length: count }, (_unused, i) => ({
+    id: `WH-PAGE-${String(i).padStart(3, "0")}`,
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    create_time: new Date(base + i * 400).toISOString(),
+    resource_type: "capture",
+    resource: { id: `CAP-${i}` },
+  }));
+}
+
+/**
+ * Serve `events` 50 at a time, paginated the way PayPal does it: no
+ * page/total_pages, just an ABSOLUTE `links[rel="next"]` href carrying
+ * move_to/index_id, until there is nothing left to offer.
+ */
+function serveHateoasPages(events: Array<Record<string, unknown>>): void {
+  hoisted.paypalRequest.mockImplementation(async (path: string) => {
+    const from = Number(
+      new URLSearchParams(path.slice(path.indexOf("?") + 1)).get("index_id") ??
+        "0",
+    );
+    const page = events.slice(from, from + 50);
+    const nextFrom = from + 50;
+    const links: Array<{ rel: string; href: string }> = [
+      { rel: "self", href: `https://api-m.sandbox.paypal.com${path}` },
+    ];
+    if (nextFrom < events.length) {
+      links.push({
+        rel: "next",
+        href:
+          `https://api-m.sandbox.paypal.com/v1/notifications/webhooks-events` +
+          `?page_size=50&move_to=next&index_id=${nextFrom}`,
+      });
+    }
+    return {
+      status: 200,
+      data: { events: page, count: page.length, links },
+      rawText: "",
+      debugId: null,
+    };
+  });
+}
+
+/** The real fetcher, driven by the stubbed transport above. */
+async function useRealFetcher(): Promise<void> {
+  const actual =
+    await vi.importActual<typeof PayPalApiModule>("@/lib/paypal-api");
+  hoisted.fetchPayPalWebhookEventsRaw.mockImplementation(
+    actual.fetchPayPalWebhookEventsRaw,
+  );
+}
+
+describe("windows, pagination and the persisted cursor", () => {
+  it("delivers a 120-event window in full and in order, across three pages", async () => {
+    const events = windowEvents(120);
+    serveHateoasPages(events);
+    await useRealFetcher();
+
+    await startPolling();
+    await flush();
+
+    // Three requests: page 1 from the built query, then two `next` hops.
+    const paths = hoisted.paypalRequest.mock.calls.map((c) => String(c[0]));
+    expect(paths).toHaveLength(3);
+    // PayPal's next href is absolute; paypalRequest prepends the API base, so
+    // only the path may be handed on.
+    for (const path of paths) {
+      expect(path.startsWith("/v1/notifications/webhooks-events?")).toBe(true);
+    }
+
+    // Every event reached the store, oldest first — nothing dropped at a
+    // page boundary, nothing reordered.
+    const storedIds = hoisted.addEventIfNew.mock.calls.map((c) => c[0].id);
+    expect(storedIds).toEqual(events.map((e) => e.id));
+    expect(getPollerState()).toMatchObject({
+      eventsSeen: 120,
+      eventsForwarded: 120,
+      lastError: null,
+    });
+
+    // The whole window was consumed, so the watermark advanced to this
+    // poll's own anchor (every event in it is older) and was written
+    // through to the config store.
+    expect(Number(hoisted.config.get("poll_cursor"))).toBe(Date.now());
+    expect(Date.parse(String(events[119].create_time))).toBeLessThan(
+      Date.now(),
+    );
+  });
+
+  it("warns and keeps going instead of truncating silently past the page cap", async () => {
+    // 21 pages offered, cap is 20: the events fetched are still relayed, but
+    // a short window must never pass for a complete one in the log.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    serveHateoasPages(windowEvents(1_100));
+    await useRealFetcher();
+
+    await startPolling();
+    await flush();
+
+    expect(hoisted.paypalRequest).toHaveBeenCalledTimes(20);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("stopped after 20 pages"),
+    );
+    warn.mockRestore();
+  });
+
+  it("resumes from the persisted cursor after a restart", async () => {
+    serveHateoasPages(windowEvents(1));
+    await useRealFetcher();
+
+    await startPolling();
+    await flush();
+    const cursor = Number(hoisted.config.get("poll_cursor"));
+    expect(cursor).toBe(Date.now());
+
+    // Studio is down for an hour: the module global goes away, the config
+    // store (a file on disk in production) does not.
+    stopPolling();
+    delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
+    hoisted.paypalRequest.mockClear();
+    vi.setSystemTime(Date.now() + 3_600_000);
+
+    await startPolling();
+    await flush();
+
+    // The new session picks the window up at the persisted watermark minus
+    // the overlap — an hour back, not at "now", so events created while
+    // Studio was down are still relayed.
+    const path = String(hoisted.paypalRequest.mock.calls[0][0]);
+    const startTime = new URLSearchParams(
+      path.slice(path.indexOf("?") + 1),
+    ).get("start_time");
+    expect(Date.parse(String(startTime))).toBe(cursor - 60_000);
+    expect(Date.parse(String(startTime))).toBeLessThan(Date.now() - 3_600_000);
+  });
+
+  it("clamps a stale cursor to PayPal's 30-day history window", async () => {
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1_000;
+    hoisted.config.set("poll_cursor", String(Date.now() - thirtyDaysMs * 4));
+
+    await startPolling();
+    await flush();
+
+    const startTime = String(
+      hoisted.fetchPayPalWebhookEventsRaw.mock.calls[0][1],
+    );
+    expect(Date.parse(startTime)).toBe(Date.now() - thirtyDaysMs - 60_000);
+  });
+
+  it("leaves the cursor alone when the window failed to load", async () => {
+    hoisted.config.set("poll_cursor", String(Date.now() - 5_000));
+    hoisted.fetchPayPalWebhookEventsRaw.mockRejectedValue(
+      new Error("PayPal 503"),
+    );
+
+    await startPolling();
+    await flush();
+
+    expect(hoisted.config.get("poll_cursor")).toBe(String(Date.now() - 5_000));
+  });
+});
+
+describe("backoff", () => {
+  /** A 429 exactly as paypalRequest raises it, Retry-After included. */
+  function rateLimited(retryAfterMs: number | null): PayPalApiError {
+    return new PayPalApiError({
+      method: "GET",
+      path: "/v1/notifications/webhooks-events",
+      status: 429,
+      body: { name: "RATE_LIMIT_REACHED" },
+      debugId: null,
+      retryAfterMs,
+    });
+  }
+
+  it("grows the delay on repeated 429s and resets it on success", async () => {
+    hoisted.fetchPayPalWebhookEventsRaw
+      .mockRejectedValueOnce(rateLimited(1_000))
+      .mockRejectedValueOnce(rateLimited(1_000))
+      .mockResolvedValue([]);
+
+    await startPolling();
+    await flush();
+    expect(getPollerState()).toMatchObject({
+      consecutiveFailures: 1,
+      backoffMs: 20_000,
+    });
+
+    // Nothing at the configured interval — the backoff is what schedules now.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(2);
+    expect(getPollerState()).toMatchObject({
+      consecutiveFailures: 2,
+      backoffMs: 40_000,
+    });
+
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(3);
+    expect(getPollerState()).toMatchObject({
+      consecutiveFailures: 0,
+      backoffMs: 0,
+      lastError: null,
+    });
+
+    // ...and the configured interval is back in force.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it("never retries sooner than PayPal's Retry-After", async () => {
+    hoisted.fetchPayPalWebhookEventsRaw
+      .mockRejectedValueOnce(rateLimited(45_000))
+      .mockResolvedValue([]);
+
+    await startPolling();
+    await flush();
+    // 45s beats the 20s the exponential asked for.
+    expect(getPollerState().backoffMs).toBe(45_000);
+
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("caps the delay at a minute, however long the outage lasts", async () => {
+    hoisted.fetchPayPalWebhookEventsRaw.mockRejectedValue(rateLimited(600_000));
+
+    await startPolling();
+    await flush();
+    expect(getPollerState().backoffMs).toBe(60_000);
+
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    expect(getPollerState().backoffMs).toBe(60_000);
+    expect(getPollerState().consecutiveFailures).toBe(6);
   });
 });

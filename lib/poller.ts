@@ -11,13 +11,25 @@
  *   1. Rows are keyed by PayPal's globally-unique EVENT id (WH-…) via
  *      addEventIfNew — re-fetching the same event across polls and across
  *      Studio restarts is a durable, DB-enforced no-op.
- *   2. A session watermark (poll start, advancing with the newest seen
- *      create_time) bounds each fetch, re-requesting a 60s overlap so clock
- *      skew can't drop events; the overlap is absorbed by layer 1.
+ *   2. A watermark (persisted as `poll_cursor`, advancing with the newest
+ *      create_time of a FULLY consumed window) bounds each fetch,
+ *      re-requesting a 60s overlap so clock skew can't drop events; the
+ *      overlap is absorbed by layer 1.
  *   3. hasEventWithPayloadId() catches the tunnel↔poll transition window:
  *      tunnel deliveries key rows by TRANSMISSION id, so the primary key
  *      alone can't see that a pushed delivery and a polled fetch are the
  *      same logical event.
+ *
+ * The watermark survives restarts on purpose: a cursor that reset to "now"
+ * would silently drop everything created while Studio was down. It only
+ * advances once the whole window has been paged in (webhooks-events
+ * paginates by HATEOAS `next`, see fetchPayPalWebhookEventsRaw), because
+ * advancing on a partial page would strand every event behind it.
+ *
+ * Failures back off exponentially from the configured interval up to
+ * MAX_INTERVAL_MS, honouring a Retry-After when PayPal sent one, and reset
+ * on the first success — a sustained 429 must not be re-requested every
+ * tick, and the current backoff is part of the state the chip renders.
  *
  * Trust model: polled events carry verification "polled" — Studio fetched
  * them from PayPal over authenticated TLS, so they're authentic by
@@ -33,6 +45,8 @@
 import "server-only";
 
 import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
+import { PayPalApiError } from "@/lib/paypal-http";
+import { getConfig, setConfig } from "@/lib/sync-store";
 import { getPayPalToken, fetchPayPalWebhookEventsRaw } from "@/lib/paypal-api";
 import {
   addEventIfNew,
@@ -61,6 +75,14 @@ export interface PollerState {
   eventsSeen: number;
   /** Of those, how many the app accepted (2xx on forward). */
   eventsForwarded: number;
+  /** Consecutive failed polls; back to 0 on the first success. */
+  consecutiveFailures: number;
+  /**
+   * Delay before the next attempt while backing off, in ms — 0 whenever the
+   * last poll succeeded, so the chip can say "retrying in 20s" instead of
+   * implying the configured interval still applies.
+   */
+  backoffMs: number;
 }
 
 const DEFAULT_INTERVAL_MS = 10_000;
@@ -68,6 +90,15 @@ const MIN_INTERVAL_MS = 2_000;
 const MAX_INTERVAL_MS = 60_000;
 /** Re-request this much history each poll — clock-skew safety; deduped away. */
 const OVERLAP_MS = 60_000;
+/**
+ * Where the resumed cursor is clamped. PayPal keeps webhook events for a
+ * limited window (its Events dashboard exposes ~30 days), so asking for
+ * anything older buys nothing and can only be refused: a cursor from a
+ * months-old session resumes 30 days back, not at its own stale timestamp.
+ */
+const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
+/** Config key holding the watermark, so it survives a restart. */
+const CURSOR_KEY = "poll_cursor";
 
 interface PollerGlobal {
   state: PollerState;
@@ -96,6 +127,8 @@ function idleState(): PollerState {
     lastError: null,
     eventsSeen: 0,
     eventsForwarded: 0,
+    consecutiveFailures: 0,
+    backoffMs: 0,
   };
 }
 
@@ -117,8 +150,34 @@ export function getPollerState(): PollerState {
 }
 
 /**
- * Start polling. Events created BEFORE this moment are history (inspect them
- * via sync), not deliveries — like starting a tunnel, relaying begins now.
+ * The watermark to resume from: the persisted cursor, clamped into
+ * [now − MAX_LOOKBACK_MS, now]. Both ends matter — an ancient cursor asks
+ * for a window PayPal no longer serves, and one written by a skewed clock
+ * (or corrupted to a huge number) would sit in the future and silently skip
+ * every live event. With nothing stored, relaying starts now.
+ */
+async function resumeCursorMs(): Promise<number> {
+  const now = Date.now();
+  let stored = 0;
+  try {
+    stored = Number(await getConfig(CURSOR_KEY, ""));
+  } catch {
+    // An unreadable state file must not stop the relay from starting.
+    return now;
+  }
+  if (!Number.isFinite(stored) || stored <= 0) return now;
+  return Math.min(Math.max(stored, now - MAX_LOOKBACK_MS), now);
+}
+
+/**
+ * Start polling.
+ *
+ * The relay resumes where the last session left off — the persisted
+ * `poll_cursor` watermark — so events created while Studio was down are
+ * relayed rather than dropped. On a first run there is no cursor and
+ * relaying begins now: older events are history, to be inspected via sync,
+ * exactly like starting a tunnel.
+ *
  * Refuses offline (emulator events already flow locally) and without
  * credentials; the refusal lands in lastError for the UI.
  */
@@ -147,7 +206,7 @@ export async function startPolling(): Promise<PollerState> {
 
   const generation = ++g.generation;
   g.state = { ...idleState(), active: true };
-  g.newestSeenMs = Date.now();
+  g.newestSeenMs = await resumeCursorMs();
 
   void pollLoop(g, generation);
   return getPollerState();
@@ -168,16 +227,24 @@ async function pollLoop(g: PollerGlobal, generation: number): Promise<void> {
   if (generation !== g.generation) return;
   await pollOnce(g, generation);
   if (generation !== g.generation) return;
+  // While backing off, the grown delay replaces the configured interval.
+  const delayMs =
+    g.state.backoffMs > 0 ? g.state.backoffMs : g.state.intervalMs;
   g.timer = setTimeout(() => {
     g.timer = null;
     void pollLoop(g, generation);
-  }, g.state.intervalMs);
+  }, delayMs);
 }
 
 async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
   try {
     const token = await getPayPalToken();
-    const startTime = new Date(g.newestSeenMs - OVERLAP_MS).toISOString();
+    // The window is fixed for the whole tick: every page is measured against
+    // the watermark this poll STARTED from, and the watermark only moves once
+    // the last page has been consumed (below). Advancing it mid-window would
+    // re-classify the events still to come as history.
+    const windowStartMs = g.newestSeenMs - OVERLAP_MS;
+    const startTime = new Date(windowStartMs).toISOString();
     const envelopes = await fetchPayPalWebhookEventsRaw(token, startTime);
     if (generation !== g.generation) return;
 
@@ -186,19 +253,16 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
       a.createTime.localeCompare(b.createTime),
     );
 
+    let newestMs = g.newestSeenMs;
+
     for (const envelope of ordered) {
       if (generation !== g.generation) return;
 
       const createdMs = Date.parse(envelope.createTime);
-      if (Number.isFinite(createdMs) && createdMs > g.newestSeenMs) {
-        g.newestSeenMs = createdMs;
-      }
-      // Events from before this session started are history, not deliveries.
-      if (
-        Number.isFinite(createdMs) &&
-        createdMs < g.newestSeenMs - OVERLAP_MS
-      ) {
-        continue;
+      if (Number.isFinite(createdMs)) {
+        // Events from before the window are history, not deliveries.
+        if (createdMs < windowStartMs) continue;
+        if (createdMs > newestMs) newestMs = createdMs;
       }
 
       // Dedup layer 3 (cross-mode), then layer 1 (durable PK) via
@@ -289,13 +353,33 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
       eventBus.emit(WEBHOOK_RECEIVED);
     }
 
+    // The whole window was consumed (every HATEOAS page, every event in
+    // them), so the watermark may move — and is persisted, so a restart
+    // resumes here instead of at "now".
+    g.newestSeenMs = newestMs;
+    try {
+      await setConfig(CURSOR_KEY, String(newestMs));
+    } catch {
+      // Bookkeeping only: a lost cursor costs one window of re-fetching,
+      // which dedup absorbs — never a delivery.
+    }
+
     g.state.lastPollAt = new Date().toISOString();
     g.state.lastError = null;
+    g.state.consecutiveFailures = 0;
+    g.state.backoffMs = 0;
   } catch (err) {
     if (generation !== g.generation) return;
     g.state.lastPollAt = new Date().toISOString();
     g.state.lastError =
       err instanceof Error ? err.message : "Polling PayPal failed";
-    // Keep polling — the next tick retries; the error shows in the chip.
+    // Keep polling, but slower every time: a sustained 429 or outage
+    // re-requested every tick is what earns the next rate limit. Doubling
+    // from the configured interval, capped at MAX_INTERVAL_MS, and never
+    // sooner than the Retry-After PayPal sent with the refusal.
+    g.state.consecutiveFailures++;
+    const advised = err instanceof PayPalApiError ? (err.retryAfterMs ?? 0) : 0;
+    const grown = g.state.intervalMs * 2 ** g.state.consecutiveFailures;
+    g.state.backoffMs = Math.min(Math.max(grown, advised), MAX_INTERVAL_MS);
   }
 }
