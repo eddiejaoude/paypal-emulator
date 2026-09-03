@@ -1,23 +1,22 @@
 "use server";
 
 /**
- * Order lifecycle Server Actions — capture, refund, authorize, and void
- * straight from the Payments page.
+ * Order lifecycle Server Actions — capture, refund, authorize, void, and
+ * eCheck settlement time-travel, straight from the Payments page.
  *
- * All of them go through the same API client the sync and Sandbox flows use,
- * so offline they drive the emulator (which updates the row and fires the
- * matching webhook) and online they call real PayPal. Online, the local row
- * is mirrored immediately afterwards — the real webhook (if the tunnel is
- * up) applies the same status again harmlessly.
+ * Offline-only, and honestly so. These actions drive the built-in emulator's
+ * orders: `kind: "order"` rows only ever exist in `offline.db`, and the
+ * capture/authorization ids they act on are derived from the order id by the
+ * emulator (`captureIdFor` / `authorizationIdFor`) rather than read back from
+ * PayPal. Handing a `CAP-`/`AUTH-` id to real PayPal would target the wrong
+ * resource, so every action refuses unless Studio is offline — enforced once,
+ * in `requireOrder`. Nothing here mirrors online state locally; offline the
+ * emulator updates the row itself and fires the matching webhook.
  */
 
 import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
-import {
-  setPaymentStatus,
-  setPaymentRefund,
-  getPaymentById,
-} from "@/lib/sync-store";
+import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
 import {
   getPayPalToken,
   capturePayPalOrder,
@@ -32,25 +31,37 @@ import {
   emitWebhook,
 } from "@/lib/emulator/events";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
-import type { Order, PaymentStatus } from "@/types";
+import type { Order } from "@/types";
 
 export interface OrderActionResult {
   success: boolean;
   error?: string;
 }
 
+const OFFLINE_ONLY =
+  "Order actions are offline-only — they drive Studio's emulator, whose " +
+  "capture and authorization ids are derived from the order id and mean " +
+  "nothing to real PayPal. Manage real payments from your PayPal account.";
+
 /**
- * Every action in this file drives the Orders v2 / Payments v2 lifecycle, so
- * it must be handed an Orders v2 order. A Transaction Search reporting row is
- * refused HERE, server-side — the UI also hides the buttons, but hiding is
- * not enforcement. A reporting row's id is PayPal's transaction_id, which is
- * not guaranteed to identify a capture (Transaction Search reports many event
- * types), so calling capture/refund/authorization endpoints with it would
- * target the wrong resource.
+ * The single gate every action in this file passes through. Two things are
+ * enforced here, server-side, because the UI only hides buttons and hiding is
+ * not enforcement:
+ *
+ * 1. Offline mode. Every action ends up calling an emulator-only endpoint
+ *    with an emulator-derived id, so outside offline mode there is nothing
+ *    legitimate to do — refuse rather than aim a `CAP-`/`AUTH-` id at
+ *    api-m.paypal.com.
+ * 2. An Orders v2 order. A Transaction Search reporting row is refused: its
+ *    id is PayPal's transaction_id, which is not guaranteed to identify a
+ *    capture (Transaction Search reports many event types), so calling
+ *    capture/refund/authorization endpoints with it would target the wrong
+ *    resource.
  */
 async function requireOrder(
   id: string,
 ): Promise<{ order: Order; error?: never } | { order?: never; error: string }> {
+  if (!(await isOffline())) return { error: OFFLINE_ONLY };
   const payment = await getPaymentById(id);
   if (!payment) return { error: `Payment ${id} not found` };
   if (!isOrder(payment)) {
@@ -68,7 +79,6 @@ async function requireOrder(
 async function run(
   orderId: string,
   call: (token: string) => Promise<unknown>,
-  onlineMirrorStatus: PaymentStatus | null,
 ): Promise<OrderActionResult> {
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
@@ -76,13 +86,9 @@ async function run(
   }
   try {
     const token = await getPayPalToken();
+    // Offline-only past this point, so the client's base URL is the emulator
+    // and the emulator has already updated the row and fired its webhook.
     await call(token);
-
-    // Offline the emulator already updated the row; online mirror it so the
-    // table reflects the action without waiting for a webhook or sync.
-    if (onlineMirrorStatus && !(await isOffline())) {
-      await setPaymentStatus(orderId, onlineMirrorStatus);
-    }
 
     revalidatePath("/dashboard", "layout");
     return { success: true };
@@ -98,13 +104,13 @@ async function run(
 export async function captureOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
-  return run(orderId, (token) => capturePayPalOrder(token, orderId), null);
+  return run(orderId, (token) => capturePayPalOrder(token, orderId));
 }
 
 /**
  * Refund a captured payment, fully or partially. `amount` omitted refunds
- * whatever remains. Offline the emulator tracks the running total; online
- * the state is mirrored locally so the table updates immediately.
+ * whatever remains — the emulator tracks the running total and sets the
+ * row's REFUNDED / PARTIALLY_REFUNDED status itself.
  */
 export async function refundOrderAction(
   orderId: string,
@@ -117,6 +123,9 @@ export async function refundOrderAction(
   const order = guard.order;
   try {
     const token = await getPayPalToken();
+    // `captureIdFor` synthesises the id from the order id. Safe: requireOrder
+    // has established offline mode, so this can only reach the emulator,
+    // which mints capture ids the same way.
     await refundCaptureById(
       token,
       captureIdFor(orderId),
@@ -124,19 +133,6 @@ export async function refundOrderAction(
         ? { value: amount.toFixed(2), currencyCode: order.currency }
         : undefined,
     );
-
-    if (!(await isOffline())) {
-      const already = order.refundedAmount ?? 0;
-      const refunded = Math.min(
-        order.amount,
-        already + (amount ?? order.amount - already),
-      );
-      await setPaymentRefund(
-        orderId,
-        refunded,
-        refunded >= order.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
-      );
-    }
 
     revalidatePath("/dashboard", "layout");
     return { success: true };
@@ -149,8 +145,8 @@ export async function refundOrderAction(
 }
 
 /**
- * Resolve a PENDING_SETTLEMENT (eCheck) capture — offline time travel
- * standing in for the days a real eCheck takes to clear. "complete" fires
+ * Resolve a PENDING_SETTLEMENT (eCheck) capture — time travel standing in
+ * for the days a real eCheck takes to clear. "complete" fires
  * PAYMENT.CAPTURE.COMPLETED (fulfil now); "deny" fires
  * PAYMENT.CAPTURE.DENIED (the money never arrived).
  */
@@ -158,13 +154,6 @@ export async function settleCaptureAction(
   orderId: string,
   outcome: "complete" | "deny",
 ): Promise<OrderActionResult> {
-  if (!(await isOffline())) {
-    return {
-      success: false,
-      error:
-        "Settlement time-travel is offline-only — real eChecks settle on PayPal's clock.",
-    };
-  }
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return { success: false, error: guard.error };
@@ -184,6 +173,7 @@ export async function settleCaptureAction(
       amount: order.amount,
       currency: order.currency,
       customer: order.customer,
+      // Emulator-derived, and only reachable offline (see requireOrder).
       captureId: captureIdFor(order.id),
     };
     if (outcome === "complete") {
@@ -208,17 +198,18 @@ export async function settleCaptureAction(
 export async function authorizeOrderAction(
   orderId: string,
 ): Promise<OrderActionResult> {
-  return run(orderId, (token) => authorizePayPalOrder(token, orderId), null);
+  return run(orderId, (token) => authorizePayPalOrder(token, orderId));
 }
 
 /** Capture a reserved authorization (move the funds). */
 export async function captureAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
-  return run(
-    orderId,
-    (token) => captureAuthorizationById(token, authorizationIdFor(orderId)),
-    null,
+  // `authorizationIdFor` is emulator-derived; `run` goes through requireOrder,
+  // which refuses outside offline mode, so this id only ever reaches the
+  // emulator that minted it.
+  return run(orderId, (token) =>
+    captureAuthorizationById(token, authorizationIdFor(orderId)),
   );
 }
 
@@ -226,9 +217,8 @@ export async function captureAuthorizationAction(
 export async function voidAuthorizationAction(
   orderId: string,
 ): Promise<OrderActionResult> {
-  return run(
-    orderId,
-    (token) => voidAuthorizationById(token, authorizationIdFor(orderId)),
-    null,
+  // Emulator-derived id, offline-gated by requireOrder — see above.
+  return run(orderId, (token) =>
+    voidAuthorizationById(token, authorizationIdFor(orderId)),
   );
 }

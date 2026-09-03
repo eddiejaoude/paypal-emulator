@@ -421,10 +421,13 @@ export const TOOLS: McpTool[] = [
   {
     name: "refund_order",
     description:
-      "Refund a captured payment, fully or (with `amount`) partially. Targets " +
-      "an order already in Studio's store — pass its Orders v2 id. A " +
-      "Transaction Search reporting row is refused: it has no order lifecycle " +
-      "to advance, and its transactionId is not necessarily a capture id.",
+      "Offline only. Refunds a captured payment in Studio's emulator, fully " +
+      "or (with `amount`) partially — pass the Orders v2 id of an order " +
+      "already in Studio's store. The capture id is derived from the order " +
+      "id by the emulator, so this never runs against real PayPal; refund a " +
+      "real payment from your PayPal account. A Transaction Search reporting " +
+      "row is refused too: it has no order lifecycle to advance, and its " +
+      "transactionId is not necessarily a capture id.",
     inputSchema: object(
       {
         orderId: { type: "string" },
