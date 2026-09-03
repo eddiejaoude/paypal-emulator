@@ -40,11 +40,29 @@ function stubFetch(
   return calls;
 }
 
-/** A delay on the FAKE clock — only ever awaited under vi.useFakeTimers(). */
+/**
+ * A delay on the FAKE clock — only ever awaited under vi.useFakeTimers().
+ *
+ * Executor form on purpose: `Promise.withResolvers` is Node 22+, and this
+ * repo runs on Node 20 (`engines`, and the CI runner). Same below.
+ */
 function fakeDelay(ms: number): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  setTimeout(resolve, ms);
-  return promise;
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** A request that never answers — it can only end by being aborted. */
+function hangUntilAborted(
+  signal: AbortSignal,
+  onAbort: () => void,
+): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => {
+      onAbort();
+      reject(new DOMException("This operation was aborted", "AbortError"));
+    });
+  });
 }
 
 afterEach(() => {
@@ -188,14 +206,9 @@ describe("forwardToApp", () => {
     expect(FORWARD_TIMEOUT_MS).toBe(5_000);
 
     let aborted = false;
-    stubFetch(({ init }) => {
-      const { promise, reject } = Promise.withResolvers<Response>();
-      init.signal!.addEventListener("abort", () => {
-        aborted = true;
-        reject(new DOMException("This operation was aborted", "AbortError"));
-      });
-      return promise;
-    });
+    stubFetch(({ init }) =>
+      hangUntilAborted(init.signal!, () => (aborted = true)),
+    );
 
     const pending = forwardToApp(TARGET, {}, BODY);
     await vi.advanceTimersByTimeAsync(FORWARD_TIMEOUT_MS - 1);

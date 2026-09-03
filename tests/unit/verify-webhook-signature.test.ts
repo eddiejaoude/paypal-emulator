@@ -92,6 +92,31 @@ function json(
   });
 }
 
+/**
+ * A delay on the FAKE clock — only ever awaited under vi.useFakeTimers().
+ *
+ * Executor form on purpose: `Promise.withResolvers` is Node 22+, and this
+ * repo runs on Node 20 (`engines`, and the CI runner). Same below.
+ */
+function fakeDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** A PayPal that never answers — the call can only end by being aborted. */
+function hangUntilAborted(
+  signal: AbortSignal,
+  onAbort: () => void,
+): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => {
+      onAbort();
+      reject(new DOMException("This operation was aborted", "AbortError"));
+    });
+  });
+}
+
 /** Ask once, no retries — what the receive route does. */
 const ONCE = { timeoutMs: 1_000, retries: 0 };
 
@@ -274,14 +299,9 @@ describe("PayPal did not answer usably — UNAVAILABLE", () => {
   it("a timeout — the per-attempt budget aborts the request", async () => {
     vi.useFakeTimers();
     let aborted = false;
-    stubFetch(({ signal }) => {
-      const { promise, reject } = Promise.withResolvers<Response>();
-      signal!.addEventListener("abort", () => {
-        aborted = true;
-        reject(new DOMException("This operation was aborted", "AbortError"));
-      });
-      return promise;
-    });
+    stubFetch(({ signal }) =>
+      hangUntilAborted(signal!, () => (aborted = true)),
+    );
     const pending = verify({ timeoutMs: 2_000, retries: 0 });
     await vi.advanceTimersByTimeAsync(1_999);
     expect(aborted).toBe(false);
@@ -353,9 +373,7 @@ describe("budget passthrough", () => {
     let aborted = false;
     stubFetch(async ({ signal }) => {
       signal!.addEventListener("abort", () => (aborted = true));
-      const { promise, resolve } = Promise.withResolvers<void>();
-      setTimeout(resolve, 500);
-      await promise;
+      await fakeDelay(500);
       return json(200, { verification_status: "SUCCESS" });
     });
     const pending = verify({ timeoutMs: 1_000, retries: 0 });
