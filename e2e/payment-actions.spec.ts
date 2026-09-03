@@ -132,7 +132,7 @@ test.describe("Payments page actions", () => {
     await expect(dismissals).toHaveCount(2);
   });
 
-  test("PENDING rows link to the buyer approval page", async ({
+  test("PENDING rows offer Approve → as a button, not an underlined link", async ({
     page,
     request,
   }) => {
@@ -142,8 +142,19 @@ test.describe("Payments page actions", () => {
     const row = orderRow(page, id);
     await expect(row.getByText("PENDING", { exact: true })).toBeVisible();
 
-    await row.getByRole("link", { name: "Approve →" }).click();
-    await expect(page).toHaveURL(new RegExp(`/approve\\?token=${id}`));
+    // Buyer approval is the one thing that has to happen next, so it carries
+    // the same weight as Capture and Refund rather than reading as body copy.
+    await expect(row.getByRole("link", { name: "Approve →" })).toHaveCount(0);
+    const approve = row.getByRole("button", { name: "Approve →" });
+    await expect(approve).toBeVisible();
+
+    // …and it still soft-navigates, so the overlay interception applies.
+    await expect(async () => {
+      await approve.click();
+      await expect(page).toHaveURL(new RegExp(`/approve\\?token=${id}`), {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 10_000 });
     // From the dashboard the approval renders as an overlay over the table
     const dialog = page.getByRole("dialog", {
       name: "Simulated buyer approval",
@@ -202,6 +213,38 @@ test.describe("Payments page actions", () => {
     // Terminal: no money buttons remain on the row
     await expect(row.getByRole("button", { name: "Capture" })).toHaveCount(0);
     await expect(row.getByRole("button", { name: "Refund" })).toHaveCount(0);
+  });
+
+  test("an order's detail page offers the actions its row offers", async ({
+    page,
+    request,
+  }) => {
+    const id = await createOrder(request, "CAPTURE", "69.00");
+    await approve(request, id);
+
+    await page.goto(`/dashboard/payments/${id}`);
+
+    // The two copy controls each name the id they take: one is a PayPal id,
+    // the other is Studio's row key and must never reach a PayPal API.
+    await expect(
+      page.getByRole("button", { name: "Copy PayPal ID" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Copy Studio row key" }),
+    ).toBeVisible();
+
+    // A COMPLETED order used to offer Refund in the table and nothing here.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Capture", exact: true }).click();
+      await expect(page.getByText("COMPLETED", { exact: true })).toBeVisible({
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 10_000 });
+
+    await page.getByRole("button", { name: "Refund", exact: true }).click();
+    await expect(page.getByText("Refund — no undo?")).toBeVisible();
+    await page.getByRole("button", { name: "Yes, refund" }).click();
+    await expect(page.getByText("REFUNDED", { exact: true })).toBeVisible();
   });
 });
 

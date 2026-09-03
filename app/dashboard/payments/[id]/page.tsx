@@ -15,6 +15,9 @@ import { EmptyPanel } from "@/components/ui/empty-state";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type { PaymentTimelineEvent } from "@/types";
 import { CopyButton } from "@/components/ui/copy-button";
+import { PaymentActions } from "@/components/dashboard/payment-actions";
+import { isOffline } from "@/lib/env";
+import { hasSyncedTransactions } from "@/lib/sync-store";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -86,6 +89,15 @@ export default async function PaymentDetailPage({ params }: PageProps) {
       ? `${paypalId.slice(0, 10)}…${paypalId.slice(-6)}`
       : paypalId;
 
+  // Same rule as the table: money actions belong to real records only, so the
+  // static pre-sync sample rows (credentials set, never synced) get none.
+  // Without this the detail page offered LESS than the row that linked to it.
+  const [offline, synced] = await Promise.all([
+    isOffline(),
+    hasSyncedTransactions(),
+  ]);
+  const showActions = offline || synced;
+
   return (
     <div className="flex flex-col gap-8 p-8">
       {/* Breadcrumb */}
@@ -107,7 +119,10 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             {paypalId}
           </h1>
           <Badge status={payment.status} />
-          <CopyButton text={paypalId} />
+          {/* Two copy controls on one page: each says WHICH id it takes, or
+              the second "Copy ID" is a coin toss between a PayPal id and a
+              Studio row key that must never be sent to a PayPal API. */}
+          <CopyButton text={paypalId} label="Copy PayPal ID" />
         </div>
         {isPaymentTransaction(payment) && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
@@ -140,7 +155,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           <span className="font-mono text-zinc-400 break-all">
             {payment.id}
           </span>
-          <CopyButton text={payment.id} />
+          <CopyButton text={payment.id} label="Copy Studio row key" />
         </div>
         <p className="text-sm text-zinc-400">
           {fmtDateTimeMedium(payment.createdAt)}
@@ -164,6 +179,24 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             </>
           )}
         </p>
+        {isOrder(payment) && showActions && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+            <span
+              className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
+              title="The same Orders v2 lifecycle actions the Payments table offers for this order"
+            >
+              Actions
+            </span>
+            <PaymentActions
+              paymentId={payment.id}
+              status={payment.status}
+              intent={payment.intent}
+              amount={payment.amount}
+              refundedAmount={payment.refundedAmount}
+              offline={offline}
+            />
+          </div>
+        )}
       </div>
 
       {/* Stats */}
