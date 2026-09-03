@@ -29,7 +29,7 @@ function StatusDetail({ row }: { row: CoverageRow }) {
   switch (row.status) {
     case "covered":
       return (
-        <span className="text-xs text-zinc-500">
+        <span className="text-xs text-zinc-400">
           Accepted {row.accepted}× · last{" "}
           {row.lastAcceptedAt ? fmtDateTimeMedium(row.lastAcceptedAt) : "—"}
         </span>
@@ -63,7 +63,7 @@ function StatusDetail({ row }: { row: CoverageRow }) {
           Simulate one from the Sandbox →
         </Link>
       ) : (
-        <span className="text-xs text-zinc-500">{row.hint}</span>
+        <span className="text-xs text-zinc-400">{row.hint}</span>
       );
   }
 }
@@ -87,7 +87,7 @@ export function HandlerCoverage({
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Handler Coverage
         </h2>
         {/* Without a forward target every verdict would be a gap Studio
@@ -101,7 +101,7 @@ export function HandlerCoverage({
             {criticalGaps > 0 ? ` · ${criticalGaps} critical gaps` : ""}
           </span>
         ) : (
-          <span className="text-xs text-zinc-500">Not measured yet</span>
+          <span className="text-xs text-zinc-400">Not measured yet</span>
         )}
       </div>
 
@@ -121,7 +121,7 @@ export function HandlerCoverage({
       ) : (
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="border-b border-zinc-800 px-4 py-3">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Measured against real deliveries to your forward target — an event
               type counts as covered once your handler has returned 2xx for it.
               Seeded sample events don&apos;t count.
@@ -140,7 +140,7 @@ export function HandlerCoverage({
                     {STATUS_LABEL[row.status]}
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-zinc-500">
+                <p className="mt-0.5 text-xs text-zinc-400">
                   {row.description}
                   {row.critical && (
                     // Red only while it's a GAP: the badge marks importance, the
@@ -170,7 +170,7 @@ export function HandlerCoverage({
           </ul>
           {untracked.length > 0 && (
             <div className="border-t border-zinc-800 px-4 py-3">
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 Also seen:{" "}
                 {untracked.map((u, i) => (
                   <span key={u.type} className="font-mono">

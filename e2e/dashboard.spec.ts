@@ -122,6 +122,110 @@ test.describe("Dashboard shell & offline mode", () => {
     expect(refusals).toEqual([]);
   });
 
+  test("secondary text meets AA contrast against what it sits on", async ({
+    page,
+  }) => {
+    // The audit for issue #36 measured the old zinc-500 token at 3.67:1 on a
+    // zinc-900 table and 4.12:1 on the zinc-950 page — both below AA for
+    // normal text. Measure the composited result in a real browser rather
+    // than trusting the class name: Tailwind v4 emits oklch, so the numbers
+    // only exist once the engine has resolved and painted them.
+    await page.goto("/dashboard/customers");
+
+    const header = page.getByRole("columnheader", { name: "Customer" });
+    const subtitle = page.getByText(
+      "All customers derived from payments and subscriptions.",
+    );
+    await expect(header).toBeVisible();
+    await expect(subtitle).toBeVisible();
+    // Tag the two elements so the measurement below can find them without
+    // passing DOM handles across the boundary.
+    await header.evaluate((el) => el.setAttribute("data-contrast", "header"));
+    await subtitle.evaluate((el) =>
+      el.setAttribute("data-contrast", "subtitle"),
+    );
+
+    const measured = await page.evaluate(() => {
+      const canvas = document
+        .createElement("canvas")
+        .getContext("2d", { willReadFrequently: true })!;
+      canvas.globalCompositeOperation = "copy";
+
+      /**
+       * Any CSS colour → [r, g, b, a] in 0..1 sRGB. Chromium serialises
+       * fillStyle straight back as `oklch(…)`, so the value is painted onto a
+       * 1×1 canvas and read back instead of parsed: that is the engine's own
+       * oklch → sRGB conversion, which is what the eye gets.
+       */
+      function toRgba(css: string): [number, number, number, number] {
+        canvas.fillStyle = "rgba(0, 0, 0, 0)";
+        canvas.fillStyle = css;
+        canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+        return [r / 255, g / 255, b / 255, a / 255];
+      }
+
+      /** What the eye actually sees behind `el`, alpha composited. */
+      function backdrop(el: Element): [number, number, number] {
+        const layers: [number, number, number, number][] = [];
+        for (let node: Element | null = el; node; node = node.parentElement) {
+          const layer = toRgba(getComputedStyle(node).backgroundColor);
+          if (layer[3] === 0) continue;
+          layers.push(layer);
+          if (layer[3] === 1) break;
+        }
+        // Nothing opaque found: the canvas below is the browser's white.
+        let [r, g, b] = [1, 1, 1];
+        for (const [lr, lg, lb, la] of layers.reverse()) {
+          r = lr * la + r * (1 - la);
+          g = lg * la + g * (1 - la);
+          b = lb * la + b * (1 - la);
+        }
+        return [r, g, b];
+      }
+
+      function luminance([r, g, b]: [number, number, number]): number {
+        const [lr, lg, lb] = [r, g, b].map((u) =>
+          u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4,
+        );
+        return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+      }
+
+      return Object.fromEntries(
+        [...document.querySelectorAll("[data-contrast]")].map((el) => {
+          const declared = getComputedStyle(el).color;
+          const [tr, tg, tb, ta] = toRgba(declared);
+          if (ta === 0)
+            throw new Error(`canvas could not paint colour ${declared}`);
+          const bg = backdrop(el);
+          // Text alpha composites over the same backdrop.
+          const text: [number, number, number] = [
+            tr * ta + bg[0] * (1 - ta),
+            tg * ta + bg[1] * (1 - ta),
+            tb * ta + bg[2] * (1 - ta),
+          ];
+          const a = luminance(text);
+          const b = luminance(bg);
+          const [hi, lo] = a > b ? [a, b] : [b, a];
+          return [
+            el.getAttribute("data-contrast"),
+            Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100,
+          ];
+        }),
+      ) as Record<string, number>;
+    });
+
+    const { header: headerRatio, subtitle: subtitleRatio } = measured;
+    expect(
+      headerRatio,
+      `table header contrast is ${headerRatio}:1`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      subtitleRatio,
+      `page subtitle contrast is ${subtitleRatio}:1`,
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
   test("unknown routes render the branded 404", async ({ page }) => {
     await page.goto("/definitely-not-a-page");
     await expect(page.getByText("This page doesn't exist")).toBeVisible();

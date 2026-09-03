@@ -95,7 +95,7 @@ export default async function OverviewPage() {
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Overview</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           Your PayPal integration at a glance.
         </p>
       </div>
@@ -173,7 +173,7 @@ export default async function OverviewPage() {
             </h2>
             <Link
               href="/dashboard/payments"
-              className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+              className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
             >
               View all →
             </Link>
@@ -181,7 +181,7 @@ export default async function OverviewPage() {
           <ul className="divide-y divide-zinc-800">
             {recentPayments.length === 0 && (
               <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-500">No payments yet.</p>
+                <p className="text-sm text-zinc-400">No payments yet.</p>
               </li>
             )}
             {recentPayments.map((payment) => (
@@ -197,7 +197,7 @@ export default async function OverviewPage() {
                     <p className="font-mono text-xs font-medium text-zinc-300">
                       {paypalIdFor(payment)}
                     </p>
-                    <p className="mt-0.5 text-xs text-zinc-500">
+                    <p className="mt-0.5 text-xs text-zinc-400">
                       {payment.customer}
                     </p>
                   </div>
@@ -219,7 +219,7 @@ export default async function OverviewPage() {
             <h2 className="text-sm font-medium text-zinc-50">Webhook Events</h2>
             <Link
               href="/dashboard/webhooks"
-              className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+              className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
             >
               View all →
             </Link>
@@ -227,7 +227,7 @@ export default async function OverviewPage() {
           <ul className="divide-y divide-zinc-800">
             {recentEvents.length === 0 && (
               <li className="px-5 py-10 text-center">
-                <p className="text-sm text-zinc-500">No events received yet.</p>
+                <p className="text-sm text-zinc-400">No events received yet.</p>
               </li>
             )}
             {recentEvents.map((event) => (
@@ -241,12 +241,12 @@ export default async function OverviewPage() {
                     <p className="font-mono text-xs font-medium text-zinc-300">
                       {event.type}
                     </p>
-                    <p className="mt-0.5 font-mono text-xs text-zinc-500">
+                    <p className="mt-0.5 font-mono text-xs text-zinc-400">
                       {event.resourceId}
                     </p>
                   </div>
                   <div className="flex items-center gap-4">
-                    <span className="text-xs text-zinc-500">
+                    <span className="text-xs text-zinc-400">
                       {fmtDateTimeShort(event.timestamp)}
                     </span>
                     <Badge status={event.status} />

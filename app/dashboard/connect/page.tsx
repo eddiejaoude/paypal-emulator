@@ -11,7 +11,7 @@ export default async function ConnectPage() {
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Connect your app</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           Point your integration at Studio&apos;s mock server and build with no
           PayPal account. When you&apos;re ready, switch to PayPal&apos;s
           sandbox with a single environment change.

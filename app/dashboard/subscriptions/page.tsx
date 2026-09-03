@@ -41,7 +41,7 @@ export default async function SubscriptionsPage() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Subscriptions</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-400">
             Billing plans and active subscribers.
           </p>
         </div>
@@ -56,7 +56,7 @@ export default async function SubscriptionsPage() {
 
       {/* Plans */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Billing Plans
         </h2>
         {plans.length === 0 && (
@@ -74,7 +74,7 @@ export default async function SubscriptionsPage() {
               <div className="flex items-start justify-between">
                 <div>
                   <p className="font-medium text-zinc-100">{plan.name}</p>
-                  <p className="mt-0.5 text-xs text-zinc-500">
+                  <p className="mt-0.5 text-xs text-zinc-400">
                     {plan.description}
                   </p>
                 </div>
@@ -85,20 +85,20 @@ export default async function SubscriptionsPage() {
                 <span className="font-mono text-2xl font-semibold text-zinc-50">
                   {fmtCurrency(plan.price, plan.currency)}
                 </span>
-                <span className="text-sm text-zinc-500">
+                <span className="text-sm text-zinc-400">
                   {intervalLabel(plan.interval, plan.intervalCount)}
                 </span>
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-zinc-800 pt-4">
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-400">
                   <span className="font-mono font-medium text-zinc-300">
                     {(activeByPlan.get(plan.id) ?? 0).toLocaleString()}
                   </span>{" "}
                   active subscriber
                   {(activeByPlan.get(plan.id) ?? 0) !== 1 ? "s" : ""}
                 </p>
-                <p className="font-mono text-xs text-zinc-500">{plan.id}</p>
+                <p className="font-mono text-xs text-zinc-400">{plan.id}</p>
               </div>
             </div>
           ))}
@@ -112,12 +112,12 @@ export default async function SubscriptionsPage() {
                 <p className="font-medium text-zinc-400">{plan.name}</p>
                 <Badge status={plan.status} />
               </div>
-              <p className="mt-1 text-xs text-zinc-500">{plan.description}</p>
+              <p className="mt-1 text-xs text-zinc-400">{plan.description}</p>
               <div className="mt-4 flex items-baseline gap-1">
-                <span className="font-mono text-2xl font-semibold text-zinc-500">
+                <span className="font-mono text-2xl font-semibold text-zinc-400">
                   {fmtCurrency(plan.price, plan.currency)}
                 </span>
-                <span className="text-sm text-zinc-500">
+                <span className="text-sm text-zinc-400">
                   {intervalLabel(plan.interval, plan.intervalCount)}
                 </span>
               </div>
@@ -128,7 +128,7 @@ export default async function SubscriptionsPage() {
 
       {/* Subscribers */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Subscribers
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -136,25 +136,25 @@ export default async function SubscriptionsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Subscription ID
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Email
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Plan
                   </th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                     Amount
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Status
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Next billing
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Actions
                   </th>
                 </tr>
@@ -186,7 +186,7 @@ export default async function SubscriptionsPage() {
                         {sub.email}
                       </Link>
                     </td>
-                    <td className="px-5 py-4 text-xs text-zinc-500">
+                    <td className="px-5 py-4 text-xs text-zinc-400">
                       {sub.planName}
                     </td>
                     <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
@@ -203,7 +203,7 @@ export default async function SubscriptionsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-xs text-zinc-500">
+                    <td className="px-5 py-4 text-xs text-zinc-400">
                       {fmtNextBillingDate(sub.nextBillingDate)}
                     </td>
                     <td className="px-5 py-4">
@@ -227,10 +227,10 @@ export default async function SubscriptionsPage() {
             </table>
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               {subscribers.length} subscribers
             </p>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               {offline
                 ? "Renew / fail-payment are offline simulations — suspend, reactivate and cancel fire the same webhooks real PayPal sends"
                 : "Suspend, reactivate and cancel call the real Subscriptions API"}

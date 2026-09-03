@@ -61,7 +61,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-zinc-300">Sync window</p>
-            <p className="mt-0.5 text-xs text-zinc-500">
+            <p className="mt-0.5 text-xs text-zinc-400">
               How many days back to fetch transactions on sync. Plans and
               webhook endpoints are always fetched in full regardless of this
               setting.
@@ -76,7 +76,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               onChange={handleDaysChange}
               className="w-16 rounded border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-center font-mono text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
             />
-            <span className="text-xs text-zinc-500">days</span>
+            <span className="text-xs text-zinc-400">days</span>
             <button
               type="button"
               onClick={handleSaveDays}
@@ -87,7 +87,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
             </button>
           </div>
         </div>
-        <p className="mt-2 text-[10px] text-zinc-500">
+        <p className="mt-2 text-[10px] text-zinc-400">
           Maximum 31 days — PayPal&apos;s Transaction Search API rejects longer
           date ranges. Note: transaction data can lag up to ~3 hours behind real
           time.
@@ -147,7 +147,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               <p className="text-xs font-medium text-zinc-300">
                 Restore mock data
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
+              <p className="mt-0.5 text-xs text-zinc-400">
                 {hasSyncedData
                   ? "Clear synced data so the dashboard shows sample data again."
                   : "No synced data — dashboard already showing sample data."}

@@ -17,7 +17,7 @@ export default async function AccountsPage() {
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sandbox Accounts</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           Login credentials for your sandbox environment. Use the personal
           account to approve orders and subscriptions at{" "}
           <a
@@ -73,7 +73,7 @@ export default async function AccountsPage() {
           <p className="text-sm font-medium text-zinc-300">
             Sandbox accounts are managed in the PayPal Developer Dashboard
           </p>
-          <p className="mt-0.5 text-xs text-zinc-500">
+          <p className="mt-0.5 text-xs text-zinc-400">
             PayPal does not offer a public API for listing sandbox accounts or
             their passwords. Open{" "}
             <strong className="text-zinc-400">
@@ -88,7 +88,7 @@ export default async function AccountsPage() {
 
       {/* Quick links */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Quick Links
         </h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -102,7 +102,7 @@ export default async function AccountsPage() {
               <p className="text-sm font-medium text-zinc-200">
                 sandbox.paypal.com
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
+              <p className="mt-0.5 text-xs text-zinc-400">
                 Log in as the personal account to approve orders and
                 subscriptions
               </p>
@@ -119,7 +119,7 @@ export default async function AccountsPage() {
               <p className="text-sm font-medium text-zinc-200">
                 Developer portal — Accounts
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
+              <p className="mt-0.5 text-xs text-zinc-400">
                 View emails, reset passwords, and manage sandbox accounts
               </p>
             </div>
@@ -130,7 +130,7 @@ export default async function AccountsPage() {
 
       {/* How-to guide */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           How to approve a test payment
         </h2>
         <ol className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">

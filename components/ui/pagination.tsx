@@ -73,7 +73,7 @@ export function Pagination({
       aria-label={`${label} pagination`}
       className="flex items-center justify-between gap-4 border-t border-zinc-800 px-5 py-3"
     >
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-400">
         {total === 0
           ? `0 ${label}`
           : totalPages === 1
@@ -86,7 +86,7 @@ export function Pagination({
           <PagerLink disabled={current <= 1} href={href(current - 1)}>
             ← Prev
           </PagerLink>
-          <span className="text-xs text-zinc-500">
+          <span className="text-xs text-zinc-400">
             Page {current} of {totalPages}
           </span>
           <PagerLink disabled={current >= totalPages} href={href(current + 1)}>

@@ -56,7 +56,7 @@ function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
   return (
     <div className="px-5 pb-5 pt-3">
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Payment timeline
         </p>
         <div className="space-y-0">
@@ -83,12 +83,12 @@ function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
                   >
                     {ev.label}
                   </span>
-                  <span className="flex-shrink-0 font-mono text-xs text-zinc-500">
+                  <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
                     {fmtTimeWithSeconds(ev.timestamp)}
                   </span>
                 </div>
                 {ev.detail && (
-                  <p className="mt-0.5 font-mono text-xs text-zinc-500">
+                  <p className="mt-0.5 font-mono text-xs text-zinc-400">
                     {ev.detail}
                   </p>
                 )}
@@ -150,7 +150,7 @@ export function PaymentsClient({
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-400">
             {synced
               ? "Reporting records from PayPal Transaction Search, each classified by its own transaction event code. PayPal documents that a transaction ID is not unique across these rows, so Studio keys every row itself and shows the event code alongside."
               : "One-off payments across your integration."}
@@ -182,28 +182,28 @@ export function PaymentsClient({
               <tr className="border-b border-zinc-800">
                 <th className="w-8 px-3 py-3.5" />
                 <th
-                  className="px-5 py-3.5 text-left font-medium text-zinc-500"
+                  className="px-5 py-3.5 text-left font-medium text-zinc-400"
                   title="PayPal's id — an order id, or a reporting row's transaction_id. Follow the link for Studio's row key."
                 >
                   PayPal ID
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Customer
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Type
                 </th>
-                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                   Amount
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Status
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Date
                 </th>
                 {showActions && (
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Actions
                   </th>
                 )}
@@ -271,7 +271,7 @@ export function PaymentsClient({
                         </Link>
                         {isPaymentTransaction(payment) && payment.eventCode && (
                           <p
-                            className="mt-0.5 font-mono text-[10px] text-zinc-500"
+                            className="mt-0.5 font-mono text-[10px] text-zinc-400"
                             title={`transaction_event_code ${payment.eventCode} — PayPal's five-digit classification of what this row records. Where a transaction_id covers more than one row, this is what tells them apart.`}
                           >
                             event {payment.eventCode}
@@ -280,7 +280,7 @@ export function PaymentsClient({
                         {isPaymentTransaction(payment) &&
                           payment.paypalReferenceId && (
                             <p
-                              className="mt-0.5 font-mono text-[10px] text-zinc-500"
+                              className="mt-0.5 font-mono text-[10px] text-zinc-400"
                               title={`PayPal ${REFERENCE_LABELS[payment.paypalReferenceType ?? ""] ?? "reference"} ${payment.paypalReferenceId}`}
                             >
                               {REFERENCE_LABELS[
@@ -302,12 +302,12 @@ export function PaymentsClient({
                       </td>
                       <td className="px-5 py-4">
                         {isOrder(payment) ? (
-                          <span className="font-mono text-xs text-zinc-500">
+                          <span className="font-mono text-xs text-zinc-400">
                             Order · {payment.intent}
                           </span>
                         ) : (
                           <span
-                            className="font-mono text-xs text-zinc-500"
+                            className="font-mono text-xs text-zinc-400"
                             title="A Transaction Search reporting row — PayPal reports no intent for one"
                           >
                             Transaction
@@ -318,7 +318,7 @@ export function PaymentsClient({
                         {fmtCurrency(payment.amount, payment.currency)}
                         {payment.status === "PARTIALLY_REFUNDED" &&
                           payment.refundedAmount != null && (
-                            <p className="mt-0.5 text-[10px] font-normal text-zinc-500">
+                            <p className="mt-0.5 text-[10px] font-normal text-zinc-400">
                               {fmtCurrency(
                                 payment.refundedAmount,
                                 payment.currency,
@@ -330,7 +330,7 @@ export function PaymentsClient({
                       <td className="px-5 py-4">
                         <Badge status={payment.status} />
                       </td>
-                      <td className="px-5 py-4 text-xs text-zinc-500">
+                      <td className="px-5 py-4 text-xs text-zinc-400">
                         {fmtDateTimeMedium(payment.createdAt)}
                       </td>
                       {showActions && (
@@ -351,7 +351,7 @@ export function PaymentsClient({
                             // or capture endpoints (the server actions
                             // refuse it too).
                             <span
-                              className="text-xs text-zinc-600"
+                              className="text-xs text-zinc-400"
                               title="A Transaction Search reporting row — Studio drives the Orders v2 lifecycle only. Manage this payment from your PayPal account."
                             >
                               —
@@ -368,7 +368,7 @@ export function PaymentsClient({
                           {payment.timeline.length > 0 ? (
                             <PaymentTimeline events={payment.timeline} />
                           ) : (
-                            <p className="px-5 py-4 text-xs text-zinc-500">
+                            <p className="px-5 py-4 text-xs text-zinc-400">
                               No timeline events available.
                             </p>
                           )}

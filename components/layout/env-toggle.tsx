@@ -118,7 +118,7 @@ export function EnvToggle({
         className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2"
         title={lockReason}
       >
-        <span className="text-xs text-zinc-500">Environment</span>
+        <span className="text-xs text-zinc-400">Environment</span>
         {lockReason && <span className="sr-only">{lockReason}</span>}
         {badge}
       </div>
@@ -141,7 +141,7 @@ export function EnvToggle({
         }
         className="group flex w-full items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-600 disabled:cursor-wait disabled:opacity-60"
       >
-        <span className="text-xs text-zinc-500">
+        <span className="text-xs text-zinc-400">
           {syncing
             ? "First sync…"
             : isPending
@@ -154,7 +154,7 @@ export function EnvToggle({
           {badge}
           <span
             aria-hidden
-            className="text-[11px] text-zinc-600 transition-colors group-hover:text-zinc-300"
+            className="text-[11px] text-zinc-400 transition-colors group-hover:text-zinc-300"
           >
             ⇄
           </span>

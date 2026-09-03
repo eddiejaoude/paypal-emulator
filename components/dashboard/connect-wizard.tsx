@@ -29,7 +29,7 @@ type TokenType =
   | "plain";
 
 const TOKEN_CLASS: Record<TokenType, string> = {
-  comment: "text-zinc-500 italic",
+  comment: "text-zinc-400 italic",
   string: "text-emerald-400",
   number: "text-amber-300",
   keyword: "text-violet-400",
@@ -117,7 +117,7 @@ function CodeBlock({
   return (
     <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
       <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-1.5">
-        <span className="font-mono text-[11px] text-zinc-500">{label}</span>
+        <span className="font-mono text-[11px] text-zinc-400">{label}</span>
         <CopyButton text={code} label="Copy" />
       </div>
       <pre className="overflow-x-auto p-3.5 text-xs leading-relaxed text-zinc-300">
@@ -145,7 +145,7 @@ function StepHeading({
       </span>
       <div>
         <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
-        <p className="mt-0.5 text-xs text-zinc-500">{sub}</p>
+        <p className="mt-0.5 text-xs text-zinc-400">{sub}</p>
       </div>
     </div>
   );
@@ -370,10 +370,10 @@ PAYPAL_ENVIRONMENT=sandbox`;
             className={`flex-1 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
               step === s.id
                 ? "bg-zinc-800 text-zinc-50"
-                : "text-zinc-500 hover:text-zinc-300"
+                : "text-zinc-400 hover:text-zinc-300"
             }`}
           >
-            <span className="font-mono text-zinc-500">{s.id + 1}.</span>{" "}
+            <span className="font-mono text-zinc-400">{s.id + 1}.</span>{" "}
             {s.label}
           </button>
         ))}
@@ -404,7 +404,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
                 className={`rounded-md border px-3 py-1.5 text-xs transition-colors ${
                   lang === value
                     ? "border-zinc-600 bg-zinc-800 text-zinc-100"
-                    : "border-zinc-800 text-zinc-500 hover:text-zinc-300"
+                    : "border-zinc-800 text-zinc-400 hover:text-zinc-300"
                 }`}
               >
                 {label}
@@ -415,7 +415,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
           {lang === "sdk" && (
             <>
               <CodeBlock code={sdkInit} label="lib/paypal.ts" lang="ts" />
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 The official SDK only targets PayPal&apos;s sandbox and
                 production hosts. For offline work against the emulator, switch
                 to the{" "}
@@ -448,7 +448,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
             />
           )}
 
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             Orders you create land in the{" "}
             <Link
               href="/dashboard/payments"
@@ -503,7 +503,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
             lang="ts"
           />
 
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             The payload has PayPal&apos;s real shape: the capture id in{" "}
             <code className="font-mono text-zinc-400">resource.id</code> and
             your order id in{" "}
@@ -543,16 +543,16 @@ PAYPAL_ENVIRONMENT=sandbox`;
                 <CopyButton text={tunnelWebhookId} label="Copy" />
               </div>
             ) : (
-              <p className="mt-2 text-zinc-500">
+              <p className="mt-2 text-zinc-400">
                 Start the tunnel (with credentials set) and its webhook id
                 appears here — it&apos;s also shown in the tunnel popover in the
                 header.
               </p>
             )}
-            <p className="mt-2 text-zinc-500">
+            <p className="mt-2 text-zinc-400">
               Studio also verifies every incoming delivery itself and stamps the
               result on the forwarded request as{" "}
-              <code className="font-mono text-zinc-500">
+              <code className="font-mono text-zinc-400">
                 x-studio-signature-verification
               </code>{" "}
               (verified / studio-signed / polled / unverified). A delivery that
@@ -575,7 +575,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
 
           <ol className="flex flex-col gap-2 text-xs text-zinc-400">
             <li className="flex gap-2">
-              <span className="font-mono text-zinc-500">1.</span>
+              <span className="font-mono text-zinc-400">1.</span>
               <span>
                 Go to{" "}
                 <a
@@ -590,13 +590,13 @@ PAYPAL_ENVIRONMENT=sandbox`;
               </span>
             </li>
             <li className="flex gap-2">
-              <span className="font-mono text-zinc-500">2.</span>
+              <span className="font-mono text-zinc-400">2.</span>
               <span>
                 Open your app (or create one) and copy its Client ID and Secret.
               </span>
             </li>
             <li className="flex gap-2">
-              <span className="font-mono text-zinc-500">3.</span>
+              <span className="font-mono text-zinc-400">3.</span>
               <span>
                 Swap the three values in your app&apos;s{" "}
                 <code className="font-mono text-zinc-300">.env</code> and
@@ -608,7 +608,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
 
           <CodeBlock code={goLiveEnv} label=".env (your app)" lang="bash" />
 
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             Want this dashboard to show your real sandbox data too? Add the same
             credentials to Studio&apos;s own{" "}
             <code className="font-mono text-zinc-400">.env.local</code> and

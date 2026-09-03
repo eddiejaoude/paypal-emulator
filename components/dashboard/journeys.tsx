@@ -48,12 +48,12 @@ export function JourneysSection() {
           <span className="block text-sm font-semibold text-zinc-100">
             Scripted scenarios
           </span>
-          <span className="mt-0.5 block text-xs text-zinc-500">
+          <span className="mt-0.5 block text-xs text-zinc-400">
             {JOURNEY_CATALOG.length} one-click stories — each run fires ordered
             webhooks at your forward target.
           </span>
         </span>
-        <span className="flex-shrink-0 text-xs text-zinc-500">
+        <span className="flex-shrink-0 text-xs text-zinc-400">
           {open ? "Hide" : "Show"}
         </span>
       </button>
@@ -73,7 +73,7 @@ export function JourneysSection() {
                     <p className="text-sm font-semibold text-zinc-100">
                       {journey.name}
                     </p>
-                    <p className="mt-1 text-xs text-zinc-500">
+                    <p className="mt-1 text-xs text-zinc-400">
                       {journey.description}
                     </p>
                   </div>
@@ -95,7 +95,7 @@ export function JourneysSection() {
                         <span className="text-green-400">✓</span>
                         <span className="text-zinc-300">{step.label}</span>
                         {step.detail && (
-                          <span className="truncate font-mono text-[11px] text-zinc-500">
+                          <span className="truncate font-mono text-[11px] text-zinc-400">
                             {step.detail}
                           </span>
                         )}
@@ -105,7 +105,7 @@ export function JourneysSection() {
                       <p className="text-xs text-red-400">✗ {result.error}</p>
                     )}
                     {result.success && (
-                      <p className="pt-1 text-[11px] text-zinc-500">
+                      <p className="pt-1 text-[11px] text-zinc-400">
                         Done — see Orders, Subscriptions, Disputes, and the
                         Webhooks feed for the story.
                       </p>
@@ -116,9 +116,9 @@ export function JourneysSection() {
                     {journey.steps.map((step, i) => (
                       <li
                         key={i}
-                        className="flex items-baseline gap-2 text-[11px] text-zinc-500"
+                        className="flex items-baseline gap-2 text-[11px] text-zinc-400"
                       >
-                        <span className="font-mono text-zinc-500">
+                        <span className="font-mono text-zinc-400">
                           {i + 1}.
                         </span>
                         {step}

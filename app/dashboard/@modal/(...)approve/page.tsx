@@ -23,7 +23,7 @@ export default async function ApproveOverlay({
       <ApprovalChrome>
         <ApprovalCard token={token} />
       </ApprovalChrome>
-      <p className="mt-4 text-center text-xs text-zinc-500">
+      <p className="mt-4 text-center text-xs text-zinc-400">
         Simulated buyer approval — no account, no money. Esc returns to the
         dashboard.
       </p>

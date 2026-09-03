@@ -140,7 +140,7 @@ export function ApproveButtons({
         Cancel and return
       </button>
       {hasReturnUrl && (
-        <p className="text-center text-[11px] text-zinc-500">
+        <p className="text-center text-[11px] text-zinc-400">
           Approving redirects to this order&apos;s return_url
         </p>
       )}

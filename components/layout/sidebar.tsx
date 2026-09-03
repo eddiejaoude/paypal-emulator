@@ -382,11 +382,11 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
 
   return (
     <div className="border-t border-zinc-800 px-2 py-3">
-      <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+      <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-400">
         Activity
       </p>
       {items.length === 0 ? (
-        <p className="px-2 text-xs text-zinc-500">No recent activity.</p>
+        <p className="px-2 text-xs text-zinc-400">No recent activity.</p>
       ) : (
         <ul className="space-y-0.5">
           {items.map((item) => (
@@ -403,9 +403,9 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
                   <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
                     {item.label}
                   </p>
-                  <p className="truncate text-xs text-zinc-500">{item.sub}</p>
+                  <p className="truncate text-xs text-zinc-400">{item.sub}</p>
                 </div>
-                <span className="flex-shrink-0 text-xs text-zinc-500 group-hover:text-zinc-500">
+                <span className="flex-shrink-0 text-xs text-zinc-400">
                   {timeAgo(item.timestamp)}
                 </span>
               </Link>
@@ -525,7 +525,7 @@ export function Sidebar({
         {/* Docs */}
         <Link
           href="/docs"
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
         >
           <svg
             width="14"
@@ -556,7 +556,7 @@ export function Sidebar({
                 ? "Credentials incomplete — one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is missing"
                 : "No PayPal credentials — Studio runs offline against the built-in emulator. Add them in .env.local to go online."
           }
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
         >
           <IconSettings />
           Settings

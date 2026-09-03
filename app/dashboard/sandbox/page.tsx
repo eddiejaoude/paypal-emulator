@@ -153,7 +153,7 @@ export default async function SandboxPage({
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sandbox</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           Fire real PayPal API calls and simulate webhook events without leaving
           Studio.
         </p>
@@ -257,7 +257,7 @@ export default async function SandboxPage({
 
       {/* Reference: Sandbox accounts */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Sandbox Accounts
         </h2>
         {offline ? (
@@ -278,8 +278,8 @@ export default async function SandboxPage({
                 <p className="mt-3 font-mono text-sm text-zinc-200">
                   {account.email}
                 </p>
-                <p className="mt-1 text-xs text-zinc-500">{account.note}</p>
-                <p className="mt-4 text-xs text-zinc-500">
+                <p className="mt-1 text-xs text-zinc-400">{account.note}</p>
+                <p className="mt-4 text-xs text-zinc-400">
                   Offline mode needs no login — the approve link acts as the
                   buyer. These illustrate the two roles you&apos;ll have on real
                   sandbox.
@@ -296,7 +296,7 @@ export default async function SandboxPage({
                 Your app&apos;s real sandbox buyer and business accounts are on
                 the Accounts page.
               </p>
-              <p className="mt-1 text-xs text-zinc-500">
+              <p className="mt-1 text-xs text-zinc-400">
                 Passwords are managed at{" "}
                 <a
                   href="https://developer.paypal.com/dashboard/accounts"
@@ -322,20 +322,20 @@ export default async function SandboxPage({
       {/* Reference: failure simulation offline, test cards on real sandbox */}
       {offline ? (
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Magic Amounts — Failure Simulation
           </h2>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Amount
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Scenario
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     What happens
                   </th>
                 </tr>
@@ -352,7 +352,7 @@ export default async function SandboxPage({
                     <td className="px-5 py-4">
                       <p className="font-medium text-zinc-300">{m.scenario}</p>
                     </td>
-                    <td className="px-5 py-4 text-xs text-zinc-500">
+                    <td className="px-5 py-4 text-xs text-zinc-400">
                       {m.description}
                     </td>
                   </tr>
@@ -360,7 +360,7 @@ export default async function SandboxPage({
               </tbody>
             </table>
             <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 Any amount whose cents match a row above triggers that scenario
                 at capture time — create the order here or from your own app.
                 All other amounts behave normally.
@@ -374,7 +374,7 @@ export default async function SandboxPage({
               Idempotency —{" "}
               <span className="font-mono text-xs">PayPal-Request-Id</span>
             </p>
-            <p className="mt-1.5 text-xs text-zinc-500">
+            <p className="mt-1.5 text-xs text-zinc-400">
               Send a{" "}
               <code className="font-mono text-zinc-400">PayPal-Request-Id</code>{" "}
               header on POST requests and the emulator replays the original
@@ -391,20 +391,20 @@ export default async function SandboxPage({
         </section>
       ) : (
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Test Card Numbers
           </h2>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Scenario
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Card number
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Network
                   </th>
                 </tr>
@@ -417,7 +417,7 @@ export default async function SandboxPage({
                   >
                     <td className="px-5 py-4">
                       <p className="font-medium text-zinc-300">{tc.label}</p>
-                      <p className="mt-0.5 text-xs text-zinc-500">
+                      <p className="mt-0.5 text-xs text-zinc-400">
                         {tc.description}
                       </p>
                     </td>
@@ -434,7 +434,7 @@ export default async function SandboxPage({
               </tbody>
             </table>
             <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 For card payments (Expanded Checkout card fields) in sandbox.
                 Use any future expiry date and any 3-digit CVV. Full per-network
                 list and 3D Secure test cards at{" "}
@@ -442,7 +442,7 @@ export default async function SandboxPage({
                   href="https://developer.paypal.com/tools/sandbox/card-testing/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+                  className="text-zinc-400 underline underline-offset-2 hover:text-zinc-300"
                 >
                   developer.paypal.com/tools/sandbox/card-testing
                 </a>
@@ -450,17 +450,17 @@ export default async function SandboxPage({
             </div>
           </div>
 
-          <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+          <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Simulating Declines — Rejection Triggers
           </h2>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Trigger
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Simulates
                   </th>
                 </tr>
@@ -480,7 +480,7 @@ export default async function SandboxPage({
               </tbody>
             </table>
             <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 PayPal simulates card declines with triggers typed into the
                 cardholder&apos;s <strong>First Name / Name on Card</strong>{" "}
                 field — not with special card numbers. Applies to sandbox card

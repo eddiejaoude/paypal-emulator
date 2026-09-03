@@ -36,7 +36,7 @@ export default async function CustomersPage({
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Customers</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           All customers derived from payments and subscriptions.
         </p>
       </div>
@@ -49,19 +49,19 @@ export default async function CustomersPage({
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Customer
                 </th>
-                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                   Payments
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Active plan
                 </th>
-                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                   Total spend
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Last active
                 </th>
               </tr>
@@ -101,7 +101,7 @@ export default async function CustomersPage({
                           >
                             {customer.email}
                           </Link>
-                          <p className="text-[11px] text-zinc-500 mt-0.5">
+                          <p className="text-[11px] text-zinc-400 mt-0.5">
                             {customer.completedPaymentCount} completed · since{" "}
                             {fmtDate(customer.firstSeen)}
                           </p>
@@ -120,7 +120,7 @@ export default async function CustomersPage({
                         {customer.paymentCount}
                       </span>
                       {customer.paymentCount > 0 && (
-                        <p className="text-[11px] text-zinc-500 mt-0.5 text-right">
+                        <p className="text-[11px] text-zinc-400 mt-0.5 text-right">
                           {customer.completedPaymentCount} done
                         </p>
                       )}
@@ -129,7 +129,7 @@ export default async function CustomersPage({
                     {/* Active plan */}
                     <td className="px-5 py-4 max-w-[180px]">
                       {planSummary === "—" ? (
-                        <span className="text-zinc-500">—</span>
+                        <span className="text-zinc-400">—</span>
                       ) : (
                         <span className="text-xs text-zinc-300 line-clamp-2">
                           {planSummary}
@@ -145,7 +145,7 @@ export default async function CustomersPage({
                     </td>
 
                     {/* Last active */}
-                    <td className="px-5 py-4 text-xs text-zinc-500">
+                    <td className="px-5 py-4 text-xs text-zinc-400">
                       {fmtDate(customer.lastActive)}
                     </td>
                   </ClickableTr>

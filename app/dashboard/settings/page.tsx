@@ -67,7 +67,7 @@ function SectionLabel({
   return (
     <div className="mb-3">
       <h2 className="text-sm font-semibold text-zinc-200">{title}</h2>
-      <p className="mt-0.5 text-xs text-zinc-500">{description}</p>
+      <p className="mt-0.5 text-xs text-zinc-400">{description}</p>
     </div>
   );
 }
@@ -94,7 +94,7 @@ function CredentialRow({
     >
       <div className="min-w-0">
         <p className="font-mono text-xs font-medium text-zinc-400">{label}</p>
-        {note && <p className="mt-0.5 text-xs text-zinc-500">{note}</p>}
+        {note && <p className="mt-0.5 text-xs text-zinc-400">{note}</p>}
       </div>
       <div className="flex flex-shrink-0 items-center gap-2.5">
         <span className="font-mono text-xs text-zinc-300">{value}</span>
@@ -241,7 +241,7 @@ export default async function SettingsPage() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Settings</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-400">
             Credentials, environment config, and developer references.
           </p>
         </div>
@@ -267,7 +267,7 @@ export default async function SettingsPage() {
               <p className="text-xs font-medium text-violet-300">
                 Offline mode — no credentials needed
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
+              <p className="mt-0.5 text-xs text-zinc-400">
                 Studio is running against the built-in emulator. Add
                 PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to .env.local to
                 connect to PayPal&apos;s sandbox.{" "}
@@ -286,7 +286,7 @@ export default async function SettingsPage() {
               <p className="text-xs font-medium text-amber-300">
                 Credentials incomplete
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
+              <p className="mt-0.5 text-xs text-zinc-400">
                 Only one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is set, so
                 Studio stays offline. Complete both to go online.{" "}
                 <Link href="/setup" className="text-amber-400 hover:underline">
@@ -300,14 +300,14 @@ export default async function SettingsPage() {
       {/* ── Status bar ────────────────────────────────────────────────── */}
       <div className="grid grid-cols-3 gap-4">
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-          <p className="text-xs text-zinc-500">Client ID</p>
+          <p className="text-xs text-zinc-400">Client ID</p>
           <p className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
             {maskedId || "—"}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">First 6 · last 4 chars</p>
+          <p className="mt-1 text-xs text-zinc-400">First 6 · last 4 chars</p>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-          <p className="text-xs text-zinc-500">Client Secret</p>
+          <p className="text-xs text-zinc-400">Client Secret</p>
           <p
             className={`mt-2 font-mono text-sm font-semibold ${
               hasSecret()
@@ -319,10 +319,10 @@ export default async function SettingsPage() {
           >
             {hasSecret() ? "Configured" : "Not set"}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">Never displayed</p>
+          <p className="mt-1 text-xs text-zinc-400">Never displayed</p>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-          <p className="text-xs text-zinc-500">Mode</p>
+          <p className="text-xs text-zinc-400">Mode</p>
           {/* Live is the dangerous mode — real money moves — so it must never
               be styled with reassuring green. */}
           <p
@@ -336,7 +336,7 @@ export default async function SettingsPage() {
           >
             {mode}
           </p>
-          <p className="mt-1 font-mono text-xs text-zinc-500 truncate">
+          <p className="mt-1 font-mono text-xs text-zinc-400 truncate">
             {apiBase}
           </p>
         </div>
@@ -401,7 +401,7 @@ export default async function SettingsPage() {
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
               <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-                <span className="font-mono text-xs text-zinc-500">
+                <span className="font-mono text-xs text-zinc-400">
                   .env.local
                 </span>
                 <CopyButton text={envSnapshot} label="Copy" size="md" />
@@ -420,7 +420,7 @@ export default async function SettingsPage() {
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
               <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-                <span className="font-mono text-xs text-zinc-500">
+                <span className="font-mono text-xs text-zinc-400">
                   Terminal
                 </span>
                 <CopyButton text={curlSnippet} label="Copy cURL" size="md" />
@@ -429,7 +429,7 @@ export default async function SettingsPage() {
                 {curlSnippet}
               </pre>
               <div className="border-t border-zinc-800 px-4 py-3">
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-400">
                   A 200 returns{" "}
                   <span className="font-mono text-zinc-400">
                     {'{"access_token":"..."}'}
@@ -456,7 +456,7 @@ export default async function SettingsPage() {
                   <p className="font-mono text-xs font-medium text-zinc-400">
                     Studio receives at
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-500">
+                  <p className="mt-0.5 text-xs text-zinc-400">
                     Registered with PayPal via Cloudflare tunnel
                   </p>
                 </div>
@@ -474,7 +474,7 @@ export default async function SettingsPage() {
                   <p className="font-mono text-xs font-medium text-zinc-400">
                     Studio forwards to
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-500">
+                  <p className="mt-0.5 text-xs text-zinc-400">
                     {forwardSet
                       ? "STUDIO_FORWARD_URL in .env.local"
                       : "Not configured — events are stored but not forwarded"}
@@ -488,7 +488,7 @@ export default async function SettingsPage() {
                     <CopyButton text={forwardUrl} label="Copy" />
                   </div>
                 ) : (
-                  <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-500">
+                  <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
                     optional
                   </span>
                 )}
@@ -496,11 +496,11 @@ export default async function SettingsPage() {
 
               {/* Info note */}
               <div className="px-4 py-3">
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-400">
                   Studio stores every event regardless — use the{" "}
                   <Link
                     href="/dashboard/webhooks"
-                    className="text-zinc-500 hover:text-zinc-300 underline underline-offset-2"
+                    className="text-zinc-400 hover:text-zinc-300 underline underline-offset-2"
                   >
                     Webhooks page
                   </Link>{" "}
@@ -530,7 +530,7 @@ export default async function SettingsPage() {
                     <p className="text-xs font-medium text-zinc-300">
                       {link.label}
                     </p>
-                    <p className="mt-0.5 text-xs text-zinc-500">{link.sub}</p>
+                    <p className="mt-0.5 text-xs text-zinc-400">{link.sub}</p>
                   </div>
                   <span className="flex-shrink-0 text-zinc-500 ml-2">
                     <IconExternal size={11} />

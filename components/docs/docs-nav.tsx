@@ -46,7 +46,7 @@ export function DocsNav() {
     <nav aria-label="Documentation" className="flex-1 overflow-y-auto p-4">
       {SECTIONS.map((section) => (
         <div key={section.title} className="mb-5">
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-500">
+          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
             {section.title}
           </p>
           <ul className="space-y-0.5">

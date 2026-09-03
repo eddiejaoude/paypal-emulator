@@ -60,7 +60,7 @@ function verificationChip(event: WebhookEvent): {
     default:
       return {
         label: isSyntheticEvent(event.id) ? "Studio-signed" : "Unverified",
-        className: "text-zinc-500",
+        className: "text-zinc-400",
       };
   }
 }
@@ -194,17 +194,17 @@ function AttemptTimeline({ attempts }: { attempts: WebhookDeliveryAttempt[] }) {
               >
                 HTTP {a.httpStatus}
               </span>
-              <span className="font-mono text-xs text-zinc-500">
+              <span className="font-mono text-xs text-zinc-400">
                 {a.latencyMs}ms
               </span>
             </div>
-            <p className="mt-0.5 font-mono text-xs text-zinc-500 truncate">
+            <p className="mt-0.5 font-mono text-xs text-zinc-400 truncate">
               {a.url}
             </p>
             {a.error && (
               <p className="mt-1 text-xs text-red-400 truncate">{a.error}</p>
             )}
-            <p className="mt-0.5 text-xs text-zinc-500">
+            <p className="mt-0.5 text-xs text-zinc-400">
               {fmtTimeWithSeconds(a.timestamp)}
             </p>
           </div>
@@ -454,7 +454,7 @@ function EventDrawer({
           className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-            <p className="font-mono text-sm text-zinc-500">Loading event…</p>
+            <p className="font-mono text-sm text-zinc-400">Loading event…</p>
             <button
               ref={closeButtonRef}
               type="button"
@@ -493,7 +493,7 @@ function EventDrawer({
             <p className="font-mono text-sm font-medium text-zinc-200">
               {event.type}
             </p>
-            <p className="mt-0.5 font-mono text-xs text-zinc-500">{event.id}</p>
+            <p className="mt-0.5 font-mono text-xs text-zinc-400">{event.id}</p>
           </div>
           <button
             ref={closeButtonRef}
@@ -512,13 +512,13 @@ function EventDrawer({
               processed. None of them implies another. */}
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Received</p>
+              <p className="text-xs text-zinc-400">Received</p>
               <p className="mt-1 text-xs text-zinc-300">
                 {fmtTimeWithSeconds(event.timestamp)}
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Verified</p>
+              <p className="text-xs text-zinc-400">Verified</p>
               <p
                 className={`mt-1 text-xs ${verificationChip(event).className}`}
               >
@@ -526,16 +526,16 @@ function EventDrawer({
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Forwarded</p>
+              <p className="text-xs text-zinc-400">Forwarded</p>
               <div className="mt-1">
                 <Badge status={event.status} />
               </div>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Processed</p>
+              <p className="text-xs text-zinc-400">Processed</p>
               <p
                 className={`mt-1 text-xs ${
-                  event.processed === true ? "text-zinc-300" : "text-zinc-500"
+                  event.processed === true ? "text-zinc-300" : "text-zinc-400"
                 }`}
                 title={
                   event.processed === true
@@ -553,24 +553,24 @@ function EventDrawer({
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Resource</p>
+              <p className="text-xs text-zinc-400">Resource</p>
               <p className="mt-1 font-mono text-xs text-zinc-300">
                 {event.resourceType}
               </p>
-              <p className="font-mono text-xs text-zinc-500 truncate">
+              <p className="font-mono text-xs text-zinc-400 truncate">
                 {event.resourceId}
               </p>
             </div>
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Retries</p>
+              <p className="text-xs text-zinc-400">Retries</p>
               <p
-                className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
+                className={`mt-1 font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
               >
                 {event.retries} {event.retries === 1 ? "retry" : "retries"}
               </p>
             </div>
             <div className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">Signature</p>
+              <p className="text-xs text-zinc-400">Signature</p>
               <p
                 className={`mt-1 text-xs ${verificationChip(event).className}`}
               >
@@ -606,7 +606,7 @@ function EventDrawer({
 
           {/* Delivery timeline */}
           <section>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
               Delivery attempts ({event.attempts.length})
             </h3>
             <AttemptTimeline attempts={event.attempts} />
@@ -615,7 +615,7 @@ function EventDrawer({
           {/* Payload */}
           <section>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
                 Payload
               </h3>
               <div className="flex items-center gap-1.5">
@@ -699,7 +699,7 @@ function EventDrawer({
                   ? "Asking PayPal…"
                   : "Re-verify signature"}
               </button>
-              <p className="mt-2 text-center text-xs text-zinc-500">
+              <p className="mt-2 text-center text-xs text-zinc-400">
                 {reverifyMessage ||
                   "Asks PayPal's verify-webhook-signature about this delivery again. Forwarding stays off until PayPal answers — a manual retry can never stand in for verification."}
               </p>
@@ -732,7 +732,7 @@ function EventDrawer({
                       ? "Forwarding…"
                       : "Retry forward"}
               </button>
-              <p className="mt-2 text-center text-xs text-zinc-500">
+              <p className="mt-2 text-center text-xs text-zinc-400">
                 {retryRefused
                   ? "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
                   : "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."}
@@ -814,14 +814,14 @@ function AddEndpointForm() {
           aria-label="New endpoint URL"
           required
           autoFocus
-          className="w-72 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:border-zinc-500"
+          className="w-72 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-400 outline-none transition-colors focus:border-zinc-500"
         />
         {error && (
           <p className="max-w-72 break-words text-[11px] text-red-400">
             {error}
           </p>
         )}
-        <p className="text-[11px] text-zinc-500">
+        <p className="text-[11px] text-zinc-400">
           Subscribes to Studio&apos;s tracked event catalogue
         </p>
       </div>
@@ -838,7 +838,7 @@ function AddEndpointForm() {
           setOpen(false);
           setError(null);
         }}
-        className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+        className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
       >
         Cancel
       </button>
@@ -954,9 +954,9 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
 
       {/* Footer */}
       <div className="mt-3 flex items-center justify-between">
-        <p className="font-mono text-xs text-zinc-500">{endpoint.id}</p>
+        <p className="font-mono text-xs text-zinc-400">{endpoint.id}</p>
         {isActive && (
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             Stop the tunnel to remove this endpoint.
           </p>
         )}
@@ -1055,7 +1055,7 @@ export function WebhooksClient({
         <div className="flex items-start justify-between">
           <div>
             <h1 className="text-xl font-semibold text-zinc-50">Webhooks</h1>
-            <p className="mt-1 text-sm text-zinc-500">
+            <p className="mt-1 text-sm text-zinc-400">
               Registered endpoints and recent delivery events.
             </p>
           </div>
@@ -1130,19 +1130,19 @@ export function WebhooksClient({
         {/* Stats */}
         <div className="grid grid-cols-4 gap-4">
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-            <p className="text-xs text-zinc-500">Total Events</p>
+            <p className="text-xs text-zinc-400">Total Events</p>
             <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
               {total}
             </p>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-            <p className="text-xs text-zinc-500">Delivered</p>
+            <p className="text-xs text-zinc-400">Delivered</p>
             <p className="mt-2 font-mono text-2xl font-semibold text-green-400">
               {delivered}
             </p>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-            <p className="text-xs text-zinc-500">Failed</p>
+            <p className="text-xs text-zinc-400">Failed</p>
             <p
               className={`mt-2 font-mono text-2xl font-semibold ${failed > 0 ? "text-red-400" : "text-zinc-50"}`}
             >
@@ -1153,7 +1153,7 @@ export function WebhooksClient({
             className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
             title="Deliveries Studio refused to forward because they failed signature verification. Not handler failures — your app never saw them."
           >
-            <p className="text-xs text-zinc-500">Blocked</p>
+            <p className="text-xs text-zinc-400">Blocked</p>
             <p
               className={`mt-2 font-mono text-2xl font-semibold ${blocked > 0 ? "text-orange-400" : "text-zinc-50"}`}
             >
@@ -1172,11 +1172,11 @@ export function WebhooksClient({
             <section>
               <div className="mb-3 flex items-start justify-between gap-4">
                 <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                  <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
                     Endpoints ({endpoints.length})
                   </h2>
                   {activeTunnelWebhookId && (
-                    <p className="mt-1 text-xs text-zinc-500">
+                    <p className="mt-1 text-xs text-zinc-400">
                       Active tunnel endpoint is protected and cannot be deleted.
                     </p>
                   )}
@@ -1205,11 +1205,11 @@ export function WebhooksClient({
             {/* Event feed */}
             <section>
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
                   Event Feed
                 </h2>
                 <span
-                  className="text-xs text-zinc-500"
+                  className="text-xs text-zinc-400"
                   title={
                     acceptanceRate === null
                       ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Sandbox to measure your handler."
@@ -1230,22 +1230,22 @@ export function WebhooksClient({
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-zinc-800">
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                           Event type
                         </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                           Resource ID
                         </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                           Status
                         </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                           Retries
                         </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                           Timestamp
                         </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-500" />
+                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-800">
@@ -1310,7 +1310,7 @@ export function WebhooksClient({
                             {event.verification === "unverified" &&
                               !isSyntheticEvent(event.id) && (
                                 <span
-                                  className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-500"
+                                  className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
                                   title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
                                 >
                                   unverified
@@ -1318,7 +1318,7 @@ export function WebhooksClient({
                               )}
                           </td>
                           <td className="px-5 py-4">
-                            <span className="font-mono text-xs text-zinc-500">
+                            <span className="font-mono text-xs text-zinc-400">
                               {event.resourceId}
                             </span>
                           </td>
@@ -1327,16 +1327,16 @@ export function WebhooksClient({
                           </td>
                           <td className="px-5 py-4">
                             <span
-                              className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-500"}`}
+                              className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
                             >
                               {event.retries}
                             </span>
                           </td>
-                          <td className="px-5 py-4 text-xs text-zinc-500">
+                          <td className="px-5 py-4 text-xs text-zinc-400">
                             {fmtTimeWithSeconds(event.timestamp)}
                           </td>
                           <td className="px-5 py-4">
-                            <span className="text-xs text-zinc-500 group-hover:text-zinc-400">
+                            <span className="text-xs text-zinc-400 group-hover:text-zinc-400">
                               <IconChevron open={false} />
                             </span>
                           </td>

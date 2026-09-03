@@ -47,7 +47,7 @@ function RunRow({ run }: { run: SyncRun }) {
       <td className="px-5 py-4 text-xs text-zinc-400">
         {fmtDateTimeFull(run.startedAt)}
       </td>
-      <td className="px-5 py-4 font-mono text-xs text-zinc-500">
+      <td className="px-5 py-4 font-mono text-xs text-zinc-400">
         {fmtDuration(run.startedAt, run.finishedAt)}
       </td>
       <td className="px-5 py-4">
@@ -67,12 +67,12 @@ function RunRow({ run }: { run: SyncRun }) {
                 </span>
               ),
             )}
-            <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-500">
+            <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
               Total: {total}
             </span>
           </div>
         ) : run.success ? (
-          <span className="font-mono text-xs text-zinc-500">—</span>
+          <span className="font-mono text-xs text-zinc-400">—</span>
         ) : (
           <span className="font-mono text-xs text-red-400">
             {run.error ?? "Unknown error"}
@@ -100,7 +100,7 @@ export default async function SyncHistoryPage() {
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sync History</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           A log of every sync run — when it happened, what was fetched, and
           whether it succeeded.
         </p>
@@ -132,7 +132,7 @@ export default async function SyncHistoryPage() {
 
       {/* Current data snapshot */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Current snapshot
         </h2>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -141,13 +141,13 @@ export default async function SyncHistoryPage() {
               key={m.dataType}
               className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
             >
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 {DATA_TYPE_LABELS[m.dataType]}
               </p>
               <p className="mt-1 font-mono text-xl font-semibold text-zinc-50">
                 {m.recordCount.toLocaleString()}
               </p>
-              <p className="mt-0.5 text-xs text-zinc-500">
+              <p className="mt-0.5 text-xs text-zinc-400">
                 {m.lastSynced
                   ? `Last: ${fmtDateTimeFull(m.lastSynced)}`
                   : "Never synced"}
@@ -159,7 +159,7 @@ export default async function SyncHistoryPage() {
 
       {/* Run history table */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Run history
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -167,16 +167,16 @@ export default async function SyncHistoryPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Status
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Started
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Duration
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Result
                   </th>
                 </tr>
@@ -196,7 +196,7 @@ export default async function SyncHistoryPage() {
             </table>
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-500">{runs.length} runs recorded</p>
+            <p className="text-xs text-zinc-400">{runs.length} runs recorded</p>
           </div>
         </div>
       </section>

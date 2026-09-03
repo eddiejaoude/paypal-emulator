@@ -41,7 +41,7 @@ const LABEL: Record<CustomerTimelineEvent["color"], string> = {
 };
 
 const KIND_PILL: Record<CustomerTimelineEvent["kind"], string> = {
-  payment: "border-zinc-800   bg-zinc-900   text-zinc-500",
+  payment: "border-zinc-800   bg-zinc-900   text-zinc-400",
   subscription: "border-blue-900/60  bg-blue-950/30  text-blue-500",
   webhook: "border-purple-900/60 bg-purple-950/30 text-purple-500",
 };
@@ -105,7 +105,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-8 p-8">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-xs text-zinc-500">
+      <div className="flex items-center gap-2 text-xs text-zinc-400">
         <Link
           href="/dashboard/customers"
           className="hover:text-zinc-400 transition-colors"
@@ -130,7 +130,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             {activeSubscriptions.length > 0 && <Badge status="ACTIVE" />}
           </div>
 
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-400">
             Customer since {fmtDate(customer.firstSeen)}
             {lastActive && lastActive !== customer.firstSeen && (
               <> · Last active {fmtDate(lastActive)}</>
@@ -140,7 +140,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
             <a
               href={`mailto:${email}`}
-              className="flex items-center gap-1.5 text-zinc-500 hover:text-zinc-300 transition-colors"
+              className="flex items-center gap-1.5 text-zinc-400 hover:text-zinc-300 transition-colors"
             >
               <svg
                 width="13"
@@ -169,7 +169,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             </a>
 
             {activePlanNames.length > 0 && (
-              <span className="flex items-center gap-1.5 text-zinc-500">
+              <span className="flex items-center gap-1.5 text-zinc-400">
                 <svg
                   width="13"
                   height="13"
@@ -230,10 +230,10 @@ export default async function CustomerDetailPage({ params }: PageProps) {
       {/* Timeline */}
       <section>
         <div className="mb-4 flex items-center gap-3">
-          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Timeline
           </h2>
-          <span className="font-mono text-[10px] text-zinc-500">
+          <span className="font-mono text-[10px] text-zinc-400">
             {timeline.length} events
           </span>
         </div>
@@ -291,7 +291,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
                       {/* Timestamp */}
                       <span
-                        className="flex-shrink-0 font-mono text-[11px] text-zinc-500"
+                        className="flex-shrink-0 font-mono text-[11px] text-zinc-400"
                         title={ev.timestamp}
                       >
                         {fmtDateTimeMedium(ev.timestamp)}
@@ -301,7 +301,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     {/* Detail */}
                     {ev.detail && (
                       <p
-                        className="mt-0.5 font-mono text-xs text-zinc-500 truncate"
+                        className="mt-0.5 font-mono text-xs text-zinc-400 truncate"
                         title={ev.detail}
                       >
                         {ev.detail}
@@ -317,7 +317,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Payments */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Payments
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -325,19 +325,19 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Payment ID
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Status
                   </th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                     Amount
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Type
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Date
                   </th>
                 </tr>
@@ -388,7 +388,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                       </span>
                     </td>
                     <td
-                      className="px-5 py-4 text-xs text-zinc-500"
+                      className="px-5 py-4 text-xs text-zinc-400"
                       title={fmtDateTimeMedium(payment.createdAt)}
                     >
                       {fmtDate(payment.createdAt)}
@@ -399,11 +399,11 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             </table>
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               {customer.payments.length} payments
             </p>
             {customer.spend.length > 0 && (
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 Total:{" "}
                 <span className="text-zinc-400">
                   {fmtCurrencyList(customer.spend)}
@@ -416,7 +416,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Subscriptions */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Subscriptions
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -424,22 +424,22 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Subscription ID
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Plan
                   </th>
-                  <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                     Amount
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Status
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Started
                   </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                     Next billing
                   </th>
                 </tr>
@@ -472,7 +472,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                         <p className="text-xs font-medium text-zinc-300">
                           {sub.planName}
                         </p>
-                        <p className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                        <p className="mt-0.5 font-mono text-[10px] text-zinc-400">
                           {sub.planId}
                         </p>
                       </div>
@@ -483,10 +483,10 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                     </td>
-                    <td className="px-5 py-4 text-xs text-zinc-500">
+                    <td className="px-5 py-4 text-xs text-zinc-400">
                       {fmtDate(sub.createdAt)}
                     </td>
-                    <td className="px-5 py-4 text-xs text-zinc-500">
+                    <td className="px-5 py-4 text-xs text-zinc-400">
                       {sub.nextBillingDate === "—"
                         ? "—"
                         : fmtDate(sub.nextBillingDate)}
@@ -497,7 +497,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             </table>
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               {customer.subscriptions.length} subscription
               {customer.subscriptions.length !== 1 ? "s" : ""}
               {activeSubscriptions.length > 0 &&

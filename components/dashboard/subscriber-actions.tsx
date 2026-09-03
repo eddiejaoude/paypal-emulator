@@ -117,7 +117,7 @@ export function SubscriberActions({
   if (status === "CANCELLED") {
     return (
       <span
-        className="text-[11px] text-zinc-500"
+        className="text-[11px] text-zinc-400"
         title="Cancellation is terminal"
       >
         cancelled
