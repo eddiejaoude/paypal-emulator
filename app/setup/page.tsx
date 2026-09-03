@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { copyLabel, useCopied } from "@/components/ui/copy-button";
+import { IconStudioMark } from "@/components/ui/icons";
 import type { SyncStatus } from "@/app/api/studio/sync-status/route";
 import {
   credentialLooksPlausible,
@@ -533,21 +534,10 @@ export default function SetupPage() {
         {/* Header bar */}
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-6 w-6 items-center justify-center rounded bg-zinc-50">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-label="PayPal Studio"
-              >
-                <path d="M7 4h7a6 6 0 0 1 0 12H9l-2 8H4L7 4Z" fill="#09090b" />
-                <path
-                  d="M10 10h4a3 3 0 0 1 0 6h-3l-1 4H7l3-10Z"
-                  fill="#09090b"
-                  opacity="0.4"
-                />
-              </svg>
+            {/* Studio's own mark, same as the rail's — the first screen a new
+                developer sees must not echo PayPal's logo (#100). */}
+            <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
+              <IconStudioMark />
             </div>
             <span className="text-sm font-semibold text-zinc-50">
               PayPal Studio

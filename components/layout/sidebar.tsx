@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
+import { IconStudioMark } from "@/components/ui/icons";
 import type { ActivityItem } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -466,29 +467,8 @@ function SidebarPanel({
     <>
       {/* Logo */}
       <div className="flex h-14 items-center gap-2.5 border-b border-zinc-800 px-4">
-        <div className="flex h-6 w-6 items-center justify-center rounded bg-zinc-800 border border-zinc-700">
-          {/* >_ terminal prompt — neutral dev tool mark, no trademark conflicts */}
-          <svg
-            width="14"
-            height="10"
-            viewBox="0 0 14 10"
-            fill="none"
-            aria-label="PayPal Studio"
-          >
-            <path
-              d="M1 2l3.5 3L1 8"
-              stroke="#e4e4e7"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M7 8h6"
-              stroke="#e4e4e7"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
+        <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
+          <IconStudioMark />
         </div>
         <span className="text-sm font-semibold tracking-tight text-zinc-50">
           PayPal Studio
