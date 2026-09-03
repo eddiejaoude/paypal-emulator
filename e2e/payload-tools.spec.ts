@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { mintToken } from "./support/api";
 
 /**
  * Payload tooling: "Copy TS type" and "Download fixture" in the webhook
@@ -60,11 +61,14 @@ test.describe("API Requests inspector", () => {
     request,
   }) => {
     // Record a request through the proxy with a distinctive query string so
-    // this test finds ITS row regardless of what other specs recorded.
+    // this test finds ITS row regardless of what other specs recorded. The
+    // bearer is a real emulator token — the emulator authenticates like
+    // PayPal — and it is exactly what must never reach the clipboard.
+    const token = await mintToken(request);
     const res = await request.post(
       "/api/paypal/v2/checkout/orders?e2e-curl=1",
       {
-        headers: { Authorization: "Bearer E2E-CURL-SECRET-TOKEN" },
+        headers: { Authorization: `Bearer ${token}` },
         data: {
           intent: "CAPTURE",
           purchase_units: [
@@ -94,7 +98,7 @@ test.describe("API Requests inspector", () => {
     expect(clip).toContain("Authorization: Bearer $PAYPAL_ACCESS_TOKEN");
     expect(clip).toContain('"value":"12.34"');
     // The real (already-redacted) credential never appears
-    expect(clip).not.toContain("E2E-CURL-SECRET-TOKEN");
+    expect(clip).not.toContain(token);
     expect(clip).not.toContain("••");
   });
 });

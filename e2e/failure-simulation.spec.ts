@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Magic-amount failure simulation and PayPal-Request-Id idempotency — the
@@ -12,6 +13,7 @@ async function createApprovedOrder(
   amount: string,
 ): Promise<string> {
   const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
@@ -24,8 +26,10 @@ async function createApprovedOrder(
   return id;
 }
 
-function capture(request: APIRequestContext, orderId: string) {
-  return request.post(`${MOCK}/v2/checkout/orders/${orderId}/capture`);
+async function capture(request: APIRequestContext, orderId: string) {
+  return request.post(`${MOCK}/v2/checkout/orders/${orderId}/capture`, {
+    headers: await authed(request),
+  });
 }
 
 test.describe("Failure simulation — magic amounts", () => {
@@ -126,7 +130,7 @@ test.describe("PayPal-Request-Id idempotency", () => {
     };
 
     const first = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: { "PayPal-Request-Id": requestId },
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
     expect(first.status()).toBe(201);
@@ -134,7 +138,7 @@ test.describe("PayPal-Request-Id idempotency", () => {
     const original = (await first.json()) as { id: string };
 
     const replay = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: { "PayPal-Request-Id": requestId },
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
     expect(replay.status()).toBe(201);
@@ -144,7 +148,10 @@ test.describe("PayPal-Request-Id idempotency", () => {
 
     // A different id is a different request — new order.
     const fresh = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: { "PayPal-Request-Id": `${requestId}-other` },
+      headers: {
+        ...(await authed(request)),
+        "PayPal-Request-Id": `${requestId}-other`,
+      },
       data,
     });
     const freshOrder = (await fresh.json()) as { id: string };
@@ -157,7 +164,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
 
     const first = await request.post(
       `${MOCK}/v2/checkout/orders/${orderId}/capture`,
-      { headers: { "PayPal-Request-Id": requestId } },
+      {
+        headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+      },
     );
     expect(first.status()).toBe(201);
 
@@ -165,7 +174,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
     // returns the original 201 instead of re-executing.
     const replay = await request.post(
       `${MOCK}/v2/checkout/orders/${orderId}/capture`,
-      { headers: { "PayPal-Request-Id": requestId } },
+      {
+        headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+      },
     );
     expect(replay.status()).toBe(201);
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
@@ -176,6 +187,7 @@ test.describe("PayPal-Request-Id idempotency", () => {
   }) => {
     // 422 (business validation) IS cached: replaying returns the same error.
     const unapproved = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "33.00" } }],
@@ -185,12 +197,12 @@ test.describe("PayPal-Request-Id idempotency", () => {
     const errId = `e2e-idem-422-${Date.now()}`;
     const err = await request.post(
       `${MOCK}/v2/checkout/orders/${unapprovedId}/capture`,
-      { headers: { "PayPal-Request-Id": errId } },
+      { headers: { ...(await authed(request)), "PayPal-Request-Id": errId } },
     );
     expect(err.status()).toBe(422);
     const errReplay = await request.post(
       `${MOCK}/v2/checkout/orders/${unapprovedId}/capture`,
-      { headers: { "PayPal-Request-Id": errId } },
+      { headers: { ...(await authed(request)), "PayPal-Request-Id": errId } },
     );
     expect(errReplay.status()).toBe(422);
     expect(errReplay.headers()["x-studio-idempotent-replay"]).toBe("1");
@@ -201,12 +213,22 @@ test.describe("PayPal-Request-Id idempotency", () => {
     const rlRequestId = `e2e-idem-429-${Date.now()}`;
     const rl = await request.post(
       `${MOCK}/v2/checkout/orders/${rateLimitedId}/capture`,
-      { headers: { "PayPal-Request-Id": rlRequestId } },
+      {
+        headers: {
+          ...(await authed(request)),
+          "PayPal-Request-Id": rlRequestId,
+        },
+      },
     );
     expect(rl.status()).toBe(429);
     const rlRetry = await request.post(
       `${MOCK}/v2/checkout/orders/${rateLimitedId}/capture`,
-      { headers: { "PayPal-Request-Id": rlRequestId } },
+      {
+        headers: {
+          ...(await authed(request)),
+          "PayPal-Request-Id": rlRequestId,
+        },
+      },
     );
     expect(rlRetry.status()).toBe(201);
     expect(rlRetry.headers()["x-studio-idempotent-replay"]).toBeUndefined();

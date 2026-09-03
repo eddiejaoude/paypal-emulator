@@ -4,6 +4,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * The buyer approval interstitial: browsers opening an order's approve link
@@ -36,6 +37,7 @@ async function createOrder(
   applicationContext?: Record<string, string>,
 ): Promise<{ id: string; approveUrl: string }> {
   const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: "55.00" } }],
@@ -79,6 +81,7 @@ test.describe("Buyer approval page", () => {
     // The approval is real — capture now succeeds
     const capture = await request.post(
       `${MOCK}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
   });
@@ -101,6 +104,7 @@ test.describe("Buyer approval page", () => {
     // Nothing was approved — the onCancel case a handler must survive
     const capture = await request.post(
       `${MOCK}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(422);
     const body = (await capture.json()) as {
@@ -122,7 +126,9 @@ test.describe("Buyer approval page", () => {
       });
     });
 
-    const order = await request.get(`${MOCK}/v2/checkout/orders/${id}`);
+    const order = await request.get(`${MOCK}/v2/checkout/orders/${id}`, {
+      headers: await authed(request),
+    });
     expect(((await order.json()) as { status: string }).status).toBe(
       "APPROVED",
     );
@@ -145,6 +151,7 @@ test.describe("Buyer approval page", () => {
 
     const capture = await request.post(
       `${MOCK}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
   });
@@ -154,6 +161,7 @@ test.describe("Buyer approval page", () => {
     request,
   }) => {
     const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      headers: await authed(request),
       data: {
         plan_id: "P-7K23456789",
         subscriber: { email_address: "approval-page@test.example.com" },
@@ -169,7 +177,9 @@ test.describe("Buyer approval page", () => {
     await page.getByRole("button", { name: "Approve payment" }).click();
     await expect(page.getByText("Subscription approved")).toBeVisible();
 
-    const get = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`);
+    const get = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
     expect(((await get.json()) as { status: string }).status).toBe("ACTIVE");
   });
 });

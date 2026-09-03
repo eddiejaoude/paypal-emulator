@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { FAKE_PAYPAL_URL, SINK_URL, TUNNEL_PORT } from "./support/ports";
+import { authed } from "./support/api";
 
 /**
  * Poll-mode relay: the relay mode dropdown on the tunnel chip, the honest
@@ -104,7 +105,10 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     // Untampered: the proxy answers locally, marked as Studio-verified
     const ok = await request.post(
       "/api/paypal/v1/notifications/verify-webhook-signature",
-      { data: { ...base, webhook_event: event } },
+      {
+        headers: await authed(request),
+        data: { ...base, webhook_event: event },
+      },
     );
     expect(ok.status()).toBe(200);
     expect(ok.headers()["x-studio-verified-by"]).toBe("studio-poll-signature");
@@ -117,6 +121,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     const tampered = await request.post(
       "/api/paypal/v1/notifications/verify-webhook-signature",
       {
+        headers: await authed(request),
         data: {
           ...base,
           webhook_event: {
@@ -138,6 +143,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     const res = await request.post(
       "/api/paypal/v1/notifications/verify-webhook-signature",
       {
+        headers: await authed(request),
         data: {
           auth_algo: "SHA256withRSA",
           webhook_id: "any",

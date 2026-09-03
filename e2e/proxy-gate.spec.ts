@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * The host gate (proxy.ts), the webhook route's fail-closed rule, and the
@@ -79,7 +80,7 @@ test.describe("Cross-origin drive-by guard", () => {
     request,
   }) => {
     const res = await request.post("/api/mock/v2/checkout/orders", {
-      headers: { origin: DRIVE_BY_ORIGIN },
+      headers: { ...(await authed(request)), origin: DRIVE_BY_ORIGIN },
       data: ORDER_BODY,
     });
     expect(res.status()).toBe(403);
@@ -91,7 +92,7 @@ test.describe("Cross-origin drive-by guard", () => {
     request,
   }) => {
     const res = await request.post("/api/paypal/v2/checkout/orders", {
-      headers: { origin: DRIVE_BY_ORIGIN },
+      headers: { ...(await authed(request)), origin: DRIVE_BY_ORIGIN },
       data: ORDER_BODY,
     });
     expect(res.status()).toBe(403);
@@ -132,11 +133,13 @@ test.describe("Cross-origin drive-by guard", () => {
     // PayPal's SDKs, curl and Studio's own client send no Origin — the gate
     // must cost them nothing.
     const emulator = await request.post("/api/mock/v2/checkout/orders", {
+      headers: await authed(request),
       data: ORDER_BODY,
     });
     expect(emulator.status()).toBe(201);
 
     const proxied = await request.post("/api/paypal/v2/checkout/orders", {
+      headers: await authed(request),
       data: ORDER_BODY,
     });
     expect(proxied.status()).toBe(201);
@@ -153,7 +156,7 @@ test.describe("Cross-origin drive-by guard", () => {
     baseURL,
   }) => {
     const res = await request.post("/api/mock/v2/checkout/orders", {
-      headers: { origin: baseURL as string },
+      headers: { ...(await authed(request)), origin: baseURL as string },
       data: ORDER_BODY,
     });
     expect(res.status()).toBe(201);
@@ -164,7 +167,7 @@ test.describe("Cross-origin drive-by guard", () => {
     // request's own Host header — a DNS-rebinding page controls both, so a
     // "do they match?" check would wave it through.
     const res = await request.post("/api/mock/v2/checkout/orders", {
-      headers: { origin: "http://127.0.0.1:5173" },
+      headers: { ...(await authed(request)), origin: "http://127.0.0.1:5173" },
       data: ORDER_BODY,
     });
     expect(res.status()).toBe(201);
@@ -172,7 +175,10 @@ test.describe("Cross-origin drive-by guard", () => {
 
   test("a localhost-prefixed origin does not pass", async ({ request }) => {
     const res = await request.post("/api/mock/v2/checkout/orders", {
-      headers: { origin: "http://localhost.evil.example.com" },
+      headers: {
+        ...(await authed(request)),
+        origin: "http://localhost.evil.example.com",
+      },
       data: ORDER_BODY,
     });
     expect(res.status()).toBe(403);
@@ -184,7 +190,7 @@ test.describe("Cross-origin drive-by guard", () => {
     // so the gate's fail-closed branch is what refuses it — locked here so a
     // future "be lenient about unparseable Origins" tweak cannot open it.
     const res = await request.post("/api/mock/v2/checkout/orders", {
-      headers: { origin: "null" },
+      headers: { ...(await authed(request)), origin: "null" },
       data: ORDER_BODY,
     });
     expect(res.status()).toBe(403);

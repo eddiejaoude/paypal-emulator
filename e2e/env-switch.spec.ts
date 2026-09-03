@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * The headline guarantee of per-environment database files: switching modes is
@@ -36,6 +37,7 @@ async function createSubscriber(
   email: string,
 ): Promise<string> {
   const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+    headers: await authed(request),
     data: { plan_id: "P-7K23456789", subscriber: { email_address: email } },
   });
   expect(res.status()).toBe(201);

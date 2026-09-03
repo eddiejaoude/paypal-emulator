@@ -8,10 +8,10 @@ All served under your emulator base (`/api/mock`, or `/api/paypal` through the [
 
 | Endpoint                                          | Behaviour                                                                                                                                                                                                          |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /v1/oauth2/token`                           | Issues a fake bearer token (`expires_in: 32400`, like production)                                                                                                                                                  |
+| `POST /v1/oauth2/token`                           | Exchanges Basic-auth client credentials (`grant_type=client_credentials`) for a bearer token (`expires_in: 32400`, like production); a missing Basic header → `401 invalid_client`, a wrong/absent grant → `400`   |
 | `POST /v2/checkout/orders`                        | Creates an order (`intent` CAPTURE or AUTHORIZE); returns `self`/`approve`/`capture` links                                                                                                                         |
 | `GET /v2/checkout/orders/{id}`                    | Wire-faithful status: refunded and authorized orders read `COMPLETED`, with captures/authorizations attached                                                                                                       |
-| `POST /v2/checkout/orders/{id}/capture`           | Requires buyer approval first — else `422 ORDER_NOT_APPROVED`; double capture → `422 ORDER_ALREADY_CAPTURED`; AUTHORIZE-intent orders → `422 UNSUPPORTED_INTENT`                                                   |
+| `POST /v2/checkout/orders/{id}/capture`           | Requires buyer approval first — else `422 ORDER_NOT_APPROVED`; double capture → `422 ORDER_ALREADY_CAPTURED`; AUTHORIZE-intent orders → `422 ACTION_DOES_NOT_MATCH_INTENT`                                         |
 | `POST /v2/checkout/orders/{id}/authorize`         | AUTHORIZE intent only; returns `authorizations[0]` with a deterministic id (`ORD-X → AUTH-X`) and a 29-day expiry                                                                                                  |
 | `POST /v2/payments/authorizations/{id}/capture`   | Returns a Capture object; the capture chains into refunds. Voided → `422 AUTHORIZATION_VOIDED`                                                                                                                     |
 | `POST /v2/payments/authorizations/{id}/void`      | `204 No Content`; captured → `422 PREVIOUSLY_CAPTURED`                                                                                                                                                             |
@@ -25,8 +25,30 @@ Deterministic ids tie everything together: order `ORD-X` yields capture `CAP-X` 
 
 ## What the emulator accepts
 
-The emulator serves server-side integrations, so it refuses the two shapes a
-web page can use to drive it from the browser:
+The emulator holds requests to the same contract real PayPal does, so an integration that passes offline passes in sandbox — and one that would 401 or 400 in sandbox fails here first, where you can see why.
+
+### Authentication
+
+Every endpoint is bearer-authenticated, exactly as PayPal's is. Exchange your client credentials at `POST /v1/oauth2/token` (Basic auth, `grant_type=client_credentials`) and send the returned token as `Authorization: Bearer <token>` on every other call.
+
+- A missing, unknown, or expired token gets `401 AUTHENTICATION_FAILURE` — including on reads and on routes that would otherwise 404, so a build with no token exchange at all fails on its very first call instead of surprising you in sandbox. Offline the credentials themselves are not checked (there is no account behind them); the exchange still has to happen.
+- The only two exemptions match production: `POST /v1/oauth2/token` (that is where you get the token) and `GET /approve` (the buyer follows that link, and the buyer has no merchant credentials).
+
+### Request validation
+
+Under-specified requests are refused with PayPal's `400 INVALID_REQUEST`, whose `details[]` name each offending field (`{ field, location: "body", issue, description }`) with the machine-readable `issue` your code branches on — `MISSING_REQUIRED_PARAMETER`, `INVALID_PARAMETER_VALUE`, or `INVALID_PARAMETER_SYNTAX` — plus an `information_link`. The emulator will not invent a default for something PayPal requires:
+
+- **Create order** — `intent` (CAPTURE or AUTHORIZE) and at least one `purchase_units[]`, each with an `amount.value` (a numeric string, ≤ 2 decimals) and an ISO-4217 `amount.currency_code`.
+- **Create plan** — `product_id`, `name`, a non-empty `billing_cycles[]` with a `sequence` on every cycle, and `payment_preferences`.
+- **Suspend / cancel subscription** — a `reason` (activate needs none).
+- **Create webhook endpoint** — a `url` and a non-empty `event_types[]`.
+- **Verify webhook signature** — all seven fields (`auth_algo`, `cert_url`, `transmission_id`, `transmission_sig`, `transmission_time`, `webhook_id`, `webhook_event`); a call missing any of them is a call that could never pass, so it is refused rather than answered `SUCCESS`.
+
+Business-rule refusals use PayPal's other envelopes: a wrong intent for the endpoint is `422 ACTION_DOES_NOT_MATCH_INTENT`, an unknown id is `404 RESOURCE_NOT_FOUND` with `INVALID_RESOURCE_ID`, and every error carries a `debug_id` and an `information_link`.
+
+### From a browser
+
+The emulator serves server-side integrations, so it refuses the two shapes a web page can use to drive it from the browser:
 
 - A request carrying a **non-loopback `Origin`** header gets `403 STUDIO_FORBIDDEN_ORIGIN`. Browsers attach `Origin` to every cross-origin request; PayPal's SDKs, curl and your server don't send one at all, so nothing legitimate notices.
 - A mutation **carrying a body** must send `Content-Type: application/json`, or it gets `415 UNSUPPORTED_MEDIA_TYPE`. Bodyless calls (capture, void, full refund) are unaffected, and `POST /v1/oauth2/token` keeps PayPal's form encoding.

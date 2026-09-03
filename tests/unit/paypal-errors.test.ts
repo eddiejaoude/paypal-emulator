@@ -54,13 +54,13 @@ describe("explainPayPalError", () => {
         details: [
           { issue: "ORDER_NOT_APPROVED" },
           { issue: "ORDER_NOT_APPROVED" },
-          { issue: "UNSUPPORTED_INTENT" },
+          { issue: "ACTION_DOES_NOT_MATCH_INTENT" },
         ],
       }),
     );
     expect(out.map((e) => e.code)).toEqual([
       "ORDER_NOT_APPROVED",
-      "UNSUPPORTED_INTENT",
+      "ACTION_DOES_NOT_MATCH_INTENT",
     ]);
   });
 
@@ -88,17 +88,20 @@ describe("explainPayPalError", () => {
 
   it("covers every business-validation code the emulator can emit", () => {
     const emulatorIssues = [
+      "ACTION_DOES_NOT_MATCH_INTENT",
       "AUTHORIZATION_ALREADY_CAPTURED",
       "AUTHORIZATION_VOIDED",
       "CAPTURE_FULLY_REFUNDED",
       "DISPUTE_ALREADY_RESOLVED",
       "INSTRUMENT_DECLINED",
+      "INVALID_PARAMETER_SYNTAX",
+      "INVALID_RESOURCE_ID",
+      "MISSING_REQUIRED_PARAMETER",
       "ORDER_ALREADY_AUTHORIZED",
       "ORDER_ALREADY_CAPTURED",
       "ORDER_NOT_APPROVED",
       "PREVIOUSLY_CAPTURED",
       "SUBSCRIPTION_STATUS_INVALID",
-      "UNSUPPORTED_INTENT",
     ];
     for (const issue of emulatorIssues) {
       const out = explainPayPalError(422, body({ details: [{ issue }] }));

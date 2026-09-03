@@ -59,25 +59,28 @@ function emulatorError(body: unknown): string {
 
 /**
  * What each lifecycle action means downstream: the status the subscriber
- * lands in, and the webhook PayPal fires for it. One table, so the status
- * mirrored in online mode and the event reported to the developer can never
- * drift apart.
+ * lands in, the webhook PayPal fires for it, and the `reason` sent with it
+ * (required on suspend and cancel). One table, so the status mirrored in
+ * online mode and the event reported to the developer can never drift apart.
  */
 const LIFECYCLE: Record<
   "suspend" | "cancel" | "activate",
-  { status: SubscriptionStatus; event: string }
+  { status: SubscriptionStatus; event: string; reason: string }
 > = {
   suspend: {
     status: "SUSPENDED",
     event: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+    reason: "Suspended from PayPal Studio",
   },
   cancel: {
     status: "CANCELLED",
     event: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
+    reason: "Cancelled from PayPal Studio",
   },
   activate: {
     status: "ACTIVE",
     event: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+    reason: "Reactivated from PayPal Studio",
   },
 };
 
@@ -88,11 +91,12 @@ async function lifecycleAction(
   try {
     if (await isOffline()) {
       // Dogfood the emulator's own endpoint — same guards and webhooks a
-      // developer's SDK call would hit.
+      // developer's SDK call would hit, including the `reason` PayPal
+      // requires on suspend and cancel (mirrors lib/paypal-api's defaults).
       const res = await handleEmulatorRequest(
         "POST",
         ["v1", "billing", "subscriptions", subscriptionId, action],
-        {},
+        { reason: LIFECYCLE[action].reason },
       );
       if (res.status !== 204) {
         return { success: false, error: emulatorError(res.body) };

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Handler coverage report — per-event-type verdicts on what the developer's
@@ -24,6 +25,7 @@ test.describe("Handler coverage", () => {
     // independent of which other specs ran first — the zero-state must hold
     // even when Studio HAS events, because it still has nowhere to send them.
     const create = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "21.00" } }],
@@ -31,7 +33,9 @@ test.describe("Handler coverage", () => {
     });
     const { id } = (await create.json()) as { id: string };
     await request.get(`${MOCK}/approve?token=${id}`);
-    await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`);
+    await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`, {
+      headers: await authed(request),
+    });
 
     await page.goto("/dashboard/webhooks");
     const section = page.locator("section", {

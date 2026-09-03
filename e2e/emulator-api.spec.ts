@@ -1,44 +1,63 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import {
+  MOCK,
+  approveOrder,
+  authed,
+  capture,
+  createOrder,
+  createSubscription,
+  mintToken,
+} from "./support/api";
 
 /**
  * The PayPal API emulator's contract — the create → approve → capture →
- * refund lifecycle, including the real-API error shapes it deliberately
- * reproduces (422 ORDER_NOT_APPROVED and friends).
+ * refund lifecycle, the OAuth gate in front of all of it, and the real-API
+ * error shapes it deliberately reproduces (401 AUTHENTICATION_FAILURE, 400
+ * INVALID_REQUEST, 422 ORDER_NOT_APPROVED and friends).
  */
 
-const MOCK = "/api/mock";
+const BASIC = Buffer.from("any-client:any-secret").toString("base64");
 
-interface OrderResponse {
-  id: string;
-  status: string;
-  links?: Array<{ rel: string; href: string }>;
+interface ErrorBody {
+  name: string;
+  message: string;
+  debug_id: string;
+  details?: Array<{
+    field?: string;
+    value?: string;
+    location?: string;
+    issue: string;
+    description?: string;
+  }>;
+  links?: Array<{ href: string; rel: string; method?: string }>;
 }
 
-async function createOrder(
-  request: APIRequestContext,
-  amount = "25.00",
-): Promise<OrderResponse> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(res.status()).toBe(201);
-  return (await res.json()) as OrderResponse;
+/** Every 400 the emulator emits carries the same envelope. */
+async function expectInvalidRequest(
+  res: { status(): number; json(): Promise<unknown> },
+  fields: Array<[field: string, issue: string]>,
+): Promise<ErrorBody> {
+  expect(res.status()).toBe(400);
+  const body = (await res.json()) as ErrorBody;
+  expect(body.name).toBe("INVALID_REQUEST");
+  expect(body.message).toBe(
+    "Request is not well-formed, syntactically incorrect, or violates schema.",
+  );
+  expect(body.debug_id).toBeTruthy();
+  expect(body.links?.[0].rel).toBe("information_link");
+  for (const [field, issue] of fields) {
+    expect(
+      body.details?.find((d) => d.field === field),
+      `${field} → ${issue}`,
+    ).toMatchObject({ field, location: "body", issue });
+  }
+  return body;
 }
 
-async function approveOrder(
-  request: APIRequestContext,
-  orderId: string,
-): Promise<void> {
-  const res = await request.get(`${MOCK}/approve?token=${orderId}`);
-  expect(res.status()).toBe(200);
-}
-
-test.describe("PayPal API emulator", () => {
-  test("OAuth token endpoint issues a bearer token", async ({ request }) => {
+test.describe("PayPal API emulator — OAuth", () => {
+  test("token endpoint issues a bearer token", async ({ request }) => {
     const res = await request.post(`${MOCK}/v1/oauth2/token`, {
+      headers: { Authorization: `Basic ${BASIC}` },
       form: { grant_type: "client_credentials" },
     });
     expect(res.status()).toBe(200);
@@ -52,6 +71,90 @@ test.describe("PayPal API emulator", () => {
     expect(body.expires_in).toBe(32400);
   });
 
+  test("token endpoint refuses a missing Basic header and a wrong grant type", async ({
+    request,
+  }) => {
+    const noBasic = await request.post(`${MOCK}/v1/oauth2/token`, {
+      form: { grant_type: "client_credentials" },
+    });
+    expect(noBasic.status()).toBe(401);
+    expect((await noBasic.json()) as { error: string }).toMatchObject({
+      error: "invalid_client",
+    });
+
+    const wrongGrant = await request.post(`${MOCK}/v1/oauth2/token`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "authorization_code" },
+    });
+    expect(wrongGrant.status()).toBe(400);
+    expect((await wrongGrant.json()) as { error: string }).toMatchObject({
+      error: "unsupported_grant_type",
+    });
+
+    const noGrant = await request.post(`${MOCK}/v1/oauth2/token`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: {},
+    });
+    expect(noGrant.status()).toBe(400);
+    expect((await noGrant.json()) as { error: string }).toMatchObject({
+      error: "invalid_request",
+    });
+  });
+
+  test("every other endpoint 401s without a token PayPal issued", async ({
+    request,
+  }) => {
+    const expectAuthFailure = async (res: {
+      status(): number;
+      json(): Promise<unknown>;
+    }) => {
+      expect(res.status()).toBe(401);
+      const body = (await res.json()) as ErrorBody;
+      expect(body.name).toBe("AUTHENTICATION_FAILURE");
+      expect(body.message).toBe(
+        "Authentication failed due to invalid authentication credentials or a missing Authorization header.",
+      );
+      expect(body.debug_id).toBeTruthy();
+      expect(body.links?.[0].rel).toBe("information_link");
+    };
+
+    // No header at all
+    await expectAuthFailure(
+      await request.post(`${MOCK}/v2/checkout/orders`, {
+        data: {
+          intent: "CAPTURE",
+          purchase_units: [{ amount: { currency_code: "USD", value: "5.00" } }],
+        },
+      }),
+    );
+    // A token this emulator never minted
+    await expectAuthFailure(
+      await request.get(`${MOCK}/v1/billing/plans`, {
+        headers: { Authorization: "Bearer A21AA-MADE-UP-TOKEN" },
+      }),
+    );
+    // A token that has expired
+    const expired = await mintToken(request, { expiresIn: 0 });
+    await expectAuthFailure(
+      await request.get(`${MOCK}/v1/billing/plans`, {
+        headers: { Authorization: `Bearer ${expired}` },
+      }),
+    );
+    // Reads are authenticated too, and so are the routes that 404
+    await expectAuthFailure(await request.get(`${MOCK}/v1/catalogs/products`));
+    await expectAuthFailure(await request.post(`${MOCK}/v9/not/a/real/thing`));
+  });
+
+  test("the buyer approval link needs no token — the buyer has no credentials", async ({
+    request,
+  }) => {
+    const order = await createOrder(request, "12.00");
+    const approve = await request.get(`${MOCK}/approve?token=${order.id}`);
+    expect(approve.status()).toBe(200);
+  });
+});
+
+test.describe("PayPal API emulator", () => {
   test("create returns CREATED with self/approve/capture links", async ({
     request,
   }) => {
@@ -68,16 +171,12 @@ test.describe("PayPal API emulator", () => {
     request,
   }) => {
     const order = await createOrder(request);
-    const res = await request.post(
-      `${MOCK}/v2/checkout/orders/${order.id}/capture`,
-    );
+    const res = await capture(request, order.id);
     expect(res.status()).toBe(422);
-    const body = (await res.json()) as {
-      name: string;
-      details: Array<{ issue: string }>;
-    };
+    const body = (await res.json()) as ErrorBody;
     expect(body.name).toBe("UNPROCESSABLE_ENTITY");
-    expect(body.details[0].issue).toBe("ORDER_NOT_APPROVED");
+    expect(body.details?.[0].issue).toBe("ORDER_NOT_APPROVED");
+    expect(body.links?.[0].rel).toBe("information_link");
   });
 
   test("approve → capture completes and issues a deterministic capture id", async ({
@@ -86,9 +185,7 @@ test.describe("PayPal API emulator", () => {
     const order = await createOrder(request, "42.00");
     await approveOrder(request, order.id);
 
-    const res = await request.post(
-      `${MOCK}/v2/checkout/orders/${order.id}/capture`,
-    );
+    const res = await capture(request, order.id);
     expect(res.status()).toBe(201);
     const body = (await res.json()) as {
       status: string;
@@ -97,10 +194,10 @@ test.describe("PayPal API emulator", () => {
       }>;
     };
     expect(body.status).toBe("COMPLETED");
-    const capture = body.purchase_units[0].payments.captures[0];
-    expect(capture.status).toBe("COMPLETED");
+    const captured = body.purchase_units[0].payments.captures[0];
+    expect(captured.status).toBe("COMPLETED");
     // ORD-X → CAP-X so the refund endpoint can resolve it
-    expect(capture.id).toBe(order.id.replace(/^ORD-/, "CAP-"));
+    expect(captured.id).toBe(order.id.replace(/^ORD-/, "CAP-"));
   });
 
   test("capturing twice fails with 422 ORDER_ALREADY_CAPTURED", async ({
@@ -108,14 +205,12 @@ test.describe("PayPal API emulator", () => {
   }) => {
     const order = await createOrder(request);
     await approveOrder(request, order.id);
-    await request.post(`${MOCK}/v2/checkout/orders/${order.id}/capture`);
+    await capture(request, order.id);
 
-    const res = await request.post(
-      `${MOCK}/v2/checkout/orders/${order.id}/capture`,
-    );
+    const res = await capture(request, order.id);
     expect(res.status()).toBe(422);
-    const body = (await res.json()) as { details: Array<{ issue: string }> };
-    expect(body.details[0].issue).toBe("ORDER_ALREADY_CAPTURED");
+    const body = (await res.json()) as ErrorBody;
+    expect(body.details?.[0].issue).toBe("ORDER_ALREADY_CAPTURED");
   });
 
   test("captured order can be refunded by capture id, once", async ({
@@ -123,11 +218,12 @@ test.describe("PayPal API emulator", () => {
   }) => {
     const order = await createOrder(request);
     await approveOrder(request, order.id);
-    await request.post(`${MOCK}/v2/checkout/orders/${order.id}/capture`);
+    await capture(request, order.id);
     const captureId = order.id.replace(/^ORD-/, "CAP-");
 
     const refund = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
+      { headers: await authed(request) },
     );
     expect(refund.status()).toBe(201);
     const refundBody = (await refund.json()) as { status: string };
@@ -136,12 +232,11 @@ test.describe("PayPal API emulator", () => {
     // Refunding the same capture again fails business validation
     const again = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
+      { headers: await authed(request) },
     );
     expect(again.status()).toBe(422);
-    const againBody = (await again.json()) as {
-      details: Array<{ issue: string }>;
-    };
-    expect(againBody.details[0].issue).toBe("CAPTURE_FULLY_REFUNDED");
+    const againBody = (await again.json()) as ErrorBody;
+    expect(againBody.details?.[0].issue).toBe("CAPTURE_FULLY_REFUNDED");
   });
 
   test("refunding a never-captured order 404s — no capture exists", async ({
@@ -151,6 +246,7 @@ test.describe("PayPal API emulator", () => {
     const captureId = order.id.replace(/^ORD-/, "CAP-");
     const res = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
+      { headers: await authed(request) },
     );
     expect(res.status()).toBe(404);
   });
@@ -158,12 +254,18 @@ test.describe("PayPal API emulator", () => {
   test("unknown order id 404s with a PayPal-shaped error", async ({
     request,
   }) => {
-    const res = await request.get(
-      `${MOCK}/v2/checkout/orders/ORD-DOESNOTEXIST`,
-    );
+    const res = await request.get(`${MOCK}/v2/checkout/orders/ORD-NOPE`, {
+      headers: await authed(request),
+    });
     expect(res.status()).toBe(404);
-    const body = (await res.json()) as { name: string };
+    const body = (await res.json()) as ErrorBody;
     expect(body.name).toBe("RESOURCE_NOT_FOUND");
+    expect(body.details?.[0].issue).toBe("INVALID_RESOURCE_ID");
+    expect(body.details?.[0].description).toBeTruthy();
+    expect(body.links?.[0]).toMatchObject({
+      rel: "information_link",
+      method: "GET",
+    });
   });
 
   test("capture route ignores paths with trailing segments", async ({
@@ -173,6 +275,7 @@ test.describe("PayPal API emulator", () => {
     await approveOrder(request, order.id);
     const res = await request.post(
       `${MOCK}/v2/checkout/orders/${order.id}/capture/extra`,
+      { headers: await authed(request) },
     );
     expect(res.status()).toBe(404);
   });
@@ -180,14 +283,11 @@ test.describe("PayPal API emulator", () => {
   test("creating a subscription returns APPROVAL_PENDING; approval activates it", async ({
     request,
   }) => {
-    const create = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      data: {
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "e2e-subscriber@test.example.com" },
-      },
-    });
-    expect(create.status()).toBe(201);
-    const created = (await create.json()) as { id: string; status: string };
+    const created = await createSubscription(
+      request,
+      "P-7K23456789",
+      "e2e-subscriber@test.example.com",
+    );
     expect(created.id).toMatch(/^I-/);
     expect(created.status).toBe("APPROVAL_PENDING");
 
@@ -196,6 +296,7 @@ test.describe("PayPal API emulator", () => {
 
     const get = await request.get(
       `${MOCK}/v1/billing/subscriptions/${created.id}`,
+      { headers: await authed(request) },
     );
     expect(get.status()).toBe(200);
     const fetched = (await get.json()) as {
@@ -215,18 +316,30 @@ test.describe("PayPal API emulator", () => {
   }) => {
     const res = await request.get(
       `${MOCK}/v1/billing/subscriptions/I-DOESNOTEXIST`,
+      { headers: await authed(request) },
     );
     expect(res.status()).toBe(404);
   });
 
-  test("verify-webhook-signature rejects unsigned requests", async ({
+  test("verify-webhook-signature reports FAILURE for an unsigned delivery", async ({
     request,
   }) => {
-    // Verification is real now — see webhook-verify.spec.ts for the full
-    // signed round-trip. A request with no signature must FAIL.
+    // Verification is real — see webhook-verify.spec.ts for the full signed
+    // round-trip. A complete request whose signature is wrong must FAIL.
     const res = await request.post(
       `${MOCK}/v1/notifications/verify-webhook-signature`,
-      { data: { webhook_id: "any", webhook_event: {} } },
+      {
+        headers: await authed(request),
+        data: {
+          auth_algo: "SHA256withRSA",
+          cert_url: "https://api.sandbox.paypal.com/cert.pem",
+          transmission_id: "not-a-real-delivery",
+          transmission_sig: "nonsense",
+          transmission_time: new Date().toISOString(),
+          webhook_id: "any",
+          webhook_event: {},
+        },
+      },
     );
     expect(res.status()).toBe(200);
     const body = (await res.json()) as { verification_status: string };
@@ -234,9 +347,11 @@ test.describe("PayPal API emulator", () => {
   });
 
   test("unhandled routes return a descriptive 404", async ({ request }) => {
-    const res = await request.post(`${MOCK}/v9/not/a/real/endpoint`);
+    const res = await request.post(`${MOCK}/v9/not/a/real/endpoint`, {
+      headers: await authed(request),
+    });
     expect(res.status()).toBe(404);
-    const body = (await res.json()) as { message: string };
+    const body = (await res.json()) as ErrorBody;
     expect(body.message).toContain("No mock handler");
   });
 
@@ -247,16 +362,17 @@ test.describe("PayPal API emulator", () => {
     // browser can post cross-origin WITHOUT asking permission first.
     // Refusing them forces a preflight, which the emulator's CORS-header-free
     // OPTIONS answer fails — so the request is never sent at all.
+    const headers = await authed(request);
     for (const options of [
-      { form: { intent: "CAPTURE" } },
+      { headers, form: { intent: "CAPTURE" } },
       {
-        headers: { "content-type": "text/plain" },
+        headers: { ...headers, "content-type": "text/plain" },
         data: JSON.stringify({ intent: "CAPTURE" }),
       },
     ]) {
       const res = await request.post(`${MOCK}/v2/checkout/orders`, options);
       expect(res.status()).toBe(415);
-      const body = (await res.json()) as { name: string };
+      const body = (await res.json()) as ErrorBody;
       expect(body.name).toBe("UNSUPPORTED_MEDIA_TYPE");
     }
   });
@@ -271,14 +387,209 @@ test.describe("PayPal API emulator", () => {
     const order = await createOrder(request, "31.00");
     await approveOrder(request, order.id);
 
-    const capture = await request.post(
-      `${MOCK}/v2/checkout/orders/${order.id}/capture`,
-    );
-    expect(capture.status()).toBe(201);
+    const captured = await capture(request, order.id);
+    expect(captured.status()).toBe(201);
 
     const refund = await request.post(
       `${MOCK}/v2/payments/captures/${order.id.replace(/^ORD-/, "CAP-")}/refund`,
+      { headers: await authed(request) },
     );
     expect(refund.status()).toBe(201);
+  });
+});
+
+test.describe("PayPal API emulator — request validation", () => {
+  test("an empty order create is refused instead of inventing $10.00", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {},
+    });
+    await expectInvalidRequest(res, [
+      ["/intent", "MISSING_REQUIRED_PARAMETER"],
+      ["/purchase_units", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+  });
+
+  test("order create checks the intent enum and the amount's shape", async ({
+    request,
+  }) => {
+    const badIntent = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "SETTLE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "1.00" } }],
+      },
+    });
+    const body = await expectInvalidRequest(badIntent, [
+      ["/intent", "INVALID_PARAMETER_VALUE"],
+    ]);
+    expect(body.details?.[0].value).toBe("SETTLE");
+
+    const badAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [
+          { amount: { currency_code: "usd", value: "ten dollars" } },
+        ],
+      },
+    });
+    await expectInvalidRequest(badAmount, [
+      [
+        "/purchase_units/@reference_id=='default'/amount/value",
+        "INVALID_PARAMETER_SYNTAX",
+      ],
+      [
+        "/purchase_units/@reference_id=='default'/amount/currency_code",
+        "INVALID_PARAMETER_SYNTAX",
+      ],
+    ]);
+
+    const noAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: { intent: "CAPTURE", purchase_units: [{}] },
+    });
+    await expectInvalidRequest(noAmount, [
+      [
+        "/purchase_units/@reference_id=='default'/amount",
+        "MISSING_REQUIRED_PARAMETER",
+      ],
+    ]);
+  });
+
+  test("plan create requires product_id, name, billing cycles and payment preferences", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v1/billing/plans`, {
+      headers: await authed(request),
+      data: {},
+    });
+    await expectInvalidRequest(res, [
+      ["/product_id", "MISSING_REQUIRED_PARAMETER"],
+      ["/name", "MISSING_REQUIRED_PARAMETER"],
+      ["/billing_cycles", "MISSING_REQUIRED_PARAMETER"],
+      ["/payment_preferences", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+
+    // A cycle without its sequence is refused too, addressed by position.
+    const noSequence = await request.post(`${MOCK}/v1/billing/plans`, {
+      headers: await authed(request),
+      data: {
+        product_id: "STUDIO_PRO",
+        name: "Sequenceless",
+        billing_cycles: [
+          {
+            tenure_type: "REGULAR",
+            frequency: { interval_unit: "MONTH", interval_count: 1 },
+            pricing_scheme: {
+              fixed_price: { value: "9.00", currency_code: "USD" },
+            },
+          },
+        ],
+        payment_preferences: { auto_bill_outstanding: true },
+      },
+    });
+    await expectInvalidRequest(noSequence, [
+      ["/billing_cycles/@sequence==1/sequence", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+  });
+
+  test("suspend and cancel require a reason; activate does not", async ({
+    request,
+  }) => {
+    const created = await createSubscription(
+      request,
+      "P-7K23456789",
+      "reason-required@test.example.com",
+    );
+    await request.get(`${MOCK}/approve?token=${created.id}`);
+
+    const noReason = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${created.id}/suspend`,
+      { headers: await authed(request) },
+    );
+    await expectInvalidRequest(noReason, [
+      ["/reason", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+
+    const suspended = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${created.id}/suspend`,
+      { headers: await authed(request), data: { reason: "e2e" } },
+    );
+    expect(suspended.status()).toBe(204);
+
+    // Activate takes an optional reason — a bodyless call still works.
+    const activated = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${created.id}/activate`,
+      { headers: await authed(request) },
+    );
+    expect(activated.status()).toBe(204);
+
+    const cancelled = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${created.id}/cancel`,
+      { headers: await authed(request) },
+    );
+    await expectInvalidRequest(cancelled, [
+      ["/reason", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+  });
+
+  test("verify-webhook-signature requires all seven fields", async ({
+    request,
+  }) => {
+    const res = await request.post(
+      `${MOCK}/v1/notifications/verify-webhook-signature`,
+      {
+        headers: await authed(request),
+        data: { webhook_id: "any", webhook_event: {} },
+      },
+    );
+    await expectInvalidRequest(res, [
+      ["/auth_algo", "MISSING_REQUIRED_PARAMETER"],
+      ["/cert_url", "MISSING_REQUIRED_PARAMETER"],
+      ["/transmission_id", "MISSING_REQUIRED_PARAMETER"],
+      ["/transmission_sig", "MISSING_REQUIRED_PARAMETER"],
+      ["/transmission_time", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+  });
+
+  test("webhook create requires a url and at least one event type", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v1/notifications/webhooks`, {
+      headers: await authed(request),
+      data: {},
+    });
+    await expectInvalidRequest(res, [
+      ["/url", "MISSING_REQUIRED_PARAMETER"],
+      ["/event_types", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+
+    const badUrl = await request.post(`${MOCK}/v1/notifications/webhooks`, {
+      headers: await authed(request),
+      data: {
+        url: "javascript:alert(1)",
+        event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+      },
+    });
+    await expectInvalidRequest(badUrl, [["/url", "INVALID_PARAMETER_SYNTAX"]]);
+  });
+
+  test("capturing an AUTHORIZE order reports ACTION_DOES_NOT_MATCH_INTENT", async ({
+    request,
+  }) => {
+    const order = await createOrder(request, "19.00", "AUTHORIZE");
+    await approveOrder(request, order.id);
+
+    const res = await capture(request, order.id);
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as ErrorBody;
+    expect(body.details?.[0]).toMatchObject({
+      issue: "ACTION_DOES_NOT_MATCH_INTENT",
+      location: "body",
+    });
+    expect(body.links?.[0].rel).toBe("information_link");
   });
 });

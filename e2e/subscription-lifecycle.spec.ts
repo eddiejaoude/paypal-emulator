@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { openSimulateMenu, simulate } from "./support/simulate";
+import { authed } from "./support/api";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -12,6 +13,7 @@ const MOCK = "/api/mock";
 /** Create AND buyer-approve a subscription, returning its id (ACTIVE). */
 async function createSubscription(request: APIRequestContext): Promise<string> {
   const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+    headers: await authed(request),
     data: {
       plan_id: "P-7K23456789",
       subscriber: { email_address: "lifecycle@test.example.com" },
@@ -29,7 +31,9 @@ async function subscriptionStatus(
   request: APIRequestContext,
   id: string,
 ): Promise<string> {
-  const res = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`);
+  const res = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+    headers: await authed(request),
+  });
   expect(res.status()).toBe(200);
   return ((await res.json()) as { status: string }).status;
 }
@@ -42,6 +46,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     // fire the ACTIVATED webhook without any buyer approval — real PayPal
     // returns APPROVAL_PENDING and only activates after approval.
     const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      headers: await authed(request),
       data: {
         plan_id: "P-7K23456789",
         subscriber: { email_address: "approval@test.example.com" },
@@ -62,6 +67,10 @@ test.describe("Emulator subscription lifecycle API", () => {
     // Suspending before approval fails, exactly like production
     const earlySuspend = await request.post(
       `${MOCK}/v1/billing/subscriptions/${created.id}/suspend`,
+      {
+        headers: await authed(request),
+        data: { reason: "Paused before approval" },
+      },
     );
     expect(earlySuspend.status()).toBe(422);
 
@@ -78,18 +87,24 @@ test.describe("Emulator subscription lifecycle API", () => {
 
     const suspend = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+      { headers: await authed(request), data: { reason: "Customer paused" } },
     );
     expect(suspend.status()).toBe(204);
     expect(await subscriptionStatus(request, id)).toBe("SUSPENDED");
 
     const activate = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/activate`,
+      { headers: await authed(request) },
     );
     expect(activate.status()).toBe(204);
     expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
 
     const cancel = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+      {
+        headers: await authed(request),
+        data: { reason: "Customer cancelled" },
+      },
     );
     expect(cancel.status()).toBe(204);
     expect(await subscriptionStatus(request, id)).toBe("CANCELLED");
@@ -101,6 +116,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     // Activating an ACTIVE subscription fails business validation
     const activateActive = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/activate`,
+      { headers: await authed(request) },
     );
     expect(activateActive.status()).toBe(422);
     const body = (await activateActive.json()) as {
@@ -109,13 +125,18 @@ test.describe("Emulator subscription lifecycle API", () => {
     expect(body.details[0].issue).toBe("SUBSCRIPTION_STATUS_INVALID");
 
     // Cancellation is terminal — nothing works afterwards
-    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/cancel`);
+    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/cancel`, {
+      headers: await authed(request),
+      data: { reason: "Customer cancelled" },
+    });
     const suspendCancelled = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
+      { headers: await authed(request), data: { reason: "Customer paused" } },
     );
     expect(suspendCancelled.status()).toBe(422);
     const activateCancelled = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/activate`,
+      { headers: await authed(request) },
     );
     expect(activateCancelled.status()).toBe(422);
   });
@@ -125,6 +146,7 @@ test.describe("Emulator subscription lifecycle API", () => {
   }) => {
     const missing = await request.post(
       `${MOCK}/v1/billing/subscriptions/I-NOPE/suspend`,
+      { headers: await authed(request), data: { reason: "Customer paused" } },
     );
     expect(missing.status()).toBe(404);
 
@@ -134,12 +156,18 @@ test.describe("Emulator subscription lifecycle API", () => {
     const requestId = `e2e-sub-idem-${Date.now()}`;
     const first = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
-      { headers: { "PayPal-Request-Id": requestId } },
+      {
+        headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+        data: { reason: "Customer paused" },
+      },
     );
     expect(first.status()).toBe(204);
     const replay = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
-      { headers: { "PayPal-Request-Id": requestId } },
+      {
+        headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
+        data: { reason: "Customer paused" },
+      },
     );
     expect(replay.status()).toBe(204);
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
@@ -150,7 +178,10 @@ test.describe("Emulator subscription lifecycle API", () => {
     page,
   }) => {
     const id = await createSubscription(request);
-    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/suspend`);
+    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/suspend`, {
+      headers: await authed(request),
+      data: { reason: "Customer paused" },
+    });
 
     await page.goto("/dashboard/webhooks");
     await expect(
@@ -268,6 +299,10 @@ test.describe("Subscriptions page actions", () => {
     // row says so — the announcement is the only feedback there is.
     const cancel = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+      {
+        headers: await authed(request),
+        data: { reason: "Customer cancelled" },
+      },
     );
     expect(cancel.status()).toBe(204);
 
@@ -295,6 +330,7 @@ test.describe("Subscriptions page actions", () => {
   }) => {
     // A WEEKLY subscriber makes the arithmetic exact: 3 cycles = 21 days.
     const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      headers: await authed(request),
       data: {
         plan_id: "P-9W11223344",
         subscriber: { email_address: "renew-x3@test.example.com" },

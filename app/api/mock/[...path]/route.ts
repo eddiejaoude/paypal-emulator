@@ -11,7 +11,10 @@
  */
 
 import { NextResponse } from "next/server";
-import { handleEmulatorRequest } from "@/lib/emulator/handlers";
+import {
+  emulatorAuthFailure,
+  handleEmulatorRequest,
+} from "@/lib/emulator/handlers";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
@@ -132,17 +135,31 @@ function refuseContentType(req: Request, path: string): NextResponse | null {
   );
 }
 
-async function readBody(req: Request): Promise<Record<string, unknown>> {
+/** True for `application/x-www-form-urlencoded`, parameters ignored. */
+function isFormContentType(value: string | null): boolean {
+  return (
+    (value ?? "").split(";")[0].trim().toLowerCase() ===
+    "application/x-www-form-urlencoded"
+  );
+}
+
+async function readBody(
+  req: Request,
+  path: string,
+): Promise<Record<string, unknown>> {
   if (req.method === "GET" || req.method === "HEAD") return {};
-  // Only a DECLARED JSON body is parsed. Guessing the encoding is what let a
-  // cross-origin text/plain POST drive the emulator; every other body here is
-  // either absent or already refused by the gate above.
-  //
-  // Consequence for /v1/oauth2/token (FORM_ENCODED_PATHS): its form-encoded
-  // body parses to `{}` here. handleToken ignores its body today, so nothing
-  // changes — but #14 (validate `grant_type`) needs a FORM parser
-  // (URLSearchParams over req.text()), not this JSON one.
-  if (!isJsonContentType(req.headers.get("content-type"))) return {};
+
+  // PayPal's OAuth endpoint is form-encoded — that's how every server SDK
+  // posts it — and the emulator has to read `grant_type` out of it, so this
+  // is the one path where a form body is parsed. Everywhere else, only a
+  // DECLARED JSON body is: guessing the encoding is what let a cross-origin
+  // text/plain POST drive the emulator.
+  const contentType = req.headers.get("content-type");
+  if (FORM_ENCODED_PATHS.has(path) && isFormContentType(contentType)) {
+    return Object.fromEntries(new URLSearchParams(await req.text()));
+  }
+
+  if (!isJsonContentType(contentType)) return {};
   try {
     const text = await req.text();
     if (!text.trim()) return {};
@@ -186,10 +203,13 @@ async function handle(req: Request): Promise<Response> {
   const mediaType = refuseContentType(req, path);
   if (mediaType) return mediaType;
 
-  // Idempotent replay — before executing anything.
+  // Idempotent replay — before executing anything, but never before the
+  // bearer check: a replay is still an API call, and PayPal authenticates
+  // every one of them.
+  const unauthenticated = emulatorAuthFailure(path, req.headers);
   const requestId = req.headers.get("paypal-request-id");
   const idempotent = !!requestId && IDEMPOTENT_METHODS.has(req.method);
-  if (idempotent) {
+  if (idempotent && !unauthenticated) {
     const cached = idempotencyCache().get(
       idempotencyKey(req.method, path, requestId),
     );
@@ -206,7 +226,7 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
-  const body = await readBody(req);
+  const body = await readBody(req, path);
   const {
     status,
     body: payload,
@@ -216,14 +236,20 @@ async function handle(req: Request): Promise<Response> {
     segments,
     body,
     new URL(req.url).searchParams,
-    // Browsers get the buyer approval page from the approve link; scripts
-    // (Accept: */*) keep instant approval.
-    { wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false },
+    {
+      // Browsers get the buyer approval page from the approve link; scripts
+      // (Accept: */*) keep instant approval.
+      wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false,
+      // Over HTTP the emulator is a PayPal API: the bearer token is checked.
+      headers: req.headers,
+    },
   );
 
   // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
-  // transient — a retry with the same id must re-execute.
-  if (idempotent && status !== 429 && status < 500) {
+  // transient — a retry with the same id must re-execute — and so is a 401:
+  // the retry an SDK makes after refreshing its token carries the SAME
+  // request id, and must not be answered with the cached refusal.
+  if (idempotent && status !== 429 && status !== 401 && status < 500) {
     const cache = idempotencyCache();
     cache.set(idempotencyKey(req.method, path, requestId), {
       status,
