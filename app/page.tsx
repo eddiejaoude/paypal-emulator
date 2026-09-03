@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
+import { IconStudioMark } from "@/components/ui/icons";
 import { LANDING_CARDS } from "@/lib/features";
 
 export const metadata: Metadata = {
@@ -94,8 +95,8 @@ const RESULTS: Array<{ title: string; desc: string }> = [
 function Wordmark() {
   return (
     <span className="flex items-center gap-2.5">
-      <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 font-mono text-[10px] font-bold text-zinc-300">
-        &gt;_
+      <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-300">
+        <IconStudioMark />
       </span>
       <span className="text-sm font-semibold text-zinc-100">PayPal Studio</span>
     </span>

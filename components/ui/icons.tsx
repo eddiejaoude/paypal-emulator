@@ -118,3 +118,57 @@ export function IconWarn({ size = 16 }: { size?: number } = {}) {
     </svg>
   );
 }
+
+// ─── IconStudioMark ───────────────────────────────────────────────────────────
+// Consumers: layout/sidebar (rail header), setup/page (wizard header),
+// page (landing wordmark), docs/layout (DocsBrand)
+//
+// Studio's own mark: a `>_` terminal prompt. Deliberately neutral — Studio is
+// not affiliated with PayPal, so nothing here may echo PayPal's logo (#100).
+// It lives here, not inline, because four surfaces render it and the setup
+// wizard had already drifted to a PayPal-style monogram before anyone noticed.
+//
+// The glyph is 7:5, so `size` is its width and the height follows; at the
+// default it is the 14x10 the sidebar has always drawn.
+
+export function IconStudioMark({
+  size = 14,
+  className = "",
+  title,
+}: {
+  size?: number;
+  className?: string;
+  /**
+   * Names the mark for assistive tech. Leave unset — the default — wherever a
+   * visible "PayPal Studio" wordmark sits beside it, which is every current
+   * call site; a named mark there just reads the same words twice.
+   */
+  title?: string;
+} = {}) {
+  return (
+    <svg
+      width={size}
+      height={(size * 10) / 14}
+      viewBox="0 0 14 10"
+      fill="none"
+      className={className}
+      role={title ? "img" : undefined}
+      aria-hidden={title ? undefined : true}
+    >
+      {title ? <title>{title}</title> : null}
+      <path
+        d="M1 2l3.5 3L1 8"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7 8h6"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
