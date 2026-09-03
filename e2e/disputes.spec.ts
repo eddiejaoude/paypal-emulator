@@ -132,7 +132,13 @@ test.describe("Disputes API", () => {
         data: { adjudication_outcome: "SELLER_FAVOR" },
       },
     );
-    expect(adjudicate.status()).toBe(204);
+    // 200 with a link to the dispute, as the Customer Disputes v1 reference
+    // documents for adjudicate (the emulator used to answer 204).
+    expect(adjudicate.status()).toBe(200);
+    expect(
+      ((await adjudicate.json()) as { links: Array<{ rel: string }> }).links[0]
+        .rel,
+    ).toBe("self");
 
     const detail = await request.get(
       `${MOCK}/v1/customer/disputes/${disputeId}`,

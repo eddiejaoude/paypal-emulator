@@ -504,8 +504,11 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
     amount: money(amount, currency),
     seller_payable_breakdown: {
       gross_amount: money(amount, currency),
-      // PayPal returns the percentage fee with a refund, so the merchant pays
-      // nothing to reverse it.
+      // `paypal_fee` here is the fee REFUNDED to the merchant, and under
+      // PayPal's current policy none is: the original transaction fee is
+      // kept, so nothing comes back with the refund. Its own refund example
+      // shows the same 0.00.
+      // https://developer.paypal.com/docs/api/payments/v2/#refunds_get
       paypal_fee: money(0, currency),
       net_amount: money(amount, currency),
       total_refunded_amount: money(totalRefunded, currency),

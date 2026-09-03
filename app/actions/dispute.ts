@@ -101,7 +101,10 @@ export async function adjudicateDispute(
     ["v1", "customer", "disputes", disputeId, "adjudicate"],
     { adjudication_outcome: outcome },
   );
-  if (res.status !== 204) {
+  // 200 with a link to the dispute, like accept-claim above: that is what
+  // the Customer Disputes v1 reference documents for adjudicate, and what
+  // the emulator now answers.
+  if (res.status !== 200) {
     return { success: false, error: emulatorError(res.body) };
   }
   revalidatePath("/dashboard", "layout");
