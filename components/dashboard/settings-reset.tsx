@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { resetAllData } from "@/app/dashboard/settings/actions";
 
@@ -16,6 +16,15 @@ export function ResetButton({ eventCount, mode }: Props) {
   const router = useRouter();
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState<string | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  // The confirm REPLACES the button that opened it, so focus would otherwise
+  // fall to <body> — leaving a keyboard user tabbing from the top of the page
+  // to reach a destructive prompt they were never told about. Land on the
+  // safe choice, never on "Yes, delete".
+  useEffect(() => {
+    if (state === "confirming") cancelRef.current?.focus();
+  }, [state]);
 
   async function handleConfirm() {
     setState("loading");
@@ -60,23 +69,30 @@ export function ResetButton({ eventCount, mode }: Props) {
   if (state === "confirming") {
     return (
       <div className="rounded-md border border-red-900/50 bg-red-950/20 px-4 py-3.5">
-        <p className="text-xs font-medium text-red-300">
-          This will permanently delete the{" "}
-          <span className="font-semibold">{mode} environment&apos;s data</span>{" "}
-          — synced PayPal records, subscribers,{" "}
-          {eventCount > 0
-            ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
-            : "received webhook events"}
-          , and sync history. It cannot be undone.
-        </p>
-        <p className="mt-1 text-xs text-red-300/70">
-          Each environment has its own database file, so other environments and
-          shared settings (sync window, mode) are untouched.
-          {mode === "offline" &&
-            " The sample dataset reloads automatically afterwards."}
-        </p>
+        {/* role=alert so the warning is spoken when it appears; without it
+            the prompt is silent and only the buttons change. */}
+        <div role="alert">
+          <p className="text-xs font-medium text-red-300">
+            This will permanently delete the{" "}
+            <span className="font-semibold">
+              {mode} environment&apos;s data
+            </span>{" "}
+            — synced PayPal records, subscribers,{" "}
+            {eventCount > 0
+              ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
+              : "received webhook events"}
+            , and sync history. It cannot be undone.
+          </p>
+          <p className="mt-1 text-xs text-red-300/70">
+            Each environment has its own database file, so other environments
+            and shared settings (sync window, mode) are untouched.
+            {mode === "offline" &&
+              " The sample dataset reloads automatically afterwards."}
+          </p>
+        </div>
         <div className="mt-3 flex items-center gap-2">
           <button
+            ref={cancelRef}
             type="button"
             onClick={() => setState("idle")}
             className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700"

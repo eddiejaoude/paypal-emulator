@@ -100,6 +100,7 @@ export function SyncIndicator() {
   const [syncing, setSyncing] = useState<SyncDataType | "all" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   // ── Fetch sync status ──────────────────────────────────────────────────────
 
@@ -134,6 +135,22 @@ export function SyncIndicator() {
 
   // Close dropdown when clicking outside
   useOutsideClick(panelRef, () => setOpen(false));
+
+  // Escape closes the popover and hands focus back to the chip — the same
+  // contract the payload drawer and the ⌘K palette already keep. Focus is
+  // restored here rather than on every close so an outside click, which has
+  // already moved focus somewhere the user chose, is left alone.
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   // ── Sync handlers ──────────────────────────────────────────────────────────
 
@@ -211,8 +228,10 @@ export function SyncIndicator() {
     <div className="relative" ref={panelRef}>
       {/* ── Chip ─────────────────────────────────────────────────────────── */}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         disabled={syncing === "all"}
         title={
           offline
@@ -240,6 +259,7 @@ export function SyncIndicator() {
             <button
               type="button"
               onClick={() => setOpen(false)}
+              aria-label="Close sync details"
               className="text-zinc-500 hover:text-zinc-400"
             >
               <IconClose />

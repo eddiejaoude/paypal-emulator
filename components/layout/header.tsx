@@ -396,6 +396,10 @@ function TunnelToggle() {
   const [showDetails, setShowDetails] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const detailsRef = useRef<HTMLDivElement>(null);
+  /** The chevron that opens the mode menu, and the chip that opens the
+      details popover — Escape hands focus back to whichever one is open. */
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
   // Tracks the active phase so the button label stays meaningful throughout the full flow
   const [syncPhase, setSyncPhase] = useState<
     "idle" | "connecting" | "syncing" | "stopping"
@@ -515,6 +519,26 @@ function TunnelToggle() {
     setShowMenu(false);
   });
 
+  // Escape closes whichever of the two popovers is open and returns focus to
+  // the control that opened it — the payload drawer's contract, which the
+  // header's own popovers never kept.
+  useEffect(() => {
+    if (!showMenu && !showDetails) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      if (showMenu) {
+        setShowMenu(false);
+        menuTriggerRef.current?.focus();
+      } else {
+        setShowDetails(false);
+        chipRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showMenu, showDetails]);
+
   const { active, url, webhookId, error, webhookError, reconnecting } = tunnel;
   /** Poll mode failed to START (offline / no credentials) — a red chip. */
   const pollingFailed = !polling.active && polling.lastError !== null;
@@ -544,6 +568,7 @@ function TunnelToggle() {
             Enable tunnel
           </button>
           <button
+            ref={menuTriggerRef}
             type="button"
             onClick={() => setShowMenu((s) => !s)}
             aria-label="Choose webhook relay mode"
@@ -570,6 +595,7 @@ function TunnelToggle() {
         </div>
       ) : (
         <button
+          ref={chipRef}
           type="button"
           onClick={() => setShowDetails((s) => !s)}
           disabled={isPending}

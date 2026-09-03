@@ -64,6 +64,27 @@ test.describe("Settings & subscriptions pages", () => {
     ).not.toBeVisible();
   });
 
+  test("the reset confirm takes focus to the safe choice and announces itself", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Reset all data" }).click();
+
+    // The confirm REPLACES the button that opened it — focus used to fall to
+    // <body>, and the warning was never announced at all.
+    const cancel = page.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeFocused();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /permanently delete/ }),
+    ).toBeVisible();
+
+    // Cancel — never actually destroy the seeded state mid-suite
+    await cancel.click();
+    await expect(
+      page.getByText(/This will permanently delete/),
+    ).not.toBeVisible();
+  });
+
   test("copy buttons report the real clipboard result", async ({
     page,
     context,
