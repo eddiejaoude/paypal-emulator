@@ -1270,7 +1270,7 @@ export async function verifyPayPalWebhookSignature(
     ].join(",") +
     "}";
 
-  let data: { verification_status?: string };
+  let data: { verification_status?: string } | null;
   try {
     const res = await paypalRequest<typeof data>(
       "/v1/notifications/verify-webhook-signature",
@@ -1297,9 +1297,10 @@ export async function verifyPayPalWebhookSignature(
     return "UNAVAILABLE";
   }
 
-  if (data.verification_status === "SUCCESS") return "SUCCESS";
-  if (data.verification_status === "FAILURE") return "FAILURE";
-  // A 200 whose body Studio cannot read is not a verdict either.
+  if (data?.verification_status === "SUCCESS") return "SUCCESS";
+  if (data?.verification_status === "FAILURE") return "FAILURE";
+  // A 200 whose body Studio cannot read — non-JSON, an unexpected shape, or
+  // the JSON literal `null` — is not a verdict either.
   return "UNAVAILABLE";
 }
 

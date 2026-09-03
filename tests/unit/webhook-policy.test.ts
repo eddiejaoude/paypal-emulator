@@ -18,6 +18,8 @@ import {
   resolveUnverifiedForwardOverride,
   UNVERIFIED_FORWARD_ENV,
   type DeliveryOrigin,
+  type ForwardBlockReason,
+  type ForwardDecision,
   type EventVerification,
 } from "@/lib/webhook-policy";
 
@@ -173,6 +175,117 @@ describe("decideForward", () => {
   });
 });
 
+describe("decideForward — every verification × origin × override cell, pinned", () => {
+  type Cell = [
+    verification: EventVerification,
+    origin: DeliveryOrigin,
+    overrideActive: boolean,
+    expected: ForwardDecision,
+  ];
+  const ALLOW = { forward: true, blockReason: null, overridden: false };
+  const block = (blockReason: ForwardBlockReason) => ({
+    forward: false,
+    blockReason,
+    overridden: false,
+  });
+  const bypass = (blockReason: ForwardBlockReason) => ({
+    forward: true,
+    blockReason,
+    overridden: true,
+  });
+
+  // Written out by hand rather than derived, so a change to the policy has
+  // to be a change to this table too.
+  const MATRIX: Cell[] = [
+    // verified — PayPal said yes. Forwards everywhere; the bypass is moot.
+    ["verified", "tunnel", false, ALLOW],
+    ["verified", "local", false, ALLOW],
+    ["verified", "unknown", false, ALLOW],
+    ["verified", "tunnel", true, ALLOW],
+    ["verified", "local", true, ALLOW],
+    ["verified", "unknown", true, ALLOW],
+    // studio-signed — offline HMAC. The policy trusts the label; the route
+    // only ever assigns it to local deliveries.
+    ["studio-signed", "tunnel", false, ALLOW],
+    ["studio-signed", "local", false, ALLOW],
+    ["studio-signed", "unknown", false, ALLOW],
+    ["studio-signed", "tunnel", true, ALLOW],
+    ["studio-signed", "local", true, ALLOW],
+    ["studio-signed", "unknown", true, ALLOW],
+    // polled — Studio fetched it itself.
+    ["polled", "tunnel", false, ALLOW],
+    ["polled", "local", false, ALLOW],
+    ["polled", "unknown", false, ALLOW],
+    ["polled", "tunnel", true, ALLOW],
+    ["polled", "local", true, ALLOW],
+    ["polled", "unknown", true, ALLOW],
+    // failed — forged or tampered. Blocked everywhere; bypassable.
+    ["failed", "tunnel", false, block("signature-failed")],
+    ["failed", "local", false, block("signature-failed")],
+    ["failed", "unknown", false, block("signature-failed")],
+    ["failed", "tunnel", true, bypass("signature-failed")],
+    ["failed", "local", true, bypass("signature-failed")],
+    ["failed", "unknown", true, bypass("signature-failed")],
+    // unverified — nobody could check it. Origin decides; bypassable.
+    ["unverified", "tunnel", false, block("unverified-tunnel")],
+    ["unverified", "local", false, ALLOW],
+    ["unverified", "unknown", false, block("unverified-unknown-origin")],
+    ["unverified", "tunnel", true, bypass("unverified-tunnel")],
+    ["unverified", "local", true, ALLOW],
+    ["unverified", "unknown", true, bypass("unverified-unknown-origin")],
+    // verification-pending — held. Blocked everywhere; NOT bypassable.
+    ["verification-pending", "tunnel", false, block("verification-pending")],
+    ["verification-pending", "local", false, block("verification-pending")],
+    ["verification-pending", "unknown", false, block("verification-pending")],
+    ["verification-pending", "tunnel", true, block("verification-pending")],
+    ["verification-pending", "local", true, block("verification-pending")],
+    ["verification-pending", "unknown", true, block("verification-pending")],
+  ];
+
+  it("has a row for every cell", () => {
+    expect(MATRIX).toHaveLength(ALL_VERIFICATIONS.length * ORIGINS.length * 2);
+    const keys = new Set(MATRIX.map(([v, o, b]) => `${v}|${o}|${b}`));
+    expect(keys.size).toBe(MATRIX.length);
+  });
+
+  it.each(MATRIX)(
+    "%s × %s × override=%s",
+    (verification, origin, overrideActive, expected) => {
+      expect(decideForward({ verification, origin, overrideActive })).toEqual(
+        expected,
+      );
+      // Omitting the flag is the same as false.
+      if (!overrideActive) {
+        expect(decideForward({ verification, origin })).toEqual(expected);
+      }
+    },
+  );
+
+  it("the bypass never forwards MORE than the four block reasons allow", () => {
+    // Only the three bypassable reasons flip; nothing else moves.
+    const flipped = MATRIX.filter(
+      ([v, o, b, e]) =>
+        b &&
+        e.forward !== decideForward({ verification: v, origin: o }).forward,
+    );
+    expect(flipped.map(([, , , e]) => e.blockReason).sort()).toEqual([
+      "signature-failed",
+      "signature-failed",
+      "signature-failed",
+      "unverified-tunnel",
+      "unverified-unknown-origin",
+    ]);
+  });
+
+  it("every block reason has operator-facing copy", () => {
+    for (const [, , , expected] of MATRIX) {
+      if (expected.blockReason) {
+        expect(FORWARD_BLOCK_REASONS[expected.blockReason]).toMatch(/\S/);
+      }
+    }
+  });
+});
+
 describe("resolveUnverifiedForwardOverride", () => {
   it('is off unless the flag is exactly "true"', () => {
     for (const flag of [undefined, "", "false", "1", "yes", "TRUE"]) {
@@ -232,5 +345,68 @@ describe("describeOverride", () => {
         }),
       ),
     ).toMatch(/not forwarded/i);
+  });
+  it("is the real environment variable name, not a placeholder", () => {
+    // The docs, SECURITY.md and the health check all print this; a rename
+    // here silently disconnects the flag from every instruction that names it.
+    expect(UNVERIFIED_FORWARD_ENV).toBe("STUDIO_FORWARD_UNVERIFIED");
+  });
+
+  it("says what is happening and what to do about it, in every state", () => {
+    const active = describeOverride(
+      resolveUnverifiedForwardOverride({
+        flag: "true",
+        environment: "sandbox",
+      }),
+    );
+    expect(active).toContain("ARE being forwarded to your app");
+    expect(active).toContain("Development only");
+    expect(active).toContain("unset it to restore the fail-closed default");
+
+    const refused = describeOverride(
+      resolveUnverifiedForwardOverride({ flag: "true", environment: "live" }),
+    );
+    expect(refused).toContain("was ignored");
+    expect(refused).toContain("pointed at live PayPal");
+    expect(refused).toContain("forged deliveries are never forwarded");
+  });
+});
+
+describe("FORWARD_BLOCK_REASONS — operator-facing copy", () => {
+  // Each refusal's explanation has to say three things: what Studio found,
+  // that it kept the delivery, and that it did not forward it. Pinned phrase
+  // by phrase so no sentence can quietly go missing.
+  it("signature-failed: a forgery, stored, not forwarded", () => {
+    const copy = FORWARD_BLOCK_REASONS["signature-failed"];
+    expect(copy).toContain("Signature verification returned FAILURE");
+    expect(copy).toContain("forged or was modified in transit");
+    expect(copy).toContain("stored it for inspection and did not forward it");
+  });
+
+  it("unverified-tunnel: off the internet, unconfirmed, stored, not forwarded", () => {
+    const copy = FORWARD_BLOCK_REASONS["unverified-tunnel"];
+    expect(copy).toContain("Arrived through the public tunnel");
+    expect(copy).toContain("without a confirmed PayPal signature");
+    expect(copy).toContain("cannot tell it apart from a forged delivery");
+    expect(copy).toContain("Stored for inspection, not forwarded");
+  });
+
+  it("unverified-unknown-origin: pre-origin-tracking row, fail closed", () => {
+    const copy = FORWARD_BLOCK_REASONS["unverified-unknown-origin"];
+    expect(copy).toContain(
+      "Stored before Studio recorded where deliveries came from",
+    );
+    expect(copy).toContain("signature was never confirmed");
+    expect(copy).toContain("from the public tunnel or from this machine");
+    expect(copy).toContain("so it is not forwarded");
+  });
+
+  it("verification-pending: held not rejected, redelivery asked, re-verify offered", () => {
+    const copy = FORWARD_BLOCK_REASONS["verification-pending"];
+    expect(copy).toContain("could not reach PayPal to check this signature");
+    expect(copy).toContain("It is held, not rejected");
+    expect(copy).toContain("PayPal was asked to deliver again");
+    expect(copy).toContain("you can re-verify it from here");
+    expect(copy).toContain("Nothing is forwarded until PayPal answers");
   });
 });
