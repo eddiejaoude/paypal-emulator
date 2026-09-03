@@ -8,8 +8,12 @@ import {
   type UnverifiedForwardOverride,
 } from "@/lib/webhook-policy";
 
-/** Where Studio runs in dev — used to build the local emulator URL. */
-const DEFAULT_PORT = "2999";
+/**
+ * The port Studio runs on in dev — the one place it is written down. The
+ * emulator URLs below and the tunnel's local target (lib/tunnel.ts) both
+ * derive from it.
+ */
+export const DEFAULT_PORT = "2999";
 
 /**
  * Studio's three operating modes:
@@ -111,6 +115,46 @@ export function getMockBaseUrl(): string {
 /** Human-friendly emulator URL shown in the Connect wizard and docs. */
 export function getMockPublicUrl(): string {
   return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
+}
+
+/** Studio's buyer-approval interstitial (app/approve/page.tsx). */
+const APPROVE_PATH = "/approve";
+
+/**
+ * Studio's own origin, as the developer reaches it. Taken from STUDIO_MOCK_URL
+ * when one is set (it is loopback-fenced above and names the port Studio is
+ * actually served on), otherwise the dev default.
+ */
+function getStudioOrigin(): string {
+  const override = getMockUrlOverride();
+  if (override) {
+    try {
+      return new URL(override).origin;
+    } catch {
+      // Not parseable — fall through to the default below.
+    }
+  }
+  return `http://localhost:${DEFAULT_PORT}`;
+}
+
+/**
+ * The application_context URLs Studio sends with a subscription create — where
+ * PayPal returns the buyer after they approve or cancel.
+ *
+ * Studio's own /approve route, absolutely qualified: it is the surface that
+ * already speaks about an approval (the emulator hands out the same path, and
+ * reviseSubscriber links to it), so the return leg lands back in Studio
+ * instead of on the public internet — the previous https://example.com/return
+ * made that leg impossible to follow. PayPal appends its own query
+ * (?subscription_id=…&token=…) on the way back; `cancelled=1` is what
+ * distinguishes the two landings.
+ */
+export function getApprovalReturnUrls(): {
+  returnUrl: string;
+  cancelUrl: string;
+} {
+  const approve = `${getStudioOrigin()}${APPROVE_PATH}`;
+  return { returnUrl: approve, cancelUrl: `${approve}?cancelled=1` };
 }
 
 /**

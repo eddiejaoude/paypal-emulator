@@ -6,7 +6,10 @@
  *   • a per-attempt timeout (PayPal occasionally black-holes requests)
  *   • safe handling of JSON, empty (202/204), and non-JSON bodies
  *   • one normalized error shape (PayPalApiError) with PayPal's debug id
- *   • retries for 429 and transient 5xx / network failures
+ *   • retries for transient 5xx / network failures, and for a 429 whose
+ *     Retry-After fits the retry budget — honoured in full, never shortened
+ *   • one re-authentication: a 401 on a bearer call drops the cached token
+ *     and replays the request once with a freshly-exchanged one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
  *     reused across retries, so a retried create can never double-create
  *   • the live-mode gate: mutations against api-m.paypal.com require the
@@ -33,8 +36,8 @@ export class PayPalApiError extends Error {
   /**
    * The Retry-After the response carried, in ms — null when there was none.
    * Callers that poll on their own schedule (lib/poller.ts) need to see it:
-   * the retries below are bounded by MAX_RETRY_DELAY_MS, so a rate limit
-   * that outlives them has to be respected one level up.
+   * a delay longer than MAX_RETRY_DELAY_MS is never retried here, so the
+   * rate limit has to be respected one level up.
    */
   readonly retryAfterMs: number | null;
 
@@ -115,6 +118,12 @@ export interface PayPalRequestInit {
   /** Extra retry attempts for 429/transient failures. Default 2. */
   retries?: number;
   /**
+   * Whether a 401 on a bearer-authenticated call may be retried once with a
+   * freshly-exchanged token. Default true; the retry itself passes false, so
+   * a PayPal that answers 401 to a brand-new token can never loop.
+   */
+  retryOn401?: boolean;
+  /**
    * Runtime shape check for the parsed success body. Return a description of
    * what's wrong, or null when the payload is usable. Failures throw a
    * PayPalApiError so callers never propagate a half-shaped object.
@@ -131,8 +140,10 @@ const MAX_RETRY_DELAY_MS = 5_000;
  * Verification and auth never mutate account state, so they stay available in
  * live mode without the opt-in — blocking them would break reads entirely.
  */
+const TOKEN_PATH = "/v1/oauth2/token";
+
 const LIVE_GATE_EXEMPT_PATHS = [
-  "/v1/oauth2/token",
+  TOKEN_PATH,
   "/v1/notifications/verify-webhook-signature",
 ];
 
@@ -146,10 +157,37 @@ function retryAfterMs(res: Response | null): number | null {
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
 }
 
-function retryDelayMs(attempt: number, res: Response | null): number {
-  const advised = retryAfterMs(res);
-  if (advised !== null) return Math.min(advised, MAX_RETRY_DELAY_MS);
+/**
+ * Exponential backoff for one attempt, capped at MAX_RETRY_DELAY_MS.
+ *
+ * The cap belongs to THIS schedule only. A Retry-After PayPal sent is an
+ * instruction, not a suggestion to be shortened: it is either honoured in
+ * full (when it fits the budget) or the request is not retried at all — see
+ * the 429 handling below.
+ */
+function backoffDelayMs(attempt: number): number {
   return Math.min(300 * 2 ** attempt, MAX_RETRY_DELAY_MS);
+}
+
+/**
+ * Exchange credentials for a new bearer token after a 401, dropping the
+ * cached one first.
+ *
+ * Imported lazily on purpose: lib/paypal-api.ts owns the token cache and
+ * itself calls paypalRequest, so a static import here would be a cycle. Only
+ * the 401 path pays for the resolution.
+ */
+async function reauthenticate(): Promise<string | null> {
+  try {
+    const { clearPayPalToken, getPayPalToken } =
+      await import("@/lib/paypal-api");
+    clearPayPalToken();
+    return await getPayPalToken();
+  } catch {
+    // Credentials gone, or PayPal refused the exchange — the caller's
+    // original 401 is the more useful error.
+    return null;
+  }
 }
 
 /**
@@ -229,7 +267,7 @@ export async function paypalRequest<T = unknown>(
               ? err.message
               : String(err),
       });
-      if (attempt < retries) await sleep(retryDelayMs(attempt, null));
+      if (attempt < retries) await sleep(backoffDelayMs(attempt));
       continue;
     }
 
@@ -264,6 +302,7 @@ export async function paypalRequest<T = unknown>(
       return { status: res.status, data: data as T, rawText, debugId };
     }
 
+    const advisedMs = retryAfterMs(res);
     lastError = new PayPalApiError({
       method,
       path,
@@ -272,11 +311,60 @@ export async function paypalRequest<T = unknown>(
       debugId,
       // Carried out to the caller: poll mode backs off on its own clock and
       // must not retry sooner than PayPal asked.
-      retryAfterMs: retryAfterMs(res),
+      retryAfterMs: advisedMs,
     });
 
+    // A token PayPal no longer honours — a rotated secret, a revoked app, or
+    // a cached token that outlived its real lifetime. Drop the cache and try
+    // once more with a freshly-exchanged one; the retry carries
+    // retryOn401: false, so a PayPal that keeps saying 401 ends here.
+    if (
+      res.status === 401 &&
+      init.token &&
+      init.retryOn401 !== false &&
+      bareTargetPath !== TOKEN_PATH
+    ) {
+      const fresh = await reauthenticate();
+      // Same token back = the cache was not the problem; retrying would only
+      // repeat the 401.
+      if (fresh && fresh !== init.token) {
+        return paypalRequest<T>(path, {
+          ...init,
+          token: fresh,
+          retryOn401: false,
+          // Replay the idempotency key, so a re-authenticated POST is still
+          // the same request to PayPal.
+          requestId: headers["PayPal-Request-Id"] ?? init.requestId,
+        });
+      }
+      throw lastError;
+    }
+
     if (RETRYABLE_STATUSES.has(res.status) && attempt < retries) {
-      await sleep(retryDelayMs(attempt, res));
+      // PayPal asked for longer than the whole retry budget: waiting it out
+      // here would block the caller (a Server Action, a webhook forward) far
+      // past any useful deadline, and retrying SOONER than asked just spends
+      // the rate limit again. Surface the 429 instead — it carries
+      // retryAfterMs, so a caller with its own clock (lib/poller.ts) can
+      // honour the full delay.
+      if (advisedMs !== null && advisedMs > MAX_RETRY_DELAY_MS) {
+        const bodyText =
+          typeof data === "string" ? data : data ? JSON.stringify(data) : "";
+        throw new PayPalApiError({
+          method,
+          path,
+          status: res.status,
+          body: data,
+          debugId,
+          retryAfterMs: advisedMs,
+          detail:
+            (bodyText ? `${bodyText} — ` : "") +
+            `not retried: Retry-After asked for ${advisedMs / 1000}s, ` +
+            `beyond the ${MAX_RETRY_DELAY_MS / 1000}s retry budget`,
+        });
+      }
+      // Honour Retry-After in full when it fits; otherwise back off.
+      await sleep(advisedMs ?? backoffDelayMs(attempt));
       continue;
     }
     throw lastError;

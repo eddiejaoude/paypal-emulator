@@ -73,6 +73,10 @@ import {
   type ReceivedEvent,
 } from "@/lib/webhook-store";
 import { describeOverride } from "@/lib/webhook-policy";
+import {
+  EVENT_CATCH_ALL,
+  missingEventTypes,
+} from "@/lib/webhook-subscriptions";
 import { toWebhookEvent } from "@/lib/event-mapping";
 import { getPayPalToken } from "@/lib/paypal-api";
 import {
@@ -1208,7 +1212,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       WEBHOOK_EVENTS.CAPTURE_COMPLETED,
       WEBHOOK_EVENTS.CAPTURE_DENIED,
     ];
-    const missing = criticalEvents.filter((e) => !allEvents.includes(e));
+    // `*` is a real subscription value, not a name to match literally: an
+    // endpoint carrying it receives every type. A literal membership test
+    // reported such an endpoint as missing the events it was receiving.
+    const missing = missingEventTypes(allEvents, criticalEvents);
+    const catchAll = allEvents.includes(EVENT_CATCH_ALL);
 
     checks.push({
       id: "webhook-endpoints",
@@ -1226,9 +1234,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         "Endpoints should subscribe to PAYMENT.CAPTURE.COMPLETED and PAYMENT.CAPTURE.DENIED at minimum.",
       status: missing.length === 0 ? "pass" : "warn",
       detail:
-        missing.length === 0
-          ? "All critical event types are subscribed"
-          : `Missing on registered endpoints: ${missing.join(", ")}`,
+        missing.length > 0
+          ? `Missing on registered endpoints: ${missing.join(", ")}`
+          : catchAll
+            ? `An endpoint subscribes to every event type (${EVENT_CATCH_ALL})`
+            : "All critical event types are subscribed",
       fixUrl:
         missing.length > 0
           ? "https://developer.paypal.com/api/rest/webhooks/event-names/"

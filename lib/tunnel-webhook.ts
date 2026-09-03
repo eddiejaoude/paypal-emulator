@@ -20,6 +20,7 @@ import {
   addOwnedTunnelWebhookId,
   removeOwnedTunnelWebhookId,
 } from "@/lib/sync-store";
+import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 
 export const WEBHOOK_PATH = "/api/webhooks/paypal";
 
@@ -59,8 +60,15 @@ async function deleteStaleTunnelWebhooks(
 }
 
 /**
- * Register `url` as a catch-all PayPal webhook endpoint, sweeping Studio's
- * own stale tunnel registrations first, and record ownership of the new id.
+ * Register `url` as a PayPal webhook endpoint subscribed to Studio's tracked
+ * event types, sweeping Studio's own stale tunnel registrations first, and
+ * record ownership of the new id.
+ *
+ * The list is the shared one the manual endpoint form uses
+ * (lib/webhook-subscriptions.ts). This path used to register the catch-all
+ * `*` instead, which PayPal accepts but nothing else in Studio reads: the
+ * health check compared its critical types against the literal list and
+ * reported the tunnel endpoint as missing events it was in fact receiving.
  *
  * Returns the webhook id, or null when registration doesn't apply (offline
  * mode has no PayPal to register with, and without credentials nothing can
@@ -77,7 +85,7 @@ export async function registerTunnelWebhook(
   const endpoint = await createPayPalWebhookEndpoint(
     token,
     `${url}${WEBHOOK_PATH}`,
-    ["*"],
+    [...TRACKED_EVENT_TYPES],
   );
   await addOwnedTunnelWebhookId(endpoint.id);
   return endpoint.id;

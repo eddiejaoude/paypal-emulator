@@ -14,7 +14,7 @@ import {
   createPayPalWebhookEndpoint,
 } from "@/lib/paypal-api";
 import { insertWebhookEndpoint, removeWebhookEndpoint } from "@/lib/sync-store";
-import { WEBHOOK_EVENTS } from "@/types";
+import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { getTunnelState } from "@/lib/tunnel";
 import { getEvent } from "@/lib/webhook-store";
 import { toWebhookEvent } from "@/lib/event-mapping";
@@ -52,11 +52,9 @@ export async function createWebhookEndpoint(
 
   try {
     const token = await getPayPalToken();
-    const endpoint = await createPayPalWebhookEndpoint(
-      token,
-      url,
-      Object.values(WEBHOOK_EVENTS),
-    );
+    const endpoint = await createPayPalWebhookEndpoint(token, url, [
+      ...TRACKED_EVENT_TYPES,
+    ]);
     await insertWebhookEndpoint(endpoint);
     revalidatePath("/dashboard/webhooks");
     return { success: true, endpointId: endpoint.id };

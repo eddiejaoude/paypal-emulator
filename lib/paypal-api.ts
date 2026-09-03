@@ -17,7 +17,9 @@
 
 import "server-only";
 
-import { getApiBase, isOffline } from "@/lib/env";
+import { createHash } from "node:crypto";
+
+import { getApiBase, isOffline, getApprovalReturnUrls } from "@/lib/env";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -40,9 +42,11 @@ import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
  * Process-wide token cache. PayPal access tokens live 9 hours (expires_in
  * 32400), so re-exchanging credentials on every call just adds a PayPal
  * round-trip — noticeable on the webhook path, where it delays every forward.
- * Keyed by API base + client id so switching sandbox/live or editing
- * credentials never reuses a stale token. Stored on globalThis so dev-server
- * HMR doesn't wipe it.
+ * Keyed by API base + client id + a hash of the secret, so switching
+ * sandbox/live or editing EITHER credential never reuses a stale token (the
+ * secret is only ever hashed — the cache key never carries it). Stored on
+ * globalThis so dev-server HMR doesn't wipe it. Invalidated eagerly by
+ * clearPayPalToken() when PayPal answers 401 to a bearer call.
  */
 interface TokenCacheEntry {
   token: string;
@@ -56,6 +60,16 @@ const globalForToken = globalThis as unknown as {
 
 /** Refresh this long before the reported expiry, to absorb clock skew. */
 const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
+
+/**
+ * Drop the cached token, so the next getPayPalToken() re-exchanges
+ * credentials. Called by the HTTP client when a bearer-authenticated call
+ * comes back 401 — a token PayPal has stopped honouring (rotated secret,
+ * revoked app) would otherwise keep being replayed for its whole 9-hour TTL.
+ */
+export function clearPayPalToken(): void {
+  delete globalForToken.__studioTokenCache;
+}
 
 /**
  * Exchange client credentials for a bearer token, caching it until shortly
@@ -76,7 +90,10 @@ export async function getPayPalToken(): Promise<string> {
   }
 
   const apiBase = await getApiBase();
-  const cacheKey = `${apiBase}|${clientId}`;
+  // The secret is part of the identity of a token but must never be written
+  // anywhere, not even into a process-local key — hash it.
+  const secretHash = createHash("sha256").update(secret).digest("hex");
+  const cacheKey = `${apiBase}|${clientId}|${secretHash}`;
   const cached = globalForToken.__studioTokenCache;
   if (cached && cached.key === cacheKey && Date.now() < cached.expiresAt) {
     return cached.token;
@@ -836,14 +853,23 @@ export async function authorizePayPalOrder(
   return { raw: data, authorizationId };
 }
 
-/** Capture a previously-created authorization. */
+/**
+ * Capture a previously-created authorization.
+ *
+ * Sends `final_capture: true`. The field defaults to false, which leaves the
+ * authorization open for further captures — and Studio's sandbox presents
+ * this as the one act that moves the money, so an authorization still sitting
+ * there afterwards (holding the buyer's funds until it expires) contradicts
+ * what the UI just said. Partial captures are a multi-call flow Studio does
+ * not model; a developer who needs one calls PayPal directly.
+ */
 export async function captureAuthorizationById(
   token: string,
   authorizationId: string,
 ): Promise<{ raw: unknown }> {
   const { data } = await paypalRequest(
     `/v2/payments/authorizations/${encodeURIComponent(authorizationId)}/capture`,
-    { method: "POST", token },
+    { method: "POST", token, jsonBody: { final_capture: true } },
   );
   return { raw: data };
 }
@@ -914,6 +940,7 @@ export async function createPayPalSubscription(
   subscriptionId: string;
   approveUrl: string | null;
 }> {
+  const { returnUrl, cancelUrl } = getApprovalReturnUrls();
   const { data } = await paypalRequest<PayPalSubscriptionResponse>(
     "/v1/billing/subscriptions",
     {
@@ -926,8 +953,8 @@ export async function createPayPalSubscription(
           email_address: email,
         },
         application_context: {
-          return_url: "https://example.com/return",
-          cancel_url: "https://example.com/cancel",
+          return_url: returnUrl,
+          cancel_url: cancelUrl,
         },
       },
       validate: (d) =>
@@ -1004,93 +1031,78 @@ export function activatePayPalSubscription(
 
 // ─── Sandbox — Webhook simulation ─────────────────────────────────────────────
 
-const WEBHOOK_RESOURCE_MAP: Record<
-  string,
-  { resource_type: string; resource_version: string }
-> = {
-  [WEBHOOK_EVENTS.CAPTURE_COMPLETED]: {
-    resource_type: "capture",
-    resource_version: "2.0",
-  },
-  [WEBHOOK_EVENTS.CAPTURE_DENIED]: {
-    resource_type: "capture",
-    resource_version: "2.0",
-  },
-  [WEBHOOK_EVENTS.CAPTURE_REFUNDED]: {
-    resource_type: "capture",
-    resource_version: "2.0",
-  },
-  [WEBHOOK_EVENTS.CAPTURE_PENDING]: {
-    resource_type: "capture",
-    resource_version: "2.0",
-  },
-  [WEBHOOK_EVENTS.ORDER_APPROVED]: {
-    resource_type: "checkout-order",
-    resource_version: "2.0",
-  },
-  [WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED]: {
-    resource_type: "subscription",
-    resource_version: "5.0",
-  },
-  [WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED]: {
-    resource_type: "subscription",
-    resource_version: "5.0",
-  },
-  [WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED]: {
-    resource_type: "subscription",
-    resource_version: "5.0",
-  },
-  [WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED]: {
-    resource_type: "subscription",
-    resource_version: "5.0",
-  },
-  [WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED]: {
-    resource_type: "subscription",
-    resource_version: "5.0",
-  },
-  [WEBHOOK_EVENTS.SALE_COMPLETED]: {
-    resource_type: "sale",
-    resource_version: "1.0",
-  },
+/**
+ * The `resource_version` simulate-event needs per event type — the version of
+ * the resource PayPal embeds in the simulated payload. Types absent here fall
+ * back to DEFAULT_RESOURCE_VERSION.
+ *
+ * `resource_type` is deliberately NOT here: the simulate_event schema takes
+ * `webhook_id`, `url`, `event_type` and `resource_version` only, so sending
+ * one asks PayPal to honour a field it does not define.
+ */
+const WEBHOOK_RESOURCE_VERSIONS: Record<string, string> = {
+  [WEBHOOK_EVENTS.CAPTURE_COMPLETED]: "2.0",
+  [WEBHOOK_EVENTS.CAPTURE_DENIED]: "2.0",
+  [WEBHOOK_EVENTS.CAPTURE_REFUNDED]: "2.0",
+  [WEBHOOK_EVENTS.CAPTURE_PENDING]: "2.0",
+  [WEBHOOK_EVENTS.ORDER_APPROVED]: "2.0",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED]: "5.0",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED]: "5.0",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED]: "5.0",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED]: "5.0",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED]: "5.0",
+  [WEBHOOK_EVENTS.SALE_COMPLETED]: "1.0",
 };
+
+/** What the Payments v2 resources use, and the commonest case. */
+const DEFAULT_RESOURCE_VERSION = "2.0";
+
+/**
+ * The simulate-event request body, exactly as it goes to PayPal — every field
+ * the schema defines and nothing else. Exported so the Sandbox page can show
+ * the real request rather than a hand-written approximation of it.
+ */
+export function simulateEventBody(
+  webhookId: string,
+  eventType: string,
+): { webhook_id: string; event_type: string; resource_version: string } {
+  return {
+    webhook_id: webhookId,
+    event_type: eventType,
+    resource_version:
+      WEBHOOK_RESOURCE_VERSIONS[eventType] ?? DEFAULT_RESOURCE_VERSION,
+  };
+}
 
 /**
  * Ask PayPal to deliver a simulated webhook event to the registered endpoint.
  * Uses /v1/notifications/simulate-event — requires a registered webhook ID.
+ *
+ * Returns PayPal's own 202 body (the simulated event envelope: its id, type
+ * and resource), so the Sandbox page shows what PayPal is about to deliver.
+ * The canned sentence is only a fallback for an empty body.
  */
 export async function simulatePayPalWebhook(
   token: string,
   webhookId: string,
   eventType: string,
 ): Promise<{ raw: unknown }> {
-  const resource = WEBHOOK_RESOURCE_MAP[eventType] ?? {
-    resource_type: "capture",
-    resource_version: "2.0",
-  };
-
-  const { status, data } = await paypalRequest(
+  const { rawText, data } = await paypalRequest(
     "/v1/notifications/simulate-event",
     {
       method: "POST",
       token,
-      jsonBody: {
-        webhook_id: webhookId,
-        event_type: eventType,
-        resource_type: resource.resource_type,
-        resource_version: resource.resource_version,
-      },
+      jsonBody: simulateEventBody(webhookId, eventType),
     },
   );
 
-  // PayPal returns 202 with no body on success
   return {
-    raw:
-      status === 202
-        ? {
-            message:
-              "Webhook event simulated — PayPal is delivering it to your endpoint.",
-          }
-        : data,
+    raw: rawText.trim()
+      ? data
+      : {
+          message:
+            "Webhook event simulated — PayPal is delivering it to your endpoint.",
+        },
   };
 }
 
