@@ -54,19 +54,28 @@ const LEGACY_DB_PATH = join(DATA_DIR, "events.db");
 
 // ─── Connection cache ──────────────────────────────────────────────────────
 //
-// One client per environment, cached on globalThis so Next.js hot reloads in
-// dev don't open a fresh connection to each file on every reload.
+// One OPEN PROMISE per environment, cached on globalThis. The promise — not a
+// separate "schema ready" flag — is the readiness signal, which is what makes
+// the bootstrap safe: a first boot fires many getDb() calls concurrently (the
+// layout, the page it wraps, a route handler), and every one of them awaits
+// the SAME open, so the schema work inside it runs exactly once. A resolved
+// promise is also what survives a Next.js hot reload in dev, so an edit
+// doesn't re-run the migrations on every save.
+//
+// Caching the promise rather than the client is load-bearing for the payments
+// rebuild especially: migratePaymentsTable reads PRAGMA table_info and then
+// awaits, so two callers racing it would both snapshot the pre-rebuild shape
+// and the second would rebuild from a table the first had already dropped.
 
 declare global {
-  var __studioDbs: Map<DbEnv, Client> | undefined;
+  var __studioDbs: Map<DbEnv, Promise<Client>> | undefined;
 }
 
-const clients: Map<DbEnv, Client> = globalThis.__studioDbs ?? new Map();
+const clients: Map<DbEnv, Promise<Client>> = globalThis.__studioDbs ??
+new Map();
 if (process.env.NODE_ENV !== "production") {
   globalThis.__studioDbs = clients;
 }
-
-const schemaReady = new Set<DbEnv>();
 
 // ─── Explicit-environment override ─────────────────────────────────────────
 //
@@ -87,18 +96,50 @@ function currentEnv(): DbEnv {
 
 // ─── Client factory ────────────────────────────────────────────────────────
 
-async function openDb(env: DbEnv): Promise<Client> {
+function openDb(env: DbEnv): Promise<Client> {
+  let opening = clients.get(env);
+  if (!opening) {
+    opening = bootstrapDb(env);
+    clients.set(env, opening);
+    // A failed open must not be cached: every later caller would inherit the
+    // rejection forever, turning one transient error into a dead process.
+    // Only drop it if it is still the current attempt.
+    opening.catch(() => {
+      if (clients.get(env) === opening) clients.delete(env);
+    });
+  }
+  return opening;
+}
+
+/**
+ * Open one environment's file and bring it fully up to date — connection
+ * pragmas first, then the schema and its migrations. Called once per
+ * environment per process; openDb() above is the gate that guarantees it.
+ */
+async function bootstrapDb(env: DbEnv): Promise<Client> {
   await migrateLegacyDb();
-  let client = clients.get(env);
-  if (!client) {
-    mkdirSync(DATA_DIR, { recursive: true });
-    client = createClient({ url: `file:${envDbPath(env)}` });
-    clients.set(env, client);
-  }
-  if (!schemaReady.has(env)) {
-    await ensureSchema(client);
-    schemaReady.add(env);
-  }
+  mkdirSync(DATA_DIR, { recursive: true });
+  const client = createClient({ url: `file:${envDbPath(env)}` });
+
+  // Connection pragmas, set before the first query touches the file:
+  //   journal_mode=WAL — readers don't block the writer and vice versa. Studio
+  //     renders several server components against one file at once while the
+  //     webhook route writes to it; on the default rollback journal those
+  //     collide as SQLITE_BUSY. WAL is persistent (a property of the file), so
+  //     this is a no-op after the first open.
+  //   busy_timeout=5000 — wait for a held write lock instead of failing the
+  //     request instantly. WAL still serialises writers, and a sync batch plus
+  //     a concurrent delivery genuinely overlap.
+  //   synchronous=NORMAL — the standard companion to WAL: a crash can lose the
+  //     tail of the log, which for a local development mirror of PayPal data
+  //     is a fair trade for not fsyncing on every commit.
+  // Run as individual statements, never in a batch: libSQL wraps a batch in a
+  // transaction and journal_mode cannot change inside one.
+  await client.execute(`PRAGMA journal_mode = WAL`);
+  await client.execute(`PRAGMA busy_timeout = 5000`);
+  await client.execute(`PRAGMA synchronous = NORMAL`);
+
+  await ensureSchema(client);
   return client;
 }
 
@@ -191,6 +232,34 @@ async function doMigrateLegacyDb(): Promise<{
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
 /**
+ * The `synced_transactions` column list, in one place.
+ *
+ * Two statements create this table — the CREATE TABLE below and the rebuild
+ * in migratePaymentsTable — and they must agree exactly: the rebuild is a
+ * create-copy-drop-rename, so any column present only in the CREATE TABLE is
+ * silently DROPPED the next time an older file is upgraded. Sharing the text
+ * makes that class of bug impossible rather than merely unlikely.
+ */
+const SYNCED_TRANSACTIONS_COLUMNS = `
+        row_key                  TEXT PRIMARY KEY,
+        transaction_id           TEXT,
+        kind                     TEXT NOT NULL DEFAULT 'transaction',
+        event_code               TEXT,
+        status                   TEXT NOT NULL,
+        amount                   REAL NOT NULL,
+        currency                 TEXT NOT NULL,
+        fee                      REAL,
+        paypal_reference_id      TEXT,
+        paypal_reference_id_type TEXT,
+        refunded_amount          REAL NOT NULL DEFAULT 0,
+        customer                 TEXT NOT NULL DEFAULT '',
+        customer_name            TEXT NOT NULL DEFAULT '',
+        created_at               TEXT NOT NULL,
+        updated_at               TEXT,
+        intent                   TEXT,
+        raw                      TEXT NOT NULL DEFAULT '{}'`;
+
+/**
  * Creates tables and indexes on a client. Called once per environment file the
  * first time it's opened.
  */
@@ -273,24 +342,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       // (indexed); NULL on an order, which has none.
       // customer = payer email (identity/join key); customer_name = display name.
       // Table name kept for continuity with existing databases.
-      `CREATE TABLE IF NOT EXISTS synced_transactions (
-        row_key                  TEXT PRIMARY KEY,
-        transaction_id           TEXT,
-        kind                     TEXT NOT NULL DEFAULT 'transaction',
-        event_code               TEXT,
-        status                   TEXT NOT NULL,
-        amount                   REAL NOT NULL,
-        currency                 TEXT NOT NULL,
-        fee                      REAL,
-        paypal_reference_id      TEXT,
-        paypal_reference_id_type TEXT,
-        refunded_amount          REAL NOT NULL DEFAULT 0,
-        customer                 TEXT NOT NULL DEFAULT '',
-        customer_name            TEXT NOT NULL DEFAULT '',
-        created_at               TEXT NOT NULL,
-        updated_at               TEXT,
-        intent                   TEXT,
-        raw                      TEXT NOT NULL DEFAULT '{}'
+      `CREATE TABLE IF NOT EXISTS synced_transactions (${SYNCED_TRANSACTIONS_COLUMNS}
       )`,
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
@@ -554,24 +606,7 @@ async function migratePaymentsTable(db: Client): Promise<void> {
 
   await db.batch(
     [
-      `CREATE TABLE synced_transactions_migrated (
-        row_key                  TEXT PRIMARY KEY,
-        transaction_id           TEXT,
-        kind                     TEXT NOT NULL DEFAULT 'transaction',
-        event_code               TEXT,
-        status                   TEXT NOT NULL,
-        amount                   REAL NOT NULL,
-        currency                 TEXT NOT NULL,
-        fee                      REAL,
-        paypal_reference_id      TEXT,
-        paypal_reference_id_type TEXT,
-        refunded_amount          REAL NOT NULL DEFAULT 0,
-        customer                 TEXT NOT NULL DEFAULT '',
-        customer_name            TEXT NOT NULL DEFAULT '',
-        created_at               TEXT NOT NULL,
-        updated_at               TEXT,
-        intent                   TEXT,
-        raw                      TEXT NOT NULL DEFAULT '{}'
+      `CREATE TABLE synced_transactions_migrated (${SYNCED_TRANSACTIONS_COLUMNS}
       )`,
       `INSERT INTO synced_transactions_migrated
          (row_key, transaction_id, kind, event_code, status, amount, currency,
