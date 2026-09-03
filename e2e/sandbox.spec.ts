@@ -1,34 +1,68 @@
 import { test, expect } from "./support/coverage-fixture";
 
 /**
- * The Sandbox API tester driven through the UI — create, fail an unapproved
- * capture the way real PayPal would, approve, capture.
+ * The Test Lab's API tester driven through the UI — create, fail an unapproved
+ * capture the way real PayPal would, approve, capture. This is the OFFLINE
+ * server, so its target is the emulator.
  *
  * @action sandboxCreateOrder
  * @action sandboxCaptureOrder
  */
 
-test.describe("Sandbox page", () => {
-  test('shows emulator badging in offline mode, never "Live calls"', async ({
+test.describe("Test Lab", () => {
+  test("names the Offline Emulator as its target, twice, and offers no card tables", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toHaveText("Test Lab");
+
     // ONE offline callout: the dashboard-wide strip. The page's own violet
     // card said the same thing 80px lower (#97).
     await expect(page.locator("p", { hasText: /Offline mode/ })).toHaveCount(1);
     await expect(page.getByText(/Sample data is loaded/)).toBeVisible();
-    // What the strip cannot say — where the calls actually go — survives as a
-    // line of text under the title.
-    await expect(page.getByText(/built-in emulator at/)).toBeVisible();
-    await expect(page.getByText("Emulator calls")).toBeVisible();
-    await expect(page.getByText("Live calls")).not.toBeVisible();
+
+    // The target, named before any control that makes a call (#6) — and again
+    // beside the console, which is what is on screen once you have scrolled
+    // to a form.
+    const target = page.getByTestId("test-lab-target");
+    await expect(target).toContainText("Target: Offline Emulator");
+    await expect(target).toBeInViewport();
+    await expect(page.getByTestId("console-target")).toHaveText(
+      "Offline Emulator",
+    );
+    await expect(page.getByText(/PayPal Live|PayPal Sandbox/)).toHaveCount(0);
+
+    // What the dashboard strip cannot say: where the calls actually go.
+    await expect(target).toContainText("built-in emulator at");
+
+    // PayPal's card guidance is sandbox-only — those cards are declined by
+    // the emulator, which has its own mechanism (magic amounts).
+    await page.getByRole("button", { name: /Reference/ }).click();
+    await expect(
+      page.getByRole("heading", { name: /Magic Amounts/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Test Card Numbers" }),
+    ).toHaveCount(0);
+    await expect(page.getByText("CCREJECT-REFUSED")).toHaveCount(0);
+
+    // Nothing is locked offline: the emulator is the safe place to press things.
+    await expect(page.getByTestId("live-writes-locked")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        name: "POST /v2/checkout/orders",
+        exact: true,
+      }),
+    ).toBeEnabled();
   });
 
   test("every section is one click away from the top, and the rail says where you are", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
-    const rail = page.getByRole("navigation", { name: "Sandbox sections" });
+    const rail = page.getByRole("navigation", { name: "Test Lab sections" });
     // The whole point: the navigation is on screen without scrolling.
     await expect(rail).toBeInViewport();
 

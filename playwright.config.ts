@@ -43,8 +43,10 @@ import {
  *     verification actually returns SUCCESS / FAILURE / no answer at all.
  *
  *   • port 3992 (project "live-refused"): PAYPAL_ENVIRONMENT=live with the
- *     bypass requested, to prove live mode refuses it. No credentials, so it
- *     runs offline and can never reach production PayPal.
+ *     bypass requested, to prove live mode refuses it — and the Test Lab's
+ *     live gate, which is the other thing only a live-configured server can
+ *     show. No credentials, so it runs offline and can never reach production
+ *     PayPal.
  *
  *   • port 3991 (project "sandbox"): credentials present and every PayPal call
  *     routed to its OWN fake on 3990, so syncAll's SUCCESS path is provable —
@@ -151,7 +153,9 @@ const dedicatedProjects = [
   {
     name: "live-refused",
     port: LIVE_REFUSED_PORT,
-    testMatch: /webhook-live-refused\.spec\.ts/,
+    // test-lab-live rides this server for the same reason the bypass spec
+    // does: it is the only one where getEnvironment() reads "live".
+    testMatch: /(webhook-live-refused|test-lab-live)\.spec\.ts/,
   },
   {
     name: "sandbox",

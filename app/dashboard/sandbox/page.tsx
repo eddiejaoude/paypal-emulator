@@ -10,8 +10,15 @@ import {
   getForwardUrl,
   isOffline,
   getMockPublicUrl,
+  liveWritesEnabled,
 } from "@/lib/env";
 import { TRACKED_EVENTS } from "@/lib/coverage";
+import {
+  MUTATIONS_BLOCKED_REASON,
+  resolveTestLabMode,
+  TEST_LAB_TARGET_LABELS,
+  type TestLabTarget,
+} from "@/lib/test-lab";
 import { SandboxClient } from "@/components/dashboard/sandbox-client";
 import Link from "next/link";
 
@@ -22,7 +29,7 @@ export const metadata: Metadata = { title: navLabel("sandbox") };
 
 // The event types the simulator can fire, taken straight from Studio's event
 // catalogue so the picker and the Handler Coverage report can never disagree
-// about what "Simulate one from the Sandbox" is offered for. Wrapped in an
+// about what "Simulate one from the Test Lab" is offered for. Wrapped in an
 // object because the client component takes an `events` option list.
 export const SIMULATABLE_EVENTS = TRACKED_EVENTS.filter(
   (e) => e.simulatable,
@@ -115,9 +122,13 @@ const rejectionTriggers = [
  * contract offline, PayPal's card-testing tables on real sandbox. Rendered on
  * the server and handed to the client, which keeps them behind the collapsed
  * Reference row so 700px of documentation cannot bury the forms.
+ *
+ * Never rendered for a live target: magic amounts are the emulator's own
+ * mechanism, and PayPal's test cards are declined by production. Guidance for
+ * a mode you are not in is guidance that gets pasted into the wrong window.
  */
-function SandboxReference({ offline }: { offline: boolean }) {
-  return offline ? (
+function SandboxReference({ target }: { target: "emulator" | "sandbox" }) {
+  return target === "emulator" ? (
     <section>
       <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
         Magic Amounts — Failure Simulation
@@ -289,6 +300,115 @@ function SandboxReference({ offline }: { offline: boolean }) {
   );
 }
 
+/** Per-target paint: the dot, the border, and the two text colours. */
+const TARGET_TONE: Record<
+  TestLabTarget,
+  { box: string; dot: string; title: string; detail: string }
+> = {
+  emulator: {
+    box: "border-violet-900/50 bg-violet-950/20",
+    dot: "bg-violet-400",
+    title: "text-violet-300",
+    detail: "text-violet-400/90",
+  },
+  sandbox: {
+    box: "border-amber-900/50 bg-amber-950/20",
+    dot: "bg-amber-400",
+    title: "text-amber-300",
+    detail: "text-amber-500",
+  },
+  live: {
+    box: "border-red-900/60 bg-red-950/30",
+    dot: "bg-red-400",
+    title: "text-red-300",
+    detail: "text-red-400",
+  },
+};
+
+/**
+ * What the forms below are aimed at, named before anything is pressed — the
+ * page's first acceptance criterion (#6). One card per target instead of the
+ * three per-mode banners this page used to stack, so there is exactly one
+ * place that answers "where does this go".
+ */
+function TargetIndicator({
+  target,
+  liveWritesAllowed,
+  parkedOffline,
+  mockUrl,
+}: {
+  target: TestLabTarget;
+  liveWritesAllowed: boolean;
+  /**
+   * Live is configured but a missing credential has parked Studio on the
+   * emulator. The card has to say so, or it contradicts the dashboard's own
+   * offline strip a hundred pixels above it.
+   */
+  parkedOffline: boolean;
+  mockUrl: string;
+}) {
+  const tone = TARGET_TONE[target];
+  return (
+    <section
+      data-testid="test-lab-target"
+      aria-label="Action target"
+      className={`flex items-start gap-3 rounded-lg border px-5 py-4 ${tone.box}`}
+    >
+      <span
+        className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${tone.dot}`}
+      />
+      <div>
+        <p className={`text-sm font-medium ${tone.title}`}>
+          Target: {TEST_LAB_TARGET_LABELS[target]}
+        </p>
+        <p className={`mt-0.5 text-xs ${tone.detail}`}>
+          {target === "emulator" ? (
+            <>
+              Every call on this page hits Studio&apos;s built-in emulator at{" "}
+              <code className="font-mono text-violet-300">{mockUrl}</code>. No
+              PayPal account or internet needed — point your own app at the same
+              URL from{" "}
+              <Link
+                href="/dashboard/connect"
+                className="underline underline-offset-2 hover:text-violet-200"
+              >
+                Connect
+              </Link>
+              .
+            </>
+          ) : target === "sandbox" ? (
+            <>
+              Calls go to PayPal&apos;s sandbox API with your sandbox
+              credentials. Transactions are simulated — no real money moves.
+            </>
+          ) : liveWritesAllowed ? (
+            <>
+              <code className="font-mono text-red-300">
+                STUDIO_ALLOW_LIVE=true
+              </code>{" "}
+              is set, so every action below writes to your real PayPal account
+              and moves real money. Money-moving controls name the exact
+              resource and amount and ask you to confirm first.
+            </>
+          ) : (
+            <>
+              {MUTATIONS_BLOCKED_REASON}{" "}
+              {parkedOffline
+                ? "Studio has no credentials either, so it is parked on the emulator and reads come from sample data — but nothing here may write while the environment says live."
+                : "Reads still work."}{" "}
+              Set{" "}
+              <code className="font-mono text-red-300">
+                PAYPAL_ENVIRONMENT=sandbox
+              </code>{" "}
+              in your .env for a lab you can actually press buttons in.
+            </>
+          )}
+        </p>
+      </div>
+    </section>
+  );
+}
+
 export default async function SandboxPage({
   searchParams,
 }: {
@@ -303,6 +423,14 @@ export default async function SandboxPage({
   const env = getEnvironment();
   const hasCredits = hasCredentials();
   const offline = await isOffline();
+  // Where the forms point, and whether they may write there. Resolved HERE,
+  // on the server, from the process environment: the client is handed the
+  // answer and never recomputes it (lib/test-lab.ts).
+  const { target, liveWritesAllowed } = resolveTestLabMode({
+    environment: env,
+    offline,
+    allowLive: liveWritesEnabled(),
+  });
   const mockUrl = getMockPublicUrl();
   const forwardUrl = getForwardUrl();
 
@@ -315,14 +443,20 @@ export default async function SandboxPage({
 
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
 
+  // Magic amounts belong to the emulator and PayPal's test cards to sandbox;
+  // a live target gets neither, so it has no Reference row at all.
+  const reference =
+    target === "live" ? undefined : <SandboxReference target={target} />;
+
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div>
-        <h1 className="text-xl font-semibold text-zinc-50">Sandbox</h1>
+        <h1 className="text-xl font-semibold text-zinc-50">Test Lab</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Fire real PayPal API calls and simulate webhook events without leaving
-          Studio. Sandbox buyer and business logins live on the{" "}
+          Fire API calls and simulate webhook events without leaving Studio —
+          against the offline emulator, PayPal&apos;s sandbox, or your live
+          account. Sandbox buyer and business logins live on the{" "}
           <Link
             href="/dashboard/accounts"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
@@ -331,45 +465,15 @@ export default async function SandboxPage({
           </Link>
           .
         </p>
-        {/* The dashboard-wide strip (app/dashboard/layout.tsx) already carries
-            the offline callout. This adds the one thing it cannot: the
-            emulator's URL — as a line of text, not a second violet card. */}
-        {offline && (
-          <p className="mt-1.5 text-xs text-zinc-400">
-            Every call on this page hits Studio&apos;s built-in emulator at{" "}
-            <code className="font-mono text-zinc-300">{mockUrl}</code>. No
-            PayPal account or internet needed — point your own app at the same
-            URL from{" "}
-            <Link
-              href="/dashboard/connect"
-              className="underline underline-offset-2 hover:text-zinc-200"
-            >
-              Connect
-            </Link>
-            .
-          </p>
-        )}
       </div>
 
-      {/* Live mode warning */}
-      {!offline && env === "live" && (
-        <div className="flex items-start gap-3 rounded-lg border border-red-900/60 bg-red-950/30 px-5 py-4">
-          <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-red-400" />
-          <div>
-            <p className="text-sm font-medium text-red-300">
-              Live environment active
-            </p>
-            <p className="mt-0.5 text-xs text-red-500">
-              Actions on this page will create real orders and subscriptions
-              against your live PayPal account. Set{" "}
-              <code className="font-mono text-red-400">
-                PAYPAL_ENVIRONMENT=sandbox
-              </code>{" "}
-              in your .env for safe testing.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Where the calls land — before any control that makes one. */}
+      <TargetIndicator
+        target={target}
+        liveWritesAllowed={liveWritesAllowed}
+        parkedOffline={offline}
+        mockUrl={mockUrl}
+      />
 
       {/* No credentials warning */}
       {!offline && !hasCredits && (
@@ -392,22 +496,6 @@ export default async function SandboxPage({
         </div>
       )}
 
-      {/* Sandbox environment badge */}
-      {!offline && env === "sandbox" && (
-        <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-5 py-4">
-          <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
-          <div>
-            <p className="text-sm font-medium text-amber-300">
-              Sandbox environment active
-            </p>
-            <p className="mt-0.5 text-xs text-amber-500">
-              Transactions here are simulated against PayPal&apos;s sandbox — no
-              real money moves.
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* Interactive API tester — it owns the page's in-page navigation, the
           one shared response console, and the Reference row. */}
       {hasCredits || offline ? (
@@ -418,11 +506,12 @@ export default async function SandboxPage({
           forwardUrl={forwardUrl}
           payments={payments}
           subscribers={subscribers}
-          mode={offline ? "offline" : env}
+          target={target}
+          liveWritesAllowed={liveWritesAllowed}
           initialEventType={initialEventType}
-          reference={<SandboxReference offline={offline} />}
+          reference={reference}
           referenceSummary={
-            offline
+            target === "emulator"
               ? "Magic amounts for failure simulation, and the PayPal-Request-Id idempotency contract."
               : "Sandbox test cards, and the rejection triggers that simulate declines."
           }
@@ -430,7 +519,7 @@ export default async function SandboxPage({
       ) : (
         // No credentials and not offline: no calls to make, so the lookup
         // tables are the whole page and stand on their own.
-        <SandboxReference offline={offline} />
+        reference
       )}
     </div>
   );
