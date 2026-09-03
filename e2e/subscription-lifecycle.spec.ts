@@ -187,17 +187,62 @@ test.describe("Subscriptions page actions", () => {
     const row = page.locator(SARAH_ROW);
     const billingCell = row.locator("td").nth(5);
     const before = await billingCell.innerText();
+    // The polite live region: successes land here, and the copy has to name
+    // the webhook that fired, which is the whole reason the button exists.
+    const announced = page.getByRole("status", { name: "Action updates" });
 
     await row.getByRole("button", { name: "Renew now" }).click();
     await expect(billingCell).not.toHaveText(before);
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+    await expect(announced).toContainText("Renewal fired");
+    await expect(announced).toContainText("PAYMENT.SALE.COMPLETED sent");
+    await expect(announced).toContainText("next billing");
 
     await row.getByRole("button", { name: "Fail payment" }).click();
     await expect(row.getByText("SUSPENDED", { exact: true })).toBeVisible();
+    // Two events in delivery order — the sequence being simulated.
+    await expect(announced).toContainText(
+      "BILLING.SUBSCRIPTION.PAYMENT.FAILED → BILLING.SUBSCRIPTION.SUSPENDED",
+    );
 
     // Restore for later tests
     await row.getByRole("button", { name: "Reactivate" }).click();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+  });
+
+  test("a failed action is alerted and Escape dismisses it", async ({
+    page,
+    request,
+  }) => {
+    const id = await createSubscription(request);
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row).toBeVisible();
+
+    // Cancel behind the page's back, so the still-rendered Renew button now
+    // points at a subscription the server refuses to bill. Nothing about the
+    // row says so — the announcement is the only feedback there is.
+    const cancel = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+    );
+    expect(cancel.status()).toBe(204);
+
+    const alerted = page.getByRole("alert", { name: "Action errors" });
+    await expect(async () => {
+      await row.getByRole("button", { name: "Renew now" }).click();
+      await expect(alerted).toContainText("Only ACTIVE subscriptions bill", {
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 10_000 });
+
+    // Errors persist until dismissed: Escape from the toast's own button.
+    const dismiss = alerted.getByRole("button", {
+      name: "Dismiss notification",
+    });
+    await dismiss.focus();
+    await page.keyboard.press("Escape");
+    await expect(alerted).not.toContainText("Only ACTIVE subscriptions bill");
+    await expect(dismiss).toHaveCount(0);
   });
 
   test("Renew ×3 advances exactly three billing cycles in one click", async ({
