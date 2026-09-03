@@ -5,6 +5,8 @@ import {
   isNavItemActive,
   navGroups,
   navItems,
+  navLabel,
+  type NavKey,
 } from "@/components/layout/nav-items";
 
 /**
@@ -65,6 +67,36 @@ describe("the shared nav list", () => {
       expect(existsSync(resolve(dir, "page.tsx")), `${key} → ${href}`).toBe(
         true,
       );
+    }
+  });
+
+  it("resolves a label for every key, which is what page titles read", () => {
+    // Enumerated rather than derived from navItems: this is the list that
+    // makes navLabel's lookup total, so adding a NavKey without a row fails
+    // here (a type error on the record) instead of at request time, where
+    // the page's `metadata` would throw.
+    const everyKey: Record<NavKey, true> = {
+      overview: true,
+      connect: true,
+      sandbox: true,
+      catalog: true,
+      payments: true,
+      subscriptions: true,
+      customers: true,
+      disputes: true,
+      webhooks: true,
+      requests: true,
+      health: true,
+      logs: true,
+      accounts: true,
+    };
+
+    for (const key of Object.keys(everyKey) as NavKey[]) {
+      expect(
+        navItems.some((item) => item.key === key),
+        key,
+      ).toBe(true);
+      expect(navLabel(key), key).toMatch(/\S/);
     }
   });
 });

@@ -180,9 +180,14 @@ test.describe("Dashboard shell & offline mode", () => {
     ];
     for (const [link, title] of pages) {
       await rail.getByRole("link", { name: link, exact: true }).click();
+      // The page's own <h1>. The header used to render a second one from its
+      // own title map (#94) — the page arriving is now proven by the heading
+      // in <main> and by the document title, both of which come from the one
+      // label in components/layout/nav-items.ts.
       await expect(
-        page.locator("header").getByRole("heading", { name: title }),
-      ).toBeVisible();
+        page.getByRole("main").getByRole("heading", { level: 1 }),
+      ).toHaveText(title);
+      await expect(page).toHaveTitle(`${title} · PayPal Studio`);
     }
 
     // Accounts keeps one home — the page the System group points at.
@@ -190,6 +195,38 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toHaveText("Sandbox Accounts");
+  });
+
+  test("every route titles the tab and renders exactly one h1", async ({
+    page,
+  }) => {
+    // #7: the header's exact-path title map listed ten of the fourteen
+    // dashboard routes and fell back to "Dashboard" for the rest — Connect,
+    // Catalog, Accounts and Settings, the first four here. Titles now come
+    // from `metadata`, built from the labels in components/layout/nav-items.ts.
+    const routes: Array<[string, string]> = [
+      ["/dashboard/connect", "Connect"],
+      ["/dashboard/catalog", "Catalog"],
+      ["/dashboard/accounts", "Accounts"],
+      ["/dashboard/settings", "Settings"],
+      ["/dashboard", "Overview"],
+      ["/dashboard/requests", "API Requests"],
+      ["/dashboard/logs", "Sync History"],
+      // Resource-aware detail titles: "Payments" three times over would tell
+      // a developer with three payments open nothing.
+      ["/dashboard/payments/7AB12345CD6789012", "Payment 7AB12345CD6789012"],
+      [
+        "/dashboard/customers/sarah.chen%40email.com",
+        "Customer sarah.chen@email.com",
+      ],
+    ];
+
+    for (const [route, title] of routes) {
+      await page.goto(route);
+      await expect(page).toHaveTitle(`${title} · PayPal Studio`);
+      // Exactly one: the header's copy is gone, so each page ships its own.
+      await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    }
   });
 
   test("a dashboard navigation paints the skeleton at the size of the content", async ({
