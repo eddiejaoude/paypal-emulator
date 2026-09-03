@@ -130,6 +130,8 @@ Upgrading from an earlier Studio? Your database is migrated in place the first t
 
 ## Quick setup
 
+**You need Node.js 24 (Active LTS) and npm 11.** `.nvmrc` pins the exact version CI uses — run `nvm use` (or `fnm use`) in the repo root and you get the same Node, and the same bundled npm, as every CI job. Node 20 reached end-of-life in March 2026 and Node 22 is in maintenance, so `engines` requires `>=24`.
+
 ### 1. Clone the repo
 
 ```bash

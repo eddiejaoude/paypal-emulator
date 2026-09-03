@@ -6,9 +6,15 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 
 ## Getting started
 
+Studio needs **Node.js 24 (the Active LTS line) and npm 11** — the exact
+version CI runs is in `.nvmrc`, so `nvm use` (or `fnm use`) gives you the same
+runtime and the same bundled npm as every check below. `engines` requires
+`node >=24`: Node 20 went end-of-life in March 2026 and 22 is in maintenance.
+
 ```bash
-git clone <repo-url> && cd studio
-npm install
+git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd studio
+nvm use                  # or: fnm use — installs/selects the version in .nvmrc
+npm install              # must not change package-lock.json
 npm run tunnel:install   # optional — only needed to work on the tunnel feature
 npm run dev          # http://localhost:2999 — works with no credentials
 ```
