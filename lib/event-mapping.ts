@@ -14,9 +14,16 @@ import type {
 } from "@/types";
 
 /**
- * Pull the order id out of a capture resource. Real PayPal capture webhooks
- * put the CAPTURE id in resource.id and the order id in
- * resource.supplementary_data.related_ids.order_id (the emulator mirrors this).
+ * Pull the order id out of a delivered resource.
+ *
+ * Real PayPal capture webhooks put the CAPTURE id in resource.id and the
+ * order id in resource.supplementary_data.related_ids.order_id (the emulator
+ * mirrors this). A REFUND resource — what PAYMENT.CAPTURE.REFUNDED carries —
+ * has no supplementary_data at all: the only thing it names is the capture it
+ * reversed, in its `up` link. The emulator's capture ids are derived
+ * (ORD-X ⇄ CAP-X, see lib/emulator/wire.ts), so for its own deliveries the
+ * order is recoverable from that link — which is what keeps a refund on its
+ * order's timeline offline.
  */
 export function extractRelatedOrderId(
   resource: Record<string, unknown> | undefined,
@@ -25,7 +32,16 @@ export function extractRelatedOrderId(
     | Record<string, unknown>
     | undefined;
   const related = supp?.related_ids as Record<string, unknown> | undefined;
-  return related?.order_id ? String(related.order_id) : undefined;
+  if (related?.order_id) return String(related.order_id);
+
+  const links = Array.isArray(resource?.links)
+    ? (resource.links as Array<Record<string, unknown>>)
+    : [];
+  const up = links.find((link) => link.rel === "up");
+  const capture = /\/v2\/payments\/captures\/(CAP-[A-Z0-9]+)$/.exec(
+    String(up?.href ?? ""),
+  );
+  return capture ? `ORD-${capture[1].slice(4)}` : undefined;
 }
 
 /**
@@ -46,13 +62,15 @@ export interface EventRefs {
  * and stored in columns. Reads take them from those columns instead: the
  * Payments and Customers pages match every listed row against every recent
  * event, which used to mean a JSON.parse of every stored body on every
- * render. The SQL in ensureSchema's backfill reads the same four paths.
+ * render. The SQL in ensureSchema's backfill reads the same paths.
  */
 export function extractEventRefs(rawBody: string): EventRefs {
   const payload = parseJson<Record<string, unknown>>(rawBody, {});
   const resource = payload.resource as Record<string, unknown> | undefined;
   return {
-    resourceId: String(resource?.id ?? ""),
+    // A dispute resource is keyed by dispute_id — PayPal's Customer Disputes
+    // v1 object has no `id` field, so that is the id to cross-reference it by.
+    resourceId: String(resource?.id ?? resource?.dispute_id ?? ""),
     resourceType: String(payload.resource_type ?? ""),
     relatedOrderId: extractRelatedOrderId(resource),
     // Sale events (subscription payments) reference their subscription here

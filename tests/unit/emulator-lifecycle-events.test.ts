@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { WEBHOOK_EVENTS } from "@/types";
 import type * as EventsModule from "@/lib/emulator/events";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import type * as WireModule from "@/lib/emulator/wire";
 import type { Order, Subscriber } from "@/types";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-lifecycle-`);
@@ -36,10 +37,12 @@ delete process.env.STUDIO_FORWARD_URL;
 // Deferred imports: lib/db resolves its file path at module load.
 let events: typeof EventsModule;
 let store: typeof SyncStoreModule;
+let wire: typeof WireModule;
 
 beforeAll(async () => {
   events = await import("@/lib/emulator/events");
   store = await import("@/lib/sync-store");
+  wire = await import("@/lib/emulator/wire");
 });
 
 afterAll(() => {
@@ -89,13 +92,13 @@ async function subscriber(
 
 describe("captureIdFor / authorizationIdFor", () => {
   it("derives CAP-/AUTH- ids from an emulator order id", () => {
-    expect(events.captureIdFor("ORD-ABC123")).toBe("CAP-ABC123");
-    expect(events.authorizationIdFor("ORD-ABC123")).toBe("AUTH-ABC123");
+    expect(wire.captureIdFor("ORD-ABC123")).toBe("CAP-ABC123");
+    expect(wire.authorizationIdFor("ORD-ABC123")).toBe("AUTH-ABC123");
   });
 
   it("passes a non-emulator id through — synced transaction ids ARE capture ids", () => {
-    expect(events.captureIdFor("8AB12345CD678901E")).toBe("8AB12345CD678901E");
-    expect(events.authorizationIdFor("0VX99887766554433")).toBe(
+    expect(wire.captureIdFor("8AB12345CD678901E")).toBe("8AB12345CD678901E");
+    expect(wire.authorizationIdFor("0VX99887766554433")).toBe(
       "0VX99887766554433",
     );
   });
@@ -127,27 +130,40 @@ describe("buildResourcePayload — captures", () => {
     });
   });
 
-  it("attaches the fee breakdown only to a COMPLETED capture", () => {
+  it("carries the fee breakdown on every settled capture, but not a pending one", () => {
+    // PayPal's own callback samples: PAYMENT.CAPTURE.COMPLETED and
+    // PAYMENT.CAPTURE.DECLINED both carry seller_receivable_breakdown; the
+    // PENDING one does not, because nothing has settled yet.
     const completed = events.buildResourcePayload(
       WEBHOOK_EVENTS.CAPTURE_COMPLETED,
       resource,
     ).payload;
     expect(completed.seller_receivable_breakdown).toEqual({
       gross_amount: { value: "100.00", currency_code: "USD" },
-      paypal_fee: { value: "0.59", currency_code: "USD" },
-      net_amount: { value: "99.41", currency_code: "USD" },
+      // 2.9% + $0.30, the one fee model the emulator applies everywhere.
+      paypal_fee: { value: "3.20", currency_code: "USD" },
+      net_amount: { value: "96.80", currency_code: "USD" },
     });
 
-    for (const eventType of [
-      WEBHOOK_EVENTS.CAPTURE_DENIED,
-      WEBHOOK_EVENTS.CAPTURE_REFUNDED,
-      WEBHOOK_EVENTS.CAPTURE_PENDING,
-    ]) {
-      expect(
-        events.buildResourcePayload(eventType, resource).payload
-          .seller_receivable_breakdown,
-      ).toBeUndefined();
-    }
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.CAPTURE_DENIED, resource)
+        .payload.seller_receivable_breakdown,
+    ).toBeDefined();
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.CAPTURE_PENDING, resource)
+        .payload.seller_receivable_breakdown,
+    ).toBeUndefined();
+  });
+
+  it("gives every capture PayPal's seller_protection block", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      resource,
+    );
+    expect(payload.seller_protection).toEqual({
+      status: "ELIGIBLE",
+      dispute_categories: ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"],
+    });
   });
 
   it("reads DECLINED for both the v2 DECLINED and v1 DENIED event names", () => {
@@ -170,13 +186,55 @@ describe("buildResourcePayload — captures", () => {
     expect(payload.status_details).toEqual({ reason: "ECHECK" });
   });
 
-  it("reports the REFUND's amount, not the capture's, on a partial refund", () => {
-    const { payload } = events.buildResourcePayload(
+  it("sends a REFUND — not the capture — for PAYMENT.CAPTURE.REFUNDED", () => {
+    // Real PayPal's PAYMENT.CAPTURE.REFUNDED resource is a refund
+    // (resource_type "refund", status COMPLETED, its own id, a
+    // seller_payable_breakdown with total_refunded_amount, links self→refunds
+    // and up→captures). The emulator used to send the CAPTURE with status
+    // REFUNDED, so a handler that de-duplicated on resource.id could not tell
+    // two partial refunds apart. Pinned per PayPal's capture_refunded
+    // callback sample in openapi/payments_payment_v2.json.
+    const { resourceType, payload } = events.buildResourcePayload(
       WEBHOOK_EVENTS.CAPTURE_REFUNDED,
-      { ...resource, refundAmount: 25.5 },
+      { ...resource, refundAmount: 25.5, refundedTotal: 25.5 },
     );
-    expect(payload.status).toBe("REFUNDED");
+    expect(resourceType).toBe("refund");
+    expect(payload.status).toBe("COMPLETED");
     expect(payload.amount).toEqual({ value: "25.50", currency_code: "USD" });
+    expect(payload.seller_payable_breakdown).toEqual({
+      gross_amount: { value: "25.50", currency_code: "USD" },
+      paypal_fee: { value: "0.00", currency_code: "USD" },
+      net_amount: { value: "25.50", currency_code: "USD" },
+      total_refunded_amount: { value: "25.50", currency_code: "USD" },
+    });
+
+    const rels = (payload.links as Array<{ rel: string; href: string }>).map(
+      (l) => l.rel,
+    );
+    expect(rels).toEqual(["self", "up"]);
+    // `up` is the capture the refund reversed — the only place the refund
+    // names it, since PayPal's refund carries no supplementary_data.
+    expect(
+      (payload.links as Array<{ rel: string; href: string }>)[1].href,
+    ).toContain("/v2/payments/captures/CAP-CAP001");
+  });
+
+  it("reports a second partial refund with its own id and the running total", () => {
+    const first = events.buildResourcePayload(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
+      ...resource,
+      refundAmount: 25.5,
+      refundedTotal: 25.5,
+    }).payload;
+    const second = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      { ...resource, refundAmount: 10, refundedTotal: 35.5 },
+    ).payload;
+
+    expect(second.id).not.toBe(first.id);
+    expect(
+      (second.seller_payable_breakdown as Record<string, unknown>)
+        .total_refunded_amount,
+    ).toEqual({ value: "35.50", currency_code: "USD" });
   });
 
   it("falls back to the capture amount when no refund amount is given", () => {
@@ -361,8 +419,14 @@ describe("buildResourcePayload — disputes", () => {
       },
     );
     expect(resourceType).toBe("dispute");
-    expect(payload.id).toBe("PP-D-XYZ");
+    // PayPal's dispute is keyed by dispute_id and has no `id` field at all.
+    // The emulator used to add one so Studio's feed could read a resource id;
+    // the feed now reads dispute_id (lib/event-mapping.ts) like a real
+    // integration must.
+    expect(payload.id).toBeUndefined();
     expect(payload.dispute_id).toBe("PP-D-XYZ");
+    expect(payload.dispute_state).toBe("REQUIRED_ACTION");
+    expect(payload.dispute_channel).toBe("INTERNAL");
     expect(payload.reason).toBe("UNAUTHORISED");
     expect(payload.dispute_life_cycle_stage).toBe("INQUIRY");
     expect(payload.dispute_amount).toEqual({
@@ -427,7 +491,9 @@ describe("buildResourcePayload — order approved", () => {
     expect(payload.status).toBe("APPROVED");
     expect(payload.intent).toBe("AUTHORIZE");
     const links = payload.links as Array<{ rel: string }>;
-    expect(links.map((l) => l.rel)).toEqual(["self", "capture"]);
+    // The next call is the one the order's INTENT allows: an AUTHORIZE order
+    // is authorized, never captured directly (the emulator 422s that).
+    expect(links.map((l) => l.rel)).toEqual(["self", "authorize"]);
   });
 
   it("defaults a from-scratch order to Orders v2's own CAPTURE intent", () => {
@@ -449,9 +515,27 @@ describe("buildWebhookEnvelope", () => {
     expect(envelope.event_type).toBe(WEBHOOK_EVENTS.CAPTURE_COMPLETED);
     expect(envelope.resource_type).toBe("capture");
     expect(envelope.event_version).toBe("1.0");
+    // Payments v2 deliveries are versioned; PayPal's own capture, refund and
+    // authorization callback samples all carry resource_version 2.0.
+    expect(envelope.resource_version).toBe("2.0");
     expect(envelope.resource.id).toBe("CAP-ENV001");
     expect(envelope.summary).toContain(WEBHOOK_EVENTS.CAPTURE_COMPLETED);
     expect(envelope.links[0].href).toContain(envelope.id);
+  });
+
+  it("carries the self and resend links PayPal sends, both emulator-served", () => {
+    const envelope = events.buildWebhookEnvelope(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      { id: "I-ENV002", type: "subscription" },
+    );
+    expect(envelope.links.map((l) => l.rel)).toEqual(["self", "resend"]);
+    expect(envelope.links[1].method).toBe("POST");
+    for (const link of envelope.links) {
+      // Inside the emulator, never api.sandbox.paypal.com.
+      expect(link.href).toContain("/api/mock/v1/notifications/webhooks-events");
+    }
+    // A v1 resource: nothing documents a version for it, so none is invented.
+    expect(envelope.resource_version).toBeUndefined();
   });
 });
 

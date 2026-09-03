@@ -26,12 +26,14 @@ const RESOURCE = {
 };
 
 describe("buildResourcePayload", () => {
-  it("gives every simulatable type a resource type and an id", () => {
+  it("gives every simulatable type a resource type and a resource id", () => {
     expect(simulatable.length).toBeGreaterThan(0);
     for (const type of simulatable) {
       const { resourceType, payload } = buildResourcePayload(type, RESOURCE);
       expect(resourceType, type).toBeTruthy();
-      expect(payload.id, type).toBeTruthy();
+      // A dispute resource is keyed by dispute_id — PayPal's Customer
+      // Disputes v1 object has no `id` field at all.
+      expect(payload.id ?? payload.dispute_id, type).toBeTruthy();
     }
   });
 
@@ -43,8 +45,9 @@ describe("buildResourcePayload", () => {
       const { resourceType, payload } = buildResourcePayload(type, RESOURCE);
       expect(resourceType, type).toBe("capture");
       expect(payload.status, type).toBe("DECLINED");
-      // A declined capture never settled, so it has no fee breakdown.
-      expect(payload.seller_receivable_breakdown, type).toBeUndefined();
+      // PayPal's own PAYMENT.CAPTURE.DECLINED sample carries the fee
+      // breakdown, so the emulator's does too.
+      expect(payload.seller_receivable_breakdown, type).toBeDefined();
     }
   });
 

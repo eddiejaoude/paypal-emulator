@@ -48,21 +48,33 @@ export const runtime = "nodejs";
 // ─── PayPal-Request-Id idempotency ───────────────────────────────────────────
 //
 // Real PayPal: retrying a POST with the SAME PayPal-Request-Id returns the
-// original response instead of duplicating the transaction. The emulator
-// honours that so retry logic can be proven offline: the replay returns the
-// cached {status, body} without re-executing the handler (no second order,
+// original response instead of duplicating the transaction, and answers the
+// REPLAY with 200 OK where the original was a 201 Created — Orders v2
+// documents that 200 as "a successful response to an idempotent request".
+// The emulator honours both so retry logic can be proven offline: the replay
+// returns the cached body without re-executing the handler (no second order,
 // no second webhook) and is marked with x-studio-idempotent-replay: 1.
+//
+// Keys expire after six hours, the window PayPal documents for a stored
+// request id — an emulator that replayed forever would hide the case where a
+// retry days later legitimately creates a second resource.
 //
 // Transient failures (429/5xx) are deliberately NOT cached — retrying those
 // with the same id must re-execute, which is exactly the recovery loop the
 // magic .29/.59 amounts exist to teach.
+//
+// https://developer.paypal.com/api/rest/requests/#link-idempotency
+// https://developer.paypal.com/api/rest/integration/orders-api/api-use-cases/advanced
 
 const IDEMPOTENT_METHODS = new Set(["POST", "PATCH"]);
 const IDEMPOTENCY_CACHE_MAX = 500;
+const IDEMPOTENCY_TTL_MS = 6 * 60 * 60 * 1000;
 
 interface CachedResponse {
   status: number;
   body: unknown;
+  /** When the original response was cached, for the six-hour window. */
+  storedAt: number;
 }
 
 const globalForIdempotency = globalThis as unknown as {
@@ -71,6 +83,22 @@ const globalForIdempotency = globalThis as unknown as {
 
 function idempotencyCache(): Map<string, CachedResponse> {
   return (globalForIdempotency.__studioIdempotencyCache ??= new Map());
+}
+
+/**
+ * The cached response for this request id, or undefined when there is none —
+ * including when the six-hour window has passed, in which case the stale
+ * entry is dropped on the way out.
+ */
+function cachedReplay(key: string): CachedResponse | undefined {
+  const cache = idempotencyCache();
+  const cached = cache.get(key);
+  if (!cached) return undefined;
+  if (Date.now() - cached.storedAt > IDEMPOTENCY_TTL_MS) {
+    cache.delete(key);
+    return undefined;
+  }
+  return cached;
 }
 
 /** Scoped per method+path, like PayPal — the same id on a different endpoint
@@ -210,9 +238,7 @@ async function handle(req: Request): Promise<Response> {
   const requestId = req.headers.get("paypal-request-id");
   const idempotent = !!requestId && IDEMPOTENT_METHODS.has(req.method);
   if (idempotent && !unauthenticated) {
-    const cached = idempotencyCache().get(
-      idempotencyKey(req.method, path, requestId),
-    );
+    const cached = cachedReplay(idempotencyKey(req.method, path, requestId));
     if (cached) {
       const replayHeaders = { "x-studio-idempotent-replay": "1" };
       // 204s carry no body — NextResponse.json would make them invalid.
@@ -220,7 +246,9 @@ async function handle(req: Request): Promise<Response> {
         return new NextResponse(null, { status: 204, headers: replayHeaders });
       }
       return NextResponse.json(cached.body, {
-        status: cached.status,
+        // A replayed create is a 200, not the original 201: nothing was
+        // created this time. Every other status replays as itself.
+        status: cached.status === 201 ? 200 : cached.status,
         headers: replayHeaders,
       });
     }
@@ -254,6 +282,7 @@ async function handle(req: Request): Promise<Response> {
     cache.set(idempotencyKey(req.method, path, requestId), {
       status,
       body: payload,
+      storedAt: Date.now(),
     });
     // Bounded: evict oldest entries (Map preserves insertion order).
     while (cache.size > IDEMPOTENCY_CACHE_MAX) {

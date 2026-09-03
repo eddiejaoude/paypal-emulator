@@ -6,11 +6,29 @@
  * Timestamps are relative to "now" so the samples never look stale, and the
  * ids/resources reference the seeded sample orders and subscribers so handler
  * lookups resolve against real rows.
+ *
+ * Every payload is assembled by the SAME builders the emulator's REST
+ * handlers and webhook engine use (lib/emulator/wire.ts), so a seeded sample
+ * and a live delivery of the same event type are identical objects — envelope
+ * fields (event_version, create_time, summary, resource_version, links)
+ * included. Hand-written fixtures are how the catalogue drifted from the
+ * emulator in the first place.
  */
 
 import type { ReceivedEvent } from "@/lib/webhook-store";
 import { extractEventRefs, toWebhookEvent } from "@/lib/event-mapping";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
+import {
+  buildAuthorization,
+  buildCapture,
+  buildDispute,
+  buildEventEnvelope,
+  buildOrder,
+  buildRefund,
+  buildSale,
+  buildSubscription,
+  refundIdFor,
+} from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { WebhookEvent } from "@/types";
 
@@ -50,19 +68,31 @@ function ok(
 }
 
 /**
- * Assemble a seeded event: the rawBody is stringified once and the headers
- * are signed over that exact string, so replaying a seeded delivery verifies
- * SUCCESS against the emulator like any live delivery would.
+ * Assemble a seeded event: the resource is wrapped in the same envelope
+ * buildWebhookEnvelope produces for a live delivery, the rawBody is
+ * stringified once, and the headers are signed over that exact string — so
+ * replaying a seeded delivery verifies SUCCESS against the emulator like any
+ * live delivery would.
  */
 function sampleEvent(opts: {
   id: string;
   type: string;
   receivedAt: string;
-  payload: Record<string, unknown>;
+  resourceType: string;
+  resource: Record<string, unknown>;
   forwarded: boolean;
   attempts: ReceivedEvent["attempts"];
 }): ReceivedEvent {
-  const rawBody = JSON.stringify(opts.payload);
+  const rawBody = JSON.stringify(
+    buildEventEnvelope({
+      eventId: opts.id,
+      eventType: opts.type,
+      resourceType: opts.resourceType,
+      resource: opts.resource,
+      createTime: opts.receivedAt,
+      summary: `${opts.type} — mock event from PayPal Studio`,
+    }),
+  );
   return {
     id: opts.id,
     type: opts.type,
@@ -104,23 +134,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-001",
     type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
     receivedAt: T1,
-    payload: {
-      id: "MOCK-RCV-001",
-      event_type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-      resource_type: "capture",
-      resource: {
-        id: "CAP-8F3K2P",
-        status: "COMPLETED",
-        amount: { value: "149.99", currency_code: "USD" },
-        supplementary_data: { related_ids: { order_id: "ORD-8F3K2P" } },
-        final_capture: true,
-        seller_receivable_breakdown: {
-          gross_amount: { value: "149.99", currency_code: "USD" },
-          paypal_fee: { value: "4.65", currency_code: "USD" },
-          net_amount: { value: "145.34", currency_code: "USD" },
-        },
-      },
-    },
+    resourceType: "capture",
+    resource: buildCapture({
+      captureId: "CAP-8F3K2P",
+      orderId: "ORD-8F3K2P",
+      status: "COMPLETED",
+      amount: 149.99,
+      currency: "USD",
+      createTime: T1,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-001", T1, 38),
   }),
@@ -128,17 +150,16 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-002",
     type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
     receivedAt: T2,
-    payload: {
-      id: "MOCK-RCV-002",
-      event_type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
-      resource_type: "subscription",
-      resource: {
-        id: "I-BW452GLLEP1G",
-        status: "ACTIVE",
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "sarah.chen@email.com" },
-      },
-    },
+    resourceType: "subscription",
+    resource: buildSubscription({
+      id: "I-BW452GLLEP1G",
+      planId: "P-7K23456789",
+      status: "ACTIVE",
+      email: "sarah.chen@email.com",
+      amount: 29,
+      currency: "USD",
+      createTime: T2,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-002", T2, 55),
   }),
@@ -146,17 +167,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-003",
     type: WEBHOOK_EVENTS.CAPTURE_DENIED,
     receivedAt: T3,
-    payload: {
-      id: "MOCK-RCV-003",
-      event_type: WEBHOOK_EVENTS.CAPTURE_DENIED,
-      resource_type: "capture",
-      resource: {
-        id: "CAP-2M9X7Q",
-        status: "DECLINED",
-        amount: { value: "79.00", currency_code: "USD" },
-        supplementary_data: { related_ids: { order_id: "ORD-2M9X7Q" } },
-      },
-    },
+    resourceType: "capture",
+    resource: buildCapture({
+      captureId: "CAP-2M9X7Q",
+      orderId: "ORD-2M9X7Q",
+      status: "DECLINED",
+      amount: 79,
+      currency: "USD",
+      createTime: T3,
+    }),
     forwarded: false,
     attempts: [
       {
@@ -175,18 +194,14 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-004",
     type: WEBHOOK_EVENTS.SALE_COMPLETED,
     receivedAt: T4,
-    payload: {
-      id: "MOCK-RCV-004",
-      event_type: WEBHOOK_EVENTS.SALE_COMPLETED,
-      resource_type: "sale",
-      resource: {
-        id: "SALE-BW452GLLEP1G",
-        state: "completed",
-        amount: { total: "29.00", currency: "USD" },
-        billing_agreement_id: "I-BW452GLLEP1G",
-        payment_mode: "INSTANT_TRANSFER",
-      },
-    },
+    resourceType: "sale",
+    resource: buildSale({
+      saleId: "SALE-BW452GLLEP1G",
+      amount: 29,
+      currency: "USD",
+      billingAgreementId: "I-BW452GLLEP1G",
+      createTime: T4,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-004", T4, 44),
   }),
@@ -194,34 +209,33 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-005",
     type: WEBHOOK_EVENTS.ORDER_APPROVED,
     receivedAt: T5,
-    payload: {
-      id: "MOCK-RCV-005",
-      event_type: WEBHOOK_EVENTS.ORDER_APPROVED,
-      resource_type: "checkout-order",
-      resource: {
-        id: "ORD-6L4N1R",
-        status: "APPROVED",
-        purchase_units: [{ amount: { value: "299.00", currency_code: "USD" } }],
-      },
-    },
+    resourceType: "checkout-order",
+    resource: buildOrder({
+      id: "ORD-6L4N1R",
+      status: "APPROVED",
+      intent: "CAPTURE",
+      amount: 299,
+      currency: "USD",
+      createTime: T5,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-005", T5, 61),
   }),
+  // A refund event carries a REFUND, not the refunded capture: its own id,
+  // status COMPLETED, and the capture named by its `up` link.
   sampleEvent({
     id: "MOCK-RCV-006",
     type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
     receivedAt: T6,
-    payload: {
-      id: "MOCK-RCV-006",
-      event_type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
-      resource_type: "capture",
-      resource: {
-        id: "CAP-5V2N8Y",
-        status: "REFUNDED",
-        amount: { value: "89.00", currency_code: "USD" },
-        supplementary_data: { related_ids: { order_id: "ORD-5V2N8Y" } },
-      },
-    },
+    resourceType: "refund",
+    resource: buildRefund({
+      refundId: refundIdFor("ORD-5V2N8Y", 0, 89),
+      captureId: "CAP-5V2N8Y",
+      amount: 89,
+      currency: "USD",
+      totalRefunded: 89,
+      createTime: T6,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-006", T6, 29),
   }),
@@ -229,16 +243,16 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-007",
     type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
     receivedAt: T7,
-    payload: {
-      id: "MOCK-RCV-007",
-      event_type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
-      resource_type: "subscription",
-      resource: {
-        id: "I-PA2G8N7KQ4RT",
-        status: "CANCELLED",
-        plan_id: "P-3M89123456",
-      },
-    },
+    resourceType: "subscription",
+    resource: buildSubscription({
+      id: "I-PA2G8N7KQ4RT",
+      planId: "P-3M89123456",
+      status: "CANCELLED",
+      email: "priya.sharma@email.com",
+      amount: 9,
+      currency: "USD",
+      createTime: T7,
+    }),
     forwarded: true,
     attempts: [
       {
@@ -262,18 +276,17 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-008",
     type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
     receivedAt: T8,
-    payload: {
-      id: "MOCK-RCV-008",
-      event_type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
-      resource_type: "subscription",
-      resource: {
-        id: "I-KX8Y7MMAJL0W",
-        status: "ACTIVE",
-        plan_id: "P-5G67890123",
-        subscriber: { email_address: "marcus.obi@email.com" },
-        billing_info: { failed_payments_count: 1 },
-      },
-    },
+    resourceType: "subscription",
+    resource: buildSubscription({
+      id: "I-KX8Y7MMAJL0W",
+      planId: "P-3M89123456",
+      status: "ACTIVE",
+      email: "marcus.obi@email.com",
+      amount: 9,
+      currency: "USD",
+      createTime: T8,
+      failedPaymentsCount: 1,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-008", T8, 47),
   }),
@@ -281,17 +294,17 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-009",
     type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
     receivedAt: T9,
-    payload: {
-      id: "MOCK-RCV-009",
-      event_type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
-      resource_type: "subscription",
-      resource: {
-        id: "I-KX8Y7MMAJL0W",
-        status: "SUSPENDED",
-        plan_id: "P-5G67890123",
-        subscriber: { email_address: "marcus.obi@email.com" },
-      },
-    },
+    resourceType: "subscription",
+    resource: buildSubscription({
+      id: "I-KX8Y7MMAJL0W",
+      planId: "P-3M89123456",
+      status: "SUSPENDED",
+      email: "marcus.obi@email.com",
+      amount: 9,
+      currency: "USD",
+      createTime: T9,
+      failedPaymentsCount: 1,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-009", T9, 39),
   }),
@@ -300,17 +313,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-010",
     type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
     receivedAt: T10,
-    payload: {
-      id: "MOCK-RCV-010",
-      event_type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
-      resource_type: "authorization",
-      resource: {
-        id: "AUTH-AUTHZ1",
-        status: "CREATED",
-        amount: { value: "520.00", currency_code: "USD" },
-        supplementary_data: { related_ids: { order_id: "ORD-AUTHZ1" } },
-      },
-    },
+    resourceType: "authorization",
+    resource: buildAuthorization({
+      authorizationId: "AUTH-AUTHZ1",
+      orderId: "ORD-AUTHZ1",
+      status: "CREATED",
+      amount: 520,
+      currency: "USD",
+      createTime: T10,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-010", T10, 52),
   }),
@@ -319,17 +330,15 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-013",
     type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
     receivedAt: T13,
-    payload: {
-      id: "MOCK-RCV-013",
-      event_type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
-      resource_type: "authorization",
-      resource: {
-        id: "AUTH-4P7H5T",
-        status: "VOIDED",
-        amount: { value: "49.99", currency_code: "USD" },
-        supplementary_data: { related_ids: { order_id: "ORD-4P7H5T" } },
-      },
-    },
+    resourceType: "authorization",
+    resource: buildAuthorization({
+      authorizationId: "AUTH-4P7H5T",
+      orderId: "ORD-4P7H5T",
+      status: "VOIDED",
+      amount: 49.99,
+      currency: "USD",
+      createTime: T13,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-013", T13, 33),
   }),
@@ -338,25 +347,18 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-011",
     type: WEBHOOK_EVENTS.DISPUTE_CREATED,
     receivedAt: T11,
-    payload: {
-      id: "MOCK-RCV-011",
-      event_type: WEBHOOK_EVENTS.DISPUTE_CREATED,
-      resource_type: "dispute",
-      resource: {
-        id: "PP-D-SAMPLE-01",
-        dispute_id: "PP-D-SAMPLE-01",
-        reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
-        status: "WAITING_FOR_SELLER_RESPONSE",
-        dispute_life_cycle_stage: "INQUIRY",
-        dispute_amount: { value: "149.99", currency_code: "USD" },
-        disputed_transactions: [
-          {
-            seller_transaction_id: "CAP-8F3K2P",
-            buyer: { email: "sarah.chen@email.com" },
-          },
-        ],
-      },
-    },
+    resourceType: "dispute",
+    resource: buildDispute({
+      id: "PP-D-SAMPLE-01",
+      transactionId: "CAP-8F3K2P",
+      reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+      status: "WAITING_FOR_SELLER_RESPONSE",
+      lifeCycleStage: "INQUIRY",
+      amount: 149.99,
+      currency: "USD",
+      customer: "sarah.chen@email.com",
+      createTime: T11,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-011", T11, 58),
   }),
@@ -364,26 +366,19 @@ export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
     id: "MOCK-RCV-012",
     type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
     receivedAt: T12,
-    payload: {
-      id: "MOCK-RCV-012",
-      event_type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
-      resource_type: "dispute",
-      resource: {
-        id: "PP-D-SAMPLE-02",
-        dispute_id: "PP-D-SAMPLE-02",
-        reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
-        status: "RESOLVED",
-        dispute_life_cycle_stage: "CHARGEBACK",
-        dispute_outcome: { outcome_code: "RESOLVED_BUYER_FAVOUR" },
-        dispute_amount: { value: "89.00", currency_code: "USD" },
-        disputed_transactions: [
-          {
-            seller_transaction_id: "CAP-5V2N8Y",
-            buyer: { email: "james.park@email.com" },
-          },
-        ],
-      },
-    },
+    resourceType: "dispute",
+    resource: buildDispute({
+      id: "PP-D-SAMPLE-02",
+      transactionId: "CAP-5V2N8Y",
+      reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
+      status: "RESOLVED",
+      lifeCycleStage: "CHARGEBACK",
+      outcome: "RESOLVED_BUYER_FAVOUR",
+      amount: 89,
+      currency: "USD",
+      customer: "james.park@email.com",
+      createTime: T12,
+    }),
     forwarded: true,
     attempts: ok("MOCK-RCV-012", T12, 44),
   }),

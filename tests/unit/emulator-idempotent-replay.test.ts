@@ -104,13 +104,15 @@ async function approvedOrder(): Promise<string> {
 }
 
 describe("PayPal-Request-Id replay", () => {
-  it("returns the original response and creates nothing the second time", async () => {
+  it("answers the replay 200, returns the original body, and creates nothing", async () => {
     const first = await createOrder({ requestId: "req-create-1" });
     expect(first.status).toBe(201);
     const original = (await first.json()) as { id: string };
 
     const replay = await createOrder({ requestId: "req-create-1" });
-    expect(replay.status).toBe(201);
+    // 200, not 201: nothing was created this time. Orders v2 documents that
+    // 200 as "a successful response to an idempotent request".
+    expect(replay.status).toBe(200);
     expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
     const replayed = (await replay.json()) as { id: string };
     // The SAME order, not a second one with a new id.
@@ -121,6 +123,26 @@ describe("PayPal-Request-Id replay", () => {
       (p) => p.amount === 25,
     );
     expect(orders).toHaveLength(1);
+  });
+
+  it("stops replaying once PayPal's six-hour window has passed", async () => {
+    const first = await createOrder({ requestId: "req-ttl" });
+    const original = (await first.json()) as { id: string };
+
+    // Age the cached entry past the window, the way six hours would.
+    const cache = globals.__studioIdempotencyCache;
+    const key = cache?.keys().next().value;
+    const entry = key ? (cache?.get(key) as { storedAt: number }) : undefined;
+    expect(entry).toBeDefined();
+    if (entry) entry.storedAt -= 6 * 60 * 60 * 1000 + 1000;
+
+    const stale = await createOrder({ requestId: "req-ttl" });
+    // Re-executed: a retry after the window is a new request, as at PayPal.
+    expect(stale.status).toBe(201);
+    expect(stale.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(((await stale.json()) as { id: string }).id).not.toBe(original.id);
+    // The expired entry was dropped rather than left to grow.
+    expect(cache?.size).toBe(1);
   });
 
   it("marks only the replay, never the original", async () => {

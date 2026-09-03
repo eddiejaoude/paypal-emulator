@@ -1,0 +1,790 @@
+/**
+ * The wire contracts — one per builder in lib/emulator/wire.ts.
+ *
+ * These are the shapes the emulator promises: every field PayPal's reference
+ * documents for the object, and NO link to a route the emulator does not
+ * serve. A handler built against a capture, refund, subscription or dispute
+ * offline has to keep working against sandbox, so each test pins the
+ * documented field set rather than a sample of it.
+ *
+ * The link rule is asserted globally at the bottom: every href any builder
+ * emits must sit under the emulator's own base URL and name a path
+ * handleEmulatorRequest actually routes.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  canSubscriptionAction,
+  SUBSCRIPTION_ACTION_ALLOWED_FROM,
+} from "@/lib/subscription-status";
+import { SUBSCRIPTION_STATUSES } from "@/types";
+import {
+  authorizationIdFor,
+  buildAuthorization,
+  buildBillingCycles,
+  buildCapture,
+  buildDispute,
+  buildEventEnvelope,
+  buildOrder,
+  buildPlan,
+  buildProduct,
+  buildRefund,
+  buildSale,
+  buildSubscription,
+  buildWebhookEndpoint,
+  captureIdFor,
+  disputeStateFor,
+  orderIdForCapture,
+  orderIdForAuthorization,
+  parseRefundId,
+  payerIdFor,
+  paypalFee,
+  refundIdFor,
+  type Link,
+} from "@/lib/emulator/wire";
+
+const BASE = "http://localhost:2999/api/mock";
+const NOW = "2026-06-01T10:00:00.000Z";
+
+function links(resource: Record<string, unknown>): Link[] {
+  return (resource.links ?? []) as Link[];
+}
+
+function rels(resource: Record<string, unknown>): string[] {
+  return links(resource).map((l) => l.rel);
+}
+
+/** Every resource a builder can produce, for the cross-cutting link rule. */
+const EVERY_RESOURCE: Array<[string, Record<string, unknown>]> = [];
+
+function pin(
+  name: string,
+  resource: Record<string, unknown>,
+): Record<string, unknown> {
+  EVERY_RESOURCE.push([name, resource]);
+  return resource;
+}
+
+// ─── Money and fees ──────────────────────────────────────────────────────────
+
+describe("paypalFee", () => {
+  it("is 2.9% + $0.30, and always leaves gross − fee = net", () => {
+    expect(paypalFee(10)).toBe(0.59);
+    expect(paypalFee(149.99)).toBe(4.65);
+
+    const capture = buildCapture({
+      captureId: "CAP-FEE001",
+      orderId: "ORD-FEE001",
+      status: "COMPLETED",
+      amount: 149.99,
+      currency: "USD",
+      createTime: NOW,
+    });
+    const breakdown = capture.seller_receivable_breakdown as Record<
+      string,
+      { value: string }
+    >;
+    expect(
+      Number(breakdown.gross_amount.value) - Number(breakdown.paypal_fee.value),
+    ).toBeCloseTo(Number(breakdown.net_amount.value), 2);
+  });
+});
+
+// ─── Deterministic ids ───────────────────────────────────────────────────────
+
+describe("id derivation", () => {
+  it("maps an order to its capture and authorization, and back", () => {
+    expect(captureIdFor("ORD-ABC123")).toBe("CAP-ABC123");
+    expect(authorizationIdFor("ORD-ABC123")).toBe("AUTH-ABC123");
+    expect(orderIdForCapture("CAP-ABC123")).toBe("ORD-ABC123");
+    expect(orderIdForAuthorization("AUTH-ABC123")).toBe("ORD-ABC123");
+  });
+
+  it("refuses to read an order id as a capture or authorization id", () => {
+    // The 404 an integration must see: there is no capture under an order id.
+    expect(orderIdForCapture("ORD-ABC123")).toBeNull();
+    expect(orderIdForAuthorization("ORD-ABC123")).toBeNull();
+    expect(orderIdForCapture("8AB12345CD678901E")).toBeNull();
+  });
+
+  it("gives each refund its own reversible id", () => {
+    const first = refundIdFor("ORD-ABC123", 0, 25.5);
+    const second = refundIdFor("ORD-ABC123", 25.5, 30);
+    expect(first).not.toBe(second);
+    expect(parseRefundId(first)).toEqual({
+      orderId: "ORD-ABC123",
+      amount: 25.5,
+      totalRefunded: 25.5,
+    });
+    expect(parseRefundId(second)).toEqual({
+      orderId: "ORD-ABC123",
+      amount: 4.5,
+      totalRefunded: 30,
+    });
+    expect(parseRefundId("REF-NOPE")).toBeNull();
+    // An empty window is not a refund.
+    expect(parseRefundId("REF-ABC123-100-100")).toBeNull();
+  });
+
+  it("derives a stable 13-character payer id from the buyer's email", () => {
+    const id = payerIdFor("buyer@example.com");
+    expect(id).toMatch(/^[A-Z0-9]{13}$/);
+    expect(payerIdFor("buyer@example.com")).toBe(id);
+    expect(payerIdFor("other@example.com")).not.toBe(id);
+  });
+});
+
+// ─── Capture ─────────────────────────────────────────────────────────────────
+
+describe("buildCapture", () => {
+  const capture = pin(
+    "capture",
+    buildCapture({
+      captureId: "CAP-CAP001",
+      orderId: "ORD-CAP001",
+      status: "COMPLETED",
+      amount: 100,
+      currency: "USD",
+      createTime: NOW,
+    }),
+  );
+
+  it("carries the documented field set", () => {
+    expect(Object.keys(capture).sort()).toEqual([
+      "amount",
+      "create_time",
+      "final_capture",
+      "id",
+      "links",
+      "seller_protection",
+      "seller_receivable_breakdown",
+      "status",
+      "supplementary_data",
+      "update_time",
+    ]);
+    expect(capture.id).toBe("CAP-CAP001");
+    expect(capture.amount).toEqual({ currency_code: "USD", value: "100.00" });
+    expect(capture.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-CAP001" },
+    });
+    expect(rels(capture)).toEqual(["self", "refund", "up"]);
+  });
+
+  it("offers no refund link once there is nothing left to refund", () => {
+    const declined = pin(
+      "capture-declined",
+      buildCapture({
+        captureId: "CAP-CAP002",
+        orderId: "ORD-CAP002",
+        status: "DECLINED",
+        amount: 50,
+        currency: "USD",
+        createTime: NOW,
+      }),
+    );
+    const refunded = pin(
+      "capture-refunded",
+      buildCapture({
+        captureId: "CAP-CAP003",
+        orderId: "ORD-CAP003",
+        status: "REFUNDED",
+        amount: 50,
+        currency: "USD",
+        createTime: NOW,
+      }),
+    );
+    const pending = pin(
+      "capture-pending",
+      buildCapture({
+        captureId: "CAP-CAP004",
+        orderId: "ORD-CAP004",
+        status: "PENDING",
+        statusReason: "ECHECK",
+        amount: 50,
+        currency: "USD",
+        createTime: NOW,
+      }),
+    );
+
+    expect(rels(declined)).toEqual(["self", "up"]);
+    expect(rels(refunded)).toEqual(["self", "up"]);
+    // Still refundable — and no receivable until it settles.
+    expect(rels(pending)).toEqual(["self", "refund", "up"]);
+    expect(pending.seller_receivable_breakdown).toBeUndefined();
+    expect(pending.status_details).toEqual({ reason: "ECHECK" });
+    expect(declined.seller_receivable_breakdown).toBeDefined();
+  });
+});
+
+// ─── Authorization ───────────────────────────────────────────────────────────
+
+describe("buildAuthorization", () => {
+  const authorization = pin(
+    "authorization",
+    buildAuthorization({
+      authorizationId: "AUTH-AUT001",
+      orderId: "ORD-AUT001",
+      status: "CREATED",
+      amount: 250,
+      currency: "USD",
+      createTime: NOW,
+    }),
+  );
+
+  it("carries the documented field set and a 29-day expiry", () => {
+    expect(Object.keys(authorization).sort()).toEqual([
+      "amount",
+      "create_time",
+      "expiration_time",
+      "id",
+      "links",
+      "seller_protection",
+      "status",
+      "supplementary_data",
+      "update_time",
+    ]);
+    expect(
+      Date.parse(String(authorization.expiration_time)) - Date.parse(NOW),
+    ).toBe(29 * 24 * 60 * 60 * 1000);
+    expect(rels(authorization)).toEqual(["self", "capture", "void", "up"]);
+  });
+
+  it("drops capture and void once the authorization is closed", () => {
+    const voided = pin(
+      "authorization-voided",
+      buildAuthorization({
+        authorizationId: "AUTH-AUT002",
+        orderId: "ORD-AUT002",
+        status: "VOIDED",
+        amount: 10,
+        currency: "USD",
+        createTime: NOW,
+      }),
+    );
+    expect(rels(voided)).toEqual(["self", "up"]);
+  });
+});
+
+// ─── Refund ──────────────────────────────────────────────────────────────────
+
+describe("buildRefund", () => {
+  const refund = pin(
+    "refund",
+    buildRefund({
+      refundId: refundIdFor("ORD-REF001", 0, 25.5),
+      captureId: "CAP-REF001",
+      amount: 25.5,
+      currency: "USD",
+      totalRefunded: 25.5,
+      createTime: NOW,
+    }),
+  );
+
+  it("carries the documented field set, including the refunded total", () => {
+    expect(Object.keys(refund).sort()).toEqual([
+      "amount",
+      "create_time",
+      "id",
+      "links",
+      "seller_payable_breakdown",
+      "status",
+      "update_time",
+    ]);
+    expect(refund.status).toBe("COMPLETED");
+    expect(refund.seller_payable_breakdown).toEqual({
+      gross_amount: { currency_code: "USD", value: "25.50" },
+      paypal_fee: { currency_code: "USD", value: "0.00" },
+      net_amount: { currency_code: "USD", value: "25.50" },
+      total_refunded_amount: { currency_code: "USD", value: "25.50" },
+    });
+    // `up` is the only place a refund names the capture it reversed.
+    expect(rels(refund)).toEqual(["self", "up"]);
+    expect(links(refund)[1].href).toBe(
+      `${BASE}/v2/payments/captures/CAP-REF001`,
+    );
+  });
+});
+
+// ─── Order ───────────────────────────────────────────────────────────────────
+
+describe("buildOrder", () => {
+  it("offers approve then the call the order's intent allows", () => {
+    const created = pin(
+      "order-created",
+      buildOrder({
+        id: "ORD-ORD001",
+        status: "CREATED",
+        intent: "CAPTURE",
+        amount: 42.5,
+        currency: "EUR",
+        createTime: NOW,
+      }),
+    );
+    expect(rels(created)).toEqual(["self", "approve", "capture"]);
+    expect(created.purchase_units).toEqual([
+      {
+        reference_id: "default",
+        amount: { currency_code: "EUR", value: "42.50" },
+      },
+    ]);
+
+    const authorizeIntent = pin(
+      "order-authorize",
+      buildOrder({
+        id: "ORD-ORD002",
+        status: "APPROVED",
+        intent: "AUTHORIZE",
+        amount: 10,
+        currency: "USD",
+        createTime: NOW,
+      }),
+    );
+    expect(rels(authorizeIntent)).toEqual(["self", "authorize"]);
+
+    const completed = pin(
+      "order-completed",
+      buildOrder({
+        id: "ORD-ORD003",
+        status: "COMPLETED",
+        currency: "USD",
+        payerEmail: "buyer@example.com",
+        createTime: NOW,
+        captures: [
+          buildCapture({
+            captureId: "CAP-ORD003",
+            orderId: "ORD-ORD003",
+            status: "COMPLETED",
+            amount: 10,
+            currency: "USD",
+            createTime: NOW,
+          }),
+        ],
+      }),
+    );
+    // A terminal order offers nothing but a re-read, like PayPal's own
+    // capture response.
+    expect(rels(completed)).toEqual(["self"]);
+    expect(completed.payer).toEqual({ email_address: "buyer@example.com" });
+    const unit = (
+      completed.purchase_units as Array<{
+        amount?: unknown;
+        payments?: { captures?: unknown[] };
+      }>
+    )[0];
+    // The capture response restates no amount; the capture carries it.
+    expect(unit.amount).toBeUndefined();
+    expect(unit.payments?.captures).toHaveLength(1);
+  });
+});
+
+// ─── Subscription ────────────────────────────────────────────────────────────
+
+describe("buildSubscription", () => {
+  const subscription = pin(
+    "subscription",
+    buildSubscription({
+      id: "I-SUB001",
+      planId: "P-PRO",
+      status: "ACTIVE",
+      email: "subscriber@example.com",
+      amount: 29,
+      currency: "USD",
+      createTime: NOW,
+      nextBillingTime: "2026-07-01T10:00:00.000Z",
+    }),
+  );
+
+  it("carries the documented field set a poller reads", () => {
+    expect(Object.keys(subscription).sort()).toEqual([
+      "billing_info",
+      "create_time",
+      "id",
+      "links",
+      "plan_id",
+      "plan_overridden",
+      "quantity",
+      "start_time",
+      "status",
+      "status_update_time",
+      "subscriber",
+      "update_time",
+    ]);
+    expect(subscription.subscriber).toMatchObject({
+      email_address: "subscriber@example.com",
+      payer_id: payerIdFor("subscriber@example.com"),
+    });
+    expect(subscription.billing_info).toMatchObject({
+      outstanding_balance: { currency_code: "USD", value: "0.00" },
+      failed_payments_count: 0,
+      next_billing_time: "2026-07-01T10:00:00.000Z",
+    });
+  });
+
+  it("defaults status_update_time and start_time rather than dropping them", () => {
+    expect(subscription.status_update_time).toBe(NOW);
+    expect(subscription.start_time).toBe(NOW);
+    expect(
+      buildSubscription({
+        id: "I-SUB002",
+        planId: "P-PRO",
+        status: "ACTIVE",
+        email: "a@example.com",
+        amount: 1,
+        currency: "USD",
+        createTime: NOW,
+        updateTime: "2026-06-02T10:00:00.000Z",
+      }).status_update_time,
+    ).toBe("2026-06-02T10:00:00.000Z");
+  });
+
+  it("offers exactly the lifecycle actions the status allows", () => {
+    // Derived from the table the emulator's own guards and the Subscriptions
+    // page read, not a second copy of it: if #5's policy changes, this moves
+    // with it, and a link that offers a refused action fails here.
+    for (const status of SUBSCRIPTION_STATUSES) {
+      const expected = [
+        "self",
+        ...(status === "APPROVAL_PENDING" ? ["approve"] : []),
+        ...(["suspend", "activate", "cancel"] as const).filter((action) =>
+          canSubscriptionAction(status, action),
+        ),
+      ];
+      expect(
+        rels(
+          pin(
+            `subscription-${status}`,
+            buildSubscription({
+              id: "I-SUB003",
+              planId: "P-PRO",
+              status,
+              email: "a@example.com",
+              amount: 1,
+              currency: "USD",
+              createTime: NOW,
+            }),
+          ),
+        ),
+        status,
+      ).toEqual(expected);
+    }
+
+    // …and the table itself still says what PayPal's lifecycle says, so the
+    // derivation above cannot pass by agreeing with an empty policy.
+    expect(SUBSCRIPTION_ACTION_ALLOWED_FROM).toEqual({
+      suspend: ["ACTIVE"],
+      activate: ["SUSPENDED"],
+      cancel: ["APPROVAL_PENDING", "APPROVED", "ACTIVE", "SUSPENDED"],
+    });
+  });
+
+  it("passes an unrecognised status through verbatim", () => {
+    const odd = buildSubscription({
+      id: "I-SUB004",
+      planId: "P-PRO",
+      status: "SOMETHING_NEW",
+      email: "a@example.com",
+      amount: 1,
+      currency: "USD",
+      createTime: NOW,
+    });
+    expect(odd.status).toBe("SOMETHING_NEW");
+    expect(rels(odd)).toEqual(["self"]);
+  });
+});
+
+// ─── Plan, product, sale, webhook endpoint ───────────────────────────────────
+
+describe("buildPlan / buildBillingCycles", () => {
+  it("carries the documented field set, trial cycle first", () => {
+    const plan = pin(
+      "plan",
+      buildPlan({
+        id: "P-PLAN001",
+        productId: "PROD-1",
+        name: "Pro",
+        description: "Monthly",
+        status: "ACTIVE",
+        billingCycles: buildBillingCycles({
+          price: 29,
+          currency: "USD",
+          interval: "MONTH",
+          intervalCount: 1,
+          trial: { price: 0, days: 7 },
+        }),
+        createTime: NOW,
+      }),
+    );
+    expect(Object.keys(plan).sort()).toEqual([
+      "billing_cycles",
+      "create_time",
+      "description",
+      "id",
+      "links",
+      "name",
+      "payment_preferences",
+      "product_id",
+      "status",
+      "update_time",
+    ]);
+    const cycles = plan.billing_cycles as Array<Record<string, unknown>>;
+    expect(cycles.map((c) => [c.tenure_type, c.sequence])).toEqual([
+      ["TRIAL", 1],
+      ["REGULAR", 2],
+    ]);
+    expect(cycles[1].pricing_scheme).toEqual({
+      fixed_price: { currency_code: "USD", value: "29.00" },
+    });
+  });
+});
+
+describe("buildProduct", () => {
+  it("carries the documented field set", () => {
+    const product = pin(
+      "product",
+      buildProduct({
+        id: "PROD-1",
+        name: "Studio Pro",
+        description: "A thing",
+        type: "SERVICE",
+        category: "SOFTWARE",
+        createTime: NOW,
+      }),
+    );
+    expect(Object.keys(product).sort()).toEqual([
+      "category",
+      "create_time",
+      "description",
+      "id",
+      "links",
+      "name",
+      "type",
+      "update_time",
+    ]);
+  });
+});
+
+describe("buildSale", () => {
+  it("uses v1's money shape and names the subscription it billed", () => {
+    const sale = pin(
+      "sale",
+      buildSale({
+        saleId: "SALE-1",
+        amount: 29,
+        currency: "USD",
+        billingAgreementId: "I-SUB001",
+        createTime: NOW,
+      }),
+    );
+    expect(Object.keys(sale).sort()).toEqual([
+      "amount",
+      "billing_agreement_id",
+      "create_time",
+      "id",
+      "payment_mode",
+      "state",
+      "update_time",
+    ]);
+    // v1 money: total + currency, NOT value + currency_code.
+    expect(sale.amount).toEqual({ total: "29.00", currency: "USD" });
+    // No links: PayPal's sale self link is the v1 Payments API, which this
+    // emulator does not serve.
+    expect(sale.links).toBeUndefined();
+  });
+});
+
+describe("buildWebhookEndpoint", () => {
+  it("carries the documented field set", () => {
+    const endpoint = pin(
+      "webhook-endpoint",
+      buildWebhookEndpoint({
+        id: "WH-MOCK-EP-1",
+        url: "https://app.example.com/hooks",
+        events: ["PAYMENT.CAPTURE.COMPLETED"],
+        createTime: NOW,
+      }),
+    );
+    expect(endpoint).toEqual({
+      id: "WH-MOCK-EP-1",
+      url: "https://app.example.com/hooks",
+      event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+      create_time: NOW,
+    });
+  });
+});
+
+// ─── Dispute ─────────────────────────────────────────────────────────────────
+
+describe("buildDispute", () => {
+  const dispute = pin(
+    "dispute",
+    buildDispute({
+      id: "PP-D-001",
+      transactionId: "CAP-DSP001",
+      reason: "UNAUTHORISED",
+      status: "WAITING_FOR_SELLER_RESPONSE",
+      lifeCycleStage: "INQUIRY",
+      amount: 75.5,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createTime: NOW,
+    }),
+  );
+
+  it("carries the documented field set, keyed by dispute_id", () => {
+    expect(Object.keys(dispute).sort()).toEqual([
+      "create_time",
+      "dispute_amount",
+      "dispute_channel",
+      "dispute_id",
+      "dispute_life_cycle_stage",
+      "dispute_state",
+      "disputed_transactions",
+      "links",
+      "reason",
+      "status",
+      "update_time",
+    ]);
+    expect(dispute.id).toBeUndefined();
+    expect(dispute.disputed_transactions).toEqual([
+      {
+        seller_transaction_id: "CAP-DSP001",
+        buyer: { email: "buyer@example.com" },
+      },
+    ]);
+  });
+
+  it("derives dispute_state from the status", () => {
+    expect(disputeStateFor("WAITING_FOR_SELLER_RESPONSE")).toBe(
+      "REQUIRED_ACTION",
+    );
+    expect(disputeStateFor("WAITING_FOR_BUYER_RESPONSE")).toBe(
+      "REQUIRED_OTHER_PARTY_ACTION",
+    );
+    expect(disputeStateFor("UNDER_REVIEW")).toBe("UNDER_PAYPAL_REVIEW");
+    expect(disputeStateFor("RESOLVED")).toBe("RESOLVED");
+    expect(dispute.dispute_state).toBe("REQUIRED_ACTION");
+  });
+
+  it("adds the outcome only once the dispute is settled", () => {
+    expect(dispute.dispute_outcome).toBeUndefined();
+    const settled = pin(
+      "dispute-resolved",
+      buildDispute({
+        id: "PP-D-002",
+        transactionId: "CAP-DSP002",
+        reason: "OTHER",
+        status: "RESOLVED",
+        lifeCycleStage: "CHARGEBACK",
+        outcome: "RESOLVED_BUYER_FAVOUR",
+        amount: 5,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createTime: NOW,
+      }),
+    );
+    expect(settled.dispute_outcome).toEqual({
+      outcome_code: "RESOLVED_BUYER_FAVOUR",
+    });
+  });
+});
+
+// ─── Event envelope ──────────────────────────────────────────────────────────
+
+describe("buildEventEnvelope", () => {
+  it("carries PayPal's envelope fields and both delivery links", () => {
+    const envelope = buildEventEnvelope({
+      eventId: "WH-MOCK-1",
+      eventType: "PAYMENT.CAPTURE.COMPLETED",
+      resourceType: "capture",
+      resource: { id: "CAP-1" },
+      createTime: NOW,
+      summary: "PAYMENT.CAPTURE.COMPLETED — mock event from PayPal Studio",
+    });
+    expect(Object.keys(envelope).sort()).toEqual([
+      "create_time",
+      "event_type",
+      "event_version",
+      "id",
+      "links",
+      "resource",
+      "resource_type",
+      "resource_version",
+      "summary",
+    ]);
+    expect(envelope.event_version).toBe("1.0");
+    expect(envelope.resource_version).toBe("2.0");
+    expect(envelope.links).toEqual([
+      {
+        href: `${BASE}/v1/notifications/webhooks-events/WH-MOCK-1`,
+        rel: "self",
+        method: "GET",
+      },
+      {
+        href: `${BASE}/v1/notifications/webhooks-events/WH-MOCK-1/resend`,
+        rel: "resend",
+        method: "POST",
+      },
+    ]);
+    EVERY_RESOURCE.push([
+      "envelope",
+      envelope as unknown as Record<string, unknown>,
+    ]);
+  });
+
+  it("omits resource_version for the v1 resources nothing documents one for", () => {
+    for (const resourceType of ["subscription", "sale", "dispute"]) {
+      expect(
+        buildEventEnvelope({
+          eventId: "WH-MOCK-2",
+          eventType: "BILLING.SUBSCRIPTION.ACTIVATED",
+          resourceType,
+          resource: {},
+          createTime: NOW,
+          summary: "x",
+        }).resource_version,
+      ).toBeUndefined();
+    }
+  });
+});
+
+// ─── The link rule ───────────────────────────────────────────────────────────
+
+/**
+ * Every route handleEmulatorRequest serves, as a pattern. A link to anything
+ * else is the drift this module exists to remove — an integration that
+ * follows PayPal's HATEOAS offline must never be sent somewhere that 404s.
+ */
+const SERVED = [
+  /^\/approve\?token=[^/]+$/,
+  /^\/v2\/checkout\/orders\/[^/]+$/,
+  /^\/v2\/checkout\/orders\/[^/]+\/(capture|authorize)$/,
+  /^\/v2\/payments\/captures\/[^/]+$/,
+  /^\/v2\/payments\/captures\/[^/]+\/refund$/,
+  /^\/v2\/payments\/authorizations\/[^/]+$/,
+  /^\/v2\/payments\/authorizations\/[^/]+\/(capture|void)$/,
+  /^\/v2\/payments\/refunds\/[^/]+$/,
+  /^\/v1\/billing\/subscriptions\/[^/]+$/,
+  /^\/v1\/billing\/subscriptions\/[^/]+\/(suspend|activate|cancel)$/,
+  /^\/v1\/billing\/plans\/[^/]+$/,
+  /^\/v1\/catalogs\/products\/[^/]+$/,
+  /^\/v1\/customer\/disputes\/[^/]+$/,
+  /^\/v1\/notifications\/webhooks-events\/[^/]+$/,
+  /^\/v1\/notifications\/webhooks-events\/[^/]+\/resend$/,
+];
+
+describe("every emitted link", () => {
+  it("stays inside the emulator and names a route it serves", () => {
+    expect(EVERY_RESOURCE.length).toBeGreaterThan(15);
+    for (const [name, resource] of EVERY_RESOURCE) {
+      for (const link of links(resource)) {
+        expect(link.href.startsWith(`${BASE}/`), `${name} → ${link.href}`).toBe(
+          true,
+        );
+        const path = link.href.slice(BASE.length);
+        expect(
+          SERVED.some((pattern) => pattern.test(path)),
+          `${name} → ${path} is not a route the emulator serves`,
+        ).toBe(true);
+      }
+    }
+  });
+});

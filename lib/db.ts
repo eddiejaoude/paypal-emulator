@@ -527,9 +527,14 @@ export async function ensureSchema(db: Client): Promise<void> {
     `ALTER TABLE webhook_events ADD COLUMN related_subscription_id TEXT`,
   );
   if (addedResourceId) {
+    // COALESCE on the dispute key for the same reason extractEventRefs does:
+    // a dispute resource has no `id`, only `dispute_id`.
     await db.execute(
       `UPDATE webhook_events
-          SET resource_id             = json_extract(raw_body, '$.resource.id'),
+          SET resource_id             = COALESCE(
+                json_extract(raw_body, '$.resource.id'),
+                json_extract(raw_body, '$.resource.dispute_id')
+              ),
               resource_type           = json_extract(raw_body, '$.resource_type'),
               related_order_id        = json_extract(raw_body, '$.resource.supplementary_data.related_ids.order_id'),
               related_subscription_id = json_extract(raw_body, '$.resource.billing_agreement_id')

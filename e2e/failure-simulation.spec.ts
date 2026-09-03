@@ -142,7 +142,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
       headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
-    expect(replay.status()).toBe(201);
+    // 200, not 201: nothing was created this time. Orders v2 documents that
+    // 200 as "a successful response to an idempotent request".
+    expect(replay.status()).toBe(200);
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
     const replayed = (await replay.json()) as { id: string };
     expect(replayed.id).toBe(original.id);
@@ -172,14 +174,14 @@ test.describe("PayPal-Request-Id idempotency", () => {
     expect(first.status()).toBe(201);
 
     // Without idempotency this would 422 ORDER_ALREADY_CAPTURED — the replay
-    // returns the original 201 instead of re-executing.
+    // returns the original body with a 200 instead of re-executing.
     const replay = await request.post(
       `${MOCK}/v2/checkout/orders/${orderId}/capture`,
       {
         headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       },
     );
-    expect(replay.status()).toBe(201);
+    expect(replay.status()).toBe(200);
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
   });
 

@@ -388,7 +388,15 @@ describe("POST /v1/customer/disputes/{id}/accept-claim", () => {
       "accept-claim",
     ]);
     expect(res.status).toBe(200);
-    expect(body(res).links).toEqual([]);
+    // PayPal answers accept-claim with a `subsequent_action`: the link to
+    // re-read the dispute. The emulator used to return an EMPTY links array.
+    expect(body(res).links).toEqual([
+      {
+        href: `http://localhost:2999/api/mock/v1/customer/disputes/${opened.id}`,
+        rel: "self",
+        method: "GET",
+      },
+    ]);
 
     expect(await disputes.getDisputeById(opened.id)).toMatchObject({
       status: "RESOLVED",
@@ -425,7 +433,7 @@ describe("POST /v1/customer/disputes/{id}/accept-claim", () => {
 });
 
 describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
-  it("settles buyer-favour with a 204 and refunds the capture", async () => {
+  it("settles buyer-favour with a 200 and refunds the capture", async () => {
     const order = await capturedOrder("ORD-ADJ-B", 55);
     const opened = await handlers.openDisputeForOrder(order, "OTHER");
 
@@ -434,8 +442,10 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
       ["v1", "customer", "disputes", opened.id, "adjudicate"],
       { adjudication_outcome: "BUYER_FAVOR" },
     );
-    expect(res.status).toBe(204);
-    expect(res.body).toBeNull();
+    // 200 with the dispute's link, as the Customer Disputes v1 reference
+    // documents for adjudicate — not the 204 the emulator used to send.
+    expect(res.status).toBe(200);
+    expect((body(res).links as Array<{ rel: string }>)[0].rel).toBe("self");
 
     expect((await disputes.getDisputeById(opened.id))?.outcome).toBe(
       "RESOLVED_BUYER_FAVOUR",
@@ -452,7 +462,7 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
       ["v1", "customer", "disputes", opened.id, "adjudicate"],
       { adjudication_outcome: "SELLER_FAVOR" },
     );
-    expect(res.status).toBe(204);
+    expect(res.status).toBe(200);
 
     expect(await disputes.getDisputeById(opened.id)).toMatchObject({
       status: "RESOLVED",
@@ -489,7 +499,7 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
     expect(
       (await call("POST", path, { adjudication_outcome: "SELLER_FAVOR" }))
         .status,
-    ).toBe(204);
+    ).toBe(200);
 
     const res = await call("POST", path, {
       adjudication_outcome: "BUYER_FAVOR",
@@ -522,7 +532,7 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
           { adjudication_outcome: "BUYER_FAVOR" },
         )
       ).status,
-    ).toBe(204);
+    ).toBe(200);
     // The dispute resolves, but there is no capture to reverse.
     expect((await disputes.getDisputeById(opened.id))?.status).toBe("RESOLVED");
     expect((await store.getOrderById("ORD-ADJ-P"))?.status).toBe("PENDING");

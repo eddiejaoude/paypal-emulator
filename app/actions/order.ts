@@ -25,11 +25,8 @@ import {
   captureAuthorizationById,
   voidAuthorizationById,
 } from "@/lib/paypal-api";
-import {
-  captureIdFor,
-  authorizationIdFor,
-  emitWebhook,
-} from "@/lib/emulator/events";
+import { emitWebhook } from "@/lib/emulator/events";
+import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
 import type { Order } from "@/types";
 

@@ -22,11 +22,8 @@ import {
   updateSubscriberStatus,
   getSyncedPlans,
 } from "@/lib/sync-store";
-import {
-  emitWebhook,
-  captureIdFor,
-  authorizationIdFor,
-} from "@/lib/emulator/events";
+import { emitWebhook } from "@/lib/emulator/events";
+import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import {
   handleEmulatorRequest,
   openDisputeForOrder,
