@@ -52,6 +52,8 @@ next-env.d.ts
 /.studio-bypass/
 /.studio-tunnel/
 /.studio-live-refused/
+/.studio-sandbox/
+/.studio-destructive/
 /playwright-report/
 /test-results/
 
