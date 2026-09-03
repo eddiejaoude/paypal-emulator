@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
+import { ToastProvider } from "@/components/ui/toast";
 import {
   getEnvironment,
   hasCredentials,
@@ -242,22 +243,27 @@ export default async function DashboardLayout({
       : false;
 
   return (
-    <div className="flex h-full">
-      <Sidebar
-        environment={offline ? "offline" : environment}
-        credSet={credSet}
-        credTotal={credTotal}
-        activityItems={activityItems}
-        envSwitchable={envSwitchable}
-        envLockReason={envLockReason}
-        envTargetNeverSynced={sandboxNeverSynced}
-      />
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <Header initialMcpEnabled={await isMcpEnabled()} />
-        <MockDataAlert state={mockState} hasCreds={credentialsOk} />
-        <main className="flex flex-1 flex-col overflow-auto">{children}</main>
+    // One toast host for the whole dashboard: every row action below reports
+    // through it, so there is a single live region rather than one per table
+    // (and none of them announced).
+    <ToastProvider>
+      <div className="flex h-full">
+        <Sidebar
+          environment={offline ? "offline" : environment}
+          credSet={credSet}
+          credTotal={credTotal}
+          activityItems={activityItems}
+          envSwitchable={envSwitchable}
+          envLockReason={envLockReason}
+          envTargetNeverSynced={sandboxNeverSynced}
+        />
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <Header initialMcpEnabled={await isMcpEnabled()} />
+          <MockDataAlert state={mockState} hasCreds={credentialsOk} />
+          <main className="flex flex-1 flex-col overflow-auto">{children}</main>
+        </div>
+        {modal}
       </div>
-      {modal}
-    </div>
+    </ToastProvider>
   );
 }
