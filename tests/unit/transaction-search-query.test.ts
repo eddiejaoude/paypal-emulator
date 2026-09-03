@@ -25,14 +25,19 @@
  *    the ROW KEY keeps hashing the raw string so no existing key (or saved
  *    link) moves.
  *
- * The canned responses are SYNTHETIC. Event codes are used as documented
- * labels only (T0006 "Express Checkout payment", T0107 "Payment fee").
+ * The canned responses are SYNTHETIC, but their DATE FORMS are not invented:
+ * the fixtures use the offset forms PayPal's own response examples carry —
+ * `+0000` and `-0700`, no colon — alongside `+05:30` and `Z`, so the strings
+ * being normalised are the strings real rows arrive with. (The colon rule in
+ * point 1 is about the REQUEST parameters, which are a separate contract.)
+ * Event codes are used as documented labels only (T0006 "Express Checkout
+ * payment", T0107 "Payment fee").
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { relative } from "node:path";
 import { tmpdir } from "node:os";
-import { transactionRowKey } from "@/lib/payment-key";
+import { toUtcIso, transactionRowKey } from "@/lib/payment-key";
 
 const hoisted = vi.hoisted(() => ({
   paypalRequest: vi.fn(),
@@ -195,9 +200,55 @@ describe("Transaction Search request parameters", () => {
   });
 });
 
-// One instant, reported by three accounts in three time zones, plus a later
+/**
+ * The written forms PayPal's Transaction Search reference actually uses for
+ * `transaction_initiation_date` / `transaction_updated_date`, mapped to what
+ * the store must hold. The first two are lifted from its response examples —
+ * offsets with NO colon; the third is the colonful form the field
+ * description allows; the fourth is plain `Z`.
+ */
+const DOCUMENTED_FORMS: Record<string, string> = {
+  "2014-07-01T00:00:00+0000": "2014-07-01T00:00:00.000Z",
+  "2014-07-11T04:00:00-0700": "2014-07-11T11:00:00.000Z",
+  "2026-08-01T15:30:00+05:30": "2026-08-01T10:00:00.000Z",
+  "2026-08-01T11:00:00Z": "2026-08-01T11:00:00.000Z",
+};
+
+describe("toUtcIso", () => {
+  it("converts every offset form PayPal reports", () => {
+    for (const [raw, utc] of Object.entries(DOCUMENTED_FORMS)) {
+      expect(toUtcIso(raw)).toBe(utc);
+      // And it genuinely converted: an unparseable value comes back verbatim
+      // by design, so a runtime that stopped parsing one of these forms would
+      // silently store the raw offset string and break ordering with nothing
+      // failing. That is what this asserts against.
+      expect(toUtcIso(raw)).not.toBe(raw);
+    }
+  });
+
+  it("is idempotent — normalising a normalised value changes nothing", () => {
+    for (const utc of Object.values(DOCUMENTED_FORMS)) {
+      expect(toUtcIso(utc)).toBe(utc);
+    }
+  });
+
+  it("passes a value it cannot parse through untouched", () => {
+    // Better to show what PayPal sent than to store "Invalid Date".
+    expect(toUtcIso("whenever")).toBe("whenever");
+    expect(toUtcIso("")).toBe("");
+  });
+});
+
+// One instant, reported by four accounts in four time zones, plus a later
 // instant whose LOCAL clock reads earlier. Sorting the raw strings puts them
 // in the wrong order; sorting the normalised ones does not.
+//
+// Three of the four offsets are written WITHOUT the colon — `+0000`, `-0700`
+// — because that is the form PayPal's Transaction Search response examples
+// use for `transaction_initiation_date` (the request parameters are the ones
+// that must carry a colon). The colonful `+05:30` case stays: PayPal's own
+// field description allows it, and a half-hour zone is where wall-clock
+// ordering goes wrong most visibly.
 const MIXED = [
   detail({
     id: "1IN00000IST00001",
@@ -205,15 +256,20 @@ const MIXED = [
     value: "10.00",
   }), // 10:00Z
   detail({
-    id: "2US00000EDT00002",
-    initiated: "2026-08-01T06:00:00-04:00",
+    id: "2US00000MST00002",
+    initiated: "2026-08-01T03:00:00-0700",
     value: "20.00",
   }), // 10:00Z
   detail({
-    id: "3UTC0000ZULU0003",
-    initiated: "2026-08-01T11:00:00Z",
+    id: "3ZERO0000OFF0003",
+    initiated: "2026-08-01T10:00:00+0000",
     value: "30.00",
-  }), // 11:00Z — latest instant, earliest local clock of the three
+  }), // 10:00Z
+  detail({
+    id: "4UTC0000ZULU0004",
+    initiated: "2026-08-01T11:00:00Z",
+    value: "40.00",
+  }), // 11:00Z — latest instant, earliest local clock of the four
 ];
 
 describe("initiation dates are normalised to UTC at ingest", () => {
@@ -223,7 +279,11 @@ describe("initiation dates are normalised to UTC at ingest", () => {
 
     const rows = await fetchPayPalTransactions("TOKEN", 7);
 
+    // Four written forms, one comparable value — and each one demonstrably
+    // CHANGED, so a runtime that stopped parsing an offset could not slip by
+    // on toUtcIso's pass-through.
     expect(rows.map((r) => r.createdAt)).toEqual([
+      "2026-08-01T10:00:00.000Z",
       "2026-08-01T10:00:00.000Z",
       "2026-08-01T10:00:00.000Z",
       "2026-08-01T11:00:00.000Z",
@@ -239,14 +299,16 @@ describe("initiation dates are normalised to UTC at ingest", () => {
     const { fetchPayPalTransactions } = await apiPromise;
     respondWith([
       detail({
-        id: "4UP00000DATE0004",
-        initiated: "2026-08-01T15:30:00+05:30",
-        updated: "2026-08-02T15:30:00+05:30",
+        id: "5UP00000DATE0005",
+        // The no-colon form PayPal's response examples use.
+        initiated: "2026-08-01T03:00:00-0700",
+        updated: "2026-08-02T03:00:00-0700",
       }),
     ]);
 
     const [row] = await fetchPayPalTransactions("TOKEN", 7);
 
+    expect(row.createdAt).toBe("2026-08-01T10:00:00.000Z");
     expect(row.updatedAt).toBe("2026-08-02T10:00:00.000Z");
   });
 
@@ -288,13 +350,14 @@ describe("initiation dates are normalised to UTC at ingest", () => {
       return store.getPaymentsPage(10, 0);
     });
 
-    expect(paged).toHaveLength(3);
+    expect(paged).toHaveLength(4);
     // 11:00Z is the newest instant even though its local clock reads earliest.
     expect(paged[0].kind === "transaction" && paged[0].transactionId).toBe(
-      "3UTC0000ZULU0003",
+      "4UTC0000ZULU0004",
     );
     expect(paged.map((r) => r.createdAt)).toEqual([
       "2026-08-01T11:00:00.000Z",
+      "2026-08-01T10:00:00.000Z",
       "2026-08-01T10:00:00.000Z",
       "2026-08-01T10:00:00.000Z",
     ]);
@@ -403,7 +466,9 @@ describe("the inclusive to-date bound", () => {
 describe("row keys survive the normalisation", () => {
   it("hashes the RAW initiation date, not the normalised one", async () => {
     const { fetchPayPalTransactions } = await apiPromise;
-    const raw = "2026-08-01T15:30:00+05:30";
+    // The form PayPal's response examples emit, so the key being pinned is
+    // the one real rows already carry.
+    const raw = "2026-08-01T03:00:00-0700";
     respondWith([
       detail({ id: "7KEY00000RAW0007", event: "T0006", initiated: raw }),
     ]);
