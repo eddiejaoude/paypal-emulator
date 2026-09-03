@@ -188,4 +188,44 @@ test.describe("MCP endpoint", () => {
     expect(malformed.status()).toBe(400);
     expect((await malformed.json()).error.code).toBe(-32700);
   });
+
+  test.describe("under prefers-reduced-motion", () => {
+    test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+    test("the enabled chip's dot does not ping forever", async ({ page }) => {
+      await page.goto("/dashboard");
+      await page
+        .getByRole("button", { name: "MCP endpoint", pressed: false })
+        .click();
+      const chip = page.getByRole("button", {
+        name: "MCP endpoint",
+        pressed: true,
+      });
+      await expect(chip).toBeVisible();
+
+      // The ping ring is the animation that never stops while MCP is on.
+      // Measure the engine's resolved value, not the class list: the whole
+      // point is that the reduced-motion rule wins over the utility.
+      const pinged = chip.locator(".animate-ping");
+      await expect(pinged).toHaveCount(1);
+      expect(
+        await pinged.evaluate((el) => getComputedStyle(el).animationName),
+      ).toBe("none");
+
+      // Same rule, same media query, for the utilities the sync chip's
+      // spinner and the tunnel chip's "Connecting…" dot use — both of which
+      // need server state this offline suite cannot produce on demand.
+      const others = await page.evaluate(() =>
+        ["animate-pulse", "animate-spin"].map((cls) => {
+          const probe = document.createElement("span");
+          probe.className = cls;
+          document.body.append(probe);
+          const name = getComputedStyle(probe).animationName;
+          probe.remove();
+          return name;
+        }),
+      );
+      expect(others).toEqual(["none", "none"]);
+    });
+  });
 });
