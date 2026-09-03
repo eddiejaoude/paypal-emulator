@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { SearchItem } from "@/app/api/studio/search/route";
-import type { SyncStatus } from "@/app/api/studio/sync-status/route";
+import type { SyncStatus } from "@/lib/sync-status";
 import { navItems } from "@/components/layout/nav-items";
 import {
   commandActionsForMode,
@@ -83,8 +83,8 @@ type PaletteItem =
       label: string;
       sub: string;
       href: string;
-      /** The keyboard "go to" shortcut, when #102 has added one. */
-      shortcut?: string;
+      /** The keyboard "go to" letter (#102), rendered as the `g <letter>` hint. */
+      shortcut: string;
       search: string;
     }
   | {
@@ -130,23 +130,16 @@ function haystack(...parts: string[]): string {
 
 /** Pages from the ONE nav definition, so their labels match the rail. */
 function pageItems(): PaletteItem[] {
-  return navItems.map((item) => {
-    // #102 adds `shortcut` to NavItem; read it without depending on that shape.
-    const shortcut =
-      "shortcut" in item && typeof item.shortcut === "string"
-        ? item.shortcut
-        : undefined;
-    return {
-      key: `page-${item.key}`,
-      group: "Pages",
-      badge: "Page",
-      label: item.label,
-      sub: item.group ? `${item.group} · ${item.href}` : item.href,
-      href: item.href,
-      shortcut,
-      search: haystack(item.label, item.href, item.key),
-    };
-  });
+  return navItems.map((item) => ({
+    key: `page-${item.key}`,
+    group: "Pages",
+    badge: "Page",
+    label: item.label,
+    sub: item.group ? `${item.group} · ${item.href}` : item.href,
+    href: item.href,
+    shortcut: item.shortcut,
+    search: haystack(item.label, item.href, item.key),
+  }));
 }
 
 /** Actions offered in the current mode; empty until the mode is known. */
@@ -607,7 +600,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                     <span className="text-zinc-500">
                       <IconArrow />
                     </span>
-                  ) : item.group === "Pages" && item.shortcut ? (
+                  ) : item.group === "Pages" ? (
                     <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                       g {item.shortcut}
                     </kbd>
