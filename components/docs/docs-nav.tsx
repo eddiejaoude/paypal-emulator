@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { IconChevron } from "@/components/ui/icons";
 
 const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
   {
@@ -66,5 +68,42 @@ export function DocsNav() {
         </div>
       ))}
     </nav>
+  );
+}
+
+/**
+ * Mobile stand-in for the sidebar. Below `md` the 240px nav is hidden and the
+ * same links live in a disclosure above the article, so the article gets the
+ * whole viewport width instead of the ~150px column that made the document
+ * scroll sideways.
+ *
+ * A native `<details>`/`<summary>` carries the keyboard contract for free —
+ * the summary is focusable and Enter/Space toggle it — with no focus trap or
+ * outside-click handling to get wrong.
+ */
+export function DocsNavDisclosure() {
+  const pathname = usePathname();
+
+  // The docs layout survives route changes, so an open panel would otherwise
+  // hang over the page the reader just navigated to. Keying on the path
+  // remounts the disclosure closed once the new route settles.
+  return <Disclosure key={pathname} />;
+}
+
+function Disclosure() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <details
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      className="border-b border-zinc-800 md:hidden"
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100 [&::-webkit-details-marker]:hidden">
+        <IconChevron open={open} className="text-zinc-500" />
+        Documentation menu
+      </summary>
+      <DocsNav />
+    </details>
   );
 }
