@@ -141,7 +141,19 @@ describe("POST /v1/billing/subscriptions", () => {
     expect(payload.plan_id).toBe(planId);
     expect(String(payload.id)).toMatch(/^I-/);
     const links = payload.links as Array<{ rel: string }>;
-    expect(links.map((l) => l.rel)).toEqual(["self", "approve"]);
+    // PayPal's link set follows the lifecycle: an APPROVAL_PENDING
+    // subscription can be approved or cancelled, and nothing else.
+    expect(links.map((l) => l.rel)).toEqual(["self", "approve", "cancel"]);
+    // The documented fields a poller reads, all of them now present.
+    expect(payload.status_update_time).toBeTruthy();
+    expect(payload.start_time).toBeTruthy();
+    expect(payload.plan_overridden).toBe(false);
+    expect(
+      (payload.subscriber as Record<string, unknown>).payer_id,
+    ).toBeTruthy();
+    expect(payload.billing_info).toMatchObject({
+      outstanding_balance: { currency_code: "USD", value: "0.00" },
+    });
 
     // The stored row carries the plan's real price and name, not a placeholder.
     expect(await store.getSubscriberById(String(payload.id))).toMatchObject({
@@ -603,31 +615,48 @@ describe("POST /v1/billing/plans", () => {
     });
   });
 
-  it("honours a caller-supplied id so catalog-as-code ids survive a reset", async () => {
+  it("mints its own id, honouring only Studio's reserved offline namespace", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
       id: "PROD-OFFLINE-CATALOG",
       name: "Catalog product",
     });
     expect(body(product).id).toBe("PROD-OFFLINE-CATALOG");
 
-    const res = await call("POST", ["v1", "billing", "plans"], {
+    const cycles = [
+      {
+        sequence: 1,
+        tenure_type: "REGULAR",
+        frequency: { interval_unit: "MONTH", interval_count: 1 },
+        pricing_scheme: {
+          fixed_price: { value: "29.00", currency_code: "USD" },
+        },
+      },
+    ];
+
+    // catalog-as-code's P-OFFLINE-… id is Studio's own reserved namespace and
+    // is honoured, so an offline catalog survives a database reset.
+    const reserved = await call("POST", ["v1", "billing", "plans"], {
       id: "P-OFFLINE-PRO-MONTHLY",
       product_id: "PROD-OFFLINE-CATALOG",
       name: "Pro Monthly",
       payment_preferences: {},
-      billing_cycles: [
-        {
-          sequence: 1,
-          tenure_type: "REGULAR",
-          frequency: { interval_unit: "MONTH", interval_count: 1 },
-          pricing_scheme: {
-            fixed_price: { value: "29.00", currency_code: "USD" },
-          },
-        },
-      ],
+      billing_cycles: cycles,
     });
-    expect(body(res).id).toBe("P-OFFLINE-PRO-MONTHLY");
-    expect(body(res).product_id).toBe("PROD-OFFLINE-CATALOG");
+    expect(body(reserved).id).toBe("P-OFFLINE-PRO-MONTHLY");
+    expect(body(reserved).product_id).toBe("PROD-OFFLINE-CATALOG");
+
+    // Anything an integration would send is IGNORED, exactly like real
+    // PayPal: `id` is not a field of the create-plan request.
+    const supplied = await call("POST", ["v1", "billing", "plans"], {
+      id: "P-MY-OWN-ID",
+      product_id: "PROD-OFFLINE-CATALOG",
+      name: "Caller-numbered",
+      payment_preferences: {},
+      billing_cycles: cycles,
+    });
+    expect(supplied.status).toBe(201);
+    expect(body(supplied).id).not.toBe("P-MY-OWN-ID");
+    expect(String(body(supplied).id)).toMatch(/^P-[A-Z0-9]{10}$/);
   });
 
   it("falls back to MONTH for an interval unit it does not model", async () => {
@@ -662,7 +691,7 @@ describe("GET /v1/billing/plans", () => {
       name: "Listed product",
     });
     const created = await call("POST", ["v1", "billing", "plans"], {
-      id: "P-LISTED-PLAN",
+      id: "P-OFFLINE-LISTED-PLAN",
       product_id: body(product).id,
       name: "Listed",
       payment_preferences: {},
@@ -695,7 +724,7 @@ describe("GET /v1/billing/plans", () => {
         id: string;
         billing_cycles: Array<Record<string, unknown>>;
       }>
-    ).find((p) => p.id === "P-LISTED-PLAN");
+    ).find((p) => p.id === "P-OFFLINE-LISTED-PLAN");
     expect(listed?.billing_cycles.map((c) => c.tenure_type)).toEqual([
       "TRIAL",
       "REGULAR",

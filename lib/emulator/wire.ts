@@ -17,6 +17,8 @@
  */
 
 import { getMockPublicUrl } from "@/lib/env";
+import { canSubscriptionAction } from "@/lib/subscription-status";
+import type { SubscriptionStatus } from "@/types";
 
 export interface EmulatorResponse {
   status: number;
@@ -661,15 +663,8 @@ export function buildSale(input: SaleInput): Record<string, unknown> {
 
 // ─── Subscriptions v1 ────────────────────────────────────────────────────────
 
-/** PayPal's six documented subscription statuses. */
-export const SUBSCRIPTION_STATUSES = [
-  "APPROVAL_PENDING",
-  "APPROVED",
-  "ACTIVE",
-  "SUSPENDED",
-  "CANCELLED",
-  "EXPIRED",
-] as const;
+/** PayPal's three lifecycle endpoints, in the order a subscription meets them. */
+const SUBSCRIPTION_ACTIONS = ["suspend", "activate", "cancel"] as const;
 
 /**
  * The payer id PayPal would have minted for this buyer: 13 characters of
@@ -719,9 +714,11 @@ export interface SubscriptionInput {
  * Field set: https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_get
  * The status is passed through verbatim — an unrecognised one is never
  * coerced, because a status the emulator does not know is still the status the
- * caller has to handle. The link set follows the documented lifecycle: only an
- * ACTIVE subscription can be suspended, only a SUSPENDED one activated, and a
- * CANCELLED or EXPIRED one is terminal.
+ * caller has to handle. The lifecycle links come from the ONE table the
+ * emulator's own guards and the Subscriptions page already read
+ * (SUBSCRIPTION_ACTION_ALLOWED_FROM, lib/subscription-status.ts), so the
+ * links can never offer an action the endpoint would refuse — a second copy
+ * of that table here is the drift this module exists to remove.
  */
 export function buildSubscription(
   input: SubscriptionInput,
@@ -748,19 +745,10 @@ export function buildSubscription(
       selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
     );
   }
-  if (status === "ACTIVE") {
-    links.push(selfLink(`${href}/suspend`, "suspend", "POST"));
-  }
-  if (status === "SUSPENDED") {
-    links.push(selfLink(`${href}/activate`, "activate", "POST"));
-  }
-  if (
-    status === "APPROVAL_PENDING" ||
-    status === "APPROVED" ||
-    status === "ACTIVE" ||
-    status === "SUSPENDED"
-  ) {
-    links.push(selfLink(`${href}/cancel`, "cancel", "POST"));
+  for (const action of SUBSCRIPTION_ACTIONS) {
+    if (canSubscriptionAction(status as SubscriptionStatus, action)) {
+      links.push(selfLink(`${href}/${action}`, action, "POST"));
+    }
   }
 
   return {

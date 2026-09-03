@@ -35,11 +35,12 @@ import {
   removeWebhookEndpoint,
 } from "@/lib/sync-store";
 import {
-  authorizationIdFor,
-  captureIdFor,
   emitWebhook,
+  resendWebhookDelivery,
   type EmulatorResource,
 } from "@/lib/emulator/events";
+import { getEvent } from "@/lib/webhook-store";
+import { OFFLINE_PLAN_PREFIX } from "@/lib/catalog/ids";
 import {
   failureScenarioFor,
   shouldFailOnce,
@@ -85,12 +86,30 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
+  authorizationIdFor,
+  buildAuthorization,
+  buildBillingCycles,
+  buildCapture,
+  buildDispute,
+  buildOrder,
+  buildPlan,
+  buildProduct,
+  buildRefund,
+  buildSubscription,
+  buildWebhookEndpoint,
+  captureIdFor,
+  disputeStateFor,
   notFound,
+  orderIdForAuthorization,
+  orderIdForCapture,
+  parseRefundId,
   randomId,
   rateLimited,
+  refundIdFor,
   selfLink,
   serverError,
   unprocessable,
+  type CaptureStatus,
   type EmulatorResponse,
 } from "@/lib/emulator/wire";
 
@@ -280,20 +299,123 @@ async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // back into the developer's app, like real PayPal.
   rememberApprovalContext(id, body.application_context);
 
-  const base = getMockPublicUrl();
   return {
     status: 201,
-    body: {
+    body: buildOrder({
       id,
       status: "CREATED",
       intent,
-      purchase_units: [{ amount: { currency_code: currency, value } }],
-      links: [
-        selfLink(`${base}/v2/checkout/orders/${id}`),
-        selfLink(`${base}/approve?token=${id}`, "approve", "GET"),
-        selfLink(`${base}/v2/checkout/orders/${id}/capture`, "capture", "POST"),
-      ],
-    },
+      amount: order.amount,
+      currency,
+      createTime: order.createdAt,
+      updateTime: order.createdAt,
+    }),
+  };
+}
+
+/**
+ * The status the capture of this order reads, or null when nothing was
+ * captured yet.
+ *
+ * A refund never removes the capture — it moves the CAPTURE's status, which
+ * is why a refunded order still reads COMPLETED on the wire with a REFUNDED
+ * capture attached.
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-capture_status
+ */
+function captureStatusFor(order: Order): CaptureStatus | null {
+  switch (order.status) {
+    case "COMPLETED":
+      return "COMPLETED";
+    case "PARTIALLY_REFUNDED":
+      return "PARTIALLY_REFUNDED";
+    case "REFUNDED":
+      return "REFUNDED";
+    case "PENDING_SETTLEMENT":
+      return "PENDING";
+    case "DECLINED":
+      return "DECLINED";
+    default:
+      return null;
+  }
+}
+
+/** The order's capture, as every response that carries one shapes it. */
+function captureFor(
+  order: Order,
+  status: CaptureStatus,
+): Record<string, unknown> {
+  return buildCapture({
+    captureId: captureIdFor(order.id),
+    orderId: order.id,
+    status,
+    amount: order.amount,
+    currency: order.currency,
+    // The emulator's only PENDING capture is the simulated eCheck.
+    ...(status === "PENDING" ? { statusReason: "ECHECK" } : {}),
+    createTime: order.createdAt,
+    updateTime: nowIso(),
+  });
+}
+
+/**
+ * The status this order's authorization reads, or null when it has none.
+ * Only an AUTHORIZE-intent order does: open while the order is AUTHORIZED,
+ * VOIDED once released, CAPTURED after the authorization was captured.
+ */
+function authorizationStatusFor(
+  order: Order,
+): "CREATED" | "VOIDED" | "CAPTURED" | null {
+  if (order.intent !== "AUTHORIZE") return null;
+  switch (order.status) {
+    case "AUTHORIZED":
+      return "CREATED";
+    case "VOIDED":
+      return "VOIDED";
+    case "COMPLETED":
+    case "PARTIALLY_REFUNDED":
+    case "REFUNDED":
+      return "CAPTURED";
+    default:
+      return null;
+  }
+}
+
+/** The order's authorization, as every response that carries one shapes it. */
+function authorizationFor(
+  order: Order,
+  status: "CREATED" | "VOIDED" | "CAPTURED",
+): Record<string, unknown> {
+  return buildAuthorization({
+    authorizationId: authorizationIdFor(order.id),
+    orderId: order.id,
+    status,
+    amount: order.amount,
+    currency: order.currency,
+    createTime: order.createdAt,
+    updateTime: nowIso(),
+  });
+}
+
+/**
+ * The 201 a capture answers with: PayPal returns the ORDER, with the capture
+ * inside its purchase unit and the order-level links reduced to `self`.
+ * https://developer.paypal.com/docs/api/orders/v2/#orders_capture
+ */
+function capturedOrderResponse(
+  order: Order,
+  capture: Record<string, unknown>,
+): EmulatorResponse {
+  return {
+    status: 201,
+    body: buildOrder({
+      id: order.id,
+      status: "COMPLETED",
+      currency: order.currency,
+      payerEmail: order.customer,
+      createTime: order.createdAt,
+      updateTime: nowIso(),
+      captures: [capture],
+    }),
   };
 }
 
@@ -309,41 +431,37 @@ async function handleGetOrder(id: string): Promise<EmulatorResponse> {
     order.status === "PARTIALLY_REFUNDED" ||
     order.status === "PENDING_SETTLEMENT" ||
     order.status === "AUTHORIZED"
-      ? "COMPLETED"
+      ? ("COMPLETED" as const)
       : order.status === "APPROVED"
-        ? "APPROVED"
+        ? ("APPROVED" as const)
         : order.status === "VOIDED"
-          ? "VOIDED"
-          : "CREATED";
+          ? ("VOIDED" as const)
+          : ("CREATED" as const);
+
+  // The documented "poll the order to find the capture" path: PayPal returns
+  // the capture inside the order, so an integration that lost the capture
+  // response can recover its id from here.
+  const captureStatus = captureStatusFor(order);
+  const authorizationStatus = authorizationStatusFor(order);
+
   return {
     status: 200,
-    body: {
+    body: buildOrder({
       id: order.id,
       status: wireStatus,
       intent: order.intent,
-      purchase_units: [
-        {
-          amount: {
-            currency_code: order.currency,
-            value: order.amount.toFixed(2),
-          },
-          ...(order.status === "AUTHORIZED" && {
-            payments: {
-              authorizations: [
-                {
-                  id: authorizationIdFor(order.id),
-                  status: "CREATED",
-                  amount: {
-                    currency_code: order.currency,
-                    value: order.amount.toFixed(2),
-                  },
-                },
-              ],
-            },
-          }),
-        },
-      ],
-    },
+      amount: order.amount,
+      currency: order.currency,
+      payerEmail: order.customer,
+      createTime: order.createdAt,
+      updateTime: nowIso(),
+      ...(captureStatus
+        ? { captures: [captureFor(order, captureStatus)] }
+        : {}),
+      ...(authorizationStatus
+        ? { authorizations: [authorizationFor(order, authorizationStatus)] }
+        : {}),
+    }),
   };
 }
 
@@ -411,7 +529,6 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
   // Deterministic (ORD-X → CAP-X) so the capture id returned here, the one in
   // the webhook payload, and the one accepted by the refund endpoint all agree.
   const captureId = captureIdFor(order.id);
-  const value = order.amount.toFixed(2);
 
   if (scenario === "capture_denied") {
     // The capture CALL is accepted but the payment is declined — the async
@@ -427,28 +544,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
       captureId,
     });
 
-    return {
-      status: 201,
-      body: {
-        id: order.id,
-        status: "COMPLETED",
-        purchase_units: [
-          {
-            payments: {
-              captures: [
-                {
-                  id: captureId,
-                  status: "DECLINED",
-                  amount: { currency_code: order.currency, value },
-                  final_capture: true,
-                },
-              ],
-            },
-          },
-        ],
-        payer: { email_address: order.customer },
-      },
-    };
+    return capturedOrderResponse(order, captureFor(order, "DECLINED"));
   }
 
   if (scenario === "echeck") {
@@ -466,29 +562,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
       captureId,
     });
 
-    return {
-      status: 201,
-      body: {
-        id: order.id,
-        status: "COMPLETED",
-        purchase_units: [
-          {
-            payments: {
-              captures: [
-                {
-                  id: captureId,
-                  status: "PENDING",
-                  status_details: { reason: "ECHECK" },
-                  amount: { currency_code: order.currency, value },
-                  final_capture: true,
-                },
-              ],
-            },
-          },
-        ],
-        payer: { email_address: order.customer },
-      },
-    };
+    return capturedOrderResponse(order, captureFor(order, "PENDING"));
   }
 
   await setPaymentStatus(id, "COMPLETED");
@@ -511,28 +585,7 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
     ).catch(() => undefined);
   }
 
-  return {
-    status: 201,
-    body: {
-      id: order.id,
-      status: "COMPLETED",
-      purchase_units: [
-        {
-          payments: {
-            captures: [
-              {
-                id: captureId,
-                status: "COMPLETED",
-                amount: { currency_code: order.currency, value },
-                final_capture: true,
-              },
-            ],
-          },
-        },
-      ],
-      payer: { email_address: order.customer },
-    },
-  };
+  return capturedOrderResponse(order, captureFor(order, "COMPLETED"));
 }
 
 /**
@@ -594,7 +647,6 @@ async function handleAuthorizeOrder(id: string): Promise<EmulatorResponse> {
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 
   await setPaymentStatus(id, "AUTHORIZED");
-  const authorizationId = authorizationIdFor(order.id);
 
   fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_CREATED, {
     id: order.id,
@@ -606,39 +658,30 @@ async function handleAuthorizeOrder(id: string): Promise<EmulatorResponse> {
 
   return {
     status: 201,
-    body: {
+    body: buildOrder({
       id: order.id,
       status: "COMPLETED",
-      purchase_units: [
-        {
-          payments: {
-            authorizations: [
-              {
-                id: authorizationId,
-                status: "CREATED",
-                amount: {
-                  currency_code: order.currency,
-                  value: order.amount.toFixed(2),
-                },
-                expiration_time: new Date(
-                  Date.now() + 29 * 24 * 60 * 60 * 1000,
-                ).toISOString(),
-              },
-            ],
-          },
-        },
+      currency: order.currency,
+      payerEmail: order.customer,
+      createTime: order.createdAt,
+      updateTime: nowIso(),
+      authorizations: [
+        authorizationFor({ ...order, status: "AUTHORIZED" }, "CREATED"),
       ],
-      payer: { email_address: order.customer },
-    },
+    }),
   };
 }
 
-/** Resolve AUTH-X back to its order, or null for foreign/unknown ids. */
+/**
+ * Resolve AUTH-X back to its order, or null.
+ *
+ * A bare ORDER id resolves to nothing: real PayPal has no authorization under
+ * an order id and 404s the call, so an integration that reaches for
+ * `/v2/payments/authorizations/{order_id}/capture` must fail here too.
+ */
 async function orderForAuthorization(authorizationId: string) {
-  const orderId = authorizationId.startsWith("AUTH-")
-    ? `ORD-${authorizationId.slice(5)}`
-    : authorizationId;
-  return getOrderById(orderId);
+  const orderId = orderIdForAuthorization(authorizationId);
+  return orderId ? getOrderById(orderId) : null;
 }
 
 /**
@@ -679,7 +722,6 @@ async function handleCaptureAuthorization(
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 
   const captureId = captureIdFor(order.id);
-  const value = order.amount.toFixed(2);
 
   if (scenario === "capture_denied") {
     await setPaymentStatus(order.id, "DECLINED");
@@ -691,16 +733,7 @@ async function handleCaptureAuthorization(
       customer: order.customer,
       captureId,
     });
-    return {
-      status: 201,
-      body: {
-        id: captureId,
-        status: "DECLINED",
-        amount: { currency_code: order.currency, value },
-        final_capture: true,
-        supplementary_data: { related_ids: { order_id: order.id } },
-      },
-    };
+    return { status: 201, body: captureFor(order, "DECLINED") };
   }
 
   await setPaymentStatus(order.id, "COMPLETED");
@@ -721,16 +754,7 @@ async function handleCaptureAuthorization(
     ).catch(() => undefined);
   }
 
-  return {
-    status: 201,
-    body: {
-      id: captureId,
-      status: "COMPLETED",
-      amount: { currency_code: order.currency, value },
-      final_capture: true,
-      supplementary_data: { related_ids: { order_id: order.id } },
-    },
-  };
+  return { status: 201, body: captureFor(order, "COMPLETED") };
 }
 
 /**
@@ -784,11 +808,11 @@ async function handleRefundCapture(
 ): Promise<EmulatorResponse> {
   // Captures are issued as CAP-<suffix> derived from ORD-<suffix>, so the id a
   // real integration passes (from the capture response or webhook) maps
-  // straight back to the order. A bare order id is accepted too.
-  const orderId = captureId.startsWith("CAP-")
-    ? `ORD-${captureId.slice(4)}`
-    : captureId;
-  const order = await getOrderById(orderId);
+  // straight back to the order. A bare ORDER id resolves to nothing, exactly
+  // as at real PayPal — there is no capture under an order id, and accepting
+  // one taught the most common Payments v2 mistake as valid.
+  const orderId = orderIdForCapture(captureId);
+  const order = orderId ? await getOrderById(orderId) : null;
   if (!order) {
     // Real PayPal 404s an unknown capture id rather than faking success.
     return notFound(`Capture ${captureId} not found`);
@@ -846,6 +870,9 @@ async function handleRefundCapture(
     fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
   );
 
+  const refundId = refundIdFor(order.id, alreadyRefunded, newTotal);
+  const refundedAt = nowIso();
+
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
     id: order.id,
     type: "order",
@@ -854,22 +881,128 @@ async function handleRefundCapture(
     customer: order.customer,
     captureId: captureIdFor(order.id),
     refundAmount: refundValue,
+    refundedTotal: newTotal,
+    // The event's resource IS this refund — same id, same body.
+    refundId,
   });
 
   return {
     status: 201,
-    body: {
-      id: `REF-${randomId(8)}`,
-      status: "COMPLETED",
-      amount: {
-        currency_code: order.currency,
-        value: refundValue.toFixed(2),
-      },
-    },
+    body: buildRefund({
+      refundId,
+      captureId: captureIdFor(order.id),
+      amount: refundValue,
+      currency: order.currency,
+      totalRefunded: newTotal,
+      createTime: refundedAt,
+    }),
+  };
+}
+
+// ─── Payments v2 reads ───────────────────────────────────────────────────────
+//
+// The routes every capture, authorization and refund links to. Without them
+// the emulator emitted `self` links that 404 — and an integration following
+// PayPal's own HATEOAS could not be built offline at all.
+
+/**
+ * `GET /v2/payments/captures/{id}` — the capture on its own, as PayPal's
+ * `self` link promises. A bare ORDER id 404s, like production.
+ * https://developer.paypal.com/docs/api/payments/v2/#captures_get
+ */
+async function handleGetCapture(captureId: string): Promise<EmulatorResponse> {
+  const orderId = orderIdForCapture(captureId);
+  const order = orderId ? await getOrderById(orderId) : null;
+  const status = order ? captureStatusFor(order) : null;
+  if (!order || !status) {
+    return notFound(`Capture ${captureId} not found`);
+  }
+  return { status: 200, body: captureFor(order, status) };
+}
+
+/**
+ * `GET /v2/payments/authorizations/{id}`.
+ * https://developer.paypal.com/docs/api/payments/v2/#authorizations_get
+ */
+async function handleGetAuthorization(
+  authorizationId: string,
+): Promise<EmulatorResponse> {
+  const order = await orderForAuthorization(authorizationId);
+  const status = order ? authorizationStatusFor(order) : null;
+  if (!order || !status) {
+    return notFound(`Authorization ${authorizationId} not found`);
+  }
+  return { status: 200, body: authorizationFor(order, status) };
+}
+
+/**
+ * `GET /v2/payments/refunds/{id}` — the refund a PAYMENT.CAPTURE.REFUNDED
+ * resource links to with `self`.
+ *
+ * The emulator stores a running refunded TOTAL per capture, not a row per
+ * refund, so the refund id carries its own window (see refundIdFor) and this
+ * answers from the order: the refund exists exactly when the capture's total
+ * reached that window's end. One consequence: `create_time` reports the
+ * order's timestamp, because no per-refund time is kept.
+ * https://developer.paypal.com/docs/api/payments/v2/#refunds_get
+ */
+async function handleGetRefund(refundId: string): Promise<EmulatorResponse> {
+  const refund = parseRefundId(refundId);
+  const order = refund ? await getOrderById(refund.orderId) : null;
+  if (!refund || !order) return notFound(`Refund ${refundId} not found`);
+
+  // A window the capture never reached is a refund that never happened.
+  if ((order.refundedAmount ?? 0) + 0.001 < refund.totalRefunded) {
+    return notFound(`Refund ${refundId} not found`);
+  }
+
+  return {
+    status: 200,
+    body: buildRefund({
+      refundId,
+      captureId: captureIdFor(order.id),
+      amount: refund.amount,
+      currency: order.currency,
+      totalRefunded: refund.totalRefunded,
+      createTime: order.createdAt,
+    }),
   };
 }
 
 // ─── Subscriptions ─────────────────────────────────────────────────────────────
+
+/**
+ * The stored subscriber, in Subscriptions v1's wire shape. One definition for
+ * the create 201, the GET, and (via lib/emulator/events.ts) the
+ * BILLING.SUBSCRIPTION.* resource.
+ */
+function subscriptionWire(sub: Subscriber): Record<string, unknown> {
+  // The row keeps a date ("2026-04-01") or Studio's "—" for "not scheduled";
+  // PayPal's next_billing_time is a timestamp, and absent when there is none.
+  const nextBilling = Date.parse(sub.nextBillingDate);
+  const scheduled = Number.isFinite(nextBilling)
+    ? new Date(nextBilling).toISOString()
+    : null;
+  // Billing has not begun yet, so that scheduled date IS the subscription's
+  // start_time — a create carrying a future start_time (#5) echoes it, and a
+  // later GET of the same subscription reports the same value. Once billing
+  // has started, start_time defaults to the create time, like PayPal's.
+  const notYetBilling =
+    sub.status === "APPROVAL_PENDING" || sub.status === "APPROVED";
+
+  return buildSubscription({
+    id: sub.id,
+    planId: sub.planId,
+    status: sub.status,
+    email: sub.email,
+    amount: sub.amount,
+    currency: sub.currency,
+    createTime: sub.createdAt,
+    updateTime: nowIso(),
+    ...(scheduled ? { nextBillingTime: scheduled } : {}),
+    ...(scheduled && notYetBilling ? { startTime: scheduled } : {}),
+  });
+}
 
 /**
  * Create returns APPROVAL_PENDING with an approve link, exactly like real
@@ -932,21 +1065,10 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
     status: "APPROVAL_PENDING",
   });
 
-  const base = getMockPublicUrl();
-  return {
-    status: 201,
-    body: {
-      id,
-      status: "APPROVAL_PENDING",
-      plan_id: planId,
-      ...(futureStart ? { start_time: `${futureStart}T00:00:00Z` } : {}),
-      subscriber: { email_address: email },
-      links: [
-        selfLink(`${base}/v1/billing/subscriptions/${id}`),
-        selfLink(`${base}/approve?token=${id}`, "approve", "GET"),
-      ],
-    },
-  };
+  // #5's future start_time is stored as the row's next billing date, and
+  // subscriptionWire reads it back as `start_time` while billing has not
+  // begun — so the create response and a later GET agree.
+  return { status: 201, body: subscriptionWire(subscriber) };
 }
 
 async function handleGetSubscription(id: string): Promise<EmulatorResponse> {
@@ -956,16 +1078,7 @@ async function handleGetSubscription(id: string): Promise<EmulatorResponse> {
   const sub = subscribers.find((s) => s.id === id);
   if (!sub) return notFound(`Subscription ${id} not found`);
 
-  return {
-    status: 200,
-    body: {
-      id: sub.id,
-      status: sub.status,
-      plan_id: sub.planId,
-      subscriber: { email_address: sub.email },
-      links: [selfLink(`${getMockPublicUrl()}/v1/billing/subscriptions/${id}`)],
-    },
-  };
+  return { status: 200, body: subscriptionWire(sub) };
 }
 
 /**
@@ -1097,54 +1210,45 @@ async function handleSubscriptionAction(
 
 // ─── Plans ─────────────────────────────────────────────────────────────────────
 
+/** A stored plan in Subscriptions v1's wire shape, cycles included. */
+function planWire(plan: BillingPlan): Record<string, unknown> {
+  return buildPlan({
+    id: plan.id,
+    name: plan.name,
+    description: plan.description,
+    status: plan.status,
+    billingCycles: buildBillingCycles({
+      price: plan.price,
+      currency: plan.currency,
+      interval: plan.interval,
+      intervalCount: plan.intervalCount,
+      ...(plan.trial ? { trial: plan.trial } : {}),
+    }),
+    createTime: plan.createdAt,
+  });
+}
+
 async function handleListPlans(): Promise<EmulatorResponse> {
   const plans = await getSyncedPlans().catch(() => []);
   return {
     status: 200,
     body: {
-      plans: plans.map((p) => ({
-        id: p.id,
-        name: p.name,
-        description: p.description,
-        status: p.status,
-        billing_cycles: [
-          ...(p.trial
-            ? [
-                {
-                  tenure_type: "TRIAL",
-                  total_cycles: 1,
-                  frequency: {
-                    interval_unit: "DAY",
-                    interval_count: p.trial.days,
-                  },
-                  pricing_scheme: {
-                    fixed_price: {
-                      value: p.trial.price.toFixed(2),
-                      currency_code: p.currency,
-                    },
-                  },
-                },
-              ]
-            : []),
-          {
-            tenure_type: "REGULAR",
-            frequency: {
-              interval_unit: p.interval,
-              interval_count: p.intervalCount,
-            },
-            pricing_scheme: {
-              fixed_price: {
-                value: p.price.toFixed(2),
-                currency_code: p.currency,
-              },
-            },
-          },
-        ],
-      })),
+      plans: plans.map(planWire),
       total_items: plans.length,
       total_pages: 1,
     },
   };
+}
+
+/**
+ * `GET /v1/billing/plans/{id}` — the plan its own `self` link points at.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get
+ */
+async function handleGetPlan(id: string): Promise<EmulatorResponse> {
+  const plans = await getSyncedPlans().catch(() => []);
+  const plan = plans.find((p) => p.id === id);
+  if (!plan) return notFound(`Plan ${id} not found`);
+  return { status: 200, body: planWire(plan) };
 }
 
 /**
@@ -1249,12 +1353,19 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     };
   }
 
-  // Real PayPal generates the plan id and ignores any id you send. Offline is
-  // Studio's own emulator, so it honors a caller-supplied id — that's what lets
-  // catalog-as-code use deterministic offline ids (P-OFFLINE-…) that survive a
-  // DB reset. A random id is minted when none is given, exactly as before.
+  // Real PayPal MINTS the plan id: `id` is not a field of the create request
+  // (https://developer.paypal.com/docs/api/subscriptions/v1/#plans_create),
+  // so an emulator that honoured any caller-supplied id taught an integration
+  // to expect its own id back and then watched sandbox hand it a different
+  // one. The one exception is Studio's OWN reserved namespace: catalog-as-code
+  // derives P-OFFLINE-… ids (lib/catalog/ids.ts) precisely so an offline
+  // catalog is reproducible across a database reset. Nothing an integration
+  // would send can land in that namespace.
   const suppliedId =
-    typeof body.id === "string" && body.id.trim() ? body.id.trim() : null;
+    typeof body.id === "string" &&
+    body.id.trim().startsWith(OFFLINE_PLAN_PREFIX)
+      ? body.id.trim()
+      : null;
 
   const plan: BillingPlan = {
     id: suppliedId ?? `P-${randomId(10)}`,
@@ -1273,14 +1384,16 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
 
   return {
     status: 201,
-    body: {
+    body: buildPlan({
       id: plan.id,
-      ...(productId ? { product_id: productId } : {}),
+      productId,
       name: plan.name,
-      status: "ACTIVE",
-      billing_cycles: cycles,
-      links: [selfLink(`${getMockPublicUrl()}/v1/billing/plans/${plan.id}`)],
-    },
+      description: plan.description,
+      status: plan.status,
+      // The cycles the caller declared, echoed as PayPal echoes them.
+      billingCycles: cycles.map(asObject),
+      createTime: plan.createdAt,
+    }),
   };
 }
 
@@ -1447,20 +1560,19 @@ async function handleCreateProduct(body: Json): Promise<EmulatorResponse> {
   };
   await insertProduct(product);
 
-  return {
-    status: 201,
-    body: {
-      id: product.id,
-      name: product.name,
-      description: product.description,
-      type: product.type,
-      category: product.category,
-      create_time: product.createdAt,
-      links: [
-        selfLink(`${getMockPublicUrl()}/v1/catalogs/products/${product.id}`),
-      ],
-    },
-  };
+  return { status: 201, body: productWire(product) };
+}
+
+/** A stored product in the Catalog Products v1 wire shape. */
+function productWire(product: Product): Record<string, unknown> {
+  return buildProduct({
+    id: product.id,
+    name: product.name,
+    description: product.description,
+    type: product.type,
+    category: product.category,
+    createTime: product.createdAt,
+  });
 }
 
 async function handleListProducts(): Promise<EmulatorResponse> {
@@ -1468,17 +1580,21 @@ async function handleListProducts(): Promise<EmulatorResponse> {
   return {
     status: 200,
     body: {
-      products: products.map((p) => ({
-        id: p.id,
-        name: p.name,
-        description: p.description,
-        create_time: p.createdAt,
-        links: [selfLink(`${getMockPublicUrl()}/v1/catalogs/products/${p.id}`)],
-      })),
+      products: products.map(productWire),
       total_items: products.length,
       total_pages: 1,
     },
   };
+}
+
+/**
+ * `GET /v1/catalogs/products/{id}` — the product its own `self` link points
+ * at. https://developer.paypal.com/docs/api/catalog-products/v1/#products_get
+ */
+async function handleGetProduct(id: string): Promise<EmulatorResponse> {
+  const product = await getProductById(id);
+  if (!product) return notFound(`Product ${id} not found`);
+  return { status: 200, body: productWire(product) };
 }
 
 // ─── Buyer approval ────────────────────────────────────────────────────────────
@@ -1655,20 +1771,19 @@ async function handleApprove(
 // sandbox-only adjudicate endpoint for settling either way.
 
 function disputeToWire(d: Dispute): Record<string, unknown> {
-  return {
-    dispute_id: d.id,
+  return buildDispute({
+    id: d.id,
+    transactionId: d.transactionId,
     reason: d.reason,
     status: d.status,
-    dispute_life_cycle_stage: d.lifeCycleStage,
-    ...(d.outcome && { dispute_outcome: { outcome_code: d.outcome } }),
-    dispute_amount: { value: d.amount.toFixed(2), currency_code: d.currency },
-    disputed_transactions: [
-      { seller_transaction_id: d.transactionId, buyer: { email: d.customer } },
-    ],
-    create_time: d.createdAt,
-    update_time: d.updatedAt,
-    links: [selfLink(`${getMockPublicUrl()}/v1/customer/disputes/${d.id}`)],
-  };
+    lifeCycleStage: d.lifeCycleStage,
+    ...(d.outcome ? { outcome: d.outcome } : {}),
+    amount: d.amount,
+    currency: d.currency,
+    customer: d.customer,
+    createTime: d.createdAt,
+    updateTime: d.updatedAt,
+  });
 }
 
 /** Open a simulated dispute against a captured order and fire the webhook. */
@@ -1751,9 +1866,46 @@ async function resolveDispute(
   });
 }
 
-async function handleListDisputes(): Promise<EmulatorResponse> {
-  const disputes = await getDisputes();
-  return { status: 200, body: { items: disputes.map(disputeToWire) } };
+/** PayPal's own default and ceiling for a dispute list page. */
+const DISPUTE_PAGE_SIZE = 10;
+const DISPUTE_PAGE_SIZE_MAX = 50;
+
+/**
+ * List disputes, honouring the documented filters rather than ignoring them:
+ * an integration that pages or filters offline must get the same subset from
+ * sandbox. `dispute_state` matches the state PayPal derives from the status
+ * (see disputeStateFor), not the status itself.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_list
+ */
+async function handleListDisputes(
+  query: URLSearchParams,
+): Promise<EmulatorResponse> {
+  const state = query.get("dispute_state");
+  const transactionId = query.get("disputed_transaction_id");
+  const after = Date.parse(query.get("update_time_after") ?? "");
+  const before = Date.parse(query.get("update_time_before") ?? "");
+  const requestedSize = Number(query.get("page_size"));
+  const pageSize =
+    Number.isFinite(requestedSize) && requestedSize > 0
+      ? Math.min(Math.trunc(requestedSize), DISPUTE_PAGE_SIZE_MAX)
+      : DISPUTE_PAGE_SIZE;
+
+  const disputes = (await getDisputes()).filter((d) => {
+    if (state && disputeStateFor(d.status) !== state) return false;
+    if (transactionId && d.transactionId !== transactionId) return false;
+    const updated = Date.parse(d.updatedAt);
+    if (Number.isFinite(after) && updated < after) return false;
+    if (Number.isFinite(before) && updated > before) return false;
+    return true;
+  });
+
+  return {
+    status: 200,
+    body: {
+      items: disputes.slice(0, pageSize).map(disputeToWire),
+      links: [selfLink(`${getMockPublicUrl()}/v1/customer/disputes`)],
+    },
+  };
 }
 
 async function handleGetDispute(id: string): Promise<EmulatorResponse> {
@@ -1762,7 +1914,13 @@ async function handleGetDispute(id: string): Promise<EmulatorResponse> {
   return { status: 200, body: disputeToWire(dispute) };
 }
 
-/** Accept liability — resolves in the buyer's favour and refunds. */
+/**
+ * Accept liability — resolves in the buyer's favour and refunds.
+ *
+ * 200 with a link back to the dispute, PayPal's `subsequent_action` shape:
+ * the caller's next move is to re-read the dispute.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_accept-claim
+ */
 async function handleAcceptClaim(id: string): Promise<EmulatorResponse> {
   const dispute = await getDisputeById(id);
   if (!dispute) return notFound(`Dispute ${id} not found`);
@@ -1773,10 +1931,25 @@ async function handleAcceptClaim(id: string): Promise<EmulatorResponse> {
     );
   }
   await resolveDispute(dispute, "RESOLVED_BUYER_FAVOUR");
-  return { status: 200, body: { links: [] } };
+  return { status: 200, body: disputeAction(id) };
 }
 
-/** Sandbox-only adjudicate endpoint — settle a dispute either way. */
+/**
+ * PayPal's `subsequent_action`: the one link that says what to do next.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-subsequent_action
+ */
+function disputeAction(id: string): Record<string, unknown> {
+  return {
+    links: [selfLink(`${getMockPublicUrl()}/v1/customer/disputes/${id}`)],
+  };
+}
+
+/**
+ * Sandbox-only adjudicate endpoint — settle a dispute either way. 200 with
+ * the dispute's link, like accept-claim; the emulator used to answer 204,
+ * which left a caller following PayPal's documented response with nothing.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_adjudicate
+ */
 async function handleAdjudicateDispute(
   id: string,
   body: Json,
@@ -1806,7 +1979,7 @@ async function handleAdjudicateDispute(
       ? "RESOLVED_BUYER_FAVOUR"
       : "RESOLVED_SELLER_FAVOUR",
   );
-  return { status: 204, body: null };
+  return { status: 200, body: disputeAction(id) };
 }
 
 // ─── Webhook endpoint management ─────────────────────────────────────────────
@@ -1864,11 +2037,12 @@ async function handleCreateWebhookEndpoint(
 
   return {
     status: 201,
-    body: {
+    body: buildWebhookEndpoint({
       id: endpoint.id,
       url: endpoint.url,
-      event_types: endpoint.events.map((name) => ({ name })),
-    },
+      events: endpoint.events,
+      createTime: endpoint.createdAt,
+    }),
   };
 }
 
@@ -1877,12 +2051,14 @@ async function handleListWebhookEndpoints(): Promise<EmulatorResponse> {
   return {
     status: 200,
     body: {
-      webhooks: endpoints.map((e) => ({
-        id: e.id,
-        url: e.url,
-        event_types: e.events.map((name) => ({ name })),
-        create_time: e.createdAt,
-      })),
+      webhooks: endpoints.map((e) =>
+        buildWebhookEndpoint({
+          id: e.id,
+          url: e.url,
+          events: e.events,
+          createTime: e.createdAt,
+        }),
+      ),
     },
   };
 }
@@ -1896,6 +2072,44 @@ async function handleDeleteWebhookEndpoint(
   }
   await removeWebhookEndpoint(id);
   return { status: 204, body: null };
+}
+
+// ─── Webhook event notifications ─────────────────────────────────────────────
+//
+// The two routes every delivery links to. Emitting `self` and `resend` links
+// that 404 was the drift; serving them means a handler can re-read the event
+// it was sent, and ask for it again.
+
+/**
+ * `GET /v1/notifications/webhooks-events/{id}` — the delivery as PayPal
+ * stored it. Studio keeps the exact body it signed, so this returns the
+ * envelope byte-for-byte rather than rebuilding it.
+ * https://developer.paypal.com/docs/api/webhooks/v1/#event_get
+ */
+async function handleGetWebhookEvent(id: string): Promise<EmulatorResponse> {
+  const event = await getEvent(id);
+  if (!event) return notFound(`Webhook event ${id} not found`);
+
+  const envelope: unknown = JSON.parse(event.rawBody);
+  return { status: 200, body: envelope };
+}
+
+/**
+ * `POST /v1/notifications/webhooks-events/{id}/resend` — re-deliver a stored
+ * event to STUDIO_FORWARD_URL and record the attempt against it. 202
+ * Accepted with no body, exactly like production: the delivery is
+ * asynchronous, so the caller polls the event rather than reading a result
+ * here.
+ * https://developer.paypal.com/docs/api/webhooks/v1/#event_resend
+ */
+async function handleResendWebhookEvent(id: string): Promise<EmulatorResponse> {
+  const event = await getEvent(id);
+  if (!event) return notFound(`Webhook event ${id} not found`);
+
+  // Fire-and-forget, like the webhooks the money-moving endpoints emit: a
+  // slow handler must never stall the API response.
+  resendWebhookDelivery(event.id, event.rawBody).catch(() => undefined);
+  return { status: 202, body: null };
 }
 
 // ─── Webhook signature verification ─────────────────────────────────────────────
@@ -2091,6 +2305,21 @@ export async function handleEmulatorRequest(
       ? handleCaptureAuthorization(segments[3])
       : handleVoidAuthorization(segments[3]);
   }
+  if (
+    method === "GET" &&
+    segments[0] === "v2" &&
+    segments[1] === "payments" &&
+    segments.length === 4 &&
+    (segments[2] === "captures" ||
+      segments[2] === "authorizations" ||
+      segments[2] === "refunds")
+  ) {
+    return segments[2] === "captures"
+      ? handleGetCapture(segments[3])
+      : segments[2] === "authorizations"
+        ? handleGetAuthorization(segments[3])
+        : handleGetRefund(segments[3]);
+  }
 
   // Subscriptions — v1 only, exactly like the real API. Accepting v2 here
   // would train integrations on a path that 404s against real PayPal.
@@ -2144,9 +2373,19 @@ export async function handleEmulatorRequest(
     method === "GET" &&
     segments[0] === "v1" &&
     segments[1] === "billing" &&
-    segments[2] === "plans"
+    segments[2] === "plans" &&
+    segments.length === 3
   ) {
     return handleListPlans();
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 4
+  ) {
+    return handleGetPlan(segments[3]);
   }
   if (
     method === "POST" &&
@@ -2197,10 +2436,19 @@ export async function handleEmulatorRequest(
   if (method === "GET" && path === "v1/catalogs/products") {
     return handleListProducts();
   }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "catalogs" &&
+    segments[2] === "products" &&
+    segments.length === 4
+  ) {
+    return handleGetProduct(segments[3]);
+  }
 
   // Disputes (Customer Disputes v1)
   if (method === "GET" && path === "v1/customer/disputes") {
-    return handleListDisputes();
+    return handleListDisputes(query);
   }
   if (
     method === "GET" &&
@@ -2247,6 +2495,27 @@ export async function handleEmulatorRequest(
     segments.length === 4
   ) {
     return handleDeleteWebhookEndpoint(segments[3]);
+  }
+
+  // Webhook event notifications — the links every delivery carries
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks-events" &&
+    segments.length === 4
+  ) {
+    return handleGetWebhookEvent(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks-events" &&
+    segments.length === 5 &&
+    segments[4] === "resend"
+  ) {
+    return handleResendWebhookEvent(segments[3]);
   }
 
   // Webhook signature verification

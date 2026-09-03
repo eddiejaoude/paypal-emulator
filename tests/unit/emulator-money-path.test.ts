@@ -693,9 +693,17 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     expect(String(body(res).message)).toContain("nothing was captured");
   });
 
-  it("accepts a bare order id as well as the CAP- form", async () => {
+  it("404s a bare ORDER id — there is no capture under one", async () => {
+    // Real PayPal has no capture at /v2/payments/captures/{order_id} and
+    // 404s the call. The emulator used to accept it, which taught the most
+    // common Payments v2 mistake as valid.
     const [id] = await captured("35.00");
-    expect((await refund(id)).status).toBe(201);
+    const res = await refund(id);
+    expect(res.status).toBe(404);
+    expect(String(body(res).message)).toContain(`Capture ${id} not found`);
+    // Nothing moved: the capture is still refundable by its own id.
+    expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+    expect((await refund(`CAP-${id.slice(4)}`)).status).toBe(201);
     expect((await store.getOrderById(id))?.status).toBe("REFUNDED");
   });
 });
@@ -880,7 +888,7 @@ describe("GET /v2/checkout/orders/{id}", () => {
     expect(await wireStatus(created)).toBe("COMPLETED");
 
     // A refund lives on the capture: the ORDER stays COMPLETED.
-    expect((await refund(created)).status).toBe(201);
+    expect((await refund(`CAP-${created.slice(4)}`)).status).toBe(201);
     expect(await wireStatus(created)).toBe("COMPLETED");
 
     const voided = await approvedOrder("61.00", "AUTHORIZE");

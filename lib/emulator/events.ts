@@ -13,6 +13,7 @@
  */
 
 import {
+  addAttempt,
   addEvent,
   MOCK_DELIVERY_ID_PREFIX,
   type ReceivedEvent,
@@ -30,6 +31,20 @@ import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
+import {
+  authorizationIdFor,
+  buildAuthorization,
+  buildCapture,
+  buildDispute,
+  buildEventEnvelope,
+  buildOrder,
+  buildRefund,
+  buildSale,
+  buildSubscription,
+  captureIdFor,
+  refundIdFor,
+  type WebhookEnvelope,
+} from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
 
@@ -63,31 +78,33 @@ export interface EmulatorResource {
   status?: string;
   /** Refund amount for CAPTURE.REFUNDED events (partial refunds). */
   refundAmount?: number;
+  /**
+   * Everything refunded from the capture so far, this refund included — the
+   * `total_refunded_amount` of the refund resource. Defaults to this refund's
+   * own amount (a first, full refund).
+   */
+  refundedTotal?: number;
+  /**
+   * The refund's own id, for CAPTURE.REFUNDED. Real PayPal sends a REFUND as
+   * that event's resource, so this — not the capture id — is `resource.id`.
+   */
+  refundId?: string;
   /** Capture id for PAYMENT.CAPTURE.* events (defaults to captureIdFor(id)). */
   captureId?: string;
 }
 
-/**
- * Derive the capture id for an emulator order. Real PayPal capture webhooks
- * carry the CAPTURE id in resource.id — not the order id — so the emulator
- * must do the same or handlers built offline break on real sandbox. Deriving
- * it from the order id (ORD-X → CAP-X) keeps refund-by-capture-id resolvable.
- * Non-emulator ids (real synced transaction ids ARE capture ids) pass through.
- */
-export function captureIdFor(orderId: string): string {
-  return orderId.startsWith("ORD-") ? `CAP-${orderId.slice(4)}` : orderId;
-}
-
-/** Deterministic authorization id (ORD-X → AUTH-X), mirroring captureIdFor. */
-export function authorizationIdFor(orderId: string): string {
-  return orderId.startsWith("ORD-") ? `AUTH-${orderId.slice(4)}` : orderId;
-}
-
 // ─── Payload builders ───────────────────────────────────────────────────────────
 
+/** 30 days — the emulator's billing cycle for a subscription with no plan. */
+const DEFAULT_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
+
 /**
- * Build a realistic PayPal-shaped resource payload for the given event type,
- * optionally seeded with a real resource from Studio's data.
+ * Build the PayPal-shaped `resource` for an event type, seeded with a real
+ * record from Studio's data when there is one.
+ *
+ * Every shape comes from lib/emulator/wire.ts — the same builders the REST
+ * handlers answer with — so the webhook for a capture and the 201 that
+ * created it are the same object.
  */
 export function buildResourcePayload(
   eventType: string,
@@ -97,6 +114,7 @@ export function buildResourcePayload(
   const amount = resource?.amount ?? 10;
   const currency = resource?.currency ?? "USD";
   const customer = resource?.customer ?? "buyer@personal.example.com";
+  const now = new Date().toISOString();
 
   // ── Subscription events ──────────────────────────────────────────────────
   if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
@@ -115,28 +133,16 @@ export function buildResourcePayload(
             : (resource?.status ?? "ACTIVE");
     return {
       resourceType: "subscription",
-      payload: {
+      payload: buildSubscription({
         id,
-        plan_id: resource?.planId ?? "MOCK-PLAN",
+        planId: resource?.planId ?? "MOCK-PLAN",
         status,
-        subscriber: {
-          email_address: customer,
-          name: { given_name: "Test", surname: "Subscriber" },
-        },
-        billing_info: {
-          outstanding_balance: { currency_code: currency, value: "0.00" },
-          next_billing_time: new Date(
-            Date.now() + 30 * 24 * 60 * 60 * 1000,
-          ).toISOString(),
-        },
-        links: [
-          {
-            rel: "self",
-            href: `https://api.sandbox.paypal.com/v1/billing/subscriptions/${id}`,
-            method: "GET",
-          },
-        ],
-      },
+        email: customer,
+        amount,
+        currency,
+        createTime: now,
+        nextBillingTime: new Date(Date.now() + DEFAULT_CYCLE_MS).toISOString(),
+      }),
     };
   }
 
@@ -144,35 +150,17 @@ export function buildResourcePayload(
   if (eventType === WEBHOOK_EVENTS.ORDER_APPROVED) {
     return {
       resourceType: "checkout-order",
-      payload: {
+      payload: buildOrder({
         id,
+        status: "APPROVED",
         // The picked order's own intent when it has one; CAPTURE is Orders
         // v2's default for a resource simulated from scratch.
         intent: resource?.intent ?? "CAPTURE",
-        status: "APPROVED",
-        purchase_units: [
-          {
-            amount: { currency_code: currency, value: amount.toFixed(2) },
-            payee: { email_address: "merchant@business.example.com" },
-          },
-        ],
-        payer: {
-          email_address: customer,
-          name: { given_name: "Test", surname: "Buyer" },
-        },
-        links: [
-          {
-            rel: "self",
-            href: `https://api.sandbox.paypal.com/v2/checkout/orders/${id}`,
-            method: "GET",
-          },
-          {
-            rel: "capture",
-            href: `https://api.sandbox.paypal.com/v2/checkout/orders/${id}/capture`,
-            method: "POST",
-          },
-        ],
-      },
+        amount,
+        currency,
+        payerEmail: customer,
+        createTime: now,
+      }),
     };
   }
 
@@ -180,64 +168,38 @@ export function buildResourcePayload(
   // Like captures: resource.id is the AUTHORIZATION id; the order id travels
   // in supplementary_data.related_ids.order_id.
   if (eventType.startsWith("PAYMENT.AUTHORIZATION.")) {
-    const authorizationId = authorizationIdFor(id);
-    const authStatus = eventType.includes("VOIDED") ? "VOIDED" : "CREATED";
     return {
       resourceType: "authorization",
-      payload: {
-        id: authorizationId,
-        status: authStatus,
-        amount: { value: amount.toFixed(2), currency_code: currency },
-        ...(authorizationId !== id && {
-          supplementary_data: { related_ids: { order_id: id } },
-        }),
-        expiration_time: new Date(
-          Date.now() + 29 * 24 * 60 * 60 * 1000,
-        ).toISOString(),
-        links: [
-          {
-            rel: "self",
-            href: `https://api.sandbox.paypal.com/v2/payments/authorizations/${authorizationId}`,
-            method: "GET",
-          },
-        ],
-      },
+      payload: buildAuthorization({
+        authorizationId: authorizationIdFor(id),
+        orderId: id,
+        status: eventType.includes("VOIDED") ? "VOIDED" : "CREATED",
+        amount,
+        currency,
+        createTime: now,
+      }),
     };
   }
 
   // ── Dispute events (Customer Disputes v1) ────────────────────────────────
-  // Faithful shape: the dispute id lives in dispute_id and the disputed
-  // capture id in disputed_transactions[].seller_transaction_id. A plain id
-  // field is added too so Studio's own event feed can show a resource id.
   if (eventType.startsWith("CUSTOMER.DISPUTE.")) {
-    const disputeId = resource?.disputeId ?? `PP-D-MOCK-${Date.now()}`;
     return {
       resourceType: "dispute",
-      payload: {
-        id: disputeId,
-        dispute_id: disputeId,
+      payload: buildDispute({
+        id: resource?.disputeId ?? `PP-D-MOCK-${Date.now()}`,
+        transactionId: captureIdFor(id),
         reason:
           resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
         status: resource?.disputeStatus ?? "WAITING_FOR_SELLER_RESPONSE",
-        dispute_life_cycle_stage: resource?.disputeStage ?? "INQUIRY",
-        ...(resource?.disputeOutcome && {
-          dispute_outcome: { outcome_code: resource.disputeOutcome },
-        }),
-        dispute_amount: { value: amount.toFixed(2), currency_code: currency },
-        disputed_transactions: [
-          {
-            seller_transaction_id: captureIdFor(id),
-            buyer: { email: customer },
-          },
-        ],
-        links: [
-          {
-            rel: "self",
-            href: `https://api.sandbox.paypal.com/v1/customer/disputes/${disputeId}`,
-            method: "GET",
-          },
-        ],
-      },
+        lifeCycleStage: resource?.disputeStage ?? "INQUIRY",
+        ...(resource?.disputeOutcome
+          ? { outcome: resource.disputeOutcome }
+          : {}),
+        amount,
+        currency,
+        customer,
+        createTime: now,
+      }),
     };
   }
 
@@ -249,82 +211,68 @@ export function buildResourcePayload(
   // billing_agreement_id, exactly like production.
   if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const isSubscription = resource?.type === "subscription";
-    const saleId = isSubscription ? `SALE-${id.replace(/^I-/, "")}` : id;
     return {
       resourceType: "sale",
-      payload: {
-        id: saleId,
-        state: "completed",
-        amount: { total: amount.toFixed(2), currency },
-        payment_mode: "INSTANT_TRANSFER",
+      payload: buildSale({
+        saleId: isSubscription ? `SALE-${id.replace(/^I-/, "")}` : id,
+        amount,
+        currency,
         ...(isSubscription
-          ? { billing_agreement_id: id }
-          : { parent_payment: id }),
-        links: [
-          {
-            rel: "self",
-            href: `https://api.sandbox.paypal.com/v1/payments/sale/${saleId}`,
-            method: "GET",
-          },
-        ],
-      },
+          ? { billingAgreementId: id }
+          : { parentPayment: id }),
+        createTime: now,
+      }),
     };
   }
 
-  // ── Default: PAYMENT.CAPTURE.COMPLETED / DECLINED / DENIED / REFUNDED ─────
+  // ── Refunds ──────────────────────────────────────────────────────────────
+  //
+  // PAYMENT.CAPTURE.REFUNDED carries a REFUND, not the refunded capture:
+  // resource.id is the refund's own id and its status is COMPLETED. The
+  // emulator used to send the capture with `status: "REFUNDED"`, so a handler
+  // that de-duplicated on resource.id treated two partial refunds as one —
+  // and the same handler double-refunded against real PayPal.
+  if (eventType.includes("REFUNDED")) {
+    const captureId = resource?.captureId ?? captureIdFor(id);
+    const refundAmount = resource?.refundAmount ?? amount;
+    const totalRefunded = resource?.refundedTotal ?? refundAmount;
+    return {
+      resourceType: "refund",
+      payload: buildRefund({
+        refundId:
+          resource?.refundId ??
+          refundIdFor(id, totalRefunded - refundAmount, totalRefunded),
+        captureId,
+        amount: refundAmount,
+        currency,
+        totalRefunded,
+        createTime: now,
+      }),
+    };
+  }
+
+  // ── Default: PAYMENT.CAPTURE.COMPLETED / DECLINED / DENIED / PENDING ──────
   // A failed capture is DECLINED in Payments v2 and DENIED in v1; either name
   // describes the same capture, whose own status field reads DECLINED.
-  const isDeclined =
-    eventType.includes("DECLINED") || eventType.includes("DENIED");
-  const isRefunded = eventType.includes("REFUNDED");
   const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
-  const captureStatus = isDeclined
-    ? "DECLINED"
-    : isRefunded
-      ? "REFUNDED"
-      : isPending
-        ? "PENDING"
-        : "COMPLETED";
-
-  // Faithful to real PayPal: resource.id is the CAPTURE id, and the order id
-  // travels in supplementary_data.related_ids.order_id.
   const captureId = resource?.captureId ?? captureIdFor(id);
-
-  // A REFUNDED event's amount is the REFUND's amount (partial refunds are
-  // smaller than the capture) — not the original capture amount.
-  const payloadAmount =
-    isRefunded && resource?.refundAmount != null
-      ? resource.refundAmount
-      : amount;
 
   return {
     resourceType: "capture",
-    payload: {
-      id: captureId,
-      status: captureStatus,
-      ...(isPending && { status_details: { reason: "ECHECK" } }),
-      amount: { value: payloadAmount.toFixed(2), currency_code: currency },
-      ...(captureStatus === "COMPLETED" && {
-        seller_receivable_breakdown: {
-          gross_amount: { value: amount.toFixed(2), currency_code: currency },
-          paypal_fee: { value: "0.59", currency_code: currency },
-          net_amount: {
-            value: Math.max(0, amount - 0.59).toFixed(2),
-            currency_code: currency,
-          },
-        },
-      }),
-      ...(captureId !== id && {
-        supplementary_data: { related_ids: { order_id: id } },
-      }),
-      links: [
-        {
-          rel: "self",
-          href: `https://api.sandbox.paypal.com/v2/payments/captures/${captureId}`,
-          method: "GET",
-        },
-      ],
-    },
+    payload: buildCapture({
+      captureId,
+      orderId: id,
+      status:
+        eventType.includes("DECLINED") || eventType.includes("DENIED")
+          ? "DECLINED"
+          : isPending
+            ? "PENDING"
+            : "COMPLETED",
+      ...(isPending ? { statusReason: "ECHECK" } : {}),
+      amount,
+      currency,
+      createTime: now,
+    }),
   };
 }
 
@@ -355,42 +303,21 @@ export function buildWebhookHeaders(
   };
 }
 
-export interface WebhookEnvelope {
-  id: string;
-  event_version: string;
-  create_time: string;
-  resource_type: string;
-  event_type: string;
-  summary: string;
-  resource: Record<string, unknown>;
-  links: Array<{ href: string; rel: string; method: string }>;
-}
-
 /** Build a complete PayPal webhook event envelope ready to POST to the app. */
 export function buildWebhookEnvelope(
   eventType: string,
   resource?: EmulatorResource,
 ): WebhookEnvelope {
-  const now = new Date().toISOString();
-  const eventId = `${MOCK_DELIVERY_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const { resourceType, payload } = buildResourcePayload(eventType, resource);
 
-  return {
-    id: eventId,
-    event_version: "1.0",
-    create_time: now,
-    resource_type: resourceType,
-    event_type: eventType,
-    summary: `${eventType} — mock event from PayPal Studio`,
+  return buildEventEnvelope({
+    eventId: `${MOCK_DELIVERY_ID_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    eventType,
+    resourceType,
     resource: payload,
-    links: [
-      {
-        href: `https://api.sandbox.paypal.com/v1/notifications/webhooks-events/${eventId}`,
-        rel: "self",
-        method: "GET",
-      },
-    ],
-  };
+    createTime: new Date().toISOString(),
+    summary: `${eventType} — mock event from PayPal Studio`,
+  });
 }
 
 // ─── Lifecycle transitions ──────────────────────────────────────────────────────
@@ -526,6 +453,35 @@ export interface DeliveryOutcome {
 }
 
 /**
+ * Sign a body as Studio's offline key and POST it to the developer's app.
+ *
+ * Shared client and shared header builder: same 5s ceiling as the tunnel
+ * proxy — a hung handler must never stall the caller (the Sandbox action, or
+ * an emulator API response) — and the same Studio markers, so a handler can
+ * branch on x-studio-forwarded / x-studio-signature-verification identically
+ * whichever of the three paths delivered the event. buildForwardHeaders
+ * passes only content-type and the paypal-* headers through, so the
+ * emulator's own marker is re-stated here.
+ */
+async function postSignedDelivery(
+  forwardUrl: string,
+  eventId: string,
+  rawBody: string,
+  sentAt: string,
+) {
+  const headers = buildWebhookHeaders(eventId, sentAt, rawBody);
+  const result = await forwardToApp(
+    forwardUrl,
+    buildForwardHeaders(headers, {
+      "x-studio-signature-verification": "studio-signed",
+      "x-studio-mock": "1",
+    }),
+    rawBody,
+  );
+  return { headers, result };
+}
+
+/**
  * POST a webhook envelope to the developer's app, record it in Studio's event
  * feed (so it shows alongside real tunnel events), and notify connected tabs.
  */
@@ -536,22 +492,11 @@ export async function deliverWebhookToApp(
   const now = new Date().toISOString();
   // The signature covers the exact body string that goes over the wire.
   const rawBody = JSON.stringify(envelope);
-  const headers = buildWebhookHeaders(envelope.id, now, rawBody);
-
-  // Shared client and shared header builder: same 5s ceiling as the tunnel
-  // proxy — a hung handler must never stall the caller (the Sandbox action,
-  // or an emulator API response) — and the same Studio markers, so a handler
-  // can branch on x-studio-forwarded / x-studio-signature-verification
-  // identically whichever of the three paths delivered the event.
-  // buildForwardHeaders passes only content-type and the paypal-* headers
-  // through, so the emulator's own marker is re-stated here.
-  const result = await forwardToApp(
+  const { headers, result } = await postSignedDelivery(
     forwardUrl,
-    buildForwardHeaders(headers, {
-      "x-studio-signature-verification": "studio-signed",
-      "x-studio-mock": "1",
-    }),
+    envelope.id,
     rawBody,
+    now,
   );
 
   const studioEvent: ReceivedEvent = {
@@ -580,6 +525,42 @@ export async function deliverWebhookToApp(
     latencyMs: result.attempt.latencyMs,
     error: result.attempt.error,
     eventId: envelope.id,
+    targetUrl: forwardUrl,
+  };
+}
+
+/**
+ * Re-deliver a stored event — the `resend` link every delivery carries
+ * (POST /v1/notifications/webhooks-events/{id}/resend).
+ *
+ * The SAME event id and the SAME body go out again, and the attempt is
+ * appended to the existing row rather than inserted as a second event:
+ * PayPal's resend is a redelivery, which is precisely what makes it worth
+ * pointing a handler's de-duplication at. Returns null when no
+ * STUDIO_FORWARD_URL is configured — there is nowhere to deliver.
+ */
+export async function resendWebhookDelivery(
+  eventId: string,
+  rawBody: string,
+): Promise<DeliveryOutcome | null> {
+  const forwardUrl = getForwardUrl();
+  if (!forwardUrl) return null;
+
+  const { result } = await postSignedDelivery(
+    forwardUrl,
+    eventId,
+    rawBody,
+    new Date().toISOString(),
+  );
+  await addAttempt(eventId, result.attempt).catch(() => undefined);
+  eventBus.emit(WEBHOOK_RECEIVED);
+
+  return {
+    ok: result.ok,
+    status: result.status,
+    latencyMs: result.attempt.latencyMs,
+    error: result.attempt.error,
+    eventId,
     targetUrl: forwardUrl,
   };
 }
