@@ -87,9 +87,25 @@ and doesn't expose helps you judge what matters:
   Studio checks it only for deliveries that arrived on loopback (the
   emulator, the simulator, poll-mode forwards). A tunnel delivery signed with
   it proves nothing and is treated as unverified.
-- **The emulator (`/api/mock`) is server-to-server only.** It sends no CORS
-  headers, so browser pages cannot drive it, and it is unreachable through
-  the tunnel.
+- **A web page you visit cannot drive Studio.** CORS is not the mechanism —
+  it decides whether a page may READ a response, never whether it may SEND
+  the request, so a cross-origin `fetch(url, { method: "POST", mode:
+"no-cors", body })` arrives and executes regardless of the response
+  headers. Studio therefore refuses any request carrying a **non-loopback
+  `Origin`** with a 403, on every unauthenticated POST surface: the emulator
+  (`/api/mock`), the recording proxy (`/api/paypal`), the webhook route
+  (`/api/webhooks/paypal`, including its retry and re-verify methods), and
+  the catalog and MCP control endpoints. The allowlist is fixed rather than
+  compared against the request's own `Host`, so a DNS-rebinding page — which
+  controls both — does not pass. Real API clients (PayPal's SDKs, curl, the
+  catalog CLI, PayPal's webhook sender) send no `Origin` at all and keep
+  working, and a non-loopback `Origin` is never classified as a local
+  delivery, so a drive-by POST cannot reach `STUDIO_FORWARD_URL`. Emulator
+  mutations that carry a body must also declare
+  `Content-Type: application/json`, which a browser cannot send cross-origin
+  without a preflight that Studio's CORS-header-free answer fails.
+- **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
+  gate above, it is unreachable through the tunnel.
 - **Local data lives in `.studio/events.db`** (SQLite). Treat it like any
   other local dev data — it can contain real sandbox/live transaction
   metadata after a sync.
