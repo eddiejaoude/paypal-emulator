@@ -6,6 +6,19 @@
  */
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "@/lib/mcp/tools";
+import {
+  MONEY_RE,
+  CURRENCY_RE,
+  limitArg,
+  rejectUnknownArgs,
+} from "@/lib/mcp/validate";
+
+/** The advertised schema of one tool, by name. */
+function schemaOf(name: string): Record<string, unknown> {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) throw new Error(`No such tool: ${name}`);
+  return tool.inputSchema;
+}
 
 describe("MCP tool registry", () => {
   it("exposes tools with unique names", () => {
@@ -67,5 +80,71 @@ describe("MCP tool registry", () => {
     ]) {
       expect(names).toContain(expected);
     }
+  });
+});
+
+/**
+ * Every constraint a tool advertises must be one the tools/call path really
+ * applies — an agent builds its call from this schema, so a decorative
+ * keyword is a bug that only shows up as a confusing failure at PayPal.
+ */
+describe("advertised constraints match what the validators enforce", () => {
+  it("stamps additionalProperties:false only where it is enforceable", () => {
+    for (const tool of TOOLS) {
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+      // Proof the keyword is not decoration: the shared guard the tools/call
+      // path runs refuses an undeclared argument for this very schema.
+      expect(() => rejectUnknownArgs({ nope: 1 }, tool.inputSchema)).toThrow(
+        /Unknown argument/,
+      );
+    }
+  });
+
+  it("advertises the limit bounds limitArg applies", () => {
+    // max per tool, mirroring the limitArg(args, 50, max) each handler calls.
+    const maxByTool: Record<string, number> = {
+      list_payments: 500,
+      list_subscriptions: 500,
+      list_plans: 500,
+      list_webhook_events: 200,
+    };
+    for (const [name, max] of Object.entries(maxByTool)) {
+      expect(schemaOf(name)).toMatchObject({
+        properties: {
+          limit: { type: "number", minimum: 1, maximum: max, default: 50 },
+        },
+      });
+      expect(limitArg({}, 50, max)).toBe(50);
+      expect(limitArg({ limit: 0 }, 50, max)).toBe(50);
+      expect(limitArg({ limit: max + 1 }, 50, max)).toBe(max);
+    }
+  });
+
+  it("advertises the money and currency patterns reqMoney/optCurrency use", () => {
+    expect(schemaOf("create_order")).toMatchObject({
+      properties: {
+        amount: { type: "string", pattern: MONEY_RE.source },
+        currency: {
+          type: "string",
+          pattern: CURRENCY_RE.source,
+          default: "USD",
+        },
+        intent: { enum: ["CAPTURE", "AUTHORIZE"], default: "CAPTURE" },
+      },
+      required: ["amount"],
+    });
+  });
+
+  it("advertises the refund amount as a positive number, as optAmount demands", () => {
+    expect(schemaOf("refund_order")).toMatchObject({
+      properties: { amount: { type: "number", exclusiveMinimum: 0 } },
+      required: ["orderId"],
+    });
+  });
+
+  it("advertises the subscriber email as an email", () => {
+    expect(schemaOf("create_subscription")).toMatchObject({
+      properties: { email: { type: "string", format: "email" } },
+    });
   });
 });

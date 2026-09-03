@@ -14,7 +14,90 @@ import {
   unwrap,
   tunnelOrThrow,
   pollerOrThrow,
+  rejectUnknownArgs,
+  MONEY_RE,
+  CURRENCY_RE,
 } from "@/lib/mcp/validate";
+
+describe("shared patterns", () => {
+  it("is the one money regex both money validators enforce", () => {
+    // reqMoney (string arg) and optAmount (number arg) must agree on shape,
+    // because they're advertised with the same `pattern` in the tool schemas.
+    for (const good of ["1", "9.9", "9.99", "1000000.05"]) {
+      expect(MONEY_RE.test(good)).toBe(true);
+      expect(reqMoney({ a: good }, "a")).toBe(good);
+      expect(optAmount({ a: Number(good) }, "a")).toBe(Number(good));
+    }
+    for (const bad of ["9.999", "abc", "-1", "1e21", ".5", "9."]) {
+      expect(MONEY_RE.test(bad)).toBe(false);
+      expect(() => reqMoney({ a: bad }, "a")).toThrow();
+    }
+  });
+
+  it("is the one currency regex optCurrency enforces", () => {
+    expect(CURRENCY_RE.test("USD")).toBe(true);
+    expect(CURRENCY_RE.test("usd")).toBe(false);
+    expect(CURRENCY_RE.test("US")).toBe(false);
+    expect(optCurrency({ c: "GBP" }, "c", "USD")).toBe("GBP");
+  });
+});
+
+describe("rejectUnknownArgs", () => {
+  const strict = {
+    type: "object",
+    properties: { orderId: { type: "string" }, amount: { type: "number" } },
+    additionalProperties: false,
+  };
+
+  it("accepts declared arguments and an empty call", () => {
+    expect(() => rejectUnknownArgs({}, strict)).not.toThrow();
+    expect(() =>
+      rejectUnknownArgs({ orderId: "O-1", amount: 1 }, strict),
+    ).not.toThrow();
+  });
+
+  it("rejects a typo instead of silently dropping it", () => {
+    // The dangerous case: `amonut` dropped would make a partial refund full.
+    expect(() =>
+      rejectUnknownArgs({ orderId: "O-1", amonut: 1 }, strict),
+    ).toThrow(/Unknown argument: amonut/);
+  });
+
+  it("names every unknown key and what the tool does accept", () => {
+    let message = "";
+    try {
+      rejectUnknownArgs({ a: 1, b: 2 }, strict);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/Unknown arguments: a, b/);
+    expect(message).toContain("orderId, amount");
+  });
+
+  it("says so when the tool takes no arguments at all", () => {
+    const noArgs = {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    };
+    expect(() => rejectUnknownArgs({ limit: 5 }, noArgs)).toThrow(
+      /no arguments/,
+    );
+  });
+
+  it("stays quiet for a schema that never promised the constraint", () => {
+    // Only schemas advertising additionalProperties:false are enforced — the
+    // enforcement follows what tools/list said, never more.
+    const open = { type: "object", properties: { a: { type: "string" } } };
+    expect(() => rejectUnknownArgs({ b: 1 }, open)).not.toThrow();
+  });
+
+  it("ignores inherited object keys, so a plain schema isn't fooled", () => {
+    expect(() => rejectUnknownArgs({ toString: 1 }, strict)).toThrow(
+      /Unknown argument: toString/,
+    );
+  });
+});
 
 describe("reqStr", () => {
   it("distinguishes missing from wrong-type", () => {

@@ -35,9 +35,17 @@ import {
   unwrap,
   tunnelOrThrow,
   pollerOrThrow,
+  MONEY_RE,
+  CURRENCY_RE,
 } from "@/lib/mcp/validate";
 
 // ─── Schema helpers ────────────────────────────────────────────────────────────
+//
+// Every constraint advertised here is one the tools/call path actually
+// enforces: `additionalProperties: false` via rejectUnknownArgs (lib/mcp/
+// server), and the per-argument bounds/patterns via lib/mcp/validate. An
+// advertised constraint the server ignores is worse than none — the agent
+// builds its call from this schema and trusts it.
 
 const NO_ARGS: Record<string, unknown> = {
   type: "object",
@@ -52,9 +60,13 @@ function object(
   return { type: "object", properties, required, additionalProperties: false };
 }
 
+/** `limit` as limitArg reads it: below 1 or absent → 50, above max → clamped. */
 const limitProp = (max = 500) => ({
   limit: {
     type: "number",
+    minimum: 1,
+    maximum: max,
+    default: 50,
     description: `Maximum rows to return (default 50, max ${max}).`,
   },
 });
@@ -343,14 +355,25 @@ export const TOOLS: McpTool[] = [
       "the emulator offline, real sandbox when connected.",
     inputSchema: object(
       {
-        amount: { type: "string", description: 'Order amount, e.g. "9.99".' },
+        amount: {
+          type: "string",
+          // reqMoney also rejects a zero total, which `pattern` alone can't
+          // express — hence the "> 0" in the description.
+          pattern: MONEY_RE.source,
+          description:
+            'Order amount as a string, e.g. "9.99" — greater than 0, at most ' +
+            "2 decimals.",
+        },
         currency: {
           type: "string",
-          description: "3-letter ISO currency (default USD).",
+          pattern: CURRENCY_RE.source,
+          default: "USD",
+          description: "3-letter upper-case ISO currency (default USD).",
         },
         intent: {
           type: "string",
           enum: ["CAPTURE", "AUTHORIZE"],
+          default: "CAPTURE",
           description: "Payment intent (default CAPTURE).",
         },
       },
@@ -407,8 +430,12 @@ export const TOOLS: McpTool[] = [
         orderId: { type: "string" },
         amount: {
           type: "number",
+          // optAmount rejects 0 and negatives outright — a refund of nothing
+          // is a mistake, not a full refund.
+          exclusiveMinimum: 0,
           description:
-            "Partial refund amount (max 2 decimals); omit for a full refund.",
+            "Partial refund amount, greater than 0 with at most 2 decimals; " +
+            "omit for a full refund.",
         },
       },
       ["orderId"],
@@ -430,7 +457,11 @@ export const TOOLS: McpTool[] = [
     inputSchema: object(
       {
         planId: { type: "string" },
-        email: { type: "string" },
+        email: {
+          type: "string",
+          format: "email",
+          description: "Subscriber email address.",
+        },
         givenName: { type: "string" },
         surname: { type: "string" },
       },
