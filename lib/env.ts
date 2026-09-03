@@ -61,6 +61,19 @@ export function getEnvironment(): PayPalEnvironment {
 }
 
 /**
+ * The literal PAYPAL_ENVIRONMENT value the process was started with, or null
+ * when it is unset (or set to an empty string, which configures nothing).
+ *
+ * Display surfaces must report this rather than getEnvironment(): that narrows
+ * to the two values the PayPal API client can target, so it answers "sandbox"
+ * for `offline`, for an unset variable, and for a typo alike. Never use this
+ * for routing — use getEnvironment() / getMode().
+ */
+export function getRawEnvironmentSetting(): string | null {
+  return process.env.PAYPAL_ENVIRONMENT || null;
+}
+
+/**
  * Base URL the local emulator is served from. Used internally by Studio's own
  * API client so it dogfoods the exact same endpoints the developer's SDK hits.
  * 127.0.0.1 (not localhost) avoids IPv6 resolution mismatches on self-calls.
