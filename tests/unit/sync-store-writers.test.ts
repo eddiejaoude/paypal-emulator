@@ -1,0 +1,562 @@
+/**
+ * The write side of lib/sync-store.ts — the SQL that records what the money
+ * path did.
+ *
+ * `setPaymentRefund` is the sharpest example of why this matters: the
+ * refund-aware revenue math in aggregates.test.ts reads the running total
+ * this function writes, and nothing pinned the write itself. Same for the
+ * subscriber writers behind every BILLING.SUBSCRIPTION.* transition, the
+ * plan/product/endpoint writers behind the emulator's catalog endpoints, and
+ * `resetAllStudioData`, which must clear every table its database file owns
+ * or the "Reset all data" button leaves ghosts behind.
+ *
+ * Real SQLite in a temp dir; the guarantees are about SQL, so they are
+ * asserted in SQL. Nothing is mocked.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import type * as SyncStoreModule from "@/lib/sync-store";
+import type {
+  BillingPlan,
+  Order,
+  Product,
+  Subscriber,
+  WebhookEndpoint,
+} from "@/types";
+
+const dir = mkdtempSync(`${tmpdir()}/studio-writers-`);
+process.env.STUDIO_DATA_DIR = dir;
+process.env.PAYPAL_ENVIRONMENT = "offline";
+delete process.env.PAYPAL_CLIENT_ID;
+delete process.env.PAYPAL_CLIENT_SECRET;
+
+// Deferred import: lib/db resolves its file path at module load.
+let store: typeof SyncStoreModule;
+
+beforeAll(async () => {
+  store = await import("@/lib/sync-store");
+});
+
+beforeEach(async () => {
+  await store.resetAllStudioData();
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function order(partial: Partial<Order> & Pick<Order, "id">): Order {
+  return {
+    kind: "order",
+    status: "COMPLETED",
+    amount: 100,
+    currency: "USD",
+    customer: "buyer@example.com",
+    createdAt: "2026-02-01T00:00:00.000Z",
+    intent: "CAPTURE",
+    ...partial,
+  };
+}
+
+function subscriber(
+  partial: Partial<Subscriber> & Pick<Subscriber, "id">,
+): Subscriber {
+  return {
+    planId: "P-BASE",
+    planName: "Base",
+    email: "subscriber@example.com",
+    status: "ACTIVE",
+    nextBillingDate: "2026-03-01",
+    amount: 29,
+    currency: "USD",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...partial,
+  };
+}
+
+function plan(
+  partial: Partial<BillingPlan> & Pick<BillingPlan, "id">,
+): BillingPlan {
+  return {
+    name: "Pro Monthly",
+    description: "Everything in Pro",
+    price: 29,
+    currency: "USD",
+    interval: "MONTH",
+    intervalCount: 1,
+    subscribers: 0,
+    status: "ACTIVE",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...partial,
+  };
+}
+
+// ─── Payments ────────────────────────────────────────────────────────────────
+
+describe("setPaymentStatus", () => {
+  it("moves a stored order's status", async () => {
+    await store.insertPayment(order({ id: "ORD-STAT", status: "PENDING" }));
+    await store.setPaymentStatus("ORD-STAT", "COMPLETED");
+    expect((await store.getOrderById("ORD-STAT"))?.status).toBe("COMPLETED");
+  });
+
+  it("touches only the row it names", async () => {
+    await store.insertPayment(order({ id: "ORD-A", status: "PENDING" }));
+    await store.insertPayment(order({ id: "ORD-B", status: "PENDING" }));
+    await store.setPaymentStatus("ORD-A", "VOIDED");
+
+    expect((await store.getOrderById("ORD-A"))?.status).toBe("VOIDED");
+    expect((await store.getOrderById("ORD-B"))?.status).toBe("PENDING");
+  });
+
+  it("is a no-op for an id that is not stored", async () => {
+    await store.setPaymentStatus("ORD-GHOST", "COMPLETED");
+    expect(await store.getOrderById("ORD-GHOST")).toBeNull();
+  });
+});
+
+describe("setPaymentRefund", () => {
+  it("writes the running total and the status together", async () => {
+    await store.insertPayment(order({ id: "ORD-REF", amount: 80 }));
+    await store.setPaymentRefund("ORD-REF", 20, "PARTIALLY_REFUNDED");
+
+    expect(await store.getOrderById("ORD-REF")).toMatchObject({
+      status: "PARTIALLY_REFUNDED",
+      refundedAmount: 20,
+    });
+  });
+
+  it("accumulates across successive partial refunds", async () => {
+    await store.insertPayment(order({ id: "ORD-REF2", amount: 80 }));
+    await store.setPaymentRefund("ORD-REF2", 20, "PARTIALLY_REFUNDED");
+    await store.setPaymentRefund("ORD-REF2", 55, "PARTIALLY_REFUNDED");
+    await store.setPaymentRefund("ORD-REF2", 80, "REFUNDED");
+
+    expect(await store.getOrderById("ORD-REF2")).toMatchObject({
+      status: "REFUNDED",
+      refundedAmount: 80,
+    });
+  });
+
+  it("keeps sub-cent-free decimals intact — this figure feeds revenue math", async () => {
+    await store.insertPayment(order({ id: "ORD-REF3", amount: 19.99 }));
+    await store.setPaymentRefund("ORD-REF3", 6.66, "PARTIALLY_REFUNDED");
+    expect((await store.getOrderById("ORD-REF3"))?.refundedAmount).toBe(6.66);
+  });
+
+  it("leaves an unrefunded row with no refunded amount at all", async () => {
+    await store.insertPayment(order({ id: "ORD-REF4" }));
+    expect((await store.getOrderById("ORD-REF4"))?.refundedAmount).toBeFalsy();
+  });
+});
+
+// ─── Subscribers ─────────────────────────────────────────────────────────────
+
+describe("upsertSubscriber", () => {
+  it("inserts a subscriber and reads every field back", async () => {
+    await store.upsertSubscriber(
+      subscriber({ id: "I-UP1", trialEndsAt: "2026-02-15" }),
+    );
+    expect(await store.getSubscriberById("I-UP1")).toEqual(
+      subscriber({ id: "I-UP1", trialEndsAt: "2026-02-15" }),
+    );
+  });
+
+  it("updates in place rather than duplicating the row", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-UP2", amount: 29 }));
+    await store.upsertSubscriber(
+      subscriber({ id: "I-UP2", amount: 59, planName: "Pro Plus" }),
+    );
+
+    expect(await store.getSubscribers()).toHaveLength(1);
+    expect(await store.getSubscriberById("I-UP2")).toMatchObject({
+      amount: 59,
+      planName: "Pro Plus",
+    });
+  });
+
+  it("returns null for an unknown subscription id", async () => {
+    expect(await store.getSubscriberById("I-GHOST")).toBeNull();
+  });
+});
+
+describe("updateSubscriberStatus", () => {
+  it("sets the status alone when no billing date is given", async () => {
+    await store.upsertSubscriber(
+      subscriber({ id: "I-ST1", nextBillingDate: "2026-03-01" }),
+    );
+    await store.updateSubscriberStatus("I-ST1", "SUSPENDED");
+
+    expect(await store.getSubscriberById("I-ST1")).toMatchObject({
+      status: "SUSPENDED",
+      // Suspension does not reschedule the bill.
+      nextBillingDate: "2026-03-01",
+    });
+  });
+
+  it("sets the status and the next billing date together", async () => {
+    await store.upsertSubscriber(
+      subscriber({
+        id: "I-ST2",
+        status: "APPROVAL_PENDING",
+        nextBillingDate: "—",
+      }),
+    );
+    await store.updateSubscriberStatus("I-ST2", "ACTIVE", "2026-04-15");
+
+    expect(await store.getSubscriberById("I-ST2")).toMatchObject({
+      status: "ACTIVE",
+      nextBillingDate: "2026-04-15",
+    });
+  });
+
+  it("is a no-op for an unknown subscriber", async () => {
+    await store.updateSubscriberStatus("I-GHOST", "CANCELLED");
+    expect(await store.getSubscribers()).toEqual([]);
+  });
+});
+
+describe("updateSubscriberPlan", () => {
+  it("applies a plan change without disturbing the rest of the row", async () => {
+    await store.upsertSubscriber(
+      subscriber({ id: "I-PLAN1", nextBillingDate: "2026-03-01" }),
+    );
+    await store.updateSubscriberPlan("I-PLAN1", {
+      planId: "P-ENTERPRISE",
+      planName: "Enterprise",
+      amount: 199,
+      currency: "EUR",
+    });
+
+    expect(await store.getSubscriberById("I-PLAN1")).toMatchObject({
+      planId: "P-ENTERPRISE",
+      planName: "Enterprise",
+      amount: 199,
+      currency: "EUR",
+      // A revise changes the plan, not the schedule or the status.
+      status: "ACTIVE",
+      nextBillingDate: "2026-03-01",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+});
+
+describe("setSubscriberTrialEnd", () => {
+  it("sets and then clears the trial window", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-TRIAL" }));
+    await store.setSubscriberTrialEnd("I-TRIAL", "2026-02-14");
+    expect((await store.getSubscriberById("I-TRIAL"))?.trialEndsAt).toBe(
+      "2026-02-14",
+    );
+
+    await store.setSubscriberTrialEnd("I-TRIAL", null);
+    expect(
+      (await store.getSubscriberById("I-TRIAL"))?.trialEndsAt,
+    ).toBeUndefined();
+  });
+});
+
+describe("upsertSubscribers", () => {
+  it("writes a batch in one go and does nothing for an empty one", async () => {
+    await store.upsertSubscribers([
+      subscriber({ id: "I-BATCH1" }),
+      subscriber({ id: "I-BATCH2", email: "other@example.com" }),
+    ]);
+    expect((await store.getSubscribers()).map((s) => s.id).sort()).toEqual([
+      "I-BATCH1",
+      "I-BATCH2",
+    ]);
+
+    await store.upsertSubscribers([]);
+    expect(await store.getSubscribers()).toHaveLength(2);
+  });
+});
+
+// ─── Plans ───────────────────────────────────────────────────────────────────
+
+describe("insertPlan", () => {
+  it("stores a plan, trial included, and replaces one inserted again", async () => {
+    await store.insertPlan(
+      plan({ id: "P-INS1", trial: { price: 0, days: 14 } }),
+    );
+    let stored = (await store.getSyncedPlans()).find((p) => p.id === "P-INS1");
+    expect(stored).toMatchObject({
+      name: "Pro Monthly",
+      price: 29,
+      currency: "USD",
+      interval: "MONTH",
+      intervalCount: 1,
+      status: "ACTIVE",
+      trial: { price: 0, days: 14 },
+    });
+
+    await store.insertPlan(plan({ id: "P-INS1", name: "Renamed" }));
+    expect(await store.getSyncedPlans()).toHaveLength(1);
+    stored = (await store.getSyncedPlans()).find((p) => p.id === "P-INS1");
+    expect(stored?.name).toBe("Renamed");
+    // Replaced, so the trial is gone too.
+    expect(stored?.trial).toBeUndefined();
+  });
+});
+
+describe("setPlanPrice", () => {
+  it("rewrites only the price", async () => {
+    await store.insertPlan(plan({ id: "P-PRICE" }));
+    await store.setPlanPrice("P-PRICE", 39.5);
+
+    const stored = (await store.getSyncedPlans()).find(
+      (p) => p.id === "P-PRICE",
+    );
+    expect(stored).toMatchObject({
+      price: 39.5,
+      name: "Pro Monthly",
+      currency: "USD",
+      status: "ACTIVE",
+    });
+  });
+});
+
+describe("setPlanDetails", () => {
+  it("renames without blanking the description, and vice versa", async () => {
+    await store.insertPlan(plan({ id: "P-DET" }));
+
+    await store.setPlanDetails("P-DET", { name: "Renamed only" });
+    let stored = (await store.getSyncedPlans()).find((p) => p.id === "P-DET");
+    expect(stored).toMatchObject({
+      name: "Renamed only",
+      description: "Everything in Pro",
+    });
+
+    await store.setPlanDetails("P-DET", { description: "New copy" });
+    stored = (await store.getSyncedPlans()).find((p) => p.id === "P-DET");
+    expect(stored).toMatchObject({
+      name: "Renamed only",
+      description: "New copy",
+    });
+  });
+
+  it("writes nothing when the caller supplied no fields", async () => {
+    await store.insertPlan(plan({ id: "P-DET2" }));
+    await store.setPlanDetails("P-DET2", {});
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === "P-DET2"),
+    ).toMatchObject({ name: "Pro Monthly", description: "Everything in Pro" });
+  });
+
+  it("can patch a description to empty on purpose", async () => {
+    await store.insertPlan(plan({ id: "P-DET3" }));
+    await store.setPlanDetails("P-DET3", { description: "" });
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === "P-DET3")
+        ?.description,
+    ).toBe("");
+  });
+});
+
+describe("setPlanStatus", () => {
+  it("deactivates and reactivates in place", async () => {
+    await store.insertPlan(plan({ id: "P-STATUS" }));
+    await store.setPlanStatus("P-STATUS", "INACTIVE");
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === "P-STATUS")?.status,
+    ).toBe("INACTIVE");
+
+    await store.setPlanStatus("P-STATUS", "ACTIVE");
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === "P-STATUS")?.status,
+    ).toBe("ACTIVE");
+  });
+});
+
+describe("replacePlans", () => {
+  it("swaps the whole set atomically", async () => {
+    await store.insertPlan(plan({ id: "P-OLD" }));
+    await store.replacePlans([
+      plan({ id: "P-NEW1" }),
+      plan({ id: "P-NEW2", interval: "YEAR", price: 290 }),
+    ]);
+
+    const ids = (await store.getSyncedPlans()).map((p) => p.id).sort();
+    expect(ids).toEqual(["P-NEW1", "P-NEW2"]);
+  });
+
+  it("empties the table when handed nothing", async () => {
+    await store.insertPlan(plan({ id: "P-WIPE" }));
+    await store.replacePlans([]);
+    expect(await store.getSyncedPlans()).toEqual([]);
+  });
+});
+
+// ─── Products ────────────────────────────────────────────────────────────────
+
+describe("insertProduct / getProductById", () => {
+  it("round-trips a product and replaces one inserted again", async () => {
+    const product: Product = {
+      id: "PROD-INS1",
+      name: "Studio",
+      description: "A dev tool",
+      type: "SERVICE",
+      category: "SOFTWARE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    await store.insertProduct(product);
+    expect(await store.getProductById("PROD-INS1")).toEqual(product);
+
+    await store.insertProduct({ ...product, name: "Studio Pro" });
+    expect(await store.getSyncedProducts()).toHaveLength(1);
+    expect((await store.getProductById("PROD-INS1"))?.name).toBe("Studio Pro");
+  });
+
+  it("returns null for an unknown product — this is the plan-create gate", async () => {
+    expect(await store.getProductById("PROD-GHOST")).toBeNull();
+  });
+
+  it("lists products newest first", async () => {
+    for (const [id, createdAt] of [
+      ["PROD-OLD", "2026-01-01T00:00:00.000Z"],
+      ["PROD-NEW", "2026-03-01T00:00:00.000Z"],
+      ["PROD-MID", "2026-02-01T00:00:00.000Z"],
+    ] as const) {
+      await store.insertProduct({
+        id,
+        name: id,
+        description: "",
+        type: "SERVICE",
+        category: "SOFTWARE",
+        createdAt,
+      });
+    }
+    expect((await store.getSyncedProducts()).map((p) => p.id)).toEqual([
+      "PROD-NEW",
+      "PROD-MID",
+      "PROD-OLD",
+    ]);
+  });
+});
+
+// ─── Webhook endpoints ───────────────────────────────────────────────────────
+
+describe("webhook endpoint writers", () => {
+  function endpoint(
+    partial: Partial<WebhookEndpoint> & Pick<WebhookEndpoint, "id">,
+  ): WebhookEndpoint {
+    return {
+      url: "https://app.example.com/hook",
+      events: ["PAYMENT.CAPTURE.COMPLETED"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ...partial,
+    };
+  }
+
+  it("round-trips an endpoint, event list included", async () => {
+    await store.insertWebhookEndpoint(
+      endpoint({ id: "WH-1", events: ["*", "PAYMENT.CAPTURE.REFUNDED"] }),
+    );
+    expect(await store.getSyncedWebhookEndpoints()).toEqual([
+      endpoint({ id: "WH-1", events: ["*", "PAYMENT.CAPTURE.REFUNDED"] }),
+    ]);
+  });
+
+  it("replaces an endpoint re-inserted under the same id", async () => {
+    await store.insertWebhookEndpoint(endpoint({ id: "WH-2" }));
+    await store.insertWebhookEndpoint(
+      endpoint({ id: "WH-2", url: "https://other.example.com/hook" }),
+    );
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].url).toBe("https://other.example.com/hook");
+  });
+
+  it("removes one endpoint and leaves the rest", async () => {
+    await store.insertWebhookEndpoint(endpoint({ id: "WH-KEEP" }));
+    await store.insertWebhookEndpoint(endpoint({ id: "WH-DROP" }));
+    await store.removeWebhookEndpoint("WH-DROP");
+
+    expect((await store.getSyncedWebhookEndpoints()).map((e) => e.id)).toEqual([
+      "WH-KEEP",
+    ]);
+  });
+
+  it("swaps the whole set on replace", async () => {
+    await store.insertWebhookEndpoint(endpoint({ id: "WH-OLD" }));
+    await store.replaceWebhookEndpoints([endpoint({ id: "WH-FRESH" })]);
+    expect((await store.getSyncedWebhookEndpoints()).map((e) => e.id)).toEqual([
+      "WH-FRESH",
+    ]);
+
+    await store.replaceWebhookEndpoints([]);
+    expect(await store.getSyncedWebhookEndpoints()).toEqual([]);
+  });
+});
+
+// ─── Reset ───────────────────────────────────────────────────────────────────
+
+describe("resetAllStudioData", () => {
+  it("clears every table this environment's database owns", async () => {
+    const { addEvent, countEvents } = await import("@/lib/webhook-store");
+    const { insertDispute, countDisputes } =
+      await import("@/lib/dispute-store");
+
+    await store.insertPayment(order({ id: "ORD-RESET" }));
+    await store.upsertSubscriber(subscriber({ id: "I-RESET" }));
+    await store.insertPlan(plan({ id: "P-RESET" }));
+    await store.insertProduct({
+      id: "PROD-RESET",
+      name: "Reset me",
+      description: "",
+      type: "SERVICE",
+      category: "SOFTWARE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    await store.insertWebhookEndpoint({
+      id: "WH-RESET",
+      url: "https://app.example.com/hook",
+      events: ["*"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    await addEvent({
+      id: "EVT-RESET",
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-01-01T00:00:00.000Z",
+      headers: {},
+      rawBody: "{}",
+      forwarded: false,
+      attempts: [],
+      verification: "studio-signed",
+    });
+    await insertDispute({
+      id: "PP-D-RESET",
+      transactionId: "CAP-RESET",
+      orderId: "ORD-RESET",
+      reason: "OTHER",
+      status: "UNDER_REVIEW",
+      lifeCycleStage: "INQUIRY",
+      amount: 10,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    await store.resetAllStudioData();
+
+    expect(await store.getOrderById("ORD-RESET")).toBeNull();
+    expect(await store.getSubscribers()).toEqual([]);
+    expect(await store.getSyncedPlans()).toEqual([]);
+    expect(await store.getSyncedProducts()).toEqual([]);
+    expect(await store.getSyncedWebhookEndpoints()).toEqual([]);
+    expect(await countEvents()).toBe(0);
+    expect(await countDisputes()).toEqual({ total: 0, open: 0 });
+    // Back to the never-synced state, not just empty tables.
+    expect(await store.hasSyncedPlans()).toBe(false);
+    expect(await store.hasSyncedWebhookEndpoints()).toBe(false);
+    expect(await store.getSyncRuns()).toEqual([]);
+  });
+
+  it("is safe to run against an already-empty database", async () => {
+    await store.resetAllStudioData();
+    await store.resetAllStudioData();
+    expect(await store.getSubscribers()).toEqual([]);
+  });
+});
