@@ -11,8 +11,9 @@ describe("eventInterfaceName", () => {
     expect(eventInterfaceName("PAYMENT.CAPTURE.COMPLETED")).toBe(
       "PaymentCaptureCompletedEvent",
     );
-    expect(eventInterfaceName("BILLING.SUBSCRIPTION.RE-ACTIVATED")).toBe(
-      "BillingSubscriptionReActivatedEvent",
+    // PayPal hyphenates some segments; each hyphen starts a new word.
+    expect(eventInterfaceName("CHECKOUT.PAYMENT-APPROVAL.REVERSED")).toBe(
+      "CheckoutPaymentApprovalReversedEvent",
     );
   });
 
