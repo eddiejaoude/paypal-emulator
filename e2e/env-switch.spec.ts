@@ -173,4 +173,72 @@ test.describe("Undoing an environment switch", () => {
     });
     expect(await syncRunCount(page)).toBe(before + 1);
   });
+
+  /**
+   * The same round trip, asserted purely on what the developer sees — and
+   * deliberately ending ON the Undo rather than on a page load.
+   *
+   * Browser V8 coverage only reports scripts that are still alive, so a
+   * document swap after an interaction erases what that interaction
+   * executed: the measurement test above navigates to Sync History twice
+   * after clicking, which is why every handler in env-toggle.tsx came back
+   * uncovered even though the click provably worked (6/24 lines measured
+   * with the trailing navigations, 15/24 without). Keep the last action of
+   * this test a click.
+   */
+  test("the confirmation carries the way back, both directions", async ({
+    page,
+  }) => {
+    await ensureMode(page, "Sandbox");
+    await page.goto("/dashboard");
+
+    const announced = page.getByRole("status", { name: "Action updates" });
+
+    // Sandbox → Offline, then straight back through the toast.
+    await page.getByTestId("env-toggle").click();
+    await expect(badge(page)).toHaveText("Offline");
+    await expect(announced).toContainText("Switched to Offline");
+
+    const undo = announced.getByRole("button", { name: "Undo" });
+    // Focus holds the dismiss window open: the success window is 4s, so a
+    // card that still auto-dismissed would take the Undo with it.
+    await undo.focus();
+    await page.waitForTimeout(5_000);
+    await expect(undo).toBeFocused();
+
+    // Focus leaving the card starts the window again rather than stranding
+    // the toast on screen for the rest of the session.
+    await page.getByTestId("env-toggle").focus();
+    await expect(undo).not.toBeFocused();
+    await expect(undo).toBeVisible();
+
+    await undo.click();
+    await expect(badge(page)).toHaveText("Sandbox");
+    await expect(announced).toContainText("Restored Sandbox");
+    // One step back, no ping-pong: the Undo's own confirmation offers none.
+    await expect(announced.getByRole("button", { name: "Undo" })).toHaveCount(
+      0,
+    );
+
+    // Offline is one click away again, and its confirmation is undoable too —
+    // the inverse copy of the pair.
+    await page.getByTestId("env-toggle").click();
+    await expect(badge(page)).toHaveText("Offline");
+    await expect(announced).toContainText("Switched to Offline");
+    await expect(announced.getByRole("button", { name: "Undo" })).toBeVisible();
+
+    // Escape is the keyboard route off the card, and it must not undo
+    // anything: dismissing a confirmation is not reversing what it confirms.
+    await announced.getByRole("button", { name: "Undo" }).press("Escape");
+    await expect(badge(page)).toHaveText("Offline");
+
+    // And the forward switch still does its first sync: this server's dummy
+    // credentials 401, which the switch survives with an inline error. Last
+    // action of the test on purpose (see the note above).
+    await page.getByTestId("env-toggle").click();
+    await expect(badge(page)).toHaveText("Sandbox", { timeout: 25_000 });
+    await expect(page.getByText(/first sync failed/)).toBeVisible({
+      timeout: 20_000,
+    });
+  });
 });
