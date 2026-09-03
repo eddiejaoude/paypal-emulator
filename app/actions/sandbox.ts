@@ -10,8 +10,9 @@ import {
   voidAuthorizationById,
   createPayPalSubscription,
   simulatePayPalWebhook,
+  simulateEventBody,
 } from "@/lib/paypal-api";
-import { getForwardUrl } from "@/lib/env";
+import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
 import {
   buildWebhookEnvelope,
   deliverWebhookToApp,
@@ -220,6 +221,9 @@ export async function sandboxCreateSubscription(
   givenName: string,
   surname: string,
 ): Promise<SandboxResult> {
+  // The displayed request body must be the request that goes out, so the
+  // application_context comes from the same builder the client uses.
+  const { returnUrl, cancelUrl } = getApprovalReturnUrls();
   const requestBody = {
     plan_id: planId,
     subscriber: {
@@ -227,8 +231,8 @@ export async function sandboxCreateSubscription(
       email_address: email,
     },
     application_context: {
-      return_url: "https://example.com/return",
-      cancel_url: "https://example.com/cancel",
+      return_url: returnUrl,
+      cancel_url: cancelUrl,
     },
   };
   try {
@@ -274,7 +278,7 @@ export async function sandboxSimulateWebhook(
   webhookId: string,
   eventType: string,
 ): Promise<SandboxResult> {
-  const requestBody = { webhook_id: webhookId, event_type: eventType };
+  const requestBody = simulateEventBody(webhookId, eventType);
   try {
     const token = await getPayPalToken();
     const { raw } = await simulatePayPalWebhook(token, webhookId, eventType);
