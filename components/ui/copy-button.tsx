@@ -7,10 +7,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * standard chip, `useCopied` for the handful of buttons that need their own
  * markup (the webhook payload drawer, the setup wizard's .env snippet).
  *
- * Copying is allowed to fail — `navigator.clipboard` is undefined on every
- * non-secure origin, and Studio is routinely reached at http://<lan-ip>:2999
- * or through a plain-HTTP tunnel — so the result is always reported instead
- * of assumed.
+ * Copying is allowed to fail: `navigator.clipboard` is undefined on every
+ * non-secure origin (Studio is routinely reached at http://<lan-ip>:2999 or
+ * through a plain-HTTP tunnel), and where it does exist `writeText` can still
+ * reject — an unfocused document, a denied permission. Both routes fall back
+ * to the synchronous `execCommand` path, and whatever happens is reported
+ * rather than assumed.
  */
 
 /** Result of the last copy attempt. */
@@ -24,19 +26,26 @@ const COPIED_RESET_MS = 1500;
 // to read and act on.
 const FAILED_RESET_MS = 6000;
 
-/** Writes `text` to the clipboard or throws. */
+/** Writes `text` to the clipboard, or throws if every route refuses. */
 async function writeClipboard(text: string): Promise<void> {
   // Feature-detect rather than assume: on an insecure origin the whole
   // `navigator.clipboard` object is missing, so touching `.writeText` would
   // throw a TypeError before any promise exists.
   if (typeof navigator !== "undefined" && navigator.clipboard) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // The async API is also allowed to reject on an origin that has it —
+      // an unfocused document or a denied clipboard-write permission. The
+      // synchronous path is still running inside the click gesture, so try
+      // it before telling the user we failed.
+    }
   }
   copyViaExecCommand(text);
 }
 
-/** Insecure-origin fallback: select a throwaway textarea and copy from it. */
+/** Last resort: select a throwaway textarea and copy from it. */
 function copyViaExecCommand(text: string): void {
   const textarea = document.createElement("textarea");
   textarea.value = text;
