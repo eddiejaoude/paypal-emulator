@@ -34,7 +34,7 @@ import {
   isStudioTransmissionId,
   verifyRawDelivery,
 } from "@/lib/emulator/signature";
-import { isCrossOriginBlocked, isLocalHostHeader } from "@/lib/request-origin";
+import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
 
 /**
  * The only internet-reachable route (via the tunnel), so inbound bodies are
@@ -99,7 +99,7 @@ async function readBodyCapped(
  *
  * Fail-closed rules for the internet-facing path:
  *   • A request carrying a non-loopback `Origin` is refused outright — see
- *     refuseCrossOrigin. It is never classified as a local delivery.
+ *     forbiddenOrigin. It is never classified as a local delivery.
  *   • Tunnel-origin deliveries are refused outright when Studio has no
  *     registered tunnel webhook — with nothing registered, nothing legitimate
  *     can be arriving, so anything that does is forged.
@@ -112,7 +112,8 @@ async function readBodyCapped(
  */
 
 /**
- * Drive-by guard for every method on this route.
+ * Drive-by guard for every method on this route — `forbiddenOrigin` from
+ * lib/request-origin, the same 403 the emulator and the API proxy return.
  *
  * A browser attaches `Origin` to every cross-origin request, and CORS gates
  * whether a page may READ the answer — not whether it may send the request.
@@ -124,21 +125,13 @@ async function readBodyCapped(
  * not a browser and sends no Origin — and classifying such a request as
  * `"local"` is exactly what let an attacker's payload reach
  * STUDIO_FORWARD_URL, since the local branch forwards unverified deliveries.
+ *
+ * The refusal carries the shared `{ name, message }` body, not the `{ error }`
+ * envelope this route's own 4xx answers use — see the note on
+ * `forbiddenOrigin` for why the sibling gates win that tie.
  */
-function refuseCrossOrigin(req: NextRequest): NextResponse | null {
-  if (!isCrossOriginBlocked(req)) return null;
-  return NextResponse.json(
-    {
-      error:
-        "Cross-origin requests to the webhook route are not allowed. " +
-        "PayPal's deliveries carry no Origin header.",
-    },
-    { status: 403 },
-  );
-}
-
-export async function POST(req: NextRequest): Promise<NextResponse> {
-  const crossOrigin = refuseCrossOrigin(req);
+export async function POST(req: NextRequest): Promise<Response> {
+  const crossOrigin = forbiddenOrigin(req, "webhook route");
   if (crossOrigin) return crossOrigin;
 
   const isTunnelOrigin = !isLocalHostHeader(req.headers.get("host") ?? "");
@@ -671,8 +664,8 @@ function refuseTunnelOrigin(req: NextRequest): NextResponse | null {
  *
  * Body: { eventId: string }
  */
-export async function PUT(req: NextRequest): Promise<NextResponse> {
-  const crossOrigin = refuseCrossOrigin(req);
+export async function PUT(req: NextRequest): Promise<Response> {
+  const crossOrigin = forbiddenOrigin(req, "webhook route");
   if (crossOrigin) return crossOrigin;
 
   const guard = refuseTunnelOrigin(req);
@@ -764,8 +757,8 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
  *
  * Body: { eventId: string }
  */
-export async function PATCH(req: NextRequest): Promise<NextResponse> {
-  const crossOrigin = refuseCrossOrigin(req);
+export async function PATCH(req: NextRequest): Promise<Response> {
+  const crossOrigin = forbiddenOrigin(req, "webhook route");
   if (crossOrigin) return crossOrigin;
 
   const guard = refuseTunnelOrigin(req);

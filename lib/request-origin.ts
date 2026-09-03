@@ -53,3 +53,37 @@ export function isCrossOriginBlocked(req: Request): boolean {
   if (!origin) return false;
   return !isLocalOrigin(origin);
 }
+
+/**
+ * The 403 every Origin-gated surface returns, or null when the request may
+ * proceed. `surface` names the endpoint in the message ("emulator", "API
+ * proxy", "webhook route").
+ *
+ * A plain `Response`, not a `NextResponse`: this module is also imported by
+ * proxy.ts, which is bundled outside the React server graph, and a route
+ * handler may return either.
+ *
+ * One body shape for all of them — `{ name: "STUDIO_FORBIDDEN_ORIGIN",
+ * message }` — so the docs, the e2e specs and anyone reading a refusal key on
+ * a single name. That includes the webhook route, which answers with this
+ * shape rather than the `{ error }` envelope its other refusals use: an
+ * Origin refusal is not part of that route's protocol (no delivery agent and
+ * no UI action ever sees one), so matching the sibling gates is worth more
+ * than matching the neighbouring 400s.
+ */
+export function forbiddenOrigin(
+  req: Request,
+  surface: string,
+): Response | null {
+  if (!isCrossOriginBlocked(req)) return null;
+  return Response.json(
+    {
+      name: "STUDIO_FORBIDDEN_ORIGIN",
+      message:
+        `Cross-origin requests to the ${surface} are not allowed. Its ` +
+        "legitimate senders — server-side integrations and PayPal's own " +
+        "delivery agent — send no Origin header.",
+    },
+    { status: 403 },
+  );
+}

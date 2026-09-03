@@ -14,7 +14,7 @@ import { NextResponse } from "next/server";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { isOffline } from "@/lib/env";
-import { isCrossOriginBlocked } from "@/lib/request-origin";
+import { forbiddenOrigin } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -109,21 +109,6 @@ function declaresBody(req: Request): boolean {
   return (req.headers.get("transfer-encoding") ?? "").includes("chunked");
 }
 
-/** Gate 1 — a request a browser sent from some other origin. */
-function refuseCrossOrigin(req: Request): NextResponse | null {
-  if (!isCrossOriginBlocked(req)) return null;
-  return NextResponse.json(
-    {
-      name: "STUDIO_FORBIDDEN_ORIGIN",
-      message:
-        "Cross-origin requests to the emulator are not allowed. The " +
-        "emulator serves server-side integrations, which send no Origin " +
-        "header.",
-    },
-    { status: 403 },
-  );
-}
-
 /**
  * Gate 2 — a mutation that carries a body must declare `application/json`.
  *
@@ -165,9 +150,9 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function handle(req: Request): Promise<NextResponse> {
+async function handle(req: Request): Promise<Response> {
   // Before anything else, and before any body is read: refuse a drive-by.
-  const crossOrigin = refuseCrossOrigin(req);
+  const crossOrigin = forbiddenOrigin(req, "emulator");
   if (crossOrigin) return crossOrigin;
 
   // The emulator writes orders and subscribers into the same tables as synced
@@ -255,19 +240,19 @@ async function handle(req: Request): Promise<NextResponse> {
   return NextResponse.json(payload, { status, headers });
 }
 
-export async function GET(req: Request): Promise<NextResponse> {
+export async function GET(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function POST(req: Request): Promise<NextResponse> {
+export async function POST(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function PUT(req: Request): Promise<NextResponse> {
+export async function PUT(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function PATCH(req: Request): Promise<NextResponse> {
+export async function PATCH(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function DELETE(req: Request): Promise<NextResponse> {
+export async function DELETE(req: Request): Promise<Response> {
   return handle(req);
 }
 export function OPTIONS(): NextResponse {

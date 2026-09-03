@@ -11,7 +11,7 @@ import {
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
-import { isCrossOriginBlocked } from "@/lib/request-origin";
+import { forbiddenOrigin } from "@/lib/request-origin";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -88,22 +88,12 @@ function extractDebugId(
   }
 }
 
-async function handle(req: Request): Promise<NextResponse> {
+async function handle(req: Request): Promise<Response> {
   // A browser page the developer visited must not be able to drive PayPal (or
   // the emulator) through the proxy. The Origin header is not forwarded to the
   // target, so this is the only place the check can happen.
-  if (isCrossOriginBlocked(req)) {
-    return NextResponse.json(
-      {
-        name: "STUDIO_FORBIDDEN_ORIGIN",
-        message:
-          "Cross-origin requests to the API proxy are not allowed. The " +
-          "proxy serves server-side integrations, which send no Origin " +
-          "header.",
-      },
-      { status: 403 },
-    );
-  }
+  const crossOrigin = forbiddenOrigin(req, "API proxy");
+  if (crossOrigin) return crossOrigin;
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
@@ -257,18 +247,18 @@ async function handle(req: Request): Promise<NextResponse> {
   });
 }
 
-export async function GET(req: Request): Promise<NextResponse> {
+export async function GET(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function POST(req: Request): Promise<NextResponse> {
+export async function POST(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function PUT(req: Request): Promise<NextResponse> {
+export async function PUT(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function PATCH(req: Request): Promise<NextResponse> {
+export async function PATCH(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function DELETE(req: Request): Promise<NextResponse> {
+export async function DELETE(req: Request): Promise<Response> {
   return handle(req);
 }
