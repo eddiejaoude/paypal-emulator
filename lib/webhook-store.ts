@@ -322,17 +322,34 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
     event.origin === "tunnel" &&
     !RETAINED_VERIFICATIONS[event.verification ?? "unverified"]
   ) {
-    await db.execute({
-      sql: `DELETE FROM webhook_events
-             WHERE ${PRUNABLE}
-               AND id NOT IN (SELECT id FROM webhook_events
-                               WHERE ${PRUNABLE}
-                               ORDER BY received_at DESC
-                               LIMIT ?)`,
-      args: [MAX_UNAUTHENTICATED_TUNNEL_EVENTS],
-    });
+    await pruneUnauthenticatedTunnelEvents();
   }
   return true;
+}
+
+/**
+ * Drop the oldest tunnel deliveries that never reached a trustworthy verdict,
+ * keeping at most `limit`. Returns how many rows were removed.
+ *
+ * `limit` exists so the retention RULE can be tested at a handful of rows
+ * instead of at the shipped cap — the eviction order and the spared set are
+ * the same claims at any limit. Callers pass nothing;
+ * MAX_UNAUTHENTICATED_TUNNEL_EVENTS is the only value Studio ever runs with.
+ */
+export async function pruneUnauthenticatedTunnelEvents(
+  limit = MAX_UNAUTHENTICATED_TUNNEL_EVENTS,
+): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `DELETE FROM webhook_events
+           WHERE ${PRUNABLE}
+             AND id NOT IN (SELECT id FROM webhook_events
+                             WHERE ${PRUNABLE}
+                             ORDER BY received_at DESC
+                             LIMIT ?)`,
+    args: [limit],
+  });
+  return result.rowsAffected;
 }
 
 /** Return the most recent events, newest first (default 200). */

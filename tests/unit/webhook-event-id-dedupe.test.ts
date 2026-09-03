@@ -170,27 +170,35 @@ describe("addEventIfNew — event-id dedupe", () => {
   });
 });
 
-describe("addEventIfNew — bounded storage for tunnel deliveries", () => {
-  it("caps unauthenticated tunnel rows, oldest first, and spares the rest", async () => {
-    const {
-      addEventIfNew,
-      getEvent,
-      MAX_UNAUTHENTICATED_TUNNEL_EVENTS: cap,
-    } = await openStore();
-    const db = await openDb();
-    const stamp = (n: number) =>
-      new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
+describe("bounded storage for tunnel deliveries", () => {
+  /** Fixed receipt times, so "oldest first" is a fact and not a race. */
+  const stamp = (n: number) =>
+    new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
 
-    // Rows the cap must never touch, all older than everything below.
-    const spared: Array<[string, EventVerification, DeliveryOrigin]> = [
-      ["keep-verified", "verified", "tunnel"],
-      ["keep-pending", "verification-pending", "tunnel"],
-      ["keep-studio-signed", "studio-signed", "tunnel"],
-      ["keep-polled", "polled", "local"],
-      // Unverified, but it arrived on loopback — inside the trust boundary,
-      // and not something an internet sender can flood Studio with.
-      ["keep-local-unverified", "unverified", "local"],
-    ];
+  /**
+   * Rows the cap must never touch: they either carry an authenticity proof,
+   * are still awaiting one, or arrived on loopback rather than off the
+   * internet. Deliberately the OLDEST rows in the table, so "oldest first"
+   * would evict them if the predicate were wrong.
+   */
+  const spared: Array<[string, EventVerification, DeliveryOrigin]> = [
+    ["keep-verified", "verified", "tunnel"],
+    ["keep-pending", "verification-pending", "tunnel"],
+    ["keep-studio-signed", "studio-signed", "tunnel"],
+    ["keep-polled", "polled", "local"],
+    // Unverified, but it arrived on loopback — inside the trust boundary,
+    // and not something an internet sender can flood Studio with.
+    ["keep-local-unverified", "unverified", "local"],
+  ];
+
+  it("evicts the oldest unauthenticated tunnel rows and spares the rest", async () => {
+    // Tested at a limit of 3 rather than the shipped 5000: the eviction
+    // ORDER and the spared SET are the same claims at any limit, and 5000
+    // single-row inserts are several seconds of runtime that prove nothing
+    // extra. The shipped value is asserted on its own below.
+    const { addEventIfNew, getEvent, pruneUnauthenticatedTunnelEvents } =
+      await openStore();
+
     for (const [id, verification, origin] of spared) {
       await addEventIfNew(
         delivery({
@@ -203,51 +211,65 @@ describe("addEventIfNew — bounded storage for tunnel deliveries", () => {
       );
     }
 
-    // Fill the prunable set exactly to the cap, oldest first. Written in SQL
-    // rather than through the store: the point is the state of the table when
-    // the NEXT delivery arrives, not the path that produced it.
-    for (let i = 0; i < cap; i++) {
-      await db.execute({
-        sql: `INSERT INTO webhook_events
-                (id, type, received_at, headers, raw_body, forwarded, attempts,
-                 verification, delivery_origin, payload_event_id)
-              VALUES (?, 'PAYMENT.CAPTURE.COMPLETED', ?, '{}', '{}', 0, '[]',
-                      'unverified', 'tunnel', ?)`,
-        args: [`flood-${i}`, stamp(1 + i), `WH-FLOOD-${i}`],
-      });
-    }
-
-    // One more prunable tunnel delivery — the insert that trips the cap.
-    expect(
+    // Five prunable tunnel deliveries, oldest first.
+    for (let i = 0; i < 5; i++) {
       await addEventIfNew(
         delivery({
-          eventId: `WH-OVERFLOW-${Date.now()}`,
-          transmissionId: "overflow",
-          verification: "unverified",
+          eventId: `WH-FLOOD-${i}`,
+          transmissionId: `flood-${i}`,
+          verification: i % 2 === 0 ? "unverified" : "failed",
           origin: "tunnel",
-          receivedAt: stamp(1 + cap),
+          receivedAt: stamp(1 + i),
         }),
-      ),
-    ).toBe(true);
+      );
+    }
 
-    // The oldest prunable row is gone; the newest and the new arrival stay.
+    expect(await pruneUnauthenticatedTunnelEvents(3)).toBe(2);
+
+    // The two oldest went; the three newest stayed.
     expect(await getEvent("flood-0")).toBe(undefined);
-    expect(await getEvent(`flood-${cap - 1}`)).toBeDefined();
-    expect(await getEvent("overflow")).toBeDefined();
+    expect(await getEvent("flood-1")).toBe(undefined);
+    expect(await getEvent("flood-2")).toBeDefined();
+    expect(await getEvent("flood-3")).toBeDefined();
+    expect(await getEvent("flood-4")).toBeDefined();
 
     // Nothing authentic, still-recoverable, or loopback-local was touched —
-    // even though every one of them is older than the flood.
+    // even though every one of them is older than the whole flood.
     for (const [id] of spared) {
       expect(await getEvent(id)).toBeDefined();
     }
 
-    // Exactly the cap survives in the prunable set: one in, one out.
-    const remaining = await db.execute(
-      `SELECT COUNT(*) AS n FROM webhook_events
-        WHERE delivery_origin = 'tunnel'
-          AND verification NOT IN ('verified', 'studio-signed', 'polled',
-                                   'verification-pending')`,
-    );
-    expect(Number(remaining.rows[0].n)).toBe(cap);
+    // At the limit already: pruning again removes nothing.
+    expect(await pruneUnauthenticatedTunnelEvents(3)).toBe(0);
+  });
+
+  it("ships the documented cap, and an insert under it evicts nothing", async () => {
+    const {
+      addEventIfNew,
+      getEvent,
+      MAX_UNAUTHENTICATED_TUNNEL_EVENTS,
+      getEventCount,
+    } = await openStore();
+
+    // The number SECURITY.md and the webhooks guide both quote.
+    expect(MAX_UNAUTHENTICATED_TUNNEL_EVENTS).toBe(5000);
+
+    // And the wiring: storing a prunable tunnel row runs the prune at that
+    // shipped cap, which — far below it — must keep the row it just wrote and
+    // every other row with it.
+    const before = await getEventCount();
+    expect(
+      await addEventIfNew(
+        delivery({
+          eventId: `WH-UNDER-CAP-${Date.now()}`,
+          transmissionId: "under-cap",
+          verification: "unverified",
+          origin: "tunnel",
+          receivedAt: stamp(60),
+        }),
+      ),
+    ).toBe(true);
+    expect(await getEvent("under-cap")).toBeDefined();
+    expect(await getEventCount()).toBe(before + 1);
   });
 });
