@@ -141,8 +141,35 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByText("Webhook Success")).toHaveCount(0);
   });
 
-  test("sidebar navigates to every page", async ({ page }) => {
+  test("sidebar groups every page and navigates to it", async ({ page }) => {
     await page.goto("/dashboard");
+    const rail = page.locator("aside");
+
+    // #96: three labelled sections, each holding its pages in nav order, with
+    // Overview the only row above them. The labels come from the list's
+    // accessible name, so the grouping is real for a screen reader too.
+    const groups: Array<[string, string[]]> = [
+      ["Build", ["Connect", "Sandbox", "Catalog"]],
+      [
+        "Inspect",
+        [
+          "Payments",
+          "Subscriptions",
+          "Customers",
+          "Disputes",
+          "Webhooks",
+          "API Requests",
+        ],
+      ],
+      ["System", ["Health", "Sync History", "Accounts"]],
+    ];
+    for (const [group, links] of groups) {
+      await expect(rail.getByText(group, { exact: true })).toBeVisible();
+      await expect(
+        rail.getByRole("list", { name: group }).getByRole("link"),
+      ).toHaveText(links);
+    }
+
     const pages: Array<[string, string]> = [
       ["Payments", "Payments"],
       ["Subscriptions", "Subscriptions"],
@@ -152,14 +179,17 @@ test.describe("Dashboard shell & offline mode", () => {
       ["Sandbox", "Sandbox"],
     ];
     for (const [link, title] of pages) {
-      await page
-        .locator("aside")
-        .getByRole("link", { name: link, exact: true })
-        .click();
+      await rail.getByRole("link", { name: link, exact: true }).click();
       await expect(
         page.locator("header").getByRole("heading", { name: title }),
       ).toBeVisible();
     }
+
+    // Accounts keeps one home — the page the System group points at.
+    await rail.getByRole("link", { name: "Accounts", exact: true }).click();
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toHaveText("Sandbox Accounts");
   });
 
   test("health page reports honest offline checks", async ({ page }) => {

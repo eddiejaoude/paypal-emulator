@@ -1,0 +1,145 @@
+/**
+ * The dashboard navigation, as data.
+ *
+ * It lives here rather than inside `sidebar.tsx` so the surfaces that are not
+ * the rail — the command palette, keyboard "go to" shortcuts, the header — can
+ * read ONE definition of the pages and their grouping without importing a
+ * client component (and its thirteen inline icons) to get at it.
+ *
+ * Deliberately icon-free: an icon is a rendering decision, so `sidebar.tsx`
+ * keeps the `NavKey → icon` map and the type below makes a missing entry a
+ * type error.
+ */
+
+/** The rail's section headings, in the order they are rendered. */
+export type NavGroup = "Build" | "Inspect" | "System";
+
+/**
+ * Stable per-item id. Not the href: a route can move (`/dashboard/logs` is
+ * labelled "Sync History") without invalidating whatever a consumer keyed off
+ * it — icons here, shortcut bindings and recent-page lists elsewhere.
+ */
+export type NavKey =
+  | "overview"
+  | "connect"
+  | "sandbox"
+  | "catalog"
+  | "payments"
+  | "subscriptions"
+  | "customers"
+  | "disputes"
+  | "webhooks"
+  | "requests"
+  | "health"
+  | "logs"
+  | "accounts";
+
+export interface NavItem {
+  key: NavKey;
+  label: string;
+  href: string;
+  /** The section it sits under; `null` for the top-level Overview row. */
+  group: NavGroup | null;
+}
+
+/** Section order, top to bottom. Overview is above all three. */
+export const navGroups: readonly NavGroup[] = ["Build", "Inspect", "System"];
+
+/**
+ * Every dashboard page in the rail, in render order.
+ *
+ * The grouping is the point (#96): "Build" is where you make things happen,
+ * "Inspect" is the read-only views over what happened, "System" is Studio's
+ * own plumbing. Thirteen items in one flat list buried Sandbox — the primary
+ * do-things page — second from the bottom.
+ */
+export const navItems: readonly NavItem[] = [
+  { key: "overview", label: "Overview", href: "/dashboard", group: null },
+
+  {
+    key: "connect",
+    label: "Connect",
+    href: "/dashboard/connect",
+    group: "Build",
+  },
+  {
+    key: "sandbox",
+    label: "Sandbox",
+    href: "/dashboard/sandbox",
+    group: "Build",
+  },
+  {
+    key: "catalog",
+    label: "Catalog",
+    href: "/dashboard/catalog",
+    group: "Build",
+  },
+
+  {
+    key: "payments",
+    label: "Payments",
+    href: "/dashboard/payments",
+    group: "Inspect",
+  },
+  {
+    key: "subscriptions",
+    label: "Subscriptions",
+    href: "/dashboard/subscriptions",
+    group: "Inspect",
+  },
+  {
+    key: "customers",
+    label: "Customers",
+    href: "/dashboard/customers",
+    group: "Inspect",
+  },
+  {
+    key: "disputes",
+    label: "Disputes",
+    href: "/dashboard/disputes",
+    group: "Inspect",
+  },
+  {
+    key: "webhooks",
+    label: "Webhooks",
+    href: "/dashboard/webhooks",
+    group: "Inspect",
+  },
+  {
+    key: "requests",
+    label: "API Requests",
+    href: "/dashboard/requests",
+    group: "Inspect",
+  },
+
+  {
+    key: "health",
+    label: "Health",
+    href: "/dashboard/health",
+    group: "System",
+  },
+  {
+    key: "logs",
+    label: "Sync History",
+    href: "/dashboard/logs",
+    group: "System",
+  },
+  {
+    key: "accounts",
+    label: "Accounts",
+    href: "/dashboard/accounts",
+    group: "System",
+  },
+];
+
+/**
+ * Whether `href` is the page `pathname` is on. Overview matches exactly —
+ * every other route starts with `/dashboard`, so a prefix test would light it
+ * up on all of them — and the rest match by prefix so detail pages
+ * (`/dashboard/payments/[id]`) keep their section highlighted.
+ */
+export function isNavItemActive(href: string, pathname: string): boolean {
+  return href === "/dashboard"
+    ? pathname === "/dashboard"
+    : pathname.startsWith(href);
+}
