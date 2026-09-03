@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -12,6 +11,7 @@ import {
   voidAuthorizationAction,
   type OrderActionResult,
 } from "@/app/actions/order";
+import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
 import { actionMessage, useToast } from "@/components/ui/toast";
 import type { Order, PaymentStatus } from "@/types";
 
@@ -29,14 +29,9 @@ interface Props {
   amount: number;
   /** Already refunded (partial refunds) — remaining = amount − this. */
   refundedAmount?: number;
-  /** Offline mode: PENDING rows can link to the buyer approval page. */
+  /** Offline mode: PENDING rows can send the developer to buyer approval. */
   offline: boolean;
 }
-
-const BTN =
-  "rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50";
-const BTN_DANGER =
-  "rounded border border-red-900/50 px-2 py-1 text-[11px] text-red-400 transition-colors hover:border-red-800 hover:bg-red-950/30 disabled:cursor-wait disabled:opacity-50";
 
 type Confirming = "refund" | "void" | null;
 
@@ -91,13 +86,21 @@ export function PaymentActions({
     >
       {status === "PENDING" &&
         (offline ? (
-          <Link
-            href={`/approve?token=${encodeURIComponent(paymentId)}`}
-            className="text-[11px] text-blue-400 underline underline-offset-2 hover:text-blue-300"
+          // The required next step, not a detour: a PENDING order does
+          // nothing until the buyer consents, so this carries the primary
+          // button weight rather than reading as body-copy. router.push
+          // keeps the soft navigation the dashboard's (...)approve
+          // interception needs to open it as an overlay.
+          <button
+            type="button"
+            onClick={() =>
+              router.push(`/approve?token=${encodeURIComponent(paymentId)}`)
+            }
             title="Open the buyer approval page for this order"
+            className={BTN_PRIMARY}
           >
             Approve →
-          </Link>
+          </button>
         ) : (
           <span className="text-[11px] text-zinc-400">awaiting buyer</span>
         ))}

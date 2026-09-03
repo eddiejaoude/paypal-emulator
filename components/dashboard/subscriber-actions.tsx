@@ -1,6 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -16,7 +22,9 @@ import {
   type SubscriberActionResult,
 } from "@/app/actions/subscription";
 import type { SubscriptionStatus } from "@/types";
+import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
 import { actionMessage, useToast } from "@/components/ui/toast";
+import { useOutsideClick } from "@/lib/use-outside-click";
 
 interface PlanOption {
   id: string;
@@ -38,15 +46,159 @@ interface Props {
   offline: boolean;
 }
 
-const BTN =
-  "rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50";
-const BTN_DANGER =
-  "rounded border border-red-900/50 px-2 py-1 text-[11px] text-red-400 transition-colors hover:border-red-800 hover:bg-red-950/30 disabled:cursor-wait disabled:opacity-50";
+// ─── Simulate menu ────────────────────────────────────────────────────────────
+
+/** One entry in the Simulate menu. */
+interface Simulation {
+  label: string;
+  title: string;
+  onSelect: () => void;
+}
+
+/**
+ * The offline time-travel simulations, behind one menu button.
+ *
+ * They are not the subscription's real lifecycle — they fabricate the passage
+ * of time — so listing them flat beside Suspend / Change plan / Cancel made
+ * every row six equal-weight buttons with no hint which of them a real PayPal
+ * account would ever do. Collapsed, the row shows the genuine lifecycle
+ * controls plus one "Simulate ▾".
+ *
+ * The panel is laid out INLINE rather than as an absolutely positioned
+ * popover: the subscribers table scrolls horizontally, which makes it a
+ * scroll container on both axes, so an overlay would be clipped by it. The
+ * keyboard contract is the menu-button one either way — arrows move between
+ * items, Home/End jump, Escape closes and hands focus back to the trigger.
+ */
+function SimulateMenu({
+  simulations,
+  disabled,
+}: {
+  simulations: Simulation[];
+  disabled: boolean;
+}) {
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useOutsideClick(wrapRef, () => setOpen(false));
+
+  // Roving focus: an open menu owns the focus, so the arrow keys have
+  // something to move and Escape has somewhere to come back from.
+  useEffect(() => {
+    if (open) itemRefs.current[activeIndex]?.focus();
+  }, [open, activeIndex]);
+
+  function closeToTrigger() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  function openAt(index: number) {
+    setActiveIndex(index);
+    setOpen(true);
+  }
+
+  function onTriggerKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      openAt(0);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      openAt(simulations.length - 1);
+    }
+  }
+
+  function onMenuKeyDown(e: ReactKeyboardEvent<HTMLSpanElement>) {
+    const last = simulations.length - 1;
+    switch (e.key) {
+      case "Escape":
+        e.preventDefault();
+        closeToTrigger();
+        break;
+      case "ArrowDown":
+      case "ArrowRight":
+        e.preventDefault();
+        setActiveIndex((i) => (i === last ? 0 : i + 1));
+        break;
+      case "ArrowUp":
+      case "ArrowLeft":
+        e.preventDefault();
+        setActiveIndex((i) => (i === 0 ? last : i - 1));
+        break;
+      case "Home":
+        e.preventDefault();
+        setActiveIndex(0);
+        break;
+      case "End":
+        e.preventDefault();
+        setActiveIndex(last);
+        break;
+      case "Tab":
+        // Tabbing out of a menu closes it, but the focus move is the
+        // browser's — don't fight it by pulling focus back to the trigger.
+        setOpen(false);
+        break;
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5" ref={wrapRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => (open ? setOpen(false) : openAt(0))}
+        onKeyDown={onTriggerKeyDown}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Time-travel this subscription: fabricate a renewal, a failed payment or the end of the trial. Offline only — none of it is something a real PayPal account does."
+        className={BTN}
+      >
+        Simulate <span aria-hidden>▾</span>
+      </button>
+      {open && (
+        <span
+          role="menu"
+          aria-label="Simulate"
+          onKeyDown={onMenuKeyDown}
+          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950/60 p-1"
+        >
+          {simulations.map((sim, i) => (
+            <button
+              key={sim.label}
+              ref={(el) => {
+                itemRefs.current[i] = el;
+              }}
+              type="button"
+              role="menuitem"
+              tabIndex={i === activeIndex ? 0 : -1}
+              onClick={() => {
+                closeToTrigger();
+                sim.onSelect();
+              }}
+              disabled={disabled}
+              title={sim.title}
+              className={BTN}
+            >
+              {sim.label}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ─── Subscriber actions ───────────────────────────────────────────────────────
 
 /**
  * Per-subscriber lifecycle controls. Suspend/reactivate are reversible and
- * act immediately; Cancel is terminal (on real PayPal there is no undo) so it
- * always takes a two-step confirm. Time-travel buttons only exist offline.
+ * act immediately; "Cancel subscription" is terminal (on real PayPal there is
+ * no undo) so it always takes a two-step confirm. Time-travel simulations
+ * exist offline only, behind the Simulate menu.
  */
 export function SubscriberActions({
   subscriptionId,
@@ -186,12 +338,50 @@ export function SubscriberActions({
     );
   }
 
+  // The offline simulations for an ACTIVE subscriber. A trial has exactly one
+  // interesting jump (its end); a billing subscription has the renewals.
+  const simulations: Simulation[] = inTrial
+    ? [
+        {
+          label: "End trial",
+          title:
+            "Jump to the trial's end: the first real PAYMENT.SALE.COMPLETED fires at the plan's regular price",
+          onSelect: () =>
+            run("Trial ended, first real payment billed", () =>
+              endTrialNow(subscriptionId),
+            ),
+        },
+      ]
+    : [
+        {
+          label: "Renew now",
+          title:
+            "Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date",
+          onSelect: () =>
+            run("Renewal fired", () => fireRenewal(subscriptionId)),
+        },
+        {
+          label: "Renew ×3",
+          title:
+            "Time-travel three billing cycles: PAYMENT.SALE.COMPLETED fires three times in order and the next billing date advances three plan intervals",
+          onSelect: () =>
+            run("3 renewals fired", () => advanceCycles(subscriptionId, 3)),
+        },
+      ];
+  simulations.push({
+    label: "Fail payment",
+    title:
+      "Simulate PayPal exhausting payment retries: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED",
+    onSelect: () =>
+      run("Payment failure simulated", () => failNextPayment(subscriptionId)),
+  });
+
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {approveLink && (
         <Link
           href={approveLink}
-          className="rounded border border-sky-900/60 bg-sky-950/30 px-2 py-1 text-[11px] text-sky-400 transition-colors hover:bg-sky-950/50"
+          className={BTN_PRIMARY}
           title="The plan does not change until the buyer approves — open the approval page"
         >
           Approve change →
@@ -211,65 +401,6 @@ export function SubscriberActions({
         >
           Approve
         </button>
-      )}
-      {status === "ACTIVE" && offline && (
-        <>
-          {inTrial ? (
-            <button
-              type="button"
-              onClick={() =>
-                run("Trial ended, first real payment billed", () =>
-                  endTrialNow(subscriptionId),
-                )
-              }
-              disabled={isPending}
-              title="Jump to the trial's end: the first real PAYMENT.SALE.COMPLETED fires at the plan's regular price"
-              className={BTN}
-            >
-              End trial
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  run("Renewal fired", () => fireRenewal(subscriptionId))
-                }
-                disabled={isPending}
-                title="Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date"
-                className={BTN}
-              >
-                Renew now
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  run("3 renewals fired", () =>
-                    advanceCycles(subscriptionId, 3),
-                  )
-                }
-                disabled={isPending}
-                title="Time-travel three billing cycles: PAYMENT.SALE.COMPLETED fires three times in order and the next billing date advances three plan intervals"
-                className={BTN}
-              >
-                Renew ×3
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              run("Payment failure simulated", () =>
-                failNextPayment(subscriptionId),
-              )
-            }
-            disabled={isPending}
-            title="Simulate PayPal exhausting payment retries: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED"
-            className={BTN}
-          >
-            Fail payment
-          </button>
-        </>
       )}
       {status === "ACTIVE" && (
         <button
@@ -315,6 +446,9 @@ export function SubscriberActions({
           Reactivate
         </button>
       )}
+      {status === "ACTIVE" && offline && (
+        <SimulateMenu simulations={simulations} disabled={isPending} />
+      )}
       <button
         type="button"
         onClick={() => setConfirmingCancel(true)}
@@ -322,7 +456,7 @@ export function SubscriberActions({
         title="Cancel the subscription — terminal, cannot be undone"
         className={BTN_DANGER}
       >
-        Cancel
+        Cancel subscription
       </button>
     </span>
   );

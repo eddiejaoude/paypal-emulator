@@ -109,6 +109,10 @@ interface Props {
   total: number;
   page: number;
   pageSize: number;
+  /** Highest page the current count actually has, ≥ 1 even when empty. */
+  lastPage: number;
+  /** The date filter ends before it starts — nothing can match, by shape. */
+  rangeReversed: boolean;
   /** Payment id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
   /** Active URL filters, preserved by pagination links. */
@@ -126,6 +130,8 @@ export function PaymentsClient({
   total,
   page,
   pageSize,
+  lastPage,
+  rangeReversed,
   missingId = null,
   filters,
   offline,
@@ -139,6 +145,46 @@ export function PaymentsClient({
     ...(filters.from ? { from: filters.from } : {}),
     ...(filters.to ? { to: filters.to } : {}),
   };
+
+  /** Back to the first page, keeping whatever filters are in play. */
+  const filterQuery = new URLSearchParams(filterParams).toString();
+  const firstPageHref = filterQuery
+    ? `/dashboard/payments?${filterQuery}`
+    : "/dashboard/payments";
+
+  // Which "nothing here" this is. Order matters: a reversed range and a page
+  // past the last one are faults in the REQUEST, each with its own way out,
+  // so neither may fall through to the generic no-match copy — and none of
+  // the three may read as the first-run "you have no payments yet" state,
+  // which is a claim about the integration.
+  const pageOutOfRange = total > 0 && page > lastPage;
+  const noun = `${hasFilters ? "matching " : ""}${total === 1 ? "payment" : "payments"}`;
+  const empty: { message: string; hint: React.ReactNode } = rangeReversed
+    ? {
+        message: "The date range is reversed.",
+        hint: `“From” (${filters.from}) is later than “to” (${filters.to}) — swap the two dates to see results.`,
+      }
+    : pageOutOfRange
+      ? {
+          message: `Page ${page} doesn't exist — there are ${total} ${noun} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`,
+          hint: (
+            <Link
+              href={firstPageHref}
+              className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+            >
+              Go to page 1
+            </Link>
+          ),
+        }
+      : hasFilters
+        ? {
+            message: "No payments match your filters.",
+            hint: "Adjust the search or date range, or clear the filters.",
+          }
+        : {
+            message: "No payments yet.",
+            hint: "Create one from the Sandbox page or sync your PayPal data.",
+          };
 
   function toggle(id: string) {
     setExpandedId((prev) => (prev === id ? null : id));
@@ -213,16 +259,8 @@ export function PaymentsClient({
               {payments.length === 0 && (
                 <EmptyRow
                   colSpan={showActions ? 8 : 7}
-                  message={
-                    hasFilters
-                      ? "No payments match your filters."
-                      : "No payments yet."
-                  }
-                  hint={
-                    hasFilters
-                      ? "Adjust the search or date range, or clear the filters."
-                      : "Create one from the Sandbox page or sync your PayPal data."
-                  }
+                  message={empty.message}
+                  hint={empty.hint}
                 />
               )}
               {payments.map((payment) => {

@@ -29,11 +29,27 @@ export default async function PaymentsPage({
     to: to && ISO_DATE.test(to) ? to : undefined,
   };
 
+  // ISO dates sort lexicographically, so this is the whole test: a range that
+  // ends before it starts can never match anything, and saying "no payments
+  // match your filters" for it sends the developer hunting for missing data
+  // instead of at the two inputs they typed backwards.
+  const rangeReversed = !!(
+    filters.from &&
+    filters.to &&
+    filters.from > filters.to
+  );
+
   const [{ payments, total }, offline, synced] = await Promise.all([
     listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
     isOffline(),
     hasSyncedTransactions(),
   ]);
+
+  // The upper clamp on ?page=. Only knowable after the count, so the page
+  // above it is fetched (and comes back empty) rather than guessed at; what
+  // matters is that the empty table then says WHY it is empty instead of
+  // claiming the integration has no payments.
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <PaymentsClient
@@ -41,6 +57,8 @@ export default async function PaymentsPage({
       total={total}
       page={page}
       pageSize={PAGE_SIZE}
+      lastPage={lastPage}
+      rangeReversed={rangeReversed}
       missingId={missing ?? null}
       filters={filters}
       offline={offline}

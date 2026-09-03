@@ -61,6 +61,10 @@ export function Pagination({
   const current = Math.min(Math.max(1, page), totalPages);
   const start = total === 0 ? 0 : (current - 1) * pageSize + 1;
   const end = Math.min(current * pageSize, total);
+  // A ?page= past the last one shows no rows at all, so "51–60 of 60" would
+  // describe rows that are not on screen. Name the total alone and leave the
+  // table's own empty state to say which page was asked for.
+  const showingRange = totalPages > 1 && page <= totalPages;
 
   const href = (p: number) => {
     const params = new URLSearchParams(extraParams);
@@ -76,9 +80,9 @@ export function Pagination({
       <p className="text-xs text-zinc-400">
         {total === 0
           ? `0 ${label}`
-          : totalPages === 1
-            ? `${total} ${label}`
-            : `${start}–${end} of ${total} ${label}`}
+          : showingRange
+            ? `${start}–${end} of ${total} ${label}`
+            : `${total} ${label}`}
         {hint ? ` · ${hint}` : ""}
       </p>
       {totalPages > 1 && (

@@ -7,17 +7,13 @@ import {
   adjudicateDispute,
   type DisputeActionResult,
 } from "@/app/actions/dispute";
+import { BTN, BTN_DANGER } from "@/components/ui/button-styles";
 import { actionMessage, useToast } from "@/components/ui/toast";
 
 interface Props {
   disputeId: string;
   resolved: boolean;
 }
-
-const BTN =
-  "rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50";
-const BTN_DANGER =
-  "rounded border border-red-900/50 px-2 py-1 text-[11px] text-red-400 transition-colors hover:border-red-800 hover:bg-red-950/30 disabled:cursor-wait disabled:opacity-50";
 
 /**
  * Merchant-side dispute resolutions: accept the claim (buyer wins, capture
