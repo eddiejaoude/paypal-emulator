@@ -11,12 +11,16 @@
  * from the toolbar (lib/mcp/enabled). The tools drive real sandbox state, so
  * exposure is opt-in — and live mutations stay blocked regardless (lib/mcp/tools).
  *
- * Two request gates before dispatch:
+ * Three request gates before dispatch:
  *   • Host must be loopback — the npm scripts bind -H 127.0.0.1, but a custom
  *     start (-H 0.0.0.0, Docker) would otherwise expose the tools to the LAN,
  *     since non-browser clients send no Origin for the Origin gate to catch.
  *   • Origin, when present, must be loopback — rejects drive-by browser pages
  *     via a fixed allowlist (resistant to DNS rebinding).
+ *   • MCP-Protocol-Version, when present, must be a revision Studio speaks —
+ *     the transport spec requires HTTP 400 otherwise. Absent means a client
+ *     written before the header existed; the spec says to assume 2025-03-26
+ *     and serve it, not to reject.
  *
  * The protocol logic lives in lib/mcp/server (pure, unit-tested); this file is
  * just the HTTP shell: gate, guard, parse, dispatch, reply.
@@ -24,7 +28,12 @@
 
 import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { isCrossOriginBlocked, isLocalHostHeader } from "@/lib/request-origin";
-import { handleMessage, fail, RPC } from "@/lib/mcp/server";
+import {
+  handleMessage,
+  checkProtocolVersion,
+  fail,
+  RPC,
+} from "@/lib/mcp/server";
 import { TOOLS } from "@/lib/mcp/tools";
 
 const NOT_FOUND = () => new Response(null, { status: 404 });
@@ -70,6 +79,14 @@ export async function POST(req: Request): Promise<Response> {
       { status: 403 },
     );
   }
+
+  // Version check before the body is read: a client on a revision Studio
+  // can't serve gets one clear 400 (with the supported list in `data`) rather
+  // than a reply that silently means something else in its dialect.
+  const versionError = checkProtocolVersion(
+    req.headers.get("mcp-protocol-version"),
+  );
+  if (versionError) return Response.json(versionError, { status: 400 });
 
   let body: unknown;
   try {

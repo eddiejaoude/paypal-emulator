@@ -6,7 +6,10 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
   handleMessage,
+  checkProtocolVersion,
   PROTOCOL_VERSION,
+  SUPPORTED_VERSIONS,
+  ASSUMED_PROTOCOL_VERSION,
   SERVER_INFO,
   RPC,
   type McpTool,
@@ -48,6 +51,16 @@ const TOOLS: McpTool[] = [
     description: "Returns undefined.",
     inputSchema: { type: "object", properties: {} },
     handler: async () => undefined,
+  },
+  {
+    name: "strict",
+    description: "Advertises additionalProperties:false, like every real tool.",
+    inputSchema: {
+      type: "object",
+      properties: { keep: { type: "string" } },
+      additionalProperties: false,
+    },
+    handler: async (args) => ({ seen: Object.keys(args) }),
   },
 ];
 
@@ -91,14 +104,22 @@ describe("initialize", () => {
     expect(res!.id).toBe(1);
   });
 
-  it("echoes an older supported revision when the client requests it", async () => {
-    const res = await call({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "2024-11-05" },
-    });
-    expect(resultOf(res).protocolVersion).toBe("2024-11-05");
+  it("advertises exactly one revision — the one whose transport is implemented", () => {
+    // The retired revisions require JSON-RPC batching, which the route
+    // refuses; claiming them would be a promise this server can't keep.
+    expect(SUPPORTED_VERSIONS).toEqual([PROTOCOL_VERSION]);
+  });
+
+  it("negotiates a retired revision down to its own instead of echoing it", async () => {
+    for (const retired of ["2025-03-26", "2024-11-05"]) {
+      const res = await call({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: retired },
+      });
+      expect(resultOf(res).protocolVersion).toBe(PROTOCOL_VERSION);
+    }
   });
 
   it("falls back to its own version when the client asks for an unsupported one", async () => {
@@ -114,6 +135,40 @@ describe("initialize", () => {
   it("falls back when the client omits a version", async () => {
     const res = await call({ jsonrpc: "2.0", id: 1, method: "initialize" });
     expect(resultOf(res).protocolVersion).toBe(PROTOCOL_VERSION);
+  });
+});
+
+describe("MCP-Protocol-Version header", () => {
+  it("passes a request on the supported revision", () => {
+    expect(checkProtocolVersion(PROTOCOL_VERSION)).toBeNull();
+    // Header values may arrive padded; the revision is what matters.
+    expect(checkProtocolVersion(` ${PROTOCOL_VERSION} `)).toBeNull();
+  });
+
+  it("refuses an unsupported revision and says what it does support", () => {
+    const res = checkProtocolVersion("2024-11-05");
+    expect(res).not.toBeNull();
+    expect(res!.id).toBeNull();
+    expect(res!.error?.code).toBe(RPC.INVALID_REQUEST);
+    expect(res!.error?.message).toContain("2024-11-05");
+    // The client can retry on a revision that exists instead of guessing.
+    expect(res!.error?.data).toEqual({ supported: [PROTOCOL_VERSION] });
+  });
+
+  it("refuses a garbage or empty header value", () => {
+    for (const bad of ["not-a-version", "", "   "]) {
+      expect(checkProtocolVersion(bad)?.error?.code).toBe(RPC.INVALID_REQUEST);
+    }
+  });
+
+  it("passes a request with no header — the spec assumes an older revision, not an error", () => {
+    // The assumed revision is deliberately NOT in SUPPORTED_VERSIONS: a
+    // header-less client is served for backwards compatibility, while a
+    // client that explicitly names that revision is refused.
+    expect(SUPPORTED_VERSIONS).not.toContain(ASSUMED_PROTOCOL_VERSION);
+    expect(checkProtocolVersion(null)).toBeNull();
+    expect(checkProtocolVersion(undefined)).toBeNull();
+    expect(checkProtocolVersion(ASSUMED_PROTOCOL_VERSION)).not.toBeNull();
   });
 });
 
@@ -181,6 +236,32 @@ describe("tools/call", () => {
     expect(res!.result).toBeUndefined();
     expect(res!.error?.code).toBe(RPC.INVALID_PARAMS);
     expect(res!.error?.message).toContain("Unknown tool");
+  });
+
+  it("enforces the schema's additionalProperties:false before the handler runs", async () => {
+    const res = await call({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: { name: "strict", arguments: { keep: "yes", extra: 1 } },
+    });
+    const { text, isError } = toolText(res);
+    expect(isError).toBe(true);
+    expect(text).toContain("extra");
+    // Refused, not partially run: the handler reports the keys it saw.
+    expect(text).not.toContain("seen");
+  });
+
+  it("still runs a strict tool when every argument is declared", async () => {
+    const res = await call({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: { name: "strict", arguments: { keep: "yes" } },
+    });
+    const { text, isError } = toolText(res);
+    expect(isError).toBe(false);
+    expect(JSON.parse(text)).toEqual({ seen: ["keep"] });
   });
 
   it("rejects a call with no tool name as invalid params", async () => {
