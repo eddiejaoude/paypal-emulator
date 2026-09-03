@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { copyLabel, useCopied } from "@/components/ui/copy-button";
+import type { SyncStatus } from "@/app/api/studio/sync-status/route";
+import {
+  credentialLooksPlausible,
+  credentialShapeHint,
+  reconcileProbe,
+  type ProbeVerdict,
+} from "@/lib/setup-credentials";
 
 const TOTAL_STEPS = 4;
 
@@ -228,6 +235,8 @@ function Step2({
   setClientSecret: (v: string) => void;
 }) {
   const [showSecret, setShowSecret] = useState(false);
+  const clientIdHint = credentialShapeHint(clientId, "clientId");
+  const clientSecretHint = credentialShapeHint(clientSecret, "clientSecret");
 
   return (
     <div className="space-y-6">
@@ -259,30 +268,52 @@ function Step2({
 
         {/* Client ID */}
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+          <label
+            className="mb-1.5 block text-xs font-medium text-zinc-400"
+            htmlFor="setup-client-id"
+          >
             Client ID
           </label>
           <input
+            id="setup-client-id"
             type="text"
             value={clientId}
             onChange={(e) => setClientId(e.target.value)}
             placeholder="AaBbCcDdEe..."
-            className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+            aria-invalid={clientIdHint !== null}
+            aria-describedby={clientIdHint ? "setup-client-id-hint" : undefined}
+            className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
           />
+          {clientIdHint && (
+            <p
+              id="setup-client-id-hint"
+              className="mt-1.5 text-xs text-amber-300"
+            >
+              {clientIdHint}
+            </p>
+          )}
         </div>
 
         {/* Client Secret */}
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+          <label
+            className="mb-1.5 block text-xs font-medium text-zinc-400"
+            htmlFor="setup-client-secret"
+          >
             Client Secret
           </label>
           <div className="relative">
             <input
+              id="setup-client-secret"
               type={showSecret ? "text" : "password"}
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
               placeholder="EeFfGgHhIi..."
-              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 pr-20 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+              aria-invalid={clientSecretHint !== null}
+              aria-describedby={
+                clientSecretHint ? "setup-client-secret-hint" : undefined
+              }
+              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 pr-20 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
             />
             <button
               type="button"
@@ -292,6 +323,14 @@ function Step2({
               {showSecret ? "Hide" : "Show"}
             </button>
           </div>
+          {clientSecretHint && (
+            <p
+              id="setup-client-secret-hint"
+              className="mt-1.5 text-xs text-amber-300"
+            >
+              {clientSecretHint}
+            </p>
+          )}
         </div>
       </div>
 
@@ -303,28 +342,33 @@ function Step2({
 }
 
 /**
- * Live check: has the server actually picked up the credentials? The wizard
- * never writes anything itself — without this, "Go to Dashboard" implied
- * completion even if the user skipped creating .env.local or never restarted.
- * Polling survives the required dev-server restart: requests fail while it's
- * down, then flip to "detected" as soon as it's back with the new env.
+ * Live check: has the server actually picked up the credentials the wizard was
+ * given? The wizard never writes anything itself — without this, "Go to
+ * Dashboard" implied completion even if the user skipped creating .env.local
+ * or never restarted. Polling survives the required dev-server restart:
+ * requests fail while it's down, then flip to "detected" as soon as it's back
+ * with the new env.
+ *
+ * The server's answer alone is not enough: credentials from an earlier session
+ * would light the green banner up for a .env.local that was never saved. So
+ * the verdict compares the server's client-id fingerprint with what was typed
+ * here, and calls out the disagreement as its own state. Only the id takes
+ * part — the typed secret is never sent anywhere.
  */
-function CredentialProbe() {
-  const [state, setState] = useState<"checking" | "detected" | "missing">(
-    "checking",
-  );
+function CredentialProbe({ clientId }: { clientId: string }) {
+  const [state, setState] = useState<"checking" | ProbeVerdict>("checking");
 
   const check = useCallback(async () => {
     try {
       const res = await fetch("/api/studio/sync-status", {
         cache: "no-store",
       });
-      const data = (await res.json()) as { hasCredentials?: boolean };
-      setState(data.hasCredentials ? "detected" : "missing");
+      const data = (await res.json()) as SyncStatus;
+      setState(reconcileProbe(data, clientId));
     } catch {
       // Server restarting — keep the current state and try again shortly
     }
-  }, []);
+  }, [clientId]);
 
   useEffect(() => {
     // `check` only calls setState after an `await`, so there is no synchronous
@@ -343,6 +387,18 @@ function CredentialProbe() {
         </span>
         <p className="text-xs text-green-400">
           Credentials detected — Studio picked them up. You&apos;re ready to go.
+        </p>
+      </div>
+    );
+  }
+
+  if (state === "mismatch") {
+    return (
+      <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
+        <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
+        <p className="text-xs text-amber-300">
+          Studio sees credentials, but they don&apos;t match what you entered
+          here — did you paste into .env.local and restart?
         </p>
       </div>
     );
@@ -369,9 +425,13 @@ function Step3({
   clientSecret: string;
   environment: string;
 }) {
+  // Trimmed: a pasted credential often carries a trailing newline, and
+  // `PAYPAL_CLIENT_ID=AaBb… ` would ship that whitespace into .env.local —
+  // where it is invisible and breaks the token request. The shape check and
+  // the probe's comparison judge the trimmed value too, so all three agree.
   const envContent = [
-    `PAYPAL_CLIENT_ID=${clientId || "YOUR_CLIENT_ID"}`,
-    `PAYPAL_CLIENT_SECRET=${clientSecret || "YOUR_CLIENT_SECRET"}`,
+    `PAYPAL_CLIENT_ID=${clientId.trim() || "YOUR_CLIENT_ID"}`,
+    `PAYPAL_CLIENT_SECRET=${clientSecret.trim() || "YOUR_CLIENT_SECRET"}`,
     `PAYPAL_ENVIRONMENT=${environment}`,
   ].join("\n");
 
@@ -438,7 +498,7 @@ function Step3({
         </p>
       </div>
 
-      <CredentialProbe />
+      <CredentialProbe clientId={clientId} />
     </div>
   );
 }
@@ -452,9 +512,15 @@ export default function SetupPage() {
   // Studio is sandbox-only for now — the .env still records the environment.
   const environment = "sandbox";
 
+  // Step 2 is the only gated step: a Client ID or Secret that cannot be one
+  // (too short, or broken by whitespace) would otherwise sail through to a
+  // .env snippet that reads `PAYPAL_CLIENT_ID=x`.
   function canProceed() {
     if (step === 2)
-      return clientId.trim().length > 0 && clientSecret.trim().length > 0;
+      return (
+        credentialLooksPlausible(clientId) &&
+        credentialLooksPlausible(clientSecret)
+      );
     return true;
   }
 

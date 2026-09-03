@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { clientIdFingerprint } from "@/lib/setup-credentials";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
 
 /**
@@ -19,6 +20,13 @@ export interface SyncStatus {
   mode: "offline" | "sandbox" | "live";
   /** Whether PayPal credentials are present (drives the "Sync real data" copy). */
   hasCredentials: boolean;
+  /**
+   * Fingerprint of the client id this server booted with — length plus a
+   * first-six / last-four window, never the id itself. The setup wizard
+   * compares it with what was typed so it can tell "Studio picked up your
+   * credentials" from "Studio has someone else's".
+   */
+  clientIdFingerprint: string | null;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
@@ -54,7 +62,7 @@ export type { SyncDataType };
 export async function GET(): Promise<NextResponse<SyncStatus>> {
   try {
     const { getAllSyncMeta, getConfig } = await import("@/lib/sync-store");
-    const { getMode, hasCredentials } = await import("@/lib/env");
+    const { getMode, hasCredentials, getClientId } = await import("@/lib/env");
     const [meta, syncDaysStr, mode] = await Promise.all([
       getAllSyncMeta(),
       getConfig("sync_days", "7"),
@@ -67,6 +75,7 @@ export async function GET(): Promise<NextResponse<SyncStatus>> {
       syncDays: parseInt(syncDaysStr, 10),
       mode,
       hasCredentials: hasCredentials(),
+      clientIdFingerprint: clientIdFingerprint(getClientId()),
     });
   } catch {
     // DB not ready yet (before npm install or first boot) — return safe defaults
@@ -76,6 +85,7 @@ export async function GET(): Promise<NextResponse<SyncStatus>> {
       syncDays: 7,
       mode: "offline",
       hasCredentials: false,
+      clientIdFingerprint: null,
     });
   }
 }
