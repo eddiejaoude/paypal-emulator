@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { mintToken } from "./support/api";
 

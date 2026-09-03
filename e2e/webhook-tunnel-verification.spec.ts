@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL } from "./support/ports";
 
 /**

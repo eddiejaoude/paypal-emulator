@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 /**
  * The tunnel-facing webhook route: storage, dedupe by PayPal event id,

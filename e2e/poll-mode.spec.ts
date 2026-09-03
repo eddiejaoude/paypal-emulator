@@ -1,10 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL, TUNNEL_PORT } from "./support/ports";
 import { authed } from "./support/api";
 

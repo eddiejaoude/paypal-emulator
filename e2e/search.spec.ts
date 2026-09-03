@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 test.describe("Cmd+K search", () => {
   test("opens as a dialog, finds seeded data, and navigates on Enter", async ({

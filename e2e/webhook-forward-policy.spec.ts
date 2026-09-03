@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { createClient } from "@libsql/client";
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
 import { authed } from "./support/api";
 
