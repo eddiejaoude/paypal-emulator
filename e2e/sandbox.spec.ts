@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 /**
  * The Sandbox API tester driven through the UI — create, fail an unapproved

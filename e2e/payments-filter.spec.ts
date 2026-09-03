@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 /**
  * Orders search + date-range filters: URL-driven, composed with pagination,

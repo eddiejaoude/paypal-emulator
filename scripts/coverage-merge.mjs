@@ -6,7 +6,11 @@
 // it can't clobber coverage either suite actually measured.
 
 import { CoverageReport } from "monocart-coverage-reports";
-import { isMeasuredSource, untestedAll } from "./coverage-common.mjs";
+import {
+  isMeasuredSource,
+  normalizeTurbopackSourcePath,
+  untestedAll,
+} from "./coverage-common.mjs";
 
 const report = new CoverageReport({
   name: "Studio merged coverage",
@@ -14,6 +18,9 @@ const report = new CoverageReport({
   outputDir: "coverage/merged",
   // The two raw dirs written by the unit provider and coverage-e2e.mjs.
   inputDir: ["coverage/unit/raw", "coverage/e2e/raw"],
+  // The raw source maps are re-read here, so the client chunks' Turbopack
+  // source names need the same normalization the e2e report applies (#93).
+  sourcePath: normalizeTurbopackSourcePath,
   sourceFilter: isMeasuredSource,
   all: untestedAll,
   // v8 html for humans, lcovonly for the gate.

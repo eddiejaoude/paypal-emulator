@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { authed } from "./support/api";
 

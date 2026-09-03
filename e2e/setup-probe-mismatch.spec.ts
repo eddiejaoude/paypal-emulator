@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 /**
  * The setup probe's third state, against a server that really does hold a

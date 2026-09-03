@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 test.describe("Webhooks page", () => {
   test("shows seeded events and endpoints", async ({ page }) => {

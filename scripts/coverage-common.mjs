@@ -16,6 +16,26 @@ import ts from "typescript";
 export const SOURCE_DIRS = ["lib", "app", "components"];
 
 /**
+ * Normalizes a source path that monocart derived from a Turbopack source map
+ * back to a repo-relative one.
+ *
+ * Server chunks carry `file:///abs/path/components/x.tsx` sources, which
+ * monocart makes relative to baseDir — `components/x.tsx`. CLIENT chunks carry
+ * `turbopack:///[project]/components/x.tsx`: a non-file URL, so monocart keeps
+ * its pathname verbatim and the source lands under `[project]/components/x.tsx`.
+ * That single prefix is why the whole browser half was collected and then
+ * thrown away — `isMeasuredSource` (anchored at `lib|app|components`) rejected
+ * it, and the SSR entry for the same file, which normalized correctly, was the
+ * only one left to report. Stripping the prefix makes both halves agree on one
+ * key, so monocart merges their ranges instead of dropping one (#93).
+ *
+ * Passed as monocart's `sourcePath` option wherever Turbopack output is read
+ * (the e2e report and the merge, which re-reads the same raw source maps).
+ */
+export const normalizeTurbopackSourcePath = (sourcePath) =>
+  String(sourcePath).replace(/^\[project\]\//, "");
+
+/**
  * Which unpacked source paths count toward coverage. Every exclusion is
  * justified inline — no silent exemptions (see #73 §1.5).
  */

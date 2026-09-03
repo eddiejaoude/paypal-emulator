@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 import type { APIRequestContext } from "@playwright/test";
 
 /**

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 /**
  * Journeys — one-click stories. Each run must produce the step log AND the

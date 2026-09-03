@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
 
 test.describe("Customers", () => {
   test("lists customers derived from orders + subscribers", async ({
