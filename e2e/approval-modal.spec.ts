@@ -36,20 +36,20 @@ const dialog = (page: Page) =>
   page.getByRole("dialog", { name: "Simulated buyer approval" });
 
 /**
- * Open the overlay from a row's approve link. A click that lands before
+ * Open the overlay from a row's Approve → control. A click that lands before
  * hydration falls back to a full-page navigation (no interception), so
  * retry from the table if the dialog didn't appear.
  */
 async function openOverlay(
   page: Page,
   orderId: string,
-  linkName: string,
+  name: string,
 ): Promise<void> {
   await expect(async () => {
     if (!page.url().includes("/dashboard/payments")) {
       await page.goto("/dashboard/payments");
     }
-    await orderRow(page, orderId).getByRole("link", { name: linkName }).click();
+    await orderRow(page, orderId).getByRole("button", { name }).click();
     await expect(dialog(page)).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
 }
