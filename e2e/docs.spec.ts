@@ -71,3 +71,86 @@ test.describe("Docs", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
   });
 });
+
+/**
+ * Phone width. The docs shell used to keep its 240px sidebar at every width,
+ * which scrolled the whole document sideways (scrollWidth 501 against a 390
+ * viewport) and squeezed the article into a ~150px column. Below `md` the
+ * sidebar is gone and its links live in a disclosure above the article.
+ *
+ * The disclosure is addressed by test id throughout: a bare `details` locator
+ * would go ambiguous the first time an MDX page uses `<details>` in its own
+ * content, which is a reasonable thing for docs to do.
+ */
+test.describe("Docs on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const HOOK = "docs-nav-disclosure";
+
+  for (const path of ["/docs", "/docs/webhooks"]) {
+    test(`${path} does not scroll the document sideways`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+      // The desktop sidebar must be out of the layout, not merely narrow, and
+      // the disclosure above the article has to stand in for it.
+      await expect(page.locator("aside")).toBeHidden();
+      await expect(page.getByTestId(HOOK)).toBeVisible();
+
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+
+      // Wide tables and code blocks still scroll inside their own boxes; what
+      // matters is that the article gets the viewport instead of a sliver.
+      const article = await page.locator("article").boundingBox();
+      expect(article?.width).toBeGreaterThan(360);
+    });
+  }
+
+  test("the nav is reachable through the disclosure", async ({ page }) => {
+    await page.goto("/docs");
+    const disclosure = page.getByTestId(HOOK);
+    const summary = disclosure.locator("summary");
+
+    await expect(summary).toHaveText("Documentation menu");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+
+    await summary.click();
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+
+    await disclosure.getByRole("link", { name: "Failure simulation" }).click();
+    await expect(page).toHaveURL(/\/docs\/failure-simulation/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Failure simulation" }),
+    ).toBeVisible();
+    // The panel closes behind the reader rather than covering the new page.
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+  });
+
+  test("the disclosure is keyboard operable", async ({ page }) => {
+    await page.goto("/docs");
+    const disclosure = page.getByTestId(HOOK);
+    const summary = disclosure.locator("summary");
+
+    await summary.focus();
+    await expect(summary).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+
+    await page.keyboard.press("Space");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+
+    await page.keyboard.press("Space");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+  });
+
+  test("the dashboard link survives the collapse", async ({ page }) => {
+    await page.goto("/docs");
+    await page.getByRole("link", { name: "← Dashboard" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
+});
