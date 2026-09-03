@@ -730,14 +730,12 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
 // ─── Webhook simulator section ────────────────────────────────────────────────
 
 function WebhookSection({
-  endpoints,
   events,
   forwardUrl,
   payments,
   subscribers,
   initialEventType,
 }: {
-  endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   forwardUrl: string;
   payments: PaymentRecord[];
@@ -748,10 +746,8 @@ function WebhookSection({
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
   );
-  const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? "");
 
   const [mockPending, startMock] = useTransition();
-  const [pingPending, startPing] = useTransition();
 
   // Resource picker — always shown, always feeds real data into the mock payload
   const resourceCategory = getResourceCategory(eventType);
@@ -764,7 +760,6 @@ function WebhookSection({
     resourceOptions[0]?.value ?? "",
   );
 
-  const hasEndpoint = endpoints.length > 0;
   const hasForward = !!forwardUrl;
 
   function handleEventTypeChange(newType: string) {
@@ -779,7 +774,7 @@ function WebhookSection({
     }
   }
 
-  // Primary: direct mock POST seeded with real resource data
+  // Direct mock POST seeded with real resource data
   function handleMockSubmit(e: React.FormEvent) {
     e.preventDefault();
     startMock(async () => {
@@ -790,7 +785,116 @@ function WebhookSection({
     });
   }
 
-  // Secondary: ask PayPal to ping the registered endpoint (tests delivery + signatures)
+  return (
+    <SandboxSection
+      title="Webhook Simulator"
+      description="Fire a test event seeded with real data from Studio — your handler gets a payload it can actually look up."
+      result={result}
+    >
+      <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
+        {/* Event type */}
+        <div>
+          <Label htmlFor="sandbox-event-type">Event type</Label>
+          <Select
+            id="sandbox-event-type"
+            value={eventType}
+            onChange={(e) => handleEventTypeChange(e.target.value)}
+          >
+            {events.map((ev) => (
+              <option key={ev.value} value={ev.value}>
+                {ev.value}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {/* Resource picker */}
+        <div>
+          <Label htmlFor="sandbox-resource">
+            {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
+            <span className="text-zinc-500">— embedded in payload</span>
+          </Label>
+          {resourceOptions.length > 0 ? (
+            <>
+              <Select
+                id="sandbox-resource"
+                value={selectedResourceId}
+                onChange={(e) => setSelectedResourceId(e.target.value)}
+              >
+                {resourceOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1.5 text-[11px] text-zinc-500">
+                Payload will include this{" "}
+                {resourceCategory === "order"
+                  ? "order's ID, amount, and customer email"
+                  : "subscription's ID, plan ID, and subscriber email"}
+                .
+              </p>
+            </>
+          ) : (
+            <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
+              <p className="text-xs text-zinc-500">
+                No {resourceCategory === "order" ? "payments" : "subscriptions"}{" "}
+                in Studio yet — a mock resource ID will be used. Sync your
+                PayPal data to pick a real one.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Send button */}
+        <div>
+          <SubmitButton
+            pending={mockPending}
+            label="Send mock event"
+            pendingLabel="Sending…"
+          />
+          {hasForward ? (
+            <p className="mt-1.5 text-[11px] text-zinc-500">
+              POSTing directly to{" "}
+              <span className="font-mono">{forwardUrl}</span>
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-amber-600">
+              Set <code className="font-mono">STUDIO_FORWARD_URL</code> in your
+              .env so Studio knows where to deliver this event.
+            </p>
+          )}
+        </div>
+      </form>
+    </SandboxSection>
+  );
+}
+
+// ─── Endpoint reachability section ────────────────────────────────────────────
+
+/**
+ * Asks PayPal to deliver a simulated event to a registered webhook endpoint.
+ * Its own section, after the scripted scenarios: unlike the simulator above
+ * it needs a registered endpoint, PayPal generates the payload, and it is the
+ * page's least-used control — so it sits last rather than in the middle of the
+ * tester.
+ */
+function EndpointPingSection({
+  endpoints,
+  events,
+  initialEventType,
+}: {
+  endpoints: WebhookEndpoint[];
+  events: readonly SimulatableEvent[];
+  initialEventType?: string;
+}) {
+  const [result, setResult] = useState<SandboxResult | null>(null);
+  const [eventType, setEventType] = useState<string>(
+    initialEventType ?? events[0]?.value ?? "",
+  );
+  const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? "");
+  const [pingPending, startPing] = useTransition();
+
   function handlePing(e: React.FormEvent) {
     e.preventDefault();
     startPing(async () => {
@@ -800,156 +904,73 @@ function WebhookSection({
 
   return (
     <SandboxSection
-      title="Webhook Simulator"
-      description="Fire a test event seeded with real data from Studio — your handler gets a payload it can actually look up."
+      title="Endpoint reachability"
+      description="Ask PayPal to deliver a simulated event to your registered endpoint — verifies delivery and signature validation end-to-end. PayPal generates the payload, so resource IDs won't match Studio data."
       result={result}
     >
-      <div className="flex flex-col gap-5">
-        {/* ── Primary: mock event with real data ── */}
-        <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
-          {/* Event type */}
-          <div>
-            <Label htmlFor="sandbox-event-type">Event type</Label>
-            <Select
-              id="sandbox-event-type"
-              value={eventType}
-              onChange={(e) => handleEventTypeChange(e.target.value)}
-            >
-              {events.map((ev) => (
-                <option key={ev.value} value={ev.value}>
-                  {ev.value}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          {/* Resource picker */}
-          <div>
-            <Label htmlFor="sandbox-resource">
-              {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
-              <span className="text-zinc-500">— embedded in payload</span>
-            </Label>
-            {resourceOptions.length > 0 ? (
-              <>
-                <Select
-                  id="sandbox-resource"
-                  value={selectedResourceId}
-                  onChange={(e) => setSelectedResourceId(e.target.value)}
-                >
-                  {resourceOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
-                <p className="mt-1.5 text-[11px] text-zinc-500">
-                  Payload will include this{" "}
-                  {resourceCategory === "order"
-                    ? "order's ID, amount, and customer email"
-                    : "subscription's ID, plan ID, and subscriber email"}
-                  .
-                </p>
-              </>
-            ) : (
-              <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
-                <p className="text-xs text-zinc-500">
-                  No{" "}
-                  {resourceCategory === "order" ? "payments" : "subscriptions"}{" "}
-                  in Studio yet — a mock resource ID will be used. Sync your
-                  PayPal data to pick a real one.
-                </p>
-              </div>
+      <form onSubmit={handlePing} className="flex flex-col gap-3">
+        <div>
+          <Label htmlFor="sandbox-ping-event-type">Event to deliver</Label>
+          <Select
+            id="sandbox-ping-event-type"
+            value={eventType}
+            onChange={(e) => setEventType(e.target.value)}
+          >
+            {events.map((ev) => (
+              <option key={ev.value} value={ev.value}>
+                {ev.value}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="sandbox-endpoint">Registered endpoint</Label>
+          <Select
+            id="sandbox-endpoint"
+            value={endpointId}
+            onChange={(e) => setEndpointId(e.target.value)}
+          >
+            {endpoints.map((ep) => (
+              <option key={ep.id} value={ep.id}>
+                {ep.url}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <button
+            type="submit"
+            disabled={pingPending}
+            className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
+          >
+            {pingPending && (
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden
+                className="animate-spin"
+              >
+                <path
+                  d="M14 8A6 6 0 1 1 8 2"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M8 2l2.5 2.5L8 7"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             )}
-          </div>
-
-          {/* Send button */}
-          <div>
-            <SubmitButton
-              pending={mockPending}
-              label="Send mock event"
-              pendingLabel="Sending…"
-            />
-            {hasForward ? (
-              <p className="mt-1.5 text-[11px] text-zinc-500">
-                POSTing directly to{" "}
-                <span className="font-mono">{forwardUrl}</span>
-              </p>
-            ) : (
-              <p className="mt-1.5 text-[11px] text-amber-600">
-                Set <code className="font-mono">STUDIO_FORWARD_URL</code> in
-                your .env so Studio knows where to deliver this event.
-              </p>
-            )}
-          </div>
-        </form>
-
-        {/* ── Secondary: PayPal endpoint ping ── */}
-        {hasEndpoint && (
-          <>
-            <div className="border-t border-zinc-800/60" />
-            <form onSubmit={handlePing} className="flex flex-col gap-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
-                  Test endpoint reachability
-                </p>
-                <p className="mt-1 text-[11px] text-zinc-500">
-                  Ask PayPal to deliver a simulated event to your registered
-                  endpoint. Useful for verifying webhook signature validation
-                  end-to-end. PayPal generates the payload — resource IDs
-                  won&apos;t match Studio data.
-                </p>
-              </div>
-              <div>
-                <Label htmlFor="sandbox-endpoint">Registered endpoint</Label>
-                <Select
-                  id="sandbox-endpoint"
-                  value={endpointId}
-                  onChange={(e) => setEndpointId(e.target.value)}
-                >
-                  {endpoints.map((ep) => (
-                    <option key={ep.id} value={ep.id}>
-                      {ep.url}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <button
-                  type="submit"
-                  disabled={pingPending}
-                  className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
-                >
-                  {pingPending && (
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      aria-hidden
-                      className="animate-spin"
-                    >
-                      <path
-                        d="M14 8A6 6 0 1 1 8 2"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M8 2l2.5 2.5L8 7"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  )}
-                  {pingPending ? "Pinging…" : "Ping endpoint via PayPal →"}
-                </button>
-              </div>
-            </form>
-          </>
-        )}
-      </div>
+            {pingPending ? "Pinging…" : "Ping endpoint via PayPal →"}
+          </button>
+        </div>
+      </form>
     </SandboxSection>
   );
 }
@@ -968,6 +989,9 @@ export function SandboxClient({
 }: Props) {
   return (
     <div className="flex flex-col gap-5">
+      {/* The label belongs directly above Step 1 — Create order: the Payments
+          page's "Test a payment →" CTA lands here and must show the form, not
+          a wall of scripted scenarios. */}
       <div className="flex items-center gap-2">
         <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
           API Tester
@@ -988,18 +1012,26 @@ export function SandboxClient({
           </span>
         )}
       </div>
-      {/* Journeys are offline-only: they generate simulated history */}
-      {mode === "offline" && <JourneysSection />}
       <OrdersSection />
       <SubscriptionsSection plans={plans} />
       <WebhookSection
-        endpoints={endpoints}
         events={events}
         forwardUrl={forwardUrl}
         payments={payments}
         subscribers={subscribers}
         initialEventType={initialEventType}
       />
+      {/* Journeys are offline-only: they generate simulated history */}
+      {mode === "offline" && <JourneysSection />}
+      {/* Last: the rarely-used PayPal-side ping, which needs a registered
+          endpoint to aim at. */}
+      {endpoints.length > 0 && (
+        <EndpointPingSection
+          endpoints={endpoints}
+          events={events}
+          initialEventType={initialEventType}
+        />
+      )}
     </div>
   );
 }
