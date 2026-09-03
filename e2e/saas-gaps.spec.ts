@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { openSimulateMenu, simulate } from "./support/simulate";
+import { authed } from "./support/api";
 
 /**
  * The SaaS-shaped emulator features: partial refunds, eCheck-style pending
@@ -16,6 +17,7 @@ async function capturedOrder(
   amount: string,
 ): Promise<string> {
   const create = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
@@ -26,6 +28,7 @@ async function capturedOrder(
   await request.get(`${MOCK}/approve?token=${id}`);
   const capture = await request.post(
     `${MOCK}/v2/checkout/orders/${id}/capture`,
+    { headers: await authed(request) },
   );
   expect(capture.status()).toBe(201);
   return id;
@@ -37,6 +40,7 @@ async function activeSubscription(
   planId = "P-7K23456789",
 ): Promise<string> {
   const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+    headers: await authed(request),
     data: {
       plan_id: planId,
       subscriber: { email_address: "saas-gaps@test.example.com" },
@@ -95,18 +99,22 @@ test.describe("Trial cycles", () => {
     // Real PayPal requires every plan to reference an existing product, and
     // the emulator enforces the same — create the parent product first.
     const productRes = await request.post(`${MOCK}/v1/catalogs/products`, {
+      headers: await authed(request),
       data: { name: "Team Product" },
     });
     expect(productRes.status()).toBe(201);
     const { id: productId } = (await productRes.json()) as { id: string };
 
     const create = await request.post(`${MOCK}/v1/billing/plans`, {
+      headers: await authed(request),
       data: {
         product_id: productId,
         name: "Team Annual (30-day trial)",
+        payment_preferences: { auto_bill_outstanding: true },
         billing_cycles: [
           {
             tenure_type: "TRIAL",
+            sequence: 1,
             total_cycles: 1,
             frequency: { interval_unit: "DAY", interval_count: 30 },
             pricing_scheme: {
@@ -115,6 +123,7 @@ test.describe("Trial cycles", () => {
           },
           {
             tenure_type: "REGULAR",
+            sequence: 2,
             frequency: { interval_unit: "YEAR", interval_count: 1 },
             pricing_scheme: {
               fixed_price: { value: "990.00", currency_code: "USD" },
@@ -128,7 +137,9 @@ test.describe("Trial cycles", () => {
     expect(id).toMatch(/^P-/);
 
     // The list echoes it back with the TRIAL cycle intact
-    const list = await request.get(`${MOCK}/v1/billing/plans`);
+    const list = await request.get(`${MOCK}/v1/billing/plans`, {
+      headers: await authed(request),
+    });
     const { plans } = (await list.json()) as {
       plans: Array<{
         id: string;
@@ -141,15 +152,46 @@ test.describe("Trial cycles", () => {
       true,
     );
 
-    // A REGULAR cycle is mandatory
+    // A REGULAR cycle is mandatory: a schema-valid plan with only a trial 422s.
     const noRegular = await request.post(`${MOCK}/v1/billing/plans`, {
-      data: { product_id: productId, name: "Broken", billing_cycles: [] },
+      headers: await authed(request),
+      data: {
+        product_id: productId,
+        name: "Broken",
+        payment_preferences: { auto_bill_outstanding: true },
+        billing_cycles: [
+          {
+            tenure_type: "TRIAL",
+            sequence: 1,
+            total_cycles: 1,
+            frequency: { interval_unit: "DAY", interval_count: 7 },
+            pricing_scheme: {
+              fixed_price: { value: "0", currency_code: "USD" },
+            },
+          },
+        ],
+      },
     });
     expect(noRegular.status()).toBe(422);
 
-    // …and so is product_id, exactly like real PayPal.
+    // …and the product it references must exist, exactly like real PayPal.
     const noProduct = await request.post(`${MOCK}/v1/billing/plans`, {
-      data: { name: "Orphan", billing_cycles: [] },
+      headers: await authed(request),
+      data: {
+        product_id: "PROD-DOES-NOT-EXIST",
+        name: "Orphan",
+        payment_preferences: { auto_bill_outstanding: true },
+        billing_cycles: [
+          {
+            tenure_type: "REGULAR",
+            sequence: 1,
+            frequency: { interval_unit: "MONTH", interval_count: 1 },
+            pricing_scheme: {
+              fixed_price: { value: "9.00", currency_code: "USD" },
+            },
+          },
+        ],
+      },
     });
     expect(noProduct.status()).toBe(422);
   });
@@ -162,7 +204,9 @@ test.describe("Subscription revise (plan change)", () => {
     const id = await activeSubscription(request);
 
     // Find a different plan to move to
-    const plansRes = await request.get(`${MOCK}/v1/billing/plans`);
+    const plansRes = await request.get(`${MOCK}/v1/billing/plans`, {
+      headers: await authed(request),
+    });
     const { plans } = (await plansRes.json()) as {
       plans: Array<{ id: string; name: string }>;
     };
@@ -172,7 +216,7 @@ test.describe("Subscription revise (plan change)", () => {
     // Revise: 200 + approve link, but the plan has NOT changed yet
     const revise = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/revise`,
-      { data: { plan_id: target!.id } },
+      { headers: await authed(request), data: { plan_id: target!.id } },
     );
     expect(revise.status()).toBe(200);
     const reviseBody = (await revise.json()) as {
@@ -182,14 +226,18 @@ test.describe("Subscription revise (plan change)", () => {
     expect(reviseBody.plan_id).toBe(target!.id);
     expect(reviseBody.links.some((l) => l.rel === "approve")).toBe(true);
 
-    const before = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`);
+    const before = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
     expect(((await before.json()) as { plan_id: string }).plan_id).toBe(
       "P-7K23456789",
     );
 
     // Buyer approves → plan applies
     await request.get(`${MOCK}/approve?token=${id}`);
-    const after = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`);
+    const after = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
     expect(((await after.json()) as { plan_id: string }).plan_id).toBe(
       target!.id,
     );
@@ -202,14 +250,17 @@ test.describe("Subscription revise (plan change)", () => {
 
     const badPlan = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/revise`,
-      { data: { plan_id: "P-DOES-NOT-EXIST" } },
+      { headers: await authed(request), data: { plan_id: "P-DOES-NOT-EXIST" } },
     );
     expect(badPlan.status()).toBe(422);
 
-    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/suspend`);
+    await request.post(`${MOCK}/v1/billing/subscriptions/${id}/suspend`, {
+      headers: await authed(request),
+      data: { reason: "Customer paused" },
+    });
     const suspended = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/revise`,
-      { data: { plan_id: "P-7K23456789" } },
+      { headers: await authed(request), data: { plan_id: "P-7K23456789" } },
     );
     expect(suspended.status()).toBe(422);
     expect(
@@ -257,6 +308,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
   }) => {
     // .49 = eCheck: 201 but not settled
     const create = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "60.49" } }],
@@ -267,6 +319,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
 
     const capture = await request.post(
       `${MOCK}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
     const captureBody = (await capture.json()) as {
@@ -286,7 +339,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     // Refunding an unsettled capture fails with the real issue code
     const refund = await request.post(
       `${MOCK}/v2/payments/captures/CAP-${id.slice(4)}/refund`,
-      { data: {} },
+      { headers: await authed(request), data: {} },
     );
     expect(refund.status()).toBe(422);
     expect(
@@ -318,6 +371,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     request,
   }) => {
     const create = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "31.49" } }],
@@ -325,7 +379,9 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     });
     const { id } = (await create.json()) as { id: string };
     await request.get(`${MOCK}/approve?token=${id}`);
-    await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`);
+    await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`, {
+      headers: await authed(request),
+    });
 
     await page.goto(`/dashboard/payments?q=${id}`);
     const row = page.locator("tbody tr").filter({ hasText: id }).first();
@@ -344,7 +400,10 @@ test.describe("Partial refunds", () => {
     // First partial: 30.00
     const first = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
-      { data: { amount: { value: "30.00", currency_code: "USD" } } },
+      {
+        headers: await authed(request),
+        data: { amount: { value: "30.00", currency_code: "USD" } },
+      },
     );
     expect(first.status()).toBe(201);
     expect(
@@ -354,7 +413,10 @@ test.describe("Partial refunds", () => {
     // Over the remaining 70 → the real PayPal issue code
     const tooMuch = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
-      { data: { amount: { value: "80.00", currency_code: "USD" } } },
+      {
+        headers: await authed(request),
+        data: { amount: { value: "80.00", currency_code: "USD" } },
+      },
     );
     expect(tooMuch.status()).toBe(422);
     const body = (await tooMuch.json()) as {
@@ -366,14 +428,17 @@ test.describe("Partial refunds", () => {
     // Zero is rejected too
     const zero = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
-      { data: { amount: { value: "0", currency_code: "USD" } } },
+      {
+        headers: await authed(request),
+        data: { amount: { value: "0", currency_code: "USD" } },
+      },
     );
     expect(zero.status()).toBe(422);
 
     // No amount = refund the remaining 70 → capture fully refunded
     const rest = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
-      { data: {} },
+      { headers: await authed(request), data: {} },
     );
     expect(rest.status()).toBe(201);
     expect(
@@ -383,7 +448,7 @@ test.describe("Partial refunds", () => {
     // A fifth attempt: fully refunded
     const again = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
-      { data: {} },
+      { headers: await authed(request), data: {} },
     );
     expect(again.status()).toBe(422);
     const againBody = (await again.json()) as {
@@ -400,6 +465,7 @@ test.describe("Partial refunds", () => {
     await request.post(
       `${MOCK}/v2/payments/captures/CAP-${id.slice(4)}/refund`,
       {
+        headers: await authed(request),
         data: { amount: { value: "10.00", currency_code: "USD" } },
       },
     );

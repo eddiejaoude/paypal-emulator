@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Catalog-as-code, offline end to end: plan → apply → the plans and product
@@ -78,12 +79,16 @@ test.describe("catalog-as-code (offline)", () => {
     request,
   }) => {
     const products = (await (
-      await request.get(`${MOCK}/v1/catalogs/products`)
+      await request.get(`${MOCK}/v1/catalogs/products`, {
+        headers: await authed(request),
+      })
     ).json()) as { products: Array<{ id: string }> };
     expect(products.products.map((p) => p.id)).toContain("STUDIO_PRO");
 
     const plans = (await (
-      await request.get(`${MOCK}/v1/billing/plans`)
+      await request.get(`${MOCK}/v1/billing/plans`, {
+        headers: await authed(request),
+      })
     ).json()) as {
       plans: Array<{
         id: string;
@@ -102,10 +107,17 @@ test.describe("catalog-as-code (offline)", () => {
   test("a subscription can be created against a resolved plan id", async ({
     request,
   }) => {
-    const create = await post(request, `${MOCK}/v1/billing/subscriptions`, {
-      plan_id: MONTHLY_USD,
-      subscriber: { email_address: "catalog-e2e@test.example.com" },
+    const createRes = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      headers: await authed(request),
+      data: {
+        plan_id: MONTHLY_USD,
+        subscriber: { email_address: "catalog-e2e@test.example.com" },
+      },
     });
+    const create = {
+      status: createRes.status(),
+      body: await createRes.json().catch(() => ({})),
+    };
     expect(create.status).toBe(201);
     const created = create.body as { id: string; status: string };
     expect(created.id).toMatch(/^I-/);
@@ -115,7 +127,9 @@ test.describe("catalog-as-code (offline)", () => {
     expect(approve.status()).toBe(200);
 
     const got = (await (
-      await request.get(`${MOCK}/v1/billing/subscriptions/${created.id}`)
+      await request.get(`${MOCK}/v1/billing/subscriptions/${created.id}`, {
+        headers: await authed(request),
+      })
     ).json()) as { status: string; plan_id: string };
     expect(got.status).toBe("ACTIVE");
     expect(got.plan_id).toBe(MONTHLY_USD);
@@ -128,6 +142,7 @@ test.describe("catalog-as-code (offline)", () => {
     const edit = await request.post(
       `${MOCK}/v1/billing/plans/${MONTHLY_USD}/update-pricing-schemes`,
       {
+        headers: await authed(request),
         data: {
           pricing_schemes: [
             {
@@ -166,7 +181,9 @@ test.describe("catalog-as-code (offline)", () => {
     expect(applied.applied.some((a) => a.action === "update-price")).toBe(true);
 
     const plans = (await (
-      await request.get(`${MOCK}/v1/billing/plans`)
+      await request.get(`${MOCK}/v1/billing/plans`, {
+        headers: await authed(request),
+      })
     ).json()) as {
       plans: Array<{
         id: string;
@@ -191,6 +208,7 @@ test.describe("catalog-as-code (offline)", () => {
     const patch = await request.patch(
       `${MOCK}/v1/billing/plans/${ANNUAL_USD}`,
       {
+        headers: await authed(request),
         data: [
           { op: "replace", path: "/name", value: "Pro — Yearly (renamed)" },
           { op: "replace", path: "/description", value: "edited in PayPal" },
@@ -219,7 +237,9 @@ test.describe("catalog-as-code (offline)", () => {
 
     // The emulator now holds the committed name again — same plan id.
     const plans = (await (
-      await request.get(`${MOCK}/v1/billing/plans`)
+      await request.get(`${MOCK}/v1/billing/plans`, {
+        headers: await authed(request),
+      })
     ).json()) as { plans: Array<{ id: string; name: string }> };
     expect(plans.plans.find((p) => p.id === ANNUAL_USD)!.name).toBe(
       "Pro — Annual",
@@ -236,7 +256,7 @@ test.describe("catalog-as-code (offline)", () => {
   }) => {
     const off = await request.post(
       `${MOCK}/v1/billing/plans/${ANNUAL_USD}/deactivate`,
-      { data: {} },
+      { headers: await authed(request), data: {} },
     );
     expect(off.status()).toBe(204);
 
@@ -259,7 +279,9 @@ test.describe("catalog-as-code (offline)", () => {
     });
 
     const plans = (await (
-      await request.get(`${MOCK}/v1/billing/plans`)
+      await request.get(`${MOCK}/v1/billing/plans`, {
+        headers: await authed(request),
+      })
     ).json()) as { plans: Array<{ id: string; status: string }> };
     expect(plans.plans.find((p) => p.id === ANNUAL_USD)!.status).toBe("ACTIVE");
   });
@@ -270,6 +292,7 @@ test.describe("catalog-as-code (offline)", () => {
     const patch = await request.patch(
       `${MOCK}/v1/billing/plans/${MONTHLY_USD}`,
       {
+        headers: await authed(request),
         data: [{ op: "replace", path: "/product_id", value: "OTHER_PRODUCT" }],
       },
     );

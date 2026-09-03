@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { authed } from "./support/api";
 
 test.describe("Payments", () => {
   test("the old /dashboard/orders URL permanently redirects here", async ({
@@ -63,6 +64,7 @@ test.describe("Payments", () => {
     request,
   }) => {
     const res = await request.post("/api/mock/v2/checkout/orders", {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "77.77" } }],
@@ -167,6 +169,7 @@ test.describe("Payments", () => {
     request,
   }) => {
     const res = await request.post("/api/mock/v2/checkout/orders", {
+      headers: await authed(request),
       data: {
         intent: "AUTHORIZE",
         purchase_units: [{ amount: { currency_code: "USD", value: "88.88" } }],

@@ -1,5 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Offline webhook signature verification — the emulator's
@@ -22,13 +23,26 @@ function sign(
     .digest("hex");
 }
 
+/**
+ * All seven fields are required, like real PayPal — `auth_algo`, `cert_url`
+ * and `webhook_id` are the three the offline check does not read, but a
+ * request that omits them is refused before it gets that far.
+ */
 async function verify(
   request: APIRequestContext,
   fields: Record<string, unknown>,
 ): Promise<string> {
   const res = await request.post(
     `${MOCK}/v1/notifications/verify-webhook-signature`,
-    { data: { auth_algo: "SHA256withRSA", webhook_id: "offline", ...fields } },
+    {
+      headers: await authed(request),
+      data: {
+        auth_algo: "SHA256withRSA",
+        cert_url: "https://api.sandbox.paypal.com/v1/notifications/certs/mock",
+        webhook_id: "offline",
+        ...fields,
+      },
+    },
   );
   expect(res.status()).toBe(200);
   return ((await res.json()) as { verification_status: string })

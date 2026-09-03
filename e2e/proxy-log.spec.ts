@@ -1,18 +1,29 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed, mintToken } from "./support/api";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
  * records everything on the API Requests page — with credentials redacted.
+ *
+ * The proxy forwards the Authorization header untouched, so the emulator
+ * behind it enforces the same bearer check every other call gets: these tests
+ * mint a real token and send it, exactly as an SDK pointed at the proxy would.
  */
 
 const PROXY = "/api/paypal";
+
+/** A well-formed Basic header for the token exchange — offline the pair is not
+ *  checked, only that both halves are present, like a real exchange. */
+const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
+  "base64",
+);
 
 async function createOrderViaProxy(
   request: APIRequestContext,
   amount: string,
 ): Promise<string> {
   const res = await request.post(`${PROXY}/v2/checkout/orders`, {
-    headers: { Authorization: "Bearer TEST-SECRET-TOKEN-12345" },
+    headers: await authed(request),
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
@@ -26,8 +37,9 @@ test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
     request,
   }) => {
-    // OAuth through the proxy
+    // OAuth through the proxy — the Basic header is forwarded to the emulator
     const token = await request.post(`${PROXY}/v1/oauth2/token`, {
+      headers: { Authorization: `Basic ${BASIC}` },
       form: { grant_type: "client_credentials" },
     });
     expect(token.status()).toBe(200);
@@ -41,6 +53,7 @@ test.describe("Recording API proxy", () => {
     expect(approve.status()).toBe(200);
     const capture = await request.post(
       `${PROXY}/v2/checkout/orders/${id}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
   });
@@ -52,13 +65,13 @@ test.describe("Recording API proxy", () => {
       purchase_units: [{ amount: { currency_code: "USD", value: "27.00" } }],
     };
     const first = await request.post(`${PROXY}/v2/checkout/orders`, {
-      headers: { "PayPal-Request-Id": requestId },
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
     const original = (await first.json()) as { id: string };
 
     const replay = await request.post(`${PROXY}/v2/checkout/orders`, {
-      headers: { "PayPal-Request-Id": requestId },
+      headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
@@ -69,11 +82,16 @@ test.describe("Recording API proxy", () => {
     page,
     request,
   }) => {
+    // The real bearer the SDK would send: valid, so the call passes auth and
+    // reaches the business rule — and, being real, is exactly what must never
+    // survive into the log.
+    const token = await mintToken(request);
+
     // A failing call so a debug_id gets recorded (capture before approval)
     const id = await createOrderViaProxy(request, "28.00");
     const failed = await request.post(
       `${PROXY}/v2/checkout/orders/${id}/capture`,
-      { headers: { Authorization: "Bearer TEST-SECRET-TOKEN-12345" } },
+      { headers: { Authorization: `Bearer ${token}` } },
     );
     expect(failed.status()).toBe(422);
 
@@ -92,7 +110,7 @@ test.describe("Recording API proxy", () => {
     await expect(page.getByText("Bearer ••••••••")).toBeVisible();
     await expect(page.getByText(/ORDER_NOT_APPROVED/).first()).toBeVisible();
     // The real token value must never appear anywhere on the page
-    await expect(page.getByText(/TEST-SECRET-TOKEN-12345/)).toHaveCount(0);
+    await expect(page.getByText(token)).toHaveCount(0);
   });
 
   test("a token exchange is recorded with the minted token masked", async ({
@@ -100,7 +118,7 @@ test.describe("Recording API proxy", () => {
     request,
   }) => {
     const res = await request.post(`${PROXY}/v1/oauth2/token?e2e-mask=1`, {
-      headers: { Authorization: "Basic RTJFLUJBU0lD" },
+      headers: { Authorization: `Basic ${BASIC}` },
       form: {
         grant_type: "client_credentials",
         client_secret: "E2E-CLIENT-SECRET-98765",
@@ -110,7 +128,7 @@ test.describe("Recording API proxy", () => {
 
     // The caller still gets the real credential — the proxy is transparent.
     const token = ((await res.json()) as { access_token: string }).access_token;
-    expect(token).toMatch(/^OFFLINE-/);
+    expect(token).toMatch(/OFFLINE-/);
 
     await page.goto("/dashboard/requests");
     const row = page
@@ -161,7 +179,7 @@ test.describe("Recording API proxy", () => {
     const id = await createOrderViaProxy(request, "31.00");
     const capture = await request.post(
       `${PROXY}/v2/checkout/orders/${id}/capture`,
-      { headers: { Authorization: "Bearer TEST-SECRET-TOKEN-12345" } },
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(422);
 

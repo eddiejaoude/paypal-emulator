@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import { createClient } from "@libsql/client";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { SINK_URL } from "./support/ports";
+import { authed } from "./support/api";
 
 /**
  * The fail-closed forward policy — Studio's promise that a delivery it could
@@ -273,6 +274,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     // traffic. Capturing an emulator order is the shortest route to a real
     // emulator delivery.
     const order = await request.post("/api/mock/v2/checkout/orders", {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
@@ -289,6 +291,7 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     const capture = await request.post(
       `/api/mock/v2/checkout/orders/${orderId}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
 
@@ -457,6 +460,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     // An emulator order gives the reseed something observable to destroy, so
     // this test can prove the seed actually ran rather than assuming it did.
     const order = await request.post("/api/mock/v2/checkout/orders", {
+      headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "77.00" } }],

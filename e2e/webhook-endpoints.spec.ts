@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Webhook endpoint management — the emulator's Webhooks v1 CRUD surface and
@@ -12,6 +13,7 @@ test.describe("Webhook endpoint management", () => {
     request,
   }) => {
     const create = await request.post(`${MOCK}/v1/notifications/webhooks`, {
+      headers: await authed(request),
       data: {
         url: "https://api-created.example.com/hooks",
         event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
@@ -26,7 +28,9 @@ test.describe("Webhook endpoint management", () => {
     expect(created.id).toMatch(/^WH-MOCK-EP-/);
     expect(created.event_types[0].name).toBe("PAYMENT.CAPTURE.COMPLETED");
 
-    const list = await request.get(`${MOCK}/v1/notifications/webhooks`);
+    const list = await request.get(`${MOCK}/v1/notifications/webhooks`, {
+      headers: await authed(request),
+    });
     expect(list.status()).toBe(200);
     const { webhooks } = (await list.json()) as {
       webhooks: Array<{ id: string }>;
@@ -35,15 +39,18 @@ test.describe("Webhook endpoint management", () => {
 
     const del = await request.delete(
       `${MOCK}/v1/notifications/webhooks/${created.id}`,
+      { headers: await authed(request) },
     );
     expect(del.status()).toBe(204);
     const delAgain = await request.delete(
       `${MOCK}/v1/notifications/webhooks/${created.id}`,
+      { headers: await authed(request) },
     );
     expect(delAgain.status()).toBe(404);
 
     // Invalid URLs are rejected up front
     const bad = await request.post(`${MOCK}/v1/notifications/webhooks`, {
+      headers: await authed(request),
       data: { url: "javascript:alert(1)" },
     });
     expect(bad.status()).toBe(400);

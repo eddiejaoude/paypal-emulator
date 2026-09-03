@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { authed } from "./support/api";
 
 /**
  * The Catalog dashboard page: it browses the committed catalog, shows the
@@ -116,6 +117,7 @@ test.describe("Catalog dashboard", () => {
     const edit = await page.request.post(
       `/api/mock/v1/billing/plans/${MONTHLY_USD}/update-pricing-schemes`,
       {
+        headers: await authed(page.request),
         data: {
           pricing_schemes: [
             {
@@ -161,7 +163,10 @@ test.describe("Catalog dashboard", () => {
     // Rename the plan in the environment — mutable, so this is drift.
     const patch = await page.request.patch(
       `/api/mock/v1/billing/plans/${MONTHLY_USD}`,
-      { data: [{ op: "replace", path: "/name", value: "Renamed elsewhere" }] },
+      {
+        headers: await authed(page.request),
+        data: [{ op: "replace", path: "/name", value: "Renamed elsewhere" }],
+      },
     );
     expect(patch.status()).toBe(204);
 

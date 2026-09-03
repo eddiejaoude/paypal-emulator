@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * The seeded dataset must let a first-run user SEE every feature: every
@@ -61,6 +62,7 @@ test.describe("Seeded showcase data", () => {
     await request.get(`${MOCK}/approve?token=ORD-MAGIC1`);
     const capture = await request.post(
       `${MOCK}/v2/checkout/orders/ORD-MAGIC1/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(422);
     const body = (await capture.json()) as {

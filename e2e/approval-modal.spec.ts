@@ -5,6 +5,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * The approval overlay: reaching /approve from inside the dashboard is
@@ -19,6 +20,7 @@ async function createOrder(
   amount: string,
 ): Promise<string> {
   const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
@@ -109,6 +111,7 @@ test.describe("Approval overlay", () => {
     request,
   }) => {
     const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      headers: await authed(request),
       data: {
         plan_id: "P-7K23456789",
         subscriber: { email_address: "overlay-revise@test.example.com" },

@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Disputes: the .79 self-disputing capture, the Customer Disputes v1
@@ -13,6 +14,7 @@ async function capturedOrder(
   amount: string,
 ): Promise<string> {
   const create = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
@@ -22,6 +24,7 @@ async function capturedOrder(
   await request.get(`${MOCK}/approve?token=${id}`);
   const capture = await request.post(
     `${MOCK}/v2/checkout/orders/${id}/capture`,
+    { headers: await authed(request) },
   );
   expect(capture.status()).toBe(201);
   return id;
@@ -40,7 +43,9 @@ async function disputeForOrder(
   request: APIRequestContext,
   orderId: string,
 ): Promise<WireDispute | undefined> {
-  const list = await request.get(`${MOCK}/v1/customer/disputes`);
+  const list = await request.get(`${MOCK}/v1/customer/disputes`, {
+    headers: await authed(request),
+  });
   expect(list.status()).toBe(200);
   const { items } = (await list.json()) as { items: WireDispute[] };
   const captureId = orderId.replace(/^ORD-/, "CAP-");
@@ -76,11 +81,13 @@ test.describe("Disputes API", () => {
 
     const accept = await request.post(
       `${MOCK}/v1/customer/disputes/${disputeId}/accept-claim`,
+      { headers: await authed(request) },
     );
     expect(accept.status()).toBe(200);
 
     const detail = await request.get(
       `${MOCK}/v1/customer/disputes/${disputeId}`,
+      { headers: await authed(request) },
     );
     const resolved = (await detail.json()) as WireDispute;
     expect(resolved.status).toBe("RESOLVED");
@@ -91,12 +98,14 @@ test.describe("Disputes API", () => {
     // The capture was refunded — a second refund attempt fails accordingly
     const refundAgain = await request.post(
       `${MOCK}/v2/payments/captures/${orderId.replace(/^ORD-/, "CAP-")}/refund`,
+      { headers: await authed(request) },
     );
     expect(refundAgain.status()).toBe(422);
 
     // Resolution is terminal
     const acceptAgain = await request.post(
       `${MOCK}/v1/customer/disputes/${disputeId}/accept-claim`,
+      { headers: await authed(request) },
     );
     expect(acceptAgain.status()).toBe(422);
   });
@@ -114,12 +123,16 @@ test.describe("Disputes API", () => {
 
     const adjudicate = await request.post(
       `${MOCK}/v1/customer/disputes/${disputeId}/adjudicate`,
-      { data: { adjudication_outcome: "SELLER_FAVOR" } },
+      {
+        headers: await authed(request),
+        data: { adjudication_outcome: "SELLER_FAVOR" },
+      },
     );
     expect(adjudicate.status()).toBe(204);
 
     const detail = await request.get(
       `${MOCK}/v1/customer/disputes/${disputeId}`,
+      { headers: await authed(request) },
     );
     const resolved = (await detail.json()) as WireDispute;
     expect(resolved.dispute_outcome?.outcome_code).toBe(
@@ -127,7 +140,9 @@ test.describe("Disputes API", () => {
     );
 
     // Seller won — the payment stays captured and refundable
-    const order = await request.get(`${MOCK}/v2/checkout/orders/${orderId}`);
+    const order = await request.get(`${MOCK}/v2/checkout/orders/${orderId}`, {
+      headers: await authed(request),
+    });
     expect(((await order.json()) as { status: string }).status).toBe(
       "COMPLETED",
     );
@@ -135,11 +150,17 @@ test.describe("Disputes API", () => {
     // Bad outcome values are rejected
     const bad = await request.post(
       `${MOCK}/v1/customer/disputes/${disputeId}/adjudicate`,
-      { data: { adjudication_outcome: "COIN_FLIP" } },
+      {
+        headers: await authed(request),
+        data: { adjudication_outcome: "COIN_FLIP" },
+      },
     );
     // Already resolved wins over validation here; unknown disputes 404
     expect([400, 422]).toContain(bad.status());
-    const missing = await request.get(`${MOCK}/v1/customer/disputes/PP-D-NOPE`);
+    const missing = await request.get(
+      `${MOCK}/v1/customer/disputes/PP-D-NOPE`,
+      { headers: await authed(request) },
+    );
     expect(missing.status()).toBe(404);
   });
 });
@@ -195,6 +216,7 @@ test.describe("Disputes page", () => {
     // refunds live on the capture.)
     const refund = await request.post(
       `${MOCK}/v2/payments/captures/${orderId.replace(/^ORD-/, "CAP-")}/refund`,
+      { headers: await authed(request) },
     );
     expect(refund.status()).toBe(422);
   });

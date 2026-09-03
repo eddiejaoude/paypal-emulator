@@ -5,6 +5,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * Money actions on the Orders page: capture, refund (with confirm),
@@ -19,6 +20,7 @@ async function createOrder(
   amount: string,
 ): Promise<string> {
   const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent,
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],

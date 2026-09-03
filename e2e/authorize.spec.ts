@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { authed } from "./support/api";
 
 /**
  * The AUTHORIZE intent flow: create → approve → authorize → capture or void,
@@ -13,6 +14,7 @@ async function createOrder(
   amount = "40.00",
 ): Promise<string> {
   const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+    headers: await authed(request),
     data: {
       intent,
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
@@ -28,7 +30,9 @@ async function approve(request: APIRequestContext, id: string): Promise<void> {
 }
 
 async function authorize(request: APIRequestContext, id: string) {
-  return request.post(`${MOCK}/v2/checkout/orders/${id}/authorize`);
+  return request.post(`${MOCK}/v2/checkout/orders/${id}/authorize`, {
+    headers: await authed(request),
+  });
 }
 
 test.describe("Authorize → capture → void", () => {
@@ -39,12 +43,13 @@ test.describe("Authorize → capture → void", () => {
     await approve(request, authOrder);
     const wrongCapture = await request.post(
       `${MOCK}/v2/checkout/orders/${authOrder}/capture`,
+      { headers: await authed(request) },
     );
     expect(wrongCapture.status()).toBe(422);
     const capBody = (await wrongCapture.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(capBody.details[0].issue).toBe("UNSUPPORTED_INTENT");
+    expect(capBody.details[0].issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
 
     const captureOrder = await createOrder(request, "CAPTURE");
     await approve(request, captureOrder);
@@ -53,7 +58,7 @@ test.describe("Authorize → capture → void", () => {
     const authBody = (await wrongAuthorize.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(authBody.details[0].issue).toBe("UNSUPPORTED_INTENT");
+    expect(authBody.details[0].issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
   });
 
   test("authorize requires buyer approval and is not repeatable", async ({
@@ -102,6 +107,7 @@ test.describe("Authorize → capture → void", () => {
 
     const capture = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/capture`,
+      { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
     const captureBody = (await capture.json()) as {
@@ -114,6 +120,7 @@ test.describe("Authorize → capture → void", () => {
     // The capture chains into the normal refund flow
     const refund = await request.post(
       `${MOCK}/v2/payments/captures/${captureBody.id}/refund`,
+      { headers: await authed(request) },
     );
     expect(refund.status()).toBe(201);
 
@@ -121,6 +128,7 @@ test.describe("Authorize → capture → void", () => {
     // is gone entirely
     const again = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/capture`,
+      { headers: await authed(request) },
     );
     expect(again.status()).toBe(422);
   });
@@ -133,16 +141,20 @@ test.describe("Authorize → capture → void", () => {
 
     const voided = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/void`,
+      { headers: await authed(request) },
     );
     expect(voided.status()).toBe(204);
 
     // The order reads VOIDED on the wire
-    const order = await request.get(`${MOCK}/v2/checkout/orders/${id}`);
+    const order = await request.get(`${MOCK}/v2/checkout/orders/${id}`, {
+      headers: await authed(request),
+    });
     expect(((await order.json()) as { status: string }).status).toBe("VOIDED");
 
     // Capturing or re-voiding a voided authorization fails
     const captureVoided = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/capture`,
+      { headers: await authed(request) },
     );
     expect(captureVoided.status()).toBe(422);
     const capBody = (await captureVoided.json()) as {
@@ -152,6 +164,7 @@ test.describe("Authorize → capture → void", () => {
 
     const voidAgain = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/void`,
+      { headers: await authed(request) },
     );
     expect(voidAgain.status()).toBe(422);
   });
@@ -163,10 +176,13 @@ test.describe("Authorize → capture → void", () => {
     await approve(request, id);
     await authorize(request, id);
     const authId = id.replace(/^ORD-/, "AUTH-");
-    await request.post(`${MOCK}/v2/payments/authorizations/${authId}/capture`);
+    await request.post(`${MOCK}/v2/payments/authorizations/${authId}/capture`, {
+      headers: await authed(request),
+    });
 
     const voided = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/void`,
+      { headers: await authed(request) },
     );
     expect(voided.status()).toBe(422);
     const body = (await voided.json()) as {
@@ -178,6 +194,7 @@ test.describe("Authorize → capture → void", () => {
   test("unknown authorizations 404", async ({ request }) => {
     const res = await request.post(
       `${MOCK}/v2/payments/authorizations/AUTH-NOPE/void`,
+      { headers: await authed(request) },
     );
     expect(res.status()).toBe(404);
   });
