@@ -1,6 +1,6 @@
 import { getApiLogs } from "@/lib/api-log-store";
 import { getMode } from "@/lib/env";
-import { CopyButton } from "@/components/dashboard/settings-copy";
+import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 
 /**
@@ -53,7 +53,7 @@ export default async function RequestsPage() {
             <code className="font-mono text-xs text-zinc-300">
               {envSnippet}
             </code>
-            <CopyButton text={envSnippet} label="Copy" />
+            <CopyButton text={envSnippet} label="Copy" size="md" />
           </div>
         </div>
       </div>
