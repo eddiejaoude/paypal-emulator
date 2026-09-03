@@ -35,4 +35,22 @@ test.describe("Settings & subscriptions pages", () => {
       page.getByText(/This will permanently delete/),
     ).not.toBeVisible();
   });
+
+  test("copy buttons report the real clipboard result", async ({
+    page,
+    context,
+  }) => {
+    // Chromium can actually grant this, so the assertion below is about the
+    // clipboard's contents — not about a label the button set optimistically.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/settings");
+
+    await page.getByRole("button", { name: "Copy cURL" }).click();
+
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toContain("curl -X POST");
+    expect(clip).toContain("/v1/oauth2/token");
+    expect(clip).toContain("grant_type=client_credentials");
+  });
 });
