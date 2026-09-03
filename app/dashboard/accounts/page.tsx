@@ -1,6 +1,11 @@
 import { getEnvironment } from "@/lib/env";
 import { IconExternal } from "@/components/ui/icons";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("accounts") };
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 //
 // PayPal has no public REST endpoint for listing sandbox test accounts —

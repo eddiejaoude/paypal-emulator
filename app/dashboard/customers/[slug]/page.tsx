@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
@@ -67,6 +68,17 @@ function getLastActive(
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
+
+/**
+ * The slug IS the customer's email — the page decodes the same value for its
+ * <h1> — so the tab can name the customer without a second read (#7).
+ */
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  return { title: `Customer ${decodeURIComponent(slug)}` };
+}
 
 export default async function CustomerDetailPage({ params }: PageProps) {
   const { slug } = await params;

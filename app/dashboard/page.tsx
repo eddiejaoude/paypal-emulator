@@ -24,6 +24,11 @@ import {
 import type { CurrencyBreakdown } from "@/types";
 import { paypalIdFor } from "@/types";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("overview") };
+
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
 function IconDollar() {

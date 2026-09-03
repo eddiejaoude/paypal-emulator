@@ -2,6 +2,11 @@ import { getMode, getMockPublicUrl, getForwardUrl } from "@/lib/env";
 import { getTunnelState } from "@/lib/tunnel";
 import { ConnectWizard } from "@/components/dashboard/connect-wizard";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("connect") };
+
 // The tunnel webhook id lives in server memory — never prerender it stale.
 export const dynamic = "force-dynamic";
 

@@ -3,6 +3,11 @@ import { isOffline } from "@/lib/env";
 import { hasSyncedTransactions } from "@/lib/sync-store";
 import { PaymentsClient } from "@/components/dashboard/payments-client";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("payments") };
+
 const PAGE_SIZE = 50;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

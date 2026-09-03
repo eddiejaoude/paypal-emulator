@@ -2,6 +2,11 @@ import { getHealthChecks } from "@/lib/paypal";
 import type { HealthCheck, HealthStatus } from "@/types";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("health") };
+
 // ─── Icons (local — not shared) ──────────────────────────────────────────────
 
 function IconPass() {

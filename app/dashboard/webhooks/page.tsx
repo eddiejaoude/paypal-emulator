@@ -15,6 +15,11 @@ import {
   WEBHOOK_HEALTH_WINDOW,
 } from "@/lib/webhook-health";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("webhooks") };
+
 const PAGE_SIZE = 20;
 
 export default async function WebhooksPage({

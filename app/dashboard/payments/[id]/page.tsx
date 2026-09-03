@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
@@ -57,6 +58,19 @@ const TIMELINE_DETAIL: Record<PaymentTimelineEvent["type"], string> = {
 };
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
+
+/**
+ * The tab names the payment rather than the section (#7): with three detail
+ * pages open, "Payments · PayPal Studio" three times tells the developer
+ * nothing. The route id IS the identifier the page keys off, so this needs no
+ * read of its own.
+ */
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  return { title: `Payment ${id}` };
+}
 
 export default async function PaymentDetailPage({ params }: PageProps) {
   const { id } = await params;
