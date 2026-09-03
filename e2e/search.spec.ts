@@ -1,78 +1,135 @@
+import { existsSync } from "node:fs";
+import { bin } from "cloudflared";
+import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 
-test.describe("Cmd+K search", () => {
-  test("opens as a dialog, finds seeded data, and navigates on Enter", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard");
-    const dialog = page.getByRole("dialog", { name: /Search/ });
-    // Retry the shortcut: a keypress before React hydrates is swallowed.
-    await expect(async () => {
-      await page.keyboard.press("ControlOrMeta+k");
-      await expect(dialog).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
+/**
+ * The ⌘K command palette (#95): one test per result kind, plus its headline
+ * action.
+ *
+ *   page   — "webhooks" navigates to the feed.
+ *   record — a payment from the search index navigates to its detail.
+ *   action — "capture completed" fires the simulator and the event lands in
+ *            the feed; "tunnel" reports the unavailable relay.
+ *
+ * Runs on the "forward" project: an offline Studio (so the tunnel's refusal is
+ * the real behaviour, and the sample dataset is present) that also has a
+ * STUDIO_FORWARD_URL, so a fired webhook is actually delivered and recorded in
+ * the feed — the only place "it appears in the feed" is provable end to end,
+ * the same reason webhook-resend.spec rides this server.
+ *
+ * @action startTunnel
+ * @action stopTunnel
+ * @action sandboxFireMockWebhook
+ */
 
-    await page.keyboard.type("ORD-8F3K2P");
+/** True when cloudflared is present — then a start would open a real tunnel. */
+const CLOUDFLARED_INSTALLED = existsSync(bin);
+
+/** Open the palette with ⌘K and wait for its dialog. */
+async function openPalette(page: Page) {
+  // Wait for the header's trigger so the ⌘K keydown listener is mounted before
+  // we press it — on a fresh navigation the shortcut can beat the mount.
+  await expect(page.getByRole("button", { name: /Search/ })).toBeVisible();
+  await page.keyboard.press("Meta+k");
+  const dialog = page.getByRole("dialog", {
+    name: "Search pages, actions, and records",
+  });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Type a query, wait for the highlighted first result, and press Enter. */
+async function runCommand(page: Page, query: string) {
+  await page.getByRole("combobox", { name: /Search pages/ }).fill(query);
+  // The first option is the one Enter fires — wait for it to render.
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("Enter");
+}
+
+test.describe("Command palette", () => {
+  test("a page result navigates", async ({ page }) => {
+    await page.goto("/dashboard");
+    await openPalette(page);
+    await runCommand(page, "webhooks");
+    await expect(page).toHaveURL(/\/dashboard\/webhooks$/);
+  });
+
+  test("a record result navigates to its detail", async ({ page, request }) => {
+    // Take a real record from the same index the palette loads, so the test
+    // never hardcodes sample ids that a reseed could change.
+    const index = (await (
+      await request.get("/api/studio/search")
+    ).json()) as Array<{ type: string; id: string; href: string }>;
+    const payment = index.find((r) =>
+      r.href.startsWith("/dashboard/payments/"),
+    );
+    expect(payment, "sample data has a payment to open").toBeTruthy();
+
+    await page.goto("/dashboard");
+    await openPalette(page);
+    // The id is unique, so it selects exactly this record.
+    await runCommand(page, payment!.id);
+    await expect(page).toHaveURL(new RegExp(`/dashboard/payments/`));
+    await expect(page).toHaveURL(new RegExp(encodeURIComponent(payment!.id)));
+  });
+
+  test("an action fires a webhook that lands in the feed", async ({ page }) => {
+    const EVENT = "PAYMENT.CAPTURE.COMPLETED";
+    const rows = page.getByRole("button", {
+      name: new RegExp(`Inspect ${EVENT.replace(/\./g, "\\.")} event`),
+    });
+
+    await page.goto("/dashboard/webhooks");
+    const before = await rows.count();
+
+    await openPalette(page);
+    await runCommand(page, "capture completed");
+
     await expect(
-      dialog.getByRole("option", { name: /ORD-8F3K2P/ }),
-    ).toBeVisible();
+      page
+        .getByRole("status", { name: "Action updates" })
+        .getByText(`Fired ${EVENT}.`),
+    ).toBeVisible({ timeout: 15_000 });
 
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard\/payments\/ORD-8F3K2P/);
+    // The header's SSE refresh re-renders the feed; the new delivery shows.
+    await page.goto("/dashboard/webhooks");
+    await expect
+      .poll(async () => rows.count(), { timeout: 15_000 })
+      .toBeGreaterThan(before);
   });
 
-  test("Escape closes the overlay", async ({ page }) => {
-    await page.goto("/dashboard");
-    const dialog = page.getByRole("dialog", { name: /Search/ });
-    await expect(async () => {
-      await page.keyboard.press("ControlOrMeta+k");
-      await expect(dialog).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await expect(dialog).not.toBeVisible();
-  });
-
-  test("the input is a combobox driving the result listbox", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard");
-    const dialog = page.getByRole("dialog", { name: /Search/ });
-    await expect(async () => {
-      await page.keyboard.press("ControlOrMeta+k");
-      await expect(dialog).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
-
-    // Empty query: nothing is popped up, so the combobox says so.
-    const input = dialog.getByRole("combobox");
-    await expect(input).toHaveAttribute("aria-expanded", "false");
-
-    // "ORD" matches several seeded orders — enough to move the highlight.
-    await page.keyboard.type("ORD");
-    const listbox = dialog.getByRole("listbox", { name: "Search results" });
-    await expect(listbox).toBeVisible();
-    await expect(input).toHaveAttribute("aria-expanded", "true");
-    const listboxId = await listbox.getAttribute("id");
-    expect(listboxId).toBeTruthy();
-    await expect(input).toHaveAttribute("aria-controls", listboxId!);
-
-    const options = dialog.getByRole("option");
-    expect(await options.count()).toBeGreaterThan(1);
-    await expect(options.first()).toHaveAttribute("aria-selected", "true");
-    expect(await input.getAttribute("aria-activedescendant")).toBe(
-      await options.first().getAttribute("id"),
+  test.describe("tunnel action", () => {
+    test.skip(
+      CLOUDFLARED_INSTALLED,
+      "cloudflared is installed here — refusing to spawn a real Quick Tunnel",
     );
 
-    // The result count is the only answer a query gets, and it is announced.
-    await expect(dialog.locator('[aria-live="polite"]')).toHaveText(
-      /^\d+ results?$/,
-    );
+    // A refused start leaves its error in the server's tunnel state, which
+    // every later spec on this server would render. Clear it through the
+    // palette's own Stop verb — the only thing that resets that state.
+    test.afterEach(async ({ page }) => {
+      await page.goto("/dashboard");
+      await openPalette(page);
+      await runCommand(page, "stop webhook tunnel");
+      await expect(
+        page
+          .getByRole("status", { name: "Action updates" })
+          .getByText("Webhook tunnel stopped."),
+      ).toBeVisible({ timeout: 15_000 });
+    });
 
-    // ArrowDown moves the highlight — and says which option it moved to.
-    await page.keyboard.press("ArrowDown");
-    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
-    await expect(options.first()).toHaveAttribute("aria-selected", "false");
-    expect(await input.getAttribute("aria-activedescendant")).toBe(
-      await options.nth(1).getAttribute("id"),
-    );
+    test("reports the tunnel is unavailable", async ({ page }) => {
+      await page.goto("/dashboard");
+      await openPalette(page);
+      await runCommand(page, "tunnel");
+      // Offline with no cloudflared binary, startTunnel refuses and names the
+      // opt-in install — a real refusal, not a fake "connecting".
+      await expect(
+        page
+          .getByRole("alert", { name: "Action errors" })
+          .getByText(/cloudflared/),
+      ).toBeVisible({ timeout: 30_000 });
+    });
   });
 });

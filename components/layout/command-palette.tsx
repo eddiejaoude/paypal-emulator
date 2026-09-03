@@ -10,7 +10,7 @@ import {
   type CommandActionDef,
   type StudioMode,
 } from "@/lib/command-actions";
-import { useToast } from "@/components/ui/toast";
+import { useToast, type ToastLink } from "@/components/ui/toast";
 import type { SandboxResource, SandboxResult } from "@/app/actions/sandbox";
 import { startTunnel, stopTunnel } from "@/app/actions/tunnel";
 import { startPollingAction, stopPollingAction } from "@/app/actions/poller";
@@ -178,10 +178,12 @@ function recordItems(records: SearchItem[]): PaletteItem[] {
 
 // ─── Running an action ─────────────────────────────────────────────────────────
 
-/** The normalised result the palette toasts. */
+/** The normalised result the palette toasts, optionally with a destination. */
 interface ActionOutcome {
   ok: boolean;
   message: string;
+  /** Where the action's result lives, surfaced as a toast link (#114). */
+  link?: ToastLink;
 }
 
 /** Success/failure of a SandboxResult, with its headline. */
@@ -280,10 +282,17 @@ async function runCommandAction(
         params.intent,
       );
       const orderId = result.meta?.orderId;
-      return sandboxOutcome(
+      const outcome = sandboxOutcome(
         result,
         orderId ? `Order created — ${orderId}` : "Order created.",
       );
+      if (outcome.ok && orderId) {
+        outcome.link = {
+          href: `/dashboard/payments/${encodeURIComponent(orderId)}`,
+          label: "View order",
+        };
+      }
+      return outcome;
     }
     case "sandboxFireMockWebhook": {
       const eventType =
@@ -292,7 +301,11 @@ async function runCommandAction(
         eventType,
         resourceForEvent(eventType, records),
       );
-      return sandboxOutcome(result, `Fired ${eventType}.`);
+      const fired = sandboxOutcome(result, `Fired ${eventType}.`);
+      if (fired.ok) {
+        fired.link = { href: "/dashboard/webhooks", label: "View feed" };
+      }
+      return fired;
     }
     case "runJourneyAction": {
       const journeyId =
@@ -302,6 +315,7 @@ async function runCommandAction(
         ? {
             ok: true,
             message: `Journey complete: ${result.steps.length} steps.`,
+            link: { href: "/dashboard/webhooks", label: "View feed" },
           }
         : { ok: false, message: result.error ?? "Journey failed." };
     }
@@ -317,6 +331,7 @@ async function runCommandAction(
       return {
         ok: true,
         message: `Catalog applied — ${result.applied?.length ?? 0} change(s).`,
+        link: { href: "/dashboard/catalog", label: "View catalog" },
       };
     }
   }
@@ -377,7 +392,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       runCommandAction(def, records ?? [])
         .then((outcome) =>
           outcome.ok
-            ? toast.success(outcome.message)
+            ? toast.success(outcome.message, { link: outcome.link })
             : toast.error(outcome.message),
         )
         .catch((err: unknown) =>
