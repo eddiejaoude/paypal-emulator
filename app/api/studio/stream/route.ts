@@ -19,6 +19,21 @@ export async function GET(): Promise<Response> {
   let onEvent: (() => void) | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
 
+  /**
+   * Release everything this connection holds. Idempotent, and called from
+   * every path that ends the stream — cancel() when the tab goes away, and
+   * both enqueue failures, which fire when the client is already gone but
+   * cancel() has not (or will never) run. Without it those two paths left
+   * the bus listeners attached, and the bus caps at 50.
+   */
+  const close = (): void => {
+    clearInterval(heartbeat);
+    if (!onEvent) return;
+    eventBus.off(WEBHOOK_RECEIVED, onEvent);
+    eventBus.off(REFRESH_UI, onEvent);
+    onEvent = undefined;
+  };
+
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(encoder.encode(": connected\n\n"));
@@ -28,6 +43,7 @@ export async function GET(): Promise<Response> {
           controller.enqueue(encoder.encode("data: webhook\n\n"));
         } catch {
           /* client already disconnected */
+          close();
         }
       };
 
@@ -36,20 +52,14 @@ export async function GET(): Promise<Response> {
         try {
           controller.enqueue(encoder.encode(": ping\n\n"));
         } catch {
-          clearInterval(heartbeat);
+          close();
         }
       }, 15_000);
 
       eventBus.on(WEBHOOK_RECEIVED, onEvent);
       eventBus.on(REFRESH_UI, onEvent);
     },
-    cancel() {
-      clearInterval(heartbeat);
-      if (onEvent) {
-        eventBus.off(WEBHOOK_RECEIVED, onEvent);
-        eventBus.off(REFRESH_UI, onEvent);
-      }
-    },
+    cancel: close,
   });
 
   return new Response(stream, {
