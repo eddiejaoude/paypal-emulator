@@ -1,22 +1,40 @@
 import { getSyncRuns, getAllSyncMeta } from "@/lib/sync-store";
-import type { SyncRun, SyncDataType } from "@/lib/sync-store";
+import type { SyncRun, SyncDataType, SyncRunCounts } from "@/lib/sync-store";
 import { fmtDateTimeFull, fmtDuration } from "@/lib/format";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow } from "@/components/ui/empty-state";
 
-const DATA_TYPE_LABELS: Record<SyncDataType, string> = {
+const COUNT_LABELS: Record<keyof SyncRunCounts, string> = {
   transactions: "Transactions",
   plans: "Plans",
   webhook_endpoints: "Webhook endpoints",
   webhook_events: "Webhook events",
+  removed: "Rows removed",
 };
+
+/**
+ * The four data types, in the order they are written. `removed` is not one of
+ * them — it is a deletion, and it is chipped separately below.
+ */
+const DATA_TYPES: SyncDataType[] = [
+  "transactions",
+  "plans",
+  "webhook_endpoints",
+  "webhook_events",
+];
 
 // ─── Run row ─────────────────────────────────────────────────────────────────
 
 function RunRow({ run }: { run: SyncRun }) {
   const isMock = run.kind === "mock_load";
-  const total = Object.values(run.counts).reduce((s, n) => s + (n ?? 0), 0);
-  const hasReal = !isMock && Object.keys(run.counts).length > 0;
+  const written = DATA_TYPES.map((type) => [type, run.counts[type]] as const)
+    .filter((entry): entry is [SyncDataType, number] => entry[1] !== undefined)
+    .map(([type, count]) => ({ type, count }));
+  // Rows this run DELETED, counted apart from the ones it wrote: folding a
+  // deletion into "Total" would report it as data pulled.
+  const removed = run.counts.removed ?? 0;
+  const total = written.reduce((sum, entry) => sum + entry.count, 0);
+  const hasReal = written.length > 0 && !isMock;
 
   return (
     <tr className="transition-colors hover:bg-zinc-800/40">
@@ -57,19 +75,25 @@ function RunRow({ run }: { run: SyncRun }) {
           </span>
         ) : run.success && hasReal ? (
           <div className="flex flex-wrap gap-2">
-            {(Object.entries(run.counts) as [SyncDataType, number][]).map(
-              ([type, count]) => (
-                <span
-                  key={type}
-                  className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
-                >
-                  {DATA_TYPE_LABELS[type]}: {count}
-                </span>
-              ),
-            )}
+            {written.map(({ type, count }) => (
+              <span
+                key={type}
+                className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
+              >
+                {COUNT_LABELS[type]}: {count}
+              </span>
+            ))}
             <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
               Total: {total}
             </span>
+            {removed > 0 && (
+              <span
+                className="rounded border border-amber-900/50 bg-amber-950/40 px-2 py-0.5 font-mono text-xs text-amber-400"
+                title="Stored payment rows this sync deleted and did not write back — usually because the sync window no longer covers them."
+              >
+                {COUNT_LABELS.removed}: {removed}
+              </span>
+            )}
           </div>
         ) : run.success ? (
           <span className="font-mono text-xs text-zinc-400">—</span>
@@ -142,7 +166,7 @@ export default async function SyncHistoryPage() {
               className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
             >
               <p className="text-xs text-zinc-400">
-                {DATA_TYPE_LABELS[m.dataType]}
+                {COUNT_LABELS[m.dataType]}
               </p>
               <p className="mt-1 font-mono text-xl font-semibold text-zinc-50">
                 {m.recordCount.toLocaleString()}

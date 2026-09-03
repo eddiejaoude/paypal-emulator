@@ -35,7 +35,6 @@
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { relative } from "node:path";
 import { tmpdir } from "node:os";
 import { toUtcIso, transactionRowKey } from "@/lib/payment-key";
 
@@ -55,7 +54,7 @@ vi.mock("@/lib/paypal-http", () => ({
 }));
 
 const dir = mkdtempSync(`${tmpdir()}/studio-txn-search-`);
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 
 // Imported AFTER the env var is set — lib/db resolves its path at load.
 const apiPromise = import("@/lib/paypal-api");

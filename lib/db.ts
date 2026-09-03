@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   type DbEnv,
   adoptLegacyState,
+  dataDir,
   envForDataSource,
   resolveDbEnv,
 } from "./state-store";
@@ -29,9 +30,9 @@ import {
  * still written to sandbox.db, not misfiled or dropped.
  */
 
-// STUDIO_DATA_DIR overrides the storage location — the e2e suite uses it so
-// tests run against a throwaway directory instead of the developer's data.
-const DATA_DIR = join(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
+// One definition of where the data lives, shared with the state file —
+// see dataDir() in lib/state-store.
+const DATA_DIR = dataDir();
 
 const ALL_ENVS: DbEnv[] = ["offline", "sandbox", "live"];
 

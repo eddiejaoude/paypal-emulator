@@ -32,6 +32,7 @@ import {
   getDataSource,
   setDataSource,
   type SyncDataType,
+  type SyncRunCounts,
 } from "@/lib/sync-store";
 import { forcedOfflineByEnv, getEnvironment } from "@/lib/env";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
@@ -41,7 +42,7 @@ import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 export interface SyncResult {
   success: boolean;
   error?: string;
-  counts?: Partial<Record<SyncDataType, number>>;
+  counts?: SyncRunCounts;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -120,10 +121,11 @@ export async function syncAll(): Promise<SyncResult> {
       fetchPayPalWebhookEvents(token),
     ]);
 
-    await Promise.all([
-      replacePayments(transactions).then(() =>
-        setSyncMeta("transactions", transactions.length),
-      ),
+    const [{ removed }] = await Promise.all([
+      replacePayments(transactions).then(async (result) => {
+        await setSyncMeta("transactions", transactions.length);
+        return result;
+      }),
       replacePlans(plans).then(() => setSyncMeta("plans", plans.length)),
       replaceWebhookEndpoints(endpoints).then(() =>
         setSyncMeta("webhook_endpoints", endpoints.length),
@@ -131,11 +133,15 @@ export async function syncAll(): Promise<SyncResult> {
       setSyncMeta("webhook_events", events.length),
     ]);
 
-    const counts = {
+    const counts: SyncRunCounts = {
       transactions: transactions.length,
       plans: plans.length,
       webhook_endpoints: endpoints.length,
       webhook_events: events.length,
+      // Only when it happened: a sync that dropped stored rows — narrowing
+      // the window is the usual cause — says so in the run history instead
+      // of reporting the write and staying quiet about the deletion.
+      ...(removed > 0 && { removed }),
     };
 
     // Record this sync run in history
@@ -205,21 +211,25 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
     switch (type) {
       case "transactions": {
         const items = await fetchPayPalTransactions(token, days);
-        await replacePayments(items);
+        const { removed } = await replacePayments(items);
         await setSyncMeta("transactions", items.length);
+        const counts: SyncRunCounts = {
+          transactions: items.length,
+          ...(removed > 0 && { removed }),
+        };
         await addSyncRun({
           id: runId,
           startedAt,
           finishedAt: new Date().toISOString(),
           success: true,
           error: null,
-          counts: { transactions: items.length },
+          counts,
           kind: "sync",
         });
         revalidatePath("/dashboard/payments");
         revalidatePath("/dashboard");
         eventBus.emit(REFRESH_UI);
-        return { success: true, counts: { transactions: items.length } };
+        return { success: true, counts };
       }
       case "plans": {
         const items = await fetchPayPalPlans(token);

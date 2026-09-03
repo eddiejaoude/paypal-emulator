@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { parseEnum } from "./row-parse";
 import type {
   Dispute,
   DisputeOutcome,
@@ -37,15 +38,6 @@ const DISPUTE_OUTCOMES: readonly DisputeOutcome[] = [
   "RESOLVED_BUYER_FAVOUR",
   "RESOLVED_SELLER_FAVOUR",
 ];
-
-function parseEnum<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-  fallback: T,
-): T {
-  const s = String(value);
-  return (allowed as readonly string[]).includes(s) ? (s as T) : fallback;
-}
 
 export function isDisputeReason(value: unknown): value is DisputeReason {
   return (

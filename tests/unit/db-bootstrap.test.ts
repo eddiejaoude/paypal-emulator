@@ -15,14 +15,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-bootstrap-`);
-// lib/db.ts joins STUDIO_DATA_DIR onto cwd, so hand it a relative path.
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 // No credentials → the current environment resolves to the offline file, which
 // is the one seeded with a legacy table below.
 delete process.env.PAYPAL_CLIENT_ID;

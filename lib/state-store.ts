@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 /**
  * Shared, cross-environment state — the one thing that must live OUTSIDE the
@@ -24,9 +24,24 @@ import { join } from "node:path";
  * The functions stay async to preserve their previous (DB-backed) signatures.
  */
 
-// STUDIO_DATA_DIR overrides the storage location — the e2e suite uses it so
-// tests run against a throwaway directory instead of the developer's data.
-const DATA_DIR = join(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
+/**
+ * The directory every piece of Studio's local state lives in — the
+ * per-environment SQLite files and this state file.
+ *
+ * STUDIO_DATA_DIR overrides it: the e2e suite points it at a throwaway
+ * directory so tests never touch the developer's data. RESOLVED, not joined,
+ * so an absolute override is honoured as given — `join(cwd, "/tmp/x")` yields
+ * `<cwd>/tmp/x`, which silently wrote into the repo and forced every unit
+ * test to pass its temp directory through `relative()` first.
+ *
+ * One definition, exported, because lib/db.ts needs the same answer: two
+ * copies of this line is two chances to disagree about where the data is.
+ */
+export function dataDir(): string {
+  return resolve(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
+}
+
+const DATA_DIR = dataDir();
 const STATE_FILE = join(DATA_DIR, "state.json");
 
 /** Which environment's data a database file holds. Also the DB file basename. */

@@ -9,13 +9,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { relative } from "node:path";
 import { tmpdir } from "node:os";
 import type { Order, PaymentTransaction } from "@/types";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-unit-`);
-// lib/db.ts joins STUDIO_DATA_DIR onto cwd, so hand it a relative path.
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 
 // Import AFTER the env var is set — lib/db resolves its path at module load.
 const storePromise = import("@/lib/sync-store");

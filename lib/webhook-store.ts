@@ -10,6 +10,7 @@ import {
 } from "./webhook-policy";
 import { isMockEvent, MOCK_EVENT_ID_PREFIX } from "./webhook-health";
 import { parseEnum, parseJson } from "./row-parse";
+import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
 import { extractEventRefs } from "./event-mapping";
 
 /**
@@ -302,18 +303,37 @@ function eventInsertArgs(event: ReceivedEvent) {
   ];
 }
 
+/** One INSERT OR REPLACE for a received event, shared by both writers. */
+function eventUpsert(event: ReceivedEvent) {
+  return {
+    sql: `INSERT OR REPLACE INTO webhook_events
+            ${INSERT_COLUMNS}
+          VALUES ${INSERT_PLACEHOLDERS}`,
+    args: eventInsertArgs(event),
+  };
+}
+
 /**
  * Insert or replace a received event. Used by the emulator and the sample-data
  * seeder, where re-running intentionally refreshes the fixed-id sample rows.
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
-  await db.execute({
-    sql: `INSERT OR REPLACE INTO webhook_events
-            ${INSERT_COLUMNS}
-          VALUES ${INSERT_PLACEHOLDERS}`,
-    args: eventInsertArgs(event),
-  });
+  await db.execute(eventUpsert(event));
+}
+
+/**
+ * Insert or replace many events in ONE transaction — the sample-data seeder,
+ * which writes a dozen fixed-id rows on every offline reload and used to pay
+ * a separate round trip for each.
+ *
+ * One transaction also means the sample set lands whole: a reader can no
+ * longer catch the feed halfway through a reload.
+ */
+export async function addEvents(events: ReceivedEvent[]): Promise<void> {
+  if (events.length === 0) return;
+  const db = await getDb();
+  await db.batch(events.map(eventUpsert), "write");
 }
 
 /**
@@ -329,13 +349,15 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
  * carries the id.
  */
 export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
+  if (!eventId) return false;
   const db = await getDb();
-  // PayPal event ids are [A-Z0-9-]; strip LIKE wildcards defensively anyway.
-  const clean = eventId.replace(/[%_]/g, "");
-  if (!clean) return false;
+  // PayPal event ids are [A-Z0-9-], but the id arrives over the wire: any
+  // wildcard in it is ESCAPED rather than stripped, so the query answers the
+  // question that was asked instead of a looser one.
   const result = await db.execute({
-    sql: `SELECT 1 FROM webhook_events WHERE id = ? OR raw_body LIKE ? LIMIT 1`,
-    args: [clean, `%"id":"${clean}"%`],
+    sql: `SELECT 1 FROM webhook_events
+           WHERE id = ? OR raw_body LIKE ? ${LIKE_ESCAPE} LIMIT 1`,
+    args: [eventId, likeContains(`"id":"${eventId}"`)],
   });
   return result.rows.length > 0;
 }
@@ -437,9 +459,11 @@ export async function getEventsPage(opts: {
   excludeMockSeeds?: boolean;
 }): Promise<ReceivedEventSummary[]> {
   const db = await getDb();
-  const where = opts.excludeMockSeeds ? `WHERE id NOT LIKE ?` : "";
+  const where = opts.excludeMockSeeds
+    ? `WHERE id NOT LIKE ? ${LIKE_ESCAPE}`
+    : "";
   const args: (string | number)[] = opts.excludeMockSeeds
-    ? [`${MOCK_EVENT_ID_PREFIX}%`]
+    ? [likeStartsWith(MOCK_EVENT_ID_PREFIX)]
     : [];
   args.push(opts.limit, opts.offset ?? 0);
   const result = await db.execute({
@@ -486,7 +510,7 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
   const result = await db.execute({
     sql: `WITH d AS (
             SELECT type,
-                   id NOT LIKE ? AS is_real,
+                   id NOT LIKE ? ${LIKE_ESCAPE} AS is_real,
                    forwarded,
                    attempts,
                    forward_block_reason,
@@ -506,7 +530,7 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
                           THEN received_at END) AS last_accepted
           FROM d
           GROUP BY type`,
-    args: [`${MOCK_EVENT_ID_PREFIX}%`],
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
   });
   return result.rows.map((row) => ({
     type: String(row.type),
@@ -525,8 +549,9 @@ export async function countEvents(excludeMockSeeds = false): Promise<number> {
   const db = await getDb();
   const result = excludeMockSeeds
     ? await db.execute({
-        sql: `SELECT COUNT(*) AS count FROM webhook_events WHERE id NOT LIKE ?`,
-        args: [`${MOCK_EVENT_ID_PREFIX}%`],
+        sql: `SELECT COUNT(*) AS count FROM webhook_events
+               WHERE id NOT LIKE ? ${LIKE_ESCAPE}`,
+        args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
       })
     : await db.execute(`SELECT COUNT(*) AS count FROM webhook_events`);
   return Number(result.rows[0]?.count ?? 0);
@@ -593,8 +618,8 @@ export async function getEventCount(): Promise<number> {
 export async function clearSampleEvents(): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `DELETE FROM webhook_events WHERE id LIKE ?`,
-    args: [`${MOCK_EVENT_ID_PREFIX}%`],
+    sql: `DELETE FROM webhook_events WHERE id LIKE ? ${LIKE_ESCAPE}`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
   });
 }
 
@@ -690,14 +715,13 @@ export async function countBlockedEvents(): Promise<number> {
 export async function findEventsByPayloadId(
   eventId: string,
 ): Promise<ReceivedEvent[]> {
-  const clean = eventId.replace(/[%_]/g, "");
-  if (!clean) return [];
+  if (!eventId) return [];
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT * FROM webhook_events
-           WHERE id = ? OR raw_body LIKE ?
+           WHERE id = ? OR raw_body LIKE ? ${LIKE_ESCAPE}
            ORDER BY received_at ASC`,
-    args: [clean, `%"id":"${clean}"%`],
+    args: [eventId, likeContains(`"id":"${eventId}"`)],
   });
   const matches: ReceivedEvent[] = [];
   for (const row of result.rows) {
