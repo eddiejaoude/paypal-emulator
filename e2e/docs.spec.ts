@@ -77,17 +77,25 @@ test.describe("Docs", () => {
  * which scrolled the whole document sideways (scrollWidth 501 against a 390
  * viewport) and squeezed the article into a ~150px column. Below `md` the
  * sidebar is gone and its links live in a disclosure above the article.
+ *
+ * The disclosure is addressed by test id throughout: a bare `details` locator
+ * would go ambiguous the first time an MDX page uses `<details>` in its own
+ * content, which is a reasonable thing for docs to do.
  */
 test.describe("Docs on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  const HOOK = "docs-nav-disclosure";
 
   for (const path of ["/docs", "/docs/webhooks"]) {
     test(`${path} does not scroll the document sideways`, async ({ page }) => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-      // The desktop sidebar must be out of the layout, not merely narrow.
+      // The desktop sidebar must be out of the layout, not merely narrow, and
+      // the disclosure above the article has to stand in for it.
       await expect(page.locator("aside")).toBeHidden();
+      await expect(page.getByTestId(HOOK)).toBeVisible();
 
       const { scrollWidth, innerWidth } = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
@@ -104,7 +112,7 @@ test.describe("Docs on a phone", () => {
 
   test("the nav is reachable through the disclosure", async ({ page }) => {
     await page.goto("/docs");
-    const disclosure = page.locator("details");
+    const disclosure = page.getByTestId(HOOK);
     const summary = disclosure.locator("summary");
 
     await expect(summary).toHaveText("Documentation menu");
@@ -124,7 +132,7 @@ test.describe("Docs on a phone", () => {
 
   test("the disclosure is keyboard operable", async ({ page }) => {
     await page.goto("/docs");
-    const disclosure = page.locator("details");
+    const disclosure = page.getByTestId(HOOK);
     const summary = disclosure.locator("summary");
 
     await summary.focus();

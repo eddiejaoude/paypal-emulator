@@ -95,6 +95,7 @@ function Disclosure() {
 
   return (
     <details
+      data-testid="docs-nav-disclosure"
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
       className="border-b border-zinc-800 md:hidden"
