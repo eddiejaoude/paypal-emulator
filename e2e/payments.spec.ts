@@ -147,13 +147,18 @@ test.describe("Payments", () => {
 
     // Both ids are on the page, each behind a label naming whose it is.
     await expect(page.getByText("PayPal transaction ID")).toBeVisible();
-    await expect(page.getByText("Studio row key")).toBeVisible();
+    // exact: the copy control beside it is named "Copy Studio row key".
+    await expect(
+      page.getByText("Studio row key", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText(rowKey, { exact: true })).toBeVisible();
 
     // A pre-row-key link — the bare transaction_id — still resolves while it
     // identifies exactly one row.
     await page.goto("/dashboard/payments/7AB12345CD6789012");
-    await expect(page.getByText("Studio row key")).toBeVisible();
+    await expect(
+      page.getByText("Studio row key", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText(rowKey, { exact: true })).toBeVisible();
   });
 
@@ -181,5 +186,62 @@ test.describe("Payments", () => {
     await page.goto(`/dashboard/payments/${id}`);
     await expect(page.getByText("Intent", { exact: true })).toBeVisible();
     await expect(page.getByText("AUTHORIZE").first()).toBeVisible();
+  });
+
+  test("a page past the last one says so, instead of claiming there are none", async ({
+    page,
+  }) => {
+    // ?page=99 has no rows, but the integration plainly HAS payments — the
+    // first-run "create one from the Sandbox" state would send the developer
+    // off to fix a problem they don't have.
+    await page.goto("/dashboard/payments?page=99");
+    await expect(
+      page.getByText(
+        /Page 99 doesn't exist — there are \d+ payments? across \d+ pages?\./,
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("No payments yet.")).toHaveCount(0);
+    await expect(page.getByText("No payments match your filters.")).toHaveCount(
+      0,
+    );
+
+    // The way out is on the state itself, and it lands on real rows.
+    await page.getByRole("link", { name: "Go to page 1" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/payments$/);
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+  });
+
+  test("an out-of-range page keeps its filters on the way back", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payments?q=ORD-8F3K2P&page=42");
+    await expect(page.getByText(/Page 42 doesn't exist/)).toBeVisible();
+    await page.getByRole("link", { name: "Go to page 1" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/payments\?q=ORD-8F3K2P$/);
+    await expect(
+      page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("a reversed date range says so, rather than looking like no matches", async ({
+    page,
+  }) => {
+    // from later than to can never match anything — the generic no-match copy
+    // sends the developer looking for missing data instead of at their dates.
+    await page.goto("/dashboard/payments?from=2025-06-01&to=2025-01-01");
+    await expect(page.getByText("The date range is reversed.")).toBeVisible();
+    await expect(
+      page.getByText(/“From” \(2025-06-01\) is later than “to” \(2025-01-01\)/),
+    ).toBeVisible();
+    await expect(page.getByText("No payments match your filters.")).toHaveCount(
+      0,
+    );
+
+    // A range the right way round is the ordinary no-match state again.
+    await page.goto("/dashboard/payments?from=2020-01-01&to=2020-01-02");
+    await expect(
+      page.getByText("No payments match your filters."),
+    ).toBeVisible();
+    await expect(page.getByText("The date range is reversed.")).toHaveCount(0);
   });
 });

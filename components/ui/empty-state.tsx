@@ -16,7 +16,8 @@ export function EmptyRow({
 }: {
   colSpan: number;
   message: string;
-  hint?: string;
+  /** A node, not just a string: some hints carry the way out as a link. */
+  hint?: React.ReactNode;
 }) {
   return (
     <tr>
@@ -33,7 +34,7 @@ export function EmptyPanel({
   hint,
 }: {
   message: string;
-  hint?: string;
+  hint?: React.ReactNode;
 }) {
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-12 text-center">
