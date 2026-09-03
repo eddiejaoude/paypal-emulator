@@ -74,6 +74,34 @@ and doesn't expose helps you judge what matters:
   redeliveries forward exactly once; a crash between promotion and forward
   leaves a verified, unforwarded row visible in the UI rather than risking a
   silent double delivery.
+- **One stored delivery per PayPal event, enforced by the database.** The
+  dedupe key is the event id inside the body — the identifier PayPal
+  documents for it, and the only one stable across attempts, since the
+  `PayPal-Transmission-Id` header names one ATTEMPT and each retry is
+  re-signed. It is a `UNIQUE` index and the insert is `ON CONFLICT DO
+NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
+  once cannot both find nothing and both forward, and a certificate rotation
+  between attempts does not produce a second row either. The transmission id
+  stays the primary key underneath, so a replayed or id-colliding delivery
+  still cannot overwrite a stored one. Every caller forwards and processes
+  only when the insert reports that IT stored the row.
+- **The acknowledgement is on PayPal's clock, not your handler's.** PayPal
+  redelivers anything it did not get a 2xx for within roughly 30 seconds, so
+  the receive path asks verify-webhook-signature once with a 5-second timeout
+  and relays to `STUDIO_FORWARD_URL` without waiting for the answer. Neither
+  a PayPal outage nor a hung local handler can push the acknowledgement past
+  PayPal's window and earn a duplicate delivery. Nothing about the fail-closed
+  decision moves: it is made before the relay starts, and a delivery that
+  fails it is never queued at all.
+- **Stored tunnel deliveries are capped.** The tunnel is internet-reachable,
+  so an unauthenticated sender could otherwise grow the event table until the
+  disk is full. Studio keeps at most 5000 deliveries that arrived through the
+  tunnel AND never reached a trustworthy verdict (`failed` or `unverified`),
+  dropping the oldest first as new ones arrive. Deliveries that are
+  `verified`, `studio-signed` or `polled` are never pruned, nor is one still
+  held as `verification-pending` — a legitimate event awaiting an answer must
+  not be evicted by a flood — and neither is anything that arrived on
+  loopback. The same bound `api_logs` has, for the same reason.
 - **The one bypass is development-only and loud.**
   `STUDIO_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
   you can exercise your handler's own rejection path. Like `STUDIO_ALLOW_LIVE`
