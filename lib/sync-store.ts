@@ -1344,6 +1344,29 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
   );
 }
 
+/**
+ * Every run ever recorded, counted in SQL. Sync History used to derive its
+ * "Total syncs · All time" from `getSyncRuns(100).length` — the newest
+ * hundred rows, which stops being the total on the hundred-and-first run.
+ * Nothing prunes `sync_runs`, so this COUNT genuinely is all time.
+ */
+export async function getSyncRunTotals(): Promise<{
+  total: number;
+  succeeded: number;
+  failed: number;
+}> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END), 0) AS succeeded
+     FROM sync_runs`,
+  );
+  const row = result.rows[0];
+  const total = Number(row?.total ?? 0);
+  const succeeded = Number(row?.succeeded ?? 0);
+  return { total, succeeded, failed: total - succeeded };
+}
+
 // ─── Reset this environment ────────────────────────────────────────────────
 
 /**

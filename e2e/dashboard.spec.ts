@@ -325,4 +325,77 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.getByRole("link", { name: "Back to the dashboard" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
   });
+
+  test("the metric labels state the sync window they came from", async ({
+    page,
+  }) => {
+    // Set the window through the UI, then read it back off the Overview and
+    // Sync History: the labels are only honest if they are DERIVED from the
+    // same `sync_days` the next sync will use. The old Overview read
+    // "Captured payments, all time" over a table every sync replaces.
+    async function setSyncWindow(days: string) {
+      await page.goto("/dashboard/settings");
+      const input = page.getByRole("spinbutton").first();
+      await input.fill(days);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
+    }
+
+    try {
+      await setSyncWindow("14");
+
+      await page.goto("/dashboard");
+      // Offline mode's rows are the seeded samples, not a date window — the
+      // scope line says which, rather than claiming a period.
+      const chip = page.getByText(/Revenue & payments:/);
+      await expect(chip).toContainText("Sample data");
+
+      // The revenue card no longer claims a period at all: its subtitle says
+      // what the figure IS, and "all time" survives only on the subscriber
+      // count, whose table a sync never replaces.
+      await expect(page.getByText("Captured payments, all time")).toHaveCount(
+        0,
+      );
+      await expect(
+        page.getByText(/— currencies kept separate|Captured, including any/),
+      ).toBeVisible();
+      await expect(page.getByText("All plans · all time")).toBeVisible();
+
+      // The window itself: stated in full, and reflecting what was just saved.
+      await page.getByText("How these are calculated").click();
+      const definitions = page
+        .getByRole("group")
+        .getByText(/A real sync fetches the last/);
+      await expect(definitions).toContainText("last 14 days");
+      await expect(definitions).toContainText("Settings → Sync window");
+
+      // Sync History says the same thing in the same words, and its "all
+      // time" counters are now a COUNT over every recorded run rather than
+      // the length of the page it lists.
+      await page.goto("/dashboard/logs");
+      await expect(page.getByRole("main")).toContainText(
+        "Each transaction sync fetches the last 14 days",
+      );
+      // Offline mode's stored rows are seeded samples, so the snapshot
+      // heading must not claim they are a date window either.
+      await expect(
+        page.getByRole("heading", {
+          name: /Current snapshot · seeded sample rows, not a date window/,
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("All time · every run recorded"),
+      ).toBeVisible();
+
+      // A different window has to move the label, or it is a constant.
+      await setSyncWindow("3");
+      await page.goto("/dashboard/logs");
+      await expect(page.getByRole("main")).toContainText(
+        "Each transaction sync fetches the last 3 days",
+      );
+    } finally {
+      // The suite shares one database per server; leave the default behind.
+      await setSyncWindow("7");
+    }
+  });
 });

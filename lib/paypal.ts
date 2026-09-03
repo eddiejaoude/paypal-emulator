@@ -43,6 +43,8 @@ import {
   mockPaymentTimelines,
 } from "@/lib/mock";
 import {
+  getAllSyncMeta,
+  getConfig,
   hasSynced,
   hasSyncedTransactions,
   getSyncedPayments,
@@ -90,6 +92,11 @@ import {
 } from "@/lib/webhook-subscriptions";
 import { toWebhookEventSummary } from "@/lib/event-mapping";
 import { parseJson } from "@/lib/row-parse";
+import {
+  DEFAULT_SYNC_DAYS,
+  parseSyncDays,
+  type PaymentDataScope,
+} from "@/lib/dashboard-metrics";
 import { getPayPalToken } from "@/lib/paypal-api";
 import {
   hasCredentials,
@@ -100,6 +107,7 @@ import {
   getMockPublicUrl,
   getUnverifiedForwardOverride,
   isOffline,
+  getMode,
 } from "@/lib/env";
 import { fmtCurrency } from "@/lib/format";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -716,6 +724,41 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
     webhookAcceptance,
   };
 });
+
+/**
+ * What the money figures above actually cover — the window the Overview
+ * prints instead of "all time".
+ *
+ * The three inputs are the ones the payment reads themselves depend on:
+ *   - `hasSynced()`   — is anything in the store at all, or is the pre-sync
+ *                       sample headline on screen
+ *   - `getMode()`     — which database file is open, hence whether the rows
+ *                       are the emulator's or a replaced Transaction Search
+ *                       window (offline.db is never windowed)
+ *   - `sync_days` + the transactions row of `sync_meta` — the window itself
+ *     and when it was last refreshed
+ *
+ * Separate from getDashboardStats rather than folded into it because the two
+ * pages that need the window (Overview, Sync History) need different
+ * figures, and `cache()` keeps this to one read per render either way.
+ */
+export const getPaymentDataScope = cache(
+  async (): Promise<PaymentDataScope> => {
+    const [synced, mode, syncDaysRaw, meta] = await Promise.all([
+      hasSynced(),
+      getMode(),
+      getConfig("sync_days", String(DEFAULT_SYNC_DAYS)),
+      getAllSyncMeta(),
+    ]);
+
+    const days = parseSyncDays(syncDaysRaw);
+    const at =
+      meta.find((m) => m.dataType === "transactions")?.lastSynced ?? null;
+
+    if (!synced) return { kind: "empty", days, at: null };
+    return { kind: mode === "offline" ? "samples" : "sync", days, at };
+  },
+);
 
 // ─── Payment timelines ───────────────────────────────────────────────────────
 
