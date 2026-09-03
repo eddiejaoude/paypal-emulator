@@ -1135,22 +1135,45 @@ const REJECTED_STATUSES = new Set([400, 422]);
  * refused to be asked", which must NOT become pending: junk signature values
  * draw a 400 every time, and holding them would let any internet sender grow
  * an unresolvable held queue behind a retryable 503.
+ *
+ * `budget` bounds the call for callers that answer on a clock. The receive
+ * route has PayPal's ~30s acknowledgement window to fit in, so it asks once
+ * with a short timeout and lets "no answer" become the recoverable pending
+ * state; omitted, the shared client's default 15s × 3 attempts apply, which
+ * is what an operator-driven re-verify wants.
  */
 export async function verifyPayPalWebhookSignature(
   token: string,
   webhookId: string,
   headers: Record<string, string>,
   rawBody: string,
+  budget: { timeoutMs?: number; retries?: number } = {},
 ): Promise<WebhookSignatureCheck> {
-  let webhookEvent: unknown;
   try {
-    webhookEvent = JSON.parse(rawBody);
+    JSON.parse(rawBody);
   } catch {
     // Not JSON, so PayPal was never going to be able to verify it. Reported
     // as UNAVAILABLE, and the caller's plausibility gate (which requires a
     // parsed body) keeps it out of the pending state.
     return "UNAVAILABLE";
   }
+
+  // The signature covers the BYTES PayPal sent, so the received body is
+  // spliced in verbatim instead of being re-serialised from the parsed
+  // object: a JSON round trip is free to reorder keys, reformat numbers and
+  // rewrite unicode escapes, none of which the signature tolerates.
+  const requestBody =
+    "{" +
+    [
+      `"auth_algo":${JSON.stringify(headers["paypal-auth-algo"] ?? "")}`,
+      `"cert_url":${JSON.stringify(headers["paypal-cert-url"] ?? "")}`,
+      `"transmission_id":${JSON.stringify(headers["paypal-transmission-id"] ?? "")}`,
+      `"transmission_sig":${JSON.stringify(headers["paypal-transmission-sig"] ?? "")}`,
+      `"transmission_time":${JSON.stringify(headers["paypal-transmission-time"] ?? "")}`,
+      `"webhook_id":${JSON.stringify(webhookId)}`,
+      `"webhook_event":${rawBody}`,
+    ].join(",") +
+    "}";
 
   let data: { verification_status?: string };
   try {
@@ -1159,15 +1182,9 @@ export async function verifyPayPalWebhookSignature(
       {
         method: "POST",
         token,
-        jsonBody: {
-          auth_algo: headers["paypal-auth-algo"] ?? "",
-          cert_url: headers["paypal-cert-url"] ?? "",
-          transmission_id: headers["paypal-transmission-id"] ?? "",
-          transmission_sig: headers["paypal-transmission-sig"] ?? "",
-          transmission_time: headers["paypal-transmission-time"] ?? "",
-          webhook_id: webhookId,
-          webhook_event: webhookEvent,
-        },
+        rawJsonBody: requestBody,
+        timeoutMs: budget.timeoutMs,
+        retries: budget.retries,
       },
     );
     data = res.data;

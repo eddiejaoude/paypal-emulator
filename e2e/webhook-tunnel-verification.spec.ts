@@ -24,7 +24,8 @@ type Mode =
   | "ERROR"
   | "GARBAGE"
   | "TOKEN_ERROR"
-  | "INVALID";
+  | "INVALID"
+  | "HANG";
 
 async function setPayPalMode(
   request: APIRequestContext,
@@ -67,6 +68,15 @@ interface SinkDelivery {
   body: string;
 }
 
+/** One entry from the fake PayPal's verification log (`GET /_verifications`). */
+interface VerificationRequest {
+  webhook_id?: string;
+  transmission_id?: string;
+  eventId?: string;
+  /** The verification request's raw bytes. */
+  raw: string;
+}
+
 /** What the developer's app actually received, keyed by PayPal event id. */
 async function sinkDeliveriesFor(
   request: APIRequestContext,
@@ -83,6 +93,20 @@ async function sinkDeliveriesFor(
   });
 }
 
+/**
+ * Wait for the sink's inbox to settle on a count. A FRESH delivery's forward
+ * is queued rather than awaited (PayPal acknowledges on a ~30s clock that a
+ * slow handler must not spend), so arrivals are asserted by polling. The
+ * recovery paths — a redelivery promoting a held row, and the re-verify
+ * PATCH — still await their forward, so a plain read is conclusive there.
+ */
+function expectSinkDeliveriesFor(request: APIRequestContext, eventId: string) {
+  return expect.poll(
+    async () => (await sinkDeliveriesFor(request, eventId)).length,
+    { timeout: 10_000 },
+  );
+}
+
 test.describe("Tunnel deliveries with a registered webhook", () => {
   test("PayPal SUCCESS → verified, forwarded, processed", async ({
     request,
@@ -92,12 +116,50 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
 
     expect(res.status()).toBe(200);
+    await expectSinkDeliveriesFor(request, eventId).toBe(1);
     const delivered = await sinkDeliveriesFor(request, eventId);
-    expect(delivered).toHaveLength(1);
     expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
       "verified",
     );
     expect(delivered[0].headers["x-studio-forward-override"]).toBe(undefined);
+  });
+
+  test("the delivered bytes are spliced into the verification request", async ({
+    request,
+  }) => {
+    // PayPal's signature covers the BYTES it sent, so the verification
+    // request has to carry those bytes. Studio used to send
+    // JSON.stringify(JSON.parse(body)), and a JSON round trip is not the
+    // identity function: this body loses its whitespace, its trailing zero
+    // (1.50 → 1.5) and its escape (\u00e9 → é) under one. Any of those is
+    // enough to turn a genuine delivery into a FAILURE verdict.
+    await setPayPalMode(request, "SUCCESS");
+    const eventId = `WH-BYTES-${Date.now()}`;
+    const transmissionId = `tx-${eventId}`;
+    const rawBody =
+      `{ "id": "${eventId}",\n` +
+      `  "event_type": "PAYMENT.CAPTURE.COMPLETED",\n` +
+      `  "resource": { "id": "CAP-${eventId}", "exchange_rate": 1.50 },\n` +
+      `  "summary": "Caf\\u00e9" }`;
+
+    const res = await request.post(ROUTE, {
+      headers: delivery(eventId, transmissionId).headers,
+      data: rawBody,
+    });
+    expect(res.status()).toBe(200);
+
+    const recorded = await request.get(`${FAKE_PAYPAL_URL}/_verifications`);
+    const asked = ((await recorded.json()) as VerificationRequest[]).filter(
+      (v) => v.transmission_id === transmissionId,
+    );
+    expect(asked).toHaveLength(1);
+
+    // The delivery appears in the verification request unchanged...
+    expect(asked[0].raw).toContain(rawBody);
+    // ...and the request as a whole is still valid JSON PayPal can read, with
+    // the endpoint id the signature covers.
+    expect(asked[0].eventId).toBe(eventId);
+    expect(asked[0].webhook_id).toBe("WH-E2E-TUNNEL");
   });
 
   test("PayPal FAILURE → stored, never forwarded, terminally failed", async ({
@@ -126,6 +188,34 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     const body = (await res.json()) as { verification: string };
     expect(body.verification).toBe("verification-pending");
     expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+  });
+
+  test("a PayPal that never answers is acknowledged inside PayPal's window", async ({
+    request,
+  }) => {
+    // The case the ack budget exists for. Verification used to run with the
+    // shared client's defaults — 15s per attempt, three attempts, plus
+    // backoff, roughly 55s — against a PayPal that accepts the request and
+    // then says nothing. PayPal gives up waiting after about 30 seconds and
+    // redelivers, so the slowest possible answer was also the one that
+    // guaranteed a duplicate. One attempt, 5 seconds, then the recoverable
+    // pending state and a 503 that asks for the redelivery deliberately.
+    await setPayPalMode(request, "HANG");
+    const eventId = `WH-HANG-${Date.now()}`;
+    const started = Date.now();
+    const res = await request.post(ROUTE, delivery(eventId, `tx-${eventId}`));
+    const elapsedMs = Date.now() - started;
+
+    expect(res.status()).toBe(503);
+    expect(res.headers()["retry-after"]).toBeTruthy();
+    const body = (await res.json()) as { verification: string };
+    expect(body.verification).toBe("verification-pending");
+    // Comfortably inside PayPal's ~30s window, and nowhere near the ~55s the
+    // unbounded call could take.
+    expect(elapsedMs).toBeLessThan(6000);
+    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(0);
+
+    await setPayPalMode(request, "SUCCESS");
   });
 
   test("an unreadable answer is also 'no answer', not a failure", async ({
@@ -264,7 +354,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     await setPayPalMode(request, "SUCCESS");
     const eventId = `WH-DUP-${Date.now()}`;
     await request.post(ROUTE, delivery(eventId, `tx1-${eventId}`));
-    expect(await sinkDeliveriesFor(request, eventId)).toHaveLength(1);
+    await expectSinkDeliveriesFor(request, eventId).toBe(1);
 
     // A settled event is recognised BEFORE PayPal is asked anything, so a
     // redelivery storm cannot become a storm of verification calls.

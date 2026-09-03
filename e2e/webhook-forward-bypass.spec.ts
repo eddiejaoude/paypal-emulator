@@ -61,6 +61,17 @@ async function sinkDeliveries(
 }
 
 /**
+ * Wait for the sink's inbox to settle on a count. The receive route queues
+ * the forward rather than awaiting it (PayPal acknowledges on a ~30s clock
+ * that a slow handler must not spend), so arrivals are asserted by polling.
+ */
+function expectSinkDeliveries(request: APIRequestContext, id: string) {
+  return expect.poll(async () => (await sinkDeliveries(request, id)).length, {
+    timeout: 10_000,
+  });
+}
+
+/**
  * Offline Studio seeds its sample dataset on the first dashboard render, and
  * that seed RESETS the event store. Touch the dashboard once before any
  * delivery so the seed is done — otherwise a delivery stored before it would
@@ -81,7 +92,7 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
 
     const body = (await res.json()) as {
       verification: string;
-      forwarded: boolean;
+      forwarding: boolean;
       blocked?: boolean;
       overridden?: boolean;
     };
@@ -89,10 +100,10 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
     expect(body.verification).toBe("failed");
     expect(body.blocked).toBe(false);
     expect(body.overridden).toBe(true);
-    expect(body.forwarded).toBe(true);
+    expect(body.forwarding).toBe(true);
 
+    await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(delivered).toHaveLength(1);
     expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
       "failed",
     );
@@ -152,7 +163,7 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
     expect(retry.status()).toBe(200);
     expect(((await retry.json()) as { ok: boolean }).ok).toBe(true);
     // Initial delivery + retry.
-    expect(await sinkDeliveries(request, id)).toHaveLength(2);
+    await expectSinkDeliveries(request, id).toBe(2);
   });
 
   test("replay protection is unaffected by the bypass", async ({ request }) => {
@@ -163,6 +174,6 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
       true,
     );
     // The replay was not forwarded a second time.
-    expect(await sinkDeliveries(request, id)).toHaveLength(1);
+    await expectSinkDeliveries(request, id).toBe(1);
   });
 });
