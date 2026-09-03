@@ -4,6 +4,7 @@ import { fmtCurrencyList, fmtDate } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { RovingRowsProvider } from "@/components/ui/roving-rows";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { Pagination } from "@/components/ui/pagination";
 
@@ -79,83 +80,86 @@ export default async function CustomersPage({
                   hint="Sync your PayPal data to populate this list."
                 />
               )}
-              {customers.map((customer) => {
-                const hasActiveSub = customer.activePlanNames.length > 0;
-                const planSummary =
-                  customer.activePlanNames.length > 0
-                    ? customer.activePlanNames.join(", ")
-                    : "—";
+              <RovingRowsProvider count={customers.length}>
+                {customers.map((customer, i) => {
+                  const hasActiveSub = customer.activePlanNames.length > 0;
+                  const planSummary =
+                    customer.activePlanNames.length > 0
+                      ? customer.activePlanNames.join(", ")
+                      : "—";
 
-                return (
-                  <ClickableTr
-                    key={customer.email}
-                    href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
-                    label={`Open customer ${customer.email}`}
-                    className="transition-colors hover:bg-zinc-800/40"
-                  >
-                    {/* Customer: avatar + email */}
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-zinc-700 text-xs font-semibold text-zinc-200 select-none">
-                          {getInitials(customer.email)}
-                        </div>
-                        <div className="min-w-0">
-                          <Link
-                            href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
-                            className="block font-medium text-zinc-200 hover:text-blue-400 transition-colors truncate"
-                          >
-                            {customer.email}
-                          </Link>
-                          <p className="text-[11px] text-zinc-400 mt-0.5">
-                            {customer.completedPaymentCount} completed · since{" "}
-                            {fmtDate(customer.firstSeen)}
-                          </p>
-                        </div>
-                        {hasActiveSub && (
-                          <div className="flex-shrink-0">
-                            <Badge status="ACTIVE" />
+                  return (
+                    <ClickableTr
+                      key={customer.email}
+                      index={i}
+                      href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
+                      label={`Open customer ${customer.email}`}
+                      className="transition-colors hover:bg-zinc-800/40"
+                    >
+                      {/* Customer: avatar + email */}
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-zinc-700 text-xs font-semibold text-zinc-200 select-none">
+                            {getInitials(customer.email)}
                           </div>
-                        )}
-                      </div>
-                    </td>
+                          <div className="min-w-0">
+                            <Link
+                              href={`/dashboard/customers/${encodeURIComponent(customer.email)}`}
+                              className="block font-medium text-zinc-200 hover:text-blue-400 transition-colors truncate"
+                            >
+                              {customer.email}
+                            </Link>
+                            <p className="text-[11px] text-zinc-400 mt-0.5">
+                              {customer.completedPaymentCount} completed · since{" "}
+                              {fmtDate(customer.firstSeen)}
+                            </p>
+                          </div>
+                          {hasActiveSub && (
+                            <div className="flex-shrink-0">
+                              <Badge status="ACTIVE" />
+                            </div>
+                          )}
+                        </div>
+                      </td>
 
-                    {/* Payments */}
-                    <td className="px-5 py-4 text-right">
-                      <span className="font-mono text-zinc-300">
-                        {customer.paymentCount}
-                      </span>
-                      {customer.paymentCount > 0 && (
-                        <p className="text-[11px] text-zinc-400 mt-0.5 text-right">
-                          {customer.completedPaymentCount} done
-                        </p>
-                      )}
-                    </td>
-
-                    {/* Active plan */}
-                    <td className="px-5 py-4 max-w-[180px]">
-                      {planSummary === "—" ? (
-                        <span className="text-zinc-400">—</span>
-                      ) : (
-                        <span className="text-xs text-zinc-300 line-clamp-2">
-                          {planSummary}
+                      {/* Payments */}
+                      <td className="px-5 py-4 text-right">
+                        <span className="font-mono text-zinc-300">
+                          {customer.paymentCount}
                         </span>
-                      )}
-                    </td>
+                        {customer.paymentCount > 0 && (
+                          <p className="text-[11px] text-zinc-400 mt-0.5 text-right">
+                            {customer.completedPaymentCount} done
+                          </p>
+                        )}
+                      </td>
 
-                    {/* Total spend — one amount per currency, never summed */}
-                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                      {customer.spend.length > 0
-                        ? fmtCurrencyList(customer.spend)
-                        : "—"}
-                    </td>
+                      {/* Active plan */}
+                      <td className="px-5 py-4 max-w-[180px]">
+                        {planSummary === "—" ? (
+                          <span className="text-zinc-400">—</span>
+                        ) : (
+                          <span className="text-xs text-zinc-300 line-clamp-2">
+                            {planSummary}
+                          </span>
+                        )}
+                      </td>
 
-                    {/* Last active */}
-                    <td className="px-5 py-4 text-xs text-zinc-400">
-                      {fmtDate(customer.lastActive)}
-                    </td>
-                  </ClickableTr>
-                );
-              })}
+                      {/* Total spend — one amount per currency, never summed */}
+                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                        {customer.spend.length > 0
+                          ? fmtCurrencyList(customer.spend)
+                          : "—"}
+                      </td>
+
+                      {/* Last active */}
+                      <td className="px-5 py-4 text-xs text-zinc-400">
+                        {fmtDate(customer.lastActive)}
+                      </td>
+                    </ClickableTr>
+                  );
+                })}
+              </RovingRowsProvider>
             </tbody>
           </table>
         </div>

@@ -16,6 +16,7 @@ import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { PaymentsFilter } from "@/components/dashboard/payments-filter";
 import { Pagination } from "@/components/ui/pagination";
+import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 
 // ─── Reference types ──────────────────────────────────────────────────────────
 //
@@ -266,161 +267,166 @@ export function PaymentsClient({
                   hint={empty.hint}
                 />
               )}
-              {payments.map((payment) => {
-                const isOpen = expandedId === payment.id;
-                return (
-                  <Fragment key={payment.id}>
-                    <tr
-                      className={`cursor-pointer transition-colors ${
-                        isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
-                      }`}
-                      onClick={() => toggle(payment.id)}
-                    >
-                      <td className="px-3 py-4">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggle(payment.id);
-                          }}
-                          aria-expanded={isOpen}
-                          // PayPal's id first (what the developer reads),
-                          // then the row key — two rows CAN share a
-                          // transaction_id, and identical labels would make
-                          // them indistinguishable to a screen reader.
-                          aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, Studio row ${payment.id}`}
-                          className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
-                        >
-                          <IconChevron open={isOpen} />
-                        </button>
-                      </td>
-                      <td className="px-5 py-4">
-                        {/* The link TEXT is PayPal's id — the one a developer
+              <RovingRowsProvider count={payments.length}>
+                {payments.map((payment, i) => {
+                  const isOpen = expandedId === payment.id;
+                  return (
+                    <Fragment key={payment.id}>
+                      <RovingRow
+                        index={i}
+                        onOpen={() => toggle(payment.id)}
+                        label={`Payment ${paypalIdFor(payment)}`}
+                        className={`transition-colors ${
+                          isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
+                        }`}
+                      >
+                        <td className="px-3 py-4">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggle(payment.id);
+                            }}
+                            aria-expanded={isOpen}
+                            // PayPal's id first (what the developer reads),
+                            // then the row key — two rows CAN share a
+                            // transaction_id, and identical labels would make
+                            // them indistinguishable to a screen reader.
+                            aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, Studio row ${payment.id}`}
+                            className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
+                          >
+                            <IconChevron open={isOpen} />
+                          </button>
+                        </td>
+                        <td className="px-5 py-4">
+                          {/* The link TEXT is PayPal's id — the one a developer
                             recognises — while the href carries Studio's row
                             key, which is what actually addresses this row. */}
-                        <Link
-                          href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                          title={
-                            isPaymentTransaction(payment)
-                              ? `PayPal transaction_id ${payment.transactionId} · Studio row ${payment.id}`
-                              : payment.id
-                          }
-                        >
-                          {shorten(paypalIdFor(payment))}
-                        </Link>
-                        {isPaymentTransaction(payment) && payment.eventCode && (
-                          <p
-                            className="mt-0.5 font-mono text-[10px] text-zinc-400"
-                            title={`transaction_event_code ${payment.eventCode} — PayPal's five-digit classification of what this row records. Where a transaction_id covers more than one row, this is what tells them apart.`}
+                          <Link
+                            href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
+                            title={
+                              isPaymentTransaction(payment)
+                                ? `PayPal transaction_id ${payment.transactionId} · Studio row ${payment.id}`
+                                : payment.id
+                            }
                           >
-                            event {payment.eventCode}
-                          </p>
-                        )}
-                        {isPaymentTransaction(payment) &&
-                          payment.paypalReferenceId && (
-                            <p
-                              className="mt-0.5 font-mono text-[10px] text-zinc-400"
-                              title={`PayPal ${REFERENCE_LABELS[payment.paypalReferenceType ?? ""] ?? "reference"} ${payment.paypalReferenceId}`}
-                            >
-                              {REFERENCE_LABELS[
-                                payment.paypalReferenceType ?? ""
-                              ] ?? "ref"}{" "}
-                              {payment.paypalReferenceId}
-                            </p>
-                          )}
-                      </td>
-                      <td className="px-5 py-4">
-                        <Link
-                          href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-zinc-400 hover:text-blue-400 transition-colors"
-                          title={payment.customer}
-                        >
-                          {payment.customerName ?? payment.customer}
-                        </Link>
-                      </td>
-                      <td className="px-5 py-4">
-                        {isOrder(payment) ? (
-                          <span className="font-mono text-xs text-zinc-400">
-                            Order · {payment.intent}
-                          </span>
-                        ) : (
-                          <span
-                            className="font-mono text-xs text-zinc-400"
-                            title="A Transaction Search reporting row — PayPal reports no intent for one"
+                            {shorten(paypalIdFor(payment))}
+                          </Link>
+                          {isPaymentTransaction(payment) &&
+                            payment.eventCode && (
+                              <p
+                                className="mt-0.5 font-mono text-[10px] text-zinc-400"
+                                title={`transaction_event_code ${payment.eventCode} — PayPal's five-digit classification of what this row records. Where a transaction_id covers more than one row, this is what tells them apart.`}
+                              >
+                                event {payment.eventCode}
+                              </p>
+                            )}
+                          {isPaymentTransaction(payment) &&
+                            payment.paypalReferenceId && (
+                              <p
+                                className="mt-0.5 font-mono text-[10px] text-zinc-400"
+                                title={`PayPal ${REFERENCE_LABELS[payment.paypalReferenceType ?? ""] ?? "reference"} ${payment.paypalReferenceId}`}
+                              >
+                                {REFERENCE_LABELS[
+                                  payment.paypalReferenceType ?? ""
+                                ] ?? "ref"}{" "}
+                                {payment.paypalReferenceId}
+                              </p>
+                            )}
+                        </td>
+                        <td className="px-5 py-4">
+                          <Link
+                            href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-zinc-400 hover:text-blue-400 transition-colors"
+                            title={payment.customer}
                           >
-                            Transaction
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
-                        {fmtCurrency(payment.amount, payment.currency)}
-                        {payment.status === "PARTIALLY_REFUNDED" &&
-                          payment.refundedAmount != null && (
-                            <p className="mt-0.5 text-[10px] font-normal text-zinc-400">
-                              {fmtCurrency(
-                                payment.refundedAmount,
-                                payment.currency,
-                              )}{" "}
-                              refunded
-                            </p>
-                          )}
-                      </td>
-                      <td className="px-5 py-4">
-                        <Badge status={payment.status} />
-                      </td>
-                      <td className="px-5 py-4 text-xs text-zinc-400">
-                        {fmtDateTimeMedium(payment.createdAt)}
-                      </td>
-                      {showActions && (
+                            {payment.customerName ?? payment.customer}
+                          </Link>
+                        </td>
                         <td className="px-5 py-4">
                           {isOrder(payment) ? (
-                            <PaymentActions
-                              paymentId={payment.id}
-                              status={payment.status}
-                              intent={payment.intent}
-                              amount={payment.amount}
-                              refundedAmount={payment.refundedAmount}
-                              offline={offline}
-                            />
+                            <span className="font-mono text-xs text-zinc-400">
+                              Order · {payment.intent}
+                            </span>
                           ) : (
-                            // No lifecycle actions for a reporting row: its
-                            // id is a transaction_id, not necessarily a
-                            // capture id, so Studio never sends it to order
-                            // or capture endpoints (the server actions
-                            // refuse it too).
                             <span
-                              className="text-xs text-zinc-400"
-                              title="A Transaction Search reporting row — Studio drives the Orders v2 lifecycle only. Manage this payment from your PayPal account."
+                              className="font-mono text-xs text-zinc-400"
+                              title="A Transaction Search reporting row — PayPal reports no intent for one"
                             >
-                              —
+                              Transaction
                             </span>
                           )}
                         </td>
-                      )}
-                    </tr>
-
-                    {/* Expanded timeline */}
-                    {isOpen && (
-                      <tr className="bg-zinc-900/80">
-                        <td colSpan={showActions ? 8 : 7} className="p-0">
-                          <div className="sticky left-0 w-[100cqw]">
-                            {payment.timeline.length > 0 ? (
-                              <PaymentTimeline events={payment.timeline} />
-                            ) : (
-                              <p className="px-5 py-4 text-xs text-zinc-400">
-                                No timeline events available.
+                        <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                          {fmtCurrency(payment.amount, payment.currency)}
+                          {payment.status === "PARTIALLY_REFUNDED" &&
+                            payment.refundedAmount != null && (
+                              <p className="mt-0.5 text-[10px] font-normal text-zinc-400">
+                                {fmtCurrency(
+                                  payment.refundedAmount,
+                                  payment.currency,
+                                )}{" "}
+                                refunded
                               </p>
                             )}
-                          </div>
                         </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
+                        <td className="px-5 py-4">
+                          <Badge status={payment.status} />
+                        </td>
+                        <td className="px-5 py-4 text-xs text-zinc-400">
+                          {fmtDateTimeMedium(payment.createdAt)}
+                        </td>
+                        {showActions && (
+                          <td className="px-5 py-4">
+                            {isOrder(payment) ? (
+                              <PaymentActions
+                                paymentId={payment.id}
+                                status={payment.status}
+                                intent={payment.intent}
+                                amount={payment.amount}
+                                refundedAmount={payment.refundedAmount}
+                                offline={offline}
+                              />
+                            ) : (
+                              // No lifecycle actions for a reporting row: its
+                              // id is a transaction_id, not necessarily a
+                              // capture id, so Studio never sends it to order
+                              // or capture endpoints (the server actions
+                              // refuse it too).
+                              <span
+                                className="text-xs text-zinc-400"
+                                title="A Transaction Search reporting row — Studio drives the Orders v2 lifecycle only. Manage this payment from your PayPal account."
+                              >
+                                —
+                              </span>
+                            )}
+                          </td>
+                        )}
+                      </RovingRow>
+
+                      {/* Expanded timeline */}
+                      {isOpen && (
+                        <tr className="bg-zinc-900/80">
+                          <td colSpan={showActions ? 8 : 7} className="p-0">
+                            <div className="sticky left-0 w-[100cqw]">
+                              {payment.timeline.length > 0 ? (
+                                <PaymentTimeline events={payment.timeline} />
+                              ) : (
+                                <p className="px-5 py-4 text-xs text-zinc-400">
+                                  No timeline events available.
+                                </p>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </RovingRowsProvider>
             </tbody>
           </table>
         </div>
