@@ -34,6 +34,11 @@ const CONTENT_SECURITY_POLICY = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // The dev-only route indicator sits bottom-LEFT by default, on top of the
+  // sidebar footer — where Studio's Settings link lives, so in `next dev` the
+  // indicator swallowed clicks meant for it (#104). Bottom-right is empty
+  // page area on every Studio route.
+  devIndicators: { position: "bottom-right" },
   // Client chunks ship without source maps by default, so browser V8 coverage
   // can't be remapped to .tsx. Under COVERAGE=1 emit them so
   // e2e/support/coverage-fixture.ts can attribute client coverage; off

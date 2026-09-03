@@ -12,6 +12,11 @@
  * data reset), so offline mode is always self-healing. Re-seeding refreshes
  * the SAMPLE rows only — received webhook events and genuinely-recorded API
  * requests survive it.
+ *
+ * A store that is NOT empty gets the cheaper treatment: the sample rows are
+ * re-based onto "now" if they have gone stale (lib/sample-freshness.ts), so a
+ * week-old offline.db stops presenting its showcase as week-old history
+ * without discarding anything the developer built next to it.
  */
 
 import {
@@ -33,6 +38,10 @@ import {
 import { addEvents, clearSampleEvents } from "@/lib/webhook-store";
 import { addApiLogs, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
+import {
+  refreshSampleTimestamps,
+  SAMPLE_DISPUTE_ID_PREFIX,
+} from "@/lib/sample-freshness";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
@@ -80,7 +89,7 @@ export async function seedOfflineData(): Promise<void> {
   await clearDisputes();
   const dayMs = 86_400_000;
   await insertDispute({
-    id: "PP-D-SAMPLE-01",
+    id: `${SAMPLE_DISPUTE_ID_PREFIX}01`,
     transactionId: "CAP-8F3K2P",
     orderId: "ORD-8F3K2P",
     reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
@@ -93,7 +102,7 @@ export async function seedOfflineData(): Promise<void> {
     updatedAt: new Date(Date.now() - dayMs).toISOString(),
   });
   await insertDispute({
-    id: "PP-D-SAMPLE-02",
+    id: `${SAMPLE_DISPUTE_ID_PREFIX}02`,
     transactionId: "CAP-5V2N8Y",
     orderId: "ORD-5V2N8Y",
     reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
@@ -110,7 +119,7 @@ export async function seedOfflineData(): Promise<void> {
   // A dispute the seller won — the payment stays captured, so all three
   // resolution chips (needs response / buyer won / seller won) are visible.
   await insertDispute({
-    id: "PP-D-SAMPLE-03",
+    id: `${SAMPLE_DISPUTE_ID_PREFIX}03`,
     transactionId: "CAP-1B4D6M",
     orderId: "ORD-1B4D6M",
     reason: "INCORRECT_AMOUNT",
@@ -151,13 +160,42 @@ export async function seedOfflineData(): Promise<void> {
 }
 
 /**
- * Seed the sample dataset if we're offline and the store is empty.
- * Cheap to call on every dashboard load and on the first emulator request.
+ * The freshness re-base runs ONCE per process, memoized like the database
+ * open itself (lib/db.ts): samples can only go stale while Studio is DOWN, so
+ * re-probing on every emulator request would pay a query for an answer that
+ * cannot change while the process lives.
+ */
+let sampleFreshness: Promise<void> | null = null;
+
+/**
+ * Seed the sample dataset if we're offline and the store is empty — and if it
+ * is NOT empty, re-base the sample rows a previous boot left behind onto
+ * "now" (#104). Cheap to call on every dashboard load and on the first
+ * emulator request.
  */
 export async function ensureOfflineSeed(): Promise<void> {
   if (!(await isOffline())) return;
   // Emptiness probe, not a table load — this runs on every emulator request.
   if (!(await hasAnyPayments().catch(() => true))) {
     await seedOfflineData();
+    // Rows written seconds ago; nothing to re-base, now or later this process.
+    sampleFreshness ??= Promise.resolve();
+    return;
   }
+  sampleFreshness ??= refreshStaleSamples();
+  await sampleFreshness;
+}
+
+/**
+ * Re-date the seeded samples if they have gone stale, before the caller reads
+ * them — so the first render of the process already shows the shifted rows
+ * and no UI refresh has to be broadcast for them.
+ *
+ * A failure here is swallowed for the same reason the sync-run record above
+ * is: this is presentation bookkeeping over data that is already usable, and
+ * a dashboard that refuses to load because it could not re-date a fixture
+ * would be the worse bug.
+ */
+async function refreshStaleSamples(): Promise<void> {
+  await refreshSampleTimestamps().catch(() => 0);
 }
