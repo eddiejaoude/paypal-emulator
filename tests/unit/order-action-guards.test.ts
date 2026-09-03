@@ -14,7 +14,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { relative } from "node:path";
 import { tmpdir } from "node:os";
 
 // revalidatePath needs a Next request context; the guard must reject long
@@ -22,8 +21,7 @@ import { tmpdir } from "node:os";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const dir = mkdtempSync(`${tmpdir()}/studio-guards-`);
-// lib/db.ts joins STUDIO_DATA_DIR onto cwd, so hand it a relative path.
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 // No credentials → offline.db, which is the only mode these actions serve.
 process.env.PAYPAL_ENVIRONMENT = "offline";
 delete process.env.PAYPAL_CLIENT_ID;

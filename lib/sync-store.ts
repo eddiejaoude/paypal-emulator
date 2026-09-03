@@ -13,6 +13,8 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { parseEnum, parseJson } from "./row-parse";
+import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
 import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type {
@@ -42,19 +44,28 @@ export interface SyncMeta {
   recordCount: number;
 }
 
-// ─── Row validation ──────────────────────────────────────────────────────────
+// ─── Money ───────────────────────────────────────────────────────────────────
 //
-// Rows are self-written, but a bare `as` cast would let a value written by an
-// older build masquerade as a valid union member and surface as broken UI far
-// from the cause. Unknown values fall back to a safe default instead.
+// Amounts are stored as REAL, so a sum of them is a binary floating point
+// sum: 149.99 + 89.00 + 59.00 lands a fraction of a cent off, and the
+// Overview, the customer profiles and the MCP tools all report those sums
+// verbatim. Every aggregate is therefore rounded to the currency's minor
+// units — in SQL where it is summed, and again here where sums are combined.
+//
+// This is a floor, not a fix for the representation: storing minor units as
+// INTEGER is the real answer, and it is a migration of every amount column
+// and every writer. What this guarantees is narrower and worth having on its
+// own: no unrounded float reaches a caller.
 
-function parseEnum<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-  fallback: T,
-): T {
-  const s = String(value);
-  return (allowed as readonly string[]).includes(s) ? (s as T) : fallback;
+/**
+ * Round a money figure to two decimal places — the minor units of every
+ * currency Studio handles.
+ *
+ * The one place that knowledge lives. Every JS-side sum of stored amounts
+ * ends here, so a caller can never publish `189.99999999999997`.
+ */
+export function roundMinorUnits(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = [
@@ -204,7 +215,7 @@ function paymentInsert(payment: PaymentRecord): {
     args: [
       // An order's row key is its Orders v2 id; a reporting row's was minted
       // by withRowKey() at the mapping boundary and travels in `id`.
-      isOrder(payment) ? orderRowKey(payment.id) : payment.id,
+      paymentRowKey(payment),
       // PayPal's own id, preserved for search and display. An order has none.
       transaction?.transactionId ?? null,
       payment.kind,
@@ -232,25 +243,46 @@ function paymentInsert(payment: PaymentRecord): {
   };
 }
 
+/** Studio's key for a payment row — see paymentInsert. */
+function paymentRowKey(payment: PaymentRecord): string {
+  return isOrder(payment) ? orderRowKey(payment.id) : payment.id;
+}
+
 /**
- * Replace every payment row with `payments`.
+ * Replace every payment row with `payments`, reporting how many stored rows
+ * the replacement DROPPED.
  *
  * Used by the transactions sync (which passes PaymentTransaction rows) and by
  * the offline seed (which passes the sample set — orders plus a couple of
  * sample reporting records). Replacing the whole table is deliberate — it is
  * a mirror of one environment's data, and emulator orders only ever exist in
  * the offline file.
+ *
+ * `removed` counts the row keys that were stored and are not in `payments`,
+ * which is the number nobody could see before: narrowing the sync window
+ * from 30 days to 7 discards three weeks of rows, and the run reported only
+ * what it had written. Read before the swap, keys only — the table is about
+ * to be rewritten in full anyway, so this costs one index scan on a write
+ * path and nothing at all on a read path.
  */
 export async function replacePayments(
   payments: PaymentRecord[],
-): Promise<void> {
+): Promise<{ removed: number }> {
   const db = await getDb();
+  const existing = await db.execute(`SELECT row_key FROM synced_transactions`);
+  const incoming = new Set(payments.map(paymentRowKey));
+  let removed = 0;
+  for (const row of existing.rows) {
+    if (!incoming.has(String(row.row_key))) removed += 1;
+  }
+
   // One batch = one transaction: readers never see a half-replaced table,
   // and a mid-sync failure rolls back to the previous dataset.
   await db.batch(
     [`DELETE FROM synced_transactions`, ...payments.map(paymentInsert)],
     "write",
   );
+  return { removed };
 }
 
 /**
@@ -342,6 +374,43 @@ export async function hasAnyPayments(): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+/** One entry in the "simulate a dispute against…" picker. */
+export interface CompletedOrderChoice {
+  id: string;
+  customer: string;
+  amount: number;
+  currency: string;
+}
+
+/**
+ * Captured emulator ORDERS, newest first, capped — the choices the dispute
+ * simulator offers.
+ *
+ * Selected in SQL rather than by loading every payment and filtering in JS:
+ * dispute simulation replays an Orders v2 capture lifecycle, so only
+ * `kind = 'order'` rows qualify, and the picker never shows more than a
+ * screenful anyway.
+ */
+export async function getCompletedOrderChoices(
+  limit: number,
+): Promise<CompletedOrderChoice[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT row_key, customer, amount, currency
+            FROM synced_transactions
+           WHERE kind = 'order' AND status = 'COMPLETED'
+           ORDER BY created_at DESC, row_key DESC
+           LIMIT ?`,
+    args: [limit],
+  });
+  return result.rows.map((row) => ({
+    id: String(row.row_key),
+    customer: String(row.customer),
+    amount: Number(row.amount),
+    currency: String(row.currency),
+  }));
+}
+
 /**
  * Search / date-range filters for the Payments list.
  *
@@ -370,11 +439,14 @@ function paymentWhere(filters: PaymentFilters): {
   const clauses: string[] = [];
   const args: (string | number)[] = [];
   if (filters.q) {
+    // Every wildcard in the query text is escaped: searching for "50%" means
+    // the literal characters, not "starts with 50".
     clauses.push(
-      "(row_key LIKE ? OR transaction_id LIKE ? OR customer LIKE ? " +
-        "OR customer_name LIKE ?)",
+      `(row_key LIKE ? ${LIKE_ESCAPE} OR transaction_id LIKE ? ${LIKE_ESCAPE} ` +
+        `OR customer LIKE ? ${LIKE_ESCAPE} ` +
+        `OR customer_name LIKE ? ${LIKE_ESCAPE})`,
     );
-    const like = `%${filters.q}%`;
+    const like = likeContains(filters.q);
     args.push(like, like, like, like);
   }
   if (filters.from) {
@@ -466,10 +538,10 @@ export async function getPaymentAggregates(): Promise<{
   const result = await db.execute(
     `SELECT
        currency,
-       COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED') THEN amount END), 0) AS gross,
-       COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount
-                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN refunded_amount END), 0) AS refunded,
-       COALESCE(-SUM(fee), 0) AS fees,
+       ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED') THEN amount END), 0), 2) AS gross,
+       ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount
+                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN refunded_amount END), 0), 2) AS refunded,
+       ROUND(COALESCE(-SUM(fee), 0), 2) AS fees,
        COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
      FROM synced_transactions
      GROUP BY currency
@@ -488,7 +560,10 @@ export async function getPaymentAggregates(): Promise<{
       gross,
       refunded,
       fees,
-      net: gross - refunded - fees,
+      // Rounded again after the subtraction: each input is exact to the cent
+      // by here, but their difference in binary floating point is not, and
+      // this is the figure the Overview and the MCP tools report.
+      net: roundMinorUnits(gross - refunded - fees),
     });
   }
   return { revenue, completedPayments };
@@ -853,7 +928,7 @@ export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
     (row): WebhookEndpoint => ({
       id: String(row.id),
       url: String(row.url),
-      events: JSON.parse(String(row.events)) as string[],
+      events: parseJson<string[]>(row.events, []),
       createdAt: String(row.created_at),
     }),
   );
@@ -963,10 +1038,45 @@ export async function countActiveSubscribers(): Promise<number> {
   return Number(result.rows[0]?.count ?? 0);
 }
 
-/** Insert or update a subscriber record from a webhook event. */
-export async function upsertSubscriber(sub: Subscriber): Promise<void> {
+/** Total stored subscribers, whatever their status. */
+export async function countSubscribers(): Promise<number> {
   const db = await getDb();
-  await db.execute({
+  const result = await db.execute(`SELECT COUNT(*) AS count FROM subscribers`);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * ACTIVE subscribers per plan id, counted in SQL (uses idx_sub_plan_id).
+ *
+ * The Subscriptions page shows this figure on every plan card, and used to
+ * get it by loading every subscriber row and tallying them in JS — a whole
+ * table read for a number the database can produce from an index. It has to
+ * be counted separately from the rows the page LISTS, too: the list is
+ * capped, and a plan's subscriber count must not depend on how many rows
+ * happened to fit on screen.
+ *
+ * PayPal's plans API reports no subscriber count (sync stores 0), so this is
+ * the only truthful source for it.
+ */
+export async function countActiveSubscribersByPlan(): Promise<
+  Record<string, number>
+> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT plan_id, COUNT(*) AS count FROM subscribers
+      WHERE status = 'ACTIVE'
+      GROUP BY plan_id`,
+  );
+  const counts: Record<string, number> = {};
+  for (const row of result.rows) {
+    counts[String(row.plan_id)] = Number(row.count ?? 0);
+  }
+  return counts;
+}
+
+/** One INSERT OR REPLACE for a subscriber, shared by both writers. */
+function subscriberUpsert(sub: Subscriber) {
+  return {
     sql: `INSERT OR REPLACE INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
              amount, currency, trial_ends_at, created_at, raw)
@@ -984,7 +1094,23 @@ export async function upsertSubscriber(sub: Subscriber): Promise<void> {
       sub.createdAt,
       JSON.stringify(sub),
     ],
-  });
+  };
+}
+
+/** Insert or update a subscriber record from a webhook event. */
+export async function upsertSubscriber(sub: Subscriber): Promise<void> {
+  const db = await getDb();
+  await db.execute(subscriberUpsert(sub));
+}
+
+/**
+ * Insert or update many subscribers in ONE transaction — the offline seeder,
+ * which wrote them one round trip at a time.
+ */
+export async function upsertSubscribers(subs: Subscriber[]): Promise<void> {
+  if (subs.length === 0) return;
+  const db = await getDb();
+  await db.batch(subs.map(subscriberUpsert), "write");
 }
 
 /** Set or clear a subscriber's trial window. */
@@ -1104,8 +1230,8 @@ export async function getCustomerSummariesPage(
       sql: `SELECT customer, currency,
               COUNT(*) AS payments,
               COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
-                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0) AS spend
+              ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend
             FROM synced_transactions
             WHERE customer IN (${placeholders})
             GROUP BY customer, currency`,
@@ -1161,13 +1287,23 @@ export async function getCustomerRecords(email: string): Promise<{
 
 // ─── Sync run history ─────────────────────────────────────────────────────────
 
+/**
+ * What one sync run wrote, plus what it DROPPED.
+ *
+ * `removed` is not a data type: it is the number of stored payment rows the
+ * run deleted and did not write back. A sync replaces the payments table
+ * wholesale, so narrowing the sync window silently discards everything
+ * outside it — the run history is where that has to be visible.
+ */
+export type SyncRunCounts = Partial<Record<SyncDataType | "removed", number>>;
+
 export interface SyncRun {
   id: string;
   startedAt: string;
   finishedAt: string | null;
   success: boolean;
   error: string | null;
-  counts: Partial<Record<SyncDataType, number>>;
+  counts: SyncRunCounts;
   kind: "sync" | "mock_load";
 }
 
@@ -1202,9 +1338,7 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
       finishedAt: row.finished_at ? String(row.finished_at) : null,
       success: Number(row.success) === 1,
       error: row.error ? String(row.error) : null,
-      counts: JSON.parse(String(row.counts)) as Partial<
-        Record<SyncDataType, number>
-      >,
+      counts: parseJson<SyncRunCounts>(row.counts, {}),
       kind: parseEnum(row.kind, ["sync", "mock_load"] as const, "sync"),
     }),
   );

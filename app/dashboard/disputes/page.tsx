@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { getDisputes } from "@/lib/dispute-store";
-import { listPayments } from "@/lib/paypal";
+import { countDisputes, getDisputes } from "@/lib/dispute-store";
+import { listCompletedOrderChoices } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
 import { fmtCurrency, fmtDateTimeMedium } from "@/lib/format";
 import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
 import { EmptyRow } from "@/components/ui/empty-state";
-import { isOrder } from "@/types";
 import type { Dispute } from "@/types";
 
 const REASON_LABELS: Record<Dispute["reason"], string> = {
@@ -46,24 +45,27 @@ function StatusChip({ dispute }: { dispute: Dispute }) {
   );
 }
 
+/** Dispute rows listed at once; the headline figures are SQL counts. */
+const DISPUTE_ROWS = 100;
+/** Orders offered in the simulate picker — a dropdown, not a list. */
+const ORDER_CHOICES = 50;
+
 export default async function DisputesPage() {
-  const [disputes, payments, offline] = await Promise.all([
-    getDisputes(),
-    listPayments(),
+  // Every read is bounded, and the two figures in the header come from a
+  // COUNT rather than from the rows: nothing loads a whole table here.
+  // The picker asks for ORDERS only — dispute simulation replays an Orders v2
+  // capture lifecycle, and simulateDispute refuses a reporting row anyway.
+  const [disputes, { total, open }, orderChoices, offline] = await Promise.all([
+    getDisputes(DISPUTE_ROWS),
+    countDisputes(),
+    listCompletedOrderChoices(ORDER_CHOICES),
     isOffline(),
   ]);
 
-  const open = disputes.filter((d) => d.status !== "RESOLVED").length;
-  // Orders only: dispute simulation replays an Orders v2 capture lifecycle,
-  // and simulateDispute refuses a reporting row server-side anyway.
-  const completedOrders = payments
-    .filter(isOrder)
-    .filter((o) => o.status === "COMPLETED")
-    .slice(0, 50)
-    .map((o) => ({
-      id: o.id,
-      label: `${o.id} · ${o.customer} · ${fmtCurrency(o.amount, o.currency)}`,
-    }));
+  const completedOrders = orderChoices.map((o) => ({
+    id: o.id,
+    label: `${o.id} · ${o.customer} · ${fmtCurrency(o.amount, o.currency)}`,
+  }));
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -72,7 +74,7 @@ export default async function DisputesPage() {
         <h1 className="text-xl font-semibold text-zinc-50">Disputes</h1>
         <p className="mt-1 text-sm text-zinc-400">
           Buyer disputes against captured payments — {open} awaiting a response,{" "}
-          {disputes.length - open} resolved.
+          {total - open} resolved.
         </p>
       </div>
 
@@ -196,8 +198,11 @@ export default async function DisputesPage() {
         </div>
         <div className="border-t border-zinc-800 px-5 py-3">
           <p className="text-xs text-zinc-400">
-            {disputes.length} disputes · accepting a claim (or a buyer-favour
-            settlement) refunds the capture and fires PAYMENT.CAPTURE.REFUNDED +
+            {disputes.length < total
+              ? `${disputes.length} of ${total} disputes`
+              : `${total} disputes`}{" "}
+            · accepting a claim (or a buyer-favour settlement) refunds the
+            capture and fires PAYMENT.CAPTURE.REFUNDED +
             CUSTOMER.DISPUTE.RESOLVED
           </p>
         </div>

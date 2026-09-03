@@ -26,10 +26,14 @@ export const ACTIVITY_LIMIT = 6;
 export async function getActivityItems(): Promise<ActivityItem[]> {
   // Errors propagate: a broken store should surface via error.tsx, not
   // silently render an empty (or sample) feed as if nothing were wrong.
+  // Each read is capped at what the feed can show: the merge below keeps the
+  // ACTIVITY_LIMIT newest items overall, and each source is already ordered
+  // newest-first, so no source can contribute an item the cap would have
+  // included had more been read.
   const [payments, webhookEvents, subscribers] = await Promise.all([
-    listPayments(),
-    listWebhookEvents(),
-    listSubscribers(),
+    listPayments(ACTIVITY_LIMIT),
+    listWebhookEvents(ACTIVITY_LIMIT),
+    listSubscribers(ACTIVITY_LIMIT),
   ]);
 
   return [

@@ -12,7 +12,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { relative } from "node:path";
 import { tmpdir } from "node:os";
 import type { CoverageReport } from "@/lib/coverage";
 
@@ -20,7 +19,7 @@ import type { CoverageReport } from "@/lib/coverage";
 // environment has to be set before it is imported — hence the `await import`
 // in beforeAll, as in the other store-backed unit tests.
 const dir = mkdtempSync(`${tmpdir()}/studio-coverage-`);
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 process.env.PAYPAL_ENVIRONMENT = "offline";
 delete process.env.PAYPAL_CLIENT_ID;
 delete process.env.PAYPAL_CLIENT_SECRET;

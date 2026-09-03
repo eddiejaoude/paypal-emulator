@@ -21,12 +21,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type Client } from "@libsql/client";
 import { mkdtempSync, rmSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-we-migrate-`);
-// lib/db.ts joins STUDIO_DATA_DIR onto cwd, so hand it a relative path.
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 process.env.PAYPAL_ENVIRONMENT = "offline";
 delete process.env.PAYPAL_CLIENT_ID;
 delete process.env.PAYPAL_CLIENT_SECRET;
@@ -119,9 +118,16 @@ async function seedLegacyFile(path: string, schema: string): Promise<void> {
         "PAYMENT.CAPTURE.COMPLETED",
         "2026-08-01T10:00:00.000Z",
         JSON.stringify({ "paypal-transmission-id": row.id }),
+        // A realistic capture body: the resource ids in here are what the
+        // migration has to lift into columns, since nothing re-parses it.
         JSON.stringify({
           id: `WH-${row.id}`,
           event_type: "PAYMENT.CAPTURE.COMPLETED",
+          resource_type: "capture",
+          resource: {
+            id: `CAP-${row.id}`,
+            supplementary_data: { related_ids: { order_id: `ORD-${row.id}` } },
+          },
         }),
         row.forwarded,
         row.attempts,
@@ -217,6 +223,21 @@ describe.each([
         WHERE type = 'index' AND name = 'idx_we_payload_event_id'`,
     );
     expect(indexes.rows).toHaveLength(1);
+  });
+
+  it("backfills the resource ids out of the stored bodies", async () => {
+    // Reads no longer parse raw_body for these, so a legacy row whose ids
+    // only ever existed inside its body would otherwise come back blank —
+    // and every timeline that matches on them would silently lose it.
+    const rows = await migratedRows(env);
+    for (const row of ROWS) {
+      const stored = rows.get(row.id);
+      expect(stored?.resourceId).toBe(`CAP-${row.id}`);
+      expect(stored?.resourceType).toBe("capture");
+      expect(stored?.relatedOrderId).toBe(`ORD-${row.id}`);
+      // Nothing in these bodies is a subscription payment.
+      expect(stored?.relatedSubscriptionId).toBeUndefined();
+    }
   });
 
   it("keeps migrated failed deliveries blocked, and safe states retryable", async () => {

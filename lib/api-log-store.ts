@@ -1,7 +1,8 @@
 import "server-only";
 
-import type { Row } from "@libsql/client";
+import type { Client, Row } from "@libsql/client";
 import { getDb } from "./db";
+import { parseJson } from "./row-parse";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -28,7 +29,11 @@ export interface ApiLogEntry {
   createdAt: string;
 }
 
+/** Rows kept. Exceeded by up to PRUNE_EVERY between trims — see pruneApiLogs. */
 const MAX_LOGS = 500;
+
+/** How many inserts pass between trims. */
+const PRUNE_EVERY = 50;
 
 function rowToEntry(row: Row): ApiLogEntry {
   return {
@@ -39,10 +44,7 @@ function rowToEntry(row: Row): ApiLogEntry {
     durationMs: Number(row.duration_ms),
     target: String(row.target),
     debugId: row.debug_id ? String(row.debug_id) : undefined,
-    requestHeaders: JSON.parse(String(row.request_headers)) as Record<
-      string,
-      string
-    >,
+    requestHeaders: parseJson<Record<string, string>>(row.request_headers, {}),
     requestBody: String(row.request_body),
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
@@ -59,9 +61,9 @@ export async function clearSampleApiLogs(): Promise<void> {
   await db.execute(`DELETE FROM api_logs WHERE id LIKE 'MOCK-REQ-%'`);
 }
 
-export async function addApiLog(entry: ApiLogEntry): Promise<void> {
-  const db = await getDb();
-  await db.execute({
+/** The column list + values for one recorded request. */
+function apiLogInsert(entry: ApiLogEntry) {
+  return {
     sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at)
@@ -79,13 +81,58 @@ export async function addApiLog(entry: ApiLogEntry): Promise<void> {
       entry.responseBody,
       entry.createdAt,
     ],
-  });
-  // Bounded: a debug log, not an archive.
+  };
+}
+
+/**
+ * Inserts since the table was last trimmed.
+ *
+ * Seeded at PRUNE_EVERY so the FIRST insert of every process trims: the
+ * counter is in-process state, and a fresh boot (or a dev hot reload) must
+ * not be able to inherit an untrimmed table and then never look at it.
+ */
+let sinceLastPrune = PRUNE_EVERY;
+
+/**
+ * Keep api_logs bounded — a debug log, not an archive.
+ *
+ * This used to run a DELETE with a correlated subquery after EVERY insert,
+ * i.e. on every request the developer's app proxied through Studio, to drop
+ * nothing at all 99% of the time. Now it looks at most once per PRUNE_EVERY
+ * inserts, and even then only issues the DELETE when the table is genuinely
+ * over MAX_LOGS. The table can therefore overshoot the cap by up to
+ * PRUNE_EVERY rows between trims, which is the point of the cap being a
+ * round number rather than a promise.
+ */
+async function pruneApiLogs(db: Client): Promise<void> {
+  sinceLastPrune += 1;
+  if (sinceLastPrune < PRUNE_EVERY) return;
+  sinceLastPrune = 0;
+  const count = await db.execute(`SELECT COUNT(*) AS count FROM api_logs`);
+  if (Number(count.rows[0]?.count ?? 0) <= MAX_LOGS) return;
   await db.execute({
     sql: `DELETE FROM api_logs WHERE id NOT IN
             (SELECT id FROM api_logs ORDER BY created_at DESC LIMIT ?)`,
     args: [MAX_LOGS],
   });
+}
+
+export async function addApiLog(entry: ApiLogEntry): Promise<void> {
+  const db = await getDb();
+  await db.execute(apiLogInsert(entry));
+  await pruneApiLogs(db);
+}
+
+/**
+ * Insert many recorded requests in one transaction — the sample-request
+ * seeder, which writes a dozen of them on every offline reload and used to
+ * pay a round trip (and, before this, a prune) for each one.
+ */
+export async function addApiLogs(entries: ApiLogEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  const db = await getDb();
+  await db.batch(entries.map(apiLogInsert), "write");
+  await pruneApiLogs(db);
 }
 
 /** Most recent requests, newest first. */

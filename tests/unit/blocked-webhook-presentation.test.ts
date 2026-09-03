@@ -13,12 +13,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { relative } from "node:path";
 import { tmpdir } from "node:os";
 import type { Customer, PaymentRecord } from "@/types";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-blocked-`);
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 process.env.PAYPAL_ENVIRONMENT = "offline";
 delete process.env.PAYPAL_CLIENT_ID;
 delete process.env.PAYPAL_CLIENT_SECRET;

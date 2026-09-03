@@ -21,14 +21,12 @@
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
-import { relative } from "node:path";
 import { tmpdir } from "node:os";
 import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 
 const dir = mkdtempSync(`${tmpdir()}/studio-dedupe-`);
-// lib/db.ts joins STUDIO_DATA_DIR onto cwd, so hand it a relative path.
-process.env.STUDIO_DATA_DIR = relative(process.cwd(), dir);
+process.env.STUDIO_DATA_DIR = dir;
 // Force offline: no credentials, explicit environment → offline.db.
 process.env.PAYPAL_ENVIRONMENT = "offline";
 delete process.env.PAYPAL_CLIENT_ID;

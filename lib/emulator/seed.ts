@@ -24,14 +24,14 @@ import {
   replacePayments,
   replacePlans,
   replaceWebhookEndpoints,
-  upsertSubscriber,
+  upsertSubscribers,
   setSyncMeta,
   setDataSource,
   hasAnyPayments,
   addSyncRun,
 } from "@/lib/sync-store";
-import { addEvent, clearSampleEvents } from "@/lib/webhook-store";
-import { addApiLog, clearSampleApiLogs } from "@/lib/api-log-store";
+import { addEvents, clearSampleEvents } from "@/lib/webhook-store";
+import { addApiLogs, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
@@ -57,9 +57,7 @@ export async function seedOfflineData(): Promise<void> {
   await replaceWebhookEndpoints(mockWebhookEndpoints);
   await setSyncMeta("webhook_endpoints", mockWebhookEndpoints.length);
 
-  for (const sub of mockSubscribers) {
-    await upsertSubscriber(sub);
-  }
+  await upsertSubscribers(mockSubscribers);
 
   // Only the previous SAMPLES are cleared — deliveries Studio actually
   // received stay. This runs on every offline "Reload samples", and the event
@@ -67,18 +65,14 @@ export async function seedOfflineData(): Promise<void> {
   // poll deliveries PayPal can never re-send, the fixtures developers pull
   // from them, and the handler-coverage evidence built on them.
   await clearSampleEvents();
-  for (const event of SAMPLE_RECEIVED_EVENTS) {
-    await addEvent(event).catch(() => undefined);
-  }
+  await addEvents(SAMPLE_RECEIVED_EVENTS);
   await setSyncMeta("webhook_events", SAMPLE_RECEIVED_EVENTS.length);
 
   // Sample recorded requests, so the API Requests page (and its inline
   // error explainer) demonstrates itself. Only the previous SAMPLES are
   // cleared first — requests the developer's app genuinely recorded stay.
   await clearSampleApiLogs();
-  for (const log of buildSampleApiLogs()) {
-    await addApiLog(log).catch(() => undefined);
-  }
+  await addApiLogs(buildSampleApiLogs());
 
   // Sample disputes: one awaiting a response against the captured sample
   // order, and one resolved in the buyer's favour — which is WHY the seeded

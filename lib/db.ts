@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   type DbEnv,
   adoptLegacyState,
+  dataDir,
   envForDataSource,
   resolveDbEnv,
 } from "./state-store";
@@ -29,9 +30,9 @@ import {
  * still written to sandbox.db, not misfiled or dropped.
  */
 
-// STUDIO_DATA_DIR overrides the storage location — the e2e suite uses it so
-// tests run against a throwaway directory instead of the developer's data.
-const DATA_DIR = join(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
+// One definition of where the data lives, shared with the state file —
+// see dataDir() in lib/state-store.
+const DATA_DIR = dataDir();
 
 const ALL_ENVS: DbEnv[] = ["offline", "sandbox", "live"];
 
@@ -54,19 +55,28 @@ const LEGACY_DB_PATH = join(DATA_DIR, "events.db");
 
 // ─── Connection cache ──────────────────────────────────────────────────────
 //
-// One client per environment, cached on globalThis so Next.js hot reloads in
-// dev don't open a fresh connection to each file on every reload.
+// One OPEN PROMISE per environment, cached on globalThis. The promise — not a
+// separate "schema ready" flag — is the readiness signal, which is what makes
+// the bootstrap safe: a first boot fires many getDb() calls concurrently (the
+// layout, the page it wraps, a route handler), and every one of them awaits
+// the SAME open, so the schema work inside it runs exactly once. A resolved
+// promise is also what survives a Next.js hot reload in dev, so an edit
+// doesn't re-run the migrations on every save.
+//
+// Caching the promise rather than the client is load-bearing for the payments
+// rebuild especially: migratePaymentsTable reads PRAGMA table_info and then
+// awaits, so two callers racing it would both snapshot the pre-rebuild shape
+// and the second would rebuild from a table the first had already dropped.
 
 declare global {
-  var __studioDbs: Map<DbEnv, Client> | undefined;
+  var __studioDbs: Map<DbEnv, Promise<Client>> | undefined;
 }
 
-const clients: Map<DbEnv, Client> = globalThis.__studioDbs ?? new Map();
+const clients: Map<DbEnv, Promise<Client>> = globalThis.__studioDbs ??
+new Map();
 if (process.env.NODE_ENV !== "production") {
   globalThis.__studioDbs = clients;
 }
-
-const schemaReady = new Set<DbEnv>();
 
 // ─── Explicit-environment override ─────────────────────────────────────────
 //
@@ -87,18 +97,50 @@ function currentEnv(): DbEnv {
 
 // ─── Client factory ────────────────────────────────────────────────────────
 
-async function openDb(env: DbEnv): Promise<Client> {
+function openDb(env: DbEnv): Promise<Client> {
+  let opening = clients.get(env);
+  if (!opening) {
+    opening = bootstrapDb(env);
+    clients.set(env, opening);
+    // A failed open must not be cached: every later caller would inherit the
+    // rejection forever, turning one transient error into a dead process.
+    // Only drop it if it is still the current attempt.
+    opening.catch(() => {
+      if (clients.get(env) === opening) clients.delete(env);
+    });
+  }
+  return opening;
+}
+
+/**
+ * Open one environment's file and bring it fully up to date — connection
+ * pragmas first, then the schema and its migrations. Called once per
+ * environment per process; openDb() above is the gate that guarantees it.
+ */
+async function bootstrapDb(env: DbEnv): Promise<Client> {
   await migrateLegacyDb();
-  let client = clients.get(env);
-  if (!client) {
-    mkdirSync(DATA_DIR, { recursive: true });
-    client = createClient({ url: `file:${envDbPath(env)}` });
-    clients.set(env, client);
-  }
-  if (!schemaReady.has(env)) {
-    await ensureSchema(client);
-    schemaReady.add(env);
-  }
+  mkdirSync(DATA_DIR, { recursive: true });
+  const client = createClient({ url: `file:${envDbPath(env)}` });
+
+  // Connection pragmas, set before the first query touches the file:
+  //   journal_mode=WAL — readers don't block the writer and vice versa. Studio
+  //     renders several server components against one file at once while the
+  //     webhook route writes to it; on the default rollback journal those
+  //     collide as SQLITE_BUSY. WAL is persistent (a property of the file), so
+  //     this is a no-op after the first open.
+  //   busy_timeout=5000 — wait for a held write lock instead of failing the
+  //     request instantly. WAL still serialises writers, and a sync batch plus
+  //     a concurrent delivery genuinely overlap.
+  //   synchronous=NORMAL — the standard companion to WAL: a crash can lose the
+  //     tail of the log, which for a local development mirror of PayPal data
+  //     is a fair trade for not fsyncing on every commit.
+  // Run as individual statements, never in a batch: libSQL wraps a batch in a
+  // transaction and journal_mode cannot change inside one.
+  await client.execute(`PRAGMA journal_mode = WAL`);
+  await client.execute(`PRAGMA busy_timeout = 5000`);
+  await client.execute(`PRAGMA synchronous = NORMAL`);
+
+  await ensureSchema(client);
   return client;
 }
 
@@ -191,6 +233,34 @@ async function doMigrateLegacyDb(): Promise<{
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
 /**
+ * The `synced_transactions` column list, in one place.
+ *
+ * Two statements create this table — the CREATE TABLE below and the rebuild
+ * in migratePaymentsTable — and they must agree exactly: the rebuild is a
+ * create-copy-drop-rename, so any column present only in the CREATE TABLE is
+ * silently DROPPED the next time an older file is upgraded. Sharing the text
+ * makes that class of bug impossible rather than merely unlikely.
+ */
+const SYNCED_TRANSACTIONS_COLUMNS = `
+        row_key                  TEXT PRIMARY KEY,
+        transaction_id           TEXT,
+        kind                     TEXT NOT NULL DEFAULT 'transaction',
+        event_code               TEXT,
+        status                   TEXT NOT NULL,
+        amount                   REAL NOT NULL,
+        currency                 TEXT NOT NULL,
+        fee                      REAL,
+        paypal_reference_id      TEXT,
+        paypal_reference_id_type TEXT,
+        refunded_amount          REAL NOT NULL DEFAULT 0,
+        customer                 TEXT NOT NULL DEFAULT '',
+        customer_name            TEXT NOT NULL DEFAULT '',
+        created_at               TEXT NOT NULL,
+        updated_at               TEXT,
+        intent                   TEXT,
+        raw                      TEXT NOT NULL DEFAULT '{}'`;
+
+/**
  * Creates tables and indexes on a client. Called once per environment file the
  * first time it's opened.
  */
@@ -234,7 +304,23 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- existed. SQLite treats NULLs as DISTINCT in a UNIQUE index, so
         -- such rows never dedupe against each other, which is exactly right:
         -- an unidentifiable delivery must not silence the next one.
-        payload_event_id TEXT
+        payload_event_id TEXT,
+        -- The cross-referencing ids, read out of the body ONCE at insert
+        -- time (lib/event-mapping.ts, extractEventRefs). Every list, feed,
+        -- stat and timeline read matches on these, so storing them is what
+        -- lets those reads skip raw_body entirely instead of JSON.parse-ing
+        -- every body on every render. NULL when the body carries no such
+        -- field, or is not JSON at all.
+        --   resource_id/_type      — resource.id / resource_type
+        --   related_order_id       — resource.supplementary_data
+        --                              .related_ids.order_id, the only way a
+        --                              capture event ties back to its order
+        --   related_subscription_id — resource.billing_agreement_id, the same
+        --                              for a subscription payment
+        resource_id TEXT,
+        resource_type TEXT,
+        related_order_id TEXT,
+        related_subscription_id TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -273,24 +359,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       // (indexed); NULL on an order, which has none.
       // customer = payer email (identity/join key); customer_name = display name.
       // Table name kept for continuity with existing databases.
-      `CREATE TABLE IF NOT EXISTS synced_transactions (
-        row_key                  TEXT PRIMARY KEY,
-        transaction_id           TEXT,
-        kind                     TEXT NOT NULL DEFAULT 'transaction',
-        event_code               TEXT,
-        status                   TEXT NOT NULL,
-        amount                   REAL NOT NULL,
-        currency                 TEXT NOT NULL,
-        fee                      REAL,
-        paypal_reference_id      TEXT,
-        paypal_reference_id_type TEXT,
-        refunded_amount          REAL NOT NULL DEFAULT 0,
-        customer                 TEXT NOT NULL DEFAULT '',
-        customer_name            TEXT NOT NULL DEFAULT '',
-        created_at               TEXT NOT NULL,
-        updated_at               TEXT,
-        intent                   TEXT,
-        raw                      TEXT NOT NULL DEFAULT '{}'
+      `CREATE TABLE IF NOT EXISTS synced_transactions (${SYNCED_TRANSACTIONS_COLUMNS}
       )`,
       `CREATE INDEX IF NOT EXISTS idx_st_created_at ON synced_transactions (created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_st_customer   ON synced_transactions (customer)`,
@@ -403,11 +472,15 @@ export async function ensureSchema(db: Client): Promise<void> {
   // Column migrations — no-ops on a freshly-created file (the CREATE TABLEs
   // above already have every column), but they upgrade an adopted legacy
   // events.db that was created before these columns existed.
-  const addColumn = async (sql: string) => {
+  // Returns true when the column was genuinely just added, so a caller can
+  // run a one-shot backfill for it and only for it.
+  const addColumn = async (sql: string): Promise<boolean> => {
     try {
       await db.execute(sql);
+      return true;
     } catch {
       // Column already exists — no-op.
+      return false;
     }
   };
   await addColumn(
@@ -438,6 +511,31 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
+  // The cross-referencing ids every read now matches on. Backfilled from the
+  // stored bodies ONCE — the same parse those reads used to repeat on every
+  // render — and only when the ALTER just succeeded, so a file that already
+  // carries the columns never pays for the scan. The json_extract paths are
+  // the ones extractEventRefs reads in JS (lib/event-mapping.ts).
+  const addedResourceId = await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN resource_id TEXT`,
+  );
+  await addColumn(`ALTER TABLE webhook_events ADD COLUMN resource_type TEXT`);
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN related_order_id TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN related_subscription_id TEXT`,
+  );
+  if (addedResourceId) {
+    await db.execute(
+      `UPDATE webhook_events
+          SET resource_id             = json_extract(raw_body, '$.resource.id'),
+              resource_type           = json_extract(raw_body, '$.resource_type'),
+              related_order_id        = json_extract(raw_body, '$.resource.supplementary_data.related_ids.order_id'),
+              related_subscription_id = json_extract(raw_body, '$.resource.billing_agreement_id')
+        WHERE json_valid(raw_body)`,
+    );
+  }
 
   await migratePaymentsTable(db);
 
@@ -458,6 +556,14 @@ export async function ensureSchema(db: Client): Promise<void> {
   await db.execute(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_we_payload_event_id
        ON webhook_events (payload_event_id)`,
+  );
+
+  // Timelines and the customer page look events up BY resource id, so that
+  // lookup gets an index. Created out here, after the ALTER, for the same
+  // reason as the two above.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_we_resource_id
+       ON webhook_events (resource_id)`,
   );
 }
 
@@ -554,24 +660,7 @@ async function migratePaymentsTable(db: Client): Promise<void> {
 
   await db.batch(
     [
-      `CREATE TABLE synced_transactions_migrated (
-        row_key                  TEXT PRIMARY KEY,
-        transaction_id           TEXT,
-        kind                     TEXT NOT NULL DEFAULT 'transaction',
-        event_code               TEXT,
-        status                   TEXT NOT NULL,
-        amount                   REAL NOT NULL,
-        currency                 TEXT NOT NULL,
-        fee                      REAL,
-        paypal_reference_id      TEXT,
-        paypal_reference_id_type TEXT,
-        refunded_amount          REAL NOT NULL DEFAULT 0,
-        customer                 TEXT NOT NULL DEFAULT '',
-        customer_name            TEXT NOT NULL DEFAULT '',
-        created_at               TEXT NOT NULL,
-        updated_at               TEXT,
-        intent                   TEXT,
-        raw                      TEXT NOT NULL DEFAULT '{}'
+      `CREATE TABLE synced_transactions_migrated (${SYNCED_TRANSACTIONS_COLUMNS}
       )`,
       `INSERT INTO synced_transactions_migrated
          (row_key, transaction_id, kind, event_code, status, amount, currency,

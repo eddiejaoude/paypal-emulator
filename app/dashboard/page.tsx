@@ -80,15 +80,19 @@ function IconWebhook() {
 
 // ─── Page ────────────────────────────────────────────────────────────────────
 
-export default async function OverviewPage() {
-  const [stats, payments, events] = await Promise.all([
-    getDashboardStats(),
-    listPayments(),
-    listWebhookEvents(),
-  ]);
+/**
+ * Rows in each of the two "recent" panels. Passed as the read limit, not
+ * sliced off a full-table read: the store's own rule is that nothing loads a
+ * whole table to slice it (see app/api/studio/search/route.ts).
+ */
+const RECENT_ROWS = 5;
 
-  const recentPayments = payments.slice(0, 5);
-  const recentEvents = events.slice(0, 5);
+export default async function OverviewPage() {
+  const [stats, recentPayments, recentEvents] = await Promise.all([
+    getDashboardStats(),
+    listPayments(RECENT_ROWS),
+    listWebhookEvents(RECENT_ROWS),
+  ]);
 
   return (
     <div className="flex flex-col gap-8 p-8">

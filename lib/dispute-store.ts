@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Row } from "@libsql/client";
 import { getDb } from "./db";
+import { parseEnum } from "./row-parse";
 import type {
   Dispute,
   DisputeOutcome,
@@ -37,15 +38,6 @@ const DISPUTE_OUTCOMES: readonly DisputeOutcome[] = [
   "RESOLVED_BUYER_FAVOUR",
   "RESOLVED_SELLER_FAVOUR",
 ];
-
-function parseEnum<T extends string>(
-  value: unknown,
-  allowed: readonly T[],
-  fallback: T,
-): T {
-  const s = String(value);
-  return (allowed as readonly string[]).includes(s) ? (s as T) : fallback;
-}
 
 export function isDisputeReason(value: unknown): value is DisputeReason {
   return (
@@ -100,13 +92,40 @@ export async function insertDispute(dispute: Dispute): Promise<void> {
   });
 }
 
-/** All disputes, most recently updated first. */
-export async function getDisputes(): Promise<Dispute[]> {
+/**
+ * Disputes, most recently updated first (uses idx_disp_updated_at).
+ *
+ * `limit` is a SQL LIMIT, not a slice: the page shows a bounded list and
+ * takes its headline figures from countDisputes() instead of from the rows.
+ * A negative limit is unbounded — same convention as getSyncedPayments.
+ */
+export async function getDisputes(limit = -1): Promise<Dispute[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${COLUMNS} FROM disputes
+          ORDER BY updated_at DESC LIMIT ?`,
+    args: [limit],
+  });
+  return result.rows.map(rowToDispute);
+}
+
+/**
+ * How many disputes are on file, and how many still need a response —
+ * counted over the WHOLE table, so the headline stays right however few rows
+ * the page lists.
+ */
+export async function countDisputes(): Promise<{
+  total: number;
+  open: number;
+}> {
   const db = await getDb();
   const result = await db.execute(
-    `SELECT ${COLUMNS} FROM disputes ORDER BY updated_at DESC`,
+    `SELECT COUNT(*) AS total,
+            COUNT(CASE WHEN status != 'RESOLVED' THEN 1 END) AS open
+       FROM disputes`,
   );
-  return result.rows.map(rowToDispute);
+  const row = result.rows[0];
+  return { total: Number(row?.total ?? 0), open: Number(row?.open ?? 0) };
 }
 
 export async function getDisputeById(id: string): Promise<Dispute | null> {
