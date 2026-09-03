@@ -14,6 +14,7 @@ import type { SearchItem } from "@/app/api/studio/search/route";
 import type { ForwardTargetHealth } from "@/app/api/health/forward-target/route";
 import { SyncIndicator } from "@/components/layout/sync-indicator";
 import { McpToggle } from "@/components/layout/mcp-toggle";
+import { NavDrawerTrigger } from "@/components/layout/nav-drawer";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import type { TunnelState } from "@/types";
 import { getTunnelStatus, startTunnel, stopTunnel } from "@/app/actions/tunnel";
@@ -1205,21 +1206,33 @@ export function Header({
 
   return (
     <>
-      <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-6">
-        {/* Left: page title */}
-        <h1 className="text-sm font-medium text-zinc-50">{title}</h1>
+      {/* The status chips can't fit beside the title below md, so the bar
+          wraps them onto their own line(s). Deliberately NOT a horizontal
+          scroller: every chip here opens an absolutely positioned popover,
+          which an overflow container would clip. Wrapping stays enabled at
+          every width — before this, a 768px window pushed the MCP toggle 12px
+          past the viewport and the shell's overflow-hidden cut it off. Above
+          ~1000px everything fits on one line and min-h-14 keeps the bar the
+          same 56px row it always was. */}
+      <header className="flex min-h-14 flex-shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-zinc-800 bg-zinc-950 px-3 py-2 sm:px-4 md:px-6">
+        {/* Left: drawer trigger (below md) + page title */}
+        <div className="flex min-w-0 items-center gap-1">
+          <NavDrawerTrigger />
+          <h1 className="truncate text-sm font-medium text-zinc-50">{title}</h1>
+        </div>
 
         {/* Right: search + tunnel */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {/* Search trigger */}
           <button
             type="button"
             onClick={openSearch}
-            className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+            className="flex h-11 items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300 md:h-auto md:py-1.5"
           >
             <IconSearch />
             <span>Search…</span>
-            <span className="flex items-center gap-0.5">
+            {/* A phone has no ⌘K to press. */}
+            <span className="hidden items-center gap-0.5 sm:flex">
               <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">
                 ⌘
               </kbd>
