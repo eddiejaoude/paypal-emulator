@@ -10,6 +10,9 @@ import {
   mockSubscribers,
   mockWebhookEndpoints,
 } from "./mock";
+import { eventUpserts, getSampleDeliveries } from "./webhook-store";
+import type { ReceivedEvent } from "./webhook-store";
+import { signWebhookDelivery } from "./emulator/signature";
 import type { SyncDataType } from "./sync-store";
 import { isOrder } from "@/types";
 import type { InValue } from "@libsql/client";
@@ -39,14 +42,21 @@ import type { InValue } from "@libsql/client";
  *     never touched. The offline gate in ensureOfflineSeed() is a second
  *     fence: nothing here can reach a synced sandbox or live database.
  *
- * What is deliberately NOT rewritten:
- *   • A delivery's signed envelope — `webhook_events.headers` (which carries
- *     PayPal-Transmission-Time) and `raw_body`. Studio's HMAC is computed over
- *     that exact id + time + body (lib/emulator/signature.ts), so re-dating
- *     them would forge evidence and break the replay-verifies-SUCCESS
- *     guarantee the samples exist to demonstrate.
- *   • The `raw` archive columns — a write-only record of the original API
- *     object, never read back (see PAYMENT_COLUMNS in lib/sync-store.ts).
+ * The seeded deliveries are re-dated WHOLE — receipt time, forward-attempt
+ * log, the `PayPal-Transmission-Time` header and every timestamp inside the
+ * body — and then RE-SIGNED, because Studio minted and signed those
+ * deliveries itself with its own published offline key (lib/emulator/
+ * signature.ts). Leaving the envelope behind would have put a last-week
+ * `create_time` and transmission time in the drawer of a row the feed dates
+ * two hours ago: the very contradiction #104 is about, one click deeper.
+ * Re-signing keeps the guarantee that replaying a seeded delivery verifies
+ * SUCCESS. Only MOCK-RCV-* rows qualify — a WH-MOCK-* emulator delivery, a
+ * STUDIO-POLL-* forward and a real tunnel delivery are records of something
+ * that happened at a particular moment, and nothing here touches them.
+ *
+ * What is deliberately NOT rewritten: the `raw` archive columns — a
+ * write-only record of the original API object, never read back (see
+ * PAYMENT_COLUMNS in lib/sync-store.ts).
  */
 
 /**
@@ -220,12 +230,6 @@ export async function refreshSampleTimestamps(): Promise<number> {
       offset,
       SAMPLE_ROW_MARKERS.endpoints(),
     ),
-    update(
-      "webhook_events",
-      ["received_at"],
-      offset,
-      SAMPLE_ROW_MARKERS.events(),
-    ),
     update("api_logs", ["created_at"], offset, SAMPLE_ROW_MARKERS.apiLogs()),
     update(
       "disputes",
@@ -233,9 +237,12 @@ export async function refreshSampleTimestamps(): Promise<number> {
       offset,
       SAMPLE_ROW_MARKERS.disputes(),
     ),
-    shiftAttempts(offset),
     shiftSeedMetadata(offset),
     shiftSeedRuns(offset),
+    // The deliveries go through the store's own upsert, so the columns
+    // derived from a body — payload_event_id and the resource refs — are
+    // re-derived from the body this rewrote.
+    ...eventUpserts(await reDatedSampleDeliveries(shiftMs)),
   ];
 
   await db.batch(statements, "write");
@@ -257,24 +264,122 @@ function update(
 }
 
 /**
- * The forward-attempt log inside `webhook_events.attempts` — a JSON array of
- * entries, each with its own `timestamp`, rendered beside the delivery it
- * belongs to. Shifted in SQL over json_each so it stays in the same
- * transaction as the receipt time above; a row whose attempts are not valid
- * JSON is skipped rather than replaced with NULL.
+ * Every seeded delivery, moved by `shiftMs` and re-signed.
+ *
+ * A delivery is one fact told four times — the row's receipt time, the
+ * forward-attempt log, the `PayPal-Transmission-Time` header and whatever
+ * timestamps the body carries (`create_time`, a resource `update_time`, …) —
+ * so all four move together or the drawer contradicts the feed. The signature
+ * covers the id, the transmission time and the body bytes, so it is recomputed
+ * over what this produced: `signWebhookDelivery` is the same function the
+ * seeder and the emulator sign with and the receive route checks
+ * (verifyRawDelivery), which is what keeps a replayed sample verifying.
  */
-function shiftAttempts(offset: string) {
-  const marker = SAMPLE_ROW_MARKERS.events();
-  return {
-    sql: `UPDATE webhook_events
-             SET attempts = (
-                   SELECT json_group_array(json(json_set(value, '$.timestamp',
-                            COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(value, '$.timestamp'), ?),
-                                     json_extract(value, '$.timestamp')))))
-                     FROM json_each(webhook_events.attempts))
-           WHERE ${marker.sql} AND json_valid(attempts)`,
-    args: [offset, ...marker.args],
-  };
+async function reDatedSampleDeliveries(
+  shiftMs: number,
+): Promise<ReceivedEvent[]> {
+  const deliveries = await getSampleDeliveries();
+  return deliveries.map((delivery) => {
+    const receivedAt = shiftIso(delivery.receivedAt, shiftMs);
+    const rawBody = reDatedBody(delivery.rawBody, shiftMs);
+    const headers = { ...delivery.headers };
+    const transmissionTime = headers["paypal-transmission-time"]
+      ? shiftIso(headers["paypal-transmission-time"], shiftMs)
+      : receivedAt;
+    headers["paypal-transmission-time"] = transmissionTime;
+    headers["paypal-transmission-sig"] = signWebhookDelivery(
+      delivery.id,
+      transmissionTime,
+      rawBody,
+    );
+    return {
+      ...delivery,
+      receivedAt,
+      rawBody,
+      headers,
+      attempts: delivery.attempts.map((attempt) => ({
+        ...attempt,
+        timestamp: shiftIso(attempt.timestamp, shiftMs),
+      })),
+    };
+  });
+}
+
+/**
+ * The body with every timestamp it carries moved, re-serialised compactly —
+ * the form Studio delivers in, and the form the signature is taken over.
+ *
+ * The walk looks for the SHAPE of an ISO-8601 instant rather than a list of
+ * field names, so a payload that gains a `create_time` (or any other time
+ * PayPal sends) is re-dated without this file having to learn about it. A body
+ * that is not JSON is handed back untouched: those are bytes Studio received,
+ * not a fixture it may rewrite.
+ */
+function reDatedBody(rawBody: string, shiftMs: number): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    return rawBody;
+  }
+  return JSON.stringify(shiftDeep(parsed, shiftMs));
+}
+
+function shiftDeep(value: unknown, shiftMs: number): unknown {
+  if (typeof value === "string") return shiftIso(value, shiftMs);
+  if (Array.isArray(value)) {
+    return value.map((entry) => shiftDeep(entry, shiftMs));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        shiftDeep(entry, shiftMs),
+      ]),
+    );
+  }
+  return value;
+}
+
+/** An ISO-8601 instant: `2026-09-03T18:00:00`, optional fraction, then a zone. */
+const ISO_INSTANT =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * An ISO-8601 instant moved by `shiftMs`, in the zone and to the precision it
+ * was written with; anything that is not one is returned unchanged.
+ *
+ * Keeping the shape matters because these strings are payload fields a
+ * developer's handler parses: a `create_time` that gained milliseconds, or
+ * moved from `+02:00` to `Z`, would be a second change nobody asked for.
+ */
+function shiftIso(value: string, shiftMs: number): string {
+  const match = ISO_INSTANT.exec(value);
+  if (!match) return value;
+  const shifted = Date.parse(value) + shiftMs;
+  if (!Number.isFinite(shifted)) return value;
+  const [, , fraction = "", zone] = match;
+  // Rendered through UTC and then re-hung on the original zone: toISOString is
+  // the one formatter that always agrees with what these writers store.
+  const iso = new Date(
+    shifted + (zone === "Z" ? 0 : zoneOffsetMs(zone)),
+  ).toISOString();
+  return `${iso.slice(0, 19)}${fractionOf(iso, fraction.length - 1)}${zone}`;
+}
+
+/** `.SSS…` to `digits` places, taken from a `toISOString()` result. */
+function fractionOf(iso: string, digits: number): string {
+  if (digits <= 0) return "";
+  // toISOString carries exactly three; more than that is precision a Date
+  // never held, so it is padded rather than invented.
+  return `.${iso.slice(20, 23).slice(0, digits).padEnd(digits, "0")}`;
+}
+
+/** `+02:00` / `-05:30` as milliseconds. */
+function zoneOffsetMs(zone: string): number {
+  const sign = zone.startsWith("-") ? -1 : 1;
+  const [hours, minutes] = zone.slice(1).split(":").map(Number);
+  return sign * (hours * 3_600_000 + minutes * 60_000);
 }
 
 /**

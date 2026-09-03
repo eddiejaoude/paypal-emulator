@@ -231,7 +231,7 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
   };
 }
 
-/** Only for the two reads that SELECT * — the drawer and the poller. */
+/** Only for the reads that SELECT * — the drawer, the poller, the re-base. */
 function rowToEvent(row: Row): ReceivedEvent {
   return {
     ...rowToEventSummary(row),
@@ -303,7 +303,7 @@ function eventInsertArgs(event: ReceivedEvent) {
   ];
 }
 
-/** One INSERT OR REPLACE for a received event, shared by both writers. */
+/** One INSERT OR REPLACE for a received event, shared by every writer. */
 function eventUpsert(event: ReceivedEvent) {
   return {
     sql: `INSERT OR REPLACE INTO webhook_events
@@ -311,6 +311,21 @@ function eventUpsert(event: ReceivedEvent) {
           VALUES ${INSERT_PLACEHOLDERS}`,
     args: eventInsertArgs(event),
   };
+}
+
+/**
+ * The upsert statements for a set of events, WITHOUT executing them — for a
+ * writer that has to land them inside a transaction of its own. The sample
+ * re-base (lib/sample-freshness.ts) re-dates and re-signs the seeded
+ * deliveries in the same batch as every other sample row, so the dataset can
+ * never end up half-shifted.
+ *
+ * Going through here rather than an UPDATE is what keeps `payload_event_id`
+ * and the four resource-ref columns derived from the body they describe:
+ * eventInsertArgs re-reads them from `rawBody` on every write.
+ */
+export function eventUpserts(events: ReceivedEvent[]) {
+  return events.map(eventUpsert);
 }
 
 /**
@@ -333,7 +348,7 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
 export async function addEvents(events: ReceivedEvent[]): Promise<void> {
   if (events.length === 0) return;
   const db = await getDb();
-  await db.batch(events.map(eventUpsert), "write");
+  await db.batch(eventUpserts(events), "write");
 }
 
 /**
@@ -621,6 +636,25 @@ export async function clearSampleEvents(): Promise<void> {
     sql: `DELETE FROM webhook_events WHERE id LIKE ? ${LIKE_ESCAPE}`,
     args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
   });
+}
+
+/**
+ * The seeded MOCK-RCV-* sample deliveries, bodies and headers included — the
+ * one read that wants the whole envelope of every sample row at once.
+ *
+ * For the sample re-base (lib/sample-freshness.ts), which re-dates a stale
+ * dataset and re-signs what it re-dated: signing needs the exact body bytes
+ * and the transmission id, so a payload-free summary cannot serve it. Bounded
+ * by the sample set itself — a dozen rows the seeder wrote.
+ */
+export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM webhook_events WHERE id LIKE ? ${LIKE_ESCAPE}
+           ORDER BY received_at ASC`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  return result.rows.map(rowToEvent);
 }
 
 /**
