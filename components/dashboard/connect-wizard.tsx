@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { KeyboardEvent } from "react";
 import Link from "next/link";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { StudioMode } from "@/lib/env";
@@ -160,6 +161,43 @@ const STEPS = [
 ] as const;
 
 type Lang = "sdk" | "fetch" | "action";
+
+const FLAVOURS = [
+  ["sdk", "Official SDK"],
+  ["fetch", "Fetch client (offline)"],
+  ["action", "Server Action"],
+] as const;
+
+const stepTabId = (id: number) => `connect-step-tab-${id}`;
+const stepPanelId = (id: number) => `connect-step-panel-${id}`;
+const flavourTabId = (value: Lang) => `connect-flavour-tab-${value}`;
+const flavourPanelId = (value: Lang) => `connect-flavour-panel-${value}`;
+
+/**
+ * ←/→ move between the tabs of whichever tablist the event came from, in the
+ * ARIA "selection follows focus" style: focus the neighbour and click it, so
+ * each group keeps its own single `onClick` as the one place selection
+ * changes. Both groups here are horizontal, so up/down are left alone.
+ */
+function onTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+  const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (delta === 0) return;
+  e.preventDefault();
+  const tabs = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+  );
+  // Anchor on the tab the key came from, not on the selected one: they are
+  // the same during normal roving-focus use, and this still does the right
+  // thing if focus was moved some other way.
+  const target = tabs.indexOf(e.target as HTMLButtonElement);
+  const from =
+    target >= 0
+      ? target
+      : tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
+  const next = tabs[(from + delta + tabs.length) % tabs.length];
+  next.focus();
+  next.click();
+}
 
 export function ConnectWizard({
   mode,
@@ -361,11 +399,23 @@ PAYPAL_ENVIRONMENT=sandbox`;
       </div>
 
       {/* Step tabs */}
-      <div className="flex gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1">
+      <div
+        role="tablist"
+        aria-label="Connect steps"
+        onKeyDown={onTabKeyDown}
+        className="flex gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1"
+      >
         {STEPS.map((s) => (
           <button
             key={s.id}
             type="button"
+            role="tab"
+            id={stepTabId(s.id)}
+            aria-selected={step === s.id}
+            // Only the selected step's panel is mounted, so only the
+            // selected tab can honestly point at one.
+            aria-controls={step === s.id ? stepPanelId(s.id) : undefined}
+            tabIndex={step === s.id ? 0 : -1}
             onClick={() => setStep(s.id)}
             className={`flex-1 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
               step === s.id
@@ -381,25 +431,36 @@ PAYPAL_ENVIRONMENT=sandbox`;
 
       {/* ── Step 1: Connect ────────────────────────────────────────────────── */}
       {step === 0 && (
-        <div className="flex flex-col gap-5">
+        <div
+          role="tabpanel"
+          id={stepPanelId(0)}
+          aria-labelledby={stepTabId(0)}
+          className="flex flex-col gap-5"
+        >
           <StepHeading
             n={1}
             title="Set up your PayPal client"
             sub="Use the official SDK for what you ship. To build offline against Studio's emulator, the Fetch client uses one base URL and needs no account."
           />
 
-          {/* Language sub-tabs */}
-          <div className="flex gap-2">
-            {(
-              [
-                ["sdk", "Official SDK"],
-                ["fetch", "Fetch client (offline)"],
-                ["action", "Server Action"],
-              ] as const
-            ).map(([value, label]) => (
+          {/* Client-flavour sub-tabs */}
+          <div
+            role="tablist"
+            aria-label="Client flavour"
+            onKeyDown={onTabKeyDown}
+            className="flex gap-2"
+          >
+            {FLAVOURS.map(([value, label]) => (
               <button
                 key={value}
                 type="button"
+                role="tab"
+                id={flavourTabId(value)}
+                aria-selected={lang === value}
+                aria-controls={
+                  lang === value ? flavourPanelId(value) : undefined
+                }
+                tabIndex={lang === value ? 0 : -1}
                 onClick={() => setLang(value)}
                 className={`rounded-md border px-3 py-1.5 text-xs transition-colors ${
                   lang === value
@@ -412,41 +473,48 @@ PAYPAL_ENVIRONMENT=sandbox`;
             ))}
           </div>
 
-          {lang === "sdk" && (
-            <>
-              <CodeBlock code={sdkInit} label="lib/paypal.ts" lang="ts" />
-              <p className="text-xs text-zinc-400">
-                The official SDK only targets PayPal&apos;s sandbox and
-                production hosts. For offline work against the emulator, switch
-                to the{" "}
-                <button
-                  type="button"
-                  onClick={() => setLang("fetch")}
-                  className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
-                >
-                  Fetch client
-                </button>
-                .
-              </p>
-            </>
-          )}
-          {lang === "fetch" && (
-            <>
-              <CodeBlock code={envOffline} label=".env" lang="bash" />
+          <div
+            role="tabpanel"
+            id={flavourPanelId(lang)}
+            aria-labelledby={flavourTabId(lang)}
+            className="flex flex-col gap-5"
+          >
+            {lang === "sdk" && (
+              <>
+                <CodeBlock code={sdkInit} label="lib/paypal.ts" lang="ts" />
+                <p className="text-xs text-zinc-400">
+                  The official SDK only targets PayPal&apos;s sandbox and
+                  production hosts. For offline work against the emulator,
+                  switch to the{" "}
+                  <button
+                    type="button"
+                    onClick={() => setLang("fetch")}
+                    className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+                  >
+                    Fetch client
+                  </button>
+                  .
+                </p>
+              </>
+            )}
+            {lang === "fetch" && (
+              <>
+                <CodeBlock code={envOffline} label=".env" lang="bash" />
+                <CodeBlock
+                  code={fetchClient}
+                  label="lib/paypal-offline.ts"
+                  lang="ts"
+                />
+              </>
+            )}
+            {lang === "action" && (
               <CodeBlock
-                code={fetchClient}
-                label="lib/paypal-offline.ts"
+                code={serverAction}
+                label="app/checkout/actions.ts"
                 lang="ts"
               />
-            </>
-          )}
-          {lang === "action" && (
-            <CodeBlock
-              code={serverAction}
-              label="app/checkout/actions.ts"
-              lang="ts"
-            />
-          )}
+            )}
+          </div>
 
           <p className="text-xs text-zinc-400">
             Orders you create land in the{" "}
@@ -463,7 +531,12 @@ PAYPAL_ENVIRONMENT=sandbox`;
 
       {/* ── Step 2: Webhooks ───────────────────────────────────────────────── */}
       {step === 1 && (
-        <div className="flex flex-col gap-5">
+        <div
+          role="tabpanel"
+          id={stepPanelId(1)}
+          aria-labelledby={stepTabId(1)}
+          className="flex flex-col gap-5"
+        >
           <StepHeading
             n={2}
             title="Receive webhooks locally"
@@ -566,7 +639,12 @@ PAYPAL_ENVIRONMENT=sandbox`;
 
       {/* ── Step 3: Switch to real sandbox credentials ─────────────────────── */}
       {step === 2 && (
-        <div className="flex flex-col gap-5">
+        <div
+          role="tabpanel"
+          id={stepPanelId(2)}
+          aria-labelledby={stepTabId(2)}
+          className="flex flex-col gap-5"
+        >
           <StepHeading
             n={3}
             title="Switch to PayPal's sandbox"

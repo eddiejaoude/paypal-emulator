@@ -36,13 +36,19 @@ test.afterEach(async ({ page, request }) => {
 
   await page.goto("/dashboard");
   // waitFor, not count(): the chip appears only after hydration, and count()
-  // doesn't retry — racing it here is what silently skips the reset.
-  const onChip = page.getByRole("button", { name: "MCP on" });
+  // doesn't retry — racing it here is what silently skips the reset. The chip
+  // keeps one name ("MCP endpoint") and carries its state in aria-pressed.
+  const onChip = page.getByRole("button", {
+    name: "MCP endpoint",
+    pressed: true,
+  });
   await onChip.waitFor();
   // Fresh navigation → popover starts closed; this click opens it.
   await onChip.click();
   await page.getByRole("button", { name: "Disable MCP endpoint" }).click();
-  await expect(page.getByRole("button", { name: "MCP off" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "MCP endpoint", pressed: false }),
+  ).toBeVisible();
 });
 
 test.describe("MCP endpoint", () => {
@@ -66,8 +72,12 @@ test.describe("MCP endpoint", () => {
     await page.goto("/dashboard");
 
     // Toggle on from the header chip. Enabling auto-opens the details popover.
-    await page.getByRole("button", { name: "MCP off" }).click();
-    await expect(page.getByRole("button", { name: "MCP on" })).toBeVisible();
+    await page
+      .getByRole("button", { name: "MCP endpoint", pressed: false })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "MCP endpoint", pressed: true }),
+    ).toBeVisible();
 
     // initialize → server identifies itself and negotiates the revision it
     // implements. A client asking for a retired revision (whose transport
@@ -177,5 +187,45 @@ test.describe("MCP endpoint", () => {
     });
     expect(malformed.status()).toBe(400);
     expect((await malformed.json()).error.code).toBe(-32700);
+  });
+
+  test.describe("under prefers-reduced-motion", () => {
+    test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+    test("the enabled chip's dot does not ping forever", async ({ page }) => {
+      await page.goto("/dashboard");
+      await page
+        .getByRole("button", { name: "MCP endpoint", pressed: false })
+        .click();
+      const chip = page.getByRole("button", {
+        name: "MCP endpoint",
+        pressed: true,
+      });
+      await expect(chip).toBeVisible();
+
+      // The ping ring is the animation that never stops while MCP is on.
+      // Measure the engine's resolved value, not the class list: the whole
+      // point is that the reduced-motion rule wins over the utility.
+      const pinged = chip.locator(".animate-ping");
+      await expect(pinged).toHaveCount(1);
+      expect(
+        await pinged.evaluate((el) => getComputedStyle(el).animationName),
+      ).toBe("none");
+
+      // Same rule, same media query, for the utilities the sync chip's
+      // spinner and the tunnel chip's "Connecting…" dot use — both of which
+      // need server state this offline suite cannot produce on demand.
+      const others = await page.evaluate(() =>
+        ["animate-pulse", "animate-spin"].map((cls) => {
+          const probe = document.createElement("span");
+          probe.className = cls;
+          document.body.append(probe);
+          const name = getComputedStyle(probe).animationName;
+          probe.remove();
+          return name;
+        }),
+      );
+      expect(others).toEqual(["none", "none"]);
+    });
   });
 });

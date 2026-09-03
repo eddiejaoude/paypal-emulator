@@ -248,6 +248,16 @@ export default async function DashboardLayout({
     // (and none of them announced).
     <ToastProvider>
       <div className="flex h-full">
+        {/* First focusable element on every dashboard page: 27 tab stops
+            (sidebar nav, activity links, header controls) used to stand
+            between the top of the document and the first in-page control.
+            Hidden until focused, then pinned over the header. */}
+        <a
+          href="#main"
+          className="sr-only rounded-md focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:border focus:border-zinc-600 focus:bg-zinc-900 focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-zinc-100"
+        >
+          Skip to main content
+        </a>
         <Sidebar
           environment={offline ? "offline" : environment}
           credSet={credSet}
@@ -260,7 +270,16 @@ export default async function DashboardLayout({
         <div className="flex flex-1 flex-col overflow-hidden">
           <Header initialMcpEnabled={await isMcpEnabled()} />
           <MockDataAlert state={mockState} hasCreds={credentialsOk} />
-          <main className="flex flex-1 flex-col overflow-auto">{children}</main>
+          {/* tabIndex -1 so the skip link actually MOVES focus here: without
+              it Chrome only shifts the sequential-navigation start point and
+              activeElement stays <body>. */}
+          <main
+            id="main"
+            tabIndex={-1}
+            className="flex flex-1 flex-col overflow-auto"
+          >
+            {children}
+          </main>
         </div>
         {modal}
       </div>

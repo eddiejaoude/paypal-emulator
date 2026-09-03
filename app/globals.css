@@ -31,10 +31,18 @@
   }
 }
 
-/* The landing-page ReactFlow diagram animates its active edges (marching
-   dashes). Respect the OS-level reduced-motion preference. */
+/* Reduced motion: the landing-page ReactFlow diagram animates its active
+   edges (marching dashes), and the toolbar chips ping/pulse/spin
+   indefinitely while a relay, the MCP endpoint, or a sync is live. Respect
+   the OS-level preference for all of them. */
 @media (prefers-reduced-motion: reduce) {
   .react-flow__edge.animated path {
+    animation: none;
+  }
+
+  .animate-ping,
+  .animate-pulse,
+  .animate-spin {
     animation: none;
   }
 }

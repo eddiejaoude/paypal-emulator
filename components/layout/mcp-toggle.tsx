@@ -59,6 +59,11 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
       <button
         type="button"
         onClick={() => (enabled ? setOpen((o) => !o) : flip(true))}
+        // A toggle names the thing it toggles, not its state: the label used
+        // to BE the state ("MCP on" / "MCP off"), so a screen-reader user
+        // heard the name change and never heard a state at all.
+        aria-label="MCP endpoint"
+        aria-pressed={enabled}
         disabled={isPending}
         title={
           enabled

@@ -7,6 +7,9 @@ import { runJourneyAction } from "@/app/actions/journey";
 import { IconChevron } from "@/components/ui/icons";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
 
+/** The collapsible panel `aria-controls` points at. */
+const PANEL_ID = "journey-scenarios";
+
 /**
  * Journey cards — one-click multi-step stories. Each run generates a
  * coherent slice of history (consistent buyers, ordered webhooks at the
@@ -39,6 +42,7 @@ export function JourneysSection() {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
+        aria-controls={PANEL_ID}
         className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-zinc-800/40"
       >
         <span className="text-zinc-500">
@@ -58,7 +62,10 @@ export function JourneysSection() {
         </span>
       </button>
       {open && (
-        <div className="grid gap-4 border-t border-zinc-800 p-5 lg:grid-cols-2">
+        <div
+          id={PANEL_ID}
+          className="grid gap-4 border-t border-zinc-800 p-5 lg:grid-cols-2"
+        >
           {JOURNEY_CATALOG.map((journey) => {
             const result = results[journey.id];
             const isRunning = running === journey.id;
@@ -81,6 +88,10 @@ export function JourneysSection() {
                     type="button"
                     onClick={() => run(journey.id)}
                     disabled={running !== null}
+                    // Five buttons all named "Run" are indistinguishable in a
+                    // screen reader's control list; the journey name is the
+                    // only thing that tells them apart.
+                    aria-label={`Run journey: ${journey.name}`}
                     className="flex-shrink-0 rounded border border-blue-800/60 bg-blue-950/40 px-3 py-1.5 text-xs font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
                   >
                     {isRunning ? "Running…" : "Run"}

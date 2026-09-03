@@ -32,6 +32,99 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByRole("button", { name: /Mock data/ })).toBeVisible();
   });
 
+  test("the first Tab is a skip link into main", async ({ page }) => {
+    await page.goto("/dashboard");
+    // 27 tab stops (sidebar nav, activity links, header controls) stand
+    // between the top of the document and the first in-page control, so the
+    // skip link has to come first — and be seen once it has focus.
+    await expect(
+      page.getByRole("main").getByRole("heading", { name: "Overview" }),
+    ).toBeVisible();
+
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+    await expect(skip).toBeFocused();
+    const box = await skip.boundingBox();
+    // sr-only clips it to 1×1; focus has to undo that, not just unhide it.
+    expect(box!.width).toBeGreaterThan(60);
+    expect(box!.height).toBeGreaterThan(10);
+
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+  });
+
+  test("Escape closes the header popovers and gives focus back", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+
+    // The "Mock data" label is client-fetched, so waiting for it also waits
+    // for the header to hydrate — a click before that is swallowed.
+    const syncChip = page.getByRole("button", { name: /Mock data/ });
+    await expect(syncChip).toBeVisible();
+    const syncPanel = page.getByText("PayPal Sync", { exact: true });
+    await expect(async () => {
+      await syncChip.click();
+      await expect(syncPanel).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+
+    await page.keyboard.press("Escape");
+    await expect(syncPanel).toHaveCount(0);
+    await expect(syncChip).toBeFocused();
+
+    // Same for the relay-mode menu behind the tunnel chip's chevron.
+    const chevron = page.getByRole("button", {
+      name: "Choose webhook relay mode",
+    });
+    const menu = page.getByRole("menu", { name: "Webhook relay mode" });
+    await expect(async () => {
+      await chevron.click();
+      await expect(menu).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(chevron).toBeFocused();
+  });
+
+  test("the connect wizard's tabs are tablists the arrow keys drive", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/connect");
+    const steps = page.getByRole("tablist", { name: "Connect steps" });
+    const stepTabs = steps.getByRole("tab");
+    await expect(stepTabs).toHaveCount(3);
+    await expect(stepTabs.first()).toHaveAttribute("aria-selected", "true");
+
+    // Selection follows focus, so this also proves the roving tabindex: the
+    // arrow key, not a click, is what selected step 2.
+    await expect(async () => {
+      await stepTabs.first().focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(stepTabs.nth(1)).toHaveAttribute("aria-selected", "true", {
+        timeout: 1_000,
+      });
+    }).toPass({ timeout: 10_000 });
+    await expect(stepTabs.nth(1)).toBeFocused();
+    await expect(stepTabs.first()).toHaveAttribute("aria-selected", "false");
+
+    const panel = page.getByRole("tabpanel");
+    await expect(panel).toHaveAttribute(
+      "aria-labelledby",
+      (await stepTabs.nth(1).getAttribute("id"))!,
+    );
+
+    // Back to step 1, which owns the client-flavour group — the second
+    // tablist, wired the same way.
+    await stepTabs.nth(1).press("ArrowLeft");
+    const flavours = page.getByRole("tablist", { name: "Client flavour" });
+    const flavourTabs = flavours.getByRole("tab");
+    await expect(flavourTabs.first()).toHaveAttribute("aria-selected", "true");
+    await flavourTabs.first().press("ArrowRight");
+    await expect(flavourTabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(flavourTabs.nth(1)).toBeFocused();
+  });
+
   test("the webhook headline says what it measures, and admits when it can't", async ({
     page,
   }) => {
