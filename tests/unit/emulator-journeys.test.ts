@@ -1,0 +1,241 @@
+/**
+ * `runJourney` — the guided multi-step stories behind the Sandbox page's
+ * journey buttons.
+ *
+ * A journey is the one place Studio scripts the emulator on a developer's
+ * behalf, so the step ORDER is the contract: it is what the docs promise and
+ * what the webhook feed shows. Each journey is run for real here — against a
+ * temp SQLite file, through the emulator's own endpoints — and asserted on
+ * two axes: the labels it logged, in order, and the rows it left behind.
+ *
+ * `failure-recovery` is the reason this matters most: it depends on the
+ * magic-amount scenarios firing in exactly one order (.09 accepted-then-
+ * declined, .19 hard 422, .29 rate-limited-then-retried), and a journey that
+ * silently swallowed one would still report success.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
+import type * as JourneysModule from "@/lib/emulator/journeys";
+import type * as SyncStoreModule from "@/lib/sync-store";
+
+const dir = mkdtempSync(`${tmpdir()}/studio-journeys-`);
+process.env.STUDIO_DATA_DIR = dir;
+process.env.PAYPAL_ENVIRONMENT = "offline";
+delete process.env.PAYPAL_CLIENT_ID;
+delete process.env.PAYPAL_CLIENT_SECRET;
+delete process.env.STUDIO_FORWARD_URL;
+
+// Deferred imports: lib/db resolves its file path at module load.
+let journeys: typeof JourneysModule;
+let store: typeof SyncStoreModule;
+
+beforeAll(async () => {
+  journeys = await import("@/lib/emulator/journeys");
+  store = await import("@/lib/sync-store");
+  // The sample dataset gives subscriber-lifecycle a real plan to bill.
+  const { seedOfflineData } = await import("@/lib/emulator/seed");
+  await seedOfflineData();
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** Run a journey and fail loudly with its own error if it did not finish. */
+async function run(id: string): Promise<JourneysModule.JourneyRunResult> {
+  const result = await journeys.runJourney(id);
+  expect(result.error).toBeUndefined();
+  expect(result.success).toBe(true);
+  expect(result.journeyId).toBe(id);
+  expect(result.steps.every((s) => s.ok)).toBe(true);
+  return result;
+}
+
+describe("runJourney — the catalogue", () => {
+  it("has a runner for every catalogued journey", async () => {
+    for (const meta of JOURNEY_CATALOG) {
+      const result = await journeys.runJourney(meta.id);
+      expect(result.success).toBe(true);
+    }
+  });
+
+  it("reports an unknown journey rather than throwing", async () => {
+    const result = await journeys.runJourney("not-a-journey");
+    expect(result).toEqual({
+      journeyId: "not-a-journey",
+      success: false,
+      steps: [],
+      error: "Unknown journey: not-a-journey",
+    });
+  });
+});
+
+describe("subscriber-lifecycle", () => {
+  it("activates, renews twice, fails, suspends, recovers and renews again", async () => {
+    const { steps } = await run("subscriber-lifecycle");
+    expect(steps.map((s) => s.label)).toEqual([
+      "Subscription activated",
+      "Renewal 1 billed",
+      "Renewal 2 billed",
+      "Payment failed",
+      "Subscription suspended",
+      "Subscriber recovered",
+      "Renewal billed again",
+    ]);
+    expect(steps[1].detail).toBe("PAYMENT.SALE.COMPLETED");
+    expect(steps[3].detail).toBe("BILLING.SUBSCRIPTION.PAYMENT.FAILED");
+    expect(steps[5].detail).toBe("BILLING.SUBSCRIPTION.ACTIVATED");
+  });
+
+  it("leaves the journey's subscriber ACTIVE on a real, active plan", async () => {
+    const { steps } = await run("subscriber-lifecycle");
+    const id = String(steps[0].detail).split(" ")[0];
+    expect(id).toMatch(/^I-JRNY/);
+
+    const row = await store.getSubscriberById(id);
+    expect(row).toMatchObject({
+      status: "ACTIVE",
+      email: "journey.subscriber@email.com",
+    });
+
+    // The plan is one the store really holds, and it is ACTIVE.
+    const plan = (await store.getSyncedPlans()).find(
+      (p) => p.id === row?.planId,
+    );
+    expect(plan?.status).toBe("ACTIVE");
+    expect(row?.amount).toBe(plan?.price);
+    expect(row?.currency).toBe(plan?.currency);
+  });
+});
+
+describe("purchase-refund", () => {
+  it("creates, approves, captures and refunds one $34 order", async () => {
+    const { steps } = await run("purchase-refund");
+    expect(steps.map((s) => s.label)).toEqual([
+      "Order created and approved",
+      "Payment captured",
+      "Refund issued",
+    ]);
+
+    const orderId = String(steps[0].detail);
+    expect(orderId).toMatch(/^ORD-/);
+    // The capture id the step reports is the deterministic one.
+    expect(steps[1].detail).toBe(`CAP-${orderId.slice(4)} · $34.00`);
+    expect(steps[2].detail).toBe("PAYMENT.CAPTURE.REFUNDED");
+
+    expect(await store.getOrderById(orderId)).toMatchObject({
+      status: "REFUNDED",
+      amount: 34,
+      currency: "USD",
+      customer: "journey.buyer@email.com",
+      intent: "CAPTURE",
+    });
+  });
+});
+
+describe("purchase-dispute", () => {
+  it("captures $120, opens a dispute, then accepts the claim and refunds", async () => {
+    const { steps } = await run("purchase-dispute");
+    expect(steps.map((s) => s.label)).toEqual([
+      "Order captured",
+      "Buyer opened a dispute",
+      "Claim accepted — capture refunded",
+      "Dispute resolved buyer-favour",
+    ]);
+
+    const orderId = String(steps[0].detail).split(" ")[0];
+    const disputeId = String(steps[1].detail);
+    expect(disputeId).toMatch(/^PP-D-/);
+
+    // Accepting the claim resolved the dispute AND reversed the capture.
+    const { getDisputeById } = await import("@/lib/dispute-store");
+    expect(await getDisputeById(disputeId)).toMatchObject({
+      orderId,
+      transactionId: `CAP-${orderId.slice(4)}`,
+      status: "RESOLVED",
+      lifeCycleStage: "CHARGEBACK",
+      outcome: "RESOLVED_BUYER_FAVOUR",
+      amount: 120,
+    });
+    expect((await store.getOrderById(orderId))?.status).toBe("REFUNDED");
+  });
+});
+
+describe("authorization-outcomes", () => {
+  it("captures one authorization and voids the other", async () => {
+    const { steps } = await run("authorization-outcomes");
+    expect(steps.map((s) => s.label)).toEqual([
+      "Order A authorized",
+      "Authorization A captured",
+      "Order B authorized",
+      "Authorization B voided",
+    ]);
+    expect(steps[3].detail).toBe("funds released");
+
+    const authA = String(steps[0].detail);
+    const authB = String(steps[2].detail);
+    expect(authA).toMatch(/^AUTH-/);
+    expect(steps[1].detail).toBe(`CAP-${authA.slice(5)}`);
+
+    const orderA = await store.getOrderById(`ORD-${authA.slice(5)}`);
+    const orderB = await store.getOrderById(`ORD-${authB.slice(5)}`);
+    expect(orderA).toMatchObject({
+      status: "COMPLETED",
+      amount: 250,
+      intent: "AUTHORIZE",
+    });
+    expect(orderB).toMatchObject({
+      status: "VOIDED",
+      amount: 75,
+      intent: "AUTHORIZE",
+    });
+  });
+});
+
+describe("failure-recovery", () => {
+  it("walks async denial, hard decline, rate-limited retry, then a clean capture", async () => {
+    const { steps } = await run("failure-recovery");
+    expect(steps.map((s) => s.label)).toEqual([
+      "Capture accepted but DECLINED",
+      "Capture hard-failed 422 INSTRUMENT_DECLINED",
+      "Rate-limited 429, retry succeeded",
+      "Fresh order captured cleanly",
+    ]);
+    expect(steps[1].detail).toContain("sync error, no webhook");
+
+    const deniedId = String(steps[0].detail).split(" ")[0];
+    const declinedId = String(steps[1].detail).split(" ")[0];
+    const flakyId = String(steps[2].detail).split(" ")[0];
+    const freshId = String(steps[3].detail);
+
+    // .09 — the call was accepted, the payment declined.
+    expect(await store.getOrderById(deniedId)).toMatchObject({
+      status: "DECLINED",
+      amount: 18.09,
+    });
+    // .19 — a synchronous 422 leaves the order APPROVED and recapturable.
+    expect(await store.getOrderById(declinedId)).toMatchObject({
+      status: "APPROVED",
+      amount: 18.19,
+    });
+    // .29 — the retry after the 429 captured it.
+    expect(await store.getOrderById(flakyId)).toMatchObject({
+      status: "COMPLETED",
+      amount: 18.29,
+    });
+    expect(await store.getOrderById(freshId)).toMatchObject({
+      status: "COMPLETED",
+      amount: 18,
+    });
+  });
+
+  it("re-arms the transient failures for each new order", async () => {
+    // The 429/500 scenarios fail once PER ORDER, so a second run must see
+    // the same sequence rather than sailing through.
+    const { steps } = await run("failure-recovery");
+    expect(steps).toHaveLength(4);
+    expect(steps[2].label).toBe("Rate-limited 429, retry succeeded");
+  });
+});

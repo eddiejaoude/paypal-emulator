@@ -1,0 +1,726 @@
+/**
+ * The webhook event engine: `buildResourcePayload`'s wire shapes and
+ * `applyLifecycleTransition`'s writes.
+ *
+ * Two separate contracts, both previously untested:
+ *
+ *   1. SHAPE. A handler built against the emulator has to keep working
+ *      against real PayPal, so the ids must sit where PayPal puts them —
+ *      the CAPTURE id in `resource.id` with the order id in
+ *      `supplementary_data.related_ids.order_id`, a subscription payment as
+ *      a v1 sale carrying `billing_agreement_id`, a dispute keyed by
+ *      `dispute_id` with the capture in
+ *      `disputed_transactions[].seller_transaction_id`.
+ *   2. STATE. Firing an event moves Studio's own rows. The interesting cases
+ *      are the ones that deliberately DON'T move: a refund event must not
+ *      stomp a partial-refund total, and a failed subscription payment must
+ *      not suspend on its own.
+ *
+ * Real SQLite in a temp dir, real sync-store, nothing mocked.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { WEBHOOK_EVENTS } from "@/types";
+import type * as EventsModule from "@/lib/emulator/events";
+import type * as SyncStoreModule from "@/lib/sync-store";
+import type { Order, Subscriber } from "@/types";
+
+const dir = mkdtempSync(`${tmpdir()}/studio-lifecycle-`);
+process.env.STUDIO_DATA_DIR = dir;
+process.env.PAYPAL_ENVIRONMENT = "offline";
+delete process.env.PAYPAL_CLIENT_ID;
+delete process.env.PAYPAL_CLIENT_SECRET;
+delete process.env.STUDIO_FORWARD_URL;
+
+// Deferred imports: lib/db resolves its file path at module load.
+let events: typeof EventsModule;
+let store: typeof SyncStoreModule;
+
+beforeAll(async () => {
+  events = await import("@/lib/emulator/events");
+  store = await import("@/lib/sync-store");
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function order(
+  id: string,
+  overrides: Partial<Order> = {},
+): Promise<Order> {
+  const row: Order = {
+    kind: "order",
+    id,
+    status: "COMPLETED",
+    amount: 50,
+    currency: "USD",
+    customer: "buyer@example.com",
+    createdAt: new Date().toISOString(),
+    intent: "CAPTURE",
+    ...overrides,
+  };
+  await store.insertPayment(row);
+  return row;
+}
+
+async function subscriber(
+  id: string,
+  overrides: Partial<Subscriber> = {},
+): Promise<Subscriber> {
+  const row: Subscriber = {
+    id,
+    planId: "P-BASE",
+    planName: "Base",
+    email: "subscriber@example.com",
+    status: "ACTIVE",
+    nextBillingDate: "2026-04-01",
+    amount: 29,
+    currency: "USD",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+  await store.upsertSubscriber(row);
+  return row;
+}
+
+// ─── Deterministic ids ───────────────────────────────────────────────────────
+
+describe("captureIdFor / authorizationIdFor", () => {
+  it("derives CAP-/AUTH- ids from an emulator order id", () => {
+    expect(events.captureIdFor("ORD-ABC123")).toBe("CAP-ABC123");
+    expect(events.authorizationIdFor("ORD-ABC123")).toBe("AUTH-ABC123");
+  });
+
+  it("passes a non-emulator id through — synced transaction ids ARE capture ids", () => {
+    expect(events.captureIdFor("8AB12345CD678901E")).toBe("8AB12345CD678901E");
+    expect(events.authorizationIdFor("0VX99887766554433")).toBe(
+      "0VX99887766554433",
+    );
+  });
+});
+
+// ─── buildResourcePayload ────────────────────────────────────────────────────
+
+describe("buildResourcePayload — captures", () => {
+  const resource = {
+    id: "ORD-CAP001",
+    type: "order" as const,
+    amount: 100,
+    currency: "USD",
+    customer: "buyer@example.com",
+  };
+
+  it("puts the CAPTURE id in resource.id and the order id in supplementary_data", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      resource,
+    );
+    expect(resourceType).toBe("capture");
+    expect(payload.id).toBe("CAP-CAP001");
+    expect(payload.status).toBe("COMPLETED");
+    expect(payload.amount).toEqual({ value: "100.00", currency_code: "USD" });
+    // The order id is NOT resource.id — a handler has to read it from here.
+    expect(payload.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-CAP001" },
+    });
+  });
+
+  it("attaches the fee breakdown only to a COMPLETED capture", () => {
+    const completed = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      resource,
+    ).payload;
+    expect(completed.seller_receivable_breakdown).toEqual({
+      gross_amount: { value: "100.00", currency_code: "USD" },
+      paypal_fee: { value: "0.59", currency_code: "USD" },
+      net_amount: { value: "99.41", currency_code: "USD" },
+    });
+
+    for (const eventType of [
+      WEBHOOK_EVENTS.CAPTURE_DENIED,
+      WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      WEBHOOK_EVENTS.CAPTURE_PENDING,
+    ]) {
+      expect(
+        events.buildResourcePayload(eventType, resource).payload
+          .seller_receivable_breakdown,
+      ).toBeUndefined();
+    }
+  });
+
+  it("reads DECLINED for both the v2 DECLINED and v1 DENIED event names", () => {
+    for (const eventType of [
+      WEBHOOK_EVENTS.CAPTURE_DENIED,
+      WEBHOOK_EVENTS.CAPTURE_DECLINED,
+    ]) {
+      expect(
+        events.buildResourcePayload(eventType, resource).payload.status,
+      ).toBe("DECLINED");
+    }
+  });
+
+  it("marks a PENDING capture with reason ECHECK", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_PENDING,
+      resource,
+    );
+    expect(payload.status).toBe("PENDING");
+    expect(payload.status_details).toEqual({ reason: "ECHECK" });
+  });
+
+  it("reports the REFUND's amount, not the capture's, on a partial refund", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      { ...resource, refundAmount: 25.5 },
+    );
+    expect(payload.status).toBe("REFUNDED");
+    expect(payload.amount).toEqual({ value: "25.50", currency_code: "USD" });
+  });
+
+  it("falls back to the capture amount when no refund amount is given", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      resource,
+    );
+    expect(payload.amount).toEqual({ value: "100.00", currency_code: "USD" });
+  });
+
+  it("honours an explicit capture id and drops supplementary_data when they agree", () => {
+    const explicit = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { ...resource, captureId: "CAP-EXPLICIT" },
+    ).payload;
+    expect(explicit.id).toBe("CAP-EXPLICIT");
+
+    // A real synced capture id equals resource.id — there is no order to name.
+    const synced = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { ...resource, id: "8AB12345CD678901E" },
+    ).payload;
+    expect(synced.id).toBe("8AB12345CD678901E");
+    expect(synced.supplementary_data).toBeUndefined();
+  });
+
+  it("mints a payload with sane defaults when no resource is supplied", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+    );
+    expect(resourceType).toBe("capture");
+    expect(payload.amount).toEqual({ value: "10.00", currency_code: "USD" });
+    expect(String(payload.id)).toMatch(/^MOCK-CAP-/);
+  });
+});
+
+describe("buildResourcePayload — authorizations", () => {
+  const resource = {
+    id: "ORD-AUTH01",
+    type: "order" as const,
+    amount: 250,
+    currency: "USD",
+  };
+
+  it("names the AUTHORIZATION and carries the order id alongside it", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
+      resource,
+    );
+    expect(resourceType).toBe("authorization");
+    expect(payload.id).toBe("AUTH-AUTH01");
+    expect(payload.status).toBe("CREATED");
+    expect(payload.amount).toEqual({ value: "250.00", currency_code: "USD" });
+    expect(payload.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-AUTH01" },
+    });
+    expect(Date.parse(String(payload.expiration_time))).toBeGreaterThan(
+      Date.now(),
+    );
+  });
+
+  it("reads VOIDED for the void event", () => {
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, resource)
+        .payload.status,
+    ).toBe("VOIDED");
+  });
+});
+
+describe("buildResourcePayload — sales", () => {
+  it("gives a subscription payment its own sale id and a billing_agreement_id", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      {
+        id: "I-SUB0001",
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+      },
+    );
+    expect(resourceType).toBe("sale");
+    // A handler must look the subscription up via billing_agreement_id —
+    // the sale's own id is NOT the subscription id.
+    expect(payload.id).toBe("SALE-SUB0001");
+    expect(payload.billing_agreement_id).toBe("I-SUB0001");
+    expect(payload.parent_payment).toBeUndefined();
+    expect(payload.state).toBe("completed");
+    // v1 money shape: `total` + `currency`, not value/currency_code.
+    expect(payload.amount).toEqual({ total: "29.00", currency: "USD" });
+  });
+
+  it("names the parent payment for a one-off sale", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      { id: "ORD-ONEOFF", type: "order", amount: 12, currency: "EUR" },
+    );
+    expect(payload.id).toBe("ORD-ONEOFF");
+    expect(payload.parent_payment).toBe("ORD-ONEOFF");
+    expect(payload.billing_agreement_id).toBeUndefined();
+  });
+});
+
+describe("buildResourcePayload — subscriptions", () => {
+  const resource = {
+    id: "I-SUB0002",
+    type: "subscription" as const,
+    amount: 29,
+    currency: "USD",
+    customer: "subscriber@example.com",
+    planId: "P-PRO",
+  };
+
+  it("derives the status from the event name, not the resource", () => {
+    for (const [eventType, status] of [
+      [WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, "ACTIVE"],
+      [WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED, "CANCELLED"],
+      [WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED, "SUSPENDED"],
+    ] as const) {
+      const { resourceType, payload } = events.buildResourcePayload(
+        eventType,
+        // A contradictory resource status must not win.
+        { ...resource, status: "PENDING" },
+      );
+      expect(resourceType).toBe("subscription");
+      expect(payload.status).toBe(status);
+    }
+  });
+
+  it("keeps the resource's own status for events that do not imply one", () => {
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
+        ...resource,
+        status: "APPROVAL_PENDING",
+      }).payload.status,
+    ).toBe("APPROVAL_PENDING");
+  });
+
+  it("carries the plan, the subscriber and a next billing time", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      resource,
+    );
+    expect(payload.id).toBe("I-SUB0002");
+    expect(payload.plan_id).toBe("P-PRO");
+    expect(payload.subscriber).toMatchObject({
+      email_address: "subscriber@example.com",
+    });
+    const billing = payload.billing_info as Record<string, unknown>;
+    expect(billing.outstanding_balance).toEqual({
+      currency_code: "USD",
+      value: "0.00",
+    });
+    expect(Date.parse(String(billing.next_billing_time))).toBeGreaterThan(
+      Date.now(),
+    );
+  });
+
+  it("falls back to MOCK-PLAN when the resource names no plan", () => {
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
+        id: "I-NOPLAN",
+        type: "subscription",
+      }).payload.plan_id,
+    ).toBe("MOCK-PLAN");
+  });
+});
+
+describe("buildResourcePayload — disputes", () => {
+  it("keys the dispute by dispute_id and names the disputed capture", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.DISPUTE_CREATED,
+      {
+        id: "ORD-DSP001",
+        type: "order",
+        amount: 75.5,
+        currency: "USD",
+        customer: "buyer@example.com",
+        disputeId: "PP-D-XYZ",
+        disputeReason: "UNAUTHORISED",
+        disputeStatus: "WAITING_FOR_SELLER_RESPONSE",
+        disputeStage: "INQUIRY",
+      },
+    );
+    expect(resourceType).toBe("dispute");
+    expect(payload.id).toBe("PP-D-XYZ");
+    expect(payload.dispute_id).toBe("PP-D-XYZ");
+    expect(payload.reason).toBe("UNAUTHORISED");
+    expect(payload.dispute_life_cycle_stage).toBe("INQUIRY");
+    expect(payload.dispute_amount).toEqual({
+      value: "75.50",
+      currency_code: "USD",
+    });
+    expect(payload.disputed_transactions).toEqual([
+      {
+        seller_transaction_id: "CAP-DSP001",
+        buyer: { email: "buyer@example.com" },
+      },
+    ]);
+    // Not settled → no outcome key at all.
+    expect(payload.dispute_outcome).toBeUndefined();
+  });
+
+  it("carries the outcome on a resolved dispute", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+      {
+        id: "ORD-DSP002",
+        type: "order",
+        disputeId: "PP-D-RES",
+        disputeStatus: "RESOLVED",
+        disputeStage: "CHARGEBACK",
+        disputeOutcome: "RESOLVED_BUYER_FAVOUR",
+      },
+    );
+    expect(payload.status).toBe("RESOLVED");
+    expect(payload.dispute_outcome).toEqual({
+      outcome_code: "RESOLVED_BUYER_FAVOUR",
+    });
+  });
+
+  it("defaults reason, status and stage when the resource omits them", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.DISPUTE_CREATED,
+      { id: "ORD-DSP003", type: "order" },
+    );
+    expect(payload.reason).toBe("MERCHANDISE_OR_SERVICE_NOT_RECEIVED");
+    expect(payload.status).toBe("WAITING_FOR_SELLER_RESPONSE");
+    expect(payload.dispute_life_cycle_stage).toBe("INQUIRY");
+    expect(String(payload.dispute_id)).toMatch(/^PP-D-MOCK-/);
+  });
+});
+
+describe("buildResourcePayload — order approved", () => {
+  it("returns an APPROVED checkout order carrying the real intent", () => {
+    const { resourceType, payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.ORDER_APPROVED,
+      {
+        id: "ORD-APR001",
+        type: "order",
+        intent: "AUTHORIZE",
+        amount: 30,
+        currency: "USD",
+        customer: "buyer@example.com",
+      },
+    );
+    expect(resourceType).toBe("checkout-order");
+    expect(payload.id).toBe("ORD-APR001");
+    expect(payload.status).toBe("APPROVED");
+    expect(payload.intent).toBe("AUTHORIZE");
+    const links = payload.links as Array<{ rel: string }>;
+    expect(links.map((l) => l.rel)).toEqual(["self", "capture"]);
+  });
+
+  it("defaults a from-scratch order to Orders v2's own CAPTURE intent", () => {
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.ORDER_APPROVED, {
+        id: "ORD-APR002",
+        type: "order",
+      }).payload.intent,
+    ).toBe("CAPTURE");
+  });
+});
+
+describe("buildWebhookEnvelope", () => {
+  it("wraps the payload in PayPal's envelope, matching resource_type", () => {
+    const envelope = events.buildWebhookEnvelope(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { id: "ORD-ENV001", type: "order", amount: 10, currency: "USD" },
+    );
+    expect(envelope.event_type).toBe(WEBHOOK_EVENTS.CAPTURE_COMPLETED);
+    expect(envelope.resource_type).toBe("capture");
+    expect(envelope.event_version).toBe("1.0");
+    expect(envelope.resource.id).toBe("CAP-ENV001");
+    expect(envelope.summary).toContain(WEBHOOK_EVENTS.CAPTURE_COMPLETED);
+    expect(envelope.links[0].href).toContain(envelope.id);
+  });
+});
+
+// ─── applyLifecycleTransition ────────────────────────────────────────────────
+
+describe("applyLifecycleTransition — captures", () => {
+  it("moves a capture's order to COMPLETED", async () => {
+    await order("ORD-TR-COMP", { status: "APPROVED" });
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
+      id: "ORD-TR-COMP",
+      type: "order",
+    });
+    expect((await store.getOrderById("ORD-TR-COMP"))?.status).toBe("COMPLETED");
+  });
+
+  it("moves a denied or declined capture's order to DECLINED", async () => {
+    for (const [id, eventType] of [
+      ["ORD-TR-DENY", WEBHOOK_EVENTS.CAPTURE_DENIED],
+      ["ORD-TR-DECL", WEBHOOK_EVENTS.CAPTURE_DECLINED],
+    ] as const) {
+      await order(id, { status: "APPROVED" });
+      await events.applyLifecycleTransition(eventType, { id, type: "order" });
+      expect((await store.getOrderById(id))?.status).toBe("DECLINED");
+    }
+  });
+
+  it("parks a pending capture's order at PENDING_SETTLEMENT", async () => {
+    await order("ORD-TR-PEND", { status: "APPROVED" });
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_PENDING, {
+      id: "ORD-TR-PEND",
+      type: "order",
+    });
+    expect((await store.getOrderById("ORD-TR-PEND"))?.status).toBe(
+      "PENDING_SETTLEMENT",
+    );
+  });
+
+  it("flips COMPLETED → REFUNDED on a refund event", async () => {
+    await order("ORD-TR-REF", { status: "COMPLETED" });
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
+      id: "ORD-TR-REF",
+      type: "order",
+    });
+    expect((await store.getOrderById("ORD-TR-REF"))?.status).toBe("REFUNDED");
+  });
+
+  it("never stomps a PARTIALLY_REFUNDED row's running total", async () => {
+    await order("ORD-TR-PART", { status: "COMPLETED", amount: 40 });
+    await store.setPaymentRefund("ORD-TR-PART", 10, "PARTIALLY_REFUNDED");
+
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
+      id: "ORD-TR-PART",
+      type: "order",
+    });
+
+    // The refund handler already wrote the precise state — the event must
+    // not overwrite it with a blanket REFUNDED.
+    expect(await store.getOrderById("ORD-TR-PART")).toMatchObject({
+      status: "PARTIALLY_REFUNDED",
+      refundedAmount: 10,
+    });
+  });
+
+  it("ignores an event whose order does not exist", async () => {
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
+      id: "ORD-TR-GHOST",
+      type: "order",
+    });
+    expect(await store.getOrderById("ORD-TR-GHOST")).toBeNull();
+  });
+
+  it("does nothing at all without a resource id", async () => {
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_COMPLETED);
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
+      id: "",
+      type: "order",
+    });
+    // Nothing to assert but the absence of a throw: the transition is
+    // best-effort and must never break delivery.
+    expect(true).toBe(true);
+  });
+});
+
+describe("applyLifecycleTransition — subscriptions", () => {
+  it("activates a known subscriber, keeping its creation date", async () => {
+    await subscriber("I-TR-ACT", {
+      status: "APPROVAL_PENDING",
+      nextBillingDate: "—",
+    });
+    await events.applyLifecycleTransition(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      { id: "I-TR-ACT", type: "subscription" },
+    );
+
+    const row = await store.getSubscriberById("I-TR-ACT");
+    expect(row?.status).toBe("ACTIVE");
+    expect(row?.createdAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(Date.parse(`${row?.nextBillingDate}T00:00:00Z`)).toBeGreaterThan(
+      Date.now(),
+    );
+  });
+
+  it("creates a subscriber from the event when none is on file", async () => {
+    await events.applyLifecycleTransition(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      {
+        id: "I-TR-NEW",
+        type: "subscription",
+        planId: "P-FROM-EVENT",
+        planName: "From Event",
+        customer: "fresh@example.com",
+        amount: 49,
+        currency: "GBP",
+      },
+    );
+    expect(await store.getSubscriberById("I-TR-NEW")).toMatchObject({
+      status: "ACTIVE",
+      planId: "P-FROM-EVENT",
+      planName: "From Event",
+      email: "fresh@example.com",
+      amount: 49,
+      currency: "GBP",
+    });
+  });
+
+  it("applies a plan change only when the event names a plan", async () => {
+    await subscriber("I-TR-UPD");
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
+      id: "I-TR-UPD",
+      type: "subscription",
+      planId: "P-UPGRADED",
+      planName: "Upgraded",
+      amount: 99,
+      currency: "EUR",
+    });
+    expect(await store.getSubscriberById("I-TR-UPD")).toMatchObject({
+      planId: "P-UPGRADED",
+      planName: "Upgraded",
+      amount: 99,
+      currency: "EUR",
+    });
+
+    // No plan on the event → nothing changes.
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
+      id: "I-TR-UPD",
+      type: "subscription",
+    });
+    expect((await store.getSubscriberById("I-TR-UPD"))?.planId).toBe(
+      "P-UPGRADED",
+    );
+  });
+
+  it("falls back to the plan id as the plan name", async () => {
+    await subscriber("I-TR-UPD2");
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
+      id: "I-TR-UPD2",
+      type: "subscription",
+      planId: "P-NAMELESS",
+    });
+    expect(await store.getSubscriberById("I-TR-UPD2")).toMatchObject({
+      planName: "P-NAMELESS",
+      amount: 0,
+      currency: "USD",
+    });
+  });
+
+  it("cancels and suspends", async () => {
+    for (const [id, eventType, expected] of [
+      ["I-TR-CAN", WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED, "CANCELLED"],
+      ["I-TR-SUS", WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED, "SUSPENDED"],
+    ] as const) {
+      await subscriber(id);
+      await events.applyLifecycleTransition(eventType, {
+        id,
+        type: "subscription",
+      });
+      expect((await store.getSubscriberById(id))?.status).toBe(expected);
+    }
+  });
+
+  it("does NOT suspend on a failed payment — PayPal retries first", async () => {
+    await subscriber("I-TR-FAIL");
+    await events.applyLifecycleTransition(
+      WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+      { id: "I-TR-FAIL", type: "subscription" },
+    );
+    // The deliberate rule: a failure alone leaves the subscription ACTIVE.
+    expect((await store.getSubscriberById("I-TR-FAIL"))?.status).toBe("ACTIVE");
+  });
+
+  it("applies the status a failed-payment event carries, when it carries one", async () => {
+    await subscriber("I-TR-FAIL2");
+    await events.applyLifecycleTransition(
+      WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+      { id: "I-TR-FAIL2", type: "subscription", status: "SUSPENDED" },
+    );
+    expect((await store.getSubscriberById("I-TR-FAIL2"))?.status).toBe(
+      "SUSPENDED",
+    );
+  });
+
+  it("ignores a status a subscription can never hold", async () => {
+    await subscriber("I-TR-FAIL3");
+    await events.applyLifecycleTransition(
+      WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+      { id: "I-TR-FAIL3", type: "subscription", status: "COMPLETED" },
+    );
+    expect((await store.getSubscriberById("I-TR-FAIL3"))?.status).toBe(
+      "ACTIVE",
+    );
+  });
+
+  it("reactivates on a subscription sale, but not on a one-off sale", async () => {
+    await subscriber("I-TR-SALE", { status: "SUSPENDED" });
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      id: "I-TR-SALE",
+      type: "subscription",
+    });
+    expect((await store.getSubscriberById("I-TR-SALE"))?.status).toBe("ACTIVE");
+
+    // A one-off sale names an order, so no subscriber may be touched.
+    await subscriber("I-TR-SALE2", { status: "SUSPENDED" });
+    await events.applyLifecycleTransition(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      id: "I-TR-SALE2",
+      type: "order",
+    });
+    expect((await store.getSubscriberById("I-TR-SALE2"))?.status).toBe(
+      "SUSPENDED",
+    );
+  });
+
+  it("leaves an untracked event type alone", async () => {
+    await order("ORD-TR-UNKNOWN", { status: "COMPLETED" });
+    await events.applyLifecycleTransition("PAYMENT.PAYOUTSBATCH.SUCCESS", {
+      id: "ORD-TR-UNKNOWN",
+      type: "order",
+    });
+    expect((await store.getOrderById("ORD-TR-UNKNOWN"))?.status).toBe(
+      "COMPLETED",
+    );
+  });
+});
+
+// ─── emitWebhook without a forward target ────────────────────────────────────
+
+describe("emitWebhook with no STUDIO_FORWARD_URL", () => {
+  it("records the delivery in Studio's feed and reports no outcome", async () => {
+    const { countEvents, getEvents } = await import("@/lib/webhook-store");
+    const before = await countEvents();
+
+    const outcome = await events.emitWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
+      id: "ORD-EMIT01",
+      type: "order",
+      amount: 10,
+      currency: "USD",
+    });
+    // Nothing was forwarded, so there is no delivery outcome …
+    expect(outcome).toBeNull();
+
+    // … but the feed is the record of what happened.
+    expect(await countEvents()).toBe(before + 1);
+    const recorded = (await getEvents(5)).find(
+      (e) => e.type === WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+    );
+    expect(recorded).toMatchObject({
+      forwarded: false,
+      verification: "studio-signed",
+      origin: "local",
+      processed: true,
+    });
+  });
+});
