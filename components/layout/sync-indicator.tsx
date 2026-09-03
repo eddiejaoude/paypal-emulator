@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { syncAll, syncDataType } from "@/app/actions/sync";
 import { useOutsideClick } from "@/lib/use-outside-click";
+import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/app/api/studio/sync-status/route";
 import type { SyncDataType } from "@/lib/sync-store";
 
@@ -50,18 +51,6 @@ function IconClose() {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/** Human-readable relative time from an ISO timestamp. */
-function relativeTime(iso: string | null): string {
-  if (!iso) return "Never";
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 const STALE_MS = 60 * 60 * 1000; // 1 hour
 const RED_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -215,7 +204,7 @@ export function SyncIndicator() {
         ? "Mock data"
         : globalStatus === "never"
           ? "Sync"
-          : relativeTime(mostRecent);
+          : fmtRelativeTime(mostRecent);
 
   // ── Dot colours for per-type rows ──────────────────────────────────────────
   const dotColor: Record<string, string> = {
@@ -273,7 +262,7 @@ export function SyncIndicator() {
                 {offline ? "Data source" : "Last full sync"}
               </p>
               <p className="mt-0.5 text-sm font-medium text-zinc-200">
-                {offline ? "Sample data" : relativeTime(mostRecent)}
+                {offline ? "Sample data" : fmtRelativeTime(mostRecent)}
               </p>
             </div>
             <button
@@ -330,7 +319,9 @@ export function SyncIndicator() {
                             ? `${m.recordCount} on PayPal · `
                             : `${m.recordCount} records · `
                           : ""}
-                        {offline ? "Sample data" : relativeTime(m.lastSynced)}
+                        {offline
+                          ? "Sample data"
+                          : fmtRelativeTime(m.lastSynced)}
                       </p>
                     </div>
                   </div>
