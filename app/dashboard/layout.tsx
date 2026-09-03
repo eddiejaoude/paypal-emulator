@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
+import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { ToastProvider } from "@/components/ui/toast";
 import {
   getEnvironment,
@@ -324,6 +325,7 @@ export default async function DashboardLayout({
             </main>
           </div>
           {modal}
+          <KeyboardShortcuts />
         </div>
       </NavDrawerProvider>
     </ToastProvider>

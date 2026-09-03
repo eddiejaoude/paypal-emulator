@@ -364,6 +364,7 @@ function NavRow({
     <li>
       <Link
         href={item.href}
+        title={`Go to ${item.label} — press g then ${item.shortcut}`}
         className={`flex items-center gap-2.5 rounded-md px-3 text-sm transition-colors ${
           touch ? "py-3" : "py-1"
         } ${
