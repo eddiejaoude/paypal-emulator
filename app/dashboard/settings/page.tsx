@@ -10,6 +10,7 @@ import {
   getClientId,
   getForwardUrl,
   hasForwardUrl,
+  type StudioMode,
 } from "@/lib/env";
 import { CopyButton } from "@/components/dashboard/settings-copy";
 import { ResetButton } from "@/components/dashboard/settings-reset";
@@ -125,15 +126,37 @@ function CredentialRow({
  * it: `offline` is not a value the PayPal client can target (it pins the
  * built-in emulator), and anything unset or unrecognised falls back to sandbox
  * rather than failing.
+ *
+ * The mode resolver gets the last word, so the note has to defer to it too:
+ * without credentials there is nothing to call, and loading sample data parks
+ * Studio offline even when credentials are present. Announcing "real money"
+ * while every request goes to the emulator would be the same class of lie this
+ * row exists to remove — and would contradict the Mode card above it.
  */
-function environmentNote(raw: string | null, apiBase: string): string {
-  if (raw === null)
-    return `Unset → sandbox (the default). API base: ${apiBase}`;
+function environmentNote(
+  raw: string | null,
+  mode: StudioMode,
+  apiBase: string,
+  credentialsOk: boolean,
+): string {
   if (raw === "offline") return `Offline → the built-in emulator at ${apiBase}`;
-  if (raw === "sandbox") return `PayPal's sandbox. API base: ${apiBase}`;
-  if (raw === "live")
-    return `PayPal live — real money moves. API base: ${apiBase}`;
-  return `Not a recognised value → sandbox. API base: ${apiBase}`;
+
+  const target =
+    raw === null
+      ? "Unset → sandbox"
+      : raw === "sandbox"
+        ? "PayPal's sandbox"
+        : raw === "live"
+          ? "PayPal live (real money)"
+          : "Not a recognised value → sandbox";
+
+  if (mode === "offline") {
+    const why = credentialsOk
+      ? "sample data is loaded"
+      : "no credentials are set";
+    return `${target} — but ${why}, so Studio is offline: emulator at ${apiBase}`;
+  }
+  return `${target}. API base: ${apiBase}`;
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -160,7 +183,7 @@ export default async function SettingsPage() {
   const envSnapshot = [
     `PAYPAL_CLIENT_ID=${maskedId || "<not set>"}`,
     `PAYPAL_CLIENT_SECRET=${maskedSecret || "<not set>"}`,
-    `PAYPAL_ENVIRONMENT=${rawEnvironment ?? "<unset>"}`,
+    `PAYPAL_ENVIRONMENT=${rawEnvironment ?? "<not set>"}`,
     `STUDIO_FORWARD_URL=${forwardUrl || "<not set — optional>"}`,
   ].join("\n");
 
@@ -346,9 +369,14 @@ export default async function SettingsPage() {
               />
               <CredentialRow
                 label="PAYPAL_ENVIRONMENT"
-                value={rawEnvironment ?? "<unset>"}
+                value={rawEnvironment ?? "<not set>"}
                 configured={rawEnvironment !== null}
-                note={environmentNote(rawEnvironment, apiBase)}
+                note={environmentNote(
+                  rawEnvironment,
+                  mode,
+                  apiBase,
+                  credentialsOk,
+                )}
                 neutralWhenMissing
               />
               <CredentialRow
