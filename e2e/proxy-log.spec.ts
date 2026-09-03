@@ -95,6 +95,64 @@ test.describe("Recording API proxy", () => {
     await expect(page.getByText(/TEST-SECRET-TOKEN-12345/)).toHaveCount(0);
   });
 
+  test("a token exchange is recorded with the minted token masked", async ({
+    page,
+    request,
+  }) => {
+    const res = await request.post(`${PROXY}/v1/oauth2/token?e2e-mask=1`, {
+      headers: { Authorization: "Basic RTJFLUJBU0lD" },
+      form: {
+        grant_type: "client_credentials",
+        client_secret: "E2E-CLIENT-SECRET-98765",
+      },
+    });
+    expect(res.status()).toBe(200);
+
+    // The caller still gets the real credential — the proxy is transparent.
+    const token = ((await res.json()) as { access_token: string }).access_token;
+    expect(token).toMatch(/^OFFLINE-/);
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v1/oauth2/token?e2e-mask=1" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+
+    // What is worth seeing survives; the credentials do not — anywhere.
+    await expect(page.getByText(/"token_type": "Bearer"/)).toBeVisible();
+    await expect(page.getByText(/"expires_in": 32400/)).toBeVisible();
+    await expect(page.getByText(token)).toHaveCount(0);
+    await expect(page.getByText("E2E-CLIENT-SECRET-98765")).toHaveCount(0);
+    await expect(
+      page.getByText("grant_type=client_credentials&client_secret=••••••••"),
+    ).toBeVisible();
+  });
+
+  test("a request body over the proxy's limit is refused with 413", async ({
+    page,
+    request,
+  }) => {
+    const res = await request.post(`${PROXY}/v2/checkout/orders?e2e-big=1`, {
+      headers: { "content-type": "application/json" },
+      data: "x".repeat(2 * 1024 * 1024),
+    });
+
+    expect(res.status()).toBe(413);
+    expect(((await res.json()) as { name: string }).name).toBe(
+      "STUDIO_PAYLOAD_TOO_LARGE",
+    );
+
+    // Refused, but still recorded — the Requests page is where a developer
+    // finds out why their call never reached PayPal.
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders?e2e-big=1" })
+      .first();
+    await expect(row.getByText("413")).toBeVisible();
+  });
+
   test("failed requests get an inline plain-language explanation", async ({
     page,
     request,
