@@ -168,6 +168,28 @@ describe("check:docs — links, routes and anchors", () => {
     expect(problems[0].message).toContain("/docs/ghost");
   });
 
+  it("follows the card inventory into lib/, not just the page that renders it", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "lib/features.ts": [
+        "export const FEATURES = [",
+        '  { title: "Emulator", href: "/docs/emulator" },',
+        '  { title: "Matrix", href: "/docs/features" },',
+        "];",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "routes",
+      file: "lib/features.ts",
+      line: 3,
+    });
+  });
+
   it("resolves dynamic segments, route groups and metadata routes", () => {
     const root = repo({
       "README.md": readme([]),

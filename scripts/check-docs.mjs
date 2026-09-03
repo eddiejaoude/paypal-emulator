@@ -13,7 +13,7 @@
  *   links        Internal Markdown/MDX links resolve — relative files exist,
  *                app routes exist, and `http://localhost:2999/...` examples
  *                point at a real route.
- *   routes       Literal `/...` hrefs in app/ and components/, and page
+ *   routes       Literal `/...` hrefs in app/, components/ and lib/, and page
  *                routes named in Markdown prose, resolve to a real App Router
  *                page, route handler or metadata route (this is what covers
  *                the landing page's feature cards).
@@ -58,8 +58,12 @@ const SKIP_DIRS = new Set([
 /** Where `process.env` reads are audited against the README table. */
 const ENV_ROOTS = ["lib", "app", "scripts", "proxy.ts"];
 
-/** Where literal route hrefs are audited (check: routes). */
-const HREF_ROOTS = ["app", "components"];
+/**
+ * Where literal route hrefs are audited (check: routes). `lib/` is included
+ * because link inventories live there, not only in the components that render
+ * them.
+ */
+const HREF_ROOTS = ["app", "components", "lib"];
 
 /** Files whose placeholders mean "this fork was never stamped" (check: placeholders). */
 const PUBLISH_SURFACE = [
