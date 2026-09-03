@@ -113,13 +113,27 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "The description names the parameter — verify the id/value exists in this environment.",
     docsUrl: RESPONSES_DOCS,
   },
+  MISSING_REQUIRED_PARAMETER: {
+    meaning: "A field the endpoint requires was not sent.",
+    cause:
+      "An incomplete request body — e.g. creating an order without intent or purchase_units, or suspending a subscription without a reason.",
+    fix: "The details entry names the field. Send it; every required field must be present even when it looks optional in your SDK's types.",
+    docsUrl: RESPONSES_DOCS,
+  },
+  INVALID_PARAMETER_SYNTAX: {
+    meaning: "A field was sent, but not in the format PayPal accepts.",
+    cause:
+      "A number where a string is required, an amount with too many decimals, or a currency code that isn't three letters.",
+    fix: 'Match the schema\'s format exactly — amounts are strings like "25.00", currency codes are three upper-case letters.',
+    docsUrl: RESPONSES_DOCS,
+  },
   CAPTURE_FULLY_REFUNDED: {
     meaning: "This capture has already been fully refunded.",
     cause: "A duplicate refund request.",
     fix: "Nothing left to refund — treat as success if your records show the refund.",
     docsUrl: ORDERS_DOCS,
   },
-  UNSUPPORTED_INTENT: {
+  ACTION_DOES_NOT_MATCH_INTENT: {
     meaning: "The call doesn't match the order's intent.",
     cause:
       "Capturing an AUTHORIZE order directly, or authorizing a CAPTURE order.",

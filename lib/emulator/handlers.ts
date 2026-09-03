@@ -63,13 +63,35 @@ import type { Dispute, DisputeReason } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { BillingPlan, Order, Product, Subscriber } from "@/types";
-
-export interface EmulatorResponse {
-  status: number;
-  body: unknown;
-  /** Extra response headers (e.g. Retry-After on a simulated 429). */
-  headers?: Record<string, string>;
-}
+import {
+  authenticationFailure,
+  basicCredentials,
+  bearerToken,
+  issueToken,
+  oauthError,
+  tokenIsValid,
+  TOKEN_TTL_SECONDS,
+} from "@/lib/emulator/auth";
+import {
+  AMOUNT_VALUE,
+  CURRENCY_CODE,
+  conforms,
+  matches,
+  oneOf,
+  required,
+  requiredList,
+  validate,
+  type ValidationDetail,
+} from "@/lib/emulator/validate";
+import {
+  notFound,
+  randomId,
+  rateLimited,
+  selfLink,
+  serverError,
+  unprocessable,
+  type EmulatorResponse,
+} from "@/lib/emulator/wire";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -79,21 +101,8 @@ function asObject(value: unknown): Json {
   return value && typeof value === "object" ? (value as Json) : {};
 }
 
-function randomId(length: number): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
 function nowIso(): string {
   return new Date().toISOString();
-}
-
-function selfLink(href: string, rel = "self", method = "GET") {
-  return { href, rel, method };
 }
 
 /**
@@ -110,71 +119,62 @@ function fireWebhook(eventType: string, resource: EmulatorResource): void {
   emitWebhook(eventType, resource).catch(() => undefined);
 }
 
-function notFound(message: string): EmulatorResponse {
-  return {
-    status: 404,
-    body: {
-      name: "RESOURCE_NOT_FOUND",
-      message,
-      debug_id: `mock-${randomId(12)}`,
-    },
-  };
-}
-
-/** PayPal-shaped 422 business-validation error. */
-function unprocessable(issue: string, description: string): EmulatorResponse {
-  return {
-    status: 422,
-    body: {
-      name: "UNPROCESSABLE_ENTITY",
-      details: [{ issue, description }],
-      message:
-        "The requested action could not be performed, semantically incorrect, or failed business validation.",
-      debug_id: `mock-${randomId(12)}`,
-    },
-  };
-}
-
-/** PayPal-shaped 429, including the Retry-After header real PayPal sends. */
-function rateLimited(): EmulatorResponse {
-  return {
-    status: 429,
-    headers: { "Retry-After": "1" },
-    body: {
-      name: "RATE_LIMIT_REACHED",
-      message:
-        "Too many requests. Blocked due to rate limiting. (Simulated by the " +
-        "magic amount ending .29 — retry with backoff; the retry will succeed.)",
-      debug_id: `mock-${randomId(12)}`,
-    },
-  };
-}
-
-/** PayPal-shaped 500. */
-function serverError(): EmulatorResponse {
-  return {
-    status: 500,
-    body: {
-      name: "INTERNAL_SERVER_ERROR",
-      message:
-        "An internal server error has occurred. (Simulated by the magic " +
-        "amount ending .59 — retry; the retry will succeed.)",
-      debug_id: `mock-${randomId(12)}`,
-    },
-  };
-}
-
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
-function handleToken(): EmulatorResponse {
+/**
+ * The offline-only `expires_in` knob (see issueToken): a token that expires
+ * on demand, so an integration's refresh-after-401 path can be driven. Not a
+ * number, or absent → PayPal's own nine hours.
+ */
+function requestedTtlSeconds(raw: unknown): number {
+  const seconds = Number(raw);
+  if (raw === undefined || raw === null || raw === "") return TOKEN_TTL_SECONDS;
+  if (!Number.isFinite(seconds)) return TOKEN_TTL_SECONDS;
+  return Math.min(Math.max(Math.trunc(seconds), 0), TOKEN_TTL_SECONDS);
+}
+
+/**
+ * `POST /v1/oauth2/token` — the exchange every PayPal SDK performs first.
+ *
+ * Offline there are no credentials to verify, so any non-empty pair passes.
+ * What must be right is the SHAPE of the exchange — Basic header, grant type
+ * — because that is what the integration has to get right against sandbox.
+ */
+function handleToken(body: Json, headers: Headers): EmulatorResponse {
+  if (!basicCredentials(headers)) {
+    return oauthError(
+      401,
+      "invalid_client",
+      "Client Authentication failed. Send your client id and secret as an " +
+        "Authorization: Basic <base64(client_id:secret)> header — offline, " +
+        "any non-empty pair is accepted.",
+    );
+  }
+
+  const grantType = typeof body.grant_type === "string" ? body.grant_type : "";
+  if (!grantType) {
+    return oauthError(400, "invalid_request", "Grant Type is NULL");
+  }
+  if (grantType !== "client_credentials") {
+    return oauthError(
+      400,
+      "unsupported_grant_type",
+      `Grant type ${grantType} is not supported — send ` +
+        "grant_type=client_credentials.",
+    );
+  }
+
+  const { accessToken, expiresIn } = issueToken(
+    requestedTtlSeconds(body.expires_in),
+  );
   return {
     status: 200,
     body: {
       scope: "https://uri.paypal.com/services/payments/payment",
-      access_token: `OFFLINE-${randomId(24)}`,
+      access_token: accessToken,
       token_type: "Bearer",
       app_id: "APP-STUDIO-OFFLINE",
-      expires_in: 32400,
+      expires_in: expiresIn,
       nonce: nowIso(),
     },
   };
@@ -182,16 +182,86 @@ function handleToken(): EmulatorResponse {
 
 // ─── Orders v2 ─────────────────────────────────────────────────────────────────
 
+/**
+ * The amount rules PayPal applies to each purchase unit. A unit is addressed
+ * by its reference_id in the error path, exactly as PayPal reports it —
+ * `/purchase_units/@reference_id=='default'/amount/value`.
+ */
+function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
+  const unit = asObject(raw);
+  const reference =
+    typeof unit.reference_id === "string" && unit.reference_id.trim()
+      ? unit.reference_id.trim()
+      : "default";
+  const at = `/purchase_units/@reference_id=='${reference}'`;
+
+  if (unit.amount === undefined || unit.amount === null) {
+    return [
+      required(
+        `${at}/amount`,
+        unit.amount,
+        "The total order amount is required on every purchase unit.",
+      ),
+    ];
+  }
+
+  const amount = asObject(unit.amount);
+  return [
+    required(
+      `${at}/amount/value`,
+      amount.value,
+      "The order amount is required.",
+    ),
+    matches(
+      `${at}/amount/value`,
+      amount.value,
+      AMOUNT_VALUE,
+      'The value must be a numeric string with at most two decimal places, e.g. "25.00".',
+    ),
+    required(
+      `${at}/amount/currency_code`,
+      amount.currency_code,
+      "The three-character ISO-4217 currency code is required.",
+    ),
+    matches(
+      `${at}/amount/currency_code`,
+      amount.currency_code,
+      CURRENCY_CODE,
+      'The currency code must be three upper-case letters, e.g. "USD".',
+    ),
+  ];
+}
+
 async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
-  const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
+  // Real PayPal refuses an under-specified order. The emulator used to turn
+  // `{}` into a $10.00 USD CAPTURE — which is exactly the request an
+  // integration then ships to sandbox and watches 400.
   const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
-  const firstUnit = asObject(units[0]);
-  const amountObj = asObject(firstUnit.amount);
-  const value = typeof amountObj.value === "string" ? amountObj.value : "10.00";
-  const currency =
-    typeof amountObj.currency_code === "string"
-      ? amountObj.currency_code
-      : "USD";
+  const invalid = validate([
+    required(
+      "/intent",
+      body.intent,
+      "The intent to either capture payment immediately or authorize a payment for an order after order creation.",
+    ),
+    oneOf(
+      "/intent",
+      body.intent,
+      ["CAPTURE", "AUTHORIZE"],
+      "The intent must be CAPTURE or AUTHORIZE.",
+    ),
+    requiredList(
+      "/purchase_units",
+      body.purchase_units,
+      "An order must carry at least one purchase unit.",
+    ),
+    ...units.flatMap(purchaseUnitDetails),
+  ]);
+  if (invalid) return invalid;
+
+  const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
+  const amountObj = asObject(asObject(units[0]).amount);
+  const value = String(amountObj.value);
+  const currency = String(amountObj.currency_code);
 
   const id = `ORD-${randomId(6)}`;
   const order: Order = {
@@ -284,10 +354,11 @@ async function handleCaptureOrder(id: string): Promise<EmulatorResponse> {
   // different flow: authorize first, then capture the authorization.
   if (order.intent === "AUTHORIZE") {
     return unprocessable(
-      "UNSUPPORTED_INTENT",
+      "ACTION_DOES_NOT_MATCH_INTENT",
       `Order ${id} was created with intent AUTHORIZE. Call POST ` +
         `/v2/checkout/orders/${id}/authorize, then capture the returned ` +
         `authorization via POST /v2/payments/authorizations/{auth_id}/capture.`,
+      { location: "body" },
     );
   }
 
@@ -476,9 +547,10 @@ async function handleAuthorizeOrder(id: string): Promise<EmulatorResponse> {
 
   if (order.intent !== "AUTHORIZE") {
     return unprocessable(
-      "UNSUPPORTED_INTENT",
+      "ACTION_DOES_NOT_MATCH_INTENT",
       `Order ${id} was created with intent CAPTURE — call POST ` +
         `/v2/checkout/orders/${id}/capture instead.`,
+      { location: "body" },
     );
   }
   if (order.status === "PENDING") {
@@ -940,15 +1012,29 @@ async function handleReviseSubscription(
 
 /**
  * Suspend / cancel / activate — the real Subscriptions v1 lifecycle
- * endpoints, with real PayPal's guards: only an ACTIVE subscription can be
- * suspended, only a SUSPENDED one activated, and cancellation is terminal.
- * Success is a 204 with no body, exactly like production, and the matching
+ * endpoints, with real PayPal's guards: `reason` is required on suspend and
+ * cancel (it reaches the buyer's email and the subscription's history) and
+ * optional on activate, only an ACTIVE subscription can be suspended, only a
+ * SUSPENDED one activated, and cancellation is terminal. Success is a 204
+ * with no body, exactly like production, and the matching
  * BILLING.SUBSCRIPTION.* webhook fires.
  */
 async function handleSubscriptionAction(
   id: string,
   action: "suspend" | "cancel" | "activate",
+  body: Json,
 ): Promise<EmulatorResponse> {
+  if (action !== "activate") {
+    const invalid = validate([
+      required(
+        "/reason",
+        body.reason,
+        `The reason for ${action === "suspend" ? "suspending" : "cancelling"} the subscription.`,
+      ),
+    ]);
+    if (invalid) return invalid;
+  }
+
   const subscribers = await getSubscribers();
   const sub = subscribers.find((s) => s.id === id);
   if (!sub) return notFound(`Subscription ${id} not found`);
@@ -1055,37 +1141,53 @@ async function handleListPlans(): Promise<EmulatorResponse> {
  * in days.
  */
 async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
-  const name = typeof body.name === "string" ? body.name : "";
-  if (!name) {
-    return unprocessable("INVALID_PARAMETER_VALUE", "name is required.");
-  }
+  // Real PayPal validates the whole plan shape up front — product_id, name,
+  // the billing cycles WITH their sequence numbers, and payment_preferences.
+  // A plan created offline without them is a plan that 400s on sandbox.
+  const cycles = Array.isArray(body.billing_cycles) ? body.billing_cycles : [];
+  const invalid = validate([
+    required(
+      "/product_id",
+      body.product_id,
+      "The id of the product this plan bills for. Create it first via POST /v1/catalogs/products.",
+    ),
+    required("/name", body.name, "The plan name."),
+    requiredList(
+      "/billing_cycles",
+      body.billing_cycles,
+      "A plan must define at least one billing cycle.",
+    ),
+    ...cycles.map((cycle, index) =>
+      required(
+        `/billing_cycles/@sequence==${index + 1}/sequence`,
+        asObject(cycle).sequence,
+        "The order in which this cycle runs, starting at 1. Trial cycles come before the regular cycle.",
+      ),
+    ),
+    required(
+      "/payment_preferences",
+      body.payment_preferences,
+      "The payment preferences for the plan — auto_bill_outstanding, payment_failure_threshold, and friends.",
+    ),
+  ]);
+  if (invalid) return invalid;
 
-  // Real PayPal REQUIRES product_id on plan create and 422s when it's missing
-  // or unknown. Enforcing both here keeps the offline→sandbox promise honest:
-  // a plan-create that succeeds offline also succeeds on sandbox.
-  const productId =
-    typeof body.product_id === "string" && body.product_id.trim()
-      ? body.product_id
-      : undefined;
-  if (!productId) {
-    return unprocessable(
-      "MISSING_REQUIRED_PARAMETER",
-      "product_id is required. Create the product first via POST /v1/catalogs/products, then reference its id.",
-    );
-  }
+  const name = String(body.name);
+  const productId = String(body.product_id).trim();
   if (!(await getProductById(productId))) {
     return unprocessable(
       "INVALID_RESOURCE_ID",
       `Product ${productId} does not exist. Create it first via POST /v1/catalogs/products.`,
+      { field: "/product_id", location: "body" },
     );
   }
 
-  const cycles = Array.isArray(body.billing_cycles) ? body.billing_cycles : [];
   const regular = cycles.map(asObject).find((c) => c.tenure_type === "REGULAR");
   if (!regular) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
       "billing_cycles must include a REGULAR cycle.",
+      { field: "/billing_cycles", location: "body" },
     );
   }
 
@@ -1674,31 +1776,43 @@ async function handleAdjudicateDispute(
 // still goes to STUDIO_FORWARD_URL — registered endpoints are stored and
 // listable, matching how Studio's own UI manages them.
 
+/** True only for an absolute http(s) URL — PayPal accepts nothing else. */
+function isDeliverableUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 async function handleCreateWebhookEndpoint(
   body: Json,
 ): Promise<EmulatorResponse> {
-  const url = typeof body.url === "string" ? body.url : "";
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error("bad protocol");
-    }
-  } catch {
-    return {
-      status: 400,
-      body: {
-        name: "VALIDATION_ERROR",
-        message: "url must be a valid http(s) URL.",
-        debug_id: `mock-${randomId(12)}`,
-      },
-    };
-  }
+  const invalid = validate([
+    required(
+      "/url",
+      body.url,
+      "The endpoint PayPal delivers events to. Real PayPal requires HTTPS; the emulator also accepts http:// for localhost work.",
+    ),
+    conforms(
+      "/url",
+      body.url,
+      isDeliverableUrl,
+      "The url must be an absolute http(s) URL.",
+    ),
+    requiredList(
+      "/event_types",
+      body.event_types,
+      'The event types to subscribe to, e.g. [{ "name": "PAYMENT.CAPTURE.COMPLETED" }]. Use [{ "name": "*" }] for all of them.',
+    ),
+  ]);
+  if (invalid) return invalid;
 
-  const eventTypes = Array.isArray(body.event_types)
-    ? (body.event_types as Array<{ name?: string }>)
-        .map((e) => String(e?.name ?? ""))
-        .filter(Boolean)
-    : [];
+  const url = String(body.url);
+  const eventTypes = (body.event_types as Array<{ name?: string }>)
+    .map((event) => String(event?.name ?? ""))
+    .filter(Boolean);
 
   const endpoint = {
     id: `WH-MOCK-EP-${randomId(10)}`,
@@ -1747,12 +1861,54 @@ async function handleDeleteWebhookEndpoint(
 // ─── Webhook signature verification ─────────────────────────────────────────────
 
 function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
+  // All seven fields are required at real PayPal, and an emulator that
+  // answers SUCCESS to a request missing four of them is the worst possible
+  // lie: the integration ships a verification call that can never pass.
+  const invalid = validate([
+    required(
+      "/auth_algo",
+      body.auth_algo,
+      "The algorithm PayPal used to sign the delivery — the PAYPAL-AUTH-ALGO header.",
+    ),
+    required(
+      "/cert_url",
+      body.cert_url,
+      "The signing certificate URL — the PAYPAL-CERT-URL header.",
+    ),
+    required(
+      "/transmission_id",
+      body.transmission_id,
+      "The delivery's id — the PAYPAL-TRANSMISSION-ID header.",
+    ),
+    required(
+      "/transmission_sig",
+      body.transmission_sig,
+      "The delivery's signature — the PAYPAL-TRANSMISSION-SIG header.",
+    ),
+    required(
+      "/transmission_time",
+      body.transmission_time,
+      "The delivery's timestamp — the PAYPAL-TRANSMISSION-TIME header.",
+    ),
+    required(
+      "/webhook_id",
+      body.webhook_id,
+      "The id of the webhook endpoint PayPal delivered to.",
+    ),
+    required(
+      "/webhook_event",
+      body.webhook_event,
+      "The delivery body you received, unmodified.",
+    ),
+  ]);
+  if (invalid) return invalid;
+
   // Studio signs every delivery with a deterministic HMAC, so this endpoint
   // does real work: an untampered delivery verifies SUCCESS, and ANY
   // modification — payload, transmission id, timestamp, signature — returns
-  // FAILURE, exactly like production. (webhook_id is accepted but not
-  // checked: offline has no webhook registration.) Pass the parsed body you
-  // received as webhook_event, unmodified.
+  // FAILURE, exactly like production. (webhook_id and cert_url are required
+  // but not checked: offline has no webhook registration and no certificate.)
+  // Pass the parsed body you received as webhook_event, unmodified.
   const ok = verifyWebhookDelivery({
     transmissionId:
       typeof body.transmission_id === "string" ? body.transmission_id : "",
@@ -1771,6 +1927,44 @@ function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
 // ─── Dispatch ────────────────────────────────────────────────────────────────
 
 /**
+ * Endpoints that answer without a bearer token: the token exchange itself,
+ * and the buyer-approval link (a browser follows it, and the buyer has no
+ * merchant credentials — at real PayPal this leg happens on paypal.com).
+ */
+const UNAUTHENTICATED_PATHS: Record<string, true> = {
+  "v1/oauth2/token": true,
+  approve: true,
+};
+
+/**
+ * The 401 an HTTP request to `path` earns, or null when it may proceed.
+ *
+ * Exported because the route has to know the answer BEFORE it replays a
+ * cached PayPal-Request-Id response: a replay that skipped the bearer check
+ * would be a way to drive the emulator without ever exchanging credentials.
+ */
+export function emulatorAuthFailure(
+  path: string,
+  headers: Headers,
+): EmulatorResponse | null {
+  if (UNAUTHENTICATED_PATHS[path]) return null;
+  const token = bearerToken(headers);
+  return token && tokenIsValid(token) ? null : authenticationFailure();
+}
+
+export interface EmulatorRequestOptions {
+  /** A browser asked for the approve link, so send it the approval page. */
+  wantsHtml?: boolean;
+  /**
+   * The request's headers, when it arrived over HTTP. That is what the auth
+   * gate reads. Studio's own in-process callers (server actions, the guided
+   * journeys) pass none: they are not API clients holding credentials, they
+   * run inside the emulator's own process.
+   */
+  headers?: Headers;
+}
+
+/**
  * Route an emulator request. `segments` is the path after /api/mock,
  * e.g. ["v2","checkout","orders"]. `query` carries the URL's search params
  * (used by the buyer-approval redirect).
@@ -1780,12 +1974,23 @@ export async function handleEmulatorRequest(
   segments: string[],
   body: Json,
   query: URLSearchParams = new URLSearchParams(),
-  options: { wantsHtml?: boolean } = {},
+  options: EmulatorRequestOptions = {},
 ): Promise<EmulatorResponse> {
   const path = segments.join("/");
 
+  // Auth gate — every PayPal endpoint but the token exchange is bearer
+  // authenticated, including the ones that 404. An emulator that skips this
+  // lets an integration be built with no token exchange at all, and then
+  // sandbox 401s the very first call.
+  if (options.headers) {
+    const unauthenticated = emulatorAuthFailure(path, options.headers);
+    if (unauthenticated) return unauthenticated;
+  }
+
   // OAuth
-  if (method === "POST" && path === "v1/oauth2/token") return handleToken();
+  if (method === "POST" && path === "v1/oauth2/token") {
+    return handleToken(body, options.headers ?? new Headers());
+  }
 
   // Orders v2
   if (method === "POST" && path === "v2/checkout/orders") {
@@ -1880,6 +2085,7 @@ export async function handleEmulatorRequest(
     return handleSubscriptionAction(
       segments[3],
       segments[4] as "suspend" | "cancel" | "activate",
+      body,
     );
   }
   if (
