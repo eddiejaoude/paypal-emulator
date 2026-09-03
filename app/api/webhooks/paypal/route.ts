@@ -34,7 +34,7 @@ import {
   isStudioTransmissionId,
   verifyRawDelivery,
 } from "@/lib/emulator/signature";
-import { isLocalHostHeader } from "@/lib/request-origin";
+import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
 
 /**
  * The only internet-reachable route (via the tunnel), so inbound bodies are
@@ -98,6 +98,8 @@ async function readBodyCapped(
  * another.
  *
  * Fail-closed rules for the internet-facing path:
+ *   • A request carrying a non-loopback `Origin` is refused outright — see
+ *     forbiddenOrigin. It is never classified as a local delivery.
  *   • Tunnel-origin deliveries are refused outright when Studio has no
  *     registered tunnel webhook — with nothing registered, nothing legitimate
  *     can be arriving, so anything that does is forged.
@@ -108,7 +110,30 @@ async function readBodyCapped(
  *   • Studio only acts on (mutates its tables for) events whose signature
  *     PayPal confirmed.
  */
-export async function POST(req: NextRequest): Promise<NextResponse> {
+
+/**
+ * Drive-by guard for every method on this route — `forbiddenOrigin` from
+ * lib/request-origin, the same 403 the emulator and the API proxy return.
+ *
+ * A browser attaches `Origin` to every cross-origin request, and CORS gates
+ * whether a page may READ the answer — not whether it may send the request.
+ * So a page the developer visits can POST a forged delivery here, or PUT a
+ * retry that re-forwards a stored one, unless it is refused on arrival.
+ *
+ * Refused rather than downgraded to tunnel-grade untrusted: a non-loopback
+ * Origin on this route has no legitimate sender — PayPal's delivery agent is
+ * not a browser and sends no Origin — and classifying such a request as
+ * `"local"` is exactly what let an attacker's payload reach
+ * STUDIO_FORWARD_URL, since the local branch forwards unverified deliveries.
+ *
+ * The refusal carries the shared `{ name, message }` body, not the `{ error }`
+ * envelope this route's own 4xx answers use — see the note on
+ * `forbiddenOrigin` for why the sibling gates win that tie.
+ */
+export async function POST(req: NextRequest): Promise<Response> {
+  const crossOrigin = forbiddenOrigin(req, "webhook route");
+  if (crossOrigin) return crossOrigin;
+
   const isTunnelOrigin = !isLocalHostHeader(req.headers.get("host") ?? "");
   const tunnelWebhookId = getRegisteredWebhookId();
 
@@ -639,7 +664,10 @@ function refuseTunnelOrigin(req: NextRequest): NextResponse | null {
  *
  * Body: { eventId: string }
  */
-export async function PUT(req: NextRequest): Promise<NextResponse> {
+export async function PUT(req: NextRequest): Promise<Response> {
+  const crossOrigin = forbiddenOrigin(req, "webhook route");
+  if (crossOrigin) return crossOrigin;
+
   const guard = refuseTunnelOrigin(req);
   if (guard) return guard;
 
@@ -729,7 +757,10 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
  *
  * Body: { eventId: string }
  */
-export async function PATCH(req: NextRequest): Promise<NextResponse> {
+export async function PATCH(req: NextRequest): Promise<Response> {
+  const crossOrigin = forbiddenOrigin(req, "webhook route");
+  if (crossOrigin) return crossOrigin;
+
   const guard = refuseTunnelOrigin(req);
   if (guard) return guard;
 

@@ -47,6 +47,6 @@ Your `Authorization` header is **forwarded but never stored** — recorded heade
 Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`.
 Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent-replay`.
 
-Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request.
+Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 
 > Calls made directly to `/api/mock` still work but skip recording; Studio's own sync traffic is deliberately not logged. The API Requests page shows _your app's_ behaviour — plus, offline, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.

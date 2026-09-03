@@ -23,6 +23,14 @@ All served under your emulator base (`/api/mock`, or `/api/paypal` through the [
 
 Deterministic ids tie everything together: order `ORD-X` yields capture `CAP-X` and authorization `AUTH-X`, so the id in a capture response, the id in the webhook payload, and the id the refund endpoint accepts all agree — exactly the property real integrations rely on.
 
+## What the emulator accepts
+
+The emulator serves server-side integrations, so it refuses the two shapes a
+web page can use to drive it from the browser:
+
+- A request carrying a **non-loopback `Origin`** header gets `403 STUDIO_FORBIDDEN_ORIGIN`. Browsers attach `Origin` to every cross-origin request; PayPal's SDKs, curl and your server don't send one at all, so nothing legitimate notices.
+- A mutation **carrying a body** must send `Content-Type: application/json`, or it gets `415 UNSUPPORTED_MEDIA_TYPE`. Bodyless calls (capture, void, full refund) are unaffected, and `POST /v1/oauth2/token` keeps PayPal's form encoding.
+
 ## Buyer approval
 
 Real PayPal requires the buyer to approve before you can capture, and so does the emulator. The create response's `approve` link behaves like production's:

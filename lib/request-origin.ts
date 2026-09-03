@@ -39,11 +39,51 @@ export function isLocalOrigin(originHeader: string): boolean {
  * Decide whether to reject a request as cross-origin. A browser attaches an
  * `Origin` header to cross-origin requests, so a non-loopback Origin is a
  * drive-by page (or LAN neighbour). Real API clients (the catalog CLI, curl,
- * MCP clients) send no Origin and pass — safe because Studio binds loopback
- * (`-H 127.0.0.1`). Shared by the catalog and MCP control endpoints.
+ * MCP clients, PayPal SDKs, PayPal's own webhook sender) send no Origin and
+ * pass — safe because Studio binds loopback (`-H 127.0.0.1`).
+ *
+ * This is the guard on every unauthenticated POST surface: the emulator, the
+ * recording proxy, the webhook route, and the catalog and MCP control
+ * endpoints. It is what stops a page the developer visits from driving Studio
+ * with a "simple" cross-origin POST — CORS gates whether that page may READ
+ * the response, never whether it may send the request.
  */
 export function isCrossOriginBlocked(req: Request): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return false;
   return !isLocalOrigin(origin);
+}
+
+/**
+ * The 403 every Origin-gated surface returns, or null when the request may
+ * proceed. `surface` names the endpoint in the message ("emulator", "API
+ * proxy", "webhook route").
+ *
+ * A plain `Response`, not a `NextResponse`: this module is also imported by
+ * proxy.ts, which is bundled outside the React server graph, and a route
+ * handler may return either.
+ *
+ * One body shape for all of them — `{ name: "STUDIO_FORBIDDEN_ORIGIN",
+ * message }` — so the docs, the e2e specs and anyone reading a refusal key on
+ * a single name. That includes the webhook route, which answers with this
+ * shape rather than the `{ error }` envelope its other refusals use: an
+ * Origin refusal is not part of that route's protocol (no delivery agent and
+ * no UI action ever sees one), so matching the sibling gates is worth more
+ * than matching the neighbouring 400s.
+ */
+export function forbiddenOrigin(
+  req: Request,
+  surface: string,
+): Response | null {
+  if (!isCrossOriginBlocked(req)) return null;
+  return Response.json(
+    {
+      name: "STUDIO_FORBIDDEN_ORIGIN",
+      message:
+        `Cross-origin requests to the ${surface} are not allowed. Its ` +
+        "legitimate senders — server-side integrations and PayPal's own " +
+        "delivery agent — send no Origin header.",
+    },
+    { status: 403 },
+  );
 }

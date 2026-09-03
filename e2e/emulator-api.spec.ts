@@ -239,4 +239,46 @@ test.describe("PayPal API emulator", () => {
     const body = (await res.json()) as { message: string };
     expect(body.message).toContain("No mock handler");
   });
+
+  test("a mutation carrying a non-JSON body is refused with 415", async ({
+    request,
+  }) => {
+    // Form-encoded, multipart and text/plain are the only content types a
+    // browser can post cross-origin WITHOUT asking permission first.
+    // Refusing them forces a preflight, which the emulator's CORS-header-free
+    // OPTIONS answer fails — so the request is never sent at all.
+    for (const options of [
+      { form: { intent: "CAPTURE" } },
+      {
+        headers: { "content-type": "text/plain" },
+        data: JSON.stringify({ intent: "CAPTURE" }),
+      },
+    ]) {
+      const res = await request.post(`${MOCK}/v2/checkout/orders`, options);
+      expect(res.status()).toBe(415);
+      const body = (await res.json()) as { name: string };
+      expect(body.name).toBe("UNSUPPORTED_MEDIA_TYPE");
+    }
+  });
+
+  test("a bodyless mutation still works, as it does at real PayPal", async ({
+    request,
+  }) => {
+    // The JSON requirement applies to requests that CARRY a body. A capture
+    // and a full refund take none — Studio's own API client sends no
+    // Content-Type for either — so demanding the header would break every
+    // legitimate caller.
+    const order = await createOrder(request, "31.00");
+    await approveOrder(request, order.id);
+
+    const capture = await request.post(
+      `${MOCK}/v2/checkout/orders/${order.id}/capture`,
+    );
+    expect(capture.status()).toBe(201);
+
+    const refund = await request.post(
+      `${MOCK}/v2/payments/captures/${order.id.replace(/^ORD-/, "CAP-")}/refund`,
+    );
+    expect(refund.status()).toBe(201);
+  });
 });

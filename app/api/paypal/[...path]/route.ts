@@ -11,6 +11,7 @@ import {
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
+import { forbiddenOrigin } from "@/lib/request-origin";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -25,7 +26,10 @@ import { eventBus, REFRESH_UI } from "@/lib/event-bus";
  *
  * The caller's own Authorization header is forwarded but NEVER stored —
  * recorded headers redact credential values. Local-only like everything
- * else: the tunnel host gate 404s this route.
+ * else: the tunnel host gate 404s this route, and a request carrying a
+ * non-loopback `Origin` is refused — that Origin means a browser page sent
+ * it, and CORS gates reading the answer, not making the call. Server-side
+ * clients send no Origin at all.
  */
 
 export const dynamic = "force-dynamic";
@@ -84,7 +88,13 @@ function extractDebugId(
   }
 }
 
-async function handle(req: Request): Promise<NextResponse> {
+async function handle(req: Request): Promise<Response> {
+  // A browser page the developer visited must not be able to drive PayPal (or
+  // the emulator) through the proxy. The Origin header is not forwarded to the
+  // target, so this is the only place the check can happen.
+  const crossOrigin = forbiddenOrigin(req, "API proxy");
+  if (crossOrigin) return crossOrigin;
+
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
   const pathWithQuery = `/${path}${url.search}`;
@@ -237,18 +247,18 @@ async function handle(req: Request): Promise<NextResponse> {
   });
 }
 
-export async function GET(req: Request): Promise<NextResponse> {
+export async function GET(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function POST(req: Request): Promise<NextResponse> {
+export async function POST(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function PUT(req: Request): Promise<NextResponse> {
+export async function PUT(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function PATCH(req: Request): Promise<NextResponse> {
+export async function PATCH(req: Request): Promise<Response> {
   return handle(req);
 }
-export async function DELETE(req: Request): Promise<NextResponse> {
+export async function DELETE(req: Request): Promise<Response> {
   return handle(req);
 }
