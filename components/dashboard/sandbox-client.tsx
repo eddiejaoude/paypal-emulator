@@ -204,8 +204,10 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
     );
   }
 
+  // 204 is a success PayPal answers with for void — labelling it "Error"
+  // (the old fallback) contradicted the green status and the response body.
   const statusText = result.statusCode
-    ? `${result.statusCode} ${result.statusCode === 201 ? "Created" : result.statusCode === 202 ? "Accepted" : result.statusCode === 200 ? "OK" : "Error"}`
+    ? `${result.statusCode} ${result.statusCode === 201 ? "Created" : result.statusCode === 202 ? "Accepted" : result.statusCode === 204 ? "No Content" : result.statusCode === 200 ? "OK" : "Error"}`
     : result.success
       ? "OK"
       : "Error";
