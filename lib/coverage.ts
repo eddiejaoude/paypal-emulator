@@ -45,18 +45,37 @@ export interface CoverageRow {
   lastAcceptedAt: string | null;
   /** True when the Sandbox simulator can fire this type directly. */
   simulatable: boolean;
+  /** How a non-simulatable type actually arrives; null when simulatable. */
+  hint: string | null;
 }
 
 /**
  * The catalogue every row is judged against — the events PayPal integrations
- * must handle, with the consequence of missing each one.
+ * must handle, with the consequence of missing each one. Also the single
+ * source of truth for the Sandbox simulator's event picker, which derives
+ * from `simulatable`.
+ *
+ * Every name here is in PayPal's current event list (see
+ * tests/unit/fixtures/paypal-event-names.txt, asserted by
+ * tests/unit/coverage-catalogue.test.ts) — deprecated Billing-Agreements-only
+ * names such as BILLING.SUBSCRIPTION.RE-ACTIVATED are not events a modern
+ * integration can receive, so tracking them only invents a permanent gap.
  */
-const TRACKED_EVENTS: Array<{
+export type TrackedEvent = {
   type: string;
   description: string;
   critical: boolean;
-  simulatable: boolean;
-}> = [
+} & (
+  | { simulatable: true }
+  /**
+   * Studio cannot fire this type: PayPal (or its clock) decides when it
+   * happens. The hint says how it really arrives, so a row that can never
+   * leave "Never seen" explains itself instead of looking broken.
+   */
+  | { simulatable: false; hint: string }
+);
+
+export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   {
     type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
     description: "Money moved — fulfil the order",
@@ -71,10 +90,28 @@ const TRACKED_EVENTS: Array<{
     simulatable: true,
   },
   {
+    // Payments v2 spells a failed capture DECLINED; v1 and the marketplaces
+    // table spell it DENIED. Both are live event names, so a handler that
+    // switches on one and not the other silently fulfils the other's order.
+    // The emulator's own decline path fires DENIED, so this one is reached
+    // from the simulator (offline) or PayPal's simulate-event (sandbox).
+    type: WEBHOOK_EVENTS.CAPTURE_DECLINED,
+    description: "Payments v2 spelling of a failed capture — handle both",
+    critical: true,
+    simulatable: true,
+  },
+  {
     type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
     description: "Refund issued — revoke whatever the payment bought",
     critical: true,
     simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.CAPTURE_REVERSED,
+    description: "PayPal took the money back — revoke access and reconcile",
+    critical: true,
+    simulatable: false,
+    hint: "PayPal reverses the capture itself — no API call fires it",
   },
   {
     type: WEBHOOK_EVENTS.CAPTURE_PENDING,
@@ -87,6 +124,13 @@ const TRACKED_EVENTS: Array<{
     description: "Buyer approved — capture server-side to complete payment",
     critical: false,
     simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED,
+    description: "Approval undone before capture — never fulfil this order",
+    critical: true,
+    simulatable: false,
+    hint: "PayPal reverses the buyer's approval — no API call fires it",
   },
   {
     type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -125,10 +169,11 @@ const TRACKED_EVENTS: Array<{
     simulatable: true,
   },
   {
-    type: WEBHOOK_EVENTS.SUBSCRIPTION_REACTIVATED,
-    description: "Suspended subscription resumed — restore access",
-    critical: false,
+    type: WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
+    description: "Term ran out — access must end with it",
+    critical: true,
     simulatable: false,
+    hint: "Fires when the last billing cycle completes — PayPal's clock, not an API call",
   },
   {
     type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
@@ -200,7 +245,11 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       lastAcceptedAt: null,
     };
     return {
-      ...tracked,
+      type: tracked.type,
+      description: tracked.description,
+      critical: tracked.critical,
+      simulatable: tracked.simulatable,
+      hint: tracked.simulatable ? null : tracked.hint,
       status: statusFor(stat),
       total: stat.total,
       accepted: stat.accepted,
@@ -218,6 +267,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       description: "Observed event type outside Studio's tracked catalogue",
       critical: false,
       simulatable: false,
+      hint: null,
       status: statusFor(s),
       total: s.total,
       accepted: s.accepted,

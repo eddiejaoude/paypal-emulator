@@ -202,15 +202,15 @@ Fixtures are the raw webhook **body** only. If your test needs signed deliveries
 
 ## Handler coverage report
 
-The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across the seventeen tracked types (eleven critical — captures, pending settlements, refunds, denials, subscription lifecycle, plan changes, renewals, disputes):
+The Webhooks page leads with a per-event-type verdict on what your handler has _proven_ it can process, across the twenty tracked types (fifteen critical — captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes):
 
-| Verdict           | Meaning                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------- |
-| **Covered**       | Your forward target returned 2xx for this type at least once                                             |
-| **Failing**       | Deliveries were attempted but never accepted                                                             |
-| **Not forwarded** | Seen by Studio but never delivered (no `STUDIO_FORWARD_URL`)                                             |
-| **Blocked**       | Every delivery of this type failed verification, so Studio refused to forward it — not a handler failure |
-| **Never seen**    | No event of this type yet — the row deep-links to the Sandbox simulator preloaded with that type         |
+| Verdict           | Meaning                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Covered**       | Your forward target returned 2xx for this type at least once                                                                                                 |
+| **Failing**       | Deliveries were attempted but never accepted                                                                                                                 |
+| **Not forwarded** | Seen by Studio but never delivered (no `STUDIO_FORWARD_URL`)                                                                                                 |
+| **Blocked**       | Every delivery of this type failed verification, so Studio refused to forward it — not a handler failure                                                     |
+| **Never seen**    | No event of this type yet — the row deep-links to the Sandbox simulator preloaded with that type, or says how the event arrives when only PayPal can fire it |
 
 Seeded sample events are excluded at the query level: coverage reflects your real handler, not fixtures.
 
