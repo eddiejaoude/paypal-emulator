@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { TRACKED_EVENTS } from "@/lib/coverage";
+import { coverageChipLabel, TRACKED_EVENTS } from "@/lib/coverage";
 import { WEBHOOK_EVENTS } from "@/types";
 
 const FIXTURE = new URL("./fixtures/paypal-event-names.txt", import.meta.url);
@@ -112,6 +112,20 @@ describe("TRACKED_EVENTS", () => {
     expect(new Set(types).size).toBe(types.length);
     for (const tracked of TRACKED_EVENTS) {
       expect(tracked.description, tracked.type).toBeTruthy();
+    }
+  });
+
+  it("keeps every coverage chip label unique and shorter than its type", () => {
+    // The Webhooks page's coverage strip labels its chips with the type minus
+    // the PayPal family prefix, which is what lets 20 of them sit above the
+    // event feed. Two types sharing a short label would give the developer
+    // two chips they cannot tell apart.
+    const labels = TRACKED_EVENTS.map((t) => coverageChipLabel(t.type));
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const tracked of TRACKED_EVENTS) {
+      const label = coverageChipLabel(tracked.type);
+      expect(label.length, tracked.type).toBeLessThan(tracked.type.length);
+      expect(tracked.type.endsWith(label), tracked.type).toBe(true);
     }
   });
 });

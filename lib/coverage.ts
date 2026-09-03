@@ -214,6 +214,20 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
 ];
 
 /**
+ * Short label for an event type, used by the coverage strip's chips: the type
+ * without its PayPal family prefix — `PAYMENT.CAPTURE.COMPLETED` becomes
+ * `CAPTURE.COMPLETED`. The prefix is the only part the catalogue repeats, so
+ * dropping it is what lets 20 chips sit in a strip above the event feed
+ * instead of a column beside it, and the short form still names exactly one
+ * event type (held by tests/unit/coverage-catalogue.test.ts). The full type
+ * stays in the chip's tooltip, link name and `data-type`.
+ */
+export function coverageChipLabel(type: string): string {
+  const parts = type.split(".");
+  return parts.length > 2 ? parts.slice(1).join(".") : type;
+}
+
+/**
  * Verdict for one event type, from two deliberately different counts:
  *
  *   • What has the handler PROVEN? — judged only on REAL deliveries

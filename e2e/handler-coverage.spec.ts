@@ -53,11 +53,14 @@ test.describe("Handler coverage", () => {
       section.getByRole("link", { name: /Open Settings/ }),
     ).toHaveAttribute("href", "/dashboard/settings");
 
-    // No red gap count, and no per-type rows to read a verdict from: neither
-    // says anything about the developer's handler in this state.
+    // No red gap count, and nothing per-type to read a verdict from —
+    // neither the chip strip nor the cards behind it: none of it says
+    // anything about the developer's handler in this state.
     await expect(section.getByText(/critical gaps/)).toHaveCount(0);
     await expect(section.getByText("Not measured yet")).toBeVisible();
     await expect(section.getByText("PAYMENT.CAPTURE.COMPLETED")).toHaveCount(0);
+    await expect(section.getByTestId("coverage-chips")).toHaveCount(0);
+    await expect(section.getByTestId("coverage-detail")).toHaveCount(0);
     await expect(section.locator("li")).toHaveCount(0);
   });
 
