@@ -27,6 +27,9 @@ const PALETTE: Record<string, [number, number, number]> = {
   "zinc-400": [0.705, 0.015, 286.067],
   "zinc-700": [0.37, 0.013, 285.805],
   "zinc-800": [0.274, 0.006, 286.033],
+  "violet-400": [0.702, 0.183, 293.541],
+  "violet-900": [0.38, 0.189, 293.745],
+  "violet-950": [0.283, 0.141, 291.089],
 };
 
 /** oklch → sRGB, via Oklab and the linear-sRGB matrix (Björn Ottosson). */
@@ -156,6 +159,9 @@ describe("badge hues", () => {
     ]);
     // Studio's own refusal keeps its own hue: it is not a handler failure.
     expect(byHue("blocked")).toEqual(["BLOCKED"]);
+    // A status PayPal reports that this build does not document is its own
+    // outcome — never dressed as settled, failed or over.
+    expect(byHue("unknown")).toEqual(["UNKNOWN"]);
   });
 
   it("regression: in-flight states no longer wear four unrelated blues", () => {

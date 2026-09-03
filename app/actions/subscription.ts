@@ -226,8 +226,17 @@ export async function reactivateSubscriber(
 
 // ─── Time-travel (offline only) ──────────────────────────────────────────────
 
-async function requireOfflineActiveSubscriber(
+/**
+ * Time-travel guard: offline only, the subscription must exist, and its
+ * status must be one the simulation makes sense from. `mismatch` names the
+ * requirement in the developer's terms — "Only ACTIVE subscriptions bill" —
+ * and the current status is appended, so the toast says why the button did
+ * nothing.
+ */
+async function requireOfflineSubscriber(
   subscriptionId: string,
+  allowed: readonly SubscriptionStatus[],
+  mismatch: string,
 ): Promise<{ sub: Subscriber } | { error: string }> {
   if (!(await isOffline())) {
     return {
@@ -238,13 +247,15 @@ async function requireOfflineActiveSubscriber(
   }
   const sub = await getSubscriberById(subscriptionId);
   if (!sub) return { error: `Subscription ${subscriptionId} not found` };
-  if (sub.status !== "ACTIVE") {
-    return {
-      error: `Only ACTIVE subscriptions bill — this one is ${sub.status}.`,
-    };
+  if (!allowed.includes(sub.status)) {
+    return { error: `${mismatch} — this one is ${sub.status}.` };
   }
   return { sub };
 }
+
+/** The billing simulations: only a subscription that bills can run them. */
+const BILLS: readonly SubscriptionStatus[] = ["ACTIVE"];
+const NOT_BILLING_YET = "Only ACTIVE subscriptions bill";
 
 /** Advance an ISO date by one plan billing interval (defaults to a month). */
 async function advanceByPlanInterval(
@@ -306,7 +317,11 @@ async function renewOnce(sub: Subscriber, fromIso: string): Promise<string> {
 export async function fireRenewal(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
-  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    BILLS,
+    NOT_BILLING_YET,
+  );
   if ("error" in checked) return { success: false, error: checked.error };
   const { sub } = checked;
 
@@ -336,7 +351,11 @@ export async function advanceCycles(
   subscriptionId: string,
   cycles: number,
 ): Promise<SubscriberActionResult> {
-  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    BILLS,
+    NOT_BILLING_YET,
+  );
   if ("error" in checked) return { success: false, error: checked.error };
   const { sub } = checked;
 
@@ -382,7 +401,11 @@ export async function advanceCycles(
 export async function endTrialNow(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
-  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    BILLS,
+    NOT_BILLING_YET,
+  );
   if ("error" in checked) return { success: false, error: checked.error };
   const { sub } = checked;
 
@@ -432,7 +455,11 @@ export async function endTrialNow(
 export async function failNextPayment(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
-  const checked = await requireOfflineActiveSubscriber(subscriptionId);
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    BILLS,
+    NOT_BILLING_YET,
+  );
   if ("error" in checked) return { success: false, error: checked.error };
   const { sub } = checked;
 
@@ -459,6 +486,102 @@ export async function failNextPayment(
     return {
       success: true,
       firedEvent: `${WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED} → ${WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED}`,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Simulation failed",
+    };
+  }
+}
+
+/**
+ * Reach an APPROVED subscription's start date (offline time travel).
+ *
+ * A subscription created with a future `start_time` is APPROVED once the
+ * buyer consents — approved, but not billing. PayPal activates it on its own
+ * clock, firing BILLING.SUBSCRIPTION.ACTIVATED then; there is no API call
+ * that starts it early (POST /activate un-suspends a SUSPENDED subscription,
+ * which is a different thing). This button is that clock.
+ */
+export async function startBillingNow(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    ["APPROVED"],
+    "Only APPROVED subscriptions are waiting for their start date",
+  );
+  if ("error" in checked) return { success: false, error: checked.error };
+  const { sub } = checked;
+
+  try {
+    const nextBilling = await advanceByPlanInterval(
+      sub.planId,
+      new Date().toISOString(),
+    );
+    await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
+    await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
+      id: sub.id,
+      type: "subscription",
+      amount: sub.amount,
+      currency: sub.currency,
+      customer: sub.email,
+      planId: sub.planId,
+      planName: sub.planName,
+      status: "ACTIVE",
+    });
+
+    revalidatePath("/dashboard", "layout");
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      nextBillingDate: nextBilling,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Activation failed",
+    };
+  }
+}
+
+/**
+ * Run the term out (offline time travel): the plan's last billing cycle
+ * completes, so the subscription EXPIRES and BILLING.SUBSCRIPTION.EXPIRED
+ * fires — the event that must end access, and one production only produces
+ * on calendar time. Terminal: an expired subscription cannot be reactivated,
+ * which is why it is a rehearsal worth having.
+ */
+export async function expireSubscription(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    // A suspended subscription's term still runs out on PayPal's clock.
+    ["ACTIVE", "SUSPENDED"],
+    "Only ACTIVE or SUSPENDED subscriptions still have a term to run out",
+  );
+  if ("error" in checked) return { success: false, error: checked.error };
+  const { sub } = checked;
+
+  try {
+    await updateSubscriberStatus(sub.id, "EXPIRED");
+    await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED, {
+      id: sub.id,
+      type: "subscription",
+      amount: sub.amount,
+      currency: sub.currency,
+      customer: sub.email,
+      planId: sub.planId,
+      planName: sub.planName,
+      status: "EXPIRED",
+    });
+
+    revalidatePath("/dashboard", "layout");
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
     };
   } catch (err) {
     return {

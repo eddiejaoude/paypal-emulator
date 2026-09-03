@@ -61,6 +61,7 @@ import {
 } from "@/lib/dispute-store";
 import type { Dispute, DisputeReason } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
+import { SUBSCRIPTION_ACTION_ALLOWED_FROM } from "@/lib/subscription-status";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { BillingPlan, Order, Product, Subscriber } from "@/types";
 import {
@@ -875,6 +876,12 @@ async function handleRefundCapture(
  * PayPal: a subscription only becomes ACTIVE (and only fires
  * BILLING.SUBSCRIPTION.ACTIVATED) after the buyer approves it. Offline the
  * approve link simulates the buyer — see handleApprove.
+ *
+ * `start_time` is honoured the way production does: a future start means the
+ * buyer's approval does NOT start billing, so approval lands the
+ * subscription in APPROVED and the first cycle waits for the date. That is
+ * the only way APPROVED is reachable, and it is exactly how PayPal produces
+ * it.
  */
 async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
   const planId = typeof body.plan_id === "string" ? body.plan_id : "";
@@ -887,6 +894,15 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
   const plans = await getSyncedPlans().catch(() => []);
   const plan = plans.find((p) => p.id === planId);
   const id = `I-${randomId(12)}`;
+  // A start_time in the future is the first billing date; anything else
+  // (absent, unparseable, or already past) means billing starts on approval,
+  // which is the "—" the row carries until then.
+  const startTime =
+    typeof body.start_time === "string" ? Date.parse(body.start_time) : NaN;
+  const futureStart =
+    !Number.isNaN(startTime) && startTime > Date.now()
+      ? new Date(startTime).toISOString().slice(0, 10)
+      : null;
 
   const subscriber: Subscriber = {
     id,
@@ -894,7 +910,7 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
     planName: plan?.name ?? "Mock Plan",
     email,
     status: "APPROVAL_PENDING",
-    nextBillingDate: "—",
+    nextBillingDate: futureStart ?? "—",
     amount: plan?.price ?? 0,
     currency: plan?.currency ?? "USD",
     createdAt: nowIso(),
@@ -923,6 +939,7 @@ async function handleCreateSubscription(body: Json): Promise<EmulatorResponse> {
       id,
       status: "APPROVAL_PENDING",
       plan_id: planId,
+      ...(futureStart ? { start_time: `${futureStart}T00:00:00Z` } : {}),
       subscriber: { email_address: email },
       links: [
         selfLink(`${base}/v1/billing/subscriptions/${id}`),
@@ -1014,10 +1031,11 @@ async function handleReviseSubscription(
  * Suspend / cancel / activate — the real Subscriptions v1 lifecycle
  * endpoints, with real PayPal's guards: `reason` is required on suspend and
  * cancel (it reaches the buyer's email and the subscription's history) and
- * optional on activate, only an ACTIVE subscription can be suspended, only a
- * SUSPENDED one activated, and cancellation is terminal. Success is a 204
- * with no body, exactly like production, and the matching
- * BILLING.SUBSCRIPTION.* webhook fires.
+ * optional on activate, while which statuses each action accepts comes from
+ * SUBSCRIPTION_ACTION_ALLOWED_FROM — the same table the Subscriptions page
+ * builds its buttons from, so the UI can never offer an action the emulator
+ * (or PayPal) will refuse. Success is a 204 with no body, exactly like
+ * production, and the matching BILLING.SUBSCRIPTION.* webhook fires.
  */
 async function handleSubscriptionAction(
   id: string,
@@ -1039,17 +1057,12 @@ async function handleSubscriptionAction(
   const sub = subscribers.find((s) => s.id === id);
   if (!sub) return notFound(`Subscription ${id} not found`);
 
-  const allowedFrom: Record<typeof action, string[]> = {
-    suspend: ["ACTIVE"],
-    // Real PayPal lets a merchant cancel a not-yet-approved subscription too.
-    cancel: ["APPROVAL_PENDING", "ACTIVE", "SUSPENDED"],
-    activate: ["SUSPENDED"],
-  };
-  if (!allowedFrom[action].includes(sub.status)) {
+  const allowedFrom = SUBSCRIPTION_ACTION_ALLOWED_FROM[action];
+  if (!(allowedFrom as readonly string[]).includes(sub.status)) {
     return unprocessable(
       "SUBSCRIPTION_STATUS_INVALID",
       `Invalid subscription status for ${action.toUpperCase()} action; ` +
-        `expected ${allowedFrom[action].join(" or ")}, current status is ${sub.status}.`,
+        `expected ${allowedFrom.join(" or ")}, current status is ${sub.status}.`,
     );
   }
 
@@ -1532,6 +1545,25 @@ async function handleApprove(
     }
 
     if (sub.status === "APPROVAL_PENDING") {
+      // A future start_time (stored as the row's next billing date at create)
+      // means the buyer's approval does NOT start billing: real PayPal parks
+      // the subscription in APPROVED until the clock reaches the start, and
+      // fires no ACTIVATED webhook until it activates. Offline, the row's
+      // "Start billing" simulation stands in for that clock.
+      const startsLater =
+        sub.nextBillingDate !== "—" &&
+        !Number.isNaN(Date.parse(sub.nextBillingDate)) &&
+        Date.parse(sub.nextBillingDate) > Date.now();
+      if (startsLater) {
+        await updateSubscriberStatus(token, "APPROVED", sub.nextBillingDate);
+        return {
+          status: 200,
+          body: {
+            message: `Buyer approval simulated — subscription ${token} is APPROVED and billing starts on ${sub.nextBillingDate}. No BILLING.SUBSCRIPTION.ACTIVATED fires until PayPal activates it, exactly like production.`,
+          },
+        };
+      }
+
       // Trial plans activate WITHOUT a payment: the next billing date is the
       // trial end, and the first real PAYMENT.SALE.COMPLETED only fires when
       // the trial converts (the row's "End trial" button, standing in for
@@ -1560,6 +1592,14 @@ async function handleApprove(
         status: 200,
         body: {
           message: `Buyer approval simulated — subscription ${token} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
+        },
+      };
+    }
+    if (sub.status === "APPROVED") {
+      return {
+        status: 200,
+        body: {
+          message: `Subscription ${token} is already approved — billing starts on ${sub.nextBillingDate}.`,
         },
       };
     }

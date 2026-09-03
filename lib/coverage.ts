@@ -173,11 +173,13 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
     simulatable: true,
   },
   {
+    // No longer PayPal's clock alone: the emulator can now end a term (a
+    // subscriber row's "Expire term" simulation), so this type is reachable
+    // from the simulator too and its handler can be proven offline.
     type: WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
     description: "Term ran out — access must end with it",
     critical: true,
-    simulatable: false,
-    hint: "Fires when the last billing cycle completes — PayPal's clock, not an API call",
+    simulatable: true,
   },
   {
     type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,

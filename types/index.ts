@@ -200,14 +200,44 @@ export function paypalIdFor(payment: PaymentRecord): string {
 
 // Subscription / billing types
 export type PlanStatus = "ACTIVE" | "INACTIVE";
-// APPROVAL_PENDING = created, awaiting buyer approval (PayPal's real
-// post-create status — activation only happens after the buyer approves).
-export type SubscriptionStatus =
-  | "APPROVAL_PENDING"
-  | "ACTIVE"
-  | "SUSPENDED"
-  | "CANCELLED"
-  | "PENDING";
+/**
+ * Every status PayPal's Subscriptions v1 documents, in lifecycle order:
+ *   APPROVAL_PENDING — created, awaiting buyer approval
+ *   APPROVED         — buyer approved; billing has not started yet
+ *   ACTIVE           — billing
+ *   SUSPENDED        — billing paused, resumable
+ *   CANCELLED        — ended by merchant or buyer (terminal)
+ *   EXPIRED          — the term ran out (terminal)
+ *
+ * Source: the `status` enum of Subscriptions v1's `subscription_status`
+ * schema — https://developer.paypal.com/api/subscriptions/v1/#subscriptions_get
+ * (spec: paypal/paypal-rest-api-specifications, openapi/billing_subscriptions_v1.json).
+ *
+ * The runtime list is the type's only source, so a status can never be
+ * accepted by one and rejected by the other. Parsing lives in
+ * lib/subscription-status.
+ */
+export const SUBSCRIPTION_STATUSES = [
+  "APPROVAL_PENDING",
+  "APPROVED",
+  "ACTIVE",
+  "SUSPENDED",
+  "CANCELLED",
+  "EXPIRED",
+] as const;
+
+/** A status PayPal documents today. */
+export type DocumentedSubscriptionStatus =
+  (typeof SUBSCRIPTION_STATUSES)[number];
+
+/**
+ * What Studio stores and renders: a documented status, or the explicit
+ * UNKNOWN it uses for anything else — a status PayPal adds after this build,
+ * or a row written by a future one. UNKNOWN is never a silent stand-in for a
+ * real status: it wears its own badge, offers no lifecycle action, and the
+ * raw value is logged once by parseSubscriptionStatus.
+ */
+export type SubscriptionStatus = DocumentedSubscriptionStatus | "UNKNOWN";
 export type BillingInterval = "MONTH" | "YEAR" | "WEEK" | "DAY";
 
 export interface BillingPlan {

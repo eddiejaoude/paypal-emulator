@@ -29,6 +29,7 @@ import {
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
 import { getForwardUrl } from "@/lib/env";
+import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
 
@@ -99,13 +100,19 @@ export function buildResourcePayload(
 
   // ── Subscription events ──────────────────────────────────────────────────
   if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
+    // The event name states the status it reports; a simulated EXPIRED
+    // event carrying an ACTIVE subscription teaches a handler the opposite
+    // of what it must do. Anything else keeps the status it was given —
+    // the emulator never coerces a status it was handed.
     const status = eventType.includes("ACTIVATED")
       ? "ACTIVE"
       : eventType.includes("CANCELLED")
         ? "CANCELLED"
         : eventType.includes("SUSPENDED")
           ? "SUSPENDED"
-          : (resource?.status ?? "ACTIVE");
+          : eventType.includes("EXPIRED")
+            ? "EXPIRED"
+            : (resource?.status ?? "ACTIVE");
     return {
       resourceType: "subscription",
       payload: {
@@ -477,18 +484,19 @@ export async function applyLifecycleTransition(
       await updateSubscriberStatus(resource.id, "SUSPENDED");
       return;
     }
+    // The term ran out: terminal, and no further lifecycle action works on
+    // it. Mirrors the webhook route, so a simulated EXPIRED event and a real
+    // one leave the same row behind.
+    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED) {
+      await updateSubscriberStatus(resource.id, "EXPIRED");
+      return;
+    }
     // Mirrors the webhook route: a failed payment alone does not suspend —
     // PayPal retries and emits SUBSCRIPTION.SUSPENDED separately if it gives
     // up. Apply the status the resource itself carries, or leave unchanged.
     if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED) {
-      const status = resource.status;
-      if (
-        status === "ACTIVE" ||
-        status === "SUSPENDED" ||
-        status === "CANCELLED" ||
-        status === "PENDING"
-      ) {
-        await updateSubscriberStatus(resource.id, status);
+      if (isDocumentedSubscriptionStatus(resource.status)) {
+        await updateSubscriberStatus(resource.id, resource.status);
       }
       return;
     }

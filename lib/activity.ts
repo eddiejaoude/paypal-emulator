@@ -11,11 +11,27 @@
  */
 
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
+import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { paypalIdFor } from "@/types";
 import type { ActivityItem } from "@/types";
 
 /** Max items shown in the sidebar feed. */
 export const ACTIVITY_LIMIT = 6;
+
+/**
+ * The feed's dot per subscription-status colour, so the sidebar agrees with
+ * the customer timeline: an EXPIRED subscription reads as over, and one in a
+ * status this build cannot read is not dressed up as merely pending.
+ */
+const SUBSCRIBER_DOT: Record<
+  (typeof SUBSCRIPTION_STATUS_PRESENTATION)[keyof typeof SUBSCRIPTION_STATUS_PRESENTATION]["color"],
+  string
+> = {
+  green: "bg-green-400",
+  amber: "bg-amber-400",
+  zinc: "bg-zinc-500",
+  orange: "bg-orange-400",
+};
 
 /**
  * Build the most-recent activity items across payments (orders and reporting
@@ -94,14 +110,7 @@ export async function getActivityItems(): Promise<ActivityItem[]> {
         sub: s.planName,
         href: "/dashboard/subscriptions",
         timestamp: s.createdAt,
-        dot:
-          s.status === "ACTIVE"
-            ? "bg-green-400"
-            : s.status === "SUSPENDED"
-              ? "bg-amber-400"
-              : s.status === "CANCELLED"
-                ? "bg-zinc-500"
-                : "bg-amber-400",
+        dot: SUBSCRIBER_DOT[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],
       }),
     ),
   ]

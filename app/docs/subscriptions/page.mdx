@@ -2,21 +2,39 @@
 
 Studio models the Subscriptions v1 API (there is no v2 — a real-API quirk the emulator preserves) and the webhook-driven reality around it: PayPal has **no list-subscribers endpoint**, so Studio's subscriber table is built the way production systems build theirs — from `BILLING.SUBSCRIPTION.*` webhook events as they arrive.
 
+## Statuses
+
+Studio carries [every status Subscriptions v1 documents](https://developer.paypal.com/api/subscriptions/v1/#subscriptions_get), and only those — plus an explicit `UNKNOWN` for anything else:
+
+| Status             | What it means                                                          | Actions it allows                   |
+| ------------------ | ---------------------------------------------------------------------- | ----------------------------------- |
+| `APPROVAL_PENDING` | Created, awaiting buyer approval — nothing bills yet                   | Cancel (offline: Approve)           |
+| `APPROVED`         | The buyer approved it; billing starts at the subscription's start_time | Cancel (offline: Start billing)     |
+| `ACTIVE`           | Billing on the plan's cycle                                            | Suspend, Change plan, Cancel        |
+| `SUSPENDED`        | Billing paused, resumable                                              | Reactivate, Cancel                  |
+| `CANCELLED`        | Ended by merchant or buyer — terminal                                  | none                                |
+| `EXPIRED`          | The term ran out — terminal                                            | none                                |
+| `UNKNOWN`          | PayPal reported a status this build does not document                  | none — the raw value is logged once |
+
+`UNKNOWN` is deliberate: a status Studio cannot read gets its own badge and no buttons, rather than being quietly filled in with a status that _looks_ ordinary. Every boundary — webhook resource, API response and stored row — parses through the one validator in `lib/subscription-status.ts`, so the three can never disagree. (Studio used to carry a `PENDING` status of its own invention, used as the read fallback; it was never a PayPal status and is gone.)
+
 ## Emulator endpoints
 
-| Endpoint                             | Behaviour                                                                                                                                     |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/billing/subscriptions`     | Creates a subscription against a plan: `201` with `status: APPROVAL_PENDING`, an `approve` link, and a `BILLING.SUBSCRIPTION.CREATED` webhook |
-| `GET /approve?token={id}`            | Simulates the buyer approving: flips to `ACTIVE` and fires `BILLING.SUBSCRIPTION.ACTIVATED` — the same two-step flow as production            |
-| `GET /v1/billing/subscriptions/{id}` | Real lookup — unknown ids 404 instead of faking `ACTIVE`                                                                                      |
-| `POST …/{id}/suspend`                | Only from `ACTIVE`, else `422 SUBSCRIPTION_STATUS_INVALID`; `204` + `SUSPENDED` webhook                                                       |
-| `POST …/{id}/activate`               | Only from `SUSPENDED`; `204` + `ACTIVATED` webhook                                                                                            |
-| `POST …/{id}/cancel`                 | From `APPROVAL_PENDING`, `ACTIVE`, or `SUSPENDED`; terminal; `204` + `CANCELLED` webhook                                                      |
-| `POST …/{id}/revise`                 | Plan change: `200` + approve link; the plan applies only after buyer approval, firing `BILLING.SUBSCRIPTION.UPDATED`                          |
-| `GET /v1/billing/plans`              | The synced/seeded billing plans (TRIAL cycles included)                                                                                       |
-| `POST /v1/billing/plans`             | Create a plan — TRIAL + REGULAR `billing_cycles` parsed, so trial plans can be defined via the API                                            |
+| Endpoint                             | Behaviour                                                                                                                                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/billing/subscriptions`     | Creates a subscription against a plan: `201` with `status: APPROVAL_PENDING`, an `approve` link, and a `BILLING.SUBSCRIPTION.CREATED` webhook. A future `start_time` is honoured and echoed |
+| `GET /approve?token={id}`            | Simulates the buyer approving: flips to `ACTIVE` and fires `BILLING.SUBSCRIPTION.ACTIVATED` — or, for a future `start_time`, to `APPROVED` with **no** webhook, exactly like production     |
+| `GET /v1/billing/subscriptions/{id}` | Real lookup — unknown ids 404 instead of faking `ACTIVE`                                                                                                                                    |
+| `POST …/{id}/suspend`                | Only from `ACTIVE`, else `422 SUBSCRIPTION_STATUS_INVALID`; `204` + `SUSPENDED` webhook                                                                                                     |
+| `POST …/{id}/activate`               | Only from `SUSPENDED`; `204` + `ACTIVATED` webhook                                                                                                                                          |
+| `POST …/{id}/cancel`                 | From `APPROVAL_PENDING`, `APPROVED`, `ACTIVE`, or `SUSPENDED`; terminal; `204` + `CANCELLED` webhook                                                                                        |
+| `POST …/{id}/revise`                 | Plan change: `200` + approve link; the plan applies only after buyer approval, firing `BILLING.SUBSCRIPTION.UPDATED`                                                                        |
+| `GET /v1/billing/plans`              | The synced/seeded billing plans (TRIAL cycles included)                                                                                                                                     |
+| `POST /v1/billing/plans`             | Create a plan — TRIAL + REGULAR `billing_cycles` parsed, so trial plans can be defined via the API                                                                                          |
 
 A new subscription is **not** active: like real PayPal it waits in `APPROVAL_PENDING` until the buyer approves. Offline, opening the `approve` link in a browser shows a buyer checkout page (scripts hitting it directly approve instantly); only then does `BILLING.SUBSCRIPTION.ACTIVATED` fire.
+
+Pass a `start_time` in the future and the two-step flow gains its third state: the buyer's approval lands the subscription in `APPROVED` — approved, not billing — and PayPal activates it on its own clock. There is no API call that starts it early (`POST /activate` un-suspends a `SUSPENDED` subscription, which is a different thing), so offline the row's **Start billing** button is that clock.
 
 All three lifecycle actions compose with [idempotency](/docs/failure-simulation): replaying a suspend with the same `PayPal-Request-Id` returns the original `204` instead of tripping the already-suspended guard.
 
@@ -39,11 +57,12 @@ Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries
 - **Renew now** — fires `PAYMENT.SALE.COMPLETED` (with `billing_agreement_id`, per the quirk above) and advances the next-billing date by one _plan interval_ — a weekly plan advances 7 days, an annual plan a year.
 - **Renew ×3** — three billing cycles in one click: `PAYMENT.SALE.COMPLETED` fires three times **in order**, each a distinct sale with its own id, and the next-billing date advances three plan intervals. Months of billing lifecycle — the stream your renewal handler accumulates in production — rehearsed in seconds.
 - **Fail payment** — simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` followed by `BILLING.SUBSCRIPTION.SUSPENDED`. (A failed payment alone does not suspend a subscription — PayPal retries per the plan's `payment_preferences` and only suspends when it gives up, which is exactly the event sequence your handler must cope with.)
+- **Expire term** — runs the term out: the subscription becomes `EXPIRED` and `BILLING.SUBSCRIPTION.EXPIRED` fires, the event that must end access. Terminal — an expired subscription cannot be reactivated, which is why rehearsing it matters. This is also why `BILLING.SUBSCRIPTION.EXPIRED` is now a **simulatable** type in the [coverage report](/docs/webhooks) instead of one that could never leave "Never seen".
 
-`APPROVAL_PENDING` subscribers get an **Approve** button — the buyer approval simulation — plus Cancel subscription.
+`APPROVAL_PENDING` subscribers get an **Approve** button — the buyer approval simulation — plus Cancel subscription. `APPROVED` ones (a future `start_time`) get **Start billing**, which reaches the start date and fires `BILLING.SUBSCRIPTION.ACTIVATED`.
 
 ## Lifecycle actions from the table
 
-**Suspend**, **Reactivate**, **Change plan** and **Cancel subscription** buttons appear per row, matched to status. Cancel takes a two-step confirm — on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
+**Suspend**, **Reactivate**, **Change plan** and **Cancel subscription** buttons appear per row, and only where the status allows them: suspend needs `ACTIVE`, reactivate needs `SUSPENDED`, change plan (revise) needs `ACTIVE`, and cancel accepts anything not already over. A `CANCELLED`, `EXPIRED` or `UNKNOWN` row shows its status in words and no buttons at all, because every call would come back `422 SUBSCRIPTION_STATUS_INVALID`. Cancel takes a two-step confirm — on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
 
 > Want the whole arc in one click — activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [journey](/docs/journeys).

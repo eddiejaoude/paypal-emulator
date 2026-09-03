@@ -152,9 +152,16 @@ export const FEATURES: Feature[] = [
     area: "Subscriptions & billing",
   },
   {
+    title: "Every documented subscription status",
+    summary:
+      "APPROVAL_PENDING, APPROVED, ACTIVE, SUSPENDED, CANCELLED and EXPIRED all parse, store and display, each row offering only the actions its status allows; a status PayPal adds later shows as UNKNOWN instead of masquerading as one of the six.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
     title: "Subscription time-travel",
     summary:
-      "Renew now, renew three cycles, fail a payment, or end a trial on demand — the lifecycle events production only produces on calendar time.",
+      "Renew now, renew three cycles, fail a payment, end a trial, start a future-dated subscription, or run its term out — the lifecycle events production only produces on calendar time.",
     href: "/docs/subscriptions",
     area: "Subscriptions & billing",
     landing: {
