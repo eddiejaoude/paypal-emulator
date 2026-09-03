@@ -110,8 +110,10 @@ test.describe("Webhooks page", () => {
     // particular event being on page 1 — the first row works for the
     // open/close mechanics.
     await page.goto("/dashboard/webhooks");
+    // #102: the feed row is a focusable row with an accessible name, not a
+    // <tr role="button">.
     await page
-      .getByRole("button", { name: /Inspect / })
+      .getByRole("row", { name: /Inspect / })
       .first()
       .click();
 
