@@ -1,0 +1,254 @@
+/**
+ * The shared webhook-forwarding client (lib/forward.ts).
+ *
+ * One implementation of "POST this body to the developer's app with a 5s
+ * ceiling and record what happened" serves the tunnel route, the retry
+ * endpoint and the emulator. What is pinned here: the PayPal signature
+ * headers cross unchanged (so the app can verify for itself), Studio's marker
+ * is always present, a non-2xx is a recorded refusal (not an exception), the
+ * 5s ceiling fires and is classified as a timeout, and a network error is
+ * recorded as an attempt with its message.
+ *
+ * `fetch` is stubbed; the module under test is not.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  buildForwardHeaders,
+  FORWARD_TIMEOUT_MS,
+  forwardToApp,
+} from "@/lib/forward";
+
+const TARGET = "http://localhost:3000/api/paypal/webhook";
+const BODY = JSON.stringify({ id: "WH-1", event_type: "X" });
+
+interface Seen {
+  url: string;
+  init: RequestInit;
+}
+
+/** Stand in for the developer's app. Returns what it saw. */
+function stubFetch(
+  reply: (seen: Seen) => Response | Promise<Response>,
+): Seen[] {
+  const calls: Seen[] = [];
+  vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
+    const seen = { url: String(url), init };
+    calls.push(seen);
+    return reply(seen);
+  });
+  return calls;
+}
+
+/** A delay on the FAKE clock — only ever awaited under vi.useFakeTimers(). */
+function fakeDelay(ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("buildForwardHeaders", () => {
+  const source = {
+    "content-type": "application/json; charset=utf-8",
+    "paypal-transmission-id": "TX-1",
+    "paypal-transmission-sig": "SIG-1",
+    "paypal-transmission-time": "2026-09-03T10:00:00Z",
+    "paypal-cert-url": "https://api.sandbox.paypal.com/cert.pem",
+    "paypal-auth-algo": "SHA256withRSA",
+    // Things that must NOT be forwarded.
+    host: "abc.trycloudflare.com",
+    "cf-connecting-ip": "203.0.113.9",
+    authorization: "Bearer leaked",
+    cookie: "session=1",
+  };
+
+  it("passes the five PayPal signature headers through verbatim", () => {
+    const headers = buildForwardHeaders(source);
+    expect(headers["paypal-transmission-id"]).toBe("TX-1");
+    expect(headers["paypal-transmission-sig"]).toBe("SIG-1");
+    expect(headers["paypal-transmission-time"]).toBe("2026-09-03T10:00:00Z");
+    expect(headers["paypal-cert-url"]).toBe(
+      "https://api.sandbox.paypal.com/cert.pem",
+    );
+    expect(headers["paypal-auth-algo"]).toBe("SHA256withRSA");
+    expect(headers["content-type"]).toBe("application/json; charset=utf-8");
+  });
+
+  it("always adds Studio's forwarded marker", () => {
+    expect(buildForwardHeaders(source)["x-studio-forwarded"]).toBe("1");
+    expect(buildForwardHeaders({})["x-studio-forwarded"]).toBe("1");
+  });
+
+  it("forwards ONLY the allowlisted headers — hop-by-hop and sender headers stay behind", () => {
+    const headers = buildForwardHeaders(source);
+    expect(Object.keys(headers).sort()).toEqual(
+      [
+        "content-type",
+        "paypal-auth-algo",
+        "paypal-cert-url",
+        "paypal-transmission-id",
+        "paypal-transmission-sig",
+        "paypal-transmission-time",
+        "x-studio-forwarded",
+      ].sort(),
+    );
+    expect(headers).not.toHaveProperty("host");
+    expect(headers).not.toHaveProperty("authorization");
+    expect(headers).not.toHaveProperty("cookie");
+    expect(headers).not.toHaveProperty("cf-connecting-ip");
+  });
+
+  it("defaults a missing content-type to application/json and missing PayPal headers to empty strings", () => {
+    const headers = buildForwardHeaders({});
+    expect(headers["content-type"]).toBe("application/json");
+    expect(headers["paypal-transmission-id"]).toBe("");
+    expect(headers["paypal-transmission-sig"]).toBe("");
+    expect(headers["paypal-transmission-time"]).toBe("");
+    expect(headers["paypal-cert-url"]).toBe("");
+    expect(headers["paypal-auth-algo"]).toBe("");
+  });
+
+  it("lets `extra` add markers and override defaults, and never mutates the source", () => {
+    const before = { ...source };
+    const headers = buildForwardHeaders(source, {
+      "x-studio-verification": "studio-signed",
+      "x-studio-forwarded": "retry",
+    });
+    expect(headers["x-studio-verification"]).toBe("studio-signed");
+    expect(headers["x-studio-forwarded"]).toBe("retry");
+    expect(source).toEqual(before);
+  });
+});
+
+describe("forwardToApp", () => {
+  it("POSTs the body and headers to the target and records a 2xx as accepted", async () => {
+    const calls = stubFetch(() => new Response("ok", { status: 200 }));
+    const headers = buildForwardHeaders({ "paypal-transmission-id": "TX-1" });
+
+    const result = await forwardToApp(TARGET, headers, BODY);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(TARGET);
+    expect(calls[0].init.method).toBe("POST");
+    expect(calls[0].init.body).toBe(BODY);
+    expect(calls[0].init.headers).toEqual(headers);
+    expect(calls[0].init.cache).toBe("no-store");
+    expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
+
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe(200);
+    expect(result.attempt.status).toBe(200);
+    expect(result.attempt.targetUrl).toBe(TARGET);
+    expect(result.attempt.error).toBeUndefined();
+    expect(result.attempt.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(Number.isNaN(Date.parse(result.attempt.timestamp))).toBe(false);
+  });
+
+  it("treats every 2xx as accepted", async () => {
+    for (const status of [200, 201, 202, 204]) {
+      stubFetch(() => new Response(null, { status }));
+      const result = await forwardToApp(TARGET, {}, BODY);
+      expect(result.ok, String(status)).toBe(true);
+      expect(result.status).toBe(status);
+    }
+  });
+
+  it("records a non-2xx as a refused attempt WITH its status, without throwing", async () => {
+    for (const status of [301, 400, 401, 403, 404, 422, 500, 502, 503]) {
+      stubFetch(() => new Response("no", { status }));
+      const result = await forwardToApp(TARGET, {}, BODY);
+      expect(result.ok, String(status)).toBe(false);
+      expect(result.status).toBe(status);
+      expect(result.attempt.status).toBe(status);
+      // A refusal is not an error — the app answered.
+      expect(result.attempt.error).toBeUndefined();
+      expect(result.attempt.targetUrl).toBe(TARGET);
+    }
+  });
+
+  it("measures latency from before the request to after the response", async () => {
+    vi.useFakeTimers();
+    stubFetch(async () => {
+      await fakeDelay(1_234);
+      return new Response(null, { status: 200 });
+    });
+    const pending = forwardToApp(TARGET, {}, BODY);
+    await vi.advanceTimersByTimeAsync(1_234);
+    const result = await pending;
+    expect(result.attempt.latencyMs).toBe(1_234);
+  });
+
+  it("aborts after 5 seconds and classifies the abort as a timeout", async () => {
+    vi.useFakeTimers();
+    expect(FORWARD_TIMEOUT_MS).toBe(5_000);
+
+    let aborted = false;
+    stubFetch(({ init }) => {
+      const { promise, reject } = Promise.withResolvers<Response>();
+      init.signal!.addEventListener("abort", () => {
+        aborted = true;
+        reject(new DOMException("This operation was aborted", "AbortError"));
+      });
+      return promise;
+    });
+
+    const pending = forwardToApp(TARGET, {}, BODY);
+    await vi.advanceTimersByTimeAsync(FORWARD_TIMEOUT_MS - 1);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(aborted).toBe(true);
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(result.status).toBeNull();
+    expect(result.attempt.status).toBeNull();
+    expect(result.attempt.error).toBe("Request timed out after 5s");
+    expect(result.attempt.latencyMs).toBe(FORWARD_TIMEOUT_MS);
+    expect(result.attempt.targetUrl).toBe(TARGET);
+  });
+
+  it("does not abort a response that arrives inside the ceiling", async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    stubFetch(async ({ init }) => {
+      init.signal!.addEventListener("abort", () => (aborted = true));
+      await fakeDelay(100);
+      return new Response(null, { status: 200 });
+    });
+    const pending = forwardToApp(TARGET, {}, BODY);
+    await vi.advanceTimersByTimeAsync(100);
+    const result = await pending;
+    // Run past the ceiling: the timer must have been cleared.
+    await vi.advanceTimersByTimeAsync(FORWARD_TIMEOUT_MS);
+    expect(aborted).toBe(false);
+    expect(result.ok).toBe(true);
+  });
+
+  it("records a network error as an attempt carrying the error message", async () => {
+    stubFetch(() => {
+      throw new TypeError("fetch failed: ECONNREFUSED 127.0.0.1:3000");
+    });
+    const result = await forwardToApp(TARGET, {}, BODY);
+    expect(result.ok).toBe(false);
+    expect(result.status).toBeNull();
+    expect(result.attempt.status).toBeNull();
+    expect(result.attempt.error).toBe(
+      "fetch failed: ECONNREFUSED 127.0.0.1:3000",
+    );
+    expect(result.attempt.targetUrl).toBe(TARGET);
+  });
+
+  it("falls back to a generic message when the thrown value is not an Error", async () => {
+    stubFetch(() => {
+      throw "boom";
+    });
+    const result = await forwardToApp(TARGET, {}, BODY);
+    expect(result.ok).toBe(false);
+    expect(result.attempt.error).toBe("Network error");
+  });
+});
