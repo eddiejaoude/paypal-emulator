@@ -231,7 +231,7 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 ### Handler coverage report
 
-The **Webhooks** page includes a per-event-type coverage report: which of the seventeen must-handle event types (captures, pending settlements, refunds, denials, subscription lifecycle, plan changes, renewals, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, which Studio refused to forward (failed verification), and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
+The **Webhooks** page includes a per-event-type coverage report: which of the must-handle event types Studio tracks (captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, which Studio refused to forward (failed verification), and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
 
 > The Sandbox page makes live API calls to PayPal. Make sure `PAYPAL_ENVIRONMENT=sandbox` is set so no real money moves.
 
