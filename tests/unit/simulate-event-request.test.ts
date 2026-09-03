@@ -5,7 +5,7 @@
  * The simulate_event schema takes webhook_id, url, event_type and
  * resource_version — nothing else. Studio used to add resource_type, a field
  * PayPal does not define, and then threw PayPal's 202 body away in favour of
- * a canned sentence, so the Sandbox page could not show what PayPal was
+ * a canned sentence, so the Test Lab could not show what PayPal was
  * actually about to deliver.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,7 +94,7 @@ describe("simulatePayPalWebhook", () => {
     expect(sent).toEqual([
       simulateEventBody("WH-1", WEBHOOK_EVENTS.CAPTURE_COMPLETED),
     ]);
-    // What the Sandbox page renders: PayPal's own answer, not a summary.
+    // What the Test Lab renders: PayPal's own answer, not a summary.
     expect(raw).toEqual(accepted);
   });
 

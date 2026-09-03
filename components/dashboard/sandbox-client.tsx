@@ -14,6 +14,12 @@ import type { SandboxResult, SandboxResource } from "@/app/actions/sandbox";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import { JourneysSection } from "@/components/dashboard/journeys";
 import { IconChevron } from "@/components/ui/icons";
+import { BTN, BTN_DANGER } from "@/components/ui/button-styles";
+import {
+  MUTATIONS_BLOCKED_REASON,
+  TEST_LAB_TARGET_LABELS,
+  type TestLabTarget,
+} from "@/lib/test-lab";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
@@ -34,7 +40,14 @@ interface Props {
   forwardUrl: string;
   payments: PaymentRecord[];
   subscribers: Subscriber[];
-  mode: "offline" | "sandbox" | "live";
+  /**
+   * Where these forms point, resolved on the SERVER (lib/test-lab.ts) and
+   * handed down. Never recomputed here: a browser-derived target would be a
+   * label with nothing behind it.
+   */
+  target: TestLabTarget;
+  /** The server's STUDIO_ALLOW_LIVE answer. Also never re-derived here. */
+  liveWritesAllowed: boolean;
   /** Preselect this event type in the webhook simulator (?simulate= links). */
   initialEventType?: string;
   /**
@@ -178,16 +191,20 @@ function SubmitButton({
   pending,
   label,
   pendingLabel,
+  locked,
 }: {
   pending: boolean;
   label: string;
   pendingLabel: string;
+  /** Live target without the write opt-in — the control cannot be pressed. */
+  locked?: boolean;
 }) {
   return (
     <button
       type="submit"
-      disabled={pending}
-      className="flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+      disabled={pending || locked}
+      title={locked ? MUTATIONS_BLOCKED_REASON : undefined}
+      className={`flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:opacity-50 ${locked ? "disabled:cursor-not-allowed disabled:hover:bg-blue-950/40" : "disabled:cursor-wait"}`}
     >
       {pending && (
         <svg
@@ -218,6 +235,133 @@ function SubmitButton({
   );
 }
 
+// ─── The live-write gate ──────────────────────────────────────────────────────
+
+/**
+ * What a section is allowed to do, computed once from the server's answer.
+ *
+ * Exactly one of the two can be true. `blocked` is a live target with no
+ * STUDIO_ALLOW_LIVE: the server would refuse every one of these writes, so
+ * the controls say so instead of failing on press. `confirmLive` is a live
+ * target WITH the opt-in: the writes will go through, so each money-moving
+ * one names its resource and amount and waits to be confirmed.
+ */
+interface WriteGate {
+  blocked: boolean;
+  confirmLive: boolean;
+}
+
+/** Why the controls in this section are disabled, said once per section. */
+function LockedNotice() {
+  return (
+    <p
+      role="note"
+      data-testid="live-writes-locked"
+      className="rounded border border-red-900/40 bg-red-950/20 px-3 py-2 text-[11px] text-red-400"
+    >
+      {MUTATIONS_BLOCKED_REASON}
+    </p>
+  );
+}
+
+/** One control's pending confirmation: what it will do, and how to do it. */
+interface PendingConfirm {
+  prompt: string;
+  run: () => void;
+}
+
+/**
+ * The confirmation step for money-moving controls on a live target.
+ *
+ * Offline and on sandbox it is a straight pass-through — a confirm dialog in
+ * front of a simulated ten-dollar order is noise, and noise is what teaches
+ * people to click through the one that matters. One pending confirmation per
+ * section, so a second control cannot queue a prompt behind the first.
+ */
+function useLiveConfirm(active: boolean) {
+  const [pending, setPending] = useState<PendingConfirm | null>(null);
+  return {
+    pending,
+    request(prompt: string, run: () => void) {
+      if (active) setPending({ prompt, run });
+      else run();
+    },
+    dismiss() {
+      setPending(null);
+    },
+  };
+}
+
+/**
+ * The prompt itself. Focus lands on Cancel, never on the button that moves
+ * the money — the same rule the reset confirm follows (settings-reset.tsx).
+ */
+function ConfirmPrompt({
+  pending,
+  onDismiss,
+}: {
+  pending: PendingConfirm;
+  onDismiss: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, [pending]);
+
+  return (
+    <div
+      role="alert"
+      data-testid="live-confirm"
+      className="rounded-md border border-red-900/50 bg-red-950/20 px-4 py-3"
+    >
+      <p className="text-xs font-medium text-red-300">{pending.prompt}</p>
+      <div className="mt-2.5 flex items-center gap-2">
+        <button
+          type="button"
+          ref={cancelRef}
+          onClick={onDismiss}
+          className={BTN}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            pending.run();
+            onDismiss();
+          }}
+          className={BTN_DANGER}
+        >
+          Yes — do it on live PayPal
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Per-target chip paint, matched to the page's target card. */
+const CHIP_TONE: Record<TestLabTarget, string> = {
+  emulator: "border-violet-900/50 bg-violet-950/30 text-violet-400",
+  sandbox: "border-amber-900/50 bg-amber-950/30 text-amber-400",
+  live: "border-red-900/50 bg-red-950/30 text-red-400",
+};
+
+/**
+ * The target, next to the console that shows what it answered. The page names
+ * it once at the top too; this is the copy that is still on screen when the
+ * developer has scrolled to a form and is about to press something.
+ */
+function TargetChip({ target }: { target: TestLabTarget }) {
+  return (
+    <span
+      data-testid="console-target"
+      className={`flex-shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${CHIP_TONE[target]}`}
+    >
+      {TEST_LAB_TARGET_LABELS[target]}
+    </span>
+  );
+}
+
 // ─── Response console ─────────────────────────────────────────────────────────
 
 /**
@@ -228,7 +372,13 @@ function SubmitButton({
  * Sticky beside the forms on wide screens; scrolled into view on narrow ones,
  * where it sits above them.
  */
-function ResponseConsole({ entry }: { entry: ConsoleEntry | null }) {
+function ResponseConsole({
+  entry,
+  target,
+}: {
+  entry: ConsoleEntry | null;
+  target: TestLabTarget;
+}) {
   const [reqOpen, setReqOpen] = useState(false);
   const ref = useRef<HTMLElement>(null);
 
@@ -258,12 +408,15 @@ function ResponseConsole({ entry }: { entry: ConsoleEntry | null }) {
       className="scroll-mt-6 rounded-lg border border-zinc-800 bg-zinc-950 text-xs"
     >
       <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
-        <h2
-          id="sandbox-console-title"
-          className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400"
-        >
-          Response
-        </h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2
+            id="sandbox-console-title"
+            className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400"
+          >
+            Response
+          </h2>
+          <TargetChip target={target} />
+        </div>
         {entry && (
           <span className="truncate text-[11px] text-zinc-400">
             {entry.from}
@@ -424,7 +577,7 @@ function SectionRail({
   onNavigate: (id: string) => void;
 }) {
   return (
-    <nav aria-label="Sandbox sections" className="min-w-0">
+    <nav aria-label="Test Lab sections" className="min-w-0">
       <p className="mb-2 hidden text-[10px] font-semibold uppercase tracking-widest text-zinc-400 lg:block">
         On this page
       </p>
@@ -482,7 +635,7 @@ function SandboxSection({
 
 // ─── Orders section ───────────────────────────────────────────────────────────
 
-function OrdersSection({ report }: { report: Report }) {
+function OrdersSection({ report, gate }: { report: Report; gate: WriteGate }) {
   const router = useRouter();
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
   const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
@@ -504,55 +657,75 @@ function OrdersSection({ report }: { report: Report }) {
   const [capturePending, startCapture] = useTransition();
   const [authPending, startAuth] = useTransition();
 
+  const confirm = useLiveConfirm(gate.confirmLive);
+
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    startCreate(async () => {
-      const res = await sandboxCreateOrder(amount, currency, intent);
-      setCreateResult(res);
-      report(res);
-      // Auto-fill the order ID for the next step
-      if (res.success && res.meta?.orderId) {
-        setCaptureOrderId(res.meta.orderId);
-        setCreatedIntent(intent);
-        setAuthorizationId("");
-        setCaptureResult(null);
-      }
-      if (res.success) router.refresh();
-    });
+    confirm.request(
+      `Create a real ${currency} ${amount} order (intent ${intent}) on your live PayPal account?`,
+      () =>
+        startCreate(async () => {
+          const res = await sandboxCreateOrder(amount, currency, intent);
+          setCreateResult(res);
+          report(res);
+          // Auto-fill the order ID for the next step
+          if (res.success && res.meta?.orderId) {
+            setCaptureOrderId(res.meta.orderId);
+            setCreatedIntent(intent);
+            setAuthorizationId("");
+            setCaptureResult(null);
+          }
+          if (res.success) router.refresh();
+        }),
+    );
   }
 
   function handleCapture(e: React.FormEvent) {
     e.preventDefault();
-    startCapture(async () => {
-      const res = await sandboxCaptureOrder(captureOrderId);
-      setCaptureResult(res);
-      report(res);
-      if (res.success) router.refresh();
-    });
+    confirm.request(
+      `Capture order ${captureOrderId} on your live PayPal account? This charges the buyer for real.`,
+      () =>
+        startCapture(async () => {
+          const res = await sandboxCaptureOrder(captureOrderId);
+          setCaptureResult(res);
+          report(res);
+          if (res.success) router.refresh();
+        }),
+    );
   }
 
   function handleAuthorize(e: React.FormEvent) {
     e.preventDefault();
-    startCapture(async () => {
-      const res = await sandboxAuthorizeOrder(captureOrderId);
-      setCaptureResult(res);
-      report(res);
-      if (res.success && res.meta?.authorizationId) {
-        setAuthorizationId(res.meta.authorizationId);
-      }
-      if (res.success) router.refresh();
-    });
+    confirm.request(
+      `Authorize order ${captureOrderId} on your live PayPal account? This reserves the buyer's funds for real.`,
+      () =>
+        startCapture(async () => {
+          const res = await sandboxAuthorizeOrder(captureOrderId);
+          setCaptureResult(res);
+          report(res);
+          if (res.success && res.meta?.authorizationId) {
+            setAuthorizationId(res.meta.authorizationId);
+          }
+          if (res.success) router.refresh();
+        }),
+    );
   }
 
   function runAuthorizationAction(action: "capture" | "void") {
-    startAuth(async () => {
-      const res =
-        action === "capture"
-          ? await sandboxCaptureAuthorization(authorizationId)
-          : await sandboxVoidAuthorization(authorizationId);
-      report(res);
-      if (res.success) router.refresh();
-    });
+    confirm.request(
+      action === "capture"
+        ? `Capture authorization ${authorizationId} on your live PayPal account? This moves the reserved funds for real.`
+        : `Void authorization ${authorizationId} on your live PayPal account? This releases the reserved funds for real.`,
+      () =>
+        startAuth(async () => {
+          const res =
+            action === "capture"
+              ? await sandboxCaptureAuthorization(authorizationId)
+              : await sandboxVoidAuthorization(authorizationId);
+          report(res);
+          if (res.success) router.refresh();
+        }),
+    );
   }
 
   return (
@@ -619,6 +792,7 @@ function OrdersSection({ report }: { report: Report }) {
               pending={createPending}
               label="POST /v2/checkout/orders"
               pendingLabel="Creating order…"
+              locked={gate.blocked}
             />
             {createResult?.success &&
               createResult.meta?.approveUrl &&
@@ -679,6 +853,7 @@ function OrdersSection({ report }: { report: Report }) {
             pendingLabel={
               createdIntent === "AUTHORIZE" ? "Authorizing…" : "Capturing…"
             }
+            locked={gate.blocked}
           />
         </form>
         {captureResult && !captureResult.success && (
@@ -714,17 +889,22 @@ function OrdersSection({ report }: { report: Report }) {
                 <button
                   type="button"
                   onClick={() => runAuthorizationAction("capture")}
-                  disabled={authPending || !authorizationId}
-                  className="flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+                  disabled={authPending || !authorizationId || gate.blocked}
+                  title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
+                  className="flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:opacity-50"
                 >
                   {authPending ? "Working…" : "Capture authorization"}
                 </button>
                 <button
                   type="button"
                   onClick={() => runAuthorizationAction("void")}
-                  disabled={authPending || !authorizationId}
-                  title="Release the reserved funds without charging"
-                  className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
+                  disabled={authPending || !authorizationId || gate.blocked}
+                  title={
+                    gate.blocked
+                      ? MUTATIONS_BLOCKED_REASON
+                      : "Release the reserved funds without charging"
+                  }
+                  className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50"
                 >
                   Void authorization
                 </button>
@@ -738,6 +918,10 @@ function OrdersSection({ report }: { report: Report }) {
           </div>
         </>
       )}
+      {gate.blocked && <LockedNotice />}
+      {confirm.pending && (
+        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
+      )}
     </SandboxSection>
   );
 }
@@ -747,9 +931,11 @@ function OrdersSection({ report }: { report: Report }) {
 function SubscriptionsSection({
   plans,
   report,
+  gate,
 }: {
   plans: BillingPlan[];
   report: Report;
+  gate: WriteGate;
 }) {
   const router = useRouter();
   const [result, setResult] = useState<SandboxResult | null>(null);
@@ -760,19 +946,29 @@ function SubscriptionsSection({
 
   const [pending, startTransition] = useTransition();
 
+  const confirm = useLiveConfirm(gate.confirmLive);
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    startTransition(async () => {
-      const res = await sandboxCreateSubscription(
-        planId,
-        email,
-        givenName,
-        surname,
-      );
-      setResult(res);
-      report(res);
-      if (res.success) router.refresh();
-    });
+    const plan = plans.find((p) => p.id === planId);
+    const priced = plan
+      ? `${plan.name} — ${plan.currency} ${plan.price.toFixed(2)} every ${plan.intervalCount} ${plan.interval.toLowerCase()}`
+      : planId;
+    confirm.request(
+      `Subscribe ${email} to ${priced} on your live PayPal account? This bills them for real once they approve.`,
+      () =>
+        startTransition(async () => {
+          const res = await sandboxCreateSubscription(
+            planId,
+            email,
+            givenName,
+            surname,
+          );
+          setResult(res);
+          report(res);
+          if (res.success) router.refresh();
+        }),
+    );
   }
 
   if (plans.length === 0) {
@@ -863,6 +1059,7 @@ function SubscriptionsSection({
             pending={pending}
             label="POST /v1/billing/subscriptions"
             pendingLabel="Creating subscription…"
+            locked={gate.blocked}
           />
           {result?.success &&
             result.meta?.approveUrl &&
@@ -882,6 +1079,10 @@ function SubscriptionsSection({
             )}
         </div>
       </form>
+      {gate.blocked && <LockedNotice />}
+      {confirm.pending && (
+        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
+      )}
     </SandboxSection>
   );
 }
@@ -895,6 +1096,7 @@ function WebhookSection({
   subscribers,
   initialEventType,
   report,
+  gate,
 }: {
   events: readonly SimulatableEvent[];
   forwardUrl: string;
@@ -902,6 +1104,7 @@ function WebhookSection({
   subscribers: Subscriber[];
   initialEventType?: string;
   report: Report;
+  gate: WriteGate;
 }) {
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
@@ -934,15 +1137,21 @@ function WebhookSection({
     }
   }
 
+  const confirm = useLiveConfirm(gate.confirmLive);
+
   // Direct mock POST seeded with real resource data
   function handleMockSubmit(e: React.FormEvent) {
     e.preventDefault();
-    startMock(async () => {
-      const resource = resourceOptions.find(
-        (o) => o.value === selectedResourceId,
-      )?.data;
-      report(await sandboxFireMockWebhook(eventType, resource));
-    });
+    const resource = resourceOptions.find(
+      (o) => o.value === selectedResourceId,
+    )?.data;
+    confirm.request(
+      `Deliver a fabricated ${eventType} for ${resource?.id ?? "a mock resource"} to ${forwardUrl}, and move Studio's stored copy of it to match?`,
+      () =>
+        startMock(async () => {
+          report(await sandboxFireMockWebhook(eventType, resource));
+        }),
+    );
   }
 
   return (
@@ -1012,6 +1221,7 @@ function WebhookSection({
             pending={mockPending}
             label="Send mock event"
             pendingLabel="Sending…"
+            locked={gate.blocked}
           />
           {hasForward ? (
             <p className="mt-1.5 text-[11px] text-zinc-400">
@@ -1026,6 +1236,19 @@ function WebhookSection({
           )}
         </div>
       </form>
+      {gate.blocked && (
+        <>
+          <LockedNotice />
+          <p className="text-[11px] text-zinc-400">
+            A simulated event also moves Studio&apos;s stored copy of the
+            resource it names — an invented capture on a real live payment — so
+            it is refused with the rest.
+          </p>
+        </>
+      )}
+      {confirm.pending && (
+        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
+      )}
     </SandboxSection>
   );
 }
@@ -1044,11 +1267,13 @@ function EndpointPingSection({
   events,
   initialEventType,
   report,
+  gate,
 }: {
   endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   initialEventType?: string;
   report: Report;
+  gate: WriteGate;
 }) {
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
@@ -1056,11 +1281,18 @@ function EndpointPingSection({
   const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? "");
   const [pingPending, startPing] = useTransition();
 
+  const confirm = useLiveConfirm(gate.confirmLive);
+
   function handlePing(e: React.FormEvent) {
     e.preventDefault();
-    startPing(async () => {
-      report(await sandboxSimulateWebhook(endpointId, eventType));
-    });
+    const endpoint = endpoints.find((ep) => ep.id === endpointId);
+    confirm.request(
+      `Ask live PayPal to deliver a simulated ${eventType} to ${endpoint?.url ?? endpointId}?`,
+      () =>
+        startPing(async () => {
+          report(await sandboxSimulateWebhook(endpointId, eventType));
+        }),
+    );
   }
 
   return (
@@ -1101,8 +1333,9 @@ function EndpointPingSection({
         <div>
           <button
             type="submit"
-            disabled={pingPending}
-            className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:cursor-wait disabled:opacity-50"
+            disabled={pingPending || gate.blocked}
+            title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
+            className={`flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50 ${gate.blocked ? "disabled:cursor-not-allowed" : "disabled:cursor-wait"}`}
           >
             {pingPending && (
               <svg
@@ -1132,6 +1365,10 @@ function EndpointPingSection({
           </button>
         </div>
       </form>
+      {gate.blocked && <LockedNotice />}
+      {confirm.pending && (
+        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
+      )}
     </SandboxSection>
   );
 }
@@ -1199,7 +1436,8 @@ export function SandboxClient({
   forwardUrl,
   payments,
   subscribers,
-  mode,
+  target,
+  liveWritesAllowed,
   initialEventType,
   reference,
   referenceSummary,
@@ -1208,12 +1446,19 @@ export function SandboxClient({
   const [entry, setEntry] = useState<ConsoleEntry | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
 
+  // Read off the server's two answers, once, and handed to every section —
+  // so "can this be pressed" has one derivation on the page.
+  const gate: WriteGate = {
+    blocked: target === "live" && !liveWritesAllowed,
+    confirmLive: target === "live" && liveWritesAllowed,
+  };
+
   // DOM order — the rail highlights the topmost visible one.
   const nav: NavItem[] = [
     { id: "orders", label: "Orders" },
     { id: "subscriptions", label: "Subscriptions" },
     { id: "simulator", label: "Webhook simulator" },
-    ...(mode === "offline"
+    ...(target === "emulator"
       ? [{ id: "journeys", label: "Scripted scenarios" }]
       : []),
     ...(endpoints.length > 0
@@ -1237,38 +1482,24 @@ export function SandboxClient({
             if (id === REFERENCE_ID) setReferenceOpen(true);
           }}
         />
-        <ResponseConsole entry={entry} />
+        <ResponseConsole entry={entry} target={target} />
       </aside>
 
       <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-1">
         {/* The label belongs directly above Step 1 — Create order: the Payments
             page's "Test a payment →" CTA lands here and must show the form, not
-            a wall of scripted scenarios. */}
-        <div className="flex items-center gap-2">
-          <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            API Tester
-          </p>
-          {/* Must agree with the page's mode banner — a blue "Live calls" pill
-              under a violet offline banner is a contradiction. */}
-          {mode === "offline" ? (
-            <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
-              Emulator calls
-            </span>
-          ) : mode === "live" ? (
-            <span className="rounded border border-red-900/50 bg-red-950/30 px-2 py-0.5 text-[10px] font-medium text-red-400">
-              LIVE calls — real money
-            </span>
-          ) : (
-            <span className="rounded border border-blue-900/50 bg-blue-950/30 px-2 py-0.5 text-[10px] font-medium text-blue-400">
-              Sandbox calls
-            </span>
-          )}
-        </div>
+            a wall of scripted scenarios. The target itself is named by the page
+            and again beside the console, so it is not repeated a third time. */}
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+          API Tester
+        </p>
         <OrdersSection
+          gate={gate}
           report={(result) => setEntry({ from: "Orders", result })}
         />
         <SubscriptionsSection
           plans={plans}
+          gate={gate}
           report={(result) => setEntry({ from: "Subscriptions", result })}
         />
         <WebhookSection
@@ -1277,10 +1508,11 @@ export function SandboxClient({
           payments={payments}
           subscribers={subscribers}
           initialEventType={initialEventType}
+          gate={gate}
           report={(result) => setEntry({ from: "Webhook Simulator", result })}
         />
-        {/* Journeys are offline-only: they generate simulated history */}
-        {mode === "offline" && (
+        {/* Journeys are emulator-only: they generate simulated history */}
+        {target === "emulator" && (
           <div id="journeys" className="scroll-mt-6">
             <JourneysSection />
           </div>
@@ -1292,6 +1524,7 @@ export function SandboxClient({
             endpoints={endpoints}
             events={events}
             initialEventType={initialEventType}
+            gate={gate}
             report={(result) =>
               setEntry({ from: "Endpoint reachability", result })
             }

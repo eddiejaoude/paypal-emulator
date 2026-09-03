@@ -321,12 +321,30 @@ test.describe("Sandbox mode", () => {
     });
   });
 
-  test("the Reference row carries PayPal's card tables, not the emulator's", async ({
+  test("names PayPal Sandbox as its target and carries PayPal's card tables, not the emulator's", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
+    // Credentials present and not offline: the calls really do leave for
+    // PayPal's sandbox, and the page says so in both places (#6).
+    await expect(page.getByTestId("test-lab-target")).toContainText(
+      "Target: PayPal Sandbox",
+    );
+    await expect(page.getByTestId("console-target")).toHaveText(
+      "PayPal Sandbox",
+    );
+    // Nothing is disabled here — the live gate is the only thing that locks
+    // controls, and this is not live.
+    await expect(page.getByTestId("live-writes-locked")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        name: "POST /v2/checkout/orders",
+        exact: true,
+      }),
+    ).toBeEnabled();
+
     // Journeys are offline-only, so the rail is one item shorter here.
-    const rail = page.getByRole("navigation", { name: "Sandbox sections" });
+    const rail = page.getByRole("navigation", { name: "Test Lab sections" });
     await expect(
       rail.getByRole("link", { name: "Scripted scenarios" }),
     ).toHaveCount(0);

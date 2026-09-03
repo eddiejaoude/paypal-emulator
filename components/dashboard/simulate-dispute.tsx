@@ -53,8 +53,8 @@ export function SimulateDisputeForm({ orders }: Props) {
   if (orders.length === 0) {
     return (
       <p className="text-xs text-zinc-400">
-        No captured payments to dispute yet — capture an order first (Sandbox
-        page, or your own app against the emulator).
+        No captured payments to dispute yet — capture an order first (Test Lab,
+        or your own app against the emulator).
       </p>
     );
   }

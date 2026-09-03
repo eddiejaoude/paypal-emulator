@@ -140,7 +140,7 @@ export default async function AccountsPage() {
         </h2>
         <ol className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
           {[
-            "Create an order or subscription from the Sandbox page.",
+            "Create an order or subscription in the Test Lab.",
             "Copy the approve URL from the result and open it in a browser.",
             "Log in with the personal (buyer) sandbox account credentials.",
             "Approve the payment — PayPal will fire a webhook to your registered endpoint.",

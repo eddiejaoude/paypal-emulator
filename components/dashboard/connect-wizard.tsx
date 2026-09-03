@@ -563,9 +563,9 @@ PAYPAL_ENVIRONMENT=sandbox`;
                   href="/dashboard/sandbox"
                   className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
                 >
-                  Sandbox
+                  Test Lab
                 </Link>{" "}
-                tab and fire any event seeded with that record&apos;s real data.
+                and fire any event seeded with that record&apos;s real data.
               </li>
             </ul>
           </div>

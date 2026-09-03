@@ -149,7 +149,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // Overview the only row above them. The labels come from the list's
     // accessible name, so the grouping is real for a screen reader too.
     const groups: Array<[string, string[]]> = [
-      ["Build", ["Connect", "Sandbox", "Catalog"]],
+      ["Build", ["Connect", "Test Lab", "Catalog"]],
       [
         "Inspect",
         [
@@ -176,7 +176,7 @@ test.describe("Dashboard shell & offline mode", () => {
       ["Customers", "Customers"],
       ["Webhooks", "Webhooks"],
       ["Sync History", "Sync History"],
-      ["Sandbox", "Sandbox"],
+      ["Test Lab", "Test Lab"],
     ];
     for (const [link, title] of pages) {
       await rail.getByRole("link", { name: link, exact: true }).click();

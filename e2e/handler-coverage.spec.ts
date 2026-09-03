@@ -46,7 +46,7 @@ test.describe("Handler coverage", () => {
     // One zero-state that names the fix, and a link to where the fix lives.
     await expect(
       section.getByText(
-        "Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env to your handler, then capture an order from the Sandbox.",
+        "Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env to your handler, then capture an order from the Test Lab.",
       ),
     ).toBeVisible();
     await expect(
@@ -64,12 +64,12 @@ test.describe("Handler coverage", () => {
     await expect(section.locator("li")).toHaveCount(0);
   });
 
-  test("the Sandbox simulator is still reachable with the type preselected", async ({
+  test("the Test Lab simulator is still reachable with the type preselected", async ({
     page,
   }) => {
     // The coverage rows' deep links are gone in this state, so the simulator
     // has to be reachable on its own — the zero-state's instruction to
-    // "capture an order from the Sandbox" depends on it.
+    // "capture an order from the Test Lab" depends on it.
     await page.goto(
       "/dashboard/sandbox?simulate=" +
         encodeURIComponent("CHECKOUT.ORDER.APPROVED"),

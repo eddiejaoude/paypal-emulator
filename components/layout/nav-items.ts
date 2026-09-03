@@ -61,8 +61,8 @@ export const navGroups: readonly NavGroup[] = ["Build", "Inspect", "System"];
  *
  * The grouping is the point (#96): "Build" is where you make things happen,
  * "Inspect" is the read-only views over what happened, "System" is Studio's
- * own plumbing. Thirteen items in one flat list buried Sandbox — the primary
- * do-things page — second from the bottom.
+ * own plumbing. Thirteen items in one flat list buried the Test Lab — the
+ * primary do-things page — second from the bottom.
  */
 export const navItems: readonly NavItem[] = [
   {
@@ -82,7 +82,10 @@ export const navItems: readonly NavItem[] = [
   },
   {
     key: "sandbox",
-    label: "Sandbox",
+    // "Test Lab" (#6): the page targets the emulator, sandbox OR live, so the
+    // label cannot claim one of them. The ROUTE stays /dashboard/sandbox —
+    // every ?simulate= deep link and spec depends on it.
+    label: "Test Lab",
     href: "/dashboard/sandbox",
     group: "Build",
     shortcut: "s",

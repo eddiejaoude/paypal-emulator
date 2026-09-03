@@ -59,6 +59,20 @@ What's shared across environments lives outside the database, in `.studio/state.
 
 > Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost.
 
+## The Test Lab is mode-aware
+
+The **Test Lab** (`/dashboard/sandbox`) is the one page whose every control makes a call, so it names its target twice — in a card above the forms and on the chip beside the shared response console:
+
+| Target               | When                                          | What it means                                                                                                                                                     |
+| -------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Offline Emulator** | Studio resolved offline                       | Calls hit Studio's own emulator at `STUDIO_MOCK_URL` — no account                                                                                                 |
+| **PayPal Sandbox**   | `PAYPAL_ENVIRONMENT=sandbox` with credentials | Real calls against PayPal's sandbox — simulated money                                                                                                             |
+| **PayPal Live**      | `PAYPAL_ENVIRONMENT=live`                     | Your real account. Named as live even when a missing credential has parked Studio offline — a live-configured process is one pasted secret away from moving money |
+
+The tools follow the target rather than the page: magic amounts, the `PayPal-Request-Id` idempotency card and the scripted [journeys](/docs/journeys) render only for the emulator, PayPal's test cards and rejection triggers only on sandbox, and a live target gets neither.
+
+On a live target **every mutation control is disabled** unless the server-side `STUDIO_ALLOW_LIVE=true` opt-in is set — the same variable the live-mutation gate enforces on the request itself. The page reads the server's answer as a prop; nothing in the browser can grant it. With the opt-in set the controls unlock, and each money-moving one first names the exact resource and amount it is about to act on ("Capture order `5O190127TN364715T` on your live PayPal account?") and waits to be confirmed.
+
 ## Sample data implies offline
 
 Clicking **Load sample data** switches to offline mode _even when real credentials are set_, so a demo can never fire a real API call. The badge and sync chip turn violet ("Mock data"), and the emulator turns on. Switch the environment toggle to **Sandbox** (or click **Sync**) to go back to real data — your sample data stays in `offline.db` for next time.

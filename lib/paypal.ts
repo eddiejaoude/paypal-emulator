@@ -1049,7 +1049,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
   } else {
     detail =
       `${NO_REAL_DELIVERIES} — the ${health.skippedSeeded} seeded sample ` +
-      "events don't count. Capture an order from the Sandbox to measure " +
+      "events don't count. Capture an order from the Test Lab to measure " +
       "your handler.";
   }
 

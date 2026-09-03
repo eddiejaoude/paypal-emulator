@@ -231,6 +231,19 @@ export function warnOnce(key: string, message: string): void {
 }
 
 /**
+ * The live-write opt-in itself: STUDIO_ALLOW_LIVE=true, and nothing else.
+ *
+ * Exported so a surface that has to say whether writes are possible BEFORE
+ * one is attempted — the Test Lab reads the same answer the gate below will
+ * give — cannot invent a second reading of the variable. Server-only by
+ * construction: this module never reaches the browser, so no client can
+ * derive it (and a client-derived answer would be a suggestion, not a gate).
+ */
+export function liveWritesEnabled(): boolean {
+  return process.env.STUDIO_ALLOW_LIVE === "true";
+}
+
+/**
  * Server-enforced opt-in for live-mode mutations.
  *
  * Reads are always allowed, but anything that would move real money or change
@@ -244,7 +257,7 @@ export async function assertLiveMutationAllowed(method: string): Promise<void> {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return;
   if ((await getMode()) !== "live") return;
-  if (process.env.STUDIO_ALLOW_LIVE === "true") return;
+  if (liveWritesEnabled()) return;
   throw new Error(
     "Blocked a live-mode PayPal mutation. Studio is running with " +
       "PAYPAL_ENVIRONMENT=live, and write operations against the live API " +

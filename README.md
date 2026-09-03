@@ -16,7 +16,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 - **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events. Orders v2 orders and reporting transactions stay [distinct records](#two-payment-models-orders-and-transactions), so nothing is displayed that PayPal never sent
 - **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. Or use **poll mode** (no tunnel): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
-- **Lets you fire real API calls** from the Sandbox page — create orders, create subscriptions, and simulate webhook events seeded with your actual data
+- **Lets you fire real API calls** from the Test Lab (`/dashboard/sandbox`) — create orders, create subscriptions, and simulate webhook events seeded with your actual data
 
 ---
 
@@ -75,7 +75,7 @@ Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio 
 
 ### Journeys — one-click stories
 
-The Sandbox page's **Journeys** cards generate coherent multi-step histories with correctly-ordered webhooks fired at your handler: a subscriber's first quarter (activation → renewals → failed payment → suspension → recovery), purchase-then-refund, a chargeback the buyer wins, both authorization outcomes, and a decline/retry/recovery gauntlet. One click turns your handler's happy-path test into an integration test against a realistic month of payment life. Offline-only, and every run shows a step-by-step log of what was fired.
+The Test Lab's **Journeys** cards generate coherent multi-step histories with correctly-ordered webhooks fired at your handler: a subscriber's first quarter (activation → renewals → failed payment → suspension → recovery), purchase-then-refund, a chargeback the buyer wins, both authorization outcomes, and a decline/retry/recovery gauntlet. One click turns your handler's happy-path test into an integration test against a realistic month of payment life. Offline-only, and every run shows a step-by-step log of what was fired.
 
 ### Idempotency — `PayPal-Request-Id`
 
@@ -229,9 +229,9 @@ Poll mode is built for busy windows and flaky ones. PayPal's webhooks-events lis
 
 The tunnel also **self-heals**: brief network drops are absorbed by cloudflared itself, and if the process dies outright (crash, machine sleep), Studio respawns it with backoff — up to 8 attempts over ~2 minutes — and re-registers the webhook on the fresh URL. The header chip shows an amber **"Tunnel reconnecting…"** state while this happens, and turns into a clear error if recovery gives up. Events PayPal sends during the downtime window don't reach Studio (they remain visible on PayPal's side).
 
-### Firing test events from the Sandbox
+### Firing test events from the Test Lab
 
-The **Sandbox** page lets you make real API calls and test your webhook handler without needing to trigger a full payment flow:
+The **Test Lab** page (`/dashboard/sandbox`) lets you make real API calls and test your webhook handler without needing to trigger a full payment flow:
 
 - **Orders** — create an order via the Orders v2 API, get the approval URL, then capture it
 - **Subscriptions** — create a subscription against one of your billing plans
@@ -239,9 +239,9 @@ The **Sandbox** page lets you make real API calls and test your webhook handler 
 
 ### Handler coverage report
 
-The **Webhooks** page includes a per-event-type coverage report: which of the must-handle event types Studio tracks (captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, which Studio refused to forward (failed verification), and which it has never seen — each gap linking straight to the Sandbox simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
+The **Webhooks** page includes a per-event-type coverage report: which of the must-handle event types Studio tracks (captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, which Studio refused to forward (failed verification), and which it has never seen — each gap linking straight to the Test Lab simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
 
-> The Sandbox page makes live API calls to PayPal. Make sure `PAYPAL_ENVIRONMENT=sandbox` is set so no real money moves.
+> The Test Lab names its target — **Offline Emulator**, **PayPal Sandbox**, or **PayPal Live** — at the top of the page and beside its response console, so you can see where an action lands before you press it. Offline-only tools (magic amounts, the idempotency card, scripted scenarios) appear only offline, and PayPal's test-card guidance only on sandbox. With `PAYPAL_ENVIRONMENT=live`, every mutation control is disabled unless the server-side `STUDIO_ALLOW_LIVE=true` opt-in is set; with it set, each money-moving control names the exact resource and amount and asks you to confirm.
 
 ---
 
@@ -279,7 +279,7 @@ By area:
 - **Subscriptions & billing** — the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
 - **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
 - **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
-- **Tooling & automation** — the MCP server, the Connect wizard, the Sandbox playground, test cards and sandbox accounts, and these docs served locally
+- **Tooling & automation** — the MCP server, the Connect wizard, the mode-aware Test Lab, test cards and sandbox accounts, and these docs served locally
 - **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the live-mode double gate, the redacted diagnostic bundle, and reset
 
 ---
@@ -323,7 +323,7 @@ studio/
 │       ├── subscriptions/       # Billing plans + subscribers
 │       ├── customers/           # Customer profiles (payments + subs joined on email)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
-│       ├── sandbox/             # API tester + webhook simulator
+│       ├── sandbox/             # Test Lab: API tester + webhook simulator
 │       ├── accounts/            # Sandbox buyer/seller accounts
 │       ├── health/              # Integration health checks (mode-aware)
 │       ├── logs/                # Sync run history
