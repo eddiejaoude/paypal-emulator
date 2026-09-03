@@ -1,0 +1,166 @@
+/**
+ * One definition of "is my webhook handler working?".
+ *
+ * Four surfaces answer that question — the Overview stat, the Webhooks page
+ * event-feed rate, the handler-coverage rail and the Health check — and they
+ * each used to compute it differently, so a clean offline run could report
+ * 75%, 92%, "0 of 20 covered · 11 critical gaps" and "Failing" at the same
+ * time. This module is the single answer they all call.
+ *
+ * The definition:
+ *
+ *   1. Seeded sample deliveries (MOCK-RCV-*) never count. Their outcomes are
+ *      fixtures written into lib/sample-events, so counting them measures the
+ *      seeder rather than the developer's handler. Emulator- and
+ *      simulator-fired deliveries (WH-MOCK-*) DO count: those are real POSTs
+ *      to the forward target. This is the same exclusion getCoverageStats()
+ *      applies in SQL, so the rate and the coverage rail are computed over
+ *      the same rows.
+ *   2. Success = Studio forwarded the delivery AND the handler returned 2xx.
+ *      Nothing else counts as acceptance.
+ *   3. The rate is measured only over deliveries Studio actually OFFERED to
+ *      the handler. A delivery the forward policy refused, or one that had
+ *      nowhere to go, is not evidence about the handler either way.
+ *   4. With no real delivery to measure there is no rate: `null`, which every
+ *      surface renders as NO_REAL_DELIVERIES rather than 0% or a failure.
+ */
+
+import type { WebhookEvent } from "@/types";
+
+/**
+ * Sample received events seeded by `loadMockData()` use this id prefix so they
+ * can be told apart from genuinely-received deliveries. It lives here, in the
+ * pure module, because it is the same fact the store filters on in SQL and
+ * the UI counts on in the browser — same arrangement as lib/webhook-policy.
+ */
+export const MOCK_EVENT_ID_PREFIX = "MOCK-RCV-";
+
+/** True for seeded sample events (not real deliveries). */
+export function isMockEvent(event: { id: string }): boolean {
+  return event.id.startsWith(MOCK_EVENT_ID_PREFIX);
+}
+
+/**
+ * What the definition needs to know about one delivery. Studio holds
+ * deliveries in two shapes — the stored ReceivedEvent and the UI's
+ * WebhookEvent — so both are mapped onto this before being counted.
+ */
+export interface DeliveryOutcome {
+  /** Transmission id — the only thing that tells a seeded sample apart. */
+  id: string;
+  /** The handler returned 2xx. */
+  accepted: boolean;
+  /** Studio made at least one forward attempt. */
+  attempted: boolean;
+  /** The forward policy refused to relay it — the handler never saw it. */
+  refused: boolean;
+}
+
+/**
+ * Map a stored event onto the shared delivery facts. Typed structurally on
+ * ReceivedEvent's shape so this module stays free of the (server-only)
+ * store and can be read in the browser too.
+ */
+export function outcomeOfStored(e: {
+  id: string;
+  forwarded: boolean;
+  attempts: readonly unknown[];
+  forwardBlockReason?: string | null;
+}): DeliveryOutcome {
+  return {
+    id: e.id,
+    accepted: e.forwarded,
+    attempted: e.attempts.length > 0,
+    refused: Boolean(e.forwardBlockReason) && e.attempts.length === 0,
+  };
+}
+
+/**
+ * Map a UI event onto the shared delivery facts. `status` already folds the
+ * four independent facts into one presented outcome (see toWebhookEvent), and
+ * BLOCKED is exactly "refused before any attempt".
+ */
+export function outcomeOfWebhookEvent(
+  e: Pick<WebhookEvent, "id" | "status">,
+): DeliveryOutcome {
+  return {
+    id: e.id,
+    accepted: e.status === "DELIVERED",
+    attempted: e.status === "DELIVERED" || e.status === "FAILED",
+    refused: e.status === "BLOCKED",
+  };
+}
+
+export interface WebhookHealth {
+  /** Real deliveries in the window (seeded samples already dropped). */
+  considered: number;
+  /** Seeded sample deliveries skipped — why `considered` can be 0. */
+  skippedSeeded: number;
+  /** Real deliveries Studio offered to the handler. */
+  attempted: number;
+  /** Of those, the ones the handler accepted (2xx). */
+  accepted: number;
+  /** Of those, the ones it did not accept. */
+  rejected: number;
+  /** Real deliveries the forward policy refused; never reached the handler. */
+  refused: number;
+  /** accepted ÷ attempted, whole percent — null when nothing was offered. */
+  rate: number | null;
+}
+
+/** What every surface says when there is no real delivery to measure. */
+export const NO_REAL_DELIVERIES = "No real deliveries yet";
+
+/**
+ * How many real deliveries "recent" means. One number for every surface: two
+ * windows would put two different percentages on screen again, which is the
+ * same bug as two different predicates.
+ */
+export const WEBHOOK_HEALTH_WINDOW = 30;
+
+/**
+ * Handler acceptance over the most recent real deliveries.
+ *
+ * `window` caps how many REAL deliveries are considered, and is applied
+ * AFTER the seeded samples are dropped — filtering afterwards would let
+ * fixtures eat the window and undercount the developer's own deliveries.
+ * Pass the newest deliveries first; omit `window` to consider all of them.
+ */
+export function webhookHealth(
+  deliveries: readonly DeliveryOutcome[],
+  window?: number,
+): WebhookHealth {
+  let considered = 0;
+  let skippedSeeded = 0;
+  let attempted = 0;
+  let accepted = 0;
+  let refused = 0;
+
+  for (const d of deliveries) {
+    // Counted over the whole input, not just the window: it is the reason
+    // `considered` can be 0 on a freshly seeded install.
+    if (isMockEvent(d)) {
+      skippedSeeded++;
+      continue;
+    }
+    if (window != null && considered >= window) continue;
+    considered++;
+    // Acceptance is only ever counted inside an attempt, so `rejected` can
+    // never come out negative however odd a stored row looks.
+    if (d.attempted) {
+      attempted++;
+      if (d.accepted) accepted++;
+    }
+    if (d.refused) refused++;
+  }
+
+  return {
+    considered,
+    skippedSeeded,
+    attempted,
+    accepted,
+    rejected: attempted - accepted,
+    refused,
+    rate: attempted > 0 ? Math.round((accepted / attempted) * 100) : null,
+  };
+}

@@ -32,6 +32,22 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByRole("button", { name: /Mock data/ })).toBeVisible();
   });
 
+  test("the webhook headline says what it measures, and admits when it can't", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const acceptance = page.locator("a", { hasText: "Handler Acceptance" });
+
+    // Offline with no forward target: seeded samples are the only deliveries
+    // on file and they are fixtures, so there is nothing to measure. It says
+    // so, instead of averaging the fixtures into a percentage (the old card
+    // read "Webhook Success 75% · Last 30 days" here).
+    await expect(acceptance).toContainText("No real deliveries yet");
+    await expect(acceptance).not.toContainText("%");
+    await expect(acceptance).not.toContainText("Last 30 days");
+    await expect(page.getByText("Webhook Success")).toHaveCount(0);
+  });
+
   test("sidebar navigates to every page", async ({ page }) => {
     await page.goto("/dashboard");
     const pages: Array<[string, string]> = [
@@ -59,6 +75,19 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByText("PayPal API emulator")).toBeVisible();
     // The emulator reachability check makes a real request and passes
     await expect(page.getByText(/Token endpoint responded in/)).toBeVisible();
+
+    // The delivery check reports what it measured over REAL deliveries and
+    // nothing else. Seeded samples arrive pre-marked delivered/failed, and
+    // this check used to read "Failing — 1 of 7 forwarded events rejected by
+    // your handler" off them, on a machine with no forward target at all.
+    const deliveries = page
+      .locator("div")
+      .filter({ hasText: /^Recent webhook deliveries/ })
+      .first();
+    await expect(deliveries).toContainText(
+      /No real deliveries yet|No forward attempts in the last \d+ real deliveries/,
+    );
+    await expect(deliveries).not.toContainText("rejected by your handler");
   });
 
   test("sync history records the sample-data seed", async ({ page }) => {

@@ -7,6 +7,7 @@ import {
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
+import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import { paypalIdFor } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -138,10 +139,25 @@ export default async function OverviewPage() {
           icon={<IconSubs />}
           href="/dashboard/subscriptions"
         />
+        {/* Says what it measures: handler acceptance over real deliveries,
+            not a 30-day window it never had. "—" rather than 0% when there
+            is nothing real to measure — see lib/webhook-health. */}
         <StatCard
-          label="Webhook Success"
-          value={`${stats.webhookSuccessRate}%`}
-          sub="Last 30 days"
+          label="Handler Acceptance"
+          value={
+            stats.webhookAcceptance.rate === null
+              ? "—"
+              : `${stats.webhookAcceptance.rate}%`
+          }
+          sub={
+            stats.webhookAcceptance.rate === null
+              ? NO_REAL_DELIVERIES
+              : `Last ${stats.webhookAcceptance.measured} real ${
+                  stats.webhookAcceptance.measured === 1
+                    ? "delivery"
+                    : "deliveries"
+                }`
+          }
           icon={<IconWebhook />}
           href="/dashboard/webhooks"
         />

@@ -434,7 +434,13 @@ export interface DashboardStats {
   /** Payments currently in COMPLETED (refunded ones are not counted). */
   completedPayments: number;
   activeSubscriptions: number;
-  webhookSuccessRate: number;
+  /**
+   * Handler acceptance over Studio's recent REAL webhook deliveries — the one
+   * shared definition in lib/webhook-health. `rate` is null when there are no
+   * real deliveries to measure (seeded samples never count), and `measured`
+   * says how many deliveries it is measured over.
+   */
+  webhookAcceptance: { rate: number | null; measured: number };
 }
 
 // Sidebar activity feed item

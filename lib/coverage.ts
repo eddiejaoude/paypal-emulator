@@ -8,7 +8,10 @@ import "server-only";
  * forward attempt and its HTTP status. This module folds that into a
  * per-type verdict against the catalogue of events a payments integration
  * must handle. "Covered" means the forward target returned 2xx at least
- * once for that type — not that a handler merely exists.
+ * once for that type — not that a handler merely exists. That rule, and the
+ * exclusion of seeded samples behind it, is the one shared with
+ * lib/webhook-health, which the Overview stat, the event-feed rate and the
+ * Health check all read from.
  */
 
 import { getCoverageStats } from "@/lib/webhook-store";
@@ -19,7 +22,7 @@ export type CoverageStatus =
   | "covered"
   /** Deliveries were attempted but the handler never returned 2xx. */
   | "failing"
-  /** Events exist but were never forwarded (no STUDIO_FORWARD_URL). */
+  /** Events of this type are on file, but none was ever offered to a handler. */
   | "unforwarded"
   /**
    * Every delivery of this type was refused by Studio's forward policy —
@@ -37,7 +40,8 @@ export interface CoverageRow {
   /** Critical events break money-handling when missed; others are hygiene. */
   critical: boolean;
   status: CoverageStatus;
-  total: number;
+  /** Events of this type on file, seeded samples included (see statusFor). */
+  seen: number;
   accepted: number;
   attempted: number;
   /** Deliveries Studio refused to forward (failed/unverified signature). */
@@ -207,8 +211,28 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
   },
 ];
 
+/**
+ * Verdict for one event type, from two deliberately different counts:
+ *
+ *   • What has the handler PROVEN? — judged only on REAL deliveries
+ *     (`accepted`/`attempted`/`blocked`), because seeded samples carry
+ *     outcomes baked into lib/sample-events and would otherwise let a
+ *     fixture mark a type covered. Same exclusion as lib/webhook-health.
+ *   • Has Studio ever HELD an event of this type? — judged on `seen`, which
+ *     counts seeded samples too. Receipt has no handler in it: a payload on
+ *     file is a payload on file. Judging this on real events alone made
+ *     "unforwarded" unreachable in the state that needs it most — offline
+ *     with no forward target, where every stored event is a seeded sample,
+ *     so every row read "Never seen" and pointed at a simulator that also
+ *     needs a forward target (#30).
+ *
+ * So "unforwarded" means: Studio holds events of this type and never managed
+ * to offer one to a handler. With no STUDIO_FORWARD_URL the panel replaces
+ * the rows with a single zero-state, so a reader only meets this verdict
+ * when a forward target exists and these particular events predate it.
+ */
 function statusFor(stat: {
-  total: number;
+  seen: number;
   accepted: number;
   attempted: number;
   blocked: number;
@@ -218,7 +242,7 @@ function statusFor(stat: {
   // Refused deliveries never reached the handler, so they can't be evidence
   // for or against it — say so instead of blaming a missing forward URL.
   if (stat.blocked > 0) return "blocked";
-  if (stat.total > 0) return "unforwarded";
+  if (stat.seen > 0) return "unforwarded";
   return "never";
 }
 
@@ -237,7 +261,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
 
   const rows: CoverageRow[] = TRACKED_EVENTS.map((tracked) => {
     const stat = byType.get(tracked.type) ?? {
-      total: 0,
+      seen: 0,
       accepted: 0,
       attempted: 0,
       blocked: 0,
@@ -251,7 +275,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       simulatable: tracked.simulatable,
       hint: tracked.simulatable ? null : tracked.hint,
       status: statusFor(stat),
-      total: stat.total,
+      seen: stat.seen,
       accepted: stat.accepted,
       attempted: stat.attempted,
       blocked: stat.blocked,
@@ -269,7 +293,7 @@ export async function getCoverageReport(): Promise<CoverageReport> {
       simulatable: false,
       hint: null,
       status: statusFor(s),
-      total: s.total,
+      seen: s.seen,
       accepted: s.accepted,
       attempted: s.attempted,
       blocked: s.blocked,

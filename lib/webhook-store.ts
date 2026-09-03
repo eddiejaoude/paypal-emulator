@@ -8,6 +8,7 @@ import {
   type EventVerification,
   type ForwardBlockReason,
 } from "./webhook-policy";
+import { isMockEvent, MOCK_EVENT_ID_PREFIX } from "./webhook-health";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -91,23 +92,20 @@ export function blockReasonText(reason: ForwardBlockReason): string {
 }
 
 /**
- * Sample received events seeded by `loadMockData()` use this id prefix so they
- * can be told apart from genuinely-received tunnel events. They represent mock
- * data and must not leak into the UI once real data has been synced.
+ * The seeded-sample id prefix, and the predicate over it, live in
+ * lib/webhook-health.ts — pure, so the same rule the UI counts on is the one
+ * this file filters on in SQL. Re-exported here because the store is where
+ * most callers meet it, exactly as with the forward-policy vocabulary above.
  */
-export const MOCK_EVENT_ID_PREFIX = "MOCK-RCV-";
+export { MOCK_EVENT_ID_PREFIX, isMockEvent };
 
 /**
  * Envelope id prefix for events fired by the emulator / Sandbox simulator
  * (see buildWebhookEnvelope). Distinct from MOCK_EVENT_ID_PREFIX: these are
- * synthetic deliveries the developer triggered, not seeded samples.
+ * synthetic deliveries the developer triggered, not seeded samples, and they
+ * count as real deliveries everywhere.
  */
 export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
-
-/** True for seeded mock events (not real tunnel deliveries). */
-export function isMockEvent(event: Pick<ReceivedEvent, "id">): boolean {
-  return event.id.startsWith(MOCK_EVENT_ID_PREFIX);
-}
 
 // Note: synthetic events (MOCK-RCV-* / WH-MOCK-*) no longer need a bulk purge.
 // With one database file per environment, offline artifacts live in offline.db
@@ -389,7 +387,13 @@ export async function getEventsPage(opts: {
 /** Per-event-type delivery aggregate for the handler coverage report. */
 export interface CoverageStat {
   type: string;
-  /** Events of this type received/emitted (seeded samples excluded). */
+  /**
+   * Events of this type on file, INCLUDING seeded samples. Receipt has no
+   * handler in it, so provenance doesn't change whether Studio holds a
+   * payload of this type — see statusFor() in lib/coverage.
+   */
+  seen: number;
+  /** Real (non-seeded) events of this type received/emitted. */
   total: number;
   /** Events the forward target accepted (2xx). */
   accepted: number;
@@ -405,31 +409,43 @@ export interface CoverageStat {
 }
 
 /**
- * Aggregate delivery outcomes per event type. Seeded MOCK-RCV-* samples are
- * excluded — their pre-baked "deliveries" are fixtures, and coverage must
- * reflect the developer's actual handler, not sample history. Emulator/
- * simulator-fired WH-MOCK-* deliveries are real POSTs to the forward target
- * and count.
+ * Aggregate delivery outcomes per event type. Every count except `seen`
+ * excludes seeded MOCK-RCV-* samples — their pre-baked "deliveries" are
+ * fixtures, and coverage must reflect the developer's actual handler, not
+ * sample history. Emulator/simulator-fired WH-MOCK-* deliveries are real
+ * POSTs to the forward target and count. Same rule as lib/webhook-health.
  */
 export async function getCoverageStats(): Promise<CoverageStat[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT type,
-                 COUNT(*) AS total,
-                 SUM(forwarded) AS accepted,
-                 SUM(CASE WHEN attempts != '[]' THEN 1 ELSE 0 END) AS attempted,
-                 SUM(CASE WHEN forward_block_reason IS NOT NULL
+    sql: `WITH d AS (
+            SELECT type,
+                   id NOT LIKE ? AS is_real,
+                   forwarded,
+                   attempts,
+                   forward_block_reason,
+                   received_at
+            FROM webhook_events
+          )
+          SELECT type,
+                 COUNT(*) AS seen,
+                 SUM(is_real) AS total,
+                 SUM(CASE WHEN is_real THEN forwarded ELSE 0 END) AS accepted,
+                 SUM(CASE WHEN is_real AND attempts != '[]'
+                          THEN 1 ELSE 0 END) AS attempted,
+                 SUM(CASE WHEN is_real AND forward_block_reason IS NOT NULL
                            AND attempts = '[]' THEN 1 ELSE 0 END) AS blocked,
-                 MAX(received_at) AS last_received,
-                 MAX(CASE WHEN forwarded = 1 THEN received_at END) AS last_accepted
-          FROM webhook_events
-          WHERE id NOT LIKE ?
+                 MAX(CASE WHEN is_real THEN received_at END) AS last_received,
+                 MAX(CASE WHEN is_real AND forwarded = 1
+                          THEN received_at END) AS last_accepted
+          FROM d
           GROUP BY type`,
     args: [`${MOCK_EVENT_ID_PREFIX}%`],
   });
   return result.rows.map((row) => ({
     type: String(row.type),
-    total: Number(row.total),
+    seen: Number(row.seen),
+    total: Number(row.total ?? 0),
     accepted: Number(row.accepted ?? 0),
     attempted: Number(row.attempted ?? 0),
     blocked: Number(row.blocked ?? 0),

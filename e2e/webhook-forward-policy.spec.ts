@@ -403,6 +403,47 @@ test.describe("Fail-closed webhook forwarding", () => {
     ).toContainText("not forwarded");
   });
 
+  test("with a forward target, coverage reports rows and the rate follows the sink", async ({
+    request,
+    page,
+  }) => {
+    // The offline suite has no STUDIO_FORWARD_URL, so it only ever sees the
+    // coverage zero-state. This server has one, and the sink answers 200 to
+    // everything — so the measured side of the shared definition
+    // (lib/webhook-health) can only be proven here.
+    const id = `WH-MOCK-covered-${Date.now()}`;
+    await deliver(request, { transmissionId: id });
+    await expectSinkDeliveries(request, id).toBe(1);
+
+    await page.goto("/dashboard/webhooks");
+    const coverage = page.locator("section", {
+      has: page.getByRole("heading", { name: "Handler Coverage" }),
+    });
+    // Rows, not the zero-state.
+    await expect(
+      coverage.getByText(/Coverage needs somewhere to deliver/),
+    ).toHaveCount(0);
+    await expect(coverage.getByText(/of 20 event types covered/)).toBeVisible();
+    const captureRow = coverage.locator("li", {
+      hasText: "PAYMENT.CAPTURE.COMPLETED",
+    });
+    await expect(
+      captureRow.getByText("Covered", { exact: true }),
+    ).toBeVisible();
+
+    // Same definition, same rows: every delivery the sink got answered 2xx,
+    // and the seeded samples are excluded rather than averaged in.
+    await expect(
+      page.getByText(/100% handler acceptance · last \d+ real deliver/),
+    ).toBeVisible();
+
+    // The Overview headline is the same measurement, not a second one.
+    await page.goto("/dashboard");
+    const acceptance = page.locator("a", { hasText: "Handler Acceptance" });
+    await expect(acceptance).toContainText("100%");
+    await expect(acceptance).toContainText(/Last \d+ real deliver/);
+  });
+
   test("re-seeding the samples keeps deliveries Studio already received", async ({
     request,
     page,
