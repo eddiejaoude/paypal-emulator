@@ -1,0 +1,242 @@
+// Coverage gate over the MERGED report (#73 §1.4/§1.5, without Codecov — every
+// gate lives in this repo's CI).
+//
+// Two gates:
+//   1. Project floors — total line % and lib/** line % must not drop below the
+//      committed floors in coverage-floors.json. Floors only ratchet up; the
+//      script prints "bump the floor" when a metric is >1 point above its floor.
+//   2. Patch gate — the lines this branch ADDS to lib/app/components (from
+//      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
+//      must be >=80% covered. Files with no lcov record are skipped and named.
+//
+// Output: a markdown table to $GITHUB_STEP_SUMMARY, and on a non-fork PR one
+// upserted `gh pr comment` (marker-based, so it edits in place).
+//
+// Exit codes:
+//   0  both gates pass
+//   1  a project floor regressed
+//   2  the patch gate failed (project floors OK)
+//   3  the merged lcov.info is missing (run the merge first)
+
+import { execSync } from "node:child_process";
+import fs from "node:fs";
+import { parseLcov, linesPct, isMeasuredSource } from "./coverage-common.mjs";
+
+const LCOV = "coverage/merged/lcov.info";
+const FLOORS = "coverage-floors.json";
+const PATCH_TARGET = 80;
+const MARKER = "<!-- coverage-gate -->";
+
+if (!fs.existsSync(LCOV)) {
+  console.error(
+    `\u2717 ${LCOV} not found. Run \`npm run coverage:merge\` (which needs ` +
+      `unit + e2e raw data) before the gate.`,
+  );
+  process.exit(3);
+}
+
+const floors = JSON.parse(fs.readFileSync(FLOORS, "utf8"));
+const files = parseLcov(fs.readFileSync(LCOV, "utf8"));
+
+const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
+
+// ---------------------------------------------------------------- project gate
+const isLib = (p) => p.startsWith("lib/");
+
+const projectChecks = [
+  { label: "total", pct: linesPct(files), floor: floors.total.lines },
+  {
+    label: "lib/**",
+    pct: linesPct(files, isLib),
+    floor: floors["lib/**"].lines,
+  },
+];
+
+let projectFailed = false;
+const projectRows = projectChecks.map(({ label, pct, floor }) => {
+  const pass = pct >= floor;
+  if (!pass) projectFailed = true;
+  const note = !pass
+    ? "below floor \u2014 add tests"
+    : pct > floor + 1
+      ? "bump the floor"
+      : "ok";
+  return { label, pct, floor, pass, note };
+});
+
+// ------------------------------------------------------------------ patch gate
+const resolveBase = () => {
+  const ref = process.env.GITHUB_BASE_REF
+    ? `origin/${process.env.GITHUB_BASE_REF}`
+    : process.argv[2] || "main";
+  try {
+    sh(`git rev-parse --verify --quiet ${ref}`);
+    return ref;
+  } catch {
+    return null;
+  }
+};
+
+const addedLines = (base, file) => {
+  const diff = sh(`git diff -U0 ${base}...HEAD -- "${file}"`);
+  const lines = new Set();
+  let next = 0;
+  for (const line of diff.split("\n")) {
+    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      next = Number(hunk[1]);
+      continue;
+    }
+    if (line.startsWith("+++")) continue;
+    if (line.startsWith("+")) {
+      lines.add(next);
+      next += 1;
+    }
+    // -U0: no context lines, deletions don't advance the new-file counter.
+  }
+  return lines;
+};
+
+const base = resolveBase();
+let patchFailed = false;
+let patchPct = 100;
+const patchFiles = [];
+const patchSkipped = [];
+let patchNote = "";
+
+if (!base) {
+  patchNote =
+    "base ref unavailable \u2014 patch gate skipped (fetch the base branch in CI).";
+} else {
+  const changed = sh(`git diff --name-only ${base}...HEAD`)
+    .split("\n")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .filter((p) => /^(lib|app|components)\/.*\.(ts|tsx)$/.test(p))
+    .filter(isMeasuredSource);
+
+  let coveredTotal = 0;
+  let measuredTotal = 0;
+  for (const file of changed) {
+    const record = files.get(file);
+    const added = addedLines(base, file);
+    if (added.size === 0) continue;
+    if (!record) {
+      // No lcov record: the file isn't in the merged report at all (e.g. a
+      // type-only or never-imported edit). Skip it and say so.
+      patchSkipped.push(file);
+      continue;
+    }
+    let covered = 0;
+    let measured = 0;
+    for (const ln of added) {
+      if (!record.da.has(ln)) continue; // non-executable added line (blank/comment)
+      measured += 1;
+      if (record.da.get(ln) > 0) covered += 1;
+    }
+    if (measured === 0) {
+      patchSkipped.push(file);
+      continue;
+    }
+    coveredTotal += covered;
+    measuredTotal += measured;
+    patchFiles.push({
+      file,
+      covered,
+      measured,
+      pct: Math.round((covered / measured) * 10000) / 100,
+    });
+  }
+
+  if (measuredTotal > 0) {
+    patchPct = Math.round((coveredTotal / measuredTotal) * 10000) / 100;
+    patchFailed = patchPct < PATCH_TARGET;
+  } else {
+    patchNote =
+      "no covered new lines in lib/app/components \u2014 nothing to gate.";
+  }
+}
+
+// --------------------------------------------------------------------- report
+const pct = (n) => `${n.toFixed(2)}%`;
+const mark = (ok) => (ok ? "\u2705" : "\u274c");
+
+let md = `## Coverage gate ${MARKER}\n\n`;
+md += `### Project floors (merged report)\n\n`;
+md += `| Scope | Measured | Floor | |\n|---|---|---|---|\n`;
+for (const r of projectRows) {
+  md += `| \`${r.label}\` | ${pct(r.pct)} | ${r.floor}% | ${mark(r.pass)} ${r.note} |\n`;
+}
+md += `\n### Patch coverage (new lines, target ${PATCH_TARGET}%)\n\n`;
+if (patchNote) {
+  md += `_${patchNote}_\n`;
+} else {
+  md += `| File | Covered / New | % |\n|---|---|---|\n`;
+  for (const f of patchFiles) {
+    md += `| \`${f.file}\` | ${f.covered} / ${f.measured} | ${pct(f.pct)} |\n`;
+  }
+  md += `| **overall** | ${""} | ${mark(!patchFailed)} **${pct(patchPct)}** |\n`;
+}
+if (patchSkipped.length) {
+  md += `\n_Skipped (no lcov record): ${patchSkipped.map((f) => `\`${f}\``).join(", ")}_\n`;
+}
+
+console.log(md);
+
+if (process.env.GITHUB_STEP_SUMMARY) {
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
+}
+
+// ------------------------------------------------------- upsert the PR comment
+const upsertPrComment = () => {
+  if (process.env.GITHUB_EVENT_NAME !== "pull_request") return;
+  // Fork PRs get a read-only token — can't comment; skip quietly.
+  if (process.env.COVERAGE_PR_IS_FORK === "true") return;
+  let prNumber = "";
+  try {
+    const event = JSON.parse(
+      fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"),
+    );
+    if (event.pull_request?.head?.repo?.fork) return;
+    prNumber = String(event.pull_request?.number || event.number || "");
+  } catch {
+    return;
+  }
+  if (!prNumber) return;
+  const tmp = fs.mkdtempSync("/tmp/covgate-") + "/body.md";
+  fs.writeFileSync(tmp, md);
+  try {
+    const existing = JSON.parse(
+      execSync(
+        `gh api repos/{owner}/{repo}/issues/${prNumber}/comments --paginate --jq '[.[] | {id, body}]' 2>/dev/null || echo "[]"`,
+        { encoding: "utf8" },
+      ) || "[]",
+    );
+    const prior = Array.isArray(existing)
+      ? existing.find((c) => c.body?.includes(MARKER))
+      : null;
+    if (prior) {
+      execSync(
+        `gh api -X PATCH repos/{owner}/{repo}/issues/comments/${prior.id} -F body=@${tmp}`,
+      );
+    } else {
+      execSync(`gh pr comment ${prNumber} --body-file ${tmp}`);
+    }
+  } catch (e) {
+    console.warn(`(non-fatal) could not upsert PR comment: ${e.message}`);
+  }
+};
+upsertPrComment();
+
+// ------------------------------------------------------------------- exit code
+if (projectFailed) {
+  console.error("\u2717 Coverage gate failed: a project floor regressed.");
+  process.exit(1);
+}
+if (patchFailed) {
+  console.error(
+    `\u2717 Coverage gate failed: patch coverage ${pct(patchPct)} < ${PATCH_TARGET}%.`,
+  );
+  process.exit(2);
+}
+console.log("\u2713 Coverage gate passed.");
