@@ -20,6 +20,24 @@
  * trade #99 asks for: `npm run dev` is the documented way to run Studio, and
  * there these pages take 112–596ms with no feedback at all.
  *
+ * The other consequence: `notFound()` under this boundary can no longer pick
+ * the status. Next flushes the shell — and its 200 — the moment a fallback
+ * renders, and a status cannot be changed once the body is streaming, so a
+ * `notFound()` in any /dashboard page now answers 200 carrying the not-found
+ * UI (Next's own guidance is to call it before a boundary). That is
+ * acceptable here: Studio is an unauthenticated loopback dev tool with no
+ * crawler and nothing that reads these statuses, the developer still sees the
+ * branded not-found page, and the streamed HTML still carries
+ * `<meta name="robots" content="noindex">` (verified in the response). A
+ * routing miss — any URL with no route at all, `/dashboard/nope` included —
+ * is resolved before rendering and still answers a real 404.
+ *
+ * Where the status IS the contract, the check has to move in front of
+ * rendering: /dashboard/studio-throw must be indistinguishable from absent
+ * unless STUDIO_E2E=1 (e2e/error-boundary.spec.ts), so that pair of paths is
+ * gated in proxy.ts. A future page under /dashboard needing a real 404 does
+ * the same.
+ *
  * Every height here is the measured height of the thing it stands in for,
  * so the swap to real content does not move the page:
  *
