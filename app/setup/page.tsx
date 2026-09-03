@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { copyLabel, useCopied } from "@/components/ui/copy-button";
 import { IconStudioMark } from "@/components/ui/icons";
-import type { SyncStatus } from "@/app/api/studio/sync-status/route";
+import type { SyncStatus } from "@/lib/sync-status";
 import {
   credentialLooksPlausible,
   credentialShapeHint,
