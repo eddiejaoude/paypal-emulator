@@ -42,6 +42,30 @@ export interface SyncMeta {
   recordCount: number;
 }
 
+// ─── Money ───────────────────────────────────────────────────────────────────
+//
+// Amounts are stored as REAL, so a sum of them is a binary floating point
+// sum: 149.99 + 89.00 + 59.00 lands a fraction of a cent off, and the
+// Overview, the customer profiles and the MCP tools all report those sums
+// verbatim. Every aggregate is therefore rounded to the currency's minor
+// units — in SQL where it is summed, and again here where sums are combined.
+//
+// This is a floor, not a fix for the representation: storing minor units as
+// INTEGER is the real answer, and it is a migration of every amount column
+// and every writer. What this guarantees is narrower and worth having on its
+// own: no unrounded float reaches a caller.
+
+/**
+ * Round a money figure to two decimal places — the minor units of every
+ * currency Studio handles.
+ *
+ * The one place that knowledge lives. Every JS-side sum of stored amounts
+ * ends here, so a caller can never publish `189.99999999999997`.
+ */
+export function roundMinorUnits(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 // ─── Row validation ──────────────────────────────────────────────────────────
 //
 // Rows are self-written, but a bare `as` cast would let a value written by an
@@ -503,10 +527,10 @@ export async function getPaymentAggregates(): Promise<{
   const result = await db.execute(
     `SELECT
        currency,
-       COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED') THEN amount END), 0) AS gross,
-       COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount
-                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN refunded_amount END), 0) AS refunded,
-       COALESCE(-SUM(fee), 0) AS fees,
+       ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED') THEN amount END), 0), 2) AS gross,
+       ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'REFUNDED' THEN amount
+                         WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN refunded_amount END), 0), 2) AS refunded,
+       ROUND(COALESCE(-SUM(fee), 0), 2) AS fees,
        COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed
      FROM synced_transactions
      GROUP BY currency
@@ -525,7 +549,10 @@ export async function getPaymentAggregates(): Promise<{
       gross,
       refunded,
       fees,
-      net: gross - refunded - fees,
+      // Rounded again after the subtraction: each input is exact to the cent
+      // by here, but their difference in binary floating point is not, and
+      // this is the figure the Overview and the MCP tools report.
+      net: roundMinorUnits(gross - refunded - fees),
     });
   }
   return { revenue, completedPayments };
@@ -1177,8 +1204,8 @@ export async function getCustomerSummariesPage(
       sql: `SELECT customer, currency,
               COUNT(*) AS payments,
               COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
-              COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
-                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0) AS spend
+              ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend
             FROM synced_transactions
             WHERE customer IN (${placeholders})
             GROUP BY customer, currency`,

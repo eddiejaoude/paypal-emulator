@@ -63,6 +63,7 @@ import {
   countCustomers,
   getCustomerRecords,
   getCompletedOrderChoices,
+  roundMinorUnits,
   type CompletedOrderChoice,
   type CustomerSummary,
 } from "@/lib/sync-store";
@@ -278,9 +279,13 @@ function spendByCurrency(payments: PaymentRecord[]): CurrencyTotal[] {
     if (kept <= 0) continue;
     totals.set(p.currency, (totals.get(p.currency) ?? 0) + kept);
   }
-  return Array.from(totals, ([currency, total]) => ({ currency, total })).sort(
-    (a, b) => b.total - a.total,
-  );
+  // Rounded on the way out, exactly as the SQL aggregate is: this is the
+  // same figure, computed over sample data instead of stored rows, and it
+  // reaches the same customer profile.
+  return Array.from(totals, ([currency, total]) => ({
+    currency,
+    total: roundMinorUnits(total),
+  })).sort((a, b) => b.total - a.total);
 }
 
 export interface CustomersPage {

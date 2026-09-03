@@ -119,9 +119,12 @@ describe("getPaymentAggregates", () => {
     // Full refund counts its capture amount (25); the partial counts only
     // its running refunded total (20), never the whole capture.
     expect(usd.refunded).toBe(45);
-    // fees: 3 + 1.5 + 1 deducted, 1 reversed by the refund
-    expect(usd.fees).toBeCloseTo(4.5);
-    expect(usd.net).toBeCloseTo(235 - 45 - 4.5);
+    // fees: 3 + 1.5 + 1 deducted, 1 reversed by the refund.
+    // Exact, not approximate: these figures are rounded to minor units in
+    // SQL and again where they are combined, so a float artefact here is a
+    // bug the UI and the MCP tools would print verbatim.
+    expect(usd.fees).toBe(4.5);
+    expect(usd.net).toBe(235 - 45 - 4.5);
   });
 
   it("counts only currently-completed positive payments", async () => {
@@ -214,5 +217,34 @@ describe("payment kinds", () => {
     // lifecycle to advance.
     expect(await store.getOrderById("USD-1")).toBeNull();
     expect(await store.getOrderById("ORD-AUTH1")).not.toBeNull();
+  });
+});
+
+describe("money precision", () => {
+  it("reports sums to the cent instead of a float artefact", async () => {
+    const store = await storePromise;
+    // A currency of its own, so this dataset cannot disturb the counts the
+    // cases above assert. Every figure here is exact in decimal and none of
+    // them is exact in binary floating point: 0.1 + 0.2 is the textbook
+    // 0.30000000000000004, and 0.07 + 0.01 is 0.08000000000000002.
+    await store.insertPayment(
+      tx({ id: "GBP-1", amount: 0.1, currency: "GBP", fee: -0.07 }),
+    );
+    await store.insertPayment(
+      tx({ id: "GBP-2", amount: 0.2, currency: "GBP", fee: -0.01 }),
+    );
+
+    const { revenue } = await store.getPaymentAggregates();
+    const gbp = revenue.find((r) => r.currency === "GBP")!;
+
+    expect(gbp.gross).toBe(0.3);
+    expect(gbp.fees).toBe(0.08);
+    expect(gbp.refunded).toBe(0);
+    expect(gbp.net).toBe(0.22);
+
+    // The same guarantee on the per-customer figure the profile page shows.
+    const page = await store.getCustomerSummariesPage(50, 0);
+    const buyer = page.find((c) => c.email === "buyer@example.com")!;
+    expect(buyer.spend).toContainEqual({ currency: "GBP", total: 0.3 });
   });
 });
