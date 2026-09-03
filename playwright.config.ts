@@ -76,7 +76,7 @@ export default defineConfig({
       // These need their own servers (credentials / a forward target), so they
       // run under the projects below.
       testIgnore:
-        /(env-switch|webhook-forward-policy|webhook-forward-bypass|webhook-tunnel-verification|webhook-live-refused)\.spec\.ts/,
+        /(env-switch|setup-probe-mismatch|webhook-forward-policy|webhook-forward-bypass|webhook-tunnel-verification|webhook-live-refused)\.spec\.ts/,
     },
     {
       name: "switch",
@@ -84,7 +84,9 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${SWITCH_PORT}`,
       },
-      testMatch: /env-switch\.spec\.ts/,
+      // setup-probe-mismatch needs a server holding credentials that are NOT
+      // the ones typed into the wizard — this one's dummy id is exactly that.
+      testMatch: /(env-switch|setup-probe-mismatch)\.spec\.ts/,
     },
     {
       name: "forward",
