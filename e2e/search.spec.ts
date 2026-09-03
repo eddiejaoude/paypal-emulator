@@ -76,9 +76,9 @@ test.describe("Command palette", () => {
 
   test("an action fires a webhook that lands in the feed", async ({ page }) => {
     const EVENT = "PAYMENT.CAPTURE.COMPLETED";
-    const rows = page.getByRole("button", {
-      name: new RegExp(`Inspect ${EVENT.replace(/\./g, "\\.")} event`),
-    });
+    // Located by table row rather than by role: #102 re-roles these rows from
+    // button to row, and which of us lands first must not decide this test.
+    const rows = page.locator("tbody tr").filter({ hasText: EVENT });
 
     await page.goto("/dashboard/webhooks");
     const before = await rows.count();
