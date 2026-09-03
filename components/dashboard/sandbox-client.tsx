@@ -422,7 +422,7 @@ function OrdersSection() {
           Step 1 — Create order
         </p>
         <form onSubmit={handleCreate} className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Label htmlFor="sandbox-amount">Amount</Label>
               <Input
@@ -681,7 +681,7 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
             required
           />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <Label htmlFor="sandbox-given-name">First name</Label>
             <Input

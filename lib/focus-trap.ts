@@ -1,0 +1,57 @@
+/**
+ * The two primitives every modal surface in Studio needs: keeping Tab inside
+ * the dialog, and pinning the page behind it.
+ *
+ * Both were hand-copied into each dialog (the approval overlay's RouteModal,
+ * the webhook payload drawer, and now the navigation drawer), which is three
+ * copies of a contract that a screen-reader user notices immediately when one
+ * of them drifts. They live here as plain functions over plain values so the
+ * behaviour is unit-testable — the browser half of a `useEffect` is not.
+ */
+
+/**
+ * What a dialog's Tab cycle considers focusable. Deliberately the same list
+ * every dialog used before: interactive elements plus anything explicitly
+ * placed in the tab order.
+ */
+export const FOCUSABLE_SELECTOR =
+  'button, a[href], input, select, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The element Tab must wrap to, or `null` when the browser's own sequential
+ * order already keeps focus inside the dialog.
+ *
+ * Tab off the last focusable wraps to the first; Shift+Tab off the first wraps
+ * to the last. Anywhere in the middle needs no intervention, and an empty
+ * dialog has nowhere to send focus.
+ */
+export function nextTrapFocus<T>(
+  focusables: readonly T[],
+  active: T | null | undefined,
+  shift: boolean,
+): T | null {
+  if (focusables.length === 0) return null;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (shift) return active === first ? last : null;
+  return active === last ? first : null;
+}
+
+/** Just the part of `document.body` this needs — so a test can pass a double. */
+export interface ScrollLockTarget {
+  style: { overflow: string };
+}
+
+/**
+ * Stop the page behind a dialog from scrolling, and return the undo.
+ *
+ * The previous value is captured rather than assumed: restoring to `""` would
+ * silently drop an overflow set by something else.
+ */
+export function lockScroll(target: ScrollLockTarget): () => void {
+  const previous = target.style.overflow;
+  target.style.overflow = "hidden";
+  return () => {
+    target.style.overflow = previous;
+  };
+}

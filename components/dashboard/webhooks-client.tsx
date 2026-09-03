@@ -415,7 +415,7 @@ function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">{eventId}</p>
@@ -424,7 +424,7 @@ function EventDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close event details"
-              className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 sm:h-auto sm:w-auto sm:p-1.5"
             >
               <IconX />
             </button>
@@ -451,7 +451,7 @@ function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
-          className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+          className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">Loading event…</p>
@@ -460,7 +460,7 @@ function EventDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close event details"
-              className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 sm:h-auto sm:w-auto sm:p-1.5"
             >
               <IconX />
             </button>
@@ -485,7 +485,7 @@ function EventDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Webhook event ${event.type}`}
-        className="fixed right-0 top-0 z-50 flex h-full w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
+        className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -500,7 +500,7 @@ function EventDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close event details"
-            className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 sm:h-auto sm:w-auto sm:p-1.5"
           >
             <IconX />
           </button>
@@ -1050,7 +1050,7 @@ export function WebhooksClient({
 
   return (
     <>
-      <div className="flex flex-col gap-8 p-8">
+      <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
         {/* Page header */}
         <div className="flex items-start justify-between">
           <div>
@@ -1128,7 +1128,7 @@ export function WebhooksClient({
         )}
 
         {/* Stats */}
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
             <p className="text-xs text-zinc-400">Total Events</p>
             <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
@@ -1227,7 +1227,7 @@ export function WebhooksClient({
               </div>
               <div className="rounded-lg border border-zinc-800 bg-zinc-900">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[44rem] text-sm">
                     <thead>
                       <tr className="border-b border-zinc-800">
                         <th className="px-5 py-3.5 text-left font-medium text-zinc-400">

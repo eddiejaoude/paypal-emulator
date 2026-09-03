@@ -103,7 +103,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   const activePlanNames = activeSubscriptions.map((s) => s.planName);
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-zinc-400">
         <Link
@@ -322,7 +322,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[36rem] text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
@@ -421,7 +421,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[36rem] text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">

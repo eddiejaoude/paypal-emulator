@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
+import { NavDrawer } from "@/components/layout/nav-drawer";
 import type { ActivityItem } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -348,7 +349,14 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diffHrs / 24)}d ago`;
 }
 
-function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
+function ActivityFeed({
+  initialItems,
+  touch = false,
+}: {
+  initialItems: ActivityItem[];
+  /** Larger rows for the drawer — see SidebarPanel. */
+  touch?: boolean;
+}) {
   const [items, setItems] = useState<ActivityItem[]>(initialItems);
 
   // Adopt fresh server-rendered data when the layout re-renders with new items
@@ -394,7 +402,9 @@ function ActivityFeed({ initialItems }: { initialItems: ActivityItem[] }) {
               <Link
                 href={item.href}
                 title={item.title}
-                className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-zinc-900"
+                className={`group flex items-center gap-2.5 rounded-md px-2 transition-colors hover:bg-zinc-900 ${
+                  touch ? "py-2.5" : "py-1.5"
+                }`}
               >
                 <span
                   className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`}
@@ -432,7 +442,15 @@ interface SidebarProps {
   envTargetNeverSynced?: boolean;
 }
 
-export function Sidebar({
+/**
+ * Everything inside the rail: logo, nav, activity feed, footer. Rendered
+ * twice — once in the permanent desktop rail, once inside the narrow-viewport
+ * drawer — so the two can never drift apart.
+ *
+ * `touch` only grows the rows the drawer shows on a phone; the desktop rail
+ * always renders at its original density.
+ */
+function SidebarPanel({
   environment = "sandbox",
   credSet = 0,
   credTotal = 2,
@@ -440,11 +458,12 @@ export function Sidebar({
   envSwitchable = false,
   envLockReason,
   envTargetNeverSynced = false,
-}: SidebarProps) {
+  touch = false,
+}: SidebarProps & { touch?: boolean }) {
   const pathname = usePathname();
 
   return (
-    <aside className="flex h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950">
+    <>
       {/* Logo */}
       <div className="flex h-14 items-center gap-2.5 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded bg-zinc-800 border border-zinc-700">
@@ -489,7 +508,9 @@ export function Sidebar({
               <li key={href}>
                 <Link
                   href={href}
-                  className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors ${
+                  className={`flex items-center gap-2.5 rounded-md px-3 text-sm transition-colors ${
+                    touch ? "py-3" : "py-2"
+                  } ${
                     isActive
                       ? "bg-zinc-800 text-zinc-50"
                       : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
@@ -508,7 +529,7 @@ export function Sidebar({
 
       {/* Activity feed */}
       <div className="flex-1 overflow-y-auto">
-        <ActivityFeed initialItems={activityItems} />
+        <ActivityFeed initialItems={activityItems} touch={touch} />
       </div>
 
       {/* Footer */}
@@ -525,7 +546,9 @@ export function Sidebar({
         {/* Docs */}
         <Link
           href="/docs"
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
+          className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
+            touch ? "py-3" : "py-1.5"
+          }`}
         >
           <svg
             width="14"
@@ -556,7 +579,9 @@ export function Sidebar({
                 ? "Credentials incomplete — one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is missing"
                 : "No PayPal credentials — Studio runs offline against the built-in emulator. Add them in .env.local to go online."
           }
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
+          className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
+            touch ? "py-3" : "py-1.5"
+          }`}
         >
           <IconSettings />
           Settings
@@ -577,6 +602,25 @@ export function Sidebar({
           </span>
         </Link>
       </div>
-    </aside>
+    </>
+  );
+}
+
+/**
+ * The dashboard's navigation. From `md` up it is the permanent 14rem rail it
+ * has always been; below `md` that rail would eat more than half a 390px
+ * screen, so it is hidden and the same panel is reachable from the header's
+ * menu button as a drawer (#3).
+ */
+export function Sidebar(props: SidebarProps) {
+  return (
+    <>
+      <aside className="hidden h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950 md:flex">
+        <SidebarPanel {...props} />
+      </aside>
+      <NavDrawer>
+        <SidebarPanel {...props} touch />
+      </NavDrawer>
+    </>
   );
 }

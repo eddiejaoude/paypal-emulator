@@ -191,7 +191,7 @@ export function PaymentsClient({
   }
 
   return (
-    <div className="flex flex-col gap-6 p-8">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* Page header */}
       <div className="flex items-start justify-between">
         <div>
@@ -222,8 +222,11 @@ export function PaymentsClient({
 
       {/* Table */}
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        {/* @container: the expanded timeline below sizes itself to this
+            scroll port (100cqw) instead of the wide table, so it reads
+            without horizontal scrolling. */}
+        <div className="@container overflow-x-auto">
+          <table className="w-full min-w-[52rem] text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
                 <th className="w-8 px-3 py-3.5" />
@@ -286,7 +289,7 @@ export function PaymentsClient({
                           // transaction_id, and identical labels would make
                           // them indistinguishable to a screen reader.
                           aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, Studio row ${payment.id}`}
-                          className="rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                          className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
                         >
                           <IconChevron open={isOpen} />
                         </button>
@@ -403,13 +406,15 @@ export function PaymentsClient({
                     {isOpen && (
                       <tr className="bg-zinc-900/80">
                         <td colSpan={showActions ? 8 : 7} className="p-0">
-                          {payment.timeline.length > 0 ? (
-                            <PaymentTimeline events={payment.timeline} />
-                          ) : (
-                            <p className="px-5 py-4 text-xs text-zinc-400">
-                              No timeline events available.
-                            </p>
-                          )}
+                          <div className="sticky left-0 w-[100cqw]">
+                            {payment.timeline.length > 0 ? (
+                              <PaymentTimeline events={payment.timeline} />
+                            ) : (
+                              <p className="px-5 py-4 text-xs text-zinc-400">
+                                No timeline events available.
+                              </p>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     )}
