@@ -5,7 +5,7 @@
  */
 export default function AccountsLoading() {
   return (
-    <div className="flex flex-col gap-8 p-8" aria-busy="true">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8" aria-busy="true">
       <div>
         <div className="h-6 w-40 animate-pulse rounded bg-zinc-800" />
         <div className="mt-2 h-4 w-72 animate-pulse rounded bg-zinc-800/60" />

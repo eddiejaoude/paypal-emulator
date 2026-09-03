@@ -45,7 +45,7 @@ export default async function SubscriptionsPage() {
   const inactivePlans = plans.filter((p) => p.status === "INACTIVE");
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
@@ -142,7 +142,7 @@ export default async function SubscriptionsPage() {
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[44rem] text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">

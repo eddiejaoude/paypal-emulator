@@ -68,7 +68,7 @@ export default async function DisputesPage() {
   }));
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Disputes</h1>
@@ -105,7 +105,7 @@ export default async function DisputesPage() {
       {/* Table */}
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[44rem] text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
                 <th className="px-5 py-3.5 text-left font-medium text-zinc-400">

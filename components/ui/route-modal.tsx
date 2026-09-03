@@ -70,7 +70,7 @@ export function RouteModal({
   useEffect(() => () => router.refresh(), [router]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 sm:p-6">
       <div
         aria-hidden
         onClick={() => router.back()}
@@ -88,7 +88,7 @@ export function RouteModal({
           type="button"
           onClick={() => router.back()}
           aria-label="Close"
-          className="absolute -top-2 -right-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200"
+          className="absolute -top-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-zinc-200 sm:h-7 sm:w-7"
         >
           <svg
             width="10"

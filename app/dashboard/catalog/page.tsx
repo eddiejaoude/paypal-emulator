@@ -142,7 +142,7 @@ export default async function CatalogPage() {
   );
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -325,7 +325,7 @@ export default async function CatalogPage() {
               )}
 
               <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[44rem] text-sm">
                   <thead>
                     <tr className="border-b border-zinc-800 text-left text-zinc-400">
                       <th className="px-4 py-3 font-medium">Plan</th>

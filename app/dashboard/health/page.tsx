@@ -140,7 +140,7 @@ export default async function HealthPage() {
   const overallConfig = STATUS_CONFIG[overallStatus];
 
   return (
-    <div className="flex flex-col gap-6 p-8">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
@@ -172,7 +172,7 @@ export default async function HealthPage() {
       </div>
 
       {/* Summary bar */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-green-900/30 bg-green-950/10 px-5 py-4">
           <p className="text-xs text-zinc-400">Passing</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-green-400">

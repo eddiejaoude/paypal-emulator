@@ -127,7 +127,7 @@ export function ApproveButtons({
         type="button"
         onClick={handleApprove}
         disabled={isPending}
-        className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-wait disabled:opacity-60"
+        className="min-h-11 w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-wait disabled:opacity-60"
       >
         {isPending ? "Approving…" : "Approve payment"}
       </button>
@@ -135,7 +135,7 @@ export function ApproveButtons({
         type="button"
         onClick={handleCancel}
         disabled={isPending}
-        className="w-full rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-sm text-zinc-300 transition-colors hover:bg-zinc-700 disabled:opacity-60"
+        className="min-h-11 w-full rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-sm text-zinc-300 transition-colors hover:bg-zinc-700 disabled:opacity-60"
       >
         Cancel and return
       </button>

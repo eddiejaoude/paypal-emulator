@@ -99,7 +99,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   const showActions = offline || synced;
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-xs text-zinc-400">
         <Link

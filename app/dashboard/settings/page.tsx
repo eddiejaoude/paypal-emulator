@@ -242,7 +242,7 @@ export default async function SettingsPage() {
   ];
 
   return (
-    <div className="flex flex-col gap-6 p-8">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* ── Page header ───────────────────────────────────────────────── */}
       <div className="flex items-start justify-between">
         <div>
@@ -304,7 +304,7 @@ export default async function SettingsPage() {
         ))}
 
       {/* ── Status bar ────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
           <p className="text-xs text-zinc-400">Client ID</p>
           <p className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
@@ -349,9 +349,9 @@ export default async function SettingsPage() {
       </div>
 
       {/* ── Two-column main content ────────────────────────────────────── */}
-      <div className="grid grid-cols-5 gap-6 items-start">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
         {/* Left column — credentials detail + env snapshot + webhook config */}
-        <div className="col-span-3 flex flex-col gap-6">
+        <div className="flex flex-col gap-6 lg:col-span-3">
           {/* Credentials detail */}
           <section>
             <SectionLabel
@@ -448,7 +448,7 @@ export default async function SettingsPage() {
         </div>
 
         {/* Right column — webhook config + resources */}
-        <div className="col-span-2 flex flex-col gap-6">
+        <div className="flex flex-col gap-6 lg:col-span-2">
           {/* Webhook configuration */}
           <section>
             <SectionLabel

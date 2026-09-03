@@ -18,8 +18,11 @@ import type { BillingInterval } from "@/types";
 const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY"];
 const UNITS: BillingInterval[] = ["MONTH", "YEAR", "WEEK", "DAY"];
 
+// w-full + min-w-0: an <input> carries an intrinsic ~20-character width, so
+// two of them side by side (Type/Category, the billing row) held this form at
+// 410px and pushed it off a 390px screen.
 const INPUT =
-  "rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-200 focus:border-blue-500 focus:outline-none";
+  "w-full min-w-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-200 focus:border-blue-500 focus:outline-none";
 
 const REMOVE_BTN =
   "rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-400 hover:border-red-800 hover:text-red-400 disabled:opacity-30 disabled:hover:border-zinc-700 disabled:hover:text-zinc-500";
@@ -135,7 +138,7 @@ export function CatalogEditor({ catalog }: Props) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {/* ── Form ─────────────────────────────────────────── */}
-      <div className="flex flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <p className="text-xs text-zinc-400">
           Edit, add, or remove products and plans, then{" "}
           <span className="text-zinc-300">Save</span> to write{" "}
@@ -519,7 +522,10 @@ export function CatalogEditor({ catalog }: Props) {
       </div>
 
       {/* ── Code ─────────────────────────────────────────── */}
-      <div className="flex flex-col gap-2">
+      {/* min-w-0 on both columns: the generated code block's longest line is
+          ~600px and, without it, that min-content width sized the whole
+          single-column grid on a phone. */}
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs text-zinc-400">
             paypal.catalog.ts{" "}

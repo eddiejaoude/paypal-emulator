@@ -120,8 +120,11 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+      {/* @container: the expanded detail panel below sizes itself to this
+          scroll port (100cqw) instead of the wide table, so it reads without
+          horizontal scrolling. */}
+      <div className="@container overflow-x-auto">
+        <table className="w-full min-w-[48rem] text-sm">
           <thead>
             <tr className="border-b border-zinc-800">
               <th className="w-8 px-3 py-3.5" />
@@ -176,7 +179,7 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                         }}
                         aria-expanded={isOpen}
                         aria-label={`${isOpen ? "Collapse" : "Expand"} request ${log.method} ${log.path}`}
-                        className="rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                        className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
                       >
                         <IconChevron open={isOpen} />
                       </button>
@@ -218,7 +221,7 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                   {isOpen && (
                     <tr className="bg-zinc-900/80">
                       <td colSpan={7} className="p-0">
-                        <div className="space-y-4 px-5 pb-5 pt-3">
+                        <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3">
                           <section>
                             <div className="mb-1.5 flex items-center justify-between">
                               <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">

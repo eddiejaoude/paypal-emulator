@@ -149,7 +149,7 @@ export default async function SandboxPage({
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sandbox</h1>
@@ -325,7 +325,7 @@ export default async function SandboxPage({
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Magic Amounts — Failure Simulation
           </h2>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
@@ -394,7 +394,7 @@ export default async function SandboxPage({
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Test Card Numbers
           </h2>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
@@ -453,7 +453,7 @@ export default async function SandboxPage({
           <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Simulating Declines — Rejection Triggers
           </h2>
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
