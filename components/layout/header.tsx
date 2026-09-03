@@ -389,6 +389,8 @@ function TunnelToggle() {
     lastError: null,
     eventsSeen: 0,
     eventsForwarded: 0,
+    consecutiveFailures: 0,
+    backoffMs: 0,
   });
   const [isPending, startTransition] = useTransition();
   const [showDetails, setShowDetails] = useState(false);
@@ -620,11 +622,13 @@ function TunnelToggle() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-400" />
               </span>
-              {polling.lastError
-                ? "Polling — retrying"
-                : syncError
-                  ? "Polling — sync failed"
-                  : "Polling PayPal"}
+              {polling.backoffMs > 0
+                ? `Polling — retrying in ${Math.round(polling.backoffMs / 1000)}s`
+                : polling.lastError
+                  ? "Polling — retrying"
+                  : syncError
+                    ? "Polling — sync failed"
+                    : "Polling PayPal"}
             </>
           ) : reconnecting ? (
             <>
@@ -744,8 +748,12 @@ function TunnelToggle() {
             </div>
             {polling.lastError && (
               <p className="text-xs text-amber-400 break-words">
-                Last poll failed: {polling.lastError} — retrying on the next
-                tick.
+                Last poll failed: {polling.lastError} —{" "}
+                {polling.backoffMs > 0
+                  ? `backing off after ${polling.consecutiveFailures} consecutive ` +
+                    `failure${polling.consecutiveFailures === 1 ? "" : "s"}; ` +
+                    `next attempt in ${Math.round(polling.backoffMs / 1000)}s.`
+                  : "retrying on the next tick."}
               </p>
             )}
             {syncError && (

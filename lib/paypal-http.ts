@@ -30,6 +30,13 @@ export class PayPalApiError extends Error {
   readonly path: string;
   /** PayPal's correlation id (paypal-debug-id header), for support tickets. */
   readonly debugId: string | null;
+  /**
+   * The Retry-After the response carried, in ms — null when there was none.
+   * Callers that poll on their own schedule (lib/poller.ts) need to see it:
+   * the retries below are bounded by MAX_RETRY_DELAY_MS, so a rate limit
+   * that outlives them has to be respected one level up.
+   */
+  readonly retryAfterMs: number | null;
 
   constructor(args: {
     method: PayPalHttpMethod;
@@ -37,6 +44,7 @@ export class PayPalApiError extends Error {
     status: number | null;
     body: unknown;
     debugId: string | null;
+    retryAfterMs?: number | null;
     detail?: string;
   }) {
     const summary =
@@ -57,6 +65,7 @@ export class PayPalApiError extends Error {
     this.method = args.method;
     this.path = args.path;
     this.debugId = args.debugId;
+    this.retryAfterMs = args.retryAfterMs ?? null;
   }
 
   /** The error body as a display string (raw text or serialized JSON). */
@@ -131,11 +140,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** The response's Retry-After in ms, when it carried a usable one. */
+function retryAfterMs(res: Response | null): number | null {
+  const seconds = Number(res?.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
 function retryDelayMs(attempt: number, res: Response | null): number {
-  const retryAfter = Number(res?.headers.get("retry-after"));
-  if (Number.isFinite(retryAfter) && retryAfter > 0) {
-    return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
-  }
+  const advised = retryAfterMs(res);
+  if (advised !== null) return Math.min(advised, MAX_RETRY_DELAY_MS);
   return Math.min(300 * 2 ** attempt, MAX_RETRY_DELAY_MS);
 }
 
@@ -257,6 +270,9 @@ export async function paypalRequest<T = unknown>(
       status: res.status,
       body: data,
       debugId,
+      // Carried out to the caller: poll mode backs off on its own clock and
+      // must not retry sooner than PayPal asked.
+      retryAfterMs: retryAfterMs(res),
     });
 
     if (RETRYABLE_STATUSES.has(res.status) && attempt < retries) {

@@ -1,5 +1,11 @@
 import { createHash, createHmac } from "node:crypto";
-import { test, expect } from "@playwright/test";
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
+import { FAKE_PAYPAL_URL, SINK_URL, TUNNEL_PORT } from "./support/ports";
 
 /**
  * Poll-mode relay: the relay mode dropdown on the tunnel chip, the honest
@@ -145,5 +151,246 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     // Routed to the mode's real target (the emulator offline) — Studio's
     // poll-verification branch must not have answered it.
     expect(res.headers()["x-studio-verified-by"]).toBeUndefined();
+  });
+});
+
+/**
+ * The relay ENGINE — paging, the persisted cursor, and the failure backoff.
+ *
+ * It needs credentials and a PayPal whose answers a test can choose, neither
+ * of which the offline server this project runs against has. These tests
+ * therefore drive the credentialed server by ABSOLUTE url (Playwright boots
+ * every webServer before any project starts, see playwright.config.ts) and
+ * read the far end from the same fake PayPal and recording sink the tunnel
+ * spec uses — the assertions are made on what PayPal was ASKED and what the
+ * app RECEIVED, never on Studio's account of itself.
+ */
+const CREDENTIALED = `http://localhost:${TUNNEL_PORT}`;
+
+interface PollRequest {
+  startTime: string | null;
+  pageSize: string | null;
+  indexId: string | null;
+  moveTo: string | null;
+}
+
+test.describe("Relay engine: paging, cursor and backoff", () => {
+  /** Queue what webhooks-events answers with, and reset its request log. */
+  async function queueEvents(
+    request: APIRequestContext,
+    events: unknown[],
+    failWith?: { status: number; retryAfter?: number },
+  ): Promise<void> {
+    const res = await request.post(`${FAKE_PAYPAL_URL}/_events`, {
+      data: failWith ? { events, failWith } : { events },
+    });
+    expect(res.ok()).toBe(true);
+  }
+
+  /** Every webhooks-events request PayPal received, in order. */
+  async function pollsReceived(
+    request: APIRequestContext,
+  ): Promise<PollRequest[]> {
+    const res = await request.get(`${FAKE_PAYPAL_URL}/_polls`);
+    return (await res.json()) as PollRequest[];
+  }
+
+  /** Ids of the polled deliveries the app received, in arrival order. */
+  async function polledIds(
+    request: APIRequestContext,
+    prefix: string,
+  ): Promise<string[]> {
+    const res = await request.get(`${SINK_URL}/_received`);
+    const inbox = (await res.json()) as Array<{
+      headers: Record<string, string>;
+      body: string;
+    }>;
+    const ids: string[] = [];
+    for (const delivery of inbox) {
+      if (delivery.headers["x-studio-source"] !== "poll") continue;
+      let id: unknown;
+      try {
+        const parsed: unknown = JSON.parse(delivery.body);
+        id =
+          parsed && typeof parsed === "object"
+            ? Reflect.get(parsed, "id")
+            : null;
+      } catch {
+        continue;
+      }
+      if (typeof id === "string" && id.startsWith(prefix)) ids.push(id);
+    }
+    return ids;
+  }
+
+  const runningChip = (page: Page) =>
+    page.getByRole("button", { name: /Polling PayPal|Polling —/ });
+
+  /**
+   * Whether a relay is running, once the chip has restored the SERVER's
+   * state. The first render always paints the idle chip and swaps it out when
+   * the status round-trip lands, so "no running chip yet" has to be waited
+   * out rather than read straight after load.
+   */
+  async function relayRunning(page: Page): Promise<boolean> {
+    return runningChip(page)
+      .waitFor({ state: "visible", timeout: 10_000 })
+      .then(() => true)
+      .catch(() => false);
+  }
+
+  async function startPolling(page: Page): Promise<void> {
+    await page.goto(`${CREDENTIALED}/dashboard`);
+    await expect(
+      page.getByRole("button", { name: "Choose webhook relay mode" }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Choose webhook relay mode" })
+      .click();
+    await page
+      .getByRole("menu", { name: "Webhook relay mode" })
+      .getByRole("menuitem", { name: /Poll PayPal/ })
+      .click();
+    await expect(runningChip(page)).toBeVisible({ timeout: 30_000 });
+  }
+
+  async function stopPolling(page: Page): Promise<void> {
+    await runningChip(page).click();
+    await page.getByRole("button", { name: "Stop polling" }).click();
+    await expect(runningChip(page)).toHaveCount(0);
+  }
+
+  // A relay left running would keep polling behind every later spec.
+  test.afterEach(async ({ page, request }) => {
+    await queueEvents(request, []);
+    await page.goto(`${CREDENTIALED}/dashboard`);
+    if (await relayRunning(page)) await stopPolling(page);
+  });
+
+  test("relays a 120-event window in full, following every next link", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // 120 events inside the poller's window at page_size=50: three pages,
+    // reachable only by following links[rel="next"] twice.
+    const run = `WH-PAGED-${Date.now()}`;
+    const base = Date.now() - 30_000;
+    const events = Array.from({ length: 120 }, (_unused, i) => ({
+      id: `${run}-${String(i).padStart(3, "0")}`,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      create_time: new Date(base + i * 100).toISOString(),
+      resource_type: "capture",
+      resource: { id: `CAP-${run}-${i}`, status: "COMPLETED" },
+    }));
+    await queueEvents(request, events);
+
+    await startPolling(page);
+
+    // Every event reaches the app — the whole point: at one page the relay
+    // would stop at 50 and never come back for the rest.
+    await expect
+      .poll(async () => (await polledIds(request, run)).length, {
+        timeout: 60_000,
+      })
+      .toBe(120);
+
+    // ...in creation order, across the page boundaries.
+    expect(await polledIds(request, run)).toEqual(events.map((e) => e.id));
+
+    // Three requests: the built window, then two `next` hops carrying
+    // PayPal's own paging cursor.
+    const polls = await pollsReceived(request);
+    expect(polls.slice(0, 3)).toEqual([
+      expect.objectContaining({ pageSize: "50", indexId: null, moveTo: null }),
+      expect.objectContaining({
+        pageSize: "50",
+        indexId: "50",
+        moveTo: "next",
+      }),
+      expect.objectContaining({
+        pageSize: "50",
+        indexId: "100",
+        moveTo: "next",
+      }),
+    ]);
+    expect(polls[0].startTime).not.toBeNull();
+  });
+
+  test("a restart resumes from the persisted cursor, not from now", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const run = `WH-CURSOR-${Date.now()}`;
+    await queueEvents(request, [
+      {
+        id: run,
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        create_time: new Date().toISOString(),
+        resource_type: "capture",
+        resource: { id: `CAP-${run}`, status: "COMPLETED" },
+      },
+    ]);
+
+    await startPolling(page);
+    await expect
+      .poll(async () => (await polledIds(request, run)).length, {
+        timeout: 30_000,
+      })
+      .toBe(1);
+    await stopPolling(page);
+    const stoppedAt = Date.now();
+
+    // Studio is "down" for a few seconds — long enough that resuming from
+    // the cursor is distinguishable from restarting at "now".
+    await queueEvents(request, []);
+    await page.waitForTimeout(6_000);
+    await startPolling(page);
+    await expect
+      .poll(async () => (await pollsReceived(request)).length, {
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0);
+
+    // The resumed window starts at the persisted watermark (which cannot be
+    // newer than the moment polling stopped) minus the 60s overlap. A cursor
+    // that reset to "now" would have asked for stoppedAt − 54s or later, and
+    // silently skipped everything created while Studio was down.
+    const resumed = (await pollsReceived(request))[0];
+    expect(Date.parse(String(resumed.startTime))).toBeLessThanOrEqual(
+      stoppedAt - 60_000,
+    );
+  });
+
+  test("a 429 backs the relay off, and the chip says how long", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // Sustained rate limiting: the list refuses every request, Retry-After
+    // included, exactly as PayPal does it.
+    await queueEvents(request, [], { status: 429, retryAfter: 1 });
+
+    await startPolling(page);
+
+    // The chip stops implying the configured interval still applies and
+    // names the wait instead. (How the delay is computed — doubling from the
+    // interval, capped, Retry-After honoured — is pinned in
+    // tests/unit/poller.test.ts; what matters here is that it reaches the UI
+    // rather than being invisible state.)
+    const backingOff = page.getByRole("button", {
+      name: /Polling — retrying in \d+s/,
+    });
+    await expect(backingOff).toBeVisible({ timeout: 30_000 });
+
+    await backingOff.click();
+    await expect(
+      page.getByText(/backing off after \d+ consecutive failure/),
+    ).toBeVisible();
+    await expect(page.getByText(/next attempt in \d+s/)).toBeVisible();
+    await expect(
+      page.getByText(/RATE_LIMIT_REACHED|429/).first(),
+    ).toBeVisible();
   });
 });
