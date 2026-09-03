@@ -3,6 +3,8 @@ import { offlinePlanId } from "@/lib/catalog/ids";
 import { CatalogApply } from "@/components/dashboard/catalog-apply";
 import { CatalogEditor } from "@/components/dashboard/catalog-editor";
 import { fmtCurrency } from "@/lib/format";
+import { catalogTargetLabel } from "@/lib/catalog/present";
+import type { StudioMode } from "@/lib/env";
 import type { NormalizedPlan } from "@/lib/catalog/schema";
 import type { Change } from "@/lib/catalog/diff";
 
@@ -13,29 +15,37 @@ function intervalLabel(unit: string, count: number) {
   return count === 1 ? `every ${u}` : `every ${count} ${u}s`;
 }
 
+/**
+ * The one-line verdict, naming the environment Apply targets. Apply works
+ * against the emulator AND a real sandbox, so every line here says which —
+ * "in sync" means nothing without knowing what with.
+ */
 function StatusBanner({
   status,
   counts,
+  mode,
 }: {
   status: string;
   counts?: { create: number; update: number; blocked: number };
+  mode: StudioMode;
 }) {
+  const target = catalogTargetLabel(mode);
   const map: Record<string, { cls: string; text: string }> = {
     "in-sync": {
       cls: "border-green-900/60 bg-green-950/30 text-green-400",
-      text: "In sync with the offline emulator.",
+      text: `In sync with ${target}.`,
     },
     drift: {
       cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
-      text: `Drifted — ${counts?.create ?? 0} to create, ${counts?.update ?? 0} to change. Apply to reconcile.`,
+      text: `Drifted from ${target} — ${counts?.create ?? 0} to create, ${counts?.update ?? 0} to change. Apply to reconcile.`,
     },
     "never-applied": {
       cls: "border-blue-900/60 bg-blue-950/30 text-blue-400",
-      text: "Not applied to the offline emulator yet.",
+      text: `Not applied to ${target} yet.`,
     },
     blocked: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
-      text: "An immutable change needs a revision before it can be applied (a later phase).",
+      text: `An immutable change needs a revision before it can be applied to ${target} (a later phase).`,
     },
     "unsupported-env": {
       cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
@@ -47,7 +57,7 @@ function StatusBanner({
     },
     error: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
-      text: "Couldn't read the environment's catalog state.",
+      text: `Couldn't read what ${target} currently has.`,
     },
   };
   const s = map[status] ?? map["never-applied"];
@@ -62,6 +72,8 @@ const CHANGE_STYLE: Record<string, { sym: string; cls: string }> = {
   "product-create": { sym: "+", cls: "text-green-400" },
   "plan-create": { sym: "+", cls: "text-green-400" },
   "plan-price-update": { sym: "~", cls: "text-blue-400" },
+  "plan-update": { sym: "~", cls: "text-blue-400" },
+  "plan-activate": { sym: "↻", cls: "text-amber-400" },
   "plan-immutable-block": { sym: "✗", cls: "text-red-400" },
 };
 
@@ -145,10 +157,28 @@ export default async function CatalogPage() {
             .
           </p>
         </div>
-        {canManage && !hasError && <CatalogApply status={view.status} />}
+        {canManage && !hasError && (
+          <CatalogApply status={view.status} mode={view.mode} />
+        )}
       </div>
 
-      <StatusBanner status={view.status} counts={view.diff?.summary} />
+      {/* The catalog on this page is NOT the file on disk — say so loudly.
+          Everything below (the diff, Apply, the editor's starting point) would
+          otherwise describe a build-time copy while the developer reads their
+          own edited file. */}
+      {view.sourceError && (
+        <div className="rounded-md border border-amber-900/60 bg-amber-950/30 px-4 py-2.5 text-sm text-amber-400">
+          Showing the compiled catalog — paypal.catalog.ts could not be
+          evaluated:{" "}
+          <span className="font-mono text-amber-300">{view.sourceError}</span>
+        </div>
+      )}
+
+      <StatusBanner
+        status={view.status}
+        counts={view.diff?.summary}
+        mode={view.mode}
+      />
 
       {hasError ? (
         <div className="rounded-lg border border-red-900/50 bg-red-950/20 p-4 font-mono text-sm text-red-300">

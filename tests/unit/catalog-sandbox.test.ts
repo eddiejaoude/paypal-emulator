@@ -17,11 +17,13 @@ const h = vi.hoisted(() => ({
   plans: [] as Array<{
     id: string;
     name: string;
+    description: string;
     status: string;
     price: number;
     currency: string;
     interval: string;
     intervalCount: number;
+    productId: string;
     trial?: { days: number; price: number };
   }>,
   seq: { n: 0 },
@@ -30,6 +32,15 @@ const h = vi.hoisted(() => ({
   hiddenFromList: new Set<string>(),
   // When > 0, createPayPalPlan succeeds this many times then throws.
   failAfterCreates: { n: Infinity },
+  // Every PayPal-Request-Id apply sent, per call — a create that doesn't pass
+  // a derived one can duplicate a plan across separate applies.
+  requestIds: [] as string[],
+  // Calls to the two endpoints added for name/description and status drift.
+  patched: [] as Array<{
+    id: string;
+    fields: Array<{ field: string; to: string }>;
+  }>,
+  activated: [] as string[],
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -50,7 +61,9 @@ vi.mock("@/lib/paypal-api", () => ({
   createPayPalProduct: async (
     _t: string,
     input: { id: string; name: string },
+    requestId?: string,
   ) => {
+    h.requestIds.push(String(requestId));
     h.products.push({ id: input.id, name: input.name });
     return { id: input.id };
   },
@@ -58,27 +71,33 @@ vi.mock("@/lib/paypal-api", () => ({
     _t: string,
     input: {
       name: string;
+      description: string;
+      productId: string;
       price: number;
       currency: string;
       interval: string;
       intervalCount: number;
       trial?: { days: number; price: number };
     },
+    requestId?: string,
   ) => {
     if (h.failAfterCreates.n <= 0) {
       throw new Error("simulated network failure mid-apply");
     }
     h.failAfterCreates.n--;
+    h.requestIds.push(String(requestId));
     // PayPal assigns the id and ignores any we send — the crux of Phase 3.
     const id = `P-SBX-${++h.seq.n}`;
     h.plans.push({
       id,
       name: input.name,
+      description: input.description,
       status: "ACTIVE",
       price: input.price,
       currency: input.currency,
       interval: input.interval,
       intervalCount: input.intervalCount,
+      productId: input.productId,
       ...(input.trial ? { trial: input.trial } : {}),
     });
     return { id };
@@ -90,6 +109,21 @@ vi.mock("@/lib/paypal-api", () => ({
   ) => {
     const p = h.plans.find((x) => x.id === planId);
     if (p) p.price = opts.price;
+  },
+  updatePayPalPlanDetails: async (
+    _t: string,
+    planId: string,
+    fields: Array<{ field: "name" | "description"; to: string }>,
+  ) => {
+    h.patched.push({ id: planId, fields });
+    const p = h.plans.find((x) => x.id === planId);
+    if (!p) return;
+    for (const f of fields) p[f.field] = f.to;
+  },
+  activatePayPalPlan: async (_t: string, planId: string) => {
+    h.activated.push(planId);
+    const p = h.plans.find((x) => x.id === planId);
+    if (p) p.status = "ACTIVE";
   },
 }));
 
@@ -126,6 +160,90 @@ describe("sandbox apply (mocked PayPal)", () => {
       // A PayPal-assigned id, not our deterministic offline id.
       expect(id).toMatch(/^P-SBX-/);
     }
+  });
+
+  it("sends a DERIVED PayPal-Request-Id on every create", async () => {
+    // A random per-call key only dedupes retries inside one apply. These keys
+    // are derived from the logical identity, so a create whose id never
+    // reached the lockfile is replayed — not duplicated — by the next apply.
+    expect(h.requestIds).toContain("catalog:product:STUDIO_PRO");
+    for (const p of desired.plans) {
+      expect(h.requestIds).toContain(`catalog:plan:${p.key}`);
+    }
+    // No random ids: every create carried one.
+    expect(h.requestIds).not.toContain("undefined");
+  });
+
+  it("a rename patches the plan in place and keeps the id", async () => {
+    const p = desired.plans[0];
+    const lock = await readLockfile();
+    const id = getPlanId(lock, "sandbox", p.key)!;
+    h.patched.length = 0;
+
+    // Drift: somebody renamed the plan (and cleared its description) in the
+    // PayPal dashboard.
+    const livePlan = h.plans.find((x) => x.id === id)!;
+    livePlan.name = "Renamed in the dashboard";
+    livePlan.description = "edited too";
+
+    const { diff } = await planCatalog();
+    const change = diff.changes.find((c) => c.kind === "plan-update")!;
+    expect(change.id).toBe(id);
+
+    const res = await applyCatalog();
+    expect(
+      res.applied.some((a) => a.action === "update-details" && a.id === id),
+    ).toBe(true);
+    expect(h.patched).toEqual([
+      {
+        id,
+        fields: [
+          { field: "name", from: "Renamed in the dashboard", to: p.name },
+          { field: "description", from: "edited too", to: p.description },
+        ],
+      },
+    ]);
+    expect(livePlan.name).toBe(p.name);
+    // Reconciled, and now in sync.
+    expect(hasPendingWork((await planCatalog()).diff)).toBe(false);
+  });
+
+  it("reactivates a plan PayPal no longer holds as ACTIVE", async () => {
+    const p = desired.plans[0];
+    const lock = await readLockfile();
+    const id = getPlanId(lock, "sandbox", p.key)!;
+    h.activated.length = 0;
+
+    h.plans.find((x) => x.id === id)!.status = "INACTIVE";
+
+    const { diff } = await planCatalog();
+    expect(diff.changes.some((c) => c.kind === "plan-activate")).toBe(true);
+
+    const res = await applyCatalog();
+    expect(
+      res.applied.some((a) => a.action === "activate-plan" && a.id === id),
+    ).toBe(true);
+    expect(h.activated).toEqual([id]);
+    expect(h.plans.find((x) => x.id === id)!.status).toBe("ACTIVE");
+    // Same id — no plan was recreated to fix a status.
+    const lockAfter = await readLockfile();
+    expect(getPlanId(lockAfter, "sandbox", p.key)).toBe(id);
+  });
+
+  it("refuses to apply anything when a plan was moved to another product", async () => {
+    const p = desired.plans[0];
+    const lock = await readLockfile();
+    const id = getPlanId(lock, "sandbox", p.key)!;
+    const livePlan = h.plans.find((x) => x.id === id)!;
+    livePlan.productId = "LEGACY_PRODUCT";
+    h.patched.length = 0;
+
+    const res = await applyCatalog();
+    expect(res.blocked).toBe(true);
+    expect(res.applied).toHaveLength(0);
+    expect(h.patched).toHaveLength(0);
+
+    livePlan.productId = p.productId;
   });
 
   it("resolves a logical key to the captured id", async () => {

@@ -8,19 +8,18 @@
  *
  * The requested env must match the mode Studio is running in — Studio decides
  * its mode from credentials + the persisted data source (lib/env), and this
- * route never overrides that. Phase 1 supports offline only.
+ * route never overrides that.
+ *
+ * Every verb, including GET, passes the same local-control gate the MCP
+ * endpoint uses (loopback Host + loopback-or-absent Origin): `apply` mutates a
+ * real sandbox, and `status`/`plan` report what a developer's account holds.
  */
 
 import { NextResponse } from "next/server";
 import { getMode } from "@/lib/env";
-import { isCrossOriginBlocked } from "@/lib/request-origin";
-import {
-  planCatalog,
-  applyCatalog,
-  CatalogEnvError,
-} from "@/lib/catalog/apply";
-import { hasPendingWork } from "@/lib/catalog/diff";
-import { CatalogError } from "@/lib/catalog/schema";
+import { forbiddenLocalControl } from "@/lib/request-origin";
+import { planCatalog, applyCatalog } from "@/lib/catalog/apply";
+import { summarizeDiff, catalogErrorMessage } from "@/lib/catalog/present";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -29,21 +28,6 @@ type Ctx = { params: Promise<{ action: string }> };
 
 function errorBody(name: string, message: string, status: number) {
   return NextResponse.json({ name, message }, { status });
-}
-
-/**
- * CSRF guard for the mutating actions. Uses the shared loopback-allowlist guard
- * (lib/request-origin) — a fixed allowlist that resists DNS-rebinding, rather
- * than an Origin-vs-Host comparison the attacker controls both sides of.
- * Non-browser clients (the catalog CLI, curl) send no Origin and pass.
- */
-function crossOriginBlock(req: Request): NextResponse | null {
-  if (!isCrossOriginBlocked(req)) return null;
-  return errorBody(
-    "CATALOG_FORBIDDEN_ORIGIN",
-    "Cross-origin requests to the catalog control endpoint are not allowed.",
-    403,
-  );
 }
 
 /** Reject when the CLI's `env` argument doesn't match Studio's running mode. */
@@ -62,34 +46,32 @@ async function envMismatch(
   return null;
 }
 
-export async function GET(req: Request, ctx: Ctx): Promise<NextResponse> {
+export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   const { action } = await ctx.params;
   if (action !== "status") {
     return errorBody("NOT_FOUND", `Unknown catalog action "${action}".`, 404);
   }
+  const forbidden = forbiddenLocalControl(req, "catalog control endpoint");
+  if (forbidden) return forbidden;
+
   const requested = new URL(req.url).searchParams.get("env");
   const mismatch = await envMismatch(requested);
   if (mismatch) return mismatch;
 
   try {
     const { mode, diff } = await planCatalog();
-    return NextResponse.json({
-      mode,
-      summary: diff.summary,
-      blocked: diff.blocked,
-      drift: hasPendingWork(diff),
-    });
+    return NextResponse.json({ mode, ...summarizeDiff(diff) });
   } catch (err) {
     return mapError(err);
   }
 }
 
-export async function POST(req: Request, ctx: Ctx): Promise<NextResponse> {
+export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   const { action } = await ctx.params;
   if (action !== "plan" && action !== "apply") {
     return errorBody("NOT_FOUND", `Unknown catalog action "${action}".`, 404);
   }
-  const forbidden = crossOriginBlock(req);
+  const forbidden = forbiddenLocalControl(req, "catalog control endpoint");
   if (forbidden) return forbidden;
 
   let requested: string | null = null;
@@ -105,23 +87,16 @@ export async function POST(req: Request, ctx: Ctx): Promise<NextResponse> {
   try {
     if (action === "plan") {
       const { mode, diff } = await planCatalog();
-      return NextResponse.json({
-        mode,
-        changes: diff.changes,
-        orphaned: diff.orphaned,
-        blocked: diff.blocked,
-        summary: diff.summary,
-        drift: hasPendingWork(diff),
-      });
+      return NextResponse.json({ mode, ...summarizeDiff(diff) });
     }
     const { mode, diff, applied, blocked } = await applyCatalog();
     return NextResponse.json({
       mode,
-      applied,
+      ...summarizeDiff(diff),
+      // Post-apply truth beats the pre-apply projection: `blocked` is what
+      // actually stopped the write, and `applied` is what it did.
       blocked,
-      changes: diff.changes,
-      orphaned: diff.orphaned,
-      summary: diff.summary,
+      applied,
     });
   } catch (err) {
     return mapError(err);
@@ -129,13 +104,6 @@ export async function POST(req: Request, ctx: Ctx): Promise<NextResponse> {
 }
 
 function mapError(err: unknown): NextResponse {
-  if (err instanceof CatalogError) {
-    // A problem in paypal.catalog.ts itself — fixable by the developer.
-    return errorBody("CATALOG_INVALID", err.message, 400);
-  }
-  if (err instanceof CatalogEnvError) {
-    return errorBody("CATALOG_ENV_UNSUPPORTED", err.message, 409);
-  }
-  const message = err instanceof Error ? err.message : String(err);
-  return errorBody("CATALOG_ERROR", message, 500);
+  const { name, message, status } = catalogErrorMessage(err);
+  return errorBody(name, message, status);
 }

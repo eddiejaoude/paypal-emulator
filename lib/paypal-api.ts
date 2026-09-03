@@ -474,16 +474,26 @@ export interface CreateProductInput {
   category: string;
 }
 
-/** Create a catalog product (POST /v1/catalogs/products). */
+/**
+ * Create a catalog product (POST /v1/catalogs/products).
+ *
+ * `requestId` is the PayPal-Request-Id. Catalog apply passes a DERIVED one
+ * (`catalog:product:<id>`) rather than letting paypalRequest mint a random
+ * key: if a create succeeds but its result never reaches us (a lost response,
+ * a crash before the lockfile write), the retry replays the same key and
+ * PayPal returns the original resource instead of a duplicate.
+ */
 export async function createPayPalProduct(
   token: string,
   input: CreateProductInput,
+  requestId?: string,
 ): Promise<{ id: string }> {
   const { data } = await paypalRequest<{ id: string }>(
     "/v1/catalogs/products",
     {
       method: "POST",
       token,
+      ...(requestId ? { requestId } : {}),
       jsonBody: {
         id: input.id,
         name: input.name,
@@ -573,14 +583,22 @@ export function regularCycleSequence(hasTrial: boolean): number {
   return hasTrial ? 2 : 1;
 }
 
-/** Create a billing plan (POST /v1/billing/plans). */
+/**
+ * Create a billing plan (POST /v1/billing/plans).
+ *
+ * `requestId` is the PayPal-Request-Id — catalog apply passes
+ * `catalog:plan:<planKey@CUR>`, so a create whose response is lost can never
+ * mint a second plan for the same logical key (see createPayPalProduct).
+ */
 export async function createPayPalPlan(
   token: string,
   input: CreatePlanInput,
+  requestId?: string,
 ): Promise<{ id: string }> {
   const { data } = await paypalRequest<{ id: string }>("/v1/billing/plans", {
     method: "POST",
     token,
+    ...(requestId ? { requestId } : {}),
     jsonBody: {
       ...(input.id ? { id: input.id } : {}),
       product_id: input.productId,
@@ -630,6 +648,50 @@ export async function updatePayPalPlanPricing(
   );
 }
 
+/**
+ * Update a plan's mutable metadata in place
+ * (PATCH /v1/billing/plans/{id}). 204 on success.
+ *
+ * PayPal's plan PATCH takes JSON-patch operations and accepts exactly four
+ * paths: /name, /description, /payment_preferences/* and /taxes/percentage.
+ * The catalog declares the first two, so those are the two this sends —
+ * `replace` per field, and only for the fields that actually moved, so a
+ * rename never rewrites a description the developer didn't touch.
+ */
+export async function updatePayPalPlanDetails(
+  token: string,
+  planId: string,
+  fields: Array<{ field: "name" | "description"; to: string }>,
+): Promise<void> {
+  if (fields.length === 0) return;
+  await paypalRequest(`/v1/billing/plans/${encodeURIComponent(planId)}`, {
+    method: "PATCH",
+    token,
+    jsonBody: fields.map((f) => ({
+      op: "replace",
+      path: `/${f.field}`,
+      value: f.to,
+    })),
+  });
+}
+
+/**
+ * Reactivate a plan (POST /v1/billing/plans/{id}/activate). 204 on success.
+ *
+ * A plan PayPal holds as INACTIVE takes no new subscriptions, so a catalog
+ * that declares it is drifted until this runs. Existing subscribers and the
+ * plan id are untouched — that's why apply reactivates rather than recreating.
+ */
+export async function activatePayPalPlan(
+  token: string,
+  planId: string,
+): Promise<void> {
+  await paypalRequest(
+    `/v1/billing/plans/${encodeURIComponent(planId)}/activate`,
+    { method: "POST", token },
+  );
+}
+
 /** Parse a raw API plan into the shape the diff engine compares. */
 function toLivePlan(p: PayPalPlan): LivePlan {
   const regular =
@@ -656,7 +718,12 @@ function toLivePlan(p: PayPalPlan): LivePlan {
   return {
     id: p.id,
     name: p.name,
-    status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+    // Only when PayPal reported one: an absent description is unknown, and
+    // the diff must not read "unknown" as "the developer cleared it".
+    ...(p.description !== undefined ? { description: p.description } : {}),
+    // The status verbatim, not narrowed to ACTIVE/INACTIVE: CREATED is a real
+    // third value, and the diff reports what PayPal actually holds.
+    status: p.status,
     price,
     currency,
     interval,

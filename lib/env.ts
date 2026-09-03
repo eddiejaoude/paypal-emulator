@@ -216,9 +216,15 @@ export function getApiBaseOverride(): string | null {
   return raw.replace(/\/+$/, "");
 }
 
-/** Log a given warning once per process, so a per-request check stays quiet. */
+/**
+ * Log a given warning once per process, so a per-request check stays quiet.
+ *
+ * Exported for the same reason the env checks below use it: a fallback the
+ * developer needs to know about (an ignored override, a catalog file that
+ * wouldn't evaluate) must say so exactly once, not on every render.
+ */
 const warned = new Set<string>();
-function warnOnce(key: string, message: string): void {
+export function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
   warned.add(key);
   console.warn(message);

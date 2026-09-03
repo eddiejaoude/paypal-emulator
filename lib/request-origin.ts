@@ -87,3 +87,44 @@ export function forbiddenOrigin(
     { status: 403 },
   );
 }
+
+/**
+ * Both gates a LOCAL CONTROL surface needs, in the order they must run.
+ * Returns a 403 `Response`, or null when the request may proceed.
+ *
+ * A control surface is one that drives Studio itself — the catalog endpoint
+ * that reconciles a real sandbox, the MCP endpoint that exposes every tool.
+ * They are unauthenticated, so two different senders have to be excluded and
+ * one Origin check can't do both:
+ *
+ *   1. Host must be loopback. The npm scripts bind `-H 127.0.0.1`, but a
+ *      custom start (`-H 0.0.0.0`, a container) would otherwise publish the
+ *      surface to the LAN — and a non-browser client sends no Origin, so the
+ *      Origin gate never sees it.
+ *   2. Origin, when present, must be loopback (see `isCrossOriginBlocked`) —
+ *      that's the drive-by browser page.
+ *
+ * `surface` names the endpoint in the message ("catalog control endpoint",
+ * "MCP endpoint"). Same `{ name, message }` body shape as `forbiddenOrigin`,
+ * with its own name for the Host refusal so a caller can tell which gate
+ * turned it away.
+ */
+export function forbiddenLocalControl(
+  req: Request,
+  surface: string,
+): Response | null {
+  const host = req.headers.get("host");
+  if (!host || !isLocalHostHeader(host)) {
+    return Response.json(
+      {
+        name: "STUDIO_FORBIDDEN_HOST",
+        message:
+          `The ${surface} only accepts requests addressed to localhost. ` +
+          "Studio binds 127.0.0.1; a request that arrived under any other " +
+          "host name came from off this machine.",
+      },
+      { status: 403 },
+    );
+  }
+  return forbiddenOrigin(req, surface);
+}

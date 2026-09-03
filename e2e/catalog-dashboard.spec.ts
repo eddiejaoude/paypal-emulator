@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 /**
  * The Catalog dashboard page: it browses the committed catalog, shows the
@@ -11,6 +12,10 @@ import { test, expect } from "@playwright/test";
  */
 
 const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";
+/** The throwaway catalog file this server saves to (playwright.config.ts). */
+const CATALOG_FILE = ".studio-e2e/paypal.catalog.generated.ts";
+/** The Apply button's label names the target environment (offline here). */
+const APPLY = "Apply to offline emulator";
 
 test.describe("Catalog dashboard", () => {
   test("browses the catalog and shows the generated code", async ({ page }) => {
@@ -31,7 +36,7 @@ test.describe("Catalog dashboard", () => {
     await page.goto("/dashboard/catalog");
 
     // Ensure applied: if the Apply button is present, click it.
-    const applyBtn = page.getByRole("button", { name: "Apply to offline" });
+    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
     if (await applyBtn.count()) {
       await applyBtn.click();
     }
@@ -44,7 +49,7 @@ test.describe("Catalog dashboard", () => {
     page,
   }) => {
     await page.goto("/dashboard/catalog");
-    const applyBtn = page.getByRole("button", { name: "Apply to offline" });
+    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
     if (await applyBtn.count()) {
       await applyBtn.click();
       await expect(
@@ -99,7 +104,7 @@ test.describe("Catalog dashboard", () => {
   }) => {
     // Make sure the plan exists first (apply if needed).
     await page.goto("/dashboard/catalog");
-    const applyBtn = page.getByRole("button", { name: "Apply to offline" });
+    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
     if (await applyBtn.count()) {
       await applyBtn.click();
       await expect(
@@ -127,15 +132,84 @@ test.describe("Catalog dashboard", () => {
 
     // The page now reports drift…
     await page.goto("/dashboard/catalog");
-    await expect(page.getByText(/Drifted —/)).toBeVisible();
+    await expect(
+      page.getByText(/Drifted from the offline emulator —/),
+    ).toBeVisible();
     await expect(
       page.getByText("update price of pro-monthly@USD"),
     ).toBeVisible();
 
     // …and applying clears it back to In sync.
-    await page.getByRole("button", { name: "Apply to offline" }).click();
+    await page.getByRole("button", { name: APPLY, exact: true }).click();
     await expect(
       page.getByText("In sync with the offline emulator."),
     ).toBeVisible();
+  });
+
+  test("a rename surfaces as drift, and Apply patches it back", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/catalog");
+    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
+    if (await applyBtn.count()) {
+      await applyBtn.click();
+      await expect(
+        page.getByText("In sync with the offline emulator."),
+      ).toBeVisible();
+    }
+
+    // Rename the plan in the environment — mutable, so this is drift.
+    const patch = await page.request.patch(
+      `/api/mock/v1/billing/plans/${MONTHLY_USD}`,
+      { data: [{ op: "replace", path: "/name", value: "Renamed elsewhere" }] },
+    );
+    expect(patch.status()).toBe(204);
+
+    await page.goto("/dashboard/catalog");
+    await expect(
+      page.getByText("update name of pro-monthly@USD"),
+    ).toBeVisible();
+    // The live table shows what the environment actually holds.
+    const renamedRow = page.getByRole("cell", { name: /Renamed elsewhere/ });
+    await expect(renamedRow).toBeVisible();
+
+    await page.getByRole("button", { name: APPLY, exact: true }).click();
+    await expect(
+      page.getByText("In sync with the offline emulator."),
+    ).toBeVisible();
+    await expect(renamedRow).toHaveCount(0);
+  });
+
+  test("says so when paypal.catalog.ts can't be evaluated", async ({
+    page,
+  }) => {
+    // The page must never serve the build-time catalog silently: everything on
+    // it — the diff, Apply, the editor's starting point — would then describe
+    // a file the developer isn't looking at.
+    const had = existsSync(CATALOG_FILE);
+    const original = had ? readFileSync(CATALOG_FILE, "utf8") : null;
+    writeFileSync(
+      CATALOG_FILE,
+      `import { defineCatalog } from "@/lib/catalog/schema";
+export default defineCatalog({ products: {}, plans: {} }) satisfies unknown;
+`,
+    );
+    try {
+      await page.goto("/dashboard/catalog");
+      await expect(
+        page.getByText(
+          /Showing the compiled catalog — paypal\.catalog\.ts could not be evaluated:/,
+        ),
+      ).toBeVisible();
+      // The committed catalog is what's shown, and it still works.
+      await expect(page.getByText("Pro — Monthly").first()).toBeVisible();
+    } finally {
+      if (original === null) rmSync(CATALOG_FILE, { force: true });
+      else writeFileSync(CATALOG_FILE, original);
+    }
+
+    // Restored: the notice is gone.
+    await page.goto("/dashboard/catalog");
+    await expect(page.getByText(/Showing the compiled catalog/)).toHaveCount(0);
   });
 });

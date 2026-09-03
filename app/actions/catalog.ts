@@ -1,18 +1,19 @@
 "use server";
 
 /**
- * Catalog-as-code Server Action — Apply the committed catalog to the current
- * environment from the dashboard. Same engine the CLI uses (lib/catalog/apply),
- * so the button and `npm run catalog:apply` do exactly the same thing.
+ * Catalog-as-code Server Actions — Apply the committed catalog to the current
+ * environment from the dashboard, and Save edits back to paypal.catalog.ts.
+ * Apply is the same engine the CLI uses (lib/catalog/apply), so the button and
+ * `npm run catalog:apply` do exactly the same thing.
  *
- * Phase 2 targets offline; applyCatalog throws for other modes and the error
- * is surfaced to the caller.
+ * Apply targets offline and sandbox; applyCatalog throws for live and the
+ * error is surfaced to the caller.
  */
 
 import { revalidatePath } from "next/cache";
 import { applyCatalog } from "@/lib/catalog/apply";
 import { saveCatalog } from "@/lib/catalog/save";
-import { CatalogError } from "@/lib/catalog/schema";
+import { catalogErrorMessage } from "@/lib/catalog/present";
 import type { AppliedChange } from "@/lib/catalog/apply";
 import type { CatalogInput } from "@/lib/catalog/schema";
 
@@ -30,13 +31,7 @@ export async function applyCatalogAction(): Promise<CatalogApplyActionResult> {
     revalidatePath("/dashboard", "layout");
     return { success: true, applied, blocked };
   } catch (err) {
-    const error =
-      err instanceof CatalogError
-        ? err.message
-        : err instanceof Error
-          ? err.message
-          : "Apply failed";
-    return { success: false, error };
+    return { success: false, error: catalogErrorMessage(err).message };
   }
 }
 
@@ -57,12 +52,6 @@ export async function saveCatalogAction(
     revalidatePath("/dashboard", "layout");
     return { success: true };
   } catch (err) {
-    const error =
-      err instanceof CatalogError
-        ? err.message
-        : err instanceof Error
-          ? err.message
-          : "Save failed";
-    return { success: false, error };
+    return { success: false, error: catalogErrorMessage(err).message };
   }
 }

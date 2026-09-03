@@ -570,15 +570,11 @@ export const TOOLS: McpTool[] = [
     inputSchema: NO_ARGS,
     handler: async () => {
       const { planCatalog } = await import("@/lib/catalog/apply");
-      const { hasPendingWork } = await import("@/lib/catalog/diff");
+      const { summarizeDiff } = await import("@/lib/catalog/present");
       const { mode, diff } = await planCatalog();
-      return {
-        mode,
-        summary: diff.summary,
-        drift: hasPendingWork(diff),
-        blocked: diff.blocked,
-        changes: diff.changes,
-      };
+      // Same projection the /api/catalog route answers with, so an agent and
+      // the CLI read identical fields.
+      return { mode, ...summarizeDiff(diff) };
     },
   },
   {

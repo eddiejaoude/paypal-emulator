@@ -18,6 +18,8 @@ import {
   setPaymentRefund,
   getSyncedPlans,
   setPlanPrice,
+  setPlanDetails,
+  setPlanStatus,
   getSubscribers,
   getSubscriberById,
   upsertSubscriber,
@@ -1169,9 +1171,9 @@ async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
 
 /**
  * Update a plan's pricing in place — POST /v1/billing/plans/{id}/update-pricing-schemes.
- * This is the one plan field PayPal lets you change after creation; catalog
- * apply uses it for a price edit so existing subscribers keep their captured
- * price while new signups get the new one. Real PayPal returns 204 No Content.
+ * Catalog apply uses it for a price edit so existing subscribers keep their
+ * captured price while new signups get the new one. Real PayPal returns 204
+ * No Content.
  */
 async function handleUpdatePlanPricing(
   id: string,
@@ -1203,6 +1205,99 @@ async function handleUpdatePlanPricing(
   }
 
   await setPlanPrice(id, Math.round(value * 100) / 100);
+  return { status: 204, body: null };
+}
+
+/**
+ * Patch a plan's mutable metadata — PATCH /v1/billing/plans/{id}.
+ *
+ * Real PayPal takes JSON-patch operations here and accepts four paths:
+ * /name, /description, /payment_preferences/* and /taxes/percentage. The
+ * catalog declares name and description, so those two are what this models;
+ * any other path is refused rather than silently accepted, so an integration
+ * can't learn a patch offline that a real 400 would reject.
+ *
+ * Plans only — the products PATCH is a separate endpoint the catalog doesn't
+ * use (a product's name and description are left alone after create).
+ */
+async function handlePatchPlan(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const plans = await getSyncedPlans().catch(() => []);
+  if (!plans.some((p) => p.id === id)) return notFound(`Plan ${id} not found`);
+
+  // The patch body is a JSON ARRAY, not an object — readBody hands arrays
+  // through unchanged.
+  const operations: unknown[] = Array.isArray(body) ? body : [];
+  if (operations.length === 0) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "A plan patch is a non-empty array of JSON-patch operations.",
+    );
+  }
+
+  const fields: { name?: string; description?: string } = {};
+  for (const raw of operations) {
+    const op = asObject(raw);
+    if (op.op !== "replace") {
+      return unprocessable(
+        "INVALID_PARAMETER_VALUE",
+        `Unsupported patch op "${String(op.op)}" — plan fields are replaced.`,
+      );
+    }
+    if (typeof op.value !== "string") {
+      return unprocessable(
+        "INVALID_PARAMETER_VALUE",
+        `Patch value for "${String(op.path)}" must be a string.`,
+      );
+    }
+    if (op.path === "/name") {
+      if (!op.value.trim()) {
+        return unprocessable(
+          "INVALID_PARAMETER_VALUE",
+          "name cannot be patched to an empty value.",
+        );
+      }
+      fields.name = op.value;
+    } else if (op.path === "/description") {
+      fields.description = op.value;
+    } else {
+      return unprocessable(
+        "INVALID_PATCH_PATH",
+        `Path "${String(op.path)}" is not patchable on a plan — PayPal ` +
+          "accepts /name and /description (plus payment_preferences and taxes, " +
+          "which Studio's emulator does not model).",
+      );
+    }
+  }
+
+  await setPlanDetails(id, fields);
+  return { status: 204, body: null };
+}
+
+/**
+ * Activate / deactivate a plan — POST /v1/billing/plans/{id}/activate and
+ * /deactivate. An INACTIVE plan takes no new subscriptions, which is what
+ * makes it drift for catalog apply; reactivating keeps the id and every
+ * existing subscriber. Real PayPal returns 204 No Content.
+ */
+async function handlePlanStatusAction(
+  id: string,
+  action: "activate" | "deactivate",
+): Promise<EmulatorResponse> {
+  const plans = await getSyncedPlans().catch(() => []);
+  const plan = plans.find((p) => p.id === id);
+  if (!plan) return notFound(`Plan ${id} not found`);
+
+  const target = action === "activate" ? "ACTIVE" : "INACTIVE";
+  if (plan.status === target) {
+    return unprocessable(
+      "PLAN_STATUS_INVALID",
+      `Plan ${id} is already ${target}.`,
+    );
+  }
+  await setPlanStatus(id, target);
   return { status: 204, body: null };
 }
 
@@ -1825,6 +1920,28 @@ export async function handleEmulatorRequest(
     segments[4] === "update-pricing-schemes"
   ) {
     return handleUpdatePlanPricing(segments[3], body);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 4
+  ) {
+    return handlePatchPlan(segments[3], body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 5 &&
+    (segments[4] === "activate" || segments[4] === "deactivate")
+  ) {
+    return handlePlanStatusAction(
+      segments[3],
+      segments[4] as "activate" | "deactivate",
+    );
   }
 
   // Catalog products

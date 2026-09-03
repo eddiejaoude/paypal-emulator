@@ -4,8 +4,8 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
  * Catalog-as-code, offline end to end: plan → apply → the plans and product
  * exist in the emulator → a subscription can be created against a *resolved*
  * plan id (proving the deterministic id the app would resolve is real) →
- * re-apply is idempotent → a dashboard-style price edit shows as drift and
- * re-applies.
+ * re-apply is idempotent → a dashboard-style price edit, rename, and
+ * deactivation each show as drift and re-apply in place.
  *
  * Runs against the sample paypal.catalog.ts (studio-pro + pro-monthly with a
  * 14-day trial in USD/EUR + pro-annual). Ids are deterministic offline, so
@@ -22,6 +22,9 @@ interface Change {
   id: string;
   from?: number;
   to?: number;
+  summary?: string;
+  liveStatus?: string;
+  fields?: Array<{ field: string; from: string; to: string }>;
 }
 interface PlanResponse {
   mode: string;
@@ -178,6 +181,137 @@ test.describe("catalog-as-code (offline)", () => {
       (c) => c.tenure_type === "REGULAR",
     )!;
     expect(regular.pricing_scheme?.fixed_price?.value).toBe("20.00");
+  });
+
+  test("a dashboard-style rename shows as drift, then PATCHes back", async ({
+    request,
+  }) => {
+    // Simulate somebody renaming the plan and editing its description in the
+    // PayPal dashboard — both are mutable, so this is drift, not a revision.
+    const patch = await request.patch(
+      `${MOCK}/v1/billing/plans/${ANNUAL_USD}`,
+      {
+        data: [
+          { op: "replace", path: "/name", value: "Pro — Yearly (renamed)" },
+          { op: "replace", path: "/description", value: "edited in PayPal" },
+        ],
+      },
+    );
+    expect(patch.status()).toBe(204);
+
+    const plan = (await post(request, "/api/catalog/plan", { env: "offline" }))
+      .body as PlanResponse;
+    const change = plan.changes.find(
+      (c) => c.kind === "plan-update" && c.key === "pro-annual@USD",
+    )!;
+    expect(change.fields?.map((f) => f.field)).toEqual(["name", "description"]);
+    expect(change.fields?.[0].from).toBe("Pro — Yearly (renamed)");
+    expect(plan.blocked).toBe(false);
+
+    const applied = (
+      await post(request, "/api/catalog/apply", { env: "offline" })
+    ).body as ApplyResponse;
+    expect(applied.applied).toContainEqual({
+      action: "update-details",
+      key: "pro-annual@USD",
+      id: ANNUAL_USD,
+    });
+
+    // The emulator now holds the committed name again — same plan id.
+    const plans = (await (
+      await request.get(`${MOCK}/v1/billing/plans`)
+    ).json()) as { plans: Array<{ id: string; name: string }> };
+    expect(plans.plans.find((p) => p.id === ANNUAL_USD)!.name).toBe(
+      "Pro — Annual",
+    );
+
+    const status = (await (
+      await request.get("/api/catalog/status?env=offline")
+    ).json()) as { drift: boolean };
+    expect(status.drift).toBe(false);
+  });
+
+  test("a plan deactivated in PayPal is drift, and apply reactivates it", async ({
+    request,
+  }) => {
+    const off = await request.post(
+      `${MOCK}/v1/billing/plans/${ANNUAL_USD}/deactivate`,
+      { data: {} },
+    );
+    expect(off.status()).toBe(204);
+
+    const plan = (await post(request, "/api/catalog/plan", { env: "offline" }))
+      .body as PlanResponse;
+    const change = plan.changes.find(
+      (c) => c.kind === "plan-activate" && c.key === "pro-annual@USD",
+    )!;
+    expect(change.liveStatus).toBe("INACTIVE");
+    expect(change.summary).toContain("activate plan pro-annual@USD");
+    expect(plan.drift).toBe(true);
+
+    const applied = (
+      await post(request, "/api/catalog/apply", { env: "offline" })
+    ).body as ApplyResponse;
+    expect(applied.applied).toContainEqual({
+      action: "activate-plan",
+      key: "pro-annual@USD",
+      id: ANNUAL_USD,
+    });
+
+    const plans = (await (
+      await request.get(`${MOCK}/v1/billing/plans`)
+    ).json()) as { plans: Array<{ id: string; status: string }> };
+    expect(plans.plans.find((p) => p.id === ANNUAL_USD)!.status).toBe("ACTIVE");
+  });
+
+  test("the emulator refuses a patch path PayPal doesn't allow", async ({
+    request,
+  }) => {
+    const patch = await request.patch(
+      `${MOCK}/v1/billing/plans/${MONTHLY_USD}`,
+      {
+        data: [{ op: "replace", path: "/product_id", value: "OTHER_PRODUCT" }],
+      },
+    );
+    expect(patch.status()).toBe(422);
+    const body: { details?: Array<{ issue: string }> } = await patch.json();
+    expect(body.details?.[0].issue).toBe("INVALID_PATCH_PATH");
+  });
+
+  test("the control endpoint refuses a cross-origin browser page", async ({
+    request,
+  }) => {
+    // A drive-by page can POST cross-origin without a preflight; CORS would
+    // only stop it READING the answer. GET is gated too — status and plan
+    // report what the developer's account holds.
+    for (const call of [
+      request.post("/api/catalog/apply", {
+        data: { env: "offline" },
+        headers: { origin: "https://evil.example.com" },
+      }),
+      request.get("/api/catalog/status?env=offline", {
+        headers: { origin: "https://evil.example.com" },
+      }),
+    ]) {
+      const res = await call;
+      expect(res.status()).toBe(403);
+      const body: { name?: string } = await res.json();
+      expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    }
+  });
+
+  test("a request addressed to anything but localhost never reaches it", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/catalog/status?env=offline", {
+      headers: { host: "studio.internal.example.com" },
+    });
+    // The tunnel host gate (proxy.ts) answers first with an empty 404, so the
+    // endpoint is unreachable off this machine no matter how Studio is bound.
+    // Its own Host refusal — the second layer, for a bind where that gate
+    // isn't in front — is unit-tested (tests/unit/local-control-gate.test.ts).
+    expect(res.status()).toBe(404);
+    expect(await res.text()).toBe("");
   });
 
   test("rejects an env that doesn't match Studio's mode", async ({
