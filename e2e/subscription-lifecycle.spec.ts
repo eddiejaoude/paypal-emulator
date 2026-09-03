@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { openSimulateMenu, simulate } from "./support/simulate";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -180,6 +181,49 @@ test.describe("Subscriptions page actions", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
   });
 
+  test("the simulations sit behind a real menu: arrows move, Escape returns focus", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(SARAH_ROW);
+    const trigger = row.getByRole("button", { name: "Simulate" });
+
+    await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // Collapsed, the row shows only what a real PayPal account can do.
+    await expect(row.getByRole("button", { name: "Renew now" })).toHaveCount(0);
+
+    const menu = await openSimulateMenu(row);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const items = menu.getByRole("menuitem");
+    await expect(items).toHaveText(["Renew now", "Renew ×3", "Fail payment"]);
+
+    // Opening hands focus to the menu, and the arrows walk it — including
+    // the wrap that makes the last item one key away from the first.
+    await expect(items.nth(0)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(items.nth(0)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(items.nth(2)).toBeFocused();
+
+    // Escape closes it and puts focus back where the keyboard user left it.
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    // Only the simulations moved: the real lifecycle stays on the row.
+    await expect(row.getByRole("button", { name: "Suspend" })).toBeVisible();
+    await expect(
+      row.getByRole("button", { name: "Change plan" }),
+    ).toBeVisible();
+    await expect(
+      row.getByRole("button", { name: "Cancel subscription" }),
+    ).toBeVisible();
+  });
+
   test("time-travel: renew advances the billing date, fail-payment suspends", async ({
     page,
   }) => {
@@ -191,14 +235,14 @@ test.describe("Subscriptions page actions", () => {
     // the webhook that fired, which is the whole reason the button exists.
     const announced = page.getByRole("status", { name: "Action updates" });
 
-    await row.getByRole("button", { name: "Renew now" }).click();
+    await simulate(row, "Renew now");
     await expect(billingCell).not.toHaveText(before);
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
     await expect(announced).toContainText("Renewal fired");
     await expect(announced).toContainText("PAYMENT.SALE.COMPLETED sent");
     await expect(announced).toContainText("next billing");
 
-    await row.getByRole("button", { name: "Fail payment" }).click();
+    await simulate(row, "Fail payment");
     await expect(row.getByText("SUSPENDED", { exact: true })).toBeVisible();
     // Two events in delivery order — the sequence being simulated.
     await expect(announced).toContainText(
@@ -229,7 +273,7 @@ test.describe("Subscriptions page actions", () => {
 
     const alerted = page.getByRole("alert", { name: "Action errors" });
     await expect(async () => {
-      await row.getByRole("button", { name: "Renew now" }).click();
+      await simulate(row, "Renew now");
       await expect(alerted).toContainText("Only ACTIVE subscriptions bill", {
         timeout: 2_000,
       });
@@ -274,7 +318,7 @@ test.describe("Subscriptions page actions", () => {
     }).toPass({ timeout: 10_000 });
     await row.getByRole("button", { name: "Keep" }).click();
 
-    await row.getByRole("button", { name: "Renew ×3" }).click();
+    await simulate(row, "Renew ×3");
     await expect(billingCell).not.toHaveText(beforeText, { timeout: 10_000 });
 
     const expected = new Date(beforeText);
@@ -290,13 +334,17 @@ test.describe("Subscriptions page actions", () => {
     const row = page.locator(SARAH_ROW);
 
     // First attempt backs out
-    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    await row
+      .getByRole("button", { name: "Cancel subscription", exact: true })
+      .click();
     await expect(row.getByText("Cancel — no undo?")).toBeVisible();
     await row.getByRole("button", { name: "Keep" }).click();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     // Confirmed cancel goes through and the row turns terminal
-    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    await row
+      .getByRole("button", { name: "Cancel subscription", exact: true })
+      .click();
     await row.getByRole("button", { name: "Yes, cancel" }).click();
     await expect(row.getByText("CANCELLED", { exact: true })).toBeVisible();
     await expect(row.getByText("cancelled", { exact: true })).toBeVisible();

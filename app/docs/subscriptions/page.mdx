@@ -26,7 +26,7 @@ All three lifecycle actions compose with [idempotency](/docs/failure-simulation)
 
 ## Trials
 
-Plans can carry a TRIAL billing cycle — one seeded plan has a 14-day free trial, and `POST /v1/billing/plans` accepts TRIAL + REGULAR `billing_cycles` so you can define your own. Subscribing to a trial plan activates **without a payment**: no `PAYMENT.SALE.COMPLETED` at activation, next billing set to the trial's end, and the subscriber shows a **TRIAL until …** tag. Two rehearsals matter and both are one click: **End trial** fires the _first real_ `PAYMENT.SALE.COMPLETED` at the plan's regular price (the trial-to-paid conversion), and **Fail payment** during the trial rehearses trial-end churn — `PAYMENT.FAILED` then `SUSPENDED`, with no money ever moved.
+Plans can carry a TRIAL billing cycle — one seeded plan has a 14-day free trial, and `POST /v1/billing/plans` accepts TRIAL + REGULAR `billing_cycles` so you can define your own. Subscribing to a trial plan activates **without a payment**: no `PAYMENT.SALE.COMPLETED` at activation, next billing set to the trial's end, and the subscriber shows a **TRIAL until …** tag. Two rehearsals matter and both sit in the row's Simulate menu: **End trial** fires the _first real_ `PAYMENT.SALE.COMPLETED` at the plan's regular price (the trial-to-paid conversion), and **Fail payment** during the trial rehearses trial-end churn — `PAYMENT.FAILED` then `SUSPENDED`, with no money ever moved.
 
 ## The renewal quirk every handler gets wrong
 
@@ -34,16 +34,16 @@ Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*
 
 ## Time-travel (offline)
 
-Real subscriptions live on real time; offline, the Subscriptions page gives every `ACTIVE` subscriber two simulation buttons:
+Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries a **Simulate ▾** menu holding the time-travel rehearsals — they fabricate the passage of time, so they sit apart from the lifecycle buttons that a real PayPal account also has:
 
 - **Renew now** — fires `PAYMENT.SALE.COMPLETED` (with `billing_agreement_id`, per the quirk above) and advances the next-billing date by one _plan interval_ — a weekly plan advances 7 days, an annual plan a year.
 - **Renew ×3** — three billing cycles in one click: `PAYMENT.SALE.COMPLETED` fires three times **in order**, each a distinct sale with its own id, and the next-billing date advances three plan intervals. Months of billing lifecycle — the stream your renewal handler accumulates in production — rehearsed in seconds.
 - **Fail payment** — simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` followed by `BILLING.SUBSCRIPTION.SUSPENDED`. (A failed payment alone does not suspend a subscription — PayPal retries per the plan's `payment_preferences` and only suspends when it gives up, which is exactly the event sequence your handler must cope with.)
 
-`APPROVAL_PENDING` subscribers get an **Approve** button — the buyer approval simulation — plus Cancel.
+`APPROVAL_PENDING` subscribers get an **Approve** button — the buyer approval simulation — plus Cancel subscription.
 
 ## Lifecycle actions from the table
 
-**Suspend**, **Reactivate**, and **Cancel** buttons appear per row, matched to status. Cancel takes a two-step confirm — on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
+**Suspend**, **Reactivate**, **Change plan** and **Cancel subscription** buttons appear per row, matched to status. Cancel takes a two-step confirm — on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
 
 > Want the whole arc in one click — activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [journey](/docs/journeys).

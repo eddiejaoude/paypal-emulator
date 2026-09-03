@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { openSimulateMenu, simulate } from "./support/simulate";
 
 /**
  * The SaaS-shaped emulator features: partial refunds, eCheck-style pending
@@ -60,14 +61,25 @@ test.describe("Trial cycles", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
     await expect(row.getByText(/TRIAL until/)).toBeVisible();
 
-    // In trial: the time-travel button is End trial, not Renew now
-    await expect(row.getByRole("button", { name: "End trial" })).toBeVisible();
-    await expect(row.getByRole("button", { name: "Renew now" })).toHaveCount(0);
+    // In trial the menu offers End trial, and no renewal at all
+    const menu = await openSimulateMenu(row);
+    await expect(
+      menu.getByRole("menuitem", { name: "End trial" }),
+    ).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Renew now" })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press("Escape");
 
     // Converting fires the FIRST real payment and clears the trial window
-    await row.getByRole("button", { name: "End trial" }).click();
+    await simulate(row, "End trial");
     await expect(row.getByText(/TRIAL until/)).toHaveCount(0);
-    await expect(row.getByRole("button", { name: "Renew now" })).toBeVisible();
+    await expect(
+      (await openSimulateMenu(row)).getByRole("menuitem", {
+        name: "Renew now",
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await page.goto("/dashboard/webhooks");
     await expect(
