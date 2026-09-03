@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
+import { readFileSync } from "node:fs";
 
 test.describe("Settings & subscriptions pages", () => {
   test("settings frames missing credentials as offline mode, not an error", async ({
@@ -101,5 +102,83 @@ test.describe("Settings & subscriptions pages", () => {
     expect(clip).toContain("curl -X POST");
     expect(clip).toContain("/v1/oauth2/token");
     expect(clip).toContain("grant_type=client_credentials");
+  });
+
+  /**
+   * The bundle's whole promise is "you can read it before you send it", so
+   * these drive the real preview and assert on the bytes it shows.
+   */
+  test("the diagnostic bundle is previewed in full, with its size", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Preview bundle" }).click();
+
+    const preview = page.locator("pre[data-diagnostic-bundle]");
+    await expect(preview).toBeVisible();
+
+    const json = (await preview.textContent()) ?? "";
+    expect(json).toContain('"schemaVersion": 1');
+    expect(json).toContain('"config"');
+    expect(json).toContain('"webhookDeliveries"');
+
+    // Presence flags only — the value of a set variable never appears.
+    expect(json).toContain('"PAYPAL_CLIENT_SECRET": false');
+
+    // Nothing credential- or person-shaped, from a Studio that has just
+    // served a page, seeded its samples and recorded its own API calls.
+    expect(json).not.toContain("Bearer ");
+    expect(json).not.toContain("client_secret");
+    expect(json).not.toContain("@email.com");
+    expect(json).not.toContain("rawBody");
+    expect(json).not.toContain("headers");
+
+    // The byte count is the file's size, next to the name it would be saved as.
+    await expect(
+      page.getByText(/paypal-studio-diagnostics-.*\.json · [\d,]+ bytes/),
+    ).toBeVisible();
+  });
+
+  test("cancel discards the preview without downloading", async ({ page }) => {
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Preview bundle" }).click();
+
+    const preview = page.locator("pre[data-diagnostic-bundle]");
+    await expect(preview).toBeVisible();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+
+    await expect(preview).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Download bundle" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Preview bundle" }),
+    ).toBeVisible();
+  });
+
+  test("download writes the previewed JSON to a named file", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Preview bundle" }).click();
+
+    const preview = page.locator("pre[data-diagnostic-bundle]");
+    await expect(preview).toBeVisible();
+    const shown = (await preview.textContent()) ?? "";
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download bundle" }).click();
+    const download = await downloadPromise;
+
+    expect(download.suggestedFilename()).toMatch(
+      /^paypal-studio-diagnostics-[\dT-]+Z\.json$/,
+    );
+
+    // What was saved is what was approved — same bytes, not a second build.
+    const path = await download.path();
+    const saved = readFileSync(path, "utf8");
+    expect(saved.trim()).toBe(shown.trim());
+    expect(JSON.parse(saved).schemaVersion).toBe(1);
   });
 });

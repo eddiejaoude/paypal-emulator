@@ -43,6 +43,24 @@ machine, by mode" below. Understanding both helps you judge what matters:
   both bodies. What survives is what makes the log useful — status, latency,
   `expires_in`, `scope`, PayPal's `debug_id`. Copy-as-curl reproduces the
   masked body, so a pasted command can never carry a real secret.
+- **The diagnostic bundle is allow-listed, and you approve it before it
+  exists as a file.** Settings → **Diagnostic bundle** exports Studio's
+  version and mode, a `true`/`false` presence flag per environment variable
+  (never a character of a value), the last 20 sync runs, the health-check
+  results, 50 API requests (method, path, status, duration, PayPal
+  `debug_id`) and 50 webhook deliveries (type, verification, origin, forward
+  outcome, attempt statuses and latencies). Raw bodies, headers, cookies,
+  credentials and payer identity have no field to travel in:
+  `redactBundle()` (`lib/diagnostics.ts`) builds a new object out of named
+  fields rather than filtering a copy, and every string that survives is then
+  scrubbed of anything token-, card- or email-shaped. Adversarial unit tests
+  plant secrets in each source table and assert none reach the output. The
+  bundle is previewed in full, byte count and all, before the download —
+  which is a local blob write; nothing is ever uploaded. Residual risk: the
+  fields that stay are still your data. A path can name an order id, a health
+  detail can name your forward URL, a sync error can quote an API message,
+  and the row counts describe your traffic — so treat a bundle as you would
+  a debug log, and read the preview before you paste it into a public issue.
 - **Poll mode exposes nothing.** The tunnel-free relay (polling PayPal's
   webhook-events API) makes outbound requests only — no public URL, no
   inbound surface at all. Polled forwards are signed with Studio's
