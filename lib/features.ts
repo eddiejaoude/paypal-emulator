@@ -441,6 +441,13 @@ export const FEATURES: Feature[] = [
     href: "/dashboard/settings",
     area: "Environments & operations",
   },
+  {
+    title: "Redacted diagnostic bundle",
+    summary:
+      "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes — previewed in full before it is saved, and never uploaded.",
+    href: "/dashboard/settings",
+    area: "Environments & operations",
+  },
 ];
 
 /** A landing-grid card: what the homepage's feature section renders. */

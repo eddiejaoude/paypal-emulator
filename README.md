@@ -271,7 +271,7 @@ By area:
 - **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
 - **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
 - **Tooling & automation** — the MCP server, the Connect wizard, the Sandbox playground, test cards and sandbox accounts, and these docs served locally
-- **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the live-mode double gate, and reset
+- **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the live-mode double gate, the redacted diagnostic bundle, and reset
 
 ---
 
