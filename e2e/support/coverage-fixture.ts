@@ -1,6 +1,12 @@
 import { test as base, expect } from "@playwright/test";
 import { CoverageReport } from "monocart-coverage-reports";
 import coverageOptions from "../../mcr.config.mjs";
+import {
+  diskPathFor,
+  mergeV8Coverage,
+  readIfExists,
+} from "../../scripts/coverage-common.mjs";
+import type { V8Entry } from "../../scripts/coverage-common.mjs";
 
 /**
  * The `test` every e2e spec imports. It collects client-side V8 coverage, so
@@ -25,6 +31,32 @@ import coverageOptions from "../../mcr.config.mjs";
  */
 const collecting = process.env.COVERAGE === "1";
 
+/**
+ * Chromium reports precise coverage only for scripts that are still ALIVE, so
+ * replacing the document throws away everything the previous one executed:
+ * a spec that clicks and then navigates reads as though the click never
+ * happened, and the new document's fresh copy of the same chunk reports those
+ * functions as never run. `resetOnNavigation: false` does not help — it keeps
+ * entries, not the dead document's counts (#115).
+ *
+ * So take a snapshot BEFORE the document goes: `Profiler.takePreciseCoverage`
+ * hands back the counts so far and resets the isolate's counters, which makes
+ * every later snapshot — including Playwright's own stopJSCoverage at teardown
+ * — a delta, and their sum the truth (mergeV8Coverage).
+ *
+ * Why here and not on a CDP navigation event: `Page.frameRequestedNavigation`
+ * does fire before the swap, but nothing waits for the flush it triggers, and
+ * measured against a real navigation the snapshot comes back after the context
+ * is already gone — empty. Holding the document request open instead
+ * (`Fetch.enable` on Document requests) deadlocks: the paused navigation
+ * blocks the very `Profiler.takePreciseCoverage` that is meant to release it.
+ * Flushing on the way INTO a navigation the test asks for is the one ordering
+ * that needs no race to go our way, and it needs no spec changes.
+ * The five Page methods that replace the document are wrapped below; every
+ * other navigation in this app is the Next router moving within one document,
+ * which keeps its scripts and needs no flush.
+ */
+
 export const test = base.extend({
   // Playwright's second argument is conventionally called `use`; named
   // `provide` here because eslint-plugin-react-hooks reads any `use*(…)` call
@@ -35,20 +67,62 @@ export const test = base.extend({
       browserName === "chromium" &&
       typeof page.coverage?.startJSCoverage === "function";
 
-    if (on) {
-      // resetOnNavigation:false so coverage accumulates across the test's
-      // navigations instead of being wiped on each goto.
-      await page.coverage.startJSCoverage({ resetOnNavigation: false });
+    if (!on) {
+      await provide(page);
+      return;
     }
+
+    // resetOnNavigation:false so coverage accumulates across the test's
+    // navigations instead of being wiped on each goto.
+    await page.coverage.startJSCoverage({ resetOnNavigation: false });
+
+    // Playwright's own coverage session can't be asked for an interim
+    // snapshot, so the flush rides a second CDP session on the same target.
+    // Both watch one set of isolate-wide counters.
+    const session = await page.context().newCDPSession(page);
+    await session.send("Profiler.enable");
+    await session.send("Profiler.startPreciseCoverage", {
+      callCount: true,
+      detailed: true,
+    });
+
+    const snapshots: V8Entry[][] = [];
+    const flush = async () => {
+      try {
+        const { result } = await session.send("Profiler.takePreciseCoverage");
+        snapshots.push(result);
+      } catch {
+        // The page or its session is already gone; there is nothing left to
+        // save, and a coverage detail must never fail somebody's test.
+      }
+    };
+
+    const flushFirst =
+      <A extends unknown[], R>(navigate: (...args: A) => Promise<R>) =>
+      async (...args: A): Promise<R> => {
+        await flush();
+        return navigate(...args);
+      };
+    // Own properties shadowing the prototype's: the specs call these, and
+    // Playwright's internals don't.
+    page.goto = flushFirst(page.goto.bind(page));
+    page.reload = flushFirst(page.reload.bind(page));
+    page.goBack = flushFirst(page.goBack.bind(page));
+    page.goForward = flushFirst(page.goForward.bind(page));
+    page.setContent = flushFirst(page.setContent.bind(page));
 
     await provide(page);
 
-    if (on) {
-      const entries = await page.coverage.stopJSCoverage();
-      // Every instance shares the same outputDir, so add() appends to one
-      // on-disk cache that coverage-e2e.mjs reads at generate() time.
-      await new CoverageReport(coverageOptions).add(entries);
-    }
+    const final = await page.coverage.stopJSCoverage();
+    await session.detach().catch(() => {});
+
+    // Every instance shares the same outputDir, so add() appends to one
+    // on-disk cache that coverage-e2e.mjs reads at generate() time.
+    await new CoverageReport(coverageOptions).add(
+      mergeV8Coverage([...snapshots, final], (url) =>
+        readIfExists(diskPathFor(url)),
+      ),
+    );
   },
 });
 

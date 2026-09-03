@@ -13,33 +13,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
+  diskPathFor,
   isMeasuredSource,
   normalizeTurbopackSourcePath,
+  readIfExists,
 } from "./scripts/coverage-common.mjs";
 
 /** Turbopack emits helper chunks we never author — drop them from the entry set. */
 const isInternalChunk = (url) => /_next-internal_|\[externals\]/.test(url);
-
-/**
- * Disk path of an asset the coverage servers serve, for both server (file://)
- * and client (http://host/_next/…) urls. Client assets live under `.next/`
- * where the route serves them from `/_next/`.
- */
-const diskPathFor = (url) => {
-  if (url.startsWith("file://")) return fileURLToPath(url);
-  return url.replace(/^https?:\/\/[^/]+\/_next\//, ".next/").split("?")[0];
-};
-
-/** File contents, or null when the path isn't there (or isn't readable). */
-const readIfExists = (file) => {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    return null;
-  }
-};
 
 /** Parsed JSON at `file`, or null when it's missing or malformed. */
 const readJsonIfExists = (file) => {

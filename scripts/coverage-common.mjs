@@ -1,5 +1,6 @@
 // Shared coverage configuration used by the unit provider (vitest.config.ts),
-// the e2e report (mcr.config.js) and the merge step (coverage-merge.mjs).
+// the e2e report (mcr.config.mjs), the browser fixture
+// (e2e/support/coverage-fixture.ts) and the merge step (coverage-merge.mjs).
 //
 // Design note — where "all" (untested-file injection at 0%) lives:
 // It runs ONCE, in the merged report (coverage-merge.mjs), never per-suite.
@@ -10,6 +11,8 @@
 // tested-file map from the real unit+e2e data first, so injecting the
 // never-covered remainder there is the only place it can't clobber anything.
 
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 /** The three product dirs that carry runtime logic worth measuring. */
@@ -134,4 +137,167 @@ export const linesPct = (files, predicate = () => true) => {
   }
   if (found === 0) return 100;
   return Math.round((hit / found) * 10000) / 100;
+};
+
+/**
+ * Disk path of an asset the coverage servers serve, for both server (file://)
+ * and client (http://host/_next/…) urls. Client assets live under `.next/`
+ * where the route serves them from `/_next/`.
+ */
+export const diskPathFor = (url) => {
+  if (url.startsWith("file://")) return fileURLToPath(url);
+  return url.replace(/^https?:\/\/[^/]+\/_next\//, ".next/").split("?")[0];
+};
+
+/** File contents, or null when the path isn't there (or isn't readable). */
+export const readIfExists = (file) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A V8 coverage entry as Playwright's `stopJSCoverage` and CDP's
+ * `Profiler.takePreciseCoverage` hand it over — the latter without `source`.
+ *
+ * @typedef {{startOffset: number, endOffset: number, count: number}} V8Range
+ * @typedef {{functionName: string, isBlockCoverage: boolean, ranges: V8Range[]}} V8Function
+ * @typedef {{url: string, scriptId?: string, source?: string, functions?: V8Function[]}} V8Entry
+ *
+ * What `mergeV8Coverage` answers with: the same shape, with the text every
+ * entry's offsets index into resolved and its functions in source order.
+ *
+ * @typedef {{url: string, scriptId?: string, source: string, functions: V8Function[]}} MergedV8Entry
+ */
+
+/** Outermost range first — V8's own order, restored after merging. */
+const byOffset = (a, b) =>
+  a.startOffset - b.startOffset || b.endOffset - a.endOffset;
+
+/**
+ * The source text an entry's offsets index into. `Profiler.takePreciseCoverage`
+ * answers without one (only Playwright's stopJSCoverage attaches it), so a
+ * flushed entry borrows the text another snapshot reported for the same url,
+ * and falls back to the built chunk on disk when the script died with the
+ * document that loaded it and never came back.
+ */
+const sourceFor = (entry, wireSources, resolveSource, resolved) => {
+  if (typeof entry.source === "string") return entry.source;
+  const seen = wireSources.get(entry.url);
+  // Exactly one text on the wire: use it, so the flushed counts land on the
+  // same entry as the live ones instead of forking a near-identical copy.
+  if (seen?.size === 1) return [...seen][0];
+  // Every snapshot that lost this chunk asks for the same file, so the answer
+  // (a synchronous read of a ~100KB chunk) is remembered, misses included.
+  if (!resolved.has(entry.url)) {
+    const fromDisk = resolveSource(entry.url);
+    resolved.set(entry.url, typeof fromDisk === "string" ? fromDisk : null);
+  }
+  return resolved.get(entry.url);
+};
+
+/**
+ * Merge V8 coverage snapshots of ONE page into a single entry list.
+ *
+ * `Profiler.takePreciseCoverage` resets the isolate's counters, so each
+ * snapshot holds the counts accumulated since the previous one and the truth
+ * is their sum — including across a document swap, which is the only way the
+ * counts of a document that has been navigated away from survive at all
+ * (#115). Ranges are keyed by their offsets, so a function that was lazily
+ * compiled (or block-instrumented) in only some snapshots still merges.
+ *
+ * Two entries share an output entry when they share BOTH url and source text.
+ * A url whose text differs between snapshots is a different script that
+ * happens to answer at the same address; both are kept, and monocart's own
+ * merge — which keys on source — sorts them out.
+ *
+ * @param {V8Entry[][]} snapshots oldest first
+ * @param {(url: string) => string | null} resolveSource source of last resort
+ * @returns {MergedV8Entry[]}
+ */
+export const mergeV8Coverage = (snapshots, resolveSource = () => null) => {
+  const entries = snapshots.flat().filter((entry) => entry?.url);
+
+  /** @type {Map<string, Set<string>>} */
+  const wireSources = new Map();
+  for (const entry of entries) {
+    if (typeof entry.source !== "string") continue;
+    const seen = wireSources.get(entry.url) ?? new Set();
+    seen.add(entry.source);
+    wireSources.set(entry.url, seen);
+  }
+
+  /** @type {Map<string, {url: string, scriptId?: string, source: string, functions: Map<string, {functionName: string, isBlockCoverage: boolean, ranges: Map<string, V8Range>}>}>} */
+  const merged = new Map();
+  /** @type {Map<string, string | null>} */
+  const resolved = new Map();
+  for (const entry of entries) {
+    const source = sourceFor(entry, wireSources, resolveSource, resolved);
+    // No text anywhere: the offsets index into nothing, so there is no honest
+    // way to report them (an inline or eval'd script, never one of our chunks).
+    if (source === null) continue;
+
+    const key = `${entry.url}\u0000${source}`;
+    let target = merged.get(key);
+    if (!target) {
+      target = {
+        url: entry.url,
+        scriptId: entry.scriptId,
+        source,
+        functions: new Map(),
+      };
+      merged.set(key, target);
+    }
+
+    for (const fn of entry.functions ?? []) {
+      // A function's identity within its script is its own span: the range
+      // enclosing every other range V8 reported for it. V8 lists that one
+      // first, but deriving it costs nothing and never depends on the order.
+      let start = Infinity;
+      let end = -Infinity;
+      for (const range of fn.ranges ?? []) {
+        if (range.startOffset < start) start = range.startOffset;
+        if (range.endOffset > end) end = range.endOffset;
+      }
+      const id = fn.ranges?.length
+        ? `${start}:${end}`
+        : `name:${fn.functionName}`;
+      let acc = target.functions.get(id);
+      if (!acc) {
+        acc = {
+          functionName: fn.functionName,
+          isBlockCoverage: false,
+          ranges: new Map(),
+        };
+        target.functions.set(id, acc);
+      }
+      // A snapshot taken before the function was ever called names it "";
+      // keep whichever snapshot knew the name.
+      if (!acc.functionName && fn.functionName) {
+        acc.functionName = fn.functionName;
+      }
+      acc.isBlockCoverage = acc.isBlockCoverage || Boolean(fn.isBlockCoverage);
+      for (const range of fn.ranges ?? []) {
+        const span = `${range.startOffset}:${range.endOffset}`;
+        const previous = acc.ranges.get(span);
+        if (previous) previous.count += range.count;
+        else acc.ranges.set(span, { ...range });
+      }
+    }
+  }
+
+  return [...merged.values()].map((entry) => ({
+    url: entry.url,
+    ...(entry.scriptId === undefined ? {} : { scriptId: entry.scriptId }),
+    source: entry.source,
+    functions: [...entry.functions.values()]
+      .map((fn) => ({
+        functionName: fn.functionName,
+        isBlockCoverage: fn.isBlockCoverage,
+        ranges: [...fn.ranges.values()].sort(byOffset),
+      }))
+      .sort((a, b) => byOffset(a.ranges[0], b.ranges[0])),
+  }));
 };
