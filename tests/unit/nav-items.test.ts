@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   isNavItemActive,
   navGroups,
+  navItemForShortcut,
   navItems,
   navLabel,
   type NavKey,
@@ -58,6 +59,26 @@ describe("the shared nav list", () => {
     const hrefs = navItems.map((item) => item.href);
     expect(new Set(keys).size).toBe(keys.length);
     expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+
+  it("gives every page a unique go-to letter that is never the chord key", () => {
+    const letters = navItems.map((item) => item.shortcut);
+    // `g w`, `g p`, … — a repeated letter would make one page unreachable,
+    // and `g` itself would be a chord that opens on its own prefix.
+    expect(new Set(letters).size, letters.join(" ")).toBe(letters.length);
+    for (const item of navItems) {
+      expect(item.shortcut, item.key).toMatch(/^[a-z]$/);
+      expect(item.shortcut, item.key).not.toBe("g");
+    }
+  });
+
+  it("resolves a letter back to its page, and nothing for an unclaimed one", () => {
+    for (const item of navItems) {
+      expect(navItemForShortcut(item.shortcut)).toBe(item);
+    }
+    // `g` is reserved as the chord prefix, so no page answers to it.
+    expect(navItemForShortcut("g")).toBeUndefined();
+    expect(navItemForShortcut("z")).toBeUndefined();
   });
 
   it("points every item at a dashboard route that exists", () => {

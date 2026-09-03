@@ -40,6 +40,17 @@ export interface NavItem {
   href: string;
   /** The section it sits under; `null` for the top-level Overview row. */
   group: NavGroup | null;
+  /**
+   * The letter that follows `g` to jump here (#102), and the hint the rail
+   * and the command palette show.
+   *
+   * One lowercase letter, unique across the list, and never `g` itself —
+   * `g g` would be a chord that opens its own prefix. Taken from the label
+   * where that letter is free, otherwise from another letter of the word:
+   * Catalog is `a`, Customers is `u`, Subscriptions is `b` (billing).
+   * `tests/unit/nav-items.test.ts` holds the rules.
+   */
+  shortcut: string;
 }
 
 /** Section order, top to bottom. Overview is above all three. */
@@ -54,25 +65,34 @@ export const navGroups: readonly NavGroup[] = ["Build", "Inspect", "System"];
  * do-things page — second from the bottom.
  */
 export const navItems: readonly NavItem[] = [
-  { key: "overview", label: "Overview", href: "/dashboard", group: null },
+  {
+    key: "overview",
+    label: "Overview",
+    href: "/dashboard",
+    group: null,
+    shortcut: "o",
+  },
 
   {
     key: "connect",
     label: "Connect",
     href: "/dashboard/connect",
     group: "Build",
+    shortcut: "c",
   },
   {
     key: "sandbox",
     label: "Sandbox",
     href: "/dashboard/sandbox",
     group: "Build",
+    shortcut: "s",
   },
   {
     key: "catalog",
     label: "Catalog",
     href: "/dashboard/catalog",
     group: "Build",
+    shortcut: "a",
   },
 
   {
@@ -80,36 +100,42 @@ export const navItems: readonly NavItem[] = [
     label: "Payments",
     href: "/dashboard/payments",
     group: "Inspect",
+    shortcut: "p",
   },
   {
     key: "subscriptions",
     label: "Subscriptions",
     href: "/dashboard/subscriptions",
     group: "Inspect",
+    shortcut: "b",
   },
   {
     key: "customers",
     label: "Customers",
     href: "/dashboard/customers",
     group: "Inspect",
+    shortcut: "u",
   },
   {
     key: "disputes",
     label: "Disputes",
     href: "/dashboard/disputes",
     group: "Inspect",
+    shortcut: "d",
   },
   {
     key: "webhooks",
     label: "Webhooks",
     href: "/dashboard/webhooks",
     group: "Inspect",
+    shortcut: "w",
   },
   {
     key: "requests",
     label: "API Requests",
     href: "/dashboard/requests",
     group: "Inspect",
+    shortcut: "r",
   },
 
   {
@@ -117,18 +143,21 @@ export const navItems: readonly NavItem[] = [
     label: "Health",
     href: "/dashboard/health",
     group: "System",
+    shortcut: "h",
   },
   {
     key: "logs",
     label: "Sync History",
     href: "/dashboard/logs",
     group: "System",
+    shortcut: "l",
   },
   {
     key: "accounts",
     label: "Accounts",
     href: "/dashboard/accounts",
     group: "System",
+    shortcut: "n",
   },
 ];
 
@@ -156,4 +185,15 @@ export function navLabel(key: NavKey): string {
   // Non-null: NavKey is a closed union and the list above covers all of it,
   // which tests/unit/nav-items.test.ts holds true.
   return navItems.find((item) => item.key === key)!.label;
+}
+
+/**
+ * The page `g` + `letter` goes to, or `undefined` for a letter nothing claims.
+ *
+ * A linear scan over thirteen items on one keystroke: a prebuilt map would be
+ * a second copy of the same data for no measurable win, and this way a letter
+ * added to `navItems` is live with no other edit.
+ */
+export function navItemForShortcut(letter: string): NavItem | undefined {
+  return navItems.find((item) => item.shortcut === letter);
 }
