@@ -1,5 +1,9 @@
 import Link from "next/link";
 import { listPlans, listSubscribers } from "@/lib/paypal";
+import {
+  countActiveSubscribersByPlan,
+  countSubscribers,
+} from "@/lib/sync-store";
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { Badge } from "@/components/ui/badge";
@@ -17,23 +21,28 @@ function intervalLabel(interval: string, count: number) {
   return `/ ${count} ${interval.toLowerCase()}s`;
 }
 
+/**
+ * Subscriber rows listed at once. The per-plan counts and the total come from
+ * SQL aggregates, so this bounds what is RENDERED without making any figure
+ * on the page depend on it.
+ */
+const SUBSCRIBER_ROWS = 100;
+
 export default async function SubscriptionsPage() {
-  const [plans, subscribers, offline] = await Promise.all([
-    listPlans(),
-    listSubscribers(),
-    isOffline(),
-  ]);
+  const [plans, subscribers, activeByPlan, totalSubscribers, offline] =
+    await Promise.all([
+      listPlans(),
+      listSubscribers(SUBSCRIBER_ROWS),
+      // Live per-plan counts from the subscribers table — PayPal's plans API
+      // has no subscriber count (sync stores 0), so plan.subscribers can't be
+      // trusted. Counted in SQL, over every row, not just the listed ones.
+      countActiveSubscribersByPlan(),
+      countSubscribers(),
+      isOffline(),
+    ]);
 
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
   const inactivePlans = plans.filter((p) => p.status === "INACTIVE");
-
-  // Live per-plan counts from the subscribers table — PayPal's plans API has
-  // no subscriber count (sync stores 0), so plan.subscribers can't be trusted.
-  const activeByPlan = new Map<string, number>();
-  for (const s of subscribers) {
-    if (s.status !== "ACTIVE") continue;
-    activeByPlan.set(s.planId, (activeByPlan.get(s.planId) ?? 0) + 1);
-  }
 
   return (
     <div className="flex flex-col gap-8 p-8">
@@ -93,10 +102,10 @@ export default async function SubscriptionsPage() {
               <div className="mt-4 flex items-center justify-between border-t border-zinc-800 pt-4">
                 <p className="text-xs text-zinc-400">
                   <span className="font-mono font-medium text-zinc-300">
-                    {(activeByPlan.get(plan.id) ?? 0).toLocaleString()}
+                    {(activeByPlan[plan.id] ?? 0).toLocaleString()}
                   </span>{" "}
                   active subscriber
-                  {(activeByPlan.get(plan.id) ?? 0) !== 1 ? "s" : ""}
+                  {(activeByPlan[plan.id] ?? 0) !== 1 ? "s" : ""}
                 </p>
                 <p className="font-mono text-xs text-zinc-400">{plan.id}</p>
               </div>
@@ -228,7 +237,9 @@ export default async function SubscriptionsPage() {
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
             <p className="text-xs text-zinc-400">
-              {subscribers.length} subscribers
+              {subscribers.length < totalSubscribers
+                ? `${subscribers.length} of ${totalSubscribers} subscribers`
+                : `${totalSubscribers} subscribers`}
             </p>
             <p className="text-xs text-zinc-400">
               {offline

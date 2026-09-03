@@ -342,6 +342,43 @@ export async function hasAnyPayments(): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+/** One entry in the "simulate a dispute against…" picker. */
+export interface CompletedOrderChoice {
+  id: string;
+  customer: string;
+  amount: number;
+  currency: string;
+}
+
+/**
+ * Captured emulator ORDERS, newest first, capped — the choices the dispute
+ * simulator offers.
+ *
+ * Selected in SQL rather than by loading every payment and filtering in JS:
+ * dispute simulation replays an Orders v2 capture lifecycle, so only
+ * `kind = 'order'` rows qualify, and the picker never shows more than a
+ * screenful anyway.
+ */
+export async function getCompletedOrderChoices(
+  limit: number,
+): Promise<CompletedOrderChoice[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT row_key, customer, amount, currency
+            FROM synced_transactions
+           WHERE kind = 'order' AND status = 'COMPLETED'
+           ORDER BY created_at DESC, row_key DESC
+           LIMIT ?`,
+    args: [limit],
+  });
+  return result.rows.map((row) => ({
+    id: String(row.row_key),
+    customer: String(row.customer),
+    amount: Number(row.amount),
+    currency: String(row.currency),
+  }));
+}
+
 /**
  * Search / date-range filters for the Payments list.
  *
@@ -961,6 +998,42 @@ export async function countActiveSubscribers(): Promise<number> {
     `SELECT COUNT(*) AS count FROM subscribers WHERE status = 'ACTIVE'`,
   );
   return Number(result.rows[0]?.count ?? 0);
+}
+
+/** Total stored subscribers, whatever their status. */
+export async function countSubscribers(): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute(`SELECT COUNT(*) AS count FROM subscribers`);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/**
+ * ACTIVE subscribers per plan id, counted in SQL (uses idx_sub_plan_id).
+ *
+ * The Subscriptions page shows this figure on every plan card, and used to
+ * get it by loading every subscriber row and tallying them in JS — a whole
+ * table read for a number the database can produce from an index. It has to
+ * be counted separately from the rows the page LISTS, too: the list is
+ * capped, and a plan's subscriber count must not depend on how many rows
+ * happened to fit on screen.
+ *
+ * PayPal's plans API reports no subscriber count (sync stores 0), so this is
+ * the only truthful source for it.
+ */
+export async function countActiveSubscribersByPlan(): Promise<
+  Record<string, number>
+> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT plan_id, COUNT(*) AS count FROM subscribers
+      WHERE status = 'ACTIVE'
+      GROUP BY plan_id`,
+  );
+  const counts: Record<string, number> = {};
+  for (const row of result.rows) {
+    counts[String(row.plan_id)] = Number(row.count ?? 0);
+  }
+  return counts;
 }
 
 /** Insert or update a subscriber record from a webhook event. */

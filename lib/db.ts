@@ -303,7 +303,23 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- existed. SQLite treats NULLs as DISTINCT in a UNIQUE index, so
         -- such rows never dedupe against each other, which is exactly right:
         -- an unidentifiable delivery must not silence the next one.
-        payload_event_id TEXT
+        payload_event_id TEXT,
+        -- The cross-referencing ids, read out of the body ONCE at insert
+        -- time (lib/event-mapping.ts, extractEventRefs). Every list, feed,
+        -- stat and timeline read matches on these, so storing them is what
+        -- lets those reads skip raw_body entirely instead of JSON.parse-ing
+        -- every body on every render. NULL when the body carries no such
+        -- field, or is not JSON at all.
+        --   resource_id/_type      — resource.id / resource_type
+        --   related_order_id       — resource.supplementary_data
+        --                              .related_ids.order_id, the only way a
+        --                              capture event ties back to its order
+        --   related_subscription_id — resource.billing_agreement_id, the same
+        --                              for a subscription payment
+        resource_id TEXT,
+        resource_type TEXT,
+        related_order_id TEXT,
+        related_subscription_id TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -455,11 +471,15 @@ export async function ensureSchema(db: Client): Promise<void> {
   // Column migrations — no-ops on a freshly-created file (the CREATE TABLEs
   // above already have every column), but they upgrade an adopted legacy
   // events.db that was created before these columns existed.
-  const addColumn = async (sql: string) => {
+  // Returns true when the column was genuinely just added, so a caller can
+  // run a one-shot backfill for it and only for it.
+  const addColumn = async (sql: string): Promise<boolean> => {
     try {
       await db.execute(sql);
+      return true;
     } catch {
       // Column already exists — no-op.
+      return false;
     }
   };
   await addColumn(
@@ -490,6 +510,31 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
+  // The cross-referencing ids every read now matches on. Backfilled from the
+  // stored bodies ONCE — the same parse those reads used to repeat on every
+  // render — and only when the ALTER just succeeded, so a file that already
+  // carries the columns never pays for the scan. The json_extract paths are
+  // the ones extractEventRefs reads in JS (lib/event-mapping.ts).
+  const addedResourceId = await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN resource_id TEXT`,
+  );
+  await addColumn(`ALTER TABLE webhook_events ADD COLUMN resource_type TEXT`);
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN related_order_id TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN related_subscription_id TEXT`,
+  );
+  if (addedResourceId) {
+    await db.execute(
+      `UPDATE webhook_events
+          SET resource_id             = json_extract(raw_body, '$.resource.id'),
+              resource_type           = json_extract(raw_body, '$.resource_type'),
+              related_order_id        = json_extract(raw_body, '$.resource.supplementary_data.related_ids.order_id'),
+              related_subscription_id = json_extract(raw_body, '$.resource.billing_agreement_id')
+        WHERE json_valid(raw_body)`,
+    );
+  }
 
   await migratePaymentsTable(db);
 
@@ -510,6 +555,14 @@ export async function ensureSchema(db: Client): Promise<void> {
   await db.execute(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_we_payload_event_id
        ON webhook_events (payload_event_id)`,
+  );
+
+  // Timelines and the customer page look events up BY resource id, so that
+  // lookup gets an index. Created out here, after the ALTER, for the same
+  // reason as the two above.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_we_resource_id
+       ON webhook_events (resource_id)`,
   );
 }
 

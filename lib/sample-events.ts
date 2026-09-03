@@ -9,7 +9,7 @@
  */
 
 import type { ReceivedEvent } from "@/lib/webhook-store";
-import { toWebhookEvent } from "@/lib/event-mapping";
+import { extractEventRefs, toWebhookEvent } from "@/lib/event-mapping";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { WebhookEvent } from "@/types";
@@ -67,6 +67,10 @@ function sampleEvent(opts: {
     id: opts.id,
     type: opts.type,
     receivedAt: opts.receivedAt,
+    // The same ids the store extracts at insert time, so a sample rendered
+    // straight from this catalogue (before it has been seeded) carries the
+    // resource ids the feed and the timelines match on.
+    ...extractEventRefs(rawBody),
     headers: seedHeaders(opts.id, opts.receivedAt, rawBody),
     rawBody,
     forwarded: opts.forwarded,

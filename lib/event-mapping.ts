@@ -4,9 +4,11 @@
  * catalog so the two can never disagree about how an event is presented.
  */
 
-import type { ReceivedEvent } from "@/lib/webhook-store";
+import type { ReceivedEvent, ReceivedEventSummary } from "@/lib/webhook-store";
+import { parseJson } from "@/lib/row-parse";
 import type {
   WebhookEvent,
+  WebhookEventSummary,
   WebhookDeliveryStatus,
   WebhookDeliveryAttempt,
 } from "@/types";
@@ -27,30 +29,49 @@ export function extractRelatedOrderId(
 }
 
 /**
- * Map a stored ReceivedEvent to the WebhookEvent shape used by the UI.
- * Parses rawBody to extract payload + resource details.
+ * The ids a delivery is cross-referenced BY: what it is about, and what it
+ * ties back to. Every list, feed, stat and timeline read matches on these.
  */
-export function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
-  let payload: Record<string, unknown> = {};
-  let resourceType = "";
-  let resourceId = "";
-  let relatedOrderId: string | undefined;
-  let relatedSubscriptionId: string | undefined;
+export interface EventRefs {
+  resourceId: string;
+  resourceType: string;
+  relatedOrderId?: string;
+  relatedSubscriptionId?: string;
+}
 
-  try {
-    payload = JSON.parse(e.rawBody) as Record<string, unknown>;
-    resourceType = String(payload.resource_type ?? "");
-    const resource = payload.resource as Record<string, unknown> | undefined;
-    resourceId = String(resource?.id ?? "");
-    relatedOrderId = extractRelatedOrderId(resource);
+/**
+ * Read the cross-referencing ids out of a delivery body.
+ *
+ * Called ONCE per delivery, at insert time (webhook-store's eventInsertArgs),
+ * and stored in columns. Reads take them from those columns instead: the
+ * Payments and Customers pages match every listed row against every recent
+ * event, which used to mean a JSON.parse of every stored body on every
+ * render. The SQL in ensureSchema's backfill reads the same four paths.
+ */
+export function extractEventRefs(rawBody: string): EventRefs {
+  const payload = parseJson<Record<string, unknown>>(rawBody, {});
+  const resource = payload.resource as Record<string, unknown> | undefined;
+  return {
+    resourceId: String(resource?.id ?? ""),
+    resourceType: String(payload.resource_type ?? ""),
+    relatedOrderId: extractRelatedOrderId(resource),
     // Sale events (subscription payments) reference their subscription here
-    relatedSubscriptionId = resource?.billing_agreement_id
+    relatedSubscriptionId: resource?.billing_agreement_id
       ? String(resource.billing_agreement_id)
-      : undefined;
-  } catch {
-    // malformed body — leave fields empty
-  }
+      : undefined,
+  };
+}
 
+/**
+ * Map a stored delivery to the payload-free WebhookEvent shape the lists,
+ * feeds and timelines render.
+ *
+ * Nothing is parsed here: the resource ids come from their own columns, so
+ * this is pure field shuffling no matter how many rows it runs over.
+ */
+export function toWebhookEventSummary(
+  e: ReceivedEventSummary,
+): WebhookEventSummary {
   // Four independent facts, one presented status. Order matters: a rejected
   // delivery that the development bypass relayed anyway HAS attempts, so it
   // reports its real delivery outcome and carries blockReason alongside.
@@ -74,10 +95,10 @@ export function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     id: e.id,
     type: e.type,
     status,
-    resourceId,
-    resourceType,
-    relatedOrderId,
-    relatedSubscriptionId,
+    resourceId: e.resourceId ?? "",
+    resourceType: e.resourceType ?? "",
+    relatedOrderId: e.relatedOrderId,
+    relatedSubscriptionId: e.relatedSubscriptionId,
     verification: e.verification ?? "unverified",
     blockReason: e.forwardBlockReason ?? null,
     origin: e.origin ?? "unknown",
@@ -86,7 +107,20 @@ export function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
     processed: e.processed ?? null,
     timestamp: e.receivedAt,
     retries: Math.max(0, e.attempts.length - 1),
-    payload,
     attempts,
+  };
+}
+
+/**
+ * Map a stored ReceivedEvent to the full WebhookEvent, body included.
+ *
+ * The parse here is the reason this overload exists at all, and why only the
+ * single-event drawer and the fixture download read raw_body: `payload` is
+ * the one field that genuinely needs the whole body.
+ */
+export function toWebhookEvent(e: ReceivedEvent): WebhookEvent {
+  return {
+    ...toWebhookEventSummary(e),
+    payload: parseJson<Record<string, unknown>>(e.rawBody, {}),
   };
 }

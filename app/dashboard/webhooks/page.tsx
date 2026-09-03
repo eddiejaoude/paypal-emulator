@@ -14,7 +14,6 @@ import {
   webhookHealth,
   WEBHOOK_HEALTH_WINDOW,
 } from "@/lib/webhook-health";
-import type { WebhookEventSummary } from "@/types";
 
 const PAGE_SIZE = 20;
 
@@ -60,20 +59,12 @@ export default async function WebhooksPage({
     WEBHOOK_HEALTH_WINDOW,
   );
 
-  // Strip payloads before crossing to the client — the drawer fetches the
-  // full event on demand.
-  const summaries: WebhookEventSummary[] = events.map((e) => {
-    const { payload, ...rest } = e;
-    void payload; // discarded here on purpose
-    return rest;
-  });
-
   return (
     <WebhooksClient
       coverage={
         <HandlerCoverage report={coverage} hasForwardTarget={hasForwardUrl()} />
       }
-      events={summaries}
+      events={events}
       total={total}
       page={page}
       pageSize={PAGE_SIZE}

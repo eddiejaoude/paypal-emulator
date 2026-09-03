@@ -191,8 +191,8 @@ export const TOOLS: McpTool[] = [
       "predates Studio tracking it — null means unknown, not 'no').",
     inputSchema: object(limitProp(200)),
     handler: async (args) => {
-      const { listWebhookEvents } = await import("@/lib/paypal");
-      return listWebhookEvents(limitArg(args, 50, 200));
+      const { listWebhookEventsWithPayloads } = await import("@/lib/paypal");
+      return listWebhookEventsWithPayloads(limitArg(args, 50, 200));
     },
   },
   {

@@ -9,6 +9,8 @@ import {
   type ForwardBlockReason,
 } from "./webhook-policy";
 import { isMockEvent, MOCK_EVENT_ID_PREFIX } from "./webhook-health";
+import { parseEnum, parseJson } from "./row-parse";
+import { extractEventRefs } from "./event-mapping";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -33,14 +35,31 @@ export interface ForwardAttempt {
  */
 export type { DeliveryOrigin, EventVerification, ForwardBlockReason };
 
-export interface ReceivedEvent {
+/**
+ * A stored delivery WITHOUT its raw body and headers — the shape every list,
+ * feed, stat and timeline read returns.
+ *
+ * The bodies are the bulk of the table (200 rows of raw JSON per render) and
+ * nothing outside the payload drawer and the fixture download needs them:
+ * the ids a delivery is cross-referenced by are stored in their own columns
+ * at insert time, so a read can answer "which order is this about?" without
+ * touching raw_body at all.
+ */
+export interface ReceivedEventSummary {
   /** PayPal-Transmission-Id header — unique per delivery attempt. */
   id: string;
   /** e.g. CHECKOUT.ORDER.COMPLETED */
   type: string;
   receivedAt: string;
-  headers: Record<string, string>;
-  rawBody: string;
+  /**
+   * The cross-referencing ids, read out of the body ONCE at insert time.
+   * Optional on write — writers hand over `rawBody` and the store extracts
+   * them (see eventInsertArgs) — and always populated on read.
+   */
+  resourceId?: string;
+  resourceType?: string;
+  relatedOrderId?: string;
+  relatedSubscriptionId?: string;
   /**
    * Whether the forward target ACCEPTED this event (2xx). Independent of
    * `receivedAt` (Studio has it either way), of `verification`, and of
@@ -86,6 +105,12 @@ export interface ReceivedEvent {
   processed?: boolean | null;
 }
 
+/** A stored delivery with the bytes PayPal sent — the drawer's shape. */
+export interface ReceivedEvent extends ReceivedEventSummary {
+  headers: Record<string, string>;
+  rawBody: string;
+}
+
 /** Human-readable text for a stored block reason. */
 export function blockReasonText(reason: ForwardBlockReason): string {
   return FORWARD_BLOCK_REASONS[reason];
@@ -115,16 +140,16 @@ export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const VERIFICATIONS = new Set<string>([
+const VERIFICATIONS: readonly EventVerification[] = [
   "verified",
   "studio-signed",
   "polled",
   "failed",
   "unverified",
   "verification-pending",
-]);
+];
 
-const ORIGINS = new Set<string>(["tunnel", "local"]);
+const ORIGINS: readonly DeliveryOrigin[] = ["tunnel", "local", "unknown"];
 
 /**
  * Verification states that make a stored delivery worth keeping forever: it
@@ -155,24 +180,40 @@ const PRUNABLE = `verification NOT IN ('verified', 'studio-signed', 'polled',
                                        'verification-pending')
                   AND delivery_origin = 'tunnel'`;
 
-function rowToEvent(row: Row): ReceivedEvent {
-  const v = String(row.verification ?? "");
+/**
+ * The columns a read needs when it is not showing the payload — every column
+ * except `raw_body` and `headers`, which together are the bulk of the table.
+ *
+ * Mirrors PAYMENT_COLUMNS in lib/sync-store, and for the same reason: the
+ * Webhooks list, the Overview, the sidebar feed, the delivery stats and every
+ * timeline used to `SELECT *` 200 rows of raw JSON and then JSON.parse three
+ * fields out of each one, per render, to display none of it.
+ */
+const EVENT_COLUMNS = `id, type, received_at, forwarded, attempts,
+  verification, delivery_origin, forward_block_reason, processed_state,
+  verification_webhook_id, resource_id, resource_type, related_order_id,
+  related_subscription_id`;
+
+function rowToEventSummary(row: Row): ReceivedEventSummary {
   const blocked = row.forward_block_reason
     ? String(row.forward_block_reason)
     : null;
-  const origin = row.delivery_origin ? String(row.delivery_origin) : "";
   return {
     id: String(row.id),
     type: String(row.type),
     receivedAt: String(row.received_at),
-    headers: JSON.parse(String(row.headers)) as Record<string, string>,
-    rawBody: String(row.raw_body),
+    resourceId: row.resource_id ? String(row.resource_id) : "",
+    resourceType: row.resource_type ? String(row.resource_type) : "",
+    relatedOrderId: row.related_order_id
+      ? String(row.related_order_id)
+      : undefined,
+    relatedSubscriptionId: row.related_subscription_id
+      ? String(row.related_subscription_id)
+      : undefined,
     forwarded: Number(row.forwarded) === 1,
-    attempts: JSON.parse(String(row.attempts)) as ForwardAttempt[],
-    verification: VERIFICATIONS.has(v)
-      ? (v as EventVerification)
-      : "unverified",
-    origin: ORIGINS.has(origin) ? (origin as DeliveryOrigin) : "unknown",
+    attempts: parseJson<ForwardAttempt[]>(row.attempts, []),
+    verification: parseEnum(row.verification, VERIFICATIONS, "unverified"),
+    origin: parseEnum(row.delivery_origin, ORIGINS, "unknown"),
     verificationWebhookId: row.verification_webhook_id
       ? String(row.verification_webhook_id)
       : null,
@@ -186,6 +227,15 @@ function rowToEvent(row: Row): ReceivedEvent {
       row.processed_state === null || row.processed_state === undefined
         ? null
         : Number(row.processed_state) === 1,
+  };
+}
+
+/** Only for the two reads that SELECT * — the drawer and the poller. */
+function rowToEvent(row: Row): ReceivedEvent {
+  return {
+    ...rowToEventSummary(row),
+    headers: parseJson<Record<string, string>>(row.headers, {}),
+    rawBody: String(row.raw_body ?? ""),
   };
 }
 
@@ -213,11 +263,16 @@ export function payloadEventId(rawBody: string): string | null {
 /** Columns every insert below writes, in `eventInsertArgs` order. */
 const INSERT_COLUMNS = `(id, type, received_at, headers, raw_body, forwarded,
              attempts, verification, delivery_origin, forward_block_reason,
-             processed_state, verification_webhook_id, payload_event_id)`;
+             processed_state, verification_webhook_id, payload_event_id,
+             resource_id, resource_type, related_order_id,
+             related_subscription_id)`;
 
-const INSERT_PLACEHOLDERS = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const INSERT_PLACEHOLDERS = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function eventInsertArgs(event: ReceivedEvent) {
+  // The body is read for its ids HERE and nowhere else: every read takes them
+  // from the columns below instead of parsing raw_body again.
+  const refs = extractEventRefs(event.rawBody);
   return [
     event.id,
     event.type,
@@ -238,6 +293,12 @@ function eventInsertArgs(event: ReceivedEvent) {
         : 0,
     event.verificationWebhookId ?? null,
     payloadEventId(event.rawBody),
+    // Empty string is not an id — store NULL so the index stays sparse and a
+    // "no resource" row never matches a lookup for one.
+    refs.resourceId || null,
+    refs.resourceType || null,
+    refs.relatedOrderId ?? null,
+    refs.relatedSubscriptionId ?? null,
   ];
 }
 
@@ -350,14 +411,19 @@ export async function pruneUnauthenticatedTunnelEvents(
   return result.rowsAffected;
 }
 
-/** Return the most recent events, newest first (default 200). */
-export async function getEvents(limit = 200): Promise<ReceivedEvent[]> {
+/**
+ * Return the most recent events, newest first (default 200) — payload-free.
+ * Feeds the Overview, the sidebar activity list, the delivery stats and every
+ * timeline; the drawer fetches the one event it is showing with getEvent().
+ */
+export async function getEvents(limit = 200): Promise<ReceivedEventSummary[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT * FROM webhook_events ORDER BY received_at DESC LIMIT ?`,
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events
+          ORDER BY received_at DESC LIMIT ?`,
     args: [limit],
   });
-  return result.rows.map(rowToEvent);
+  return result.rows.map(rowToEventSummary);
 }
 
 /**
@@ -369,7 +435,7 @@ export async function getEventsPage(opts: {
   limit: number;
   offset?: number;
   excludeMockSeeds?: boolean;
-}): Promise<ReceivedEvent[]> {
+}): Promise<ReceivedEventSummary[]> {
   const db = await getDb();
   const where = opts.excludeMockSeeds ? `WHERE id NOT LIKE ?` : "";
   const args: (string | number)[] = opts.excludeMockSeeds
@@ -377,11 +443,11 @@ export async function getEventsPage(opts: {
     : [];
   args.push(opts.limit, opts.offset ?? 0);
   const result = await db.execute({
-    sql: `SELECT * FROM webhook_events ${where}
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
           ORDER BY received_at DESC LIMIT ? OFFSET ?`,
     args,
   });
-  return result.rows.map(rowToEvent);
+  return result.rows.map(rowToEventSummary);
 }
 
 /** Per-event-type delivery aggregate for the handler coverage report. */
@@ -474,6 +540,32 @@ export async function getEvent(id: string): Promise<ReceivedEvent | undefined> {
     args: [id],
   });
   return result.rows[0] ? rowToEvent(result.rows[0]) : undefined;
+}
+
+/**
+ * The raw bodies of specific stored deliveries, keyed by id.
+ *
+ * The one bulk read of `raw_body`, and deliberately opt-in: the MCP
+ * list_webhook_events tool returns payloads (an agent asking for events wants
+ * to see them), which is an explicit on-demand request for a bounded set —
+ * not a per-render page load. Every other list path takes the summary columns
+ * and never touches this.
+ */
+export async function getEventBodies(
+  ids: string[],
+): Promise<Record<string, string>> {
+  if (ids.length === 0) return {};
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT id, raw_body FROM webhook_events
+           WHERE id IN (${ids.map(() => "?").join(", ")})`,
+    args: ids,
+  });
+  const bodies: Record<string, string> = {};
+  for (const row of result.rows) {
+    bodies[String(row.id)] = String(row.raw_body ?? "");
+  }
+  return bodies;
 }
 
 /** Return the total number of stored events. */
