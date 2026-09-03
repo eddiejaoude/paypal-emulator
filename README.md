@@ -258,6 +258,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 | `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode  |
 | `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                    |
 | `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                 |
+| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build        |
 | `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                              |
 | `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`            |
 | `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Defaults to `paypal.catalog.ts`                                                  |
