@@ -195,7 +195,7 @@ test.describe("Payments", () => {
     page,
   }) => {
     // ?page=99 has no rows, but the integration plainly HAS payments — the
-    // first-run "create one from the Sandbox" state would send the developer
+    // first-run "create one from the Test Lab" state would send the developer
     // off to fix a problem they don't have.
     await page.goto("/dashboard/payments?page=99");
     await expect(

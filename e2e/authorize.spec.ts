@@ -214,7 +214,7 @@ test.describe("Authorize → capture → void", () => {
     expect(body.details[0].issue).toBe("INSTRUMENT_DECLINED");
   });
 
-  test("Sandbox UI walks create → authorize → capture authorization", async ({
+  test("Test Lab UI walks create → authorize → capture authorization", async ({
     page,
     request,
   }) => {

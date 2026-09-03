@@ -80,7 +80,7 @@ function StatusDetail({ row }: { row: CoverageRow }) {
           href={simulateHref(row.type)}
           className="text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
         >
-          Simulate one from the Sandbox →
+          Simulate one from the Test Lab →
         </Link>
       ) : (
         <span className="text-xs text-zinc-400">{row.hint}</span>
@@ -104,8 +104,8 @@ function CoverageChip({ row }: { row: CoverageRow }) {
       data-testid="coverage-chip"
       data-type={row.type}
       data-status={row.status}
-      aria-label={`${verdict} — simulate one from the Sandbox`}
-      title={`${verdict}. ${row.description}. Simulate one from the Sandbox.`}
+      aria-label={`${verdict} — simulate one from the Test Lab`}
+      title={`${verdict}. ${row.description}. Simulate one from the Test Lab.`}
       className={`${shape} transition-colors hover:border-zinc-500 hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-500`}
     >
       {coverageChipLabel(row.type)}
@@ -165,7 +165,7 @@ export function HandlerCoverage({
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-4">
           <p className="text-xs text-zinc-400">
             Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env
-            to your handler, then capture an order from the Sandbox.
+            to your handler, then capture an order from the Test Lab.
           </p>
           <Link
             href="/dashboard/settings"

@@ -1207,7 +1207,7 @@ export function WebhooksClient({
                 className="text-xs text-zinc-400"
                 title={
                   acceptanceRate === null
-                    ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Sandbox to measure your handler."
+                    ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
                     : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
                 }
               >
@@ -1251,7 +1251,7 @@ export function WebhooksClient({
                       <EmptyRow
                         colSpan={6}
                         message="No events received yet."
-                        hint="Start the tunnel or fire a test event from the Sandbox page."
+                        hint="Start the tunnel or fire a test event from the Test Lab."
                       />
                     )}
                     <RovingRowsProvider count={events.length}>

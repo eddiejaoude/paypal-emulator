@@ -1,5 +1,5 @@
 /**
- * `runJourney` — the guided multi-step stories behind the Sandbox page's
+ * `runJourney` — the guided multi-step stories behind the Test Lab's
  * journey buttons.
  *
  * A journey is the one place Studio scripts the emulator on a developer's

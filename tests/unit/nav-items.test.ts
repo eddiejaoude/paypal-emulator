@@ -42,7 +42,7 @@ describe("the shared nav list", () => {
       navItems.filter((item) => item.group === group).map((item) => item.label);
 
     expect([...navGroups]).toEqual(["Build", "Inspect", "System"]);
-    expect(labels("Build")).toEqual(["Connect", "Sandbox", "Catalog"]);
+    expect(labels("Build")).toEqual(["Connect", "Test Lab", "Catalog"]);
     expect(labels("Inspect")).toEqual([
       "Payments",
       "Subscriptions",

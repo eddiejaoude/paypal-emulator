@@ -263,7 +263,7 @@ async function requireOfflineSubscriber(
     return {
       error:
         "Time-travel is offline-only — real PayPal bills on real time. " +
-        "Use the webhook simulator on the Sandbox page against real sandbox.",
+        "Use the webhook simulator in the Test Lab against real sandbox.",
     };
   }
   const sub = await getSubscriberById(subscriptionId);

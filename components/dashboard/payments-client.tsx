@@ -184,7 +184,7 @@ export function PaymentsClient({
           }
         : {
             message: "No payments yet.",
-            hint: "Create one from the Sandbox page or sync your PayPal data.",
+            hint: "Create one from the Test Lab or sync your PayPal data.",
           };
 
   function toggle(id: string) {
@@ -206,7 +206,7 @@ export function PaymentsClient({
         <Link
           href="/dashboard/sandbox"
           className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-zinc-50"
-          title="Create and capture a test order on the Sandbox page"
+          title="Create and capture a test order in the Test Lab"
         >
           Test a payment →
         </Link>

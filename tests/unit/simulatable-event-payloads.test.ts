@@ -1,5 +1,5 @@
 /**
- * Every event type the Sandbox simulator offers must get a payload that
+ * Every event type the Test Lab simulator offers must get a payload that
  * matches its own name.
  *
  * The picker derives from the tracked catalogue, but the payload builder keys

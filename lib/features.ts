@@ -377,9 +377,9 @@ export const FEATURES: Feature[] = [
     area: "Tooling & automation",
   },
   {
-    title: "Sandbox playground",
+    title: "Test Lab",
     summary:
-      "Fire real API calls by hand — create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data.",
+      "Fire API calls by hand — create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data. It names its target (offline emulator, PayPal sandbox, or live) before you press anything, and live writes stay disabled without the STUDIO_ALLOW_LIVE opt-in.",
     href: "/dashboard/sandbox",
     area: "Tooling & automation",
   },
