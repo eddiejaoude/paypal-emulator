@@ -1,5 +1,5 @@
 {
-  "unit": { "lines": 70 },
+  "unit": { "lines": 83 },
   "total": { "lines": 73 },
   "lib/**": { "lines": 81 }
 }
