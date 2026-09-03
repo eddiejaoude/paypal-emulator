@@ -64,6 +64,22 @@ describe("buildCurlCommand", () => {
     expect(cmd).toContain(`--data '{"note":"it'\\''s fine"}'`);
   });
 
+  it("emits --data from the stored body even once it has been masked", () => {
+    // Bodies reach the log already redacted (lib/api-log-store.ts). The curl
+    // command reproduces what was RECORDED, mask and all — the developer
+    // swaps their own secret in, exactly as they do for the Authorization
+    // header. Dropping the flag instead would silently change the request.
+    const cmd = buildCurlCommand({
+      method: "POST",
+      url: "http://localhost:2999/api/paypal/v1/oauth2/token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "grant_type=client_credentials&client_secret=••••••••",
+    });
+    expect(cmd).toContain(
+      `--data 'grant_type=client_credentials&client_secret=••••••••'`,
+    );
+  });
+
   it("skips empty header values", () => {
     const cmd = buildCurlCommand({
       method: "GET",

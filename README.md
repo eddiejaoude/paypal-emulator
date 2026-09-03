@@ -71,7 +71,7 @@ Every mock delivery Studio emits is **signed** with a deterministic HMAC over th
 
 ### Recording API proxy
 
-Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to real PayPal (sandbox or live) with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Authorization header values are forwarded but never stored.
+Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to real PayPal (sandbox or live) with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Credentials are forwarded but never stored: Authorization header values are masked, and so is anything credential-bearing in a body — a minted `access_token`, a `client_secret`, a raw card number. Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
 
 ### Journeys — one-click stories
 

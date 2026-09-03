@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import { redactForStorage } from "@/lib/api-log-store";
+
+/**
+ * redactForStorage is the one gate between a recorded exchange and the SQLite
+ * file the Requests page reads. A credential that gets past it is stored on
+ * disk and rendered in the UI, so these are the shapes it has to catch.
+ */
+
+const MASK = "••••••••";
+
+describe("redactForStorage — OAuth token exchange", () => {
+  it("masks the minted tokens and keeps the metadata", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "",
+      responseBody: JSON.stringify({
+        scope: "https://uri.paypal.com/services/payments/payment",
+        access_token: "A21AAJ-live-bearer-token",
+        refresh_token: "R21AAJ-refresh",
+        id_token: "eyJhbGciOi.payload.sig",
+        token_type: "Bearer",
+        app_id: "APP-80W284485P519543T",
+        expires_in: 32400,
+        nonce: "2026-09-03T10:00:00Z",
+      }),
+    });
+
+    expect(responseBody).not.toContain("A21AAJ-live-bearer-token");
+    expect(responseBody).not.toContain("R21AAJ-refresh");
+    expect(responseBody).not.toContain("eyJhbGciOi.payload.sig");
+
+    const parsed = JSON.parse(responseBody) as Record<string, unknown>;
+    expect(parsed.access_token).toBe(MASK);
+    expect(parsed.refresh_token).toBe(MASK);
+    expect(parsed.id_token).toBe(MASK);
+    expect(parsed.token_type).toBe("Bearer");
+    expect(parsed.expires_in).toBe(32400);
+    expect(parsed.scope).toBe(
+      "https://uri.paypal.com/services/payments/payment",
+    );
+    expect(parsed.app_id).toBe("APP-80W284485P519543T");
+  });
+
+  it("masks any field PayPal adds to the token response later", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "",
+      responseBody: JSON.stringify({
+        token_type: "Bearer",
+        some_future_credential: "still-a-secret",
+      }),
+    });
+    const parsed = JSON.parse(responseBody) as Record<string, unknown>;
+    expect(parsed.some_future_credential).toBe(MASK);
+    expect(parsed.token_type).toBe("Bearer");
+  });
+
+  it("keeps the OAuth error fields readable", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token?x=1",
+      requestBody: "",
+      responseBody: JSON.stringify({
+        error: "invalid_client",
+        error_description: "Client Authentication failed",
+      }),
+    });
+    const parsed = JSON.parse(responseBody) as Record<string, unknown>;
+    expect(parsed.error).toBe("invalid_client");
+    expect(parsed.error_description).toBe("Client Authentication failed");
+  });
+
+  it("masks client_secret in a form-encoded request body", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "grant_type=client_credentials&client_secret=EL1tVxAjhT7c",
+      responseBody: "",
+    });
+    expect(requestBody).toBe(
+      `grant_type=client_credentials&client_secret=${MASK}`,
+    );
+  });
+
+  it("masks password in a JSON request body", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: JSON.stringify({
+        grant_type: "password",
+        username: "dev@example.com",
+        password: "hunter2",
+      }),
+      responseBody: "",
+    });
+    const parsed = JSON.parse(requestBody) as Record<string, unknown>;
+    expect(parsed.password).toBe(MASK);
+    expect(parsed.username).toBe("dev@example.com");
+    expect(parsed.grant_type).toBe("password");
+  });
+});
+
+describe("redactForStorage — every other path", () => {
+  it("masks a raw card number and CVV, at any depth", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: JSON.stringify({
+        intent: "CAPTURE",
+        payment_source: {
+          card: {
+            number: "4111111111111111",
+            security_code: "123",
+            expiry: "2030-01",
+            name: "Dev Tester",
+          },
+        },
+      }),
+      responseBody: "",
+    });
+    expect(requestBody).not.toContain("4111111111111111");
+    expect(requestBody).not.toContain('"123"');
+    const parsed = JSON.parse(requestBody) as {
+      payment_source: { card: Record<string, unknown> };
+    };
+    expect(parsed.payment_source.card.number).toBe(MASK);
+    expect(parsed.payment_source.card.security_code).toBe(MASK);
+    expect(parsed.payment_source.card.expiry).toBe("2030-01");
+    expect(parsed.payment_source.card.name).toBe("Dev Tester");
+  });
+
+  it("leaves a `number` that is not a card number alone", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/invoicing/invoices",
+      requestBody: JSON.stringify({ detail: { number: "INV-0007" } }),
+      responseBody: "",
+    });
+    const parsed = JSON.parse(requestBody) as {
+      detail: Record<string, unknown>;
+    };
+    expect(parsed.detail.number).toBe("INV-0007");
+  });
+
+  it("masks an Authorization value carried inside a body", () => {
+    const { requestBody, responseBody } = redactForStorage({
+      path: "/v1/notifications/webhooks",
+      requestBody: JSON.stringify({
+        headers: { Authorization: "Bearer A21AAJ-inner-token" },
+      }),
+      responseBody: "Authorization: Basic Y2xpZW50OnNlY3JldA==",
+    });
+    expect(requestBody).not.toContain("A21AAJ-inner-token");
+    expect(responseBody).not.toContain("Y2xpZW50OnNlY3JldA==");
+    expect(responseBody).toContain(MASK);
+  });
+
+  it("masks a token even off the token path", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/identity/generate-token",
+      requestBody: "",
+      responseBody: JSON.stringify({
+        client_token: "visible",
+        access_token: "A21AAJ-elsewhere",
+      }),
+    });
+    const parsed = JSON.parse(responseBody) as Record<string, unknown>;
+    expect(parsed.access_token).toBe(MASK);
+    expect(parsed.client_token).toBe("visible");
+  });
+
+  it("still masks a body too broken to parse", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "",
+      responseBody: '{"access_token":"A21AAJ-truncated","expires_i',
+    });
+    expect(responseBody).not.toContain("A21AAJ-truncated");
+    expect(responseBody).toContain(MASK);
+  });
+
+  it("leaves the proxy's binary placeholder untouched", () => {
+    const placeholder = "<binary image/png, 12345 bytes>";
+    const { requestBody, responseBody } = redactForStorage({
+      path: "/v1/invoicing/invoices/INV-1/qr-code",
+      requestBody: placeholder,
+      responseBody: placeholder,
+    });
+    expect(requestBody).toBe(placeholder);
+    expect(responseBody).toBe(placeholder);
+  });
+
+  it("is idempotent — masking an already-masked body changes nothing", () => {
+    const once = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "client_secret=shh",
+      responseBody: JSON.stringify({ access_token: "A21", token_type: "B" }),
+    });
+    const twice = redactForStorage({ path: "/v1/oauth2/token", ...once });
+    expect(twice).toEqual(once);
+  });
+
+  it("leaves an ordinary exchange completely alone", () => {
+    const body = JSON.stringify({
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "26.00" } }],
+    });
+    expect(
+      redactForStorage({
+        path: "/v2/checkout/orders",
+        requestBody: body,
+        responseBody: "",
+      }).requestBody,
+    ).toBe(body);
+  });
+});
