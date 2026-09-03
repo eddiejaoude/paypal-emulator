@@ -25,6 +25,7 @@
     "coverage:gate": "node scripts/coverage-gate.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:docs": "node scripts/check-docs.mjs",
     "prepare": "husky",
     "postinstall": "node scripts/postinstall.cjs",
     "tunnel:install": "node scripts/postinstall.cjs --install",
