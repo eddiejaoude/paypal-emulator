@@ -177,4 +177,18 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
   });
+
+  test("an opaque `Origin: null` does not pass", async ({ request }) => {
+    // Browsers send the literal string "null" from sandboxed iframes,
+    // file:// pages and some redirect chains. It is not parseable as a URL,
+    // so the gate's fail-closed branch is what refuses it — locked here so a
+    // future "be lenient about unparseable Origins" tweak cannot open it.
+    const res = await request.post("/api/mock/v2/checkout/orders", {
+      headers: { origin: "null" },
+      data: ORDER_BODY,
+    });
+    expect(res.status()).toBe(403);
+    const body = (await res.json()) as { name: string };
+    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+  });
 });
