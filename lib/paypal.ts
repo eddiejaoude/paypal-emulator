@@ -17,6 +17,7 @@
 
 import { cache } from "react";
 
+import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type {
   PaymentRecord,
@@ -485,23 +486,12 @@ export async function getCustomerTimeline(
     });
   }
 
-  // Subscriptions — one entry per subscription reflecting its current status
+  // Subscriptions — one entry per subscription reflecting its current status.
+  // The wording and colour come from the status table, so a subscription that
+  // is APPROVED, EXPIRED or in a status this build cannot read says so
+  // instead of falling through to "Subscription created".
   for (const sub of customer.subscriptions) {
-    const color: CustomerTimelineEvent["color"] =
-      sub.status === "ACTIVE"
-        ? "green"
-        : sub.status === "SUSPENDED"
-          ? "amber"
-          : "zinc";
-
-    const label =
-      sub.status === "ACTIVE"
-        ? "Subscription active"
-        : sub.status === "SUSPENDED"
-          ? "Subscription suspended"
-          : sub.status === "CANCELLED"
-            ? "Subscription cancelled"
-            : "Subscription created";
+    const { label, color } = SUBSCRIPTION_STATUS_PRESENTATION[sub.status];
 
     events.push({
       id: `sub-${sub.id}`,

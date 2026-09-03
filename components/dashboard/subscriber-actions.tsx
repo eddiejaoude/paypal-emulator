@@ -19,8 +19,14 @@ import {
   advanceCycles,
   failNextPayment,
   endTrialNow,
+  startBillingNow,
+  expireSubscription,
   type SubscriberActionResult,
 } from "@/app/actions/subscription";
+import {
+  canSubscriptionAction,
+  SUBSCRIPTION_STATUS_PRESENTATION,
+} from "@/lib/subscription-status";
 import type { SubscriptionStatus } from "@/types";
 import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
 import { actionMessage, useToast } from "@/components/ui/toast";
@@ -266,13 +272,18 @@ export function SubscriberActions({
     });
   }
 
-  if (status === "CANCELLED") {
+  // Nothing left to do: CANCELLED and EXPIRED are terminal, and an UNKNOWN
+  // status is one Studio cannot reason about — offering it Suspend or Cancel
+  // would be offering a call PayPal is certain to refuse. The row says which
+  // it is and why, instead of a button that 422s.
+  const canSuspend = canSubscriptionAction(status, "suspend");
+  const canCancel = canSubscriptionAction(status, "cancel");
+  const canActivate = canSubscriptionAction(status, "activate");
+  if (!canSuspend && !canCancel && !canActivate) {
+    const { note } = SUBSCRIPTION_STATUS_PRESENTATION[status];
     return (
-      <span
-        className="text-[11px] text-zinc-400"
-        title="Cancellation is terminal"
-      >
-        cancelled
+      <span className="text-[11px] text-zinc-400" title={note}>
+        {status.toLowerCase()}
       </span>
     );
   }
@@ -375,6 +386,13 @@ export function SubscriberActions({
     onSelect: () =>
       run("Payment failure simulated", () => failNextPayment(subscriptionId)),
   });
+  simulations.push({
+    label: "Expire term",
+    title:
+      "Run the term out: the last billing cycle completes, so the subscription EXPIRES and BILLING.SUBSCRIPTION.EXPIRED fires. Terminal — an expired subscription cannot be reactivated.",
+    onSelect: () =>
+      run("Term expired", () => expireSubscription(subscriptionId)),
+  });
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -402,7 +420,20 @@ export function SubscriberActions({
           Approve
         </button>
       )}
-      {status === "ACTIVE" && (
+      {status === "APPROVED" && offline && (
+        <button
+          type="button"
+          onClick={() =>
+            run("Billing started", () => startBillingNow(subscriptionId))
+          }
+          disabled={isPending}
+          title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED — there is no API call that starts it early"
+          className={BTN}
+        >
+          Start billing
+        </button>
+      )}
+      {canSuspend && (
         <button
           type="button"
           onClick={() =>
@@ -431,7 +462,7 @@ export function SubscriberActions({
           Change plan
         </button>
       )}
-      {status === "SUSPENDED" && (
+      {canActivate && (
         <button
           type="button"
           onClick={() =>
@@ -449,15 +480,17 @@ export function SubscriberActions({
       {status === "ACTIVE" && offline && (
         <SimulateMenu simulations={simulations} disabled={isPending} />
       )}
-      <button
-        type="button"
-        onClick={() => setConfirmingCancel(true)}
-        disabled={isPending}
-        title="Cancel the subscription — terminal, cannot be undone"
-        className={BTN_DANGER}
-      >
-        Cancel subscription
-      </button>
+      {canCancel && (
+        <button
+          type="button"
+          onClick={() => setConfirmingCancel(true)}
+          disabled={isPending}
+          title="Cancel the subscription — terminal, cannot be undone"
+          className={BTN_DANGER}
+        >
+          Cancel subscription
+        </button>
+      )}
     </span>
   );
 }

@@ -16,6 +16,8 @@ import { authed } from "./support/api";
  * @action fireRenewal
  * @action advanceCycles
  * @action failNextPayment
+ * @action startBillingNow
+ * @action expireSubscription
  */
 
 const MOCK = "/api/mock";
@@ -35,6 +37,33 @@ async function createSubscription(request: APIRequestContext): Promise<string> {
   const approve = await request.get(`${MOCK}/approve?token=${id}`);
   expect(approve.status()).toBe(200);
   return id;
+}
+
+/**
+ * Create AND buyer-approve a subscription whose `start_time` is a year out,
+ * returning its id. Approval does not start billing, so it lands APPROVED —
+ * the same thing real PayPal does with a future-dated subscription.
+ */
+async function createApprovedSubscription(
+  request: APIRequestContext,
+  email = "approved@test.example.com",
+): Promise<string> {
+  const startTime = new Date(Date.now() + 365 * 86_400_000).toISOString();
+  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+    headers: await authed(request),
+    data: {
+      plan_id: "P-7K23456789",
+      start_time: startTime,
+      subscriber: { email_address: email },
+    },
+  });
+  expect(res.status()).toBe(201);
+  const created = (await res.json()) as { id: string; status: string };
+  expect(created.status).toBe("APPROVAL_PENDING");
+
+  const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
+  expect(approve.status()).toBe(200);
+  return created.id;
 }
 
 async function subscriptionStatus(
@@ -202,6 +231,74 @@ test.describe("Emulator subscription lifecycle API", () => {
         .first(),
     ).toBeVisible();
   });
+
+  test("a future start_time lands APPROVED on approval, not ACTIVE", async ({
+    request,
+  }) => {
+    // PayPal's APPROVED means "the buyer said yes, billing has not started".
+    // Studio used to have no way to represent it (#5): approval always went
+    // straight to ACTIVE, so the status the buyer's consent really produces
+    // was unreachable.
+    const id = await createApprovedSubscription(request);
+    expect(await subscriptionStatus(request, id)).toBe("APPROVED");
+
+    // Suspend and activate are ACTIVE-only / SUSPENDED-only respectively, so
+    // both refuse an APPROVED subscription the way production does.
+    for (const action of ["suspend", "activate"]) {
+      const res = await request.post(
+        `${MOCK}/v1/billing/subscriptions/${id}/${action}`,
+        { headers: await authed(request), data: { reason: "No" } },
+      );
+      expect(res.status(), action).toBe(422);
+      const body = (await res.json()) as { details: Array<{ issue: string }> };
+      expect(body.details[0].issue, action).toBe("SUBSCRIPTION_STATUS_INVALID");
+    }
+
+    // Cancel works: a merchant can cancel a subscription the buyer approved
+    // but that has not started billing.
+    const cancel = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+      { headers: await authed(request), data: { reason: "Changed mind" } },
+    );
+    expect(cancel.status()).toBe(204);
+    expect(await subscriptionStatus(request, id)).toBe("CANCELLED");
+  });
+
+  test("an EXPIRED subscription is terminal and preserved by the emulator", async ({
+    request,
+    page,
+  }) => {
+    const id = await createSubscription(request);
+    // The term running out is PayPal's clock, so it is a time-travel
+    // simulation — driven here from the row's Simulate menu.
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row).toBeVisible();
+    await simulate(row, "Expire term");
+    await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
+
+    // The emulator reports the status it was given, and every lifecycle
+    // action refuses it.
+    expect(await subscriptionStatus(request, id)).toBe("EXPIRED");
+    for (const [action, data] of [
+      ["suspend", { reason: "No" }],
+      ["activate", {}],
+      ["cancel", { reason: "No" }],
+    ] as const) {
+      const res = await request.post(
+        `${MOCK}/v1/billing/subscriptions/${id}/${action}`,
+        { headers: await authed(request), data },
+      );
+      expect(res.status(), action).toBe(422);
+    }
+
+    await page.goto("/dashboard/webhooks");
+    await expect(
+      page
+        .getByRole("button", { name: /Inspect BILLING\.SUBSCRIPTION\.EXPIRED/ })
+        .first(),
+    ).toBeVisible();
+  });
 });
 
 test.describe("Subscriptions page actions", () => {
@@ -237,7 +334,12 @@ test.describe("Subscriptions page actions", () => {
     const menu = await openSimulateMenu(row);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     const items = menu.getByRole("menuitem");
-    await expect(items).toHaveText(["Renew now", "Renew ×3", "Fail payment"]);
+    await expect(items).toHaveText([
+      "Renew now",
+      "Renew ×3",
+      "Fail payment",
+      "Expire term",
+    ]);
 
     // Opening hands focus to the menu, and the arrows walk it — including
     // the wrap that makes the last item one key away from the first.
@@ -247,7 +349,7 @@ test.describe("Subscriptions page actions", () => {
     await page.keyboard.press("ArrowUp");
     await expect(items.nth(0)).toBeFocused();
     await page.keyboard.press("ArrowUp");
-    await expect(items.nth(2)).toBeFocused();
+    await expect(items.nth(3)).toBeFocused();
 
     // Escape closes it and puts focus back where the keyboard user left it.
     await page.keyboard.press("Escape");
@@ -429,5 +531,72 @@ test.describe("Subscriptions page actions", () => {
       "BILLING.SUBSCRIPTION.ACTIVATED sent",
     );
     expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+  });
+
+  test("an APPROVED row offers Start billing — and only the actions APPROVED allows", async ({
+    page,
+    request,
+  }) => {
+    const id = await createApprovedSubscription(
+      request,
+      "row-approved@test.example.com",
+    );
+
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row.getByText("APPROVED", { exact: true })).toBeVisible();
+
+    // Status-correct availability: nothing to suspend or reactivate yet, no
+    // revise (that needs ACTIVE), but cancelling an approved subscription is
+    // something a merchant really can do.
+    await expect(row.getByRole("button", { name: "Suspend" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Reactivate" })).toHaveCount(
+      0,
+    );
+    await expect(row.getByRole("button", { name: "Change plan" })).toHaveCount(
+      0,
+    );
+    await expect(
+      row.getByRole("button", { name: "Cancel subscription", exact: true }),
+    ).toBeVisible();
+
+    // Reaching the start date is PayPal's clock, so it is the row's job.
+    await row.getByRole("button", { name: "Start billing" }).click();
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText("Billing started");
+    await expect(announced).toContainText(
+      "BILLING.SUBSCRIPTION.ACTIVATED sent",
+    );
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+  });
+
+  test("Expire term ends the subscription and leaves nothing to act on", async ({
+    page,
+    request,
+  }) => {
+    const id = await createSubscription(request);
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+    await simulate(row, "Expire term");
+    await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText("Term expired");
+    await expect(announced).toContainText("BILLING.SUBSCRIPTION.EXPIRED sent");
+
+    // EXPIRED is terminal: the row states it instead of offering a button
+    // PayPal would refuse.
+    await expect(row.getByText("expired", { exact: true })).toBeVisible();
+    for (const name of [
+      "Suspend",
+      "Reactivate",
+      "Cancel subscription",
+      "Simulate",
+    ]) {
+      await expect(row.getByRole("button", { name }), name).toHaveCount(0);
+    }
+    expect(await subscriptionStatus(request, id)).toBe("EXPIRED");
   });
 });

@@ -26,7 +26,13 @@ export type BadgeHue =
   /** Over, with nothing to act on. */
   | "inert"
   /** Studio refused to forward it — a policy decision, not a handler failure. */
-  | "blocked";
+  | "blocked"
+  /**
+   * Studio cannot classify the outcome: PayPal reported a status this build
+   * does not document. Its own hue because the honest answer is "unknown",
+   * not "fine" (settled) or "over" (inert) — see SubscriptionStatus.
+   */
+  | "unknown";
 
 export const hueStyles: Record<BadgeHue, { badge: string; dot: string }> = {
   settled: {
@@ -49,12 +55,19 @@ export const hueStyles: Record<BadgeHue, { badge: string; dot: string }> = {
     badge: "bg-orange-950 text-orange-400 border-orange-900",
     dot: "bg-orange-400",
   },
+  unknown: {
+    badge: "bg-violet-950 text-violet-400 border-violet-900",
+    dot: "bg-violet-400",
+  },
 };
 
 export const statusHues: Record<string, BadgeHue> = {
   // Payments (orders + reporting transactions)
   COMPLETED: "settled",
-  APPROVED: "waiting", // buyer approved, money not captured yet
+  // An approved order (money not captured yet) and an approved subscription
+  // (buyer consented, billing starts at its start_time) are the same
+  // outcome: consent given, nothing charged.
+  APPROVED: "waiting",
   AUTHORIZED: "waiting", // funds held, awaiting capture
   PENDING: "waiting",
   PENDING_SETTLEMENT: "waiting", // eCheck capture still settling
@@ -67,10 +80,10 @@ export const statusHues: Record<string, BadgeHue> = {
   ACTIVE: "settled",
   SUSPENDED: "failed", // billing stopped mid-life; needs action to resume
   CANCELLED: "failed",
-  // PayPal's own terminal subscription status. Studio's SubscriptionStatus
-  // union cannot produce it yet (issue #46), and the fallback below would
-  // reach the same hue — it is named so the outcome is stated, not inferred.
-  EXPIRED: "inert",
+  EXPIRED: "inert", // the term ran out — terminal, nothing to act on
+  // A status PayPal reports that this build does not document. Explicit, so
+  // it can never be read as one Studio does understand.
+  UNKNOWN: "unknown",
   INACTIVE: "inert",
   // Webhooks
   DELIVERED: "settled",

@@ -162,7 +162,11 @@ export const TOOLS: McpTool[] = [
     description:
       "List subscribers from Studio's local store. On sandbox, a subscriber " +
       "only appears after its BILLING.SUBSCRIPTION.* webhook has been received " +
-      "(PayPal has no list-all endpoint) — start the tunnel or poller to catch them.",
+      "(PayPal has no list-all endpoint) — start the tunnel or poller to catch them. " +
+      "`status` is one of PayPal's documented subscription statuses " +
+      "(APPROVAL_PENDING, APPROVED, ACTIVE, SUSPENDED, CANCELLED, EXPIRED), or " +
+      "UNKNOWN when PayPal reported a status this build does not document — " +
+      "UNKNOWN is never a stand-in for one of the six.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
       const { listSubscribers } = await import("@/lib/paypal");
@@ -504,7 +508,10 @@ export const TOOLS: McpTool[] = [
     name: "subscription_action",
     description:
       "Change a subscription's lifecycle: suspend | cancel | activate " +
-      "(reactivate a suspended one).",
+      "(reactivate a suspended one). PayPal's status guards apply: suspend " +
+      "needs ACTIVE, activate needs SUSPENDED, cancel accepts " +
+      "APPROVAL_PENDING / APPROVED / ACTIVE / SUSPENDED, and CANCELLED or " +
+      "EXPIRED accept nothing (422 SUBSCRIPTION_STATUS_INVALID).",
     inputSchema: object(
       {
         subscriptionId: { type: "string" },
