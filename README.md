@@ -4,7 +4,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 > **Not affiliated with PayPal.** This is an independent open-source developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc. — it merely integrates with PayPal's public APIs.
 
-> **Local only.** Studio runs on your machine, binds to `127.0.0.1`, and talks directly to PayPal's API. Nothing is deployed to the cloud, and there is no authentication — do not expose it to a network. Live mode is double-gated: writes to the live API additionally require `STUDIO_ALLOW_LIVE=true` (see [SECURITY.md](SECURITY.md) for the threat model).
+> **Runs on your machine.** Studio binds to `127.0.0.1` and has no authentication — do not expose it to a network. Nothing is deployed and there is no hosted service behind it: no Studio account, no backend, no telemetry, and the database is a local SQLite file in every mode. What talks to PayPal depends on the mode: **offline** makes no calls to PayPal at all, **sandbox** and **live** send your API data to PayPal, **tunnel mode** routes webhook traffic through Cloudflare, and **poll mode** calls PayPal on an interval — see [what leaves your machine](http://localhost:2999/docs/modes). Live mode is double-gated: writes to the live API additionally require `STUDIO_ALLOW_LIVE=true` (see [SECURITY.md](SECURITY.md) for the threat model).
 
 > **Works with zero setup.** Clone, `npm install`, `npm run dev`. With no credentials, Studio runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
 
@@ -12,7 +12,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 ## What it does
 
-- **Runs fully offline** with a built-in PayPal API emulator and a complete seeded dataset, so you can build with no PayPal account and no internet
+- **Runs fully offline** in offline mode, with a built-in PayPal API emulator and a complete seeded dataset serving every page, so you can build with no PayPal account and no internet
 - **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events. Orders v2 orders and reporting transactions stay [distinct records](#two-payment-models-orders-and-transactions), so nothing is displayed that PayPal never sent
 - **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. Or use **poll mode** (no tunnel): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
@@ -262,57 +262,16 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 
 ## Features
 
-| Feature                                                      | Status |
-| ------------------------------------------------------------ | ------ |
-| Offline mode — built-in PayPal API emulator, no account      | ✅     |
-| Stateful emulator (create → capture → refund → webhook)      | ✅     |
-| Failure simulation via magic amounts (declines, 429, 5xx)    | ✅     |
-| PayPal-Request-Id idempotency (retry-safe POSTs)             | ✅     |
-| Subscriber suspend / reactivate / cancel (emulator + real)   | ✅     |
-| Subscription time-travel (renewals, failed payments)         | ✅     |
-| Plan changes (revise → approve → UPDATED webhook)            | ✅     |
-| Trial cycles (no-payment activation, End-trial conversion)   | ✅     |
-| Partial refunds with running totals + real 422 guards        | ✅     |
-| eCheck-style pending captures (settle / bounce)              | ✅     |
-| Auto-seeded sample dataset across every table                | ✅     |
-| Connect wizard — SDK snippets + one-variable go-live         | ✅     |
-| Credential setup + sandbox / live environment toggle         | ✅     |
-| One-click sync from PayPal API                               | ✅     |
-| Overview dashboard with live stats                           | ✅     |
-| Payments list with expandable timeline                       | ✅     |
-| Billing plans + subscriber list                              | ✅     |
-| Customer profiles (derived from payments + subscriptions)    | ✅     |
-| Webhook event feed + payload inspector                       | ✅     |
-| Payload → TypeScript types + downloadable JSON fixtures      | ✅     |
-| Webhook endpoint management (create + view + delete)         | ✅     |
-| Payments search + date-range filters                         | ✅     |
-| Webhook event resend (replay to registered endpoints)        | ✅     |
-| Handler coverage report (per-event-type 2xx verdicts)        | ✅     |
-| Signed mock deliveries + real offline verify endpoint        | ✅     |
-| Authorize → capture / void flow (intent AUTHORIZE)           | ✅     |
-| Buyer approval page with Approve / Cancel (onCancel flow)    | ✅     |
-| Capture / refund / authorize / void from the Payments page   | ✅     |
-| Dispute viewer + simulation (accept claim, adjudicate)       | ✅     |
-| Journeys — one-click multi-step webhook stories              | ✅     |
-| Recording API proxy + request inspector (debug_id, latency)  | ✅     |
-| Copy-as-curl replay for any recorded request                 | ✅     |
-| Inline error explainer (cause + fix for failed requests)     | ✅     |
-| MCP server — drive every tool from an AI agent (`/api/mcp`)  | ✅     |
-| Built-in MDX docs covering every feature (`/docs`)           | ✅     |
-| Cloudflare tunnel — auto-registers webhook URL with PayPal   | ✅     |
-| Poll mode — tunnel-free webhook relay (pulls from PayPal)    | ✅     |
-| Webhook forwarding to local app (`STUDIO_FORWARD_URL`)       | ✅     |
-| Integration health check                                     | ✅     |
-| Global `Cmd+K` search across payments, events, subscribers   | ✅     |
-| Sync history log                                             | ✅     |
-| Sandbox: create + capture orders via Orders v2 API           | ✅     |
-| Sandbox: create subscriptions against billing plans          | ✅     |
-| Sandbox: webhook simulator seeded with real resource data    | ✅     |
-| Sandbox: test card numbers + sandbox account reference       | ✅     |
-| Mock data fallback (pre-sync so the UI is never empty)       | ✅     |
-| Orders v2 and reporting transactions kept as distinct models | ✅     |
-| Table pagination (Payments, Webhooks, Customers)             | ✅     |
-| Playwright e2e suite covering every feature                  | ✅     |
+The complete inventory lives in one place: [`lib/features.ts`](lib/features.ts), rendered as a matrix at [`/docs/features`](http://localhost:2999/docs/features) — one row per capability, with the page that covers it. The landing page's feature cards are drawn from that same list, so the two can never drift, and this README no longer keeps a third copy that quietly goes stale.
+
+By area:
+
+- **The offline emulator** — Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it
+- **Subscriptions & billing** — the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
+- **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
+- **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
+- **Tooling & automation** — the MCP server, the Connect wizard, the Sandbox playground, test cards and sandbox accounts, and these docs served locally
+- **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the live-mode double gate, and reset
 
 ---
 
@@ -420,7 +379,7 @@ CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, unit tests, bu
 - [@libsql/client](https://github.com/tursodatabase/libsql-client-ts) — local SQLite via LibSQL
 - [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, opt-in download via `npm run tunnel:install`
 
-No external database. No auth service. No cloud dependencies. Credentials stay on your machine in `.env.local`.
+No external database. No auth service. No hosted service behind Studio. Credentials live in `.env.local`, are read server-side only, and are sent nowhere except PayPal's own API.
 
 ---
 
