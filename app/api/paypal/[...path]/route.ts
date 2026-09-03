@@ -11,6 +11,7 @@ import {
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
+import { isCrossOriginBlocked } from "@/lib/request-origin";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -25,7 +26,10 @@ import { eventBus, REFRESH_UI } from "@/lib/event-bus";
  *
  * The caller's own Authorization header is forwarded but NEVER stored —
  * recorded headers redact credential values. Local-only like everything
- * else: the tunnel host gate 404s this route.
+ * else: the tunnel host gate 404s this route, and a request carrying a
+ * non-loopback `Origin` is refused — that Origin means a browser page sent
+ * it, and CORS gates reading the answer, not making the call. Server-side
+ * clients send no Origin at all.
  */
 
 export const dynamic = "force-dynamic";
@@ -85,6 +89,22 @@ function extractDebugId(
 }
 
 async function handle(req: Request): Promise<NextResponse> {
+  // A browser page the developer visited must not be able to drive PayPal (or
+  // the emulator) through the proxy. The Origin header is not forwarded to the
+  // target, so this is the only place the check can happen.
+  if (isCrossOriginBlocked(req)) {
+    return NextResponse.json(
+      {
+        name: "STUDIO_FORBIDDEN_ORIGIN",
+        message:
+          "Cross-origin requests to the API proxy are not allowed. The " +
+          "proxy serves server-side integrations, which send no Origin " +
+          "header.",
+      },
+      { status: 403 },
+    );
+  }
+
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
   const pathWithQuery = `/${path}${url.search}`;

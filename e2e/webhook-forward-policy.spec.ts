@@ -65,10 +65,19 @@ async function sinkDeliveries(
   );
 }
 
-/** POST a Studio-signed delivery; `tamper` breaks the signature's subject. */
+/**
+ * POST a Studio-signed delivery. `signedBody` signs a different body than the
+ * one sent (an in-transit modification); `origin` sends the `Origin` header a
+ * browser would attach, which no real delivery ever carries.
+ */
 async function deliver(
   request: APIRequestContext,
-  opts: { transmissionId: string; signedBody?: string; body?: unknown },
+  opts: {
+    transmissionId: string;
+    signedBody?: string;
+    body?: unknown;
+    origin?: string;
+  },
 ) {
   const rawBody = JSON.stringify(opts.body ?? envelope(opts.transmissionId));
   const time = new Date().toISOString();
@@ -83,6 +92,7 @@ async function deliver(
         time,
         opts.signedBody ?? rawBody,
       ),
+      ...(opts.origin ? { origin: opts.origin } : {}),
     },
     data: rawBody,
   });
@@ -128,6 +138,45 @@ test.describe("Fail-closed webhook forwarding", () => {
     );
     // No bypass involved, so no override marker.
     expect(delivered[0].headers["x-studio-forward-override"]).toBe(undefined);
+  });
+
+  test("a cross-origin delivery is refused, even with a valid signature", async ({
+    request,
+  }) => {
+    // Identical to the delivery above — which the sink DID receive — except
+    // for the Origin header a browser attaches to every cross-origin send.
+    // Without the gate, a loopback Host classified this as "local" and the
+    // local branch forwarded it, making a drive-by page's payload arrive at
+    // the developer's handler with x-studio-forwarded: 1.
+    const id = `WH-MOCK-drive-by-${Date.now()}`;
+    const res = await deliver(request, {
+      transmissionId: id,
+      origin: "http://drive-by.example.com",
+    });
+    expect(res.status()).toBe(403);
+
+    // The claim that matters: the app never saw it.
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("a cross-origin retry cannot re-forward a delivery Studio already holds", async ({
+    request,
+  }) => {
+    // The retry endpoint re-sends a stored payload, so it is the drive-by's
+    // best target: the event is already trusted and forwardable.
+    const id = `WH-MOCK-drive-by-retry-${Date.now()}`;
+    const delivered = await deliver(request, { transmissionId: id });
+    expect(delivered.status()).toBe(200);
+    expect(await sinkDeliveries(request, id)).toHaveLength(1);
+
+    const retry = await request.put(ROUTE, {
+      headers: { origin: "http://drive-by.example.com" },
+      data: { eventId: id },
+    });
+    expect(retry.status()).toBe(403);
+
+    // Still exactly the one legitimate forward.
+    expect(await sinkDeliveries(request, id)).toHaveLength(1);
   });
 
   test("a tampered Studio-signed delivery is stored, marked failed, and NEVER forwarded", async ({

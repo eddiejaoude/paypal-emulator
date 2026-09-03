@@ -39,8 +39,14 @@ export function isLocalOrigin(originHeader: string): boolean {
  * Decide whether to reject a request as cross-origin. A browser attaches an
  * `Origin` header to cross-origin requests, so a non-loopback Origin is a
  * drive-by page (or LAN neighbour). Real API clients (the catalog CLI, curl,
- * MCP clients) send no Origin and pass — safe because Studio binds loopback
- * (`-H 127.0.0.1`). Shared by the catalog and MCP control endpoints.
+ * MCP clients, PayPal SDKs, PayPal's own webhook sender) send no Origin and
+ * pass — safe because Studio binds loopback (`-H 127.0.0.1`).
+ *
+ * This is the guard on every unauthenticated POST surface: the emulator, the
+ * recording proxy, the webhook route, and the catalog and MCP control
+ * endpoints. It is what stops a page the developer visits from driving Studio
+ * with a "simple" cross-origin POST — CORS gates whether that page may READ
+ * the response, never whether it may send the request.
  */
 export function isCrossOriginBlocked(req: Request): boolean {
   const origin = req.headers.get("origin");
