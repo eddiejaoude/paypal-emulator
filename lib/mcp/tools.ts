@@ -229,6 +229,22 @@ export const TOOLS: McpTool[] = [
       return getDashboardStats();
     },
   },
+  {
+    name: "get_diagnostics",
+    description:
+      "The redacted diagnostic bundle — the same object the Settings page " +
+      "previews and exports: Studio's version and mode, presence flags for " +
+      "every environment variable it reads (never a value), the last 20 sync " +
+      "runs, the health checks, 50 API requests (method/path/status/duration/" +
+      "debugId) and 50 webhook deliveries (verification/origin/forward " +
+      "outcome/attempts), plus row counts per table. Allow-listed at the " +
+      "source: no bodies, no headers, no credentials, no payer identity.",
+    inputSchema: NO_ARGS,
+    handler: async () => {
+      const { collectDiagnostics } = await import("@/lib/diagnostics");
+      return collectDiagnostics();
+    },
+  },
 
   // ── Sync & mode ─────────────────────────────────────────────────────────────
   {

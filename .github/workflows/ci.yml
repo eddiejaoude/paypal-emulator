@@ -95,7 +95,11 @@ jobs:
       - run: npm run coverage:merge
       - name: Fetch base branch for the patch gate
         if: github.event_name == 'pull_request'
-        run: git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"
+        # No --depth here: a depth-1 fetch grafts the base tip as a root, so the
+        # moment main moves past the PR's branch point `origin/main...HEAD` has
+        # no merge base and the gate dies before it measures anything. The
+        # checkout above is already full-history; this only pulls what's new.
+        run: git fetch --no-tags origin "$GITHUB_BASE_REF"
       - name: Coverage gate (floors + patch, step summary + PR comment)
         env:
           GH_TOKEN: ${{ github.token }}
