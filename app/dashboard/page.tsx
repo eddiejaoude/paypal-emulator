@@ -1,13 +1,27 @@
 import Link from "next/link";
 import {
   getDashboardStats,
+  getPaymentDataScope,
   listPayments,
   listWebhookEvents,
 } from "@/lib/paypal";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
-import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import {
+  NO_REAL_DELIVERIES,
+  WEBHOOK_HEALTH_WINDOW,
+} from "@/lib/webhook-health";
+import {
+  METRIC_DEFINITIONS,
+  currencyBreakdownLine,
+  paymentScopeDetail,
+  paymentScopeLabel,
+  revenueSubtitle,
+  revenueTooltip,
+  type PaymentDataScope,
+} from "@/lib/dashboard-metrics";
+import type { CurrencyBreakdown } from "@/types";
 import { paypalIdFor } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -78,6 +92,85 @@ function IconWebhook() {
   );
 }
 
+function IconWindow() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect
+        x="2"
+        y="3"
+        width="12"
+        height="11"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M2 6.5h12M5.5 2v2M10.5 2v2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+// ─── Metric definitions ──────────────────────────────────────────────────────
+
+/**
+ * The disclosure that makes the four money definitions checkable: gross,
+ * refunds, fees and net spelled out per currency with the arithmetic that
+ * produced the number on screen, plus what period the rows cover.
+ *
+ * Every string comes from lib/dashboard-metrics — the same module the card
+ * subtitles and tooltips use, so there is one definition per figure rather
+ * than one per surface.
+ */
+function MetricDefinitions({
+  revenue,
+  scope,
+}: {
+  revenue: CurrencyBreakdown[];
+  scope: PaymentDataScope;
+}) {
+  return (
+    <details className="group text-xs">
+      <summary className="cursor-pointer list-none text-zinc-400 underline decoration-dotted underline-offset-4 transition-colors hover:text-zinc-200">
+        How these are calculated
+      </summary>
+      <div className="mt-3 space-y-3 rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-zinc-400">
+        <p>{paymentScopeDetail(scope)}</p>
+        {revenue.length > 0 && (
+          <ul className="space-y-1 font-mono text-[11px] text-zinc-300">
+            {revenue.map((b) => (
+              <li key={b.currency}>{currencyBreakdownLine(b)}</li>
+            ))}
+          </ul>
+        )}
+        <ul className="space-y-1.5">
+          <li>{METRIC_DEFINITIONS.grossRevenue}</li>
+          <li>{METRIC_DEFINITIONS.refunds}</li>
+          <li>{METRIC_DEFINITIONS.fees}</li>
+          <li>{METRIC_DEFINITIONS.net}</li>
+          <li>{METRIC_DEFINITIONS.completedPayments}</li>
+          <li>{METRIC_DEFINITIONS.activeSubscriptions}</li>
+          <li>
+            Handler acceptance: the share of Studio&apos;s last{" "}
+            {WEBHOOK_HEALTH_WINDOW} real webhook deliveries your handler
+            accepted. Seeded sample events never count — see{" "}
+            <Link
+              href="/dashboard/webhooks"
+              className="text-zinc-300 underline decoration-dotted underline-offset-2"
+            >
+              Webhooks
+            </Link>
+            .
+          </li>
+        </ul>
+      </div>
+    </details>
+  );
+}
+
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 /**
@@ -88,20 +181,37 @@ function IconWebhook() {
 const RECENT_ROWS = 5;
 
 export default async function OverviewPage() {
-  const [stats, recentPayments, recentEvents] = await Promise.all([
+  const [stats, scope, recentPayments, recentEvents] = await Promise.all([
     getDashboardStats(),
+    getPaymentDataScope(),
     listPayments(RECENT_ROWS),
     listWebhookEvents(RECENT_ROWS),
   ]);
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Overview</h1>
         <p className="mt-1 text-sm text-zinc-400">
           Your PayPal integration at a glance.
         </p>
+      </div>
+
+      {/* What the money figures cover, stated once for all of them. The
+          cards themselves never claim a period: this line is derived from
+          the same `sync_days` + `sync_meta` the rows came from, which is
+          how a card stopped reading "all time" over a table every sync
+          replaces (#4). */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p
+          className="inline-flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300"
+          title={paymentScopeDetail(scope)}
+        >
+          <IconWindow />
+          <span>Revenue &amp; payments: {paymentScopeLabel(scope)}</span>
+        </p>
+        <MetricDefinitions revenue={stats.revenue} scope={scope} />
       </div>
 
       {/* Stats — revenue is per currency; different currencies are never
@@ -117,29 +227,25 @@ export default async function OverviewPage() {
             stats.revenue[0]?.gross ?? 0,
             stats.revenue[0]?.currency ?? "USD",
           )}
-          sub={
-            stats.revenue.length > 1
-              ? `+ ${stats.revenue
-                  .slice(1)
-                  .map((r) => fmtCurrency(r.gross, r.currency))
-                  .join(" + ")}`
-              : stats.revenue[0] && stats.revenue[0].refunded > 0
-                ? `${fmtCurrency(stats.revenue[0].refunded, stats.revenue[0].currency)} refunded`
-                : "Captured payments, all time"
-          }
+          sub={revenueSubtitle(stats.revenue)}
+          definition={revenueTooltip(stats.revenue, scope)}
           icon={<IconDollar />}
         />
         <StatCard
           label="Completed Payments"
           value={stats.completedPayments.toLocaleString()}
-          sub="Currently captured"
+          sub="Status COMPLETED right now"
+          definition={METRIC_DEFINITIONS.completedPayments}
           icon={<IconOrders />}
           href="/dashboard/payments"
         />
+        {/* Subscribers come from BILLING.SUBSCRIPTION.* deliveries, a table
+            no sync replaces — so this one IS all time, and says which. */}
         <StatCard
           label="Active Subscriptions"
           value={stats.activeSubscriptions.toLocaleString()}
-          sub="Across all plans"
+          sub="All plans · all time"
+          definition={METRIC_DEFINITIONS.activeSubscriptions}
           icon={<IconSubs />}
           href="/dashboard/subscriptions"
         />
@@ -192,20 +298,20 @@ export default async function OverviewPage() {
               <li key={payment.id}>
                 <Link
                   href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
-                  className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
+                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                   title={`Studio row ${payment.id}`}
                 >
-                  <div>
+                  <div className="min-w-0">
                     {/* PayPal's id — an order id, or a reporting row's
                         transaction_id. The row key is in the href. */}
-                    <p className="font-mono text-xs font-medium text-zinc-300">
+                    <p className="truncate font-mono text-xs font-medium text-zinc-300">
                       {paypalIdFor(payment)}
                     </p>
-                    <p className="mt-0.5 text-xs text-zinc-400">
+                    <p className="mt-0.5 truncate text-xs text-zinc-400">
                       {payment.customer}
                     </p>
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-shrink-0 items-center gap-4">
                     <span className="font-mono text-sm font-medium text-zinc-200">
                       {fmtCurrency(payment.amount, payment.currency)}
                     </span>
@@ -239,17 +345,17 @@ export default async function OverviewPage() {
                 {/* Deep-link straight into this event's payload drawer */}
                 <Link
                   href={`/dashboard/webhooks?event=${encodeURIComponent(event.id)}`}
-                  className="flex items-center justify-between px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
+                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-zinc-800/40"
                 >
-                  <div>
-                    <p className="font-mono text-xs font-medium text-zinc-300">
+                  <div className="min-w-0">
+                    <p className="truncate font-mono text-xs font-medium text-zinc-300">
                       {event.type}
                     </p>
-                    <p className="mt-0.5 font-mono text-xs text-zinc-400">
+                    <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
                       {event.resourceId}
                     </p>
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-shrink-0 items-center gap-4">
                     <span className="text-xs text-zinc-400">
                       {fmtDateTimeShort(event.timestamp)}
                     </span>

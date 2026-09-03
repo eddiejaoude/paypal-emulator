@@ -1,0 +1,1137 @@
+/**
+ * The emulator's recurring-billing and catalog surface: subscriptions
+ * (create → approve → suspend/activate/cancel → revise → approve), billing
+ * plans (create, update-pricing-schemes, PATCH, activate/deactivate),
+ * catalog products, webhook-endpoint management, and
+ * verify-webhook-signature.
+ *
+ * Every guard here is one an integration has to branch on — "only an ACTIVE
+ * subscription can be suspended", "a revise needs buyer approval before the
+ * plan changes", "a plan patch may only touch /name and /description" — and
+ * none of them had a unit test. Real SQLite in a temp dir, real sync-store,
+ * nothing mocked, bearer token on every call.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import type * as EventsModule from "@/lib/emulator/events";
+import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as SignatureModule from "@/lib/emulator/signature";
+import type * as SyncStoreModule from "@/lib/sync-store";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
+
+const dir = mkdtempSync(`${tmpdir()}/studio-subs-`);
+process.env.STUDIO_DATA_DIR = dir;
+process.env.PAYPAL_ENVIRONMENT = "offline";
+delete process.env.PAYPAL_CLIENT_ID;
+delete process.env.PAYPAL_CLIENT_SECRET;
+delete process.env.STUDIO_FORWARD_URL;
+
+// Deferred imports: lib/db resolves its file path at module load, so nothing
+// touching the store may be evaluated before STUDIO_DATA_DIR is set above.
+let handlers: typeof HandlersModule;
+let store: typeof SyncStoreModule;
+let events: typeof EventsModule;
+let signature: typeof SignatureModule;
+let token: string;
+
+beforeAll(async () => {
+  handlers = await import("@/lib/emulator/handlers");
+  store = await import("@/lib/sync-store");
+  events = await import("@/lib/emulator/events");
+  signature = await import("@/lib/emulator/signature");
+  const { issueToken } = await import("@/lib/emulator/auth");
+  token = issueToken().accessToken;
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function call(
+  method: string,
+  segments: string[],
+  payload: Record<string, unknown> = {},
+  query = new URLSearchParams(),
+): Promise<EmulatorResponse> {
+  return handlers.handleEmulatorRequest(method, segments, payload, query, {
+    headers: new Headers({ authorization: `Bearer ${token}` }),
+  });
+}
+
+function body(res: EmulatorResponse): Record<string, unknown> {
+  return (res.body ?? {}) as Record<string, unknown>;
+}
+
+function details(res: EmulatorResponse): Array<Record<string, string>> {
+  return (body(res).details ?? []) as Array<Record<string, string>>;
+}
+
+function issue(res: EmulatorResponse): string | undefined {
+  return details(res)[0]?.issue;
+}
+
+function approve(id: string): Promise<EmulatorResponse> {
+  return call("GET", ["approve"], {}, new URLSearchParams({ token: id }));
+}
+
+/** A product + plan pair, created through the emulator's own endpoints. */
+async function createPlan(
+  overrides: Record<string, unknown> = {},
+  price = "29.00",
+): Promise<string> {
+  const product = await call("POST", ["v1", "catalogs", "products"], {
+    name: "Studio Test Product",
+    type: "SERVICE",
+    category: "SOFTWARE",
+  });
+  expect(product.status).toBe(201);
+
+  const res = await call("POST", ["v1", "billing", "plans"], {
+    product_id: body(product).id,
+    name: "Test Plan",
+    payment_preferences: { auto_bill_outstanding: true },
+    billing_cycles: [
+      {
+        sequence: 1,
+        tenure_type: "REGULAR",
+        frequency: { interval_unit: "MONTH", interval_count: 1 },
+        pricing_scheme: { fixed_price: { value: price, currency_code: "USD" } },
+      },
+    ],
+    ...overrides,
+  });
+  expect(res.status).toBe(201);
+  return String(body(res).id);
+}
+
+async function createSubscription(
+  planId: string,
+  email = "subscriber@example.com",
+): Promise<string> {
+  const res = await call("POST", ["v1", "billing", "subscriptions"], {
+    plan_id: planId,
+    subscriber: { email_address: email },
+  });
+  expect(res.status).toBe(201);
+  return String(body(res).id);
+}
+
+function lifecycleAction(
+  id: string,
+  action: "suspend" | "cancel" | "activate",
+  payload: Record<string, unknown> = { reason: "test" },
+): Promise<EmulatorResponse> {
+  return call("POST", ["v1", "billing", "subscriptions", id, action], payload);
+}
+
+// ─── Subscriptions ───────────────────────────────────────────────────────────
+
+describe("POST /v1/billing/subscriptions", () => {
+  it("creates an APPROVAL_PENDING subscription with an approve link", async () => {
+    const planId = await createPlan({}, "19.00");
+    const res = await call("POST", ["v1", "billing", "subscriptions"], {
+      plan_id: planId,
+      subscriber: { email_address: "new@example.com" },
+    });
+    expect(res.status).toBe(201);
+    const payload = body(res);
+    // Real PayPal never returns ACTIVE from create — the buyer has to approve.
+    expect(payload.status).toBe("APPROVAL_PENDING");
+    expect(payload.plan_id).toBe(planId);
+    expect(String(payload.id)).toMatch(/^I-/);
+    const links = payload.links as Array<{ rel: string }>;
+    expect(links.map((l) => l.rel)).toEqual(["self", "approve"]);
+
+    // The stored row carries the plan's real price and name, not a placeholder.
+    expect(await store.getSubscriberById(String(payload.id))).toMatchObject({
+      status: "APPROVAL_PENDING",
+      planId,
+      planName: "Test Plan",
+      email: "new@example.com",
+      amount: 19,
+      currency: "USD",
+      nextBillingDate: "—",
+    });
+  });
+
+  it("falls back to a placeholder plan when the plan id is unknown", async () => {
+    const id = await createSubscription("P-DOES-NOT-EXIST");
+    expect(await store.getSubscriberById(id)).toMatchObject({
+      planName: "Mock Plan",
+      amount: 0,
+      currency: "USD",
+    });
+  });
+
+  it("defaults the subscriber email when the body omits it", async () => {
+    const planId = await createPlan();
+    const res = await call("POST", ["v1", "billing", "subscriptions"], {
+      plan_id: planId,
+    });
+    expect(res.status).toBe(201);
+    expect(
+      (body(res).subscriber as Record<string, unknown>).email_address,
+    ).toBe("buyer@personal.example.com");
+  });
+});
+
+describe("GET /v1/billing/subscriptions/{id}", () => {
+  it("returns the stored subscription rather than a canned ACTIVE", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId, "reader@example.com");
+    const res = await call("GET", ["v1", "billing", "subscriptions", id]);
+    expect(res.status).toBe(200);
+    expect(body(res)).toMatchObject({
+      id,
+      status: "APPROVAL_PENDING",
+      plan_id: planId,
+      subscriber: { email_address: "reader@example.com" },
+    });
+  });
+
+  it("404s an id it never issued", async () => {
+    const res = await call("GET", [
+      "v1",
+      "billing",
+      "subscriptions",
+      "I-GHOST",
+    ]);
+    expect(res.status).toBe(404);
+    expect(body(res).name).toBe("RESOURCE_NOT_FOUND");
+  });
+});
+
+describe("buyer approval of a subscription", () => {
+  it("activates an APPROVAL_PENDING subscription and dates the next bill", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+
+    const res = await approve(id);
+    expect(res.status).toBe(200);
+    expect(String(body(res).message)).toContain("ACTIVE");
+
+    const row = await store.getSubscriberById(id);
+    expect(row?.status).toBe("ACTIVE");
+    // No trial on this plan → the regular 30-day cycle.
+    expect(Date.parse(String(row?.nextBillingDate))).toBeGreaterThan(
+      Date.now(),
+    );
+    expect(row?.trialEndsAt).toBeUndefined();
+  });
+
+  it("dates the next bill at the trial end and records the trial window", async () => {
+    const planId = await createPlan({
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "TRIAL",
+          total_cycles: 1,
+          frequency: { interval_unit: "DAY", interval_count: 14 },
+          pricing_scheme: {
+            fixed_price: { value: "0.00", currency_code: "USD" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "29.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    const row = await store.getSubscriberById(id);
+    expect(row?.status).toBe("ACTIVE");
+    // A trial activates WITHOUT a payment: the trial end IS the next bill.
+    expect(row?.trialEndsAt).toBe(row?.nextBillingDate);
+    const days = Math.round(
+      (Date.parse(`${row?.nextBillingDate}T00:00:00Z`) - Date.now()) /
+        86_400_000,
+    );
+    expect(days).toBeGreaterThanOrEqual(13);
+    expect(days).toBeLessThanOrEqual(14);
+  });
+
+  it("says there is nothing to approve for an already-active or cancelled one", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    const again = await approve(id);
+    expect(String(body(again).message)).toContain("already active");
+
+    expect((await lifecycleAction(id, "cancel")).status).toBe(204);
+    const cancelled = await approve(id);
+    expect(String(body(cancelled).message)).toContain("CANCELLED");
+  });
+
+  it("404s approval of a subscription id that does not exist", async () => {
+    expect((await approve("I-NOTHING")).status).toBe(404);
+  });
+});
+
+describe("subscription lifecycle actions", () => {
+  it("requires a reason for suspend and for cancel, but not activate", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    const noReason = await call("POST", [
+      "v1",
+      "billing",
+      "subscriptions",
+      id,
+      "suspend",
+    ]);
+    expect(noReason.status).toBe(400);
+    expect(details(noReason)[0]).toMatchObject({
+      field: "/reason",
+      issue: "MISSING_REQUIRED_PARAMETER",
+    });
+
+    expect((await lifecycleAction(id, "suspend")).status).toBe(204);
+    // Activate takes no reason at all.
+    const activated = await call("POST", [
+      "v1",
+      "billing",
+      "subscriptions",
+      id,
+      "activate",
+    ]);
+    expect(activated.status).toBe(204);
+    expect((await store.getSubscriberById(id))?.status).toBe("ACTIVE");
+  });
+
+  it("walks ACTIVE → SUSPENDED → ACTIVE → CANCELLED, each a 204 with no body", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    for (const [action, expected] of [
+      ["suspend", "SUSPENDED"],
+      ["activate", "ACTIVE"],
+      ["cancel", "CANCELLED"],
+    ] as const) {
+      const res = await lifecycleAction(id, action);
+      expect(res.status).toBe(204);
+      expect(res.body).toBeNull();
+      expect((await store.getSubscriberById(id))?.status).toBe(expected);
+    }
+  });
+
+  it("refuses to suspend anything that is not ACTIVE", async () => {
+    const planId = await createPlan();
+    const pending = await createSubscription(planId);
+    const res = await lifecycleAction(pending, "suspend");
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
+    expect(details(res)[0].description).toContain("expected ACTIVE");
+    expect(details(res)[0].description).toContain("APPROVAL_PENDING");
+  });
+
+  it("refuses to activate anything that is not SUSPENDED", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    const res = await lifecycleAction(id, "activate");
+    expect(res.status).toBe(422);
+    expect(details(res)[0].description).toContain("expected SUSPENDED");
+  });
+
+  it("lets a merchant cancel a not-yet-approved subscription", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await lifecycleAction(id, "cancel")).status).toBe(204);
+    expect((await store.getSubscriberById(id))?.status).toBe("CANCELLED");
+  });
+
+  it("treats cancellation as terminal", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await lifecycleAction(id, "cancel")).status).toBe(204);
+
+    for (const action of ["cancel", "suspend", "activate"] as const) {
+      const res = await lifecycleAction(id, action);
+      expect(res.status).toBe(422);
+      expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
+    }
+  });
+
+  it("404s a lifecycle action on an unknown subscription", async () => {
+    const res = await lifecycleAction("I-GHOST", "cancel");
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("POST /v1/billing/subscriptions/{id}/revise", () => {
+  it("returns an approve link and leaves the subscription on its old plan", async () => {
+    const oldPlan = await createPlan({}, "29.00");
+    const newPlan = await createPlan({ name: "Upgraded Plan" }, "59.00");
+    const id = await createSubscription(oldPlan);
+    expect((await approve(id)).status).toBe(200);
+
+    const res = await call(
+      "POST",
+      ["v1", "billing", "subscriptions", id, "revise"],
+      { plan_id: newPlan },
+    );
+    // 200, not 204: the response carries the approve link.
+    expect(res.status).toBe(200);
+    expect(body(res).plan_id).toBe(newPlan);
+    expect(body(res).plan_overridden).toBe(false);
+    const links = body(res).links as Array<{ rel: string }>;
+    expect(links.map((l) => l.rel)).toEqual(["self", "approve"]);
+
+    // The plan has NOT changed yet — that is the whole point of the flow.
+    expect(await store.getSubscriberById(id)).toMatchObject({
+      planId: oldPlan,
+      amount: 29,
+    });
+  });
+
+  it("applies the plan change only once the buyer approves it", async () => {
+    const oldPlan = await createPlan({}, "29.00");
+    const newPlan = await createPlan({ name: "Upgraded Plan" }, "59.00");
+    const id = await createSubscription(oldPlan);
+    expect((await approve(id)).status).toBe(200);
+    expect(
+      (
+        await call("POST", ["v1", "billing", "subscriptions", id, "revise"], {
+          plan_id: newPlan,
+        })
+      ).status,
+    ).toBe(200);
+
+    const applied = await approve(id);
+    expect(applied.status).toBe(200);
+    expect(String(body(applied).message)).toContain("Plan change approved");
+    expect(await store.getSubscriberById(id)).toMatchObject({
+      planId: newPlan,
+      planName: "Upgraded Plan",
+      amount: 59,
+      currency: "USD",
+    });
+
+    // The pending change is consumed: approving again is an ordinary no-op.
+    const secondApproval = await approve(id);
+    expect(String(body(secondApproval).message)).toContain("already active");
+  });
+
+  it("refuses to revise a subscription that is not ACTIVE", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    const res = await call(
+      "POST",
+      ["v1", "billing", "subscriptions", id, "revise"],
+      { plan_id: planId },
+    );
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
+    expect(details(res)[0].description).toContain("REVISE");
+  });
+
+  it("refuses a missing plan_id and a plan that does not exist", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    const missing = await call("POST", [
+      "v1",
+      "billing",
+      "subscriptions",
+      id,
+      "revise",
+    ]);
+    expect(missing.status).toBe(422);
+    expect(issue(missing)).toBe("INVALID_PARAMETER_VALUE");
+
+    const unknown = await call(
+      "POST",
+      ["v1", "billing", "subscriptions", id, "revise"],
+      { plan_id: "P-NOPE" },
+    );
+    expect(unknown.status).toBe(422);
+    expect(details(unknown)[0].description).toContain("does not exist");
+  });
+
+  it("404s a revise of an unknown subscription", async () => {
+    const res = await call(
+      "POST",
+      ["v1", "billing", "subscriptions", "I-GHOST", "revise"],
+      { plan_id: "P-ANY" },
+    );
+    expect(res.status).toBe(404);
+  });
+});
+
+// ─── Plans ───────────────────────────────────────────────────────────────────
+
+describe("POST /v1/billing/plans", () => {
+  it("refuses an under-specified plan, naming every missing field", async () => {
+    const res = await call("POST", ["v1", "billing", "plans"], {});
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => d.field)).toEqual([
+      "/product_id",
+      "/name",
+      "/billing_cycles",
+      "/payment_preferences",
+    ]);
+  });
+
+  it("requires a sequence on every billing cycle", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Sequenced",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "No sequence",
+      payment_preferences: {},
+      billing_cycles: [{ tenure_type: "REGULAR" }],
+    });
+    expect(res.status).toBe(400);
+    expect(details(res)[0].field).toBe("/billing_cycles/@sequence==1/sequence");
+  });
+
+  it("refuses a plan whose product does not exist", async () => {
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: "PROD-NOPE",
+      name: "Orphan",
+      payment_preferences: {},
+      billing_cycles: [{ sequence: 1, tenure_type: "REGULAR" }],
+    });
+    expect(res.status).toBe(422);
+    expect(details(res)[0]).toMatchObject({
+      issue: "INVALID_RESOURCE_ID",
+      field: "/product_id",
+      location: "body",
+    });
+  });
+
+  it("refuses billing cycles with no REGULAR cycle", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Trial only",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Trial only",
+      payment_preferences: {},
+      billing_cycles: [{ sequence: 1, tenure_type: "TRIAL" }],
+    });
+    expect(res.status).toBe(422);
+    expect(details(res)[0]).toMatchObject({
+      issue: "INVALID_PARAMETER_VALUE",
+      field: "/billing_cycles",
+    });
+  });
+
+  it("stores the REGULAR cycle's price, interval and currency", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Yearly product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Yearly",
+      description: "Billed once a year",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "YEAR", interval_count: 2 },
+          pricing_scheme: {
+            fixed_price: { value: "290.00", currency_code: "GBP" },
+          },
+        },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect(body(res).status).toBe("ACTIVE");
+
+    const plans = await store.getSyncedPlans();
+    expect(plans.find((p) => p.id === body(res).id)).toMatchObject({
+      name: "Yearly",
+      description: "Billed once a year",
+      price: 290,
+      currency: "GBP",
+      interval: "YEAR",
+      intervalCount: 2,
+      status: "ACTIVE",
+    });
+  });
+
+  it("converts a TRIAL cycle's frequency into a trial length in days", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Trial product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Two-week trial",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "TRIAL",
+          total_cycles: 2,
+          frequency: { interval_unit: "WEEK", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "USD" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "29.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+    expect(res.status).toBe(201);
+
+    const plans = await store.getSyncedPlans();
+    // 1 week × 2 cycles = 14 days, charged at the trial price.
+    expect(plans.find((p) => p.id === body(res).id)?.trial).toEqual({
+      price: 1,
+      days: 14,
+    });
+  });
+
+  it("honours a caller-supplied id so catalog-as-code ids survive a reset", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      id: "PROD-OFFLINE-CATALOG",
+      name: "Catalog product",
+    });
+    expect(body(product).id).toBe("PROD-OFFLINE-CATALOG");
+
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      id: "P-OFFLINE-PRO-MONTHLY",
+      product_id: "PROD-OFFLINE-CATALOG",
+      name: "Pro Monthly",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "29.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+    expect(body(res).id).toBe("P-OFFLINE-PRO-MONTHLY");
+    expect(body(res).product_id).toBe("PROD-OFFLINE-CATALOG");
+  });
+
+  it("falls back to MONTH for an interval unit it does not model", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Odd interval",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Odd",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "FORTNIGHT", interval_count: 1 },
+        },
+      ],
+    });
+    expect(res.status).toBe(201);
+    const plans = await store.getSyncedPlans();
+    expect(plans.find((p) => p.id === body(res).id)).toMatchObject({
+      interval: "MONTH",
+      price: 0,
+      currency: "USD",
+    });
+  });
+});
+
+describe("GET /v1/billing/plans", () => {
+  it("renders each plan's billing cycles, trial first", async () => {
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Listed product",
+    });
+    const created = await call("POST", ["v1", "billing", "plans"], {
+      id: "P-LISTED-PLAN",
+      product_id: body(product).id,
+      name: "Listed",
+      payment_preferences: {},
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "TRIAL",
+          total_cycles: 1,
+          frequency: { interval_unit: "DAY", interval_count: 7 },
+          pricing_scheme: {
+            fixed_price: { value: "0.00", currency_code: "USD" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            fixed_price: { value: "12.00", currency_code: "USD" },
+          },
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+
+    const res = await call("GET", ["v1", "billing", "plans"]);
+    expect(res.status).toBe(200);
+    const listed = (
+      body(res).plans as Array<{
+        id: string;
+        billing_cycles: Array<Record<string, unknown>>;
+      }>
+    ).find((p) => p.id === "P-LISTED-PLAN");
+    expect(listed?.billing_cycles.map((c) => c.tenure_type)).toEqual([
+      "TRIAL",
+      "REGULAR",
+    ]);
+    expect(listed?.billing_cycles[0]).toMatchObject({
+      total_cycles: 1,
+      frequency: { interval_unit: "DAY", interval_count: 7 },
+      pricing_scheme: {
+        fixed_price: { value: "0.00", currency_code: "USD" },
+      },
+    });
+    expect(body(res).total_pages).toBe(1);
+    expect(body(res).total_items).toBe((body(res).plans as unknown[]).length);
+  });
+});
+
+describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
+  it("rewrites the plan's price in place and answers 204", async () => {
+    const planId = await createPlan({}, "29.00");
+    const res = await call(
+      "POST",
+      ["v1", "billing", "plans", planId, "update-pricing-schemes"],
+      {
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: 1,
+            pricing_scheme: {
+              fixed_price: { value: "39.50", currency_code: "USD" },
+            },
+          },
+        ],
+      },
+    );
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+
+    const plans = await store.getSyncedPlans();
+    expect(plans.find((p) => p.id === planId)?.price).toBe(39.5);
+  });
+
+  it("refuses an empty schemes array and a non-numeric price", async () => {
+    const planId = await createPlan();
+    const empty = await call("POST", [
+      "v1",
+      "billing",
+      "plans",
+      planId,
+      "update-pricing-schemes",
+    ]);
+    expect(empty.status).toBe(422);
+    expect(issue(empty)).toBe("INVALID_PARAMETER_VALUE");
+
+    const negative = await call(
+      "POST",
+      ["v1", "billing", "plans", planId, "update-pricing-schemes"],
+      {
+        pricing_schemes: [
+          {
+            pricing_scheme: {
+              fixed_price: { value: "-1.00", currency_code: "USD" },
+            },
+          },
+        ],
+      },
+    );
+    expect(negative.status).toBe(422);
+    expect(details(negative)[0].description).toContain("non-negative");
+  });
+
+  it("404s an unknown plan", async () => {
+    const res = await call(
+      "POST",
+      ["v1", "billing", "plans", "P-GHOST", "update-pricing-schemes"],
+      { pricing_schemes: [] },
+    );
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("PATCH /v1/billing/plans/{id}", () => {
+  it("replaces name and description", async () => {
+    const planId = await createPlan();
+    const res = await handlers.handleEmulatorRequest(
+      "PATCH",
+      ["v1", "billing", "plans", planId],
+      // The patch body is a JSON ARRAY; readBody hands arrays through.
+      [
+        { op: "replace", path: "/name", value: "Renamed Plan" },
+        { op: "replace", path: "/description", value: "New copy" },
+      ] as unknown as Record<string, unknown>,
+      new URLSearchParams(),
+      { headers: new Headers({ authorization: `Bearer ${token}` }) },
+    );
+    expect(res.status).toBe(204);
+
+    const plans = await store.getSyncedPlans();
+    expect(plans.find((p) => p.id === planId)).toMatchObject({
+      name: "Renamed Plan",
+      description: "New copy",
+    });
+  });
+
+  function patch(
+    planId: string,
+    operations: unknown,
+  ): Promise<EmulatorResponse> {
+    return handlers.handleEmulatorRequest(
+      "PATCH",
+      ["v1", "billing", "plans", planId],
+      operations as Record<string, unknown>,
+      new URLSearchParams(),
+      { headers: new Headers({ authorization: `Bearer ${token}` }) },
+    );
+  }
+
+  it("refuses an empty or non-array patch body", async () => {
+    const planId = await createPlan();
+    expect((await patch(planId, [])).status).toBe(422);
+    const notAnArray = await patch(planId, { op: "replace" });
+    expect(notAnArray.status).toBe(422);
+    expect(details(notAnArray)[0].description).toContain("non-empty array");
+  });
+
+  it("refuses an op other than replace, and a non-string value", async () => {
+    const planId = await createPlan();
+    const wrongOp = await patch(planId, [
+      { op: "add", path: "/name", value: "x" },
+    ]);
+    expect(wrongOp.status).toBe(422);
+    expect(details(wrongOp)[0].description).toContain("Unsupported patch op");
+
+    const wrongValue = await patch(planId, [
+      { op: "replace", path: "/name", value: 7 },
+    ]);
+    expect(wrongValue.status).toBe(422);
+    expect(details(wrongValue)[0].description).toContain("must be a string");
+  });
+
+  it("refuses a blank name and any path PayPal would reject", async () => {
+    const planId = await createPlan();
+    const blank = await patch(planId, [
+      { op: "replace", path: "/name", value: "   " },
+    ]);
+    expect(blank.status).toBe(422);
+    expect(details(blank)[0].description).toContain("empty value");
+
+    const badPath = await patch(planId, [
+      { op: "replace", path: "/price", value: "1.00" },
+    ]);
+    expect(badPath.status).toBe(422);
+    expect(issue(badPath)).toBe("INVALID_PATCH_PATH");
+  });
+
+  it("404s an unknown plan", async () => {
+    const res = await patch("P-GHOST", [
+      { op: "replace", path: "/name", value: "x" },
+    ]);
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("plan activate / deactivate", () => {
+  it("deactivates then reactivates a plan, keeping its id", async () => {
+    const planId = await createPlan();
+
+    const off = await call("POST", [
+      "v1",
+      "billing",
+      "plans",
+      planId,
+      "deactivate",
+    ]);
+    expect(off.status).toBe(204);
+    let plans = await store.getSyncedPlans();
+    expect(plans.find((p) => p.id === planId)?.status).toBe("INACTIVE");
+
+    const on = await call("POST", [
+      "v1",
+      "billing",
+      "plans",
+      planId,
+      "activate",
+    ]);
+    expect(on.status).toBe(204);
+    plans = await store.getSyncedPlans();
+    expect(plans.find((p) => p.id === planId)?.status).toBe("ACTIVE");
+  });
+
+  it("refuses a transition to the status the plan already has", async () => {
+    const planId = await createPlan();
+    const res = await call("POST", [
+      "v1",
+      "billing",
+      "plans",
+      planId,
+      "activate",
+    ]);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("PLAN_STATUS_INVALID");
+    expect(details(res)[0].description).toContain("already ACTIVE");
+  });
+
+  it("404s an unknown plan", async () => {
+    const res = await call("POST", [
+      "v1",
+      "billing",
+      "plans",
+      "P-GHOST",
+      "deactivate",
+    ]);
+    expect(res.status).toBe(404);
+  });
+});
+
+// ─── Catalog products ────────────────────────────────────────────────────────
+
+describe("catalog products", () => {
+  it("creates a product with PayPal's own defaults and lists it back", async () => {
+    const res = await call("POST", ["v1", "catalogs", "products"], {
+      name: "Listed service",
+      description: "For the list test",
+    });
+    expect(res.status).toBe(201);
+    expect(body(res)).toMatchObject({
+      name: "Listed service",
+      description: "For the list test",
+      type: "SERVICE",
+      category: "SOFTWARE",
+    });
+    expect(String(body(res).id)).toMatch(/^PROD-/);
+
+    const list = await call("GET", ["v1", "catalogs", "products"]);
+    expect(list.status).toBe(200);
+    const products = body(list).products as Array<{ id: string }>;
+    expect(products.some((p) => p.id === body(res).id)).toBe(true);
+    expect(body(list).total_items).toBe(products.length);
+  });
+
+  it("requires a name", async () => {
+    const res = await call("POST", ["v1", "catalogs", "products"], {});
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("INVALID_PARAMETER_VALUE");
+  });
+
+  it("enforces PayPal's 6–50 character bound on a supplied id", async () => {
+    const short = await call("POST", ["v1", "catalogs", "products"], {
+      id: "TINY",
+      name: "Too short",
+    });
+    expect(short.status).toBe(422);
+    expect(details(short)[0].description).toContain("6–50 characters");
+
+    const long = await call("POST", ["v1", "catalogs", "products"], {
+      id: "P".repeat(51),
+      name: "Too long",
+    });
+    expect(long.status).toBe(422);
+  });
+});
+
+// ─── Webhook endpoint management ─────────────────────────────────────────────
+
+describe("webhook endpoint management", () => {
+  it("registers, lists and deletes an endpoint", async () => {
+    const created = await call("POST", ["v1", "notifications", "webhooks"], {
+      url: "https://app.example.com/webhooks/paypal",
+      event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+    });
+    expect(created.status).toBe(201);
+    const id = String(body(created).id);
+    expect(id).toMatch(/^WH-MOCK-EP-/);
+    expect(body(created).event_types).toEqual([
+      { name: "PAYMENT.CAPTURE.COMPLETED" },
+    ]);
+    expect(
+      (await store.getSyncedWebhookEndpoints()).some((e) => e.id === id),
+    ).toBe(true);
+
+    const list = await call("GET", ["v1", "notifications", "webhooks"]);
+    expect(list.status).toBe(200);
+    const registered = (
+      body(list).webhooks as Array<Record<string, unknown>>
+    ).find((w) => w.id === id);
+    expect(registered).toMatchObject({
+      url: "https://app.example.com/webhooks/paypal",
+      event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+    });
+
+    const deleted = await call("DELETE", [
+      "v1",
+      "notifications",
+      "webhooks",
+      id,
+    ]);
+    expect(deleted.status).toBe(204);
+    expect(
+      (await store.getSyncedWebhookEndpoints()).some((e) => e.id === id),
+    ).toBe(false);
+  });
+
+  it("requires a url and a non-empty event_types list", async () => {
+    const res = await call("POST", ["v1", "notifications", "webhooks"], {});
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => d.field)).toEqual(["/url", "/event_types"]);
+  });
+
+  it("refuses a url that is not absolute http(s)", async () => {
+    for (const url of ["/webhooks", "ftp://example.com/hook", "not a url"]) {
+      const res = await call("POST", ["v1", "notifications", "webhooks"], {
+        url,
+        event_types: [{ name: "*" }],
+      });
+      expect(res.status).toBe(400);
+      expect(details(res)[0]).toMatchObject({
+        field: "/url",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
+    }
+  });
+
+  it("keeps the wildcard subscription when every event name is blank", async () => {
+    const res = await call("POST", ["v1", "notifications", "webhooks"], {
+      url: "http://localhost:3000/hook",
+      event_types: [{}],
+    });
+    expect(res.status).toBe(201);
+    expect(body(res).event_types).toEqual([{ name: "*" }]);
+  });
+
+  it("404s a delete of an endpoint it never registered", async () => {
+    const res = await call("DELETE", [
+      "v1",
+      "notifications",
+      "webhooks",
+      "WH-MOCK-EP-GHOST",
+    ]);
+    expect(res.status).toBe(404);
+  });
+});
+
+// ─── verify-webhook-signature ────────────────────────────────────────────────
+
+describe("POST /v1/notifications/verify-webhook-signature", () => {
+  /** A Studio-signed delivery, exactly as the emulator produces one. */
+  function signedDelivery(payload: Record<string, unknown>) {
+    const rawBody = JSON.stringify(payload);
+    const transmissionId = "STUDIO-VERIFY-1";
+    const transmissionTime = new Date().toISOString();
+    const headers = events.buildWebhookHeaders(
+      transmissionId,
+      transmissionTime,
+      rawBody,
+    );
+    return {
+      auth_algo: headers["paypal-auth-algo"],
+      cert_url: headers["paypal-cert-url"],
+      transmission_id: transmissionId,
+      transmission_sig: headers["paypal-transmission-sig"],
+      transmission_time: transmissionTime,
+      webhook_id: "WH-STUDIO",
+      webhook_event: payload,
+    };
+  }
+
+  const event = { id: "EVT-1", event_type: "PAYMENT.CAPTURE.COMPLETED" };
+
+  it("verifies an untampered Studio-signed delivery", async () => {
+    const res = await call(
+      "POST",
+      ["v1", "notifications", "verify-webhook-signature"],
+      signedDelivery(event),
+    );
+    expect(res.status).toBe(200);
+    expect(body(res).verification_status).toBe("SUCCESS");
+  });
+
+  it("FAILUREs a tampered payload, id, timestamp or signature", async () => {
+    const base = signedDelivery(event);
+    const tampered = [
+      {
+        ...base,
+        webhook_event: { ...event, event_type: "PAYMENT.SALE.DENIED" },
+      },
+      { ...base, transmission_id: "STUDIO-VERIFY-2" },
+      { ...base, transmission_time: new Date(0).toISOString() },
+      { ...base, transmission_sig: "AAAA" },
+    ];
+    for (const payload of tampered) {
+      const res = await call(
+        "POST",
+        ["v1", "notifications", "verify-webhook-signature"],
+        payload,
+      );
+      expect(res.status).toBe(200);
+      expect(body(res).verification_status).toBe("FAILURE");
+    }
+  });
+
+  it("refuses a request missing any of PayPal's seven fields", async () => {
+    const res = await call("POST", [
+      "v1",
+      "notifications",
+      "verify-webhook-signature",
+    ]);
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => d.field)).toEqual([
+      "/auth_algo",
+      "/cert_url",
+      "/transmission_id",
+      "/transmission_sig",
+      "/transmission_time",
+      "/webhook_id",
+      "/webhook_event",
+    ]);
+  });
+
+  it("agrees with the signer it shares a key with", async () => {
+    const transmissionTime = new Date().toISOString();
+    const transmissionSig = signature.signWebhookDelivery(
+      "STUDIO-AGREE-1",
+      transmissionTime,
+      JSON.stringify(event),
+    );
+    const res = await call(
+      "POST",
+      ["v1", "notifications", "verify-webhook-signature"],
+      {
+        auth_algo: "SHA256withRSA",
+        cert_url: "https://api.sandbox.paypal.com/cert.pem",
+        transmission_id: "STUDIO-AGREE-1",
+        transmission_sig: transmissionSig,
+        transmission_time: transmissionTime,
+        webhook_id: "WH-STUDIO",
+        webhook_event: event,
+      },
+    );
+    expect(body(res).verification_status).toBe("SUCCESS");
+  });
+});

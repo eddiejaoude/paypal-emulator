@@ -1,0 +1,404 @@
+/**
+ * `PayPal-Request-Id` replay, at the route that owns the cache
+ * (app/api/mock/[...path]/route.ts).
+ *
+ * Real PayPal: retrying a POST with the same request id returns the ORIGINAL
+ * response instead of creating a second resource. The emulator honours that
+ * so retry logic can be proven offline — and the exact rules are the whole
+ * value:
+ *
+ *   • a replay must not re-execute the handler (no second order, no second
+ *     capture, no second webhook)
+ *   • 429/5xx must NOT be cached: retrying those has to re-execute, which is
+ *     the recovery loop the magic .29/.59 amounts exist to teach
+ *   • a 401 must not be cached either, because an SDK's post-refresh retry
+ *     carries the SAME request id and must not be answered with the stale
+ *     refusal
+ *   • the key is scoped per method+path, and the bearer check comes first
+ *
+ * Driven through the real route with real Requests: the cache is the route's,
+ * not the handler's, so testing it anywhere else would prove nothing.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import type * as RouteModule from "@/app/api/mock/[...path]/route";
+import type * as SyncStoreModule from "@/lib/sync-store";
+
+const dir = mkdtempSync(`${tmpdir()}/studio-idem-`);
+process.env.STUDIO_DATA_DIR = dir;
+process.env.PAYPAL_ENVIRONMENT = "offline";
+delete process.env.PAYPAL_CLIENT_ID;
+delete process.env.PAYPAL_CLIENT_SECRET;
+delete process.env.STUDIO_FORWARD_URL;
+
+// Deferred imports: the route pulls in lib/db transitively, and lib/db
+// resolves its file path at module load — so it must not be evaluated until
+// STUDIO_DATA_DIR above is in place.
+let route: typeof RouteModule;
+let store: typeof SyncStoreModule;
+let token: string;
+
+/** The route's replay cache lives on globalThis. */
+const globals = globalThis as unknown as {
+  __studioIdempotencyCache?: Map<string, unknown>;
+};
+
+beforeAll(async () => {
+  route = await import("@/app/api/mock/[...path]/route");
+  store = await import("@/lib/sync-store");
+  const { issueToken } = await import("@/lib/emulator/auth");
+  token = issueToken().accessToken;
+});
+
+beforeEach(() => {
+  globals.__studioIdempotencyCache?.clear();
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface RequestOptions {
+  requestId?: string;
+  body?: unknown;
+  bearer?: string | null;
+}
+
+function mockRequest(
+  method: string,
+  path: string,
+  { requestId, body, bearer = token }: RequestOptions = {},
+): Request {
+  const headers: Record<string, string> = {};
+  if (bearer) headers.authorization = `Bearer ${bearer}`;
+  if (requestId) headers["paypal-request-id"] = requestId;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return new Request(`http://localhost:2999/api/mock/${path}`, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+const ORDER_BODY = {
+  intent: "CAPTURE",
+  purchase_units: [{ amount: { currency_code: "USD", value: "25.00" } }],
+};
+
+async function createOrder(options: RequestOptions = {}): Promise<Response> {
+  return route.POST(
+    mockRequest("POST", "v2/checkout/orders", { body: ORDER_BODY, ...options }),
+  );
+}
+
+/** create → approve, so the order is capturable. */
+async function approvedOrder(): Promise<string> {
+  const created = await createOrder();
+  const { id } = (await created.json()) as { id: string };
+  const approved = await route.GET(
+    mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+  );
+  expect(approved.status).toBe(200);
+  return id;
+}
+
+describe("PayPal-Request-Id replay", () => {
+  it("returns the original response and creates nothing the second time", async () => {
+    const first = await createOrder({ requestId: "req-create-1" });
+    expect(first.status).toBe(201);
+    const original = (await first.json()) as { id: string };
+
+    const replay = await createOrder({ requestId: "req-create-1" });
+    expect(replay.status).toBe(201);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    const replayed = (await replay.json()) as { id: string };
+    // The SAME order, not a second one with a new id.
+    expect(replayed.id).toBe(original.id);
+
+    // And nothing new landed in the store.
+    const orders = (await store.getSyncedPayments()).filter(
+      (p) => p.amount === 25,
+    );
+    expect(orders).toHaveLength(1);
+  });
+
+  it("marks only the replay, never the original", async () => {
+    const first = await createOrder({ requestId: "req-create-2" });
+    expect(first.headers.get("x-studio-idempotent-replay")).toBeNull();
+    const replay = await createOrder({ requestId: "req-create-2" });
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("creates a second resource for a DIFFERENT request id", async () => {
+    const first = await createOrder({ requestId: "req-create-3a" });
+    const second = await createOrder({ requestId: "req-create-3b" });
+    const a = (await first.json()) as { id: string };
+    const b = (await second.json()) as { id: string };
+    expect(a.id).not.toBe(b.id);
+  });
+
+  it("does not cache anything when no request id is sent", async () => {
+    const first = await createOrder();
+    const second = await createOrder();
+    const a = (await first.json()) as { id: string };
+    const b = (await second.json()) as { id: string };
+    expect(a.id).not.toBe(b.id);
+    expect(second.headers.get("x-studio-idempotent-replay")).toBeNull();
+  });
+
+  it("scopes the key per method and path, like PayPal", async () => {
+    const id = await approvedOrder();
+    const capture = await route.POST(
+      mockRequest("POST", `v2/checkout/orders/${id}/capture`, {
+        requestId: "shared-id",
+      }),
+    );
+    expect(capture.status).toBe(201);
+
+    // The same id on a DIFFERENT endpoint is a different request.
+    const create = await createOrder({ requestId: "shared-id" });
+    expect(create.status).toBe(201);
+    expect(create.headers.get("x-studio-idempotent-replay")).toBeNull();
+  });
+
+  it("replays a 204 without a body, so the response stays valid", async () => {
+    const id = await approvedOrder();
+    expect(
+      (
+        await route.POST(
+          mockRequest("POST", `v2/checkout/orders/${id}/capture`),
+        )
+      ).status,
+    ).toBe(201);
+
+    const path = `v2/payments/captures/CAP-${id.slice(4)}/refund`;
+    const first = await route.POST(
+      mockRequest("POST", path, { requestId: "req-refund-204" }),
+    );
+    expect(first.status).toBe(201);
+
+    // A subscription action answers 204 — cache and replay it bodiless.
+    const planlessSub = await route.POST(
+      mockRequest("POST", "v1/billing/subscriptions", {
+        body: { plan_id: "P-ANY" },
+      }),
+    );
+    const { id: subId } = (await planlessSub.json()) as { id: string };
+    const cancelPath = `v1/billing/subscriptions/${subId}/cancel`;
+    const cancelled = await route.POST(
+      mockRequest("POST", cancelPath, {
+        requestId: "req-cancel-204",
+        body: { reason: "test" },
+      }),
+    );
+    expect(cancelled.status).toBe(204);
+
+    const replay = await route.POST(
+      mockRequest("POST", cancelPath, {
+        requestId: "req-cancel-204",
+        body: { reason: "test" },
+      }),
+    );
+    expect(replay.status).toBe(204);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(await replay.text()).toBe("");
+  });
+
+  it("caches a business 4xx, so a replayed refusal is the same refusal", async () => {
+    // Capturing an unapproved order is a 422 — a definitive outcome.
+    const created = await createOrder();
+    const { id } = (await created.json()) as { id: string };
+    const path = `v2/checkout/orders/${id}/capture`;
+
+    const first = await route.POST(
+      mockRequest("POST", path, { requestId: "req-422" }),
+    );
+    expect(first.status).toBe(422);
+
+    const replay = await route.POST(
+      mockRequest("POST", path, { requestId: "req-422" }),
+    );
+    expect(replay.status).toBe(422);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+
+  it("never caches a 429 — the retry must re-execute and succeed", async () => {
+    // Magic .29: the first capture rate-limits, the retry captures.
+    const created = await route.POST(
+      mockRequest("POST", "v2/checkout/orders", {
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "11.29" } },
+          ],
+        },
+      }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect(
+      (
+        await route.GET(
+          mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `v2/checkout/orders/${id}/capture`;
+    const limited = await route.POST(
+      mockRequest("POST", path, { requestId: "req-429" }),
+    );
+    expect(limited.status).toBe(429);
+
+    // Same request id, and it must NOT replay the 429.
+    const retry = await route.POST(
+      mockRequest("POST", path, { requestId: "req-429" }),
+    );
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+  });
+
+  it("never caches a 5xx — the retry must re-execute and succeed", async () => {
+    // Magic .59: the first capture 500s, the retry captures.
+    const created = await route.POST(
+      mockRequest("POST", "v2/checkout/orders", {
+        body: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "11.59" } },
+          ],
+        },
+      }),
+    );
+    const { id } = (await created.json()) as { id: string };
+    expect(
+      (
+        await route.GET(
+          mockRequest("GET", `approve?token=${id}`, { bearer: null }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `v2/checkout/orders/${id}/capture`;
+    expect(
+      (await route.POST(mockRequest("POST", path, { requestId: "req-500" })))
+        .status,
+    ).toBe(500);
+    const retry = await route.POST(
+      mockRequest("POST", path, { requestId: "req-500" }),
+    );
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+  });
+
+  it("authenticates before replaying, and never caches the 401", async () => {
+    const unauthenticated = await createOrder({
+      requestId: "req-401",
+      bearer: null,
+    });
+    expect(unauthenticated.status).toBe(401);
+    // Nothing was cached under that id …
+    expect(globals.__studioIdempotencyCache?.size ?? 0).toBe(0);
+
+    // … so the retry an SDK makes after refreshing its token — carrying the
+    // SAME request id — is executed rather than answered with the refusal.
+    const authenticated = await createOrder({ requestId: "req-401" });
+    expect(authenticated.status).toBe(201);
+  });
+
+  it("refuses a replay presented without a bearer token", async () => {
+    expect((await createOrder({ requestId: "req-gate" })).status).toBe(201);
+    const anonymousReplay = await createOrder({
+      requestId: "req-gate",
+      bearer: null,
+    });
+    // A replay is still an API call: PayPal authenticates every one of them.
+    expect(anonymousReplay.status).toBe(401);
+    expect(
+      anonymousReplay.headers.get("x-studio-idempotent-replay"),
+    ).toBeNull();
+  });
+
+  it("does not replay a GET, which has nothing to duplicate", async () => {
+    const id = await approvedOrder();
+    const first = await route.GET(
+      mockRequest("GET", `v2/checkout/orders/${id}`, { requestId: "req-get" }),
+    );
+    expect(first.status).toBe(200);
+    const second = await route.GET(
+      mockRequest("GET", `v2/checkout/orders/${id}`, { requestId: "req-get" }),
+    );
+    expect(second.headers.get("x-studio-idempotent-replay")).toBeNull();
+  });
+
+  it("bounds the cache, evicting the oldest entry first", async () => {
+    // 500 is the ceiling; push past it and the earliest key is dropped.
+    for (let i = 0; i < 502; i++) {
+      await createOrder({ requestId: `req-bound-${i}` });
+    }
+    expect(globals.__studioIdempotencyCache?.size).toBe(500);
+
+    // The evicted id re-executes …
+    const evicted = await createOrder({ requestId: "req-bound-0" });
+    expect(evicted.headers.get("x-studio-idempotent-replay")).toBeNull();
+    // … while a surviving one still replays.
+    const kept = await createOrder({ requestId: "req-bound-501" });
+    expect(kept.headers.get("x-studio-idempotent-replay")).toBe("1");
+  });
+});
+
+describe("the emulator route's other gates", () => {
+  it("refuses a cross-origin drive-by with a 403", async () => {
+    const res = await route.POST(
+      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          origin: "https://evil.example.com",
+        },
+        body: JSON.stringify(ORDER_BODY),
+      }),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses a body that does not declare application/json", async () => {
+    const res = await route.POST(
+      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "text/plain",
+        },
+        body: JSON.stringify(ORDER_BODY),
+      }),
+    );
+    expect(res.status).toBe(415);
+    const refusal = (await res.json()) as { name: string };
+    expect(refusal.name).toBe("UNSUPPORTED_MEDIA_TYPE");
+  });
+
+  it("reads the form-encoded OAuth body, the one exception", async () => {
+    const res = await route.POST(
+      new Request("http://localhost:2999/api/mock/v1/oauth2/token", {
+        method: "POST",
+        headers: {
+          authorization: `Basic ${Buffer.from("id:secret").toString("base64")}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=client_credentials",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const minted = (await res.json()) as { access_token: string };
+    expect(minted.access_token).toMatch(/^A21AA-OFFLINE-/);
+  });
+
+  it("answers OPTIONS with a bare 204 and no CORS headers", () => {
+    const res = route.OPTIONS();
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});

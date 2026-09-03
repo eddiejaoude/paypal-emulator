@@ -1,6 +1,18 @@
-import { getSyncRuns, getAllSyncMeta } from "@/lib/sync-store";
+import {
+  getSyncRuns,
+  getAllSyncMeta,
+  getSyncRunTotals,
+} from "@/lib/sync-store";
 import type { SyncRun, SyncDataType, SyncRunCounts } from "@/lib/sync-store";
+import { getPaymentDataScope } from "@/lib/paypal";
 import { fmtDateTimeFull, fmtDuration } from "@/lib/format";
+import {
+  paymentScopeDetail,
+  snapshotHeading,
+  syncRunTotalLabel,
+  syncSuccessLabel,
+  syncWindowNote,
+} from "@/lib/dashboard-metrics";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow } from "@/components/ui/empty-state";
 
@@ -109,24 +121,31 @@ function RunRow({ run }: { run: SyncRun }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+/**
+ * How many runs the table below lists. The counters above it are NOT derived
+ * from this page — "all time" over the newest 100 rows was the Sync History
+ * half of #4 — they come from a COUNT over the whole table.
+ */
+const RUNS_LISTED = 100;
+
 export default async function SyncHistoryPage() {
-  const [runs, syncMeta] = await Promise.all([
-    getSyncRuns(100).catch(() => [] as SyncRun[]),
+  const [runs, syncMeta, totals, scope] = await Promise.all([
+    getSyncRuns(RUNS_LISTED).catch(() => [] as SyncRun[]),
     getAllSyncMeta().catch(() => []),
+    getSyncRunTotals().catch(() => ({ total: 0, succeeded: 0, failed: 0 })),
+    getPaymentDataScope(),
   ]);
 
-  const successRuns = runs.filter((r) => r.success);
-  const failedRuns = runs.filter((r) => !r.success);
   const lastSync = syncMeta.find((m) => m.lastSynced)?.lastSynced ?? null;
 
   return (
-    <div className="flex flex-col gap-8 p-8">
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sync History</h1>
         <p className="mt-1 text-sm text-zinc-400">
           A log of every sync run — when it happened, what was fetched, and
-          whether it succeeded.
+          whether it succeeded. {syncWindowNote(scope)}
         </p>
       </div>
 
@@ -134,30 +153,40 @@ export default async function SyncHistoryPage() {
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Total syncs"
-          value={runs.length.toString()}
-          sub="All time"
+          value={totals.total.toLocaleString()}
+          sub={syncRunTotalLabel(totals, RUNS_LISTED)}
+          definition={`Every sync run ever recorded — counted in SQL over the whole sync_runs table, not off the ${RUNS_LISTED} rows listed below.`}
         />
         <StatCard
           label="Successful"
-          value={successRuns.length.toString()}
-          sub={`${runs.length > 0 ? Math.round((successRuns.length / runs.length) * 100) : 0}% success rate`}
+          value={totals.succeeded.toLocaleString()}
+          sub={syncSuccessLabel(totals)}
+          definition="Runs that finished without an error, over every recorded run."
         />
         <StatCard
           label="Failed"
-          value={failedRuns.length.toString()}
-          sub={failedRuns.length > 0 ? "Check error column" : "All clear"}
+          value={totals.failed.toLocaleString()}
+          sub={
+            totals.failed > 0
+              ? "Check error column"
+              : totals.total > 0
+                ? "All clear"
+                : "No runs yet"
+          }
+          definition="Runs that ended in an error, over every recorded run. A failed sync leaves the previously stored rows in place."
         />
         <StatCard
           label="Last synced"
           value={lastSync ? fmtDateTimeFull(lastSync).split(",")[0] : "—"}
           sub={lastSync ? fmtDateTimeFull(lastSync) : "Never synced"}
+          definition={`When Studio last wrote synced data. ${paymentScopeDetail(scope)}`}
         />
       </div>
 
       {/* Current data snapshot */}
       <section>
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Current snapshot
+          {snapshotHeading(scope)}
         </h2>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {syncMeta.map((m) => (
@@ -188,7 +217,7 @@ export default async function SyncHistoryPage() {
         </h2>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[42rem] text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
                   <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
@@ -220,7 +249,11 @@ export default async function SyncHistoryPage() {
             </table>
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
-            <p className="text-xs text-zinc-400">{runs.length} runs recorded</p>
+            <p className="text-xs text-zinc-400">
+              {totals.total > runs.length
+                ? `Showing the ${runs.length} most recent of ${totals.total} runs recorded`
+                : `${runs.length} ${runs.length === 1 ? "run" : "runs"} recorded`}
+            </p>
           </div>
         </div>
       </section>

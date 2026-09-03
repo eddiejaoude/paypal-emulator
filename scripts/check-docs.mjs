@@ -1,0 +1,599 @@
+#!/usr/bin/env node
+/**
+ * check-docs — the documentation drift gate.
+ *
+ *   npm run check:docs
+ *
+ * Five deterministic, repository-local checks. No network, no crawler, no
+ * deployment: everything is answered from the files in the working tree, so it
+ * runs in CI and in a pre-push loop identically.
+ *
+ *   env          Every `process.env.<NAME>` read under lib/, app/, scripts/ and
+ *                proxy.ts appears in the README Configuration table.
+ *   links        Internal Markdown/MDX links resolve — relative files exist,
+ *                app routes exist, and `http://localhost:2999/...` examples
+ *                point at a real route.
+ *   routes       Literal `/...` hrefs in app/, components/ and lib/, and page
+ *                routes named in Markdown prose, resolve to a real App Router
+ *                page, route handler or metadata route (this is what covers
+ *                the landing page's feature cards).
+ *   placeholders The template placeholders `OWNER/REPO`, `<your-repo-url>`
+ *                and `<repo-url>` are gone from the publishing surface.
+ *   anchors      Every `#heading-anchor` referenced in the repo exists in the
+ *                file (or MDX page) it points at.
+ *
+ * Failures print as `file:line: message` so the fix is one jump away.
+ *
+ * Exceptions live in ALLOWLIST below, one reason per entry — nothing is
+ * skipped silently. An allowlist entry that no longer matches anything is
+ * reported as a stale-exception warning (not a failure, so removing the last
+ * placeholder in a file never breaks an unrelated PR) and should be deleted.
+ *
+ * Deliberately NOT checked: external URLs (a link checker that needs the
+ * network is a flaky test), and `localhost` ports other than Studio's own
+ * 2999 — `http://localhost:3000/api/webhooks/paypal` is the reader's app, not
+ * a route of ours.
+ */
+
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { join, resolve, dirname, relative, extname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// ─── Configuration ──────────────────────────────────────────────────────────
+
+/** Directories never worth walking: build output, deps, local Studio data. */
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".next",
+  ".husky",
+  "coverage",
+  ".coverage",
+  "playwright-report",
+  "test-results",
+  "blob-report",
+  "public",
+]);
+
+/** Where `process.env` reads are audited against the README table. */
+const ENV_ROOTS = ["lib", "app", "scripts", "proxy.ts"];
+
+/**
+ * Where literal route hrefs are audited (check: routes). `lib/` is included
+ * because link inventories live there, not only in the components that render
+ * them.
+ */
+const HREF_ROOTS = ["app", "components", "lib"];
+
+/** Files whose placeholders mean "this fork was never stamped" (check: placeholders). */
+const PUBLISH_SURFACE = [
+  "README.md",
+  "CONTRIBUTING.md",
+  "SECURITY.md",
+  "CODE_OF_CONDUCT.md",
+  "package.json",
+  ".github/ISSUE_TEMPLATE",
+  "app/page.tsx",
+  "app/docs",
+];
+
+const PLACEHOLDERS = ["OWNER/REPO", "<your-repo-url>", "<repo-url>"];
+
+/** Studio's own dev origins — a path here is one of our routes. */
+const SELF_ORIGINS = [
+  "http://localhost:2999",
+  "http://127.0.0.1:2999",
+  "http://localhost:3999",
+];
+
+/**
+ * A route named in prose rather than linked. Restricted to the page trees, so
+ * a filesystem path (`node_modules/next/dist/docs/…`) or an API base URL a
+ * client appends to (`/api/mock`) is never read as a page reference.
+ */
+const BARE_ROUTE = /(?<![\w./-])(\/(?:docs|dashboard|setup)(?:\/[\w~-]+)*)/g;
+
+const ALLOWLIST = {
+  /**
+   * Environment variables that must NOT be in the README's Configuration
+   * table: they are provided by a platform, not set by a Studio user.
+   */
+  env: {
+    NODE_ENV: "Set by Next.js/Node, not by the user; lib/db.ts only reads it.",
+    NO_COLOR:
+      "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
+    GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
+    GITHUB_BASE_REF: "GitHub Actions runner variable (coverage patch gate).",
+    GITHUB_EVENT_NAME: "GitHub Actions runner variable (coverage gate).",
+    GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
+    COVERAGE_PR_IS_FORK:
+      "Set by CI for fork PRs, where the gate cannot comment; not a Studio setting.",
+  },
+
+  /** Intentional placeholder text, kept because it is the product's own copy. */
+  placeholders: [
+    {
+      file: "app/page.tsx",
+      text: "<your-repo-url>",
+      why: "Rendered fallback in the clone snippet until `npm run set-repo-url` stamps package.json.",
+    },
+    {
+      file: "app/docs/page.mdx",
+      text: "<your-repo-url>",
+      why: "Generic clone instruction for readers of a fork whose URL Studio cannot know.",
+    },
+  ],
+
+  /**
+   * Relative link targets that legitimately do not exist in the tree (a file
+   * the reader creates, say). Empty today — every link resolves.
+   */
+  links: [],
+};
+
+// ─── Small helpers ──────────────────────────────────────────────────────────
+
+function walk(root, out = []) {
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".studio")) continue;
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      walk(join(root, entry.name), out);
+    } else {
+      out.push(join(root, entry.name));
+    }
+  }
+  return out;
+}
+
+/** Every file under a root, which may itself be a file (like proxy.ts). */
+function filesUnder(root, roots) {
+  const out = [];
+  for (const entry of roots) {
+    const abs = join(root, entry);
+    if (!existsSync(abs)) continue;
+    if (statSync(abs).isDirectory()) walk(abs, out);
+    else out.push(abs);
+  }
+  return out;
+}
+
+const CODE_EXT = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".mjs",
+  ".cjs",
+  ".js",
+  ".jsx",
+]);
+const DOC_EXT = new Set([".md", ".mdx"]);
+
+/** Lines with fenced code blocks blanked out, so examples are never parsed. */
+function linesOutsideFences(source) {
+  let fence = null;
+  return source.split("\n").map((line) => {
+    const marker = line.match(/^\s*(```+|~~~+)/);
+    if (marker) {
+      const ticks = marker[1];
+      if (fence === null) {
+        fence = ticks[0];
+        return "";
+      }
+      if (ticks[0] === fence) fence = null;
+      return "";
+    }
+    return fence === null ? line : "";
+  });
+}
+
+/**
+ * The text a placeholder must not appear in. In prose, `` `OWNER/REPO` `` is
+ * a term being discussed (this file's own documentation, for one), so inline
+ * code is dropped; inside a fenced block it is a command a reader would
+ * actually run, so fences are kept verbatim. Non-Markdown files are values
+ * all the way down and are scanned as they are.
+ */
+function placeholderScanLines(source, isDoc) {
+  const raw = source.split("\n");
+  if (!isDoc) return raw;
+  const prose = linesOutsideFences(source);
+  return raw.map((line, i) =>
+    prose[i] === "" ? line : line.replace(/`[^`]*`/g, ""),
+  );
+}
+
+/**
+ * GitHub's heading-anchor slug: drop inline markup, lowercase, drop
+ * punctuation, spaces to hyphens.
+ */
+function slugify(heading) {
+  return heading
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_~]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\- ]+/g, "")
+    .replace(/ +/g, "-");
+}
+
+/** `./SECURITY.md#supported-versions` -> ["./SECURITY.md", "supported-versions"]. */
+function splitAnchor(target) {
+  const hash = target.indexOf("#");
+  if (hash === -1) return [target, ""];
+  return [target.slice(0, hash), decodeURIComponent(target.slice(hash + 1))];
+}
+
+/** Anchors a Markdown/MDX file offers: heading slugs plus explicit ids. */
+function anchorsOf(absFile) {
+  const source = readFileSync(absFile, "utf8");
+  const anchors = new Set();
+  for (const line of linesOutsideFences(source)) {
+    const heading = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (heading) anchors.add(slugify(heading[1]));
+    for (const m of line.matchAll(/\bid=["']([^"']+)["']/g)) anchors.add(m[1]);
+    for (const m of line.matchAll(/<a\s+name=["']([^"']+)["']/g))
+      anchors.add(m[1]);
+  }
+  return anchors;
+}
+
+// ─── App Router route table ─────────────────────────────────────────────────
+
+const PAGE_FILE = /^(page|route)\.(tsx?|mdx|jsx?|mjs)$/;
+
+/**
+ * Metadata file conventions are specialized Route Handlers, so they answer a
+ * URL of their own: `app/icon.tsx` serves `/icon`, `app/sitemap.ts` serves
+ * `/sitemap.xml`
+ * (node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/01-metadata).
+ */
+const METADATA_ROUTES = new Map([
+  ["icon", "icon"],
+  ["apple-icon", "apple-icon"],
+  ["opengraph-image", "opengraph-image"],
+  ["twitter-image", "twitter-image"],
+  ["sitemap", "sitemap.xml"],
+  ["robots", "robots.txt"],
+  ["manifest", "manifest.webmanifest"],
+]);
+
+/**
+ * Every routable path in app/, as a matcher plus the source file that answers
+ * it (so an anchor on `/docs/webhooks` can be checked against its MDX).
+ *
+ * Route groups `(name)` and parallel slots `@slot` do not appear in the URL;
+ * intercepting routes `(...)x` are alternate renders of a route that already
+ * exists elsewhere, so they add nothing to the table.
+ */
+function routeTable(root) {
+  const routes = [];
+  const appDir = join(root, "app");
+  if (!existsSync(appDir)) return routes;
+
+  const visit = (dir, segments) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        const name = entry.name;
+        if (SKIP_DIRS.has(name) || name.startsWith("_")) continue;
+        if (/^\(\.{3}/.test(name)) continue; // intercepting route
+        const hidden = /^\(.*\)$/.test(name) || name.startsWith("@");
+        visit(join(dir, name), hidden ? segments : [...segments, name]);
+      } else if (PAGE_FILE.test(entry.name)) {
+        routes.push({
+          path: "/" + segments.join("/"),
+          pattern: toPattern(segments),
+          file: join(dir, entry.name),
+        });
+      } else {
+        const base = entry.name.replace(/\.(tsx?|jsx?|mjs)$/, "");
+        const url = base === entry.name ? undefined : METADATA_ROUTES.get(base);
+        if (!url) continue;
+        routes.push({
+          path: "/" + [...segments, url].join("/"),
+          pattern: toPattern([...segments, url]),
+          file: join(dir, entry.name),
+        });
+      }
+    }
+  };
+  visit(appDir, []);
+  return routes;
+}
+
+function toPattern(segments) {
+  const body = segments
+    .map((s) => {
+      if (/^\[\[\.{3}.+\]\]$/.test(s)) return "(?:/.+)?";
+      if (/^\[\.{3}.+\]$/.test(s)) return "/.+";
+      if (/^\[.+\]$/.test(s)) return "/[^/]+";
+      return "/" + s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("");
+  return new RegExp(`^${body || "/"}/?$`);
+}
+
+// ─── The checks ─────────────────────────────────────────────────────────────
+
+export function checkDocs({ root = process.cwd() } = {}) {
+  const problems = [];
+  const warnings = [];
+  const used = { env: new Set(), placeholders: new Set(), links: new Set() };
+  const rel = (abs) => relative(root, abs) || abs;
+  const fail = (check, abs, line, message) =>
+    problems.push({ check, file: rel(abs), line, message });
+
+  const docFiles = walk(root).filter((f) => DOC_EXT.has(extname(f)));
+  const routes = routeTable(root);
+  const anchorCache = new Map();
+  const anchorsFor = (abs) => {
+    if (!anchorCache.has(abs)) anchorCache.set(abs, anchorsOf(abs));
+    return anchorCache.get(abs);
+  };
+
+  // ── env: process.env reads vs. the README Configuration table ────────────
+  const readmePath = join(root, "README.md");
+  const documented = documentedEnvVars(readmePath);
+  const reads = new Map(); // NAME -> { file, line }
+  for (const abs of filesUnder(root, ENV_ROOTS)) {
+    if (!CODE_EXT.has(extname(abs))) continue;
+    readFileSync(abs, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        const re =
+          /process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*["'`]([^"'`]+)["'`]\s*\])/g;
+        for (const m of line.matchAll(re)) {
+          const name = m[1] ?? m[2];
+          if (!reads.has(name)) reads.set(name, { file: abs, line: i + 1 });
+        }
+      });
+  }
+  for (const [name, where] of reads) {
+    if (ALLOWLIST.env[name]) {
+      used.env.add(name);
+      continue;
+    }
+    if (!documented.has(name)) {
+      fail(
+        "env",
+        where.file,
+        where.line,
+        `${name} is read here but missing from the README Configuration table — document it or allowlist it in scripts/check-docs.mjs with a reason.`,
+      );
+    }
+  }
+  for (const [name, line] of documented) {
+    if (!reads.has(name)) {
+      fail(
+        "env",
+        readmePath,
+        line,
+        `${name} is documented in the Configuration table but never read under ${ENV_ROOTS.join(", ")} — stale row?`,
+      );
+    }
+  }
+
+  // ── links + anchors: Markdown/MDX ────────────────────────────────────────
+  for (const abs of docFiles) {
+    const lines = linesOutsideFences(readFileSync(abs, "utf8"));
+    lines.forEach((line, i) => {
+      const lineNo = i + 1;
+      const stripped = line.replace(/`[^`]*`/g, "");
+      const targets = [
+        ...[...stripped.matchAll(/!?\[[^\]]*\]\(\s*([^)\s]+)/g)].map(
+          (m) => m[1],
+        ),
+        ...[...stripped.matchAll(/\bhref=["']([^"']+)["']/g)].map((m) => m[1]),
+        // Prose names routes without linking them ("recorded on
+        // /dashboard/logs"), and those rot just as quietly. Only page
+        // prefixes, so `/api/mock` as a base URL a client appends to is not
+        // mistaken for a route of its own.
+        ...[...line.matchAll(BARE_ROUTE)].map((m) => m[1]),
+      ];
+      for (const raw of targets) {
+        checkTarget({ raw, abs, lineNo, isDoc: true });
+      }
+    });
+  }
+
+  // ── routes: literal hrefs in app/ and components/ ────────────────────────
+  for (const abs of filesUnder(root, HREF_ROOTS)) {
+    if (!CODE_EXT.has(extname(abs))) continue;
+    readFileSync(abs, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        const re = /\bhref\s*[:=]\s*["'](\/[^"'${}]*)["']/g;
+        for (const m of line.matchAll(re))
+          checkTarget({ raw: m[1], abs, lineNo: i + 1, isDoc: false });
+      });
+  }
+
+  function checkTarget({ raw, abs, lineNo, isDoc }) {
+    let target = raw.trim().replace(/^<|>$/g, "");
+    if (!target || target.startsWith("mailto:") || target.startsWith("tel:"))
+      return;
+
+    const origin = SELF_ORIGINS.find(
+      (o) => target === o || target.startsWith(o + "/"),
+    );
+    if (origin) target = target.slice(origin.length) || "/";
+    else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(target)) return; // external
+
+    const [pathPart, anchor] = splitAnchor(target);
+
+    // Anchor-only link: same file.
+    if (!pathPart) {
+      if (isDoc && anchor && !anchorsFor(abs).has(anchor))
+        fail(
+          "anchors",
+          abs,
+          lineNo,
+          `#${anchor} does not match any heading in this file.`,
+        );
+      return;
+    }
+
+    // Absolute path: an app route.
+    if (pathPart.startsWith("/")) {
+      const match = routes.find((r) => r.pattern.test(pathPart));
+      if (!match) {
+        fail(
+          "routes",
+          abs,
+          lineNo,
+          `${pathPart} is not a route — no page or route handler under app/ answers it.`,
+        );
+        return;
+      }
+      if (anchor && DOC_EXT.has(extname(match.file))) {
+        if (!anchorsFor(match.file).has(anchor))
+          fail(
+            "anchors",
+            abs,
+            lineNo,
+            `${pathPart}#${anchor} — ${rel(match.file)} has no such heading.`,
+          );
+      }
+      return;
+    }
+
+    // Relative path: a file in the tree.
+    const allowed = ALLOWLIST.links.find(
+      (e) => e.file === rel(abs) && e.target === pathPart,
+    );
+    if (allowed) {
+      used.links.add(`${allowed.file}|${allowed.target}`);
+      return;
+    }
+    const resolved = resolve(dirname(abs), pathPart);
+    if (!existsSync(resolved)) {
+      fail("links", abs, lineNo, `${pathPart} does not exist.`);
+      return;
+    }
+    if (anchor && DOC_EXT.has(extname(resolved))) {
+      if (!anchorsFor(resolved).has(anchor))
+        fail(
+          "anchors",
+          abs,
+          lineNo,
+          `${pathPart}#${anchor} — ${rel(resolved)} has no such heading.`,
+        );
+    }
+  }
+
+  // ── placeholders ─────────────────────────────────────────────────────────
+  for (const abs of filesUnder(root, PUBLISH_SURFACE)) {
+    const ext = extname(abs);
+    if (!DOC_EXT.has(ext) && !CODE_EXT.has(ext) && !/\.(json|ya?ml)$/.test(ext))
+      continue;
+    placeholderScanLines(readFileSync(abs, "utf8"), DOC_EXT.has(ext)).forEach(
+      (line, i) => {
+        for (const text of PLACEHOLDERS) {
+          if (!line.includes(text)) continue;
+          const allowed = ALLOWLIST.placeholders.find(
+            (e) => e.file === rel(abs) && e.text === text,
+          );
+          if (allowed) {
+            used.placeholders.add(`${allowed.file}|${allowed.text}`);
+            continue;
+          }
+          fail(
+            "placeholders",
+            abs,
+            i + 1,
+            `unstamped placeholder ${text} — run \`npm run set-repo-url -- <url>\` or write the real value.`,
+          );
+        }
+      },
+    );
+  }
+
+  // ── stale exceptions ─────────────────────────────────────────────────────
+  for (const name of Object.keys(ALLOWLIST.env))
+    if (!used.env.has(name))
+      warnings.push(
+        `stale allowlist: env ${name} is no longer read anywhere — drop it from scripts/check-docs.mjs.`,
+      );
+  for (const e of ALLOWLIST.placeholders)
+    if (!used.placeholders.has(`${e.file}|${e.text}`))
+      warnings.push(
+        `stale allowlist: placeholder ${e.text} is gone from ${e.file} — drop the exception.`,
+      );
+  for (const e of ALLOWLIST.links)
+    if (!used.links.has(`${e.file}|${e.target}`))
+      warnings.push(
+        `stale allowlist: link ${e.target} is gone from ${e.file} — drop the exception.`,
+      );
+
+  problems.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || 0);
+  return {
+    problems,
+    warnings,
+    counts: { routes: routes.length, docs: docFiles.length, env: reads.size },
+  };
+}
+
+/** README Configuration table rows: variable name -> line number. */
+function documentedEnvVars(readmePath) {
+  const documented = new Map();
+  if (!existsSync(readmePath)) return documented;
+  const lines = readFileSync(readmePath, "utf8").split("\n");
+  let inTable = false;
+  lines.forEach((line, i) => {
+    if (/^##\s+Configuration\s*$/.test(line)) {
+      inTable = true;
+      return;
+    }
+    if (!inTable) return;
+    if (/^##\s/.test(line)) {
+      inTable = false;
+      return;
+    }
+    const cell = line.match(/^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|/);
+    if (cell) documented.set(cell[1], i + 1);
+  });
+  return documented;
+}
+
+// ─── CLI ────────────────────────────────────────────────────────────────────
+
+function main() {
+  const { problems, warnings, counts } = checkDocs({ root: process.cwd() });
+
+  for (const w of warnings) console.warn(`  ! ${w}`);
+
+  if (problems.length === 0) {
+    console.log(
+      `  ✓ check:docs — ${counts.env} env reads, ${counts.docs} doc files, ${counts.routes} routes; no drift.`,
+    );
+    return 0;
+  }
+
+  const byCheck = new Map();
+  for (const p of problems) {
+    if (!byCheck.has(p.check)) byCheck.set(p.check, []);
+    byCheck.get(p.check).push(p);
+  }
+  for (const [check, list] of byCheck) {
+    console.error(`\n${check} (${list.length}):`);
+    for (const p of list) console.error(`  ${p.file}:${p.line}: ${p.message}`);
+  }
+  console.error(
+    `\ncheck:docs failed — ${problems.length} problem(s). Fix the file, or add an explicit exception with a reason in scripts/check-docs.mjs.`,
+  );
+  return 1;
+}
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  process.exit(main());
+}

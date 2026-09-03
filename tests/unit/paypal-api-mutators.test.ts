@@ -1,0 +1,572 @@
+/**
+ * Every money-moving and subscription-mutating call in lib/paypal-api.ts,
+ * asserted at the wire: method, path, headers, body, and how the response is
+ * mapped back.
+ *
+ * These are the functions the dashboard's buttons reach — capture, refund,
+ * void, suspend, cancel — and only the transport (lib/paypal-http.ts) had
+ * tests. What was unpinned is exactly what breaks an integration silently:
+ * a path that loses its `encodeURIComponent`, a `final_capture` that stops
+ * being sent (leaving the buyer's funds on hold until they expire), a full
+ * refund that starts sending an empty `amount` object, a POST that stops
+ * carrying an idempotency key so a retry double-charges.
+ *
+ * `fetch` is mocked; the module under test is not (Part 3 mocking policy).
+ * lib/env is mocked away because it resolves credentials and the live-mode
+ * gate off the real filesystem — the same seam paypal-http-auth-retry.test.ts
+ * uses.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => ({
+  API_BASE: "https://api-m.sandbox.paypal.com",
+}));
+
+vi.mock("@/lib/env", () => ({
+  getApiBase: async () => env.API_BASE,
+  assertLiveMutationAllowed: async () => undefined,
+  isOffline: async () => false,
+  getApprovalReturnUrls: () => ({
+    returnUrl: "http://localhost:2999/approve",
+    cancelUrl: "http://localhost:2999/approve?cancelled=1",
+  }),
+}));
+
+import {
+  activatePayPalSubscription,
+  authorizePayPalOrder,
+  cancelPayPalSubscription,
+  captureAuthorizationById,
+  capturePayPalOrder,
+  createPayPalOrder,
+  createPayPalSubscription,
+  createPayPalWebhookEndpoint,
+  deletePayPalWebhookEndpoint,
+  refundCaptureById,
+  revisePayPalSubscription,
+  suspendPayPalSubscription,
+  voidAuthorizationById,
+} from "@/lib/paypal-api";
+import { PayPalApiError } from "@/lib/paypal-http";
+
+interface RecordedCall {
+  path: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string | undefined;
+}
+
+let calls: RecordedCall[];
+
+/** The one request the call under test made. */
+function only(): RecordedCall {
+  expect(calls).toHaveLength(1);
+  return calls[0];
+}
+
+/** The JSON body of the one request, or undefined when it sent none. */
+function sentJson(): unknown {
+  const { body } = only();
+  return body === undefined ? undefined : JSON.parse(body);
+}
+
+/**
+ * Stand in for the network. `reply` sees each request in the order it was
+ * made; every call is recorded for assertions.
+ */
+function stubFetch(reply: (call: RecordedCall) => Response): void {
+  vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
+    const call: RecordedCall = {
+      path: String(url).slice(env.API_BASE.length),
+      method: init.method ?? "GET",
+      headers: (init.headers ?? {}) as Record<string, string>,
+      body: init.body === undefined ? undefined : String(init.body),
+    };
+    calls.push(call);
+    return reply(call);
+  });
+}
+
+function json(status: number, payload: unknown): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/** A stub that answers every request with the same 200 payload. */
+function replyWith(payload: unknown, status = 200): void {
+  stubFetch(() => json(status, payload));
+}
+
+beforeEach(() => {
+  calls = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+// ─── Shared transport contract ───────────────────────────────────────────────
+
+describe("the bearer and idempotency headers every mutation carries", () => {
+  it("sends the token as a bearer and a fresh PayPal-Request-Id on each POST", async () => {
+    replyWith({ id: "ORD-1", status: "CREATED" });
+    await createPayPalOrder("TOKEN-A", "10.00", "USD", "CAPTURE");
+    await createPayPalOrder("TOKEN-A", "10.00", "USD", "CAPTURE");
+
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.headers.Authorization).toBe("Bearer TOKEN-A");
+      expect(call.headers["Content-Type"]).toBe("application/json");
+      // Present, so a retry of THIS request is deduped by PayPal …
+      expect(call.headers["PayPal-Request-Id"]).toBeTruthy();
+    }
+    // … and distinct, so two separate orders are never collapsed into one.
+    expect(calls[0].headers["PayPal-Request-Id"]).not.toBe(
+      calls[1].headers["PayPal-Request-Id"],
+    );
+  });
+
+  it("replays one idempotency key across the transport's own retries", async () => {
+    let attempt = 0;
+    stubFetch(() => {
+      attempt += 1;
+      return attempt === 1
+        ? json(503, { name: "SERVICE_UNAVAILABLE" })
+        : json(201, { id: "ORD-RETRY", status: "CREATED" });
+    });
+
+    const { orderId } = await createPayPalOrder(
+      "TOKEN-A",
+      "10.00",
+      "USD",
+      "CAPTURE",
+    );
+    expect(orderId).toBe("ORD-RETRY");
+    expect(calls).toHaveLength(2);
+    // A second key here would create a SECOND order at PayPal.
+    expect(calls[0].headers["PayPal-Request-Id"]).toBe(
+      calls[1].headers["PayPal-Request-Id"],
+    );
+  });
+});
+
+// ─── Orders v2 ───────────────────────────────────────────────────────────────
+
+describe("createPayPalOrder", () => {
+  it("POSTs one purchase unit and returns the id plus the approve link", async () => {
+    replyWith({
+      id: "ORD-CREATE",
+      status: "CREATED",
+      links: [
+        { rel: "self", href: "https://api/orders/ORD-CREATE" },
+        {
+          rel: "approve",
+          href: "https://paypal.com/checkoutnow?token=ORD-CREATE",
+        },
+      ],
+    });
+
+    const result = await createPayPalOrder(
+      "TOKEN-A",
+      "42.50",
+      "EUR",
+      "AUTHORIZE",
+    );
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v2/checkout/orders");
+    expect(sentJson()).toEqual({
+      intent: "AUTHORIZE",
+      purchase_units: [{ amount: { currency_code: "EUR", value: "42.50" } }],
+    });
+    expect(result.orderId).toBe("ORD-CREATE");
+    expect(result.approveUrl).toBe(
+      "https://paypal.com/checkoutnow?token=ORD-CREATE",
+    );
+  });
+
+  it("returns a null approve link when the response carries none", async () => {
+    replyWith({ id: "ORD-NOLINK", status: "CREATED" });
+    expect(
+      (await createPayPalOrder("TOKEN-A", "1.00", "USD", "CAPTURE")).approveUrl,
+    ).toBeNull();
+  });
+
+  it("refuses a response with no order id rather than returning undefined", async () => {
+    replyWith({ status: "CREATED" });
+    await expect(
+      createPayPalOrder("TOKEN-A", "1.00", "USD", "CAPTURE"),
+    ).rejects.toThrow(PayPalApiError);
+  });
+});
+
+describe("capturePayPalOrder", () => {
+  it("POSTs to the order's capture path with no body", async () => {
+    replyWith({ id: "ORD-CAP", status: "COMPLETED" });
+    const { raw } = await capturePayPalOrder("TOKEN-A", "ORD-CAP");
+
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v2/checkout/orders/ORD-CAP/capture");
+    // A capture takes no body at real PayPal, and sending {} is not the same.
+    expect(only().body).toBeUndefined();
+    expect(raw).toMatchObject({ id: "ORD-CAP", status: "COMPLETED" });
+  });
+
+  it("escapes an order id that would otherwise break the path", async () => {
+    replyWith({ status: "COMPLETED" });
+    await capturePayPalOrder("TOKEN-A", "ORD/../evil?x=1");
+    expect(only().path).toBe(
+      "/v2/checkout/orders/ORD%2F..%2Fevil%3Fx%3D1/capture",
+    );
+  });
+
+  it("surfaces PayPal's 422 as a PayPalApiError", async () => {
+    replyWith(
+      {
+        name: "UNPROCESSABLE_ENTITY",
+        details: [{ issue: "INSTRUMENT_DECLINED" }],
+      },
+      422,
+    );
+    await expect(capturePayPalOrder("TOKEN-A", "ORD-DECLINE")).rejects.toThrow(
+      PayPalApiError,
+    );
+  });
+});
+
+describe("authorizePayPalOrder", () => {
+  it("POSTs to /authorize and digs the authorization id out of the response", async () => {
+    replyWith({
+      id: "ORD-AUTH",
+      status: "COMPLETED",
+      purchase_units: [
+        {
+          payments: { authorizations: [{ id: "AUTH-XYZ", status: "CREATED" }] },
+        },
+      ],
+    });
+
+    const result = await authorizePayPalOrder("TOKEN-A", "ORD-AUTH");
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v2/checkout/orders/ORD-AUTH/authorize");
+    expect(only().body).toBeUndefined();
+    expect(result.authorizationId).toBe("AUTH-XYZ");
+  });
+
+  it("returns a null authorization id when the response has no authorizations", async () => {
+    replyWith({ id: "ORD-AUTH", status: "COMPLETED", purchase_units: [{}] });
+    expect(
+      (await authorizePayPalOrder("TOKEN-A", "ORD-AUTH")).authorizationId,
+    ).toBeNull();
+
+    replyWith({ id: "ORD-AUTH", status: "COMPLETED" });
+    expect(
+      (await authorizePayPalOrder("TOKEN-A", "ORD-AUTH")).authorizationId,
+    ).toBeNull();
+  });
+});
+
+describe("captureAuthorizationById", () => {
+  it("sends final_capture: true so no authorization is left holding funds", async () => {
+    replyWith({ id: "CAP-1", status: "COMPLETED" });
+    await captureAuthorizationById("TOKEN-A", "AUTH-XYZ");
+
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v2/payments/authorizations/AUTH-XYZ/capture");
+    // The field defaults to FALSE at PayPal, which would leave the
+    // authorization open — Studio's UI says this is the act that moves it.
+    expect(sentJson()).toEqual({ final_capture: true });
+  });
+
+  it("escapes the authorization id", async () => {
+    replyWith({ status: "COMPLETED" });
+    await captureAuthorizationById("TOKEN-A", "AUTH/1 2");
+    expect(only().path).toBe(
+      "/v2/payments/authorizations/AUTH%2F1%202/capture",
+    );
+  });
+});
+
+describe("voidAuthorizationById", () => {
+  it("POSTs to /void and reports success for PayPal's empty 204", async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    const { raw } = await voidAuthorizationById("TOKEN-A", "AUTH-VOID");
+
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v2/payments/authorizations/AUTH-VOID/void");
+    expect(only().body).toBeUndefined();
+    // 204 has no body to map, so the function supplies the message itself.
+    expect(raw).toEqual({
+      message: "Authorization voided — funds released.",
+    });
+  });
+
+  it("propagates a refusal instead of reporting the funds released", async () => {
+    replyWith(
+      {
+        name: "UNPROCESSABLE_ENTITY",
+        details: [{ issue: "PREVIOUSLY_CAPTURED" }],
+      },
+      422,
+    );
+    await expect(
+      voidAuthorizationById("TOKEN-A", "AUTH-CAPTURED"),
+    ).rejects.toThrow(PayPalApiError);
+  });
+});
+
+describe("refundCaptureById", () => {
+  it("sends NO body for a full refund", async () => {
+    replyWith({ id: "REF-1", status: "COMPLETED" });
+    await refundCaptureById("TOKEN-A", "CAP-FULL");
+
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v2/payments/captures/CAP-FULL/refund");
+    // An empty `amount` object is NOT how PayPal is told "refund everything".
+    expect(only().body).toBeUndefined();
+    expect(only().headers["Content-Type"]).toBeUndefined();
+  });
+
+  it("sends PayPal's amount shape for a partial refund", async () => {
+    replyWith({ id: "REF-2", status: "COMPLETED" });
+    await refundCaptureById("TOKEN-A", "CAP-PART", {
+      value: "12.34",
+      currencyCode: "GBP",
+    });
+
+    expect(sentJson()).toEqual({
+      // currencyCode → currency_code: the mapping the API demands.
+      amount: { value: "12.34", currency_code: "GBP" },
+    });
+  });
+
+  it("escapes the capture id", async () => {
+    replyWith({ id: "REF-3", status: "COMPLETED" });
+    await refundCaptureById("TOKEN-A", "CAP/ONE#TWO");
+    expect(only().path).toBe("/v2/payments/captures/CAP%2FONE%23TWO/refund");
+  });
+});
+
+// ─── Subscriptions v1 ────────────────────────────────────────────────────────
+
+describe("createPayPalSubscription", () => {
+  it("POSTs the plan, the subscriber and Studio's approval return urls", async () => {
+    replyWith({
+      id: "I-SUB",
+      status: "APPROVAL_PENDING",
+      links: [
+        {
+          rel: "approve",
+          href: "https://paypal.com/webapps/billing?token=I-SUB",
+        },
+      ],
+    });
+
+    const result = await createPayPalSubscription(
+      "TOKEN-A",
+      "P-PRO",
+      "buyer@example.com",
+      "Test",
+      "Buyer",
+    );
+    // v1 only — there is no v2 Subscriptions API.
+    expect(only().path).toBe("/v1/billing/subscriptions");
+    expect(only().method).toBe("POST");
+    expect(sentJson()).toEqual({
+      plan_id: "P-PRO",
+      subscriber: {
+        name: { given_name: "Test", surname: "Buyer" },
+        email_address: "buyer@example.com",
+      },
+      application_context: {
+        return_url: "http://localhost:2999/approve",
+        cancel_url: "http://localhost:2999/approve?cancelled=1",
+      },
+    });
+    expect(result.subscriptionId).toBe("I-SUB");
+    expect(result.approveUrl).toBe(
+      "https://paypal.com/webapps/billing?token=I-SUB",
+    );
+  });
+
+  it("refuses a response with no subscription id", async () => {
+    replyWith({ status: "APPROVAL_PENDING" });
+    await expect(
+      createPayPalSubscription("TOKEN-A", "P-PRO", "b@e.com", "T", "B"),
+    ).rejects.toThrow(PayPalApiError);
+  });
+});
+
+describe("suspend / cancel / activate", () => {
+  it("posts each action to its own path with a default reason", async () => {
+    const expected = [
+      [suspendPayPalSubscription, "suspend", "Suspended from PayPal Studio"],
+      [cancelPayPalSubscription, "cancel", "Cancelled from PayPal Studio"],
+      [
+        activatePayPalSubscription,
+        "activate",
+        "Reactivated from PayPal Studio",
+      ],
+    ] as const;
+
+    for (const [action, path, reason] of expected) {
+      calls = [];
+      stubFetch(() => new Response(null, { status: 204 }));
+      await action("TOKEN-A", "I-SUB");
+
+      expect(only().method).toBe("POST");
+      expect(only().path).toBe(`/v1/billing/subscriptions/I-SUB/${path}`);
+      // PayPal REQUIRES a reason on suspend and cancel; it reaches the buyer.
+      expect(sentJson()).toEqual({ reason });
+    }
+  });
+
+  it("passes an explicit reason through", async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    await cancelPayPalSubscription("TOKEN-A", "I-SUB", "Downgraded to free");
+    expect(sentJson()).toEqual({ reason: "Downgraded to free" });
+  });
+
+  it("escapes the subscription id", async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    await suspendPayPalSubscription("TOKEN-A", "I-SUB/../other");
+    expect(only().path).toBe(
+      "/v1/billing/subscriptions/I-SUB%2F..%2Fother/suspend",
+    );
+  });
+
+  it("surfaces PayPal's status refusal", async () => {
+    replyWith(
+      {
+        name: "UNPROCESSABLE_ENTITY",
+        details: [{ issue: "SUBSCRIPTION_STATUS_INVALID" }],
+      },
+      422,
+    );
+    await expect(
+      suspendPayPalSubscription("TOKEN-A", "I-PENDING"),
+    ).rejects.toThrow(PayPalApiError);
+  });
+});
+
+describe("revisePayPalSubscription", () => {
+  it("POSTs the new plan to /revise and returns the approve link", async () => {
+    replyWith({
+      plan_id: "P-NEW",
+      links: [
+        { rel: "self", href: "https://api/subscriptions/I-SUB" },
+        {
+          rel: "approve",
+          href: "https://paypal.com/webapps/billing?token=I-SUB",
+        },
+      ],
+    });
+
+    const result = await revisePayPalSubscription("TOKEN-A", "I-SUB", "P-NEW");
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v1/billing/subscriptions/I-SUB/revise");
+    expect(sentJson()).toEqual({ plan_id: "P-NEW" });
+    // The plan does NOT change until the buyer approves it there.
+    expect(result.approveUrl).toBe(
+      "https://paypal.com/webapps/billing?token=I-SUB",
+    );
+  });
+
+  it("returns a null approve link when the change needed no consent", async () => {
+    replyWith({ plan_id: "P-NEW", links: [] });
+    expect(
+      (await revisePayPalSubscription("TOKEN-A", "I-SUB", "P-NEW")).approveUrl,
+    ).toBeNull();
+  });
+});
+
+// ─── Webhook endpoint management ─────────────────────────────────────────────
+
+describe("createPayPalWebhookEndpoint", () => {
+  it("POSTs the url and event types in PayPal's own shape", async () => {
+    replyWith({
+      id: "WH-1",
+      url: "https://app.example.com/hook",
+      event_types: [
+        { name: "PAYMENT.CAPTURE.COMPLETED" },
+        { name: "PAYMENT.CAPTURE.REFUNDED" },
+      ],
+    });
+
+    const endpoint = await createPayPalWebhookEndpoint(
+      "TOKEN-A",
+      "https://app.example.com/hook",
+      ["PAYMENT.CAPTURE.COMPLETED", "PAYMENT.CAPTURE.REFUNDED"],
+    );
+
+    expect(only().method).toBe("POST");
+    expect(only().path).toBe("/v1/notifications/webhooks");
+    expect(sentJson()).toEqual({
+      url: "https://app.example.com/hook",
+      // A flat string array is not what the API takes.
+      event_types: [
+        { name: "PAYMENT.CAPTURE.COMPLETED" },
+        { name: "PAYMENT.CAPTURE.REFUNDED" },
+      ],
+    });
+    expect(endpoint).toMatchObject({
+      id: "WH-1",
+      url: "https://app.example.com/hook",
+      events: ["PAYMENT.CAPTURE.COMPLETED", "PAYMENT.CAPTURE.REFUNDED"],
+    });
+  });
+
+  it("keeps the requested events when the response omits them", async () => {
+    replyWith({ id: "WH-2", url: "https://app.example.com/hook" });
+    const endpoint = await createPayPalWebhookEndpoint(
+      "TOKEN-A",
+      "https://app.example.com/hook",
+      ["PAYMENT.CAPTURE.COMPLETED"],
+    );
+    expect(endpoint.events).toEqual(["PAYMENT.CAPTURE.COMPLETED"]);
+  });
+
+  it("refuses a response with no endpoint id", async () => {
+    replyWith({ url: "https://app.example.com/hook" });
+    await expect(
+      createPayPalWebhookEndpoint("TOKEN-A", "https://app.example.com/hook", [
+        "*",
+      ]),
+    ).rejects.toThrow(PayPalApiError);
+  });
+});
+
+describe("deletePayPalWebhookEndpoint", () => {
+  it("DELETEs the endpoint and sends no idempotency key (not a POST)", async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    await deletePayPalWebhookEndpoint("TOKEN-A", "WH-DEL");
+
+    expect(only().method).toBe("DELETE");
+    expect(only().path).toBe("/v1/notifications/webhooks/WH-DEL");
+    expect(only().headers["PayPal-Request-Id"]).toBeUndefined();
+  });
+
+  it("treats an already-gone endpoint (404) as deleted", async () => {
+    replyWith({ name: "RESOURCE_NOT_FOUND" }, 404);
+    // Cleaning up an orphaned tunnel endpoint must not fail because PayPal
+    // already dropped it.
+    await expect(
+      deletePayPalWebhookEndpoint("TOKEN-A", "WH-GONE"),
+    ).resolves.toBeUndefined();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("still fails on a real error", async () => {
+    replyWith({ name: "NOT_AUTHORIZED" }, 403);
+    await expect(
+      deletePayPalWebhookEndpoint("TOKEN-A", "WH-FORBIDDEN"),
+    ).rejects.toThrow(PayPalApiError);
+  });
+
+  it("escapes the webhook id", async () => {
+    stubFetch(() => new Response(null, { status: 204 }));
+    await deletePayPalWebhookEndpoint("TOKEN-A", "WH/../secret");
+    expect(only().path).toBe("/v1/notifications/webhooks/WH%2F..%2Fsecret");
+  });
+});

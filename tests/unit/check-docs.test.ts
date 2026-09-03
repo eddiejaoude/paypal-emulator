@@ -1,0 +1,319 @@
+/**
+ * Tests for the documentation drift gate (`npm run check:docs`).
+ *
+ * The gate is only useful if it FAILS on real drift with a file and a line a
+ * contributor can jump to, and stays quiet on the things that look like drift
+ * but aren't: a localhost example pointing at the reader's own app, a
+ * placeholder discussed in prose, a platform variable no user ever sets.
+ * Each case below builds a throwaway repository that isolates one of those.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { checkDocs } from "../../scripts/check-docs.mjs";
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const dir of roots.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+/** A minimal repository: files by relative path, README table rows by name. */
+function repo(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "studio-check-docs-"));
+  roots.push(root);
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(root, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content);
+  }
+  return root;
+}
+
+/** A README whose Configuration table documents exactly `names`. */
+function readme(names: string[], extra = ""): string {
+  const rows = names.map((n) => `| \`${n}\` | No | Something. |`).join("\n");
+  return `# Studio
+
+## Configuration
+
+| Variable | Required | Description |
+| -------- | -------- | ----------- |
+${rows}
+
+## Next section
+
+${extra}
+`;
+}
+
+const problemsOf = (root: string) => checkDocs({ root }).problems;
+
+describe("check:docs — env table", () => {
+  it("reports an undocumented process.env read at its file and line", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": [
+        "const a = process.env.PAYPAL_CLIENT_ID;",
+        "const b = process.env.STUDIO_NEW_KNOB;",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env",
+      file: "lib/thing.ts",
+      line: 2,
+    });
+    expect(problems[0].message).toContain("STUDIO_NEW_KNOB");
+  });
+
+  it("reports a documented variable nothing reads any more", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID", "STUDIO_GONE"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env",
+      file: "README.md",
+      line: 8,
+    });
+    expect(problems[0].message).toContain("STUDIO_GONE");
+  });
+
+  it("accepts bracket reads and platform variables from the allowlist", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": 'const a = process.env["PAYPAL_CLIENT_ID"];',
+      "scripts/gate.mjs": "const s = process.env.GITHUB_STEP_SUMMARY;",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — links, routes and anchors", () => {
+  it("reports a relative link to a file that does not exist", () => {
+    const root = repo({
+      "README.md": readme([], "See [security](./SECURITY.md) for details."),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "links",
+      file: "README.md",
+      line: 11,
+    });
+    expect(problems[0].message).toContain("./SECURITY.md");
+  });
+
+  it("reports an anchor that no heading in the target file produces", () => {
+    const root = repo({
+      "README.md": readme(
+        [],
+        "See [versions](./SECURITY.md#supported-versions).",
+      ),
+      "SECURITY.md": "# Security\n\n## Reporting\n",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0].check).toBe("anchors");
+    expect(problems[0].message).toContain("supported-versions");
+  });
+
+  it("accepts an anchor once the heading exists, backticks and all", () => {
+    const root = repo({
+      "README.md": readme(
+        [],
+        "See [versions](./SECURITY.md#supported-versions).",
+      ),
+      "SECURITY.md": "# Security\n\n## Supported versions\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("reports a landing-page feature card pointing at a missing route", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "app/page.tsx": [
+        "const FEATURES = [",
+        '  { title: "Emulator", href: "/docs/emulator" },',
+        '  { title: "Ghost", href: "/docs/ghost" },',
+        "];",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "routes",
+      file: "app/page.tsx",
+      line: 3,
+    });
+    expect(problems[0].message).toContain("/docs/ghost");
+  });
+
+  it("follows the card inventory into lib/, not just the page that renders it", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "lib/features.ts": [
+        "export const FEATURES = [",
+        '  { title: "Emulator", href: "/docs/emulator" },',
+        '  { title: "Matrix", href: "/docs/features" },',
+        "];",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "routes",
+      file: "lib/features.ts",
+      line: 3,
+    });
+  });
+
+  it("resolves dynamic segments, route groups and metadata routes", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "app/icon.tsx": "export default function Icon() {}",
+      "app/(marketing)/pricing/page.tsx": "export default function P() {}",
+      "app/dashboard/payments/[id]/page.tsx": "export default function P() {}",
+      "app/nav.tsx": [
+        'const links = [{ href: "/icon" }, { href: "/pricing" }];',
+        'const one = { href: "/dashboard/payments/abc" };',
+      ].join("\n"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("checks a route named in prose, not just linked ones", () => {
+    const root = repo({
+      "README.md": readme([], "Sync failures are recorded on /dashboard/logs."),
+      "app/dashboard/page.tsx": "export default function P() {}",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "routes",
+      file: "README.md",
+      line: 11,
+    });
+    expect(problems[0].message).toContain("/dashboard/logs");
+  });
+
+  it("does not read API base URLs or filesystem paths as page references", () => {
+    const root = repo({
+      "README.md": readme(
+        [],
+        [
+          "Point your client at http://localhost:2999/api/mock and append paths.",
+          "Read node_modules/next/dist/docs/01-app before editing.",
+        ].join("\n\n"),
+      ),
+      "app/api/mock/[...path]/route.ts": "export function GET() {}",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("checks Studio's own localhost examples but leaves the reader's app alone", () => {
+    const root = repo({
+      "README.md": readme(
+        [],
+        [
+          "See [the docs](http://localhost:2999/docs/webhooks).",
+          "Forward to [your handler](http://localhost:3000/api/webhooks/paypal).",
+          "Read [the spec](https://developer.paypal.com/does-not-exist).",
+        ].join("\n\n"),
+      ),
+      "app/docs/webhooks/page.mdx": "# Webhooks\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+
+    const broken = repo({
+      "README.md": readme(
+        [],
+        "See [the docs](http://localhost:2999/docs/gone).",
+      ),
+      "app/docs/webhooks/page.mdx": "# Webhooks\n",
+    });
+
+    expect(problemsOf(broken)).toHaveLength(1);
+    expect(problemsOf(broken)[0].check).toBe("routes");
+  });
+});
+
+describe("check:docs — placeholders", () => {
+  it("reports an unstamped placeholder inside a command a reader would run", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "CONTRIBUTING.md": [
+        "# Contributing",
+        "",
+        "```bash",
+        "git clone <repo-url> && cd studio",
+        "```",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "placeholders",
+      file: "CONTRIBUTING.md",
+      line: 4,
+    });
+  });
+
+  it("ignores a placeholder discussed as a term in prose", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "CONTRIBUTING.md":
+        "# Contributing\n\nThe check rejects `<repo-url>` and `OWNER/REPO`.\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("reports a placeholder left in publishing metadata", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "package.json": JSON.stringify(
+        { name: "studio", homepage: "https://github.com/OWNER/REPO#readme" },
+        null,
+        2,
+      ),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "placeholders",
+      file: "package.json",
+    });
+  });
+});

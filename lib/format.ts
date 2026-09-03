@@ -13,6 +13,7 @@
  *   fmtDateTimeFull     — "Jan 5, 2025, 2:30:00 PM"   (year + seconds)
  *   fmtCurrency         — "$1,234.56"
  *   fmtDuration         — "1.2s" | "850ms"
+ *   fmtRelativeTime     — "Just now" | "5m ago" | "2h ago" | "3d ago"
  *   httpStatusClass     — Tailwind text colour for an HTTP status code
  */
 
@@ -96,6 +97,26 @@ export function fmtDuration(
   if (!finishedAt) return "—";
   const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime();
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+/**
+ * "Just now" | "5m ago" | "2h ago" | "3d ago" — how long ago a timestamp was.
+ *
+ * `now` is a parameter rather than a read of the clock so the labels built on
+ * top of this (the Overview's sync-window chip) can be asserted directly.
+ */
+export function fmtRelativeTime(
+  iso: string | null,
+  now: number = Date.now(),
+): string {
+  if (!iso) return "Never";
+  const diff = now - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
 }
 
 /**
