@@ -1,0 +1,156 @@
+/**
+ * The emulator's OAuth — the half of PayPal's API surface an integration
+ * hits before anything else.
+ *
+ * Every PayPal call is bearer-authenticated, and a token comes from exactly
+ * one place: `POST /v1/oauth2/token` with Basic client credentials. An
+ * emulator that answers 201 to a request carrying no Authorization header
+ * lets a whole integration be built without ever wiring up the token
+ * exchange — and then it 401s on sandbox, on the first call, with none of
+ * the credential plumbing in place.
+ *
+ * So the emulator mints real (offline) tokens and refuses everything else:
+ *
+ *   • the credentials themselves are not checked — offline there is no
+ *     PayPal account, so ANY non-empty client id/secret pair is accepted.
+ *     What is checked is that the exchange HAPPENED: the Basic header, the
+ *     grant type, and afterwards the bearer token on every other endpoint;
+ *   • tokens are minted here and remembered here, so a made-up bearer value
+ *     never passes;
+ *   • the store is bounded and prunes expired entries — a long-running
+ *     Studio that mints a token per request must not grow without limit.
+ */
+
+import {
+  debugId,
+  informationLink,
+  randomId,
+  type EmulatorResponse,
+} from "@/lib/emulator/wire";
+
+/** PayPal's own token lifetime: 9 hours. */
+export const TOKEN_TTL_SECONDS = 32400;
+
+/** Bound on remembered tokens; the oldest are dropped past it. */
+const MAX_TOKENS = 500;
+
+const globalForTokens = globalThis as unknown as {
+  __studioEmulatorTokens?: Map<string, number>;
+};
+
+/** token → expiry in epoch ms. On globalThis so dev-server HMR keeps it. */
+function tokenStore(): Map<string, number> {
+  return (globalForTokens.__studioEmulatorTokens ??= new Map());
+}
+
+/**
+ * Mint a token and remember it until it expires.
+ *
+ * `expiresInSeconds` exists for the same reason the magic amounts do: an
+ * integration's token-refresh path is only testable if a token can actually
+ * expire. Real PayPal ignores the parameter; offline, `expires_in=0` hands
+ * back a token that is already expired, so the 401-then-refresh loop can be
+ * driven deterministically.
+ */
+export function issueToken(expiresInSeconds: number = TOKEN_TTL_SECONDS): {
+  accessToken: string;
+  expiresIn: number;
+} {
+  const store = tokenStore();
+  const now = Date.now();
+  for (const [token, expiresAt] of store) {
+    if (expiresAt <= now) store.delete(token);
+  }
+
+  const accessToken = `A21AA-OFFLINE-${randomId(24)}`;
+  store.set(accessToken, now + expiresInSeconds * 1000);
+
+  // Map iteration is insertion-ordered, so this drops the oldest first.
+  while (store.size > MAX_TOKENS) {
+    const oldest = store.keys().next().value;
+    if (oldest === undefined) break;
+    store.delete(oldest);
+  }
+
+  return { accessToken, expiresIn: expiresInSeconds };
+}
+
+/** True only for a token this emulator minted and that has not expired. */
+export function tokenIsValid(token: string): boolean {
+  const store = tokenStore();
+  const expiresAt = store.get(token);
+  if (expiresAt === undefined) return false;
+  if (expiresAt <= Date.now()) {
+    store.delete(token);
+    return false;
+  }
+  return true;
+}
+
+/** The value of an `Authorization: Bearer …` header, or null. */
+export function bearerToken(headers: Headers): string | null {
+  const raw = headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(\S+)$/i.exec(raw.trim());
+  return match ? match[1] : null;
+}
+
+/**
+ * The client id and secret from an `Authorization: Basic …` header, or null
+ * when the header is absent, malformed, or carries an empty half. The values
+ * are never checked against anything — offline there is nothing to check
+ * them against — but both must be there, like a real exchange.
+ */
+export function basicCredentials(
+  headers: Headers,
+): { clientId: string; secret: string } | null {
+  const raw = headers.get("authorization") ?? "";
+  const match = /^Basic\s+(\S+)$/i.exec(raw.trim());
+  if (!match) return null;
+
+  let decoded: string;
+  try {
+    decoded = Buffer.from(match[1], "base64").toString("utf8");
+  } catch {
+    return null;
+  }
+  const separator = decoded.indexOf(":");
+  if (separator < 0) return null;
+
+  const clientId = decoded.slice(0, separator);
+  const secret = decoded.slice(separator + 1);
+  if (!clientId || !secret) return null;
+  return { clientId, secret };
+}
+
+/**
+ * PayPal's 401 for a missing, unknown or expired bearer token — the exact
+ * body a real call gets, so a client's auth-error branch is exercised
+ * offline.
+ */
+export function authenticationFailure(): EmulatorResponse {
+  return {
+    status: 401,
+    body: {
+      name: "AUTHENTICATION_FAILURE",
+      message:
+        "Authentication failed due to invalid authentication credentials or a missing Authorization header.",
+      debug_id: debugId(),
+      links: [informationLink("AUTHENTICATION_FAILURE")],
+    },
+  };
+}
+
+/**
+ * The token endpoint speaks OAuth 2.0's error format, not PayPal's REST one
+ * — the same distinction real PayPal makes.
+ */
+export function oauthError(
+  status: number,
+  error: string,
+  description: string,
+): EmulatorResponse {
+  return {
+    status,
+    body: { error, error_description: description },
+  };
+}
