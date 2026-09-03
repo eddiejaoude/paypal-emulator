@@ -321,6 +321,26 @@ test.describe("Sandbox mode", () => {
     });
   });
 
+  test("the Reference row carries PayPal's card tables, not the emulator's", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    // Journeys are offline-only, so the rail is one item shorter here.
+    const rail = page.getByRole("navigation", { name: "Sandbox sections" });
+    await expect(
+      rail.getByRole("link", { name: "Scripted scenarios" }),
+    ).toHaveCount(0);
+
+    await rail.getByRole("link", { name: "Reference" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Test Card Numbers" }),
+    ).toBeVisible();
+    await expect(page.getByText("CCREJECT-REFUSED")).toBeVisible();
+    // Magic amounts are the emulator's mechanism — never claimed on real
+    // sandbox, where those cents mean nothing.
+    await expect(page.getByText(/Magic Amounts/)).toHaveCount(0);
+  });
+
   test("the mock-webhook simulator refuses with no forward URL", async ({
     page,
   }) => {

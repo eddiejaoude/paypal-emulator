@@ -25,23 +25,6 @@ export const SIMULATABLE_EVENTS = TRACKED_EVENTS.filter(
 
 export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
 
-// Illustrative accounts for OFFLINE mode only — the emulator needs no login,
-// so these just explain the two roles. With real credentials, the section
-// points at the developer's actual sandbox accounts instead (different
-// emails!), so nobody tries to log in with these example addresses.
-const exampleAccounts = [
-  {
-    type: "Business",
-    email: "sb-merchant@business.example.com",
-    note: "Receives payments in your integration",
-  },
-  {
-    type: "Personal",
-    email: "sb-buyer@personal.example.com",
-    note: "Makes payments in your integration — use this to approve orders/subscriptions",
-  },
-];
-
 // Offline failure simulation — the cents of an order's amount select a
 // scenario (see lib/emulator/failures.ts). The offline counterpart to
 // sandbox test cards.
@@ -122,6 +105,185 @@ const rejectionTriggers = [
   { value: "CCREJECT-SF", label: "Suspected fraud" },
 ];
 
+/**
+ * The page's lookup tables: the emulator's magic amounts and idempotency
+ * contract offline, PayPal's card-testing tables on real sandbox. Rendered on
+ * the server and handed to the client, which keeps them behind the collapsed
+ * Reference row so 700px of documentation cannot bury the forms.
+ */
+function SandboxReference({ offline }: { offline: boolean }) {
+  return offline ? (
+    <section>
+      <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        Magic Amounts — Failure Simulation
+      </h2>
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-zinc-800">
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Amount
+              </th>
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Scenario
+              </th>
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                What happens
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {magicAmounts.map((m) => (
+              <tr
+                key={m.example}
+                className="transition-colors hover:bg-zinc-800/40"
+              >
+                <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                  {m.example}
+                </td>
+                <td className="px-5 py-4">
+                  <p className="font-medium text-zinc-300">{m.scenario}</p>
+                </td>
+                <td className="px-5 py-4 text-xs text-zinc-400">
+                  {m.description}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="border-t border-zinc-800 px-5 py-3">
+          <p className="text-xs text-zinc-400">
+            Any amount whose cents match a row above triggers that scenario at
+            capture time — create the order here or from your own app. All other
+            amounts behave normally.
+          </p>
+        </div>
+      </div>
+
+      {/* Idempotency */}
+      <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        <p className="text-sm font-semibold text-zinc-100">
+          Idempotency —{" "}
+          <span className="font-mono text-xs">PayPal-Request-Id</span>
+        </p>
+        <p className="mt-1.5 text-xs text-zinc-400">
+          Send a{" "}
+          <code className="font-mono text-zinc-400">PayPal-Request-Id</code>{" "}
+          header on POST requests and the emulator replays the original response
+          for retries with the same id — no duplicate order, no duplicate
+          webhook. Replays carry{" "}
+          <code className="font-mono text-zinc-400">
+            x-studio-idempotent-replay: 1
+          </code>
+          . Transient failures (the 429/500 rows above) are never cached, so
+          retrying them with the same id re-executes — exactly the retry loop a
+          real integration expects.
+        </p>
+      </div>
+    </section>
+  ) : (
+    <section>
+      <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        Test Card Numbers
+      </h2>
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-zinc-800">
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Scenario
+              </th>
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Card number
+              </th>
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Network
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {testCards.map((tc) => (
+              <tr
+                key={tc.value}
+                className="transition-colors hover:bg-zinc-800/40"
+              >
+                <td className="px-5 py-4">
+                  <p className="font-medium text-zinc-300">{tc.label}</p>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    {tc.description}
+                  </p>
+                </td>
+                <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                  {tc.value}
+                </td>
+                <td className="px-5 py-4">
+                  <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
+                    {tc.tag}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="border-t border-zinc-800 px-5 py-3">
+          <p className="text-xs text-zinc-400">
+            For card payments (Expanded Checkout card fields) in sandbox. Use
+            any future expiry date and any 3-digit CVV. Full per-network list
+            and 3D Secure test cards at{" "}
+            <a
+              href="https://developer.paypal.com/tools/sandbox/card-testing/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-400 underline underline-offset-2 hover:text-zinc-300"
+            >
+              developer.paypal.com/tools/sandbox/card-testing
+            </a>
+          </p>
+        </div>
+      </div>
+
+      <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        Simulating Declines — Rejection Triggers
+      </h2>
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-zinc-800">
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Trigger
+              </th>
+              <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                Simulates
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {rejectionTriggers.map((rt) => (
+              <tr
+                key={rt.value}
+                className="transition-colors hover:bg-zinc-800/40"
+              >
+                <td className="px-5 py-4 font-mono text-sm text-zinc-200">
+                  {rt.value}
+                </td>
+                <td className="px-5 py-4 text-zinc-300">{rt.label}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="border-t border-zinc-800 px-5 py-3">
+          <p className="text-xs text-zinc-400">
+            PayPal simulates card declines with triggers typed into the
+            cardholder&apos;s <strong>First Name / Name on Card</strong> field —
+            not with special card numbers. Applies to sandbox card payments
+            only.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default async function SandboxPage({
   searchParams,
 }: {
@@ -149,40 +311,40 @@ export default async function SandboxPage({
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
 
   return (
-    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Sandbox</h1>
         <p className="mt-1 text-sm text-zinc-400">
           Fire real PayPal API calls and simulate webhook events without leaving
-          Studio.
+          Studio. Sandbox buyer and business logins live on the{" "}
+          <Link
+            href="/dashboard/accounts"
+            className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+          >
+            Accounts page
+          </Link>
+          .
         </p>
+        {/* The dashboard-wide strip (app/dashboard/layout.tsx) already carries
+            the offline callout. This adds the one thing it cannot: the
+            emulator's URL — as a line of text, not a second violet card. */}
+        {offline && (
+          <p className="mt-1.5 text-xs text-zinc-400">
+            Every call on this page hits Studio&apos;s built-in emulator at{" "}
+            <code className="font-mono text-zinc-300">{mockUrl}</code>. No
+            PayPal account or internet needed — point your own app at the same
+            URL from{" "}
+            <Link
+              href="/dashboard/connect"
+              className="underline underline-offset-2 hover:text-zinc-200"
+            >
+              Connect
+            </Link>
+            .
+          </p>
+        )}
       </div>
-
-      {/* Offline mode banner */}
-      {offline && (
-        <div className="flex items-start gap-3 rounded-lg border border-violet-900/50 bg-violet-950/20 px-5 py-4">
-          <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
-          <div>
-            <p className="text-sm font-medium text-violet-300">
-              Offline mode — running against the built-in emulator
-            </p>
-            <p className="mt-0.5 text-xs text-violet-500/90">
-              Every call here hits Studio&apos;s local mock at{" "}
-              <code className="font-mono text-violet-400">{mockUrl}</code>. No
-              PayPal account or internet needed. Point your own app at the same
-              URL from the{" "}
-              <Link
-                href="/dashboard/connect"
-                className="underline underline-offset-2 hover:text-violet-300"
-              >
-                Connect
-              </Link>{" "}
-              tab.
-            </p>
-          </div>
-        </div>
-      )}
 
       {/* Live mode warning */}
       {!offline && env === "live" && (
@@ -241,8 +403,9 @@ export default async function SandboxPage({
         </div>
       )}
 
-      {/* Interactive API tester */}
-      {(hasCredits || offline) && (
+      {/* Interactive API tester — it owns the page's in-page navigation, the
+          one shared response console, and the Reference row. */}
+      {hasCredits || offline ? (
         <SandboxClient
           plans={activePlans}
           endpoints={endpoints}
@@ -252,243 +415,17 @@ export default async function SandboxPage({
           subscribers={subscribers}
           mode={offline ? "offline" : env}
           initialEventType={initialEventType}
+          reference={<SandboxReference offline={offline} />}
+          referenceSummary={
+            offline
+              ? "Magic amounts for failure simulation, and the PayPal-Request-Id idempotency contract."
+              : "Sandbox test cards, and the rejection triggers that simulate declines."
+          }
         />
-      )}
-
-      {/* Reference: Sandbox accounts */}
-      <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Sandbox Accounts
-        </h2>
-        {offline ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {exampleAccounts.map((account) => (
-              <div
-                key={account.type}
-                className="rounded-lg border border-zinc-800 bg-zinc-900 p-5"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
-                    {account.type}
-                  </span>
-                  <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
-                    Example
-                  </span>
-                </div>
-                <p className="mt-3 font-mono text-sm text-zinc-200">
-                  {account.email}
-                </p>
-                <p className="mt-1 text-xs text-zinc-400">{account.note}</p>
-                <p className="mt-4 text-xs text-zinc-400">
-                  Offline mode needs no login — the approve link acts as the
-                  buyer. These illustrate the two roles you&apos;ll have on real
-                  sandbox.
-                </p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          // Real credentials: the developer's actual accounts (different
-          // emails than any example) live on the Accounts page.
-          <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 p-5">
-            <div>
-              <p className="text-sm text-zinc-300">
-                Your app&apos;s real sandbox buyer and business accounts are on
-                the Accounts page.
-              </p>
-              <p className="mt-1 text-xs text-zinc-400">
-                Passwords are managed at{" "}
-                <a
-                  href="https://developer.paypal.com/dashboard/accounts"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-zinc-400 underline underline-offset-2 hover:text-zinc-200"
-                >
-                  developer.paypal.com/dashboard/accounts
-                </a>
-                .
-              </p>
-            </div>
-            <Link
-              href="/dashboard/accounts"
-              className="flex-shrink-0 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
-            >
-              View accounts →
-            </Link>
-          </div>
-        )}
-      </section>
-
-      {/* Reference: failure simulation offline, test cards on real sandbox */}
-      {offline ? (
-        <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            Magic Amounts — Failure Simulation
-          </h2>
-          <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Amount
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Scenario
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    What happens
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {magicAmounts.map((m) => (
-                  <tr
-                    key={m.example}
-                    className="transition-colors hover:bg-zinc-800/40"
-                  >
-                    <td className="px-5 py-4 font-mono text-sm text-zinc-200">
-                      {m.example}
-                    </td>
-                    <td className="px-5 py-4">
-                      <p className="font-medium text-zinc-300">{m.scenario}</p>
-                    </td>
-                    <td className="px-5 py-4 text-xs text-zinc-400">
-                      {m.description}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-400">
-                Any amount whose cents match a row above triggers that scenario
-                at capture time — create the order here or from your own app.
-                All other amounts behave normally.
-              </p>
-            </div>
-          </div>
-
-          {/* Idempotency */}
-          <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
-            <p className="text-sm font-semibold text-zinc-100">
-              Idempotency —{" "}
-              <span className="font-mono text-xs">PayPal-Request-Id</span>
-            </p>
-            <p className="mt-1.5 text-xs text-zinc-400">
-              Send a{" "}
-              <code className="font-mono text-zinc-400">PayPal-Request-Id</code>{" "}
-              header on POST requests and the emulator replays the original
-              response for retries with the same id — no duplicate order, no
-              duplicate webhook. Replays carry{" "}
-              <code className="font-mono text-zinc-400">
-                x-studio-idempotent-replay: 1
-              </code>
-              . Transient failures (the 429/500 rows above) are never cached, so
-              retrying them with the same id re-executes — exactly the retry
-              loop a real integration expects.
-            </p>
-          </div>
-        </section>
       ) : (
-        <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            Test Card Numbers
-          </h2>
-          <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Scenario
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Card number
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Network
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {testCards.map((tc) => (
-                  <tr
-                    key={tc.value}
-                    className="transition-colors hover:bg-zinc-800/40"
-                  >
-                    <td className="px-5 py-4">
-                      <p className="font-medium text-zinc-300">{tc.label}</p>
-                      <p className="mt-0.5 text-xs text-zinc-400">
-                        {tc.description}
-                      </p>
-                    </td>
-                    <td className="px-5 py-4 font-mono text-sm text-zinc-200">
-                      {tc.value}
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
-                        {tc.tag}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-400">
-                For card payments (Expanded Checkout card fields) in sandbox.
-                Use any future expiry date and any 3-digit CVV. Full per-network
-                list and 3D Secure test cards at{" "}
-                <a
-                  href="https://developer.paypal.com/tools/sandbox/card-testing/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-zinc-400 underline underline-offset-2 hover:text-zinc-300"
-                >
-                  developer.paypal.com/tools/sandbox/card-testing
-                </a>
-              </p>
-            </div>
-          </div>
-
-          <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            Simulating Declines — Rejection Triggers
-          </h2>
-          <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-zinc-800">
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Trigger
-                  </th>
-                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                    Simulates
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {rejectionTriggers.map((rt) => (
-                  <tr
-                    key={rt.value}
-                    className="transition-colors hover:bg-zinc-800/40"
-                  >
-                    <td className="px-5 py-4 font-mono text-sm text-zinc-200">
-                      {rt.value}
-                    </td>
-                    <td className="px-5 py-4 text-zinc-300">{rt.label}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="border-t border-zinc-800 px-5 py-3">
-              <p className="text-xs text-zinc-400">
-                PayPal simulates card declines with triggers typed into the
-                cardholder&apos;s <strong>First Name / Name on Card</strong>{" "}
-                field — not with special card numbers. Applies to sandbox card
-                payments only.
-              </p>
-            </div>
-          </div>
-        </section>
+        // No credentials and not offline: no calls to make, so the lookup
+        // tables are the whole page and stand on their own.
+        <SandboxReference offline={offline} />
       )}
     </div>
   );

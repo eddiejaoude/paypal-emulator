@@ -13,11 +13,108 @@ test.describe("Sandbox page", () => {
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
-    await expect(
-      page.getByText("Offline mode — running against the built-in emulator"),
-    ).toBeVisible();
+    // ONE offline callout: the dashboard-wide strip. The page's own violet
+    // card said the same thing 80px lower (#97).
+    await expect(page.locator("p", { hasText: /Offline mode/ })).toHaveCount(1);
+    await expect(page.getByText(/Sample data is loaded/)).toBeVisible();
+    // What the strip cannot say — where the calls actually go — survives as a
+    // line of text under the title.
+    await expect(page.getByText(/built-in emulator at/)).toBeVisible();
     await expect(page.getByText("Emulator calls")).toBeVisible();
     await expect(page.getByText("Live calls")).not.toBeVisible();
+  });
+
+  test("every section is one click away from the top, and the rail says where you are", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    const rail = page.getByRole("navigation", { name: "Sandbox sections" });
+    // The whole point: the navigation is on screen without scrolling.
+    await expect(rail).toBeInViewport();
+
+    const labels = await rail.getByRole("link").allTextContents();
+    expect(labels).toEqual([
+      "Orders",
+      "Subscriptions",
+      "Webhook simulator",
+      "Scripted scenarios",
+      "Endpoint reachability",
+      "Reference",
+    ]);
+
+    // Every rail link points at a section that exists.
+    for (const link of await rail.getByRole("link").all()) {
+      const href = await link.getAttribute("href");
+      await expect(page.locator(`${href}`)).toHaveCount(1);
+    }
+
+    // Following a rail link marks that section as where you are.
+    const simulator = rail.getByRole("link", { name: "Webhook simulator" });
+    await simulator.click();
+    await expect(simulator).toHaveAttribute("aria-current", "location");
+
+    // The Reference row is collapsed, so its rail link has to open it —
+    // otherwise the anchor lands on a closed section.
+    const reference = page.getByRole("button", { name: /Reference/ });
+    await expect(reference).toHaveAttribute("aria-expanded", "false");
+    await rail.getByRole("link", { name: "Reference" }).click();
+    await expect(reference).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.getByRole("heading", { name: /Magic Amounts/ }),
+    ).toBeVisible();
+  });
+
+  test("one shared response console holds the last call, whichever section fired it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    const console_ = page.getByRole("region", { name: "Response" });
+    await expect(console_).toHaveCount(1);
+    // One idle panel, not the four that used to stack down the page (#97).
+    await expect(page.getByText("Response will appear here")).toHaveCount(1);
+
+    await page.getByLabel("Amount").fill("21.00");
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+    await expect(console_.getByText("201 Created")).toBeVisible();
+    await expect(console_.getByText("Orders", { exact: true })).toBeVisible();
+    await expect(page.getByText("Response will appear here")).toHaveCount(0);
+
+    // A different section reports into the SAME panel, and there is still
+    // only one.
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(
+      console_.getByText("Webhook Simulator", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Response" })).toHaveCount(1);
+  });
+
+  test("Step 2 starts empty, with a hint rather than a plausible order id", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    const orderId = page.getByLabel("Order ID");
+    await expect(orderId).toHaveValue("");
+    await expect(orderId).toHaveAttribute(
+      "placeholder",
+      "Order ID from step 1",
+    );
+  });
+
+  test("sandbox account logins are a link, not a second copy of the Accounts page", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    await expect(
+      page.getByText("sb-merchant@business.example.com"),
+    ).toHaveCount(0);
+    const link = page.getByRole("link", { name: "Accounts page" });
+    await expect(link).toBeVisible();
+    await link.click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Sandbox Accounts" }),
+    ).toBeVisible();
   });
 
   test("the Create Order form precedes the scripted scenarios in DOM order", async ({
