@@ -1213,33 +1213,89 @@ export interface RawWebhookEventEnvelope {
   body: Record<string, unknown>;
 }
 
+/** One page of /v1/notifications/webhooks-events. */
+interface RawWebhookEventsPage {
+  events?: Array<Record<string, unknown>>;
+  links?: Array<{ href?: unknown; rel?: unknown }>;
+}
+
+/**
+ * The path+query of `links[rel="next"]`, or null when the list offered none.
+ * PayPal returns an ABSOLUTE href (api-m.paypal.com …); paypalRequest builds
+ * its URL from the configured API base, so only the path may be passed on —
+ * handing it the absolute href would escape the base and, in offline mode,
+ * bypass the emulator entirely.
+ */
+function nextWebhookEventsPage(
+  links: RawWebhookEventsPage["links"],
+): string | null {
+  for (const link of links ?? []) {
+    if (typeof link?.rel !== "string" || link.rel.toLowerCase() !== "next") {
+      continue;
+    }
+    if (typeof link.href !== "string" || !link.href) continue;
+    try {
+      const url = new URL(link.href, "https://api-m.paypal.com");
+      return `${url.pathname}${url.search}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
  * Fetch raw webhook event envelopes from /v1/notifications/webhooks-events,
  * optionally bounded by start_time. Used by poll mode (pull-based webhook
  * relay) — unlike fetchPayPalWebhookEvents below, nothing is reshaped.
+ *
+ * Paginated by HATEOAS only: the response carries `events`, `count` and
+ * `links` — there is no `page`/`total_pages` pair to loop over, so the rest
+ * of a window is reachable only by following `links[rel="next"]` until it
+ * stops being offered. Bounded at MAX_PAGES, and past that it WARNS rather
+ * than truncating silently: poll mode advances its cursor on the strength of
+ * a fully consumed window, so a short page would look like "no more events"
+ * and drop everything behind it.
  */
 export async function fetchPayPalWebhookEventsRaw(
   token: string,
   startTime?: string,
 ): Promise<RawWebhookEventEnvelope[]> {
+  const MAX_PAGES = 20;
   const params = new URLSearchParams({ page_size: "50" });
   if (startTime) params.set("start_time", startTime);
 
-  const { data } = await paypalRequest<{
-    events?: Array<Record<string, unknown>>;
-  }>(`/v1/notifications/webhooks-events?${params.toString()}`, { token });
+  const all: RawWebhookEventEnvelope[] = [];
+  let path: string | null =
+    `/v1/notifications/webhooks-events?${params.toString()}`;
+  let pages = 0;
 
-  return (data.events ?? []).flatMap((e) => {
-    if (typeof e.id !== "string" || !e.id) return [];
-    return [
-      {
+  while (path !== null && pages < MAX_PAGES) {
+    const { data } = await paypalRequest<RawWebhookEventsPage>(path, { token });
+    pages++;
+
+    for (const e of data.events ?? []) {
+      if (typeof e.id !== "string" || !e.id) continue;
+      all.push({
         id: e.id,
         eventType: typeof e.event_type === "string" ? e.event_type : "UNKNOWN",
         createTime: typeof e.create_time === "string" ? e.create_time : "",
         body: e,
-      },
-    ];
-  });
+      });
+    }
+
+    path = nextWebhookEventsPage(data.links);
+  }
+
+  if (path !== null) {
+    console.warn(
+      `[paypal] webhooks-events: stopped after ${MAX_PAGES} pages ` +
+        `(${all.length} events) while PayPal still offered a next page — ` +
+        `events beyond it were not fetched this pass.`,
+    );
+  }
+
+  return all;
 }
 
 /**

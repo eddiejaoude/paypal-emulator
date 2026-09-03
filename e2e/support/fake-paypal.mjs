@@ -10,9 +10,15 @@
  *
  *   POST /v1/oauth2/token                            → an access token
  *   POST /v1/notifications/verify-webhook-signature  → the configured answer
- *   GET  /v1/notifications/webhooks-events           → events for poll mode
+ *   GET  /v1/notifications/webhooks-events           → events for poll mode,
+ *                                                      paginated the way
+ *                                                      PayPal paginates it
  *   POST /_mode  {"mode":"SUCCESS"}                  → set the answer
  *   POST /_events {"events":[…]}                     → queue polled events
+ *                 {"failWith":{"status":429,…}}      → make the list fail
+ *   GET  /_polls                                     → the webhooks-events
+ *                                                      requests received, in
+ *                                                      order, with their query
  *   GET  /_mode                                      → read it (readiness probe)
  *
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
@@ -28,8 +34,45 @@ const PORT = Number(process.env.FAKE_PAYPAL_PORT ?? 3993);
 let mode = "SUCCESS";
 /** What GET /v1/notifications/webhooks-events returns (poll mode). */
 let pollEvents = [];
+/** When set, that endpoint fails instead: {status, retryAfter}. */
+let pollFailure = null;
+/** Every webhooks-events request, so specs can assert the window and paging. */
+let pollRequests = [];
 /** Every verification request received, so specs can assert Studio asked. */
 const verifications = [];
+
+/**
+ * One page of webhooks-events. PayPal paginates this list by HATEOAS only —
+ * no page/total_pages — so the next page is reachable solely through an
+ * ABSOLUTE links[rel="next"] href carrying move_to/index_id, exactly as
+ * served here.
+ */
+function webhookEventsPage(query) {
+  const pageSize = Math.max(1, Number(query.get("page_size") ?? 10));
+  const from = Number(query.get("index_id") ?? 0);
+  const events = pollEvents.slice(from, from + pageSize);
+  const nextFrom = from + pageSize;
+  // Real hrefs repeat the window, so the follow-up request carries it too.
+  const window = query.get("start_time")
+    ? `&start_time=${encodeURIComponent(query.get("start_time"))}`
+    : "";
+  const base = "https://api-m.paypal.com/v1/notifications/webhooks-events";
+  const links = [
+    {
+      href: `${base}?page_size=${pageSize}&index_id=${from}${window}`,
+      rel: "self",
+      method: "GET",
+    },
+  ];
+  if (nextFrom < pollEvents.length) {
+    links.push({
+      href: `${base}?page_size=${pageSize}&move_to=next&index_id=${nextFrom}${window}`,
+      rel: "next",
+      method: "GET",
+    });
+  }
+  return { events, count: events.length, links };
+}
 
 function json(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -55,8 +98,28 @@ createServer((req, res) => {
   if (req.method === "GET" && url === "/_verifications") {
     return json(res, 200, verifications);
   }
+  if (req.method === "GET" && url === "/_polls") {
+    return json(res, 200, pollRequests);
+  }
   if (req.method === "GET" && url === "/v1/notifications/webhooks-events") {
-    return json(res, 200, { events: pollEvents });
+    const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
+    pollRequests.push({
+      startTime: query.get("start_time"),
+      pageSize: query.get("page_size"),
+      indexId: query.get("index_id"),
+      moveTo: query.get("move_to"),
+    });
+    if (pollFailure) {
+      const headers = { "content-type": "application/json" };
+      if (pollFailure.retryAfter) {
+        headers["retry-after"] = String(pollFailure.retryAfter);
+      }
+      res.writeHead(pollFailure.status ?? 500, headers);
+      return res.end(
+        JSON.stringify({ name: "RATE_LIMIT_REACHED", message: "Too many" }),
+      );
+    }
+    return json(res, 200, webhookEventsPage(query));
   }
 
   void readBody(req).then((raw) => {
@@ -70,6 +133,10 @@ createServer((req, res) => {
     if (req.method === "POST" && url === "/_events") {
       const next = JSON.parse(raw || "{}");
       pollEvents = Array.isArray(next.events) ? next.events : [];
+      pollFailure = next.failWith ?? null;
+      // Each queue-up starts a fresh recording, so a spec reads only its own
+      // requests.
+      pollRequests = [];
       return json(res, 200, { events: pollEvents.length });
     }
 
