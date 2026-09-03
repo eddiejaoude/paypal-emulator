@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { clientIdFingerprint } from "@/lib/setup-credentials";
+import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
 
 /**
@@ -65,14 +66,16 @@ export async function GET(): Promise<NextResponse<SyncStatus>> {
     const { getMode, hasCredentials, getClientId } = await import("@/lib/env");
     const [meta, syncDaysStr, mode] = await Promise.all([
       getAllSyncMeta(),
-      getConfig("sync_days", "7"),
+      getConfig("sync_days", String(DEFAULT_SYNC_DAYS)),
       getMode(),
     ]);
 
     return NextResponse.json({
       meta,
       globalStatus: computeGlobalStatus(meta),
-      syncDays: parseInt(syncDaysStr, 10),
+      // The window the sync will actually use, not the raw stored string: a
+      // stale or junk value used to reach the header chip as "last NaN days".
+      syncDays: parseSyncDays(syncDaysStr),
       mode,
       hasCredentials: hasCredentials(),
       clientIdFingerprint: clientIdFingerprint(getClientId()),
@@ -82,7 +85,7 @@ export async function GET(): Promise<NextResponse<SyncStatus>> {
     return NextResponse.json({
       meta: [],
       globalStatus: "never",
-      syncDays: 7,
+      syncDays: DEFAULT_SYNC_DAYS,
       mode: "offline",
       hasCredentials: false,
       clientIdFingerprint: null,

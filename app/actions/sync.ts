@@ -19,7 +19,6 @@ import {
   fetchPayPalPlans,
   fetchPayPalWebhookEndpoints,
   fetchPayPalWebhookEvents,
-  MAX_TRANSACTION_SEARCH_DAYS,
 } from "@/lib/paypal-api";
 import {
   replacePayments,
@@ -35,6 +34,7 @@ import {
   type SyncRunCounts,
 } from "@/lib/sync-store";
 import { forcedOfflineByEnv, getEnvironment } from "@/lib/env";
+import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -48,14 +48,13 @@ export interface SyncResult {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /**
- * The sync window, in days. The Transaction Search maximum is enforced by
- * fetchPayPalTransactions itself, so a stale config value cannot 400 a sync;
- * this only has to turn the stored string into a usable positive number.
+ * The sync window, in days. One parser, shared with every surface that
+ * LABELS the window (Overview, Sync History, the header chip) — a label
+ * derived from a different reading of `sync_days` than the fetch is exactly
+ * the drift #4 was about.
  */
 async function getSyncDays(): Promise<number> {
-  const raw = await getConfig("sync_days", "7");
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : 7;
+  return parseSyncDays(await getConfig("sync_days", String(DEFAULT_SYNC_DAYS)));
 }
 
 /**
@@ -358,11 +357,16 @@ export async function switchToSandbox(): Promise<SyncResult> {
 /**
  * Update the sync window (number of days to fetch on next sync).
  * Stored in SQLite so it persists across restarts without .env changes.
- * Clamped to the Transaction Search maximum range per request, so what the
- * settings page shows is what the next sync will actually ask for.
+ *
+ * Normalised through the same parser the fetch and every label use, so what
+ * the settings page shows, what the Overview says it covers, and what the
+ * next sync asks PayPal for are one number.
+ *
+ * Revalidates the whole dashboard, not just Settings: the Overview and Sync
+ * History print this window, so leaving them cached would put the old window
+ * on screen next to the new setting.
  */
 export async function updateSyncDays(days: number): Promise<void> {
-  const clamped = Math.max(1, Math.min(MAX_TRANSACTION_SEARCH_DAYS, days));
-  await setConfig("sync_days", String(clamped));
-  revalidatePath("/dashboard/settings");
+  await setConfig("sync_days", String(parseSyncDays(days)));
+  revalidatePath("/dashboard", "layout");
 }
