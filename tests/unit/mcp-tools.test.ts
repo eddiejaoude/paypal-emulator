@@ -59,6 +59,7 @@ describe("MCP tool registry", () => {
       "list_webhook_endpoints",
       "get_health",
       "get_dashboard_stats",
+      "get_diagnostics",
       "sync",
       "set_mode",
       "start_tunnel",
