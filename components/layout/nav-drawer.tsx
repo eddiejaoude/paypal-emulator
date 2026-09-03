@@ -11,6 +11,11 @@ import {
   type RefObject,
 } from "react";
 import { IconX } from "@/components/ui/icons";
+import {
+  FOCUSABLE_SELECTOR,
+  lockScroll,
+  nextTrapFocus,
+} from "@/lib/focus-trap";
 
 /**
  * The dashboard's narrow-viewport navigation (#3).
@@ -128,30 +133,22 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
     // The dashboard shell scrolls inside <main>, but the drawer covers the
     // viewport — pin the document so a swipe over the backdrop can't scroll
     // the page underneath it.
-    const { body } = document;
-    const previousOverflow = body.style.overflow;
-    body.style.overflow = "hidden";
+    const unlockScroll = lockScroll(document.body);
 
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         close();
         return;
       }
-      if (e.key === "Tab" && panelRef.current) {
-        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-          'button, a[href], input, select, [tabindex]:not([tabindex="-1"])',
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const next = nextTrapFocus(
+        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
+        document.activeElement as HTMLElement | null,
+        e.shiftKey,
+      );
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
     }
     window.addEventListener("keydown", onKey);
 
@@ -166,7 +163,7 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener("keydown", onKey);
       desktop.removeEventListener("change", onDesktop);
-      body.style.overflow = previousOverflow;
+      unlockScroll();
       trigger?.focus();
     };
   }, [open, close, triggerRef]);

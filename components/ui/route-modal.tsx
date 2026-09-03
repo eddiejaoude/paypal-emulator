@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { FOCUSABLE_SELECTOR, nextTrapFocus } from "@/lib/focus-trap";
 
 /**
  * Overlay chrome for intercepted routes — the Next.js parallel-route modal
@@ -41,21 +42,15 @@ export function RouteModal({
         router.back();
         return;
       }
-      if (e.key === "Tab" && panelRef.current) {
-        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-          'button, a[href], input, [tabindex]:not([tabindex="-1"])',
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const next = nextTrapFocus(
+        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
+        document.activeElement as HTMLElement | null,
+        e.shiftKey,
+      );
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
     }
     window.addEventListener("keydown", onKey);
     return () => {
