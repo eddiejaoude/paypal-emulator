@@ -5,12 +5,13 @@ import {
   getEnvironment,
   isOffline,
 } from "@/lib/env";
-import { addApiLog } from "@/lib/api-log-store";
+import { addApiLog, redactForStorage } from "@/lib/api-log-store";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
+import { LIVE_GATE_EXEMPT_PATHS } from "@/lib/paypal-http";
 import { forbiddenOrigin } from "@/lib/request-origin";
 
 /**
@@ -24,12 +25,20 @@ import { forbiddenOrigin } from "@/lib/request-origin";
  * base URL works in every mode, so switching offline ↔ sandbox never
  * changes your app's config again.
  *
- * The caller's own Authorization header is forwarded but NEVER stored —
- * recorded headers redact credential values. Local-only like everything
- * else: the tunnel host gate 404s this route, and a request carrying a
- * non-loopback `Origin` is refused — that Origin means a browser page sent
- * it, and CORS gates reading the answer, not making the call. Server-side
- * clients send no Origin at all.
+ * Bodies cross as BYTES. Only a textual content-type is decoded, and only for
+ * the log; a QR code PNG or a multipart evidence upload reaches the target
+ * with every byte intact and is recorded as a placeholder rather than mangled
+ * into lossy UTF-8.
+ *
+ * Nothing credential-bearing is stored: recorded headers mask the caller's
+ * Authorization value, and both bodies go through redactForStorage() — so a
+ * live token exchange through the proxy records `expires_in` and `scope`, not
+ * the nine-hour bearer token it just minted.
+ *
+ * Local-only like everything else: the tunnel host gate 404s this route, and
+ * a request carrying a non-loopback `Origin` is refused — that Origin means a
+ * browser page sent it, and CORS gates reading the answer, not making the
+ * call. Server-side clients send no Origin at all.
  */
 
 export const dynamic = "force-dynamic";
@@ -37,6 +46,20 @@ export const runtime = "nodejs";
 
 const MAX_REQUEST_BODY_STORED = 10_000;
 const MAX_RESPONSE_BODY_STORED = 20_000;
+
+/**
+ * The proxy is a debugging tap, not an upload service. The same 1MB ceiling
+ * the webhook route puts on inbound deliveries: far above any legitimate
+ * PayPal payload, and it stops one runaway request from buffering the whole
+ * of a local process's memory here.
+ */
+const MAX_REQUEST_BODY_BYTES = 1_000_000;
+
+/**
+ * A target that never answers must not hold the developer's request open
+ * forever — well past PayPal's own worst case, but finite.
+ */
+const UPSTREAM_TIMEOUT_MS = 30_000;
 
 /** Request headers worth forwarding to the target. */
 const FORWARD_REQUEST_HEADERS = [
@@ -74,6 +97,79 @@ function redactedHeaders(req: Request): Record<string, string> {
   return out;
 }
 
+/**
+ * Read the request body as bytes with the cap enforced BEFORE buffering: a
+ * declared Content-Length over the limit is rejected without reading at all,
+ * and a chunked body is abandoned mid-stream the moment it exceeds the cap.
+ * Returns null when over the limit.
+ */
+async function readBodyCapped(
+  req: Request,
+  maxBytes: number,
+): Promise<ArrayBuffer | null> {
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+
+  if (!req.body) return new ArrayBuffer(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
+/** The media type alone: "application/json; charset=utf-8" → "application/json". */
+function mediaType(contentType: string | null): string {
+  return (contentType?.split(";")[0] ?? "").trim().toLowerCase();
+}
+
+/**
+ * The body as the log should hold it. Text is decoded; anything else is
+ * described, because a PNG forced through a UTF-8 decoder is neither
+ * readable nor recoverable — and the bytes the target got were fine.
+ */
+function bodyForLog(bytes: Uint8Array, contentType: string | null): string {
+  if (bytes.byteLength === 0) return "";
+  const type = mediaType(contentType);
+  const textual =
+    type === "application/json" ||
+    type === "application/x-www-form-urlencoded" ||
+    type.endsWith("+json") ||
+    type.startsWith("text/");
+  if (textual) return new TextDecoder().decode(bytes);
+  return `<binary ${type || "unknown type"}, ${bytes.byteLength} bytes>`;
+}
+
+/**
+ * A blown AbortSignal.timeout. Node surfaces it as a TimeoutError directly on
+ * some versions and wrapped as fetch's `cause` on others, so check both.
+ */
+function isTimeout(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const { name, cause } = err as { name?: string; cause?: unknown };
+  if (name === "TimeoutError") return true;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    (cause as { name?: string }).name === "TimeoutError"
+  );
+}
+
 function extractDebugId(
   responseBody: string,
   res: Response,
@@ -102,9 +198,48 @@ async function handle(req: Request): Promise<Response> {
   const target = (await isOffline()) ? "emulator" : getEnvironment();
   const targetUrl = `${await getApiBase()}/${path}${url.search}`;
 
-  // Live-mode mutations require the server-side STUDIO_ALLOW_LIVE opt-in.
-  // The OAuth token exchange stays available — it's how reads authenticate.
-  if (path !== "v1/oauth2/token") {
+  /** Set once the body has been read — every recording below reads it. */
+  let requestLogBody = "";
+
+  /**
+   * The single way this route records anything: same id, same masked headers,
+   * same redaction pass, same UI nudge, whatever the outcome was.
+   */
+  const record = async (outcome: {
+    status: number;
+    durationMs: number;
+    responseBody: string;
+    debugId?: string;
+    /** Overrides the request's target — the poll-verify answer is Studio's. */
+    target?: string;
+  }): Promise<void> => {
+    const redacted = redactForStorage({
+      path: pathWithQuery,
+      requestBody: requestLogBody,
+      responseBody: outcome.responseBody,
+    });
+    await addApiLog({
+      id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      method: req.method,
+      path: pathWithQuery,
+      status: outcome.status,
+      durationMs: outcome.durationMs,
+      target: outcome.target ?? target,
+      debugId: outcome.debugId,
+      requestHeaders: redactedHeaders(req),
+      requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
+      responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),
+      createdAt: new Date().toISOString(),
+    }).catch(() => undefined);
+    eventBus.emit(REFRESH_UI);
+  };
+
+  // Live-mode mutations require the server-side STUDIO_ALLOW_LIVE opt-in. The
+  // exemptions are the shared client's own list (lib/paypal-http.ts): the
+  // OAuth exchange is how reads authenticate and signature verification only
+  // reads, so gating either would break the safe paths along with the risky
+  // ones — an app that verifies through the proxy would get a Studio 403.
+  if (!LIVE_GATE_EXEMPT_PATHS.includes(`/${path}`)) {
     try {
       await assertLiveMutationAllowed(req.method);
     } catch (err) {
@@ -119,7 +254,9 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
-  // Forward the request as-is (selected headers only, no hop-by-hop noise)
+  // Forward the request as-is (selected headers only, no hop-by-hop noise).
+  // content-length is deliberately absent: fetch derives it from the body we
+  // hand it, so it can never disagree with the bytes actually sent.
   const forwardHeaders: Record<string, string> = {};
   for (const name of FORWARD_REQUEST_HEADERS) {
     const value = req.headers.get(name);
@@ -127,7 +264,26 @@ async function handle(req: Request): Promise<Response> {
   }
 
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
-  const requestBody = hasBody ? await req.text() : "";
+  const requestBytes = hasBody
+    ? await readBodyCapped(req, MAX_REQUEST_BODY_BYTES)
+    : new ArrayBuffer(0);
+  if (requestBytes === null) {
+    const message = `Request body exceeds the proxy's ${MAX_REQUEST_BODY_BYTES}-byte limit`;
+    requestLogBody = "<request body over the proxy limit, not stored>";
+    const responseBody = JSON.stringify({
+      name: "STUDIO_PAYLOAD_TOO_LARGE",
+      message,
+    });
+    await record({ status: 413, durationMs: 0, responseBody });
+    return new NextResponse(responseBody, {
+      status: 413,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  requestLogBody = bodyForLog(
+    new Uint8Array(requestBytes),
+    req.headers.get("content-type"),
+  );
 
   // Poll-mode verification: PayPal never delivered a polled event, so PayPal
   // cannot verify it — but Studio signed the forward, so Studio can. When a
@@ -139,9 +295,12 @@ async function handle(req: Request): Promise<Response> {
     req.method === "POST" &&
     path === "v1/notifications/verify-webhook-signature"
   ) {
+    // The one branch that needs the body as text for its own sake rather than
+    // for the log, so it is the one branch that decodes whatever the type.
+    const requestText = new TextDecoder().decode(requestBytes);
     let parsed: Record<string, unknown> | null = null;
     try {
-      parsed = JSON.parse(requestBody) as Record<string, unknown>;
+      parsed = JSON.parse(requestText) as Record<string, unknown>;
     } catch {
       // not JSON — let the real target reject it
     }
@@ -156,20 +315,13 @@ async function handle(req: Request): Promise<Response> {
       const responseBody = JSON.stringify({
         verification_status: ok ? "SUCCESS" : "FAILURE",
       });
-      await addApiLog({
-        id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        method: req.method,
-        path: pathWithQuery,
+      await record({
         status: 200,
         durationMs: 0,
+        responseBody,
         // Verified by Studio's signing contract, not by the mode's target
         target: "emulator",
-        requestHeaders: redactedHeaders(req),
-        requestBody: truncate(requestBody, MAX_REQUEST_BODY_STORED),
-        responseBody,
-        createdAt: new Date().toISOString(),
-      }).catch(() => undefined);
-      eventBus.emit(REFRESH_UI);
+      });
       return new NextResponse(responseBody, {
         status: 200,
         headers: {
@@ -182,31 +334,28 @@ async function handle(req: Request): Promise<Response> {
 
   const start = Date.now();
   let res: Response;
-  let responseBody: string;
+  let responseBuffer: ArrayBuffer;
   try {
     res = await fetch(targetUrl, {
       method: req.method,
       headers: forwardHeaders,
-      ...(hasBody && requestBody ? { body: requestBody } : {}),
+      ...(requestBytes.byteLength > 0 ? { body: requestBytes } : {}),
       cache: "no-store",
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    responseBody = await res.text();
+    responseBuffer = await res.arrayBuffer();
   } catch (err) {
-    // Network failure reaching the target — record it and surface a 502
-    const message = err instanceof Error ? err.message : "Network error";
-    await addApiLog({
-      id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      method: req.method,
-      path: pathWithQuery,
+    // Network failure (or a silent target) — record it and surface a 502
+    const message = isTimeout(err)
+      ? `Target did not answer within ${UPSTREAM_TIMEOUT_MS / 1000}s`
+      : err instanceof Error
+        ? err.message
+        : "Network error";
+    await record({
       status: 0,
       durationMs: Date.now() - start,
-      target,
-      requestHeaders: redactedHeaders(req),
-      requestBody: truncate(requestBody, MAX_REQUEST_BODY_STORED),
-      responseBody: truncate(message, MAX_RESPONSE_BODY_STORED),
-      createdAt: new Date().toISOString(),
-    }).catch(() => undefined);
-    eventBus.emit(REFRESH_UI);
+      responseBody: message,
+    });
     return NextResponse.json(
       { name: "STUDIO_PROXY_ERROR", message },
       { status: 502 },
@@ -214,20 +363,16 @@ async function handle(req: Request): Promise<Response> {
   }
   const durationMs = Date.now() - start;
 
-  await addApiLog({
-    id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    method: req.method,
-    path: pathWithQuery,
+  const responseLogBody = bodyForLog(
+    new Uint8Array(responseBuffer),
+    res.headers.get("content-type"),
+  );
+  await record({
     status: res.status,
     durationMs,
-    target,
-    debugId: extractDebugId(responseBody, res),
-    requestHeaders: redactedHeaders(req),
-    requestBody: truncate(requestBody, MAX_REQUEST_BODY_STORED),
-    responseBody: truncate(responseBody, MAX_RESPONSE_BODY_STORED),
-    createdAt: new Date().toISOString(),
-  }).catch(() => undefined);
-  eventBus.emit(REFRESH_UI);
+    responseBody: responseLogBody,
+    debugId: extractDebugId(responseLogBody, res),
+  });
 
   const responseHeaders: Record<string, string> = {};
   for (const name of PASSTHROUGH_RESPONSE_HEADERS) {
@@ -235,13 +380,14 @@ async function handle(req: Request): Promise<Response> {
     if (value) responseHeaders[name] = value;
   }
 
-  if (res.status === 204 || responseBody.length === 0) {
+  if (res.status === 204 || responseBuffer.byteLength === 0) {
     return new NextResponse(null, {
       status: res.status,
       headers: responseHeaders,
     });
   }
-  return new NextResponse(responseBody, {
+  // The upstream bytes, untouched — the log got the readable copy.
+  return new NextResponse(responseBuffer, {
     status: res.status,
     headers: responseHeaders,
   });

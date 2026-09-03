@@ -33,6 +33,14 @@ and doesn't expose helps you judge what matters:
   (`server-only` guards enforce this), never written to disk elsewhere, never
   sent to the browser (only masked values render), and never leave your
   machine except in requests to PayPal's API.
+- **Recorded traffic is redacted before it is stored.** Everything the
+  recording proxy (`/api/paypal`) writes to `api_logs` goes through
+  `redactForStorage()` (`lib/api-log-store.ts`) first: Authorization values,
+  a minted `access_token`/`refresh_token`/`id_token`, a `client_secret` or
+  `password`, and a raw card number or CVV are replaced with `••••••••` in
+  both bodies. What survives is what makes the log useful — status, latency,
+  `expires_in`, `scope`, PayPal's `debug_id`. Copy-as-curl reproduces the
+  masked body, so a pasted command can never carry a real secret.
 - **Poll mode exposes nothing.** The tunnel-free relay (polling PayPal's
   webhook-events API) makes outbound requests only — no public URL, no
   inbound surface at all. Polled forwards are signed with Studio's

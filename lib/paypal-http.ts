@@ -142,7 +142,7 @@ const MAX_RETRY_DELAY_MS = 5_000;
  */
 const TOKEN_PATH = "/v1/oauth2/token";
 
-const LIVE_GATE_EXEMPT_PATHS = [
+export const LIVE_GATE_EXEMPT_PATHS = [
   TOKEN_PATH,
   "/v1/notifications/verify-webhook-signature",
 ];
