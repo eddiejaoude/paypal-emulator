@@ -27,7 +27,7 @@ import { Tunnel, bin } from "cloudflared";
 import { existsSync } from "node:fs";
 import type { TunnelState } from "@/types";
 import { registerTunnelWebhook } from "@/lib/tunnel-webhook";
-import { getEnvironment } from "@/lib/env";
+import { getEnvironment, DEFAULT_PORT } from "@/lib/env";
 
 /** Backoff schedule: 1s, 2s, 4s, 8s, 16s, then 30s — ~2 minutes total. */
 const MAX_RECONNECT_ATTEMPTS = 8;
@@ -35,7 +35,11 @@ const BASE_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const SPAWN_TIMEOUT_MS = 30_000;
 
-const TUNNEL_TARGET = "http://127.0.0.1:2999";
+/**
+ * What cloudflared publishes: Studio itself, on the one port lib/env.ts
+ * defines. 127.0.0.1 (not localhost) keeps it off IPv6 resolution.
+ */
+const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;
 
 interface TunnelGlobal {
   instance: Tunnel | null;
