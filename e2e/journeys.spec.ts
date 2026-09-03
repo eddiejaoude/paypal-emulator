@@ -5,6 +5,19 @@ import { test, expect, type Page } from "@playwright/test";
  * matching state across Orders, Subscriptions, Disputes, and the feed.
  */
 
+/**
+ * The cards live under a collapsed "Scripted scenarios" summary row — the API
+ * tester's Create Order form comes first on the page now — so every journey
+ * test opens the section before touching a card.
+ */
+async function gotoScenarios(page: Page): Promise<void> {
+  await page.goto("/dashboard/sandbox");
+  const toggle = page.getByRole("button", { name: /Scripted scenarios/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
 async function runJourney(page: Page, journeyId: string): Promise<void> {
   const card = page.locator(`[data-journey="${journeyId}"]`);
   const runButton = card.getByRole("button", { name: "Run", exact: true });
@@ -19,7 +32,7 @@ async function runJourney(page: Page, journeyId: string): Promise<void> {
 
 test.describe("Journeys", () => {
   test("cards list their story beats before any run", async ({ page }) => {
-    await page.goto("/dashboard/sandbox");
+    await gotoScenarios(page);
     await expect(page.getByText("A subscriber's first quarter")).toBeVisible();
     await expect(page.getByText("Chargeback: buyer wins")).toBeVisible();
     await expect(
@@ -30,7 +43,7 @@ test.describe("Journeys", () => {
   test("the subscriber lifecycle journey produces a recovered subscriber", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandbox");
+    await gotoScenarios(page);
     await runJourney(page, "subscriber-lifecycle");
 
     // The step log narrates the arc in order
@@ -51,7 +64,7 @@ test.describe("Journeys", () => {
   test("the purchase-refund journey leaves a refunded order", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandbox");
+    await gotoScenarios(page);
     await runJourney(page, "purchase-refund");
 
     await page.goto("/dashboard/payments?q=journey.buyer");
@@ -63,7 +76,7 @@ test.describe("Journeys", () => {
   test("the chargeback journey leaves a buyer-won dispute", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandbox");
+    await gotoScenarios(page);
     await runJourney(page, "purchase-dispute");
 
     await page.goto("/dashboard/disputes");
@@ -75,7 +88,7 @@ test.describe("Journeys", () => {
   });
 
   test("the failure gauntlet ends in a clean capture", async ({ page }) => {
-    await page.goto("/dashboard/sandbox");
+    await gotoScenarios(page);
     await runJourney(page, "failure-recovery");
 
     await expect(

@@ -17,6 +17,29 @@ test.describe("Sandbox page", () => {
     await expect(page.getByText("Live calls")).not.toBeVisible();
   });
 
+  test("the Create Order form precedes the scripted scenarios in DOM order", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    const createOrder = page.getByText("Step 1 — Create order");
+    const scenarios = page.getByRole("button", {
+      name: /Scripted scenarios/,
+    });
+    await expect(createOrder).toBeVisible();
+    // Collapsed by default — a summary row, not a wall of cards
+    await expect(scenarios).toHaveAttribute("aria-expanded", "false");
+
+    const createOrderComesFirst = await createOrder.evaluate(
+      (el, other) =>
+        !!(
+          el.compareDocumentPosition(other as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+      await scenarios.elementHandle(),
+    );
+    expect(createOrderComesFirst).toBe(true);
+  });
+
   test("create → capture(422) → approve → capture(201) flow via the form", async ({
     page,
     request,
