@@ -6,6 +6,15 @@ import { authed } from "./support/api";
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
  * (real guards, real 204s, real webhooks) and the Subscriptions page's
  * per-subscriber actions including offline time-travel.
+ *
+ * @action approveSubscriber
+ * @action suspendSubscriber
+ * @action cancelSubscriber
+ * @action reactivateSubscriber
+ * @action reviseSubscriber
+ * @action fireRenewal
+ * @action advanceCycles
+ * @action failNextPayment
  */
 
 const MOCK = "/api/mock";
@@ -384,5 +393,40 @@ test.describe("Subscriptions page actions", () => {
     await row.getByRole("button", { name: "Yes, cancel" }).click();
     await expect(row.getByText("CANCELLED", { exact: true })).toBeVisible();
     await expect(row.getByText("cancelled", { exact: true })).toBeVisible();
+  });
+
+  test("an APPROVAL_PENDING subscriber can be approved from the row", async ({
+    page,
+    request,
+  }) => {
+    // Created but NOT approved: the row's Approve button stands in for the
+    // buyer, which is the only way to activate a subscription offline
+    // without opening the interstitial.
+    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
+      headers: await authed(request),
+      data: {
+        plan_id: "P-7K23456789",
+        subscriber: { email_address: "row-approve@test.example.com" },
+      },
+    });
+    expect(res.status()).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(
+      row.getByText("APPROVAL_PENDING", { exact: true }),
+    ).toBeVisible();
+
+    await row.getByRole("button", { name: "Approve", exact: true }).click();
+
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+    // It fires the same event a real buyer approval does, and says so.
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText("Buyer approval simulated");
+    await expect(announced).toContainText(
+      "BILLING.SUBSCRIPTION.ACTIVATED sent",
+    );
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
   });
 });

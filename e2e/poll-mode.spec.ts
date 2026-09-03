@@ -16,6 +16,10 @@ import { authed } from "./support/api";
  * that lets a handler's verify-webhook-signature call pass for polled
  * events without any dev-only branching.
  * (The relay engine itself is covered by tests/unit/poller.test.ts.)
+ *
+ * @action getPollingStatus
+ * @action startPollingAction
+ * @action stopPollingAction
  */
 
 const SIGNING_KEY = "paypal-studio-offline-signing-key";

@@ -21,6 +21,25 @@
  *                                                      order, with their query
  *   GET  /_mode                                      → read it (readiness probe)
  *
+ * A second instance of this server (a different FAKE_PAYPAL_PORT) stands in
+ * for PayPal in the "sandbox" project, where the point is a REAL sync rather
+ * than a verification verdict. Those calls answer canned, deterministic data:
+ *
+ *   GET  /v1/reporting/transactions                  → two Transaction Search
+ *                                                      rows, dated now
+ *   GET  /v1/billing/plans                           → one ACTIVE plan (plus
+ *                                                      one INACTIVE, which
+ *                                                      the dashboard filters)
+ *   GET  /v1/notifications/webhooks                  → one registered endpoint
+ *   POST /v2/checkout/orders                         → a created order
+ *   POST /v2/checkout/orders/{id}/authorize          → an authorization
+ *   POST /v2/payments/authorizations/{id}/void       → 204, then 422 on a
+ *                                                      second void
+ *   POST /v1/billing/subscriptions                   → APPROVAL_PENDING
+ *   POST /v1/notifications/simulate-event            → 202
+ *   GET  /_simulations                               → the simulate-event
+ *                                                      bodies received
+ *
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
  *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
  *        exchange itself fails) · INVALID (HTTP 400 — the verification
@@ -42,6 +61,109 @@ let pollFailure = null;
 let pollRequests = [];
 /** Every verification request received, so specs can assert Studio asked. */
 const verifications = [];
+/** Every simulate-event request, so specs can assert what Studio asked for. */
+const simulations = [];
+/** Authorizations handed out by /authorize, and which of them are voided. */
+const authorizations = new Map();
+/** Monotonic suffix so every created resource is distinguishable. */
+let seq = 0;
+
+/**
+ * The canned Transaction Search response. Dated relative to NOW so it always
+ * falls inside whatever sync window the test set, and shaped as the real
+ * report is: two rows, one of them the fee row that shares its
+ * transaction_id (`balance_affecting_records_only=N` is what asks for it),
+ * which is exactly the pair Studio's row keys exist for.
+ */
+function transactionsPage() {
+  const at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  return {
+    total_pages: 1,
+    transaction_details: [
+      {
+        transaction_info: {
+          transaction_id: "FAKE-TXN-0001",
+          transaction_event_code: "T0006",
+          transaction_status: "S",
+          transaction_amount: { value: "41.00", currency_code: "USD" },
+          fee_amount: { value: "-1.49", currency_code: "USD" },
+          paypal_reference_id: "FAKE-ODR-0001",
+          paypal_reference_id_type: "ODR",
+          transaction_initiation_date: at,
+          transaction_updated_date: at,
+        },
+        payer_info: {
+          email_address: "fake-buyer@sandbox.example.com",
+          payer_name: { given_name: "Fake", surname: "Buyer" },
+        },
+      },
+      {
+        transaction_info: {
+          transaction_id: "FAKE-TXN-0002",
+          transaction_event_code: "T0107",
+          transaction_status: "S",
+          transaction_amount: { value: "-1.49", currency_code: "USD" },
+          transaction_initiation_date: at,
+        },
+        payer_info: { email_address: "fake-buyer@sandbox.example.com" },
+      },
+    ],
+  };
+}
+
+/**
+ * The canned plans list. The INACTIVE plan is here on purpose: the dashboard
+ * sync filters by status itself (fetchPayPalPlans), so a fixture with only
+ * ACTIVE plans would leave that filter unproven.
+ */
+function plansPage() {
+  const cycles = (value) => [
+    {
+      tenure_type: "REGULAR",
+      pricing_scheme: { fixed_price: { value, currency_code: "USD" } },
+      frequency: { interval_unit: "MONTH", interval_count: 1 },
+    },
+  ];
+  return {
+    total_pages: 1,
+    plans: [
+      {
+        id: "P-FAKE-ACTIVE",
+        name: "Fake Sandbox Plan",
+        description: "Canned plan served by the fake PayPal.",
+        status: "ACTIVE",
+        product_id: "PROD-FAKE",
+        billing_cycles: cycles("31.00"),
+        create_time: new Date().toISOString(),
+      },
+      {
+        id: "P-FAKE-INACTIVE",
+        name: "Fake Retired Plan",
+        status: "INACTIVE",
+        product_id: "PROD-FAKE",
+        billing_cycles: cycles("9.00"),
+        create_time: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+/** The canned registered-webhook list. */
+function webhooksList() {
+  return {
+    webhooks: [
+      {
+        id: "WH-FAKE-ENDPOINT",
+        url: "https://fake-app.example.com/api/webhooks/paypal",
+        event_types: [
+          { name: "PAYMENT.CAPTURE.COMPLETED" },
+          { name: "BILLING.SUBSCRIPTION.ACTIVATED" },
+        ],
+        create_time: new Date().toISOString(),
+      },
+    ],
+  };
+}
 
 /**
  * One page of webhooks-events. PayPal paginates this list by HATEOAS only —
@@ -102,6 +224,19 @@ createServer((req, res) => {
   }
   if (req.method === "GET" && url === "/_polls") {
     return json(res, 200, pollRequests);
+  }
+  if (req.method === "GET" && url === "/_simulations") {
+    return json(res, 200, simulations);
+  }
+  // ── Canned sync answers (the "sandbox" project) ──────────────────────────
+  if (req.method === "GET" && url === "/v1/reporting/transactions") {
+    return json(res, 200, transactionsPage());
+  }
+  if (req.method === "GET" && url === "/v1/billing/plans") {
+    return json(res, 200, plansPage());
+  }
+  if (req.method === "GET" && url === "/v1/notifications/webhooks") {
+    return json(res, 200, webhooksList());
   }
   if (req.method === "GET" && url === "/v1/notifications/webhooks-events") {
     const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
@@ -191,6 +326,104 @@ createServer((req, res) => {
       if (mode === "HANG") return;
       return json(res, 200, {
         verification_status: mode === "FAILURE" ? "FAILURE" : "SUCCESS",
+      });
+    }
+
+    // ── Canned mutation answers (the "sandbox" project) ────────────────────
+
+    if (req.method === "POST" && url === "/v2/checkout/orders") {
+      const id = `ORD-FAKE-${++seq}`;
+      return json(res, 201, {
+        id,
+        status: "CREATED",
+        links: [
+          {
+            rel: "approve",
+            href: `https://www.sandbox.paypal.com/checkoutnow?token=${id}`,
+            method: "GET",
+          },
+        ],
+      });
+    }
+
+    if (
+      req.method === "POST" &&
+      /^\/v2\/checkout\/orders\/[^/]+\/authorize$/.test(url)
+    ) {
+      const orderId = url.split("/")[4];
+      const authorizationId = `AUTH-FAKE-${++seq}`;
+      authorizations.set(authorizationId, { orderId, voided: false });
+      return json(res, 201, {
+        id: orderId,
+        status: "COMPLETED",
+        purchase_units: [
+          {
+            payments: {
+              authorizations: [{ id: authorizationId, status: "CREATED" }],
+            },
+          },
+        ],
+      });
+    }
+
+    if (
+      req.method === "POST" &&
+      /^\/v2\/payments\/authorizations\/[^/]+\/void$/.test(url)
+    ) {
+      const authorizationId = url.split("/")[4];
+      const known = authorizations.get(authorizationId);
+      if (!known) {
+        return json(res, 404, {
+          name: "RESOURCE_NOT_FOUND",
+          message: "Specified resource ID does not exist.",
+        });
+      }
+      // Voiding twice is what PayPal refuses, and the second attempt is the
+      // only way a spec can tell a real void from a no-op that answered 204.
+      if (known.voided) {
+        return json(res, 422, {
+          name: "UNPROCESSABLE_ENTITY",
+          details: [{ issue: "AUTHORIZATION_ALREADY_VOIDED" }],
+        });
+      }
+      known.voided = true;
+      res.writeHead(204);
+      return res.end();
+    }
+
+    if (req.method === "POST" && url === "/v1/billing/subscriptions") {
+      const id = `I-FAKE${++seq}`;
+      return json(res, 201, {
+        id,
+        status: "APPROVAL_PENDING",
+        links: [
+          {
+            rel: "approve",
+            href: `https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=${id}`,
+            method: "GET",
+          },
+        ],
+      });
+    }
+
+    if (req.method === "POST" && url === "/v1/notifications/simulate-event") {
+      let payload = {};
+      try {
+        payload = JSON.parse(raw || "{}");
+      } catch {
+        // recorded as-is below
+      }
+      simulations.push({
+        webhook_id: payload.webhook_id,
+        event_type: payload.event_type,
+        resource_version: payload.resource_version,
+        raw,
+      });
+      return json(res, 202, {
+        id: `WH-SIM-${simulations.length}`,
+        event_type: payload.event_type,
+        event_version: "1.0",
+        resource_type: "capture",
       });
     }
 

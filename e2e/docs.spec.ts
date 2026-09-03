@@ -18,6 +18,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/journeys", "Journeys"],
   ["/docs/catalog", "Catalog-as-code"],
   ["/docs/api-proxy", "Recording API proxy"],
+  ["/docs/mcp", "MCP server"],
 ];
 
 test.describe("Docs", () => {

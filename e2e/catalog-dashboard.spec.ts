@@ -10,6 +10,8 @@ import { authed } from "./support/api";
  * Self-contained and order-independent: it ensures the catalog is applied, then
  * drives a drift → re-apply cycle entirely through the page, so it doesn't
  * depend on the shared e2e database's starting state.
+ *
+ * @action applyCatalogAction
  */
 
 const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";

@@ -1,6 +1,12 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 
+/**
+ * The Settings page: how it frames missing credentials, the reset confirm,
+ * the copy buttons, and the redacted diagnostic bundle.
+ *
+ * @action getDiagnosticBundle
+ */
 test.describe("Settings & subscriptions pages", () => {
   test("settings frames missing credentials as offline mode, not an error", async ({
     page,

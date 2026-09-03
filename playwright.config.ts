@@ -2,9 +2,13 @@ import { defineConfig, devices } from "@playwright/test";
 import {
   BASE_PORT,
   BYPASS_PORT,
+  DEAD_FORWARD_URL,
+  DESTRUCTIVE_PORT,
   FAKE_PAYPAL_PORT,
   FORWARD_PORT,
   LIVE_REFUSED_PORT,
+  SANDBOX_FAKE_PAYPAL_PORT,
+  SANDBOX_PORT,
   SINK_HOOK_URL,
   SINK_PORT,
   SWITCH_PORT,
@@ -42,12 +46,25 @@ import {
  *     bypass requested, to prove live mode refuses it. No credentials, so it
  *     runs offline and can never reach production PayPal.
  *
+ *   • port 3991 (project "sandbox"): credentials present and every PayPal call
+ *     routed to its OWN fake on 3990, so syncAll's SUCCESS path is provable —
+ *     rows written, dataSource flipped to real — along with per-type sync and
+ *     the non-offline refusal branches, all of which are dark on an offline
+ *     server (#73 §2.4, §2.6). Its own fake, not the tunnel's: those specs
+ *     drive that one's verification mode and event queue.
+ *
+ *   • port 3989 (project "destructive"): its own data dir for the actions that
+ *     are hostile to a shared database — resetAllData, loadMockData,
+ *     updateSyncDays (#73 §2.4). Its STUDIO_FORWARD_URL points at a port
+ *     nothing binds, which is also how the "unreachable" verdict of
+ *     /api/health/forward-target gets proven.
+ *
  * `next build` runs once as a pre-step (the `pretest` / `test:e2e:coverage` npm
  * scripts), not inside a webServer command: Playwright boots webServers before
  * globalSetup, so the build cannot live in globalSetup, and keeping it out of
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
- * the build (#73 §1.6). All six servers therefore share the one pre-built .next
- * and just wait for its BUILD_ID before `next start`.
+ * the build (#73 §1.6). All eight Studio servers therefore share the one
+ * pre-built .next and just wait for its BUILD_ID before `next start`.
  *
  * Tests share one stateful database per server and run in a single worker —
  * determinism over speed for a suite this size.
@@ -115,7 +132,9 @@ const dedicatedProjects = [
   {
     name: "forward",
     port: FORWARD_PORT,
-    testMatch: /webhook-forward-policy\.spec\.ts/,
+    // webhook-resend rides this server for the same reason the policy spec
+    // does: "forwarded exactly once" is only provable at the far end.
+    testMatch: /(webhook-forward-policy|webhook-resend)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
@@ -131,6 +150,16 @@ const dedicatedProjects = [
     name: "live-refused",
     port: LIVE_REFUSED_PORT,
     testMatch: /webhook-live-refused\.spec\.ts/,
+  },
+  {
+    name: "sandbox",
+    port: SANDBOX_PORT,
+    testMatch: /sandbox-mode\.spec\.ts/,
+  },
+  {
+    name: "destructive",
+    port: DESTRUCTIVE_PORT,
+    testMatch: /destructive\.spec\.ts/,
   },
 ];
 
@@ -192,6 +221,10 @@ export default defineConfig({
         // Catalog "Save" writes here (throwaway dir), never the real
         // paypal.catalog.ts the repo commits.
         STUDIO_CATALOG_FILE: ".studio-e2e/paypal.catalog.generated.ts",
+        // Unlocks the dev/test-only throw routes the error-boundary spec
+        // needs. Set HERE only: every other server leaves them 404, which is
+        // what proves the gate (see e2e/error-boundary.spec.ts).
+        STUDIO_E2E: "1",
       },
     }),
     studioServer({
@@ -299,6 +332,54 @@ export default defineConfig({
         STUDIO_DATA_DIR: ".studio-live-refused",
         STUDIO_MOCK_URL: `http://127.0.0.1:${LIVE_REFUSED_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-live-refused/paypal.catalog.generated.ts",
+      },
+    }),
+    {
+      // The sandbox project's own PayPal. Same script as the fake above, a
+      // different port: that one's verification mode and event queue belong
+      // to the tunnel and poll specs.
+      command: `node e2e/support/fake-paypal.mjs`,
+      url: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}/_mode`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { FAKE_PAYPAL_PORT: String(SANDBOX_FAKE_PAYPAL_PORT) },
+    },
+    studioServer({
+      name: "sandbox",
+      port: SANDBOX_PORT,
+      dataDir: ".studio-sandbox",
+      env: {
+        // A Studio that is genuinely NOT offline: credentials present, mode
+        // sandbox, and every PayPal call answered by the fake above with
+        // canned data. That is what makes a successful sync — rows written and
+        // dataSource flipped to "real" — provable, and what turns each
+        // action's non-offline refusal branch into a reachable path.
+        PAYPAL_ENVIRONMENT: "sandbox",
+        PAYPAL_CLIENT_ID: "test-client-id",
+        PAYPAL_CLIENT_SECRET: "test-secret",
+        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
+        STUDIO_FORWARD_URL: "",
+        STUDIO_DATA_DIR: ".studio-sandbox",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-sandbox/paypal.catalog.generated.ts",
+      },
+    }),
+    studioServer({
+      name: "destructive",
+      port: DESTRUCTIVE_PORT,
+      dataDir: ".studio-destructive",
+      env: {
+        // Offline and alone: resetAllData wipes every table, so it needs a
+        // database no other spec is standing on.
+        PAYPAL_ENVIRONMENT: "offline",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        // Configured but dead, so the forward-target health check's
+        // "unreachable" verdict is a real network outcome here.
+        STUDIO_FORWARD_URL: DEAD_FORWARD_URL,
+        STUDIO_DATA_DIR: ".studio-destructive",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-destructive/paypal.catalog.generated.ts",
       },
     }),
   ],

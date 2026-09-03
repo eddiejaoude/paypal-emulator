@@ -7,6 +7,9 @@ import { authed } from "./support/api";
  * captures, subscription revise (plan changes), and trial cycles — the
  * week-two flows a subscription business hits that used to require real
  * sandbox.
+ *
+ * @action settleCaptureAction
+ * @action endTrialNow
  */
 
 const MOCK = "/api/mock";

@@ -15,15 +15,66 @@
  *   BASE-7     live-mode Studio with the bypass requested, to prove it is
  *              refused. Deliberately credential-less, so it is offline and
  *              can never reach production PayPal.
+ *   BASE-8     Studio in SANDBOX mode — credentials present, PayPal calls
+ *              routed to its OWN fake (BASE-9) so a real sync can be proven
+ *              end-to-end: rows written, dataSource flipped, per-type sync,
+ *              and every non-offline refusal branch.
+ *   BASE-9     that second fake PayPal. Separate from BASE-6 on purpose: the
+ *              tunnel/poll specs drive that one's mode and event queue, and a
+ *              sync project sharing it would be reading someone else's state.
+ *   BASE-10    Studio with its own data dir for the DESTRUCTIVE actions
+ *              (resetAllData, loadMockData, updateSyncDays), which are
+ *              hostile to the shared single-worker database.
+ *
+ * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
+ * WHATWG blocked-port list is enforced by undici and by Chromium, so a
+ * loopback stand-in bound to one of them fails every call with "fetch failed:
+ * bad port" rather than answering. (E2E_PORT=4199 walks straight into it —
+ * BASE-9 would be 4190, ManageSieve.) Skipping them here keeps the map
+ * usable whatever base a busy machine picks.
  */
 export const BASE_PORT = Number(process.env.E2E_PORT ?? 3999);
-export const SWITCH_PORT = BASE_PORT - 1;
-export const FORWARD_PORT = BASE_PORT - 2;
-export const BYPASS_PORT = BASE_PORT - 3;
-export const SINK_PORT = BASE_PORT - 4;
-export const TUNNEL_PORT = BASE_PORT - 5;
-export const FAKE_PAYPAL_PORT = BASE_PORT - 6;
-export const LIVE_REFUSED_PORT = BASE_PORT - 7;
+
+/** https://fetch.spec.whatwg.org/#port-blocking, the range that can collide. */
+const FETCH_BLOCKED_PORTS = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666,
+  6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
+/** `count` usable ports, descending from `from` inclusive. */
+function descendingUsablePorts(from: number, count: number): number[] {
+  const ports: number[] = [];
+  for (let port = from; ports.length < count; port--) {
+    if (!FETCH_BLOCKED_PORTS.has(port)) ports.push(port);
+  }
+  return ports;
+}
+
+const [
+  ,
+  switchPort,
+  forwardPort,
+  bypassPort,
+  sinkPort,
+  tunnelPort,
+  fakePayPalPort,
+  liveRefusedPort,
+  sandboxPort,
+  sandboxFakePayPalPort,
+  destructivePort,
+  deadForwardPort,
+] = descendingUsablePorts(BASE_PORT, 12);
+
+export const SWITCH_PORT = switchPort;
+export const FORWARD_PORT = forwardPort;
+export const BYPASS_PORT = bypassPort;
+export const SINK_PORT = sinkPort;
+export const TUNNEL_PORT = tunnelPort;
+export const FAKE_PAYPAL_PORT = fakePayPalPort;
+export const LIVE_REFUSED_PORT = liveRefusedPort;
+export const SANDBOX_PORT = sandboxPort;
+export const SANDBOX_FAKE_PAYPAL_PORT = sandboxFakePayPalPort;
+export const DESTRUCTIVE_PORT = destructivePort;
 
 /** Base URL of the sink; its inbox is readable at `${SINK_URL}/_received`. */
 export const SINK_URL = `http://127.0.0.1:${SINK_PORT}`;
@@ -32,3 +83,15 @@ export const SINK_HOOK_URL = `${SINK_URL}/hook`;
 
 /** Base URL of the fake PayPal API; its mode is set at `${FAKE_PAYPAL_URL}/_mode`. */
 export const FAKE_PAYPAL_URL = `http://127.0.0.1:${FAKE_PAYPAL_PORT}`;
+
+/** The sandbox project's own fake PayPal — canned sync + mutation answers. */
+export const SANDBOX_FAKE_PAYPAL_URL = `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`;
+
+/**
+ * A forward target that is configured and never answers: the last port in the
+ * series, deliberately left unbound, so /api/health/forward-target's
+ * "unreachable" verdict comes from a refused connection rather than from a
+ * URL `fetch` declined to dial.
+ */
+export const DEAD_FORWARD_PORT = deadForwardPort;
+export const DEAD_FORWARD_URL = `http://127.0.0.1:${DEAD_FORWARD_PORT}/hook`;

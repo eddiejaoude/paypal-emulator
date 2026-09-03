@@ -5,6 +5,9 @@ import { authed } from "./support/api";
  * Disputes: the .79 self-disputing capture, the Customer Disputes v1
  * emulator surface (list/get/accept-claim/adjudicate), and the Disputes
  * page's simulate + resolve flows.
+ *
+ * @action simulateDispute
+ * @action acceptClaim
  */
 
 const MOCK = "/api/mock";

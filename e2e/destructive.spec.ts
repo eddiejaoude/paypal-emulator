@@ -1,0 +1,201 @@
+import { readFileSync } from "node:fs";
+import { type Page } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
+import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
+
+/**
+ * The actions that are hostile to a shared database (#73 §2.4): a factory
+ * reset, a mode reload, and a settings write. They ran nowhere because the
+ * single-worker suite shares one Studio — so this project gets its own server
+ * and its own data dir (playwright.config.ts), and can therefore delete
+ * everything and prove it.
+ *
+ * That server's STUDIO_FORWARD_URL also points at a port nothing binds, which
+ * is the only honest way to reach the "unreachable" verdict of the header's
+ * forward-target check.
+ *
+ * @action resetAllData
+ * @action updateSyncDays
+ * @action loadMockData
+ */
+
+/** This server's state file — where the data source and config actually live. */
+const STATE_FILE = ".studio-destructive/state.json";
+
+interface StudioState {
+  dataSource: "mock" | "real" | null;
+  config: Record<string, string>;
+}
+
+function readState(): StudioState {
+  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+}
+
+/** Store a unique delivery, so "it was deleted" is about a known row. */
+async function storeDelivery(page: Page, id: string): Promise<void> {
+  const res = await page.request.post("/api/webhooks/paypal", {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": id,
+    },
+    data: {
+      id,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      resource_type: "capture",
+      resource: { id: `CAP-${id}`, status: "COMPLETED" },
+    },
+  });
+  expect(res.status()).toBe(200);
+}
+
+test.describe("Forward target that is configured but down", () => {
+  test("the health check says unreachable, not not-configured", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/health/forward-target");
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({
+      configured: true,
+      url: DEAD_FORWARD_URL,
+      host: `127.0.0.1:${DEAD_FORWARD_PORT}`,
+      // false, not null: Studio tried and nothing answered. Reporting this as
+      // "not configured" would hide every dropped webhook.
+      reachable: false,
+      unverifiedBypass: false,
+    });
+  });
+});
+
+test.describe("Sync window", () => {
+  test("saving the window persists it and the chip reflects it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+
+    const days = page.locator('input[type="number"][max="31"]');
+    await days.fill("13");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
+
+    // Persisted server-side, not just held in the input.
+    expect(readState().config.sync_days).toBe("13");
+
+    // Every surface that quotes the window agrees with the store.
+    await page.reload();
+    await expect(page.locator('input[type="number"][max="31"]')).toHaveValue(
+      "13",
+    );
+    const status = await page.request.get("/api/studio/sync-status");
+    expect(((await status.json()) as { syncDays: number }).syncDays).toBe(13);
+  });
+
+  test("a window wider than PayPal allows is clamped, in the input too", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    const days = page.locator('input[type="number"][max="31"]');
+    // 45 days is a 400 from Transaction Search. Saving it silently while the
+    // input kept showing 45 is the bug this clamp exists for.
+    await days.fill("45");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
+    await expect(days).toHaveValue("31");
+    expect(readState().config.sync_days).toBe("31");
+  });
+});
+
+test.describe("Reset all data", () => {
+  test("deletes this environment's rows, then the samples come back", async ({
+    page,
+  }) => {
+    const id = `WH-DESTRUCT-${Date.now()}`;
+    await page.goto("/dashboard");
+    await storeDelivery(page, id);
+
+    await page.goto("/dashboard/webhooks");
+    await expect(page.getByText(id).first()).toBeVisible();
+
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Reset all data" }).click();
+    // The confirm names the environment whose file is about to be deleted.
+    await expect(
+      page.getByRole("alert").filter({ hasText: /permanently delete/ }),
+    ).toContainText("offline environment's data");
+    await page
+      .getByRole("button", { name: "Yes, delete offline data" })
+      .click();
+
+    await expect(page.getByText("Offline data cleared.")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // The stored delivery is gone — this is the claim the danger zone makes.
+    await page.goto("/dashboard/webhooks");
+    await expect(page.getByText(id)).toHaveCount(0);
+
+    // ...and the offline sample dataset reloads, which is the other half of
+    // the promise ("The sample dataset reloads automatically afterwards").
+    await page.goto("/dashboard/subscriptions");
+    await expect(page.getByText("sarah.chen@email.com").first()).toBeVisible();
+  });
+});
+
+test.describe("Reloading the offline samples", () => {
+  test("an agent can put Studio back on the sample data", async ({
+    page,
+    request,
+  }) => {
+    // loadMockData's other caller (the Settings confirm) needs synced data to
+    // be enabled, which an offline server has none of — so this drives the
+    // agent-facing path. MCP is persisted state, hence the restore.
+    await page.goto("/dashboard");
+    await page
+      .getByRole("button", { name: "MCP endpoint", pressed: false })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "MCP endpoint", pressed: true }),
+    ).toBeVisible();
+
+    try {
+      const res = await request.post("/api/mcp", {
+        data: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "set_mode", arguments: { mode: "offline" } },
+        },
+      });
+      expect(res.status()).toBe(200);
+      const body = (await res.json()) as {
+        result: { isError?: boolean; content: Array<{ text: string }> };
+      };
+      expect(body.result.isError).toBeFalsy();
+      expect(JSON.parse(body.result.content[0].text)).toEqual({
+        success: true,
+        mode: "offline",
+      });
+
+      // The data source is recorded as mock, and the samples are there.
+      expect(readState().dataSource).toBe("mock");
+      await page.goto("/dashboard/subscriptions");
+      await expect(
+        page.getByText("sarah.chen@email.com").first(),
+      ).toBeVisible();
+    } finally {
+      await page.goto("/dashboard");
+      const on = page.getByRole("button", {
+        name: "MCP endpoint",
+        pressed: true,
+      });
+      await on.waitFor();
+      await on.click();
+      await page.getByRole("button", { name: "Disable MCP endpoint" }).click();
+      await expect(
+        page.getByRole("button", { name: "MCP endpoint", pressed: false }),
+      ).toBeVisible();
+    }
+  });
+});
