@@ -8,10 +8,11 @@ import {
   useCallback,
   useTransition,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { SearchItem } from "@/app/api/studio/search/route";
-import type { ForwardTargetHealth } from "@/app/api/health/forward-target/route";
+import type { ForwardTargetHealth } from "@/lib/forward-target";
+import type { SyncStatus } from "@/lib/sync-status";
 import { SyncIndicator } from "@/components/layout/sync-indicator";
 import { McpToggle } from "@/components/layout/mcp-toggle";
 import { NavDrawerTrigger } from "@/components/layout/nav-drawer";
@@ -26,21 +27,6 @@ import {
 import type { PollerState } from "@/lib/poller";
 import { syncAll } from "@/app/actions/sync";
 import { IconX } from "@/components/ui/icons";
-
-// ─── Page titles ─────────────────────────────────────────────────────────────
-
-const PAGE_TITLES: Record<string, string> = {
-  "/dashboard": "Overview",
-  "/dashboard/payments": "Payments",
-  "/dashboard/subscriptions": "Subscriptions",
-  "/dashboard/customers": "Customers",
-  "/dashboard/webhooks": "Webhooks",
-  "/dashboard/disputes": "Disputes",
-  "/dashboard/requests": "API Requests",
-  "/dashboard/sandbox": "Sandbox",
-  "/dashboard/logs": "Sync History",
-  "/dashboard/health": "Health Check",
-};
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -404,27 +390,22 @@ const WEBHOOK_PATH = "/api/webhooks/paypal";
  * backoff and re-registers the webhook (lib/tunnel.ts) — the chip polls
  * status while the tunnel is up or recovering so that whole recovery is
  * visible here without any user interaction.
+ *
+ * Both states arrive from the server render (app/dashboard/layout.tsx), so
+ * `isPending` now means one thing only: a start/stop THIS user asked for is
+ * in flight. It used to also cover the mount-time restore, which ran in the
+ * same transition — so every navigation painted the amber "Connecting…" chip
+ * for one round-trip while no relay was starting at all (#94).
  */
-function TunnelToggle() {
-  const [tunnel, setTunnel] = useState<TunnelState>({
-    active: false,
-    url: null,
-    webhookId: null,
-    error: null,
-    webhookError: null,
-    reconnecting: false,
-    reconnectAttempt: 0,
-  });
-  const [polling, setPolling] = useState<PollerState>({
-    active: false,
-    intervalMs: 10_000,
-    lastPollAt: null,
-    lastError: null,
-    eventsSeen: 0,
-    eventsForwarded: 0,
-    consecutiveFailures: 0,
-    backoffMs: 0,
-  });
+function TunnelToggle({
+  initialTunnel,
+  initialPolling,
+}: {
+  initialTunnel: TunnelState;
+  initialPolling: PollerState;
+}) {
+  const [tunnel, setTunnel] = useState<TunnelState>(initialTunnel);
+  const [polling, setPolling] = useState<PollerState>(initialPolling);
   const [isPending, startTransition] = useTransition();
   const [showDetails, setShowDetails] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -441,18 +422,6 @@ function TunnelToggle() {
   // live-escalation refusal, expired credentials). Surface that instead of
   // silently showing sample data as freshly synced.
   const [syncError, setSyncError] = useState<string | null>(null);
-
-  // Restore state if a relay was already running (e.g. after page navigation)
-  useEffect(() => {
-    startTransition(async () => {
-      const [tunnelState, pollerState] = await Promise.all([
-        getTunnelStatus(),
-        getPollingStatus(),
-      ]);
-      setTunnel(tunnelState);
-      setPolling(pollerState);
-    });
-  }, []);
 
   // Poll while the tunnel is up or recovering: auto-recovery (respawn +
   // webhook re-registration after an unexpected process death) happens
@@ -1040,15 +1009,26 @@ function TunnelToggle() {
 
 /**
  * Shows whether STUDIO_FORWARD_URL is configured and the target dev server is
- * reachable. Polls /api/health/forward-target every 30 s.
+ * reachable.
  *
  * States:
  *   • not configured → grey chip → links to settings to configure it
+ *   • configured, not probed yet → grey chip naming the target
  *   • configured + reachable → green ping + host:port
  *   • configured + unreachable → red dot + host:port + "offline" → links to settings
+ *
+ * The configuration comes from the server render, so the chip is right in the
+ * first paint. `reachable` is the one field a server render can't supply — the
+ * probe dials the dev server and waits up to 2s for a dead one, and the
+ * dashboard layout renders above the page's Suspense boundary, so probing
+ * there would stall every navigation. So it is fetched here, and ONLY when
+ * there is something to dial whose verdict this chip would show: with no
+ * target configured, or with the bypass warning outranking reachability, the
+ * server state is the whole answer and no request is made at all (#94).
  */
-function AppIndicator() {
-  const [health, setHealth] = useState<ForwardTargetHealth | null>(null);
+function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
+  const [health, setHealth] = useState<ForwardTargetHealth>(initial);
+  const needsProbe = initial.configured && !initial.unverifiedBypass;
 
   const check = useCallback(async () => {
     try {
@@ -1061,6 +1041,7 @@ function AppIndicator() {
   }, []);
 
   useEffect(() => {
+    if (!needsProbe) return;
     // `check` only calls setState after an `await`, so there is no synchronous
     // state update / cascading render here — this is a standard poll-on-mount,
     // not the anti-pattern the rule targets.
@@ -1068,9 +1049,7 @@ function AppIndicator() {
     void check();
     const id = setInterval(() => void check(), 30_000);
     return () => clearInterval(id);
-  }, [check]);
-
-  if (!health) return null; // first-load — avoid layout shift
+  }, [check, needsProbe]);
 
   // Forward glyph: an arrow delivering into your app (the vertical bar).
   const glyph = (
@@ -1127,6 +1106,21 @@ function AppIndicator() {
     );
   }
 
+  // Configured, nothing has dialled it yet: name the target in neutral zinc
+  // rather than guess. Same chip geometry as the two verdicts below, so the
+  // probe's answer recolours it without moving the row.
+  if (health.reachable === null) {
+    return (
+      <div
+        title={`Forwarding incoming PayPal webhook events to ${health.url} — checking whether your dev server is responding.`}
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400"
+      >
+        {glyph}
+        <span className="text-zinc-500">Webhooks →</span> {health.host}
+      </div>
+    );
+  }
+
   if (health.reachable) {
     return (
       <div
@@ -1156,16 +1150,32 @@ function AppIndicator() {
 
 export function Header({
   initialMcpEnabled = false,
+  initialTunnel,
+  initialPolling,
+  initialSyncStatus,
+  initialForwardTarget,
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
+  /**
+   * The rest of the toolbar's state, read on the server the same way (#94).
+   * Every chip here used to fetch its own value on mount — four requests per
+   * navigation, and a wrong first paint each time.
+   *
+   * These seed each chip's state; from there the chips keep exactly the
+   * update paths they had, and no new one is added: the relay poll while a
+   * tunnel is up or recovering, the sync chip's 60s tick and `paypal:synced`
+   * listener, the reachability probe, and whatever a start/stop returns. The
+   * SSE stream below stays the server-push channel for the dashboard's own
+   * server components.
+   */
+  initialTunnel: TunnelState;
+  initialPolling: PollerState;
+  initialSyncStatus: SyncStatus;
+  initialForwardTarget: ForwardTargetHealth;
 }) {
-  const pathname = usePathname();
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
-  const title =
-    PAGE_TITLES[pathname] ??
-    (pathname.startsWith("/dashboard/customers/") ? "Customer" : "Dashboard");
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
@@ -1206,19 +1216,24 @@ export function Header({
 
   return (
     <>
-      {/* The status chips can't fit beside the title below md, so the bar
-          wraps them onto their own line(s). Deliberately NOT a horizontal
+      {/* The status chips can't fit beside the drawer trigger below md, so the
+          bar wraps them onto their own line(s). Deliberately NOT a horizontal
           scroller: every chip here opens an absolutely positioned popover,
           which an overflow container would clip. Wrapping stays enabled at
           every width — before this, a 768px window pushed the MCP toggle 12px
           past the viewport and the shell's overflow-hidden cut it off. Above
           ~1000px everything fits on one line and min-h-14 keeps the bar the
-          same 56px row it always was. */}
+          same 56px row it always was.
+
+          No page title in here: every dashboard page renders its own <h1>
+          60px below, so the header's copy of it was a second <h1> per page —
+          and, on the four routes its map never listed, a wrong one reading
+          "Dashboard" (#94). The document title is set per route by `metadata`
+          instead (#7). */}
       <header className="flex min-h-14 flex-shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-zinc-800 bg-zinc-950 px-3 py-2 sm:px-4 md:px-6">
-        {/* Left: drawer trigger (below md) + page title */}
+        {/* Left: drawer trigger (below md) */}
         <div className="flex min-w-0 items-center gap-1">
           <NavDrawerTrigger />
-          <h1 className="truncate text-sm font-medium text-zinc-50">{title}</h1>
         </div>
 
         {/* Right: search + tunnel */}
@@ -1243,13 +1258,16 @@ export function Header({
           </button>
 
           {/* Sync status indicator */}
-          <SyncIndicator />
+          <SyncIndicator initialStatus={initialSyncStatus} />
 
           {/* App reachability indicator */}
-          <AppIndicator />
+          <AppIndicator initial={initialForwardTarget} />
 
           {/* Tunnel toggle */}
-          <TunnelToggle />
+          <TunnelToggle
+            initialTunnel={initialTunnel}
+            initialPolling={initialPolling}
+          />
 
           {/* MCP endpoint toggle */}
           <McpToggle initialEnabled={initialMcpEnabled} />

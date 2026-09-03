@@ -102,7 +102,8 @@ test.describe("Tunnel lifecycle without cloudflared", () => {
   }) => {
     await page.goto("/dashboard");
 
-    // The idle chip: no tunnel, and getTunnelStatus said so on mount.
+    // The idle chip: no tunnel, and the server render said so (#94) — there
+    // is no mount fetch left to change its mind.
     const enable = page.getByRole("button", { name: "Enable tunnel" });
     await expect(enable).toBeVisible();
 

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { syncAll, syncDataType } from "@/app/actions/sync";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { fmtRelativeTime } from "@/lib/format";
-import type { SyncStatus } from "@/app/api/studio/sync-status/route";
+import type { SyncStatus } from "@/lib/sync-status";
 import type { SyncDataType } from "@/lib/sync-store";
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
@@ -83,8 +83,17 @@ const TYPE_SUB: Record<SyncDataType, string> = {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function SyncIndicator() {
-  const [status, setStatus] = useState<SyncStatus | null>(null);
+export function SyncIndicator({
+  initialStatus,
+}: {
+  /**
+   * Server-read sync status (app/dashboard/layout.tsx). Seeding from it is
+   * what removes the mount fetch: the chip's label and colour are right in
+   * the first paint rather than one round-trip later (#94).
+   */
+  initialStatus: SyncStatus;
+}) {
+  const [status, setStatus] = useState<SyncStatus>(initialStatus);
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState<SyncDataType | "all" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,12 +112,10 @@ export function SyncIndicator() {
     }
   }, []);
 
+  // Refresh on a slow tick only — a sync that happened in ANOTHER tab or from
+  // the MCP endpoint would otherwise leave this chip claiming a stale time.
+  // No fetch on mount: the server render already carried the current status.
   useEffect(() => {
-    // `fetchStatus` only calls setState after an `await`, so there is no
-    // synchronous state update / cascading render here — this is a standard
-    // poll-on-mount, not the anti-pattern the rule targets.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchStatus();
     const id = setInterval(() => void fetchStatus(), 60_000);
     return () => clearInterval(id);
   }, [fetchStatus]);
@@ -165,13 +172,13 @@ export function SyncIndicator() {
 
   // ── Chip appearance ────────────────────────────────────────────────────────
 
-  const globalStatus = status?.globalStatus ?? "never";
+  const globalStatus = status.globalStatus;
 
   // Offline = the data on screen is the local sample set, not real synced data.
   // It gets its own distinct (non-green) treatment so it's never mistaken for
   // a fresh sync of real data.
-  const offline = status?.mode === "offline";
-  const hasCreds = status?.hasCredentials ?? false;
+  const offline = status.mode === "offline";
+  const hasCreds = status.hasCredentials;
 
   const chipStyles: Record<string, string> = {
     mock: "border-violet-800/60 bg-violet-950/40 text-violet-300 hover:bg-violet-900/40",
@@ -186,7 +193,7 @@ export function SyncIndicator() {
 
   // Find the most recent sync timestamp across all types for the chip label
   const mostRecent =
-    status?.meta
+    status.meta
       .filter((m) => m.lastSynced !== null)
       .sort(
         (a, b) =>
@@ -295,7 +302,7 @@ export function SyncIndicator() {
 
           {/* Per-type rows */}
           <div className="divide-y divide-zinc-800/60">
-            {(status?.meta ?? []).map((m) => {
+            {status.meta.map((m) => {
               const es = entryStatus(m.lastSynced);
               const isSyncingThis = syncing === m.dataType;
               return (
@@ -367,7 +374,7 @@ export function SyncIndicator() {
                   strokeLinecap="round"
                 />
               </svg>
-              Window: last {status?.syncDays ?? 7} days
+              Window: last {status.syncDays} days
             </div>
             <Link
               href="/dashboard/settings"

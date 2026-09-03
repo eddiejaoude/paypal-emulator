@@ -3,6 +3,11 @@ import { getMode } from "@/lib/env";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("requests") };
+
 /**
  * API Requests — everything recorded by the /api/paypal proxy: what your
  * app actually sent, what came back, how long it took, and PayPal's

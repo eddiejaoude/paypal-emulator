@@ -25,6 +25,12 @@ import {
 import { DiagnosticBundleSection } from "@/components/dashboard/diagnostic-bundle";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
+import type { Metadata } from "next";
+
+// Not a rail page (it hangs off the sidebar footer), so its name is defined
+// here rather than in nav-items.ts.
+export const metadata: Metadata = { title: "Settings" };
+
 // ─── Icons (local — not shared) ──────────────────────────────────────────────
 
 function IconCheck() {

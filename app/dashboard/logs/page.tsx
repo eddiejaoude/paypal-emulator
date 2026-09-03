@@ -16,6 +16,11 @@ import {
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow } from "@/components/ui/empty-state";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("logs") };
+
 const COUNT_LABELS: Record<keyof SyncRunCounts, string> = {
   transactions: "Transactions",
   plans: "Plans",

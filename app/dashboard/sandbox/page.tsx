@@ -15,6 +15,11 @@ import { TRACKED_EVENTS } from "@/lib/coverage";
 import { SandboxClient } from "@/components/dashboard/sandbox-client";
 import Link from "next/link";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("sandbox") };
+
 // The event types the simulator can fire, taken straight from Studio's event
 // catalogue so the picker and the Handler Coverage report can never disagree
 // about what "Simulate one from the Sandbox" is offered for. Wrapped in an

@@ -143,3 +143,17 @@ export function isNavItemActive(href: string, pathname: string): boolean {
     ? pathname === "/dashboard"
     : pathname.startsWith(href);
 }
+
+/**
+ * The label for a page, by key — the document title each dashboard route
+ * feeds to Next `metadata` (#7).
+ *
+ * Exists so a page's name is defined once, here, for every surface: the rail,
+ * the drawer, the palette and the browser tab. Keyed rather than looked up by
+ * href because a route can move without renaming the page.
+ */
+export function navLabel(key: NavKey): string {
+  // Non-null: NavKey is a closed union and the list above covers all of it,
+  // which tests/unit/nav-items.test.ts holds true.
+  return navItems.find((item) => item.key === key)!.label;
+}

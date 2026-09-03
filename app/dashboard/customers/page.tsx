@@ -7,6 +7,11 @@ import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { Pagination } from "@/components/ui/pagination";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("customers") };
+
 /** Two-letter initials from an email address. */
 function getInitials(email: string): string {
   const name = email.split("@")[0];

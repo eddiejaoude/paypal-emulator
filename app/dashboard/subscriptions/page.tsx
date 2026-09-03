@@ -10,6 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { fmtCurrency, fmtDate } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("subscriptions") };
+
 // '—' is the sentinel for "no billing date yet" — guard before parsing
 function fmtNextBillingDate(iso: string): string {
   if (iso === "—") return "—";

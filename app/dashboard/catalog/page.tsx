@@ -8,6 +8,11 @@ import type { StudioMode } from "@/lib/env";
 import type { NormalizedPlan } from "@/lib/catalog/schema";
 import type { Change } from "@/lib/catalog/diff";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("catalog") };
+
 export const dynamic = "force-dynamic";
 
 function intervalLabel(unit: string, count: number) {

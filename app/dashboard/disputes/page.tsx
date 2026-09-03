@@ -8,6 +8,11 @@ import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
 import { EmptyRow } from "@/components/ui/empty-state";
 import type { Dispute } from "@/types";
 
+import type { Metadata } from "next";
+import { navLabel } from "@/components/layout/nav-items";
+
+export const metadata: Metadata = { title: navLabel("disputes") };
+
 const REASON_LABELS: Record<Dispute["reason"], string> = {
   MERCHANDISE_OR_SERVICE_NOT_RECEIVED: "Item not received",
   MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED: "Not as described",
