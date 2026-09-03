@@ -1051,23 +1051,15 @@ export function WebhooksClient({
   return (
     <>
       <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
-        {/* Page header */}
-        <div className="flex items-start justify-between">
-          <div>
-            <h1 className="text-xl font-semibold text-zinc-50">Webhooks</h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              Registered endpoints and recent delivery events.
-            </p>
-          </div>
-          <a
-            href="https://developer.paypal.com/dashboard/applications"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
-            title="Register a new endpoint in the PayPal Developer Dashboard"
-          >
-            Add endpoint ↗
-          </a>
+        {/* Page header. One endpoint CTA lives on this page — "New endpoint"
+            in the Endpoints section, which opens the inline form. The header
+            used to carry a second, differently-labelled anchor to the PayPal
+            Developer Dashboard for the same intent (#103). */}
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-50">Webhooks</h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            Registered endpoints and recent delivery events.
+          </p>
         </div>
 
         {heldForVerification > 0 && (
@@ -1162,203 +1154,210 @@ export function WebhooksClient({
           </div>
         </div>
 
-        {/* Two columns from xl: the endpoints + event feed on the left, the
-            handler-coverage checklist as a right rail — so the (tall)
-            coverage panel no longer pushes the feed below the fold. Below
-            xl they stack with the feed FIRST, for the same reason. */}
-        <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="flex min-w-0 flex-col gap-8">
-            {/* Endpoints */}
-            <section>
-              <div className="mb-3 flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                    Endpoints ({endpoints.length})
-                  </h2>
-                  {activeTunnelWebhookId && (
-                    <p className="mt-1 text-xs text-zinc-400">
-                      Active tunnel endpoint is protected and cannot be deleted.
-                    </p>
-                  )}
-                </div>
-                <AddEndpointForm />
-              </div>
-              {endpoints.length === 0 ? (
-                <EmptyPanel
-                  message="No endpoints registered."
-                  hint="Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard."
-                />
-              ) : (
-                <div className="space-y-3">
-                  {endpoints.map((ep) => (
-                    <EndpointCard
-                      key={ep.id}
-                      endpoint={ep}
-                      isActive={ep.id === activeTunnelWebhookId}
-                      onDelete={onDeleteEndpoint}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
+        {/* Handler coverage (server-rendered slot) — a collapsible chip strip
+            directly under the stat cards it summarises, so the endpoints and
+            the event feed below it get the full width of the page. */}
+        {coverage}
 
-            {/* Event feed */}
-            <section>
-              <div className="mb-3 flex items-center justify-between">
+        {/* Endpoints and the event feed, full width: the feed is the page's
+            primary content and its table needs the room (#103). */}
+        <div className="flex min-w-0 flex-col gap-8">
+          {/* Endpoints */}
+          <section>
+            <div className="mb-3 flex items-start justify-between gap-4">
+              <div>
                 <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                  Event Feed
+                  Endpoints ({endpoints.length})
                 </h2>
-                <span
-                  className="text-xs text-zinc-400"
-                  title={
-                    acceptanceRate === null
-                      ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Sandbox to measure your handler."
-                      : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
-                  }
-                >
-                  {acceptanceRate === null
-                    ? seededSamples > 0
-                      ? `${NO_REAL_DELIVERIES} · ${seededSamples} seeded ${seededSamples === 1 ? "sample" : "samples"}`
-                      : NO_REAL_DELIVERIES
-                    : `${acceptanceRate}% handler acceptance · last ${acceptanceOf} real ${
-                        acceptanceOf === 1 ? "delivery" : "deliveries"
-                      }`}
-                </span>
+                {activeTunnelWebhookId && (
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Active tunnel endpoint is protected and cannot be deleted.
+                  </p>
+                )}
               </div>
-              <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[44rem] text-sm">
-                    <thead>
-                      <tr className="border-b border-zinc-800">
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                          Event type
-                        </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                          Resource ID
-                        </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                          Status
-                        </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                          Retries
-                        </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
-                          Timestamp
-                        </th>
-                        <th className="px-5 py-3.5 text-left font-medium text-zinc-400" />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-800">
-                      {events.length === 0 && (
-                        <EmptyRow
-                          colSpan={6}
-                          message="No events received yet."
-                          hint="Start the tunnel or fire a test event from the Sandbox page."
-                        />
-                      )}
-                      {events.map((event) => (
-                        <tr
-                          key={event.id}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`Inspect ${event.type} event ${event.id}`}
-                          className="cursor-pointer transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
-                          onClick={() => setSelectedId(event.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setSelectedId(event.id);
-                            }
-                          }}
-                        >
-                          <td className="px-5 py-4">
-                            <span className="font-mono text-xs font-medium text-zinc-300">
-                              {event.type}
-                            </span>
-                            {event.verification === "failed" && (
-                              <span
-                                className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
-                                title="The signature did not verify — this payload is forged or was modified in transit."
-                              >
-                                invalid signature
-                              </span>
-                            )}
-                            {event.verification === "verification-pending" && (
-                              <span
-                                className="ml-2 rounded border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
-                                title="Studio could not reach PayPal to verify this delivery. It is held, not rejected — re-verify it from the drawer."
-                              >
-                                verification pending
-                              </span>
-                            )}
-                            {event.status === "BLOCKED" && (
-                              <span
-                                className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                                title="Studio did not forward this delivery to your app."
-                              >
-                                not forwarded
-                              </span>
-                            )}
-                            {event.verification === "polled" && (
-                              <span
-                                className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                                title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
-                              >
-                                polled
-                              </span>
-                            )}
-                            {event.verification === "unverified" &&
-                              !isSyntheticEvent(event.id) && (
-                                <span
-                                  className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
-                                  title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
-                                >
-                                  unverified
-                                </span>
-                              )}
-                          </td>
-                          <td className="px-5 py-4">
-                            <span className="font-mono text-xs text-zinc-400">
-                              {event.resourceId}
-                            </span>
-                          </td>
-                          <td className="px-5 py-4">
-                            <StatusCell status={event.status} />
-                          </td>
-                          <td className="px-5 py-4">
-                            <span
-                              className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
-                            >
-                              {event.retries}
-                            </span>
-                          </td>
-                          <td className="px-5 py-4 text-xs text-zinc-400">
-                            {fmtTimeWithSeconds(event.timestamp)}
-                          </td>
-                          <td className="px-5 py-4">
-                            <span className="text-xs text-zinc-400 group-hover:text-zinc-400">
-                              <IconChevron open={false} />
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Pagination
-                  page={page}
-                  pageSize={pageSize}
-                  total={total}
-                  basePath="/dashboard/webhooks"
-                  label="events"
-                  hint="click an event to inspect payload and delivery history"
-                />
+              <AddEndpointForm />
+            </div>
+            {endpoints.length === 0 ? (
+              <EmptyPanel
+                message="No endpoints registered."
+                hint="Start the tunnel to auto-register one, or add one via the PayPal Developer Dashboard."
+              />
+            ) : (
+              <div className="space-y-3">
+                {endpoints.map((ep) => (
+                  <EndpointCard
+                    key={ep.id}
+                    endpoint={ep}
+                    isActive={ep.id === activeTunnelWebhookId}
+                    onDelete={onDeleteEndpoint}
+                  />
+                ))}
               </div>
-            </section>
-          </div>
+            )}
+          </section>
 
-          {/* Handler coverage (server-rendered slot) — the right rail */}
-          <div className="min-w-0">{coverage}</div>
+          {/* Event feed */}
+          <section>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+                Event Feed
+              </h2>
+              <span
+                className="text-xs text-zinc-400"
+                title={
+                  acceptanceRate === null
+                    ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Sandbox to measure your handler."
+                    : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
+                }
+              >
+                {acceptanceRate === null
+                  ? seededSamples > 0
+                    ? `${NO_REAL_DELIVERIES} · ${seededSamples} seeded ${seededSamples === 1 ? "sample" : "samples"}`
+                    : NO_REAL_DELIVERIES
+                  : `${acceptanceRate}% handler acceptance · last ${acceptanceOf} real ${
+                      acceptanceOf === 1 ? "delivery" : "deliveries"
+                    }`}
+              </span>
+            </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[44rem] text-sm">
+                  <thead>
+                    <tr className="border-b border-zinc-800">
+                      <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                        Event type
+                      </th>
+                      <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                        Resource ID
+                      </th>
+                      <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                        Status
+                      </th>
+                      <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                        Retries
+                      </th>
+                      {/* Reserves the width one full timestamp needs, so
+                            the column never wins the auto-layout squeeze and
+                            wraps "Sep 3, 04:54:26 PM" over three lines. */}
+                      <th className="min-w-[9.5rem] whitespace-nowrap px-5 py-3.5 text-left font-medium text-zinc-400">
+                        Timestamp
+                      </th>
+                      <th className="px-5 py-3.5 text-left font-medium text-zinc-400" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800">
+                    {events.length === 0 && (
+                      <EmptyRow
+                        colSpan={6}
+                        message="No events received yet."
+                        hint="Start the tunnel or fire a test event from the Sandbox page."
+                      />
+                    )}
+                    {events.map((event) => (
+                      <tr
+                        key={event.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Inspect ${event.type} event ${event.id}`}
+                        className="cursor-pointer transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
+                        onClick={() => setSelectedId(event.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedId(event.id);
+                          }
+                        }}
+                      >
+                        <td className="px-5 py-4">
+                          <span className="font-mono text-xs font-medium text-zinc-300">
+                            {event.type}
+                          </span>
+                          {event.verification === "failed" && (
+                            <span
+                              className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
+                              title="The signature did not verify — this payload is forged or was modified in transit."
+                            >
+                              invalid signature
+                            </span>
+                          )}
+                          {event.verification === "verification-pending" && (
+                            <span
+                              className="ml-2 rounded border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
+                              title="Studio could not reach PayPal to verify this delivery. It is held, not rejected — re-verify it from the drawer."
+                            >
+                              verification pending
+                            </span>
+                          )}
+                          {event.status === "BLOCKED" && (
+                            <span
+                              className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                              title="Studio did not forward this delivery to your app."
+                            >
+                              not forwarded
+                            </span>
+                          )}
+                          {event.verification === "polled" && (
+                            <span
+                              className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                              title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
+                            >
+                              polled
+                            </span>
+                          )}
+                          {event.verification === "unverified" &&
+                            !isSyntheticEvent(event.id) && (
+                              <span
+                                className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
+                                title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
+                              >
+                                unverified
+                              </span>
+                            )}
+                        </td>
+                        <td className="px-5 py-4">
+                          {/* Real PayPal resource ids are longer than the
+                                seeded samples; truncate rather than wrap, so
+                                one delivery stays one row. */}
+                          <span
+                            title={event.resourceId}
+                            className="block max-w-[12rem] truncate font-mono text-xs text-zinc-400"
+                          >
+                            {event.resourceId}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4">
+                          <StatusCell status={event.status} />
+                        </td>
+                        <td className="px-5 py-4">
+                          <span
+                            className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
+                          >
+                            {event.retries}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-400">
+                          {fmtTimeWithSeconds(event.timestamp)}
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="text-xs text-zinc-400 group-hover:text-zinc-400">
+                            <IconChevron open={false} />
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                basePath="/dashboard/webhooks"
+                label="events"
+                hint="click an event to inspect payload and delivery history"
+              />
+            </div>
+          </section>
         </div>
       </div>
 
