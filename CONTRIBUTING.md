@@ -6,9 +6,15 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 
 ## Getting started
 
+Studio needs **Node.js 24 (the Active LTS line) and npm 11** — the exact
+version CI runs is in `.nvmrc`, so `nvm use` (or `fnm use`) gives you the same
+runtime and the same bundled npm as every check below. `engines` requires
+`node >=24`: Node 20 went end-of-life in March 2026 and 22 is in maintenance.
+
 ```bash
-git clone <repo-url> && cd studio
-npm install
+git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd studio
+nvm use                  # or: fnm use — installs/selects the version in .nvmrc
+npm install              # must not change package-lock.json
 npm run tunnel:install   # optional — only needed to work on the tunnel feature
 npm run dev          # http://localhost:2999 — works with no credentials
 ```
@@ -22,6 +28,7 @@ Run the same checks CI runs:
 
 ```bash
 npm run format:check      # prettier
+npm run check:docs        # documentation drift (links, env table, placeholders)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npm run test:unit         # Vitest unit suite WITH V8 coverage (coverage/unit)
@@ -69,6 +76,38 @@ covered** by the merged report. The gate reads `git diff <base>...HEAD`,
 intersects the added lines with the lcov `DA:` records, and fails below 80%
 (files with no coverage record are skipped and named). It writes a markdown
 table to the CI step summary and upserts one PR comment.
+
+## Documentation checks
+
+`npm run check:docs` (`scripts/check-docs.mjs`) is the documentation drift
+gate — no network, no crawler, no deployment, just the working tree. It runs
+in the `checks` CI job alongside prettier and eslint, and prints every problem
+as `file:line: message`:
+
+| Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/` and `proxy.ts` has a row in the README Configuration table — and every row is still read                                                                                                                                                                       |
+| `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
+| `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
+| `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
+| `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
+
+So: add an environment variable, document it in the same PR. Rename a
+heading, and every link to it is found for you. `http://localhost:2999/…`
+examples are checked as Studio's own routes; other ports (like the reader's
+`http://localhost:3000/api/webhooks/paypal` handler) and all external URLs are
+left alone on purpose.
+
+In Markdown, a placeholder wrapped in inline code — like `OWNER/REPO` in the
+table above — is a term being discussed and is ignored; the same text inside a
+fenced block is a command a reader would paste, and fails.
+
+Exceptions live in the `ALLOWLIST` object at the top of the script and each
+one carries a `why`: platform-provided variables (`GITHUB_*`, `NODE_ENV`) are
+not Studio settings, and the `<your-repo-url>` fallback the landing page
+renders is product copy. Adding an entry is a normal review conversation;
+silently skipping a file is not. When an exception stops matching anything,
+the script says so as a `! stale allowlist` warning — delete the entry.
 
 ## Guidelines
 

@@ -95,8 +95,8 @@ function json(
 /**
  * A delay on the FAKE clock — only ever awaited under vi.useFakeTimers().
  *
- * Executor form on purpose: `Promise.withResolvers` is Node 22+, and this
- * repo runs on Node 20 (`engines`, and the CI runner). Same below.
+ * Executor form, which reads fine here and needs nothing from the runtime.
+ * (`Promise.withResolvers` is available too — the repo pins Node 24.)
  */
 function fakeDelay(ms: number): Promise<void> {
   return new Promise((resolve) => {

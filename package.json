@@ -5,8 +5,10 @@
   "description": "Local developer dashboard for your PayPal integration — inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=24",
+    "npm": ">=11"
   },
+  "packageManager": "npm@11.19.0",
   "scripts": {
     "dev": "next dev -p 2999 -H 127.0.0.1",
     "build": "next build",
@@ -23,6 +25,7 @@
     "coverage:gate": "node scripts/coverage-gate.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:docs": "node scripts/check-docs.mjs",
     "prepare": "husky",
     "postinstall": "node scripts/postinstall.cjs",
     "tunnel:install": "node scripts/postinstall.cjs --install",
@@ -50,7 +53,7 @@
   "devDependencies": {
     "@playwright/test": "^1.62.1",
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "4.1.11",
