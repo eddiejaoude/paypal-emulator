@@ -107,7 +107,9 @@ test.describe("Webhook receive route", () => {
     });
 
     await page.goto("/dashboard/webhooks");
-    const row = page.getByRole("button", {
+    // #102: the feed row is a focusable row with an accessible name, not a
+    // <tr role="button">.
+    const row = page.getByRole("row", {
       name: new RegExp(transmissionId),
     });
     await expect(row).toBeVisible();

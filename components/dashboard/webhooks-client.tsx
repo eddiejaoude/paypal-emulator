@@ -30,6 +30,7 @@ import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
+import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 
 /**
  * Synthetic events — seeded samples and emulator/simulator deliveries — are
@@ -1253,98 +1254,93 @@ export function WebhooksClient({
                         hint="Start the tunnel or fire a test event from the Sandbox page."
                       />
                     )}
-                    {events.map((event) => (
-                      <tr
-                        key={event.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Inspect ${event.type} event ${event.id}`}
-                        className="cursor-pointer transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
-                        onClick={() => setSelectedId(event.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelectedId(event.id);
-                          }
-                        }}
-                      >
-                        <td className="px-5 py-4">
-                          <span className="font-mono text-xs font-medium text-zinc-300">
-                            {event.type}
-                          </span>
-                          {event.verification === "failed" && (
-                            <span
-                              className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
-                              title="The signature did not verify — this payload is forged or was modified in transit."
-                            >
-                              invalid signature
+                    <RovingRowsProvider count={events.length}>
+                      {events.map((event, i) => (
+                        <RovingRow
+                          key={event.id}
+                          index={i}
+                          onOpen={() => setSelectedId(event.id)}
+                          label={`Inspect ${event.type} event ${event.id}`}
+                          className="transition-colors hover:bg-zinc-800/60 focus-visible:bg-zinc-800/60"
+                        >
+                          <td className="px-5 py-4">
+                            <span className="font-mono text-xs font-medium text-zinc-300">
+                              {event.type}
                             </span>
-                          )}
-                          {event.verification === "verification-pending" && (
-                            <span
-                              className="ml-2 rounded border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
-                              title="Studio could not reach PayPal to verify this delivery. It is held, not rejected — re-verify it from the drawer."
-                            >
-                              verification pending
-                            </span>
-                          )}
-                          {event.status === "BLOCKED" && (
-                            <span
-                              className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                              title="Studio did not forward this delivery to your app."
-                            >
-                              not forwarded
-                            </span>
-                          )}
-                          {event.verification === "polled" && (
-                            <span
-                              className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                              title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
-                            >
-                              polled
-                            </span>
-                          )}
-                          {event.verification === "unverified" &&
-                            !isSyntheticEvent(event.id) && (
+                            {event.verification === "failed" && (
                               <span
-                                className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
-                                title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
+                                className="ml-2 rounded border border-red-900 bg-red-950/40 px-1.5 py-0.5 text-[10px] font-medium text-red-400"
+                                title="The signature did not verify — this payload is forged or was modified in transit."
                               >
-                                unverified
+                                invalid signature
                               </span>
                             )}
-                        </td>
-                        <td className="px-5 py-4">
-                          {/* Real PayPal resource ids are longer than the
+                            {event.verification === "verification-pending" && (
+                              <span
+                                className="ml-2 rounded border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
+                                title="Studio could not reach PayPal to verify this delivery. It is held, not rejected — re-verify it from the drawer."
+                              >
+                                verification pending
+                              </span>
+                            )}
+                            {event.status === "BLOCKED" && (
+                              <span
+                                className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                                title="Studio did not forward this delivery to your app."
+                              >
+                                not forwarded
+                              </span>
+                            )}
+                            {event.verification === "polled" && (
+                              <span
+                                className="ml-2 rounded border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
+                                title="Fetched from PayPal's webhook-events API (poll mode) — authentic by provenance, but no delivery signature exists."
+                              >
+                                polled
+                              </span>
+                            )}
+                            {event.verification === "unverified" &&
+                              !isSyntheticEvent(event.id) && (
+                                <span
+                                  className="ml-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
+                                  title="Signature not checked — Studio needs credentials and an active tunnel-registered webhook to verify."
+                                >
+                                  unverified
+                                </span>
+                              )}
+                          </td>
+                          <td className="px-5 py-4">
+                            {/* Real PayPal resource ids are longer than the
                                 seeded samples; truncate rather than wrap, so
                                 one delivery stays one row. */}
-                          <span
-                            title={event.resourceId}
-                            className="block max-w-[12rem] truncate font-mono text-xs text-zinc-400"
-                          >
-                            {event.resourceId}
-                          </span>
-                        </td>
-                        <td className="px-5 py-4">
-                          <StatusCell status={event.status} />
-                        </td>
-                        <td className="px-5 py-4">
-                          <span
-                            className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
-                          >
-                            {event.retries}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-400">
-                          {fmtTimeWithSeconds(event.timestamp)}
-                        </td>
-                        <td className="px-5 py-4">
-                          <span className="text-xs text-zinc-400 group-hover:text-zinc-400">
-                            <IconChevron open={false} />
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                            <span
+                              title={event.resourceId}
+                              className="block max-w-[12rem] truncate font-mono text-xs text-zinc-400"
+                            >
+                              {event.resourceId}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <StatusCell status={event.status} />
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className={`font-mono text-xs ${event.retries > 0 ? "text-amber-400" : "text-zinc-400"}`}
+                            >
+                              {event.retries}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-400">
+                            {fmtTimeWithSeconds(event.timestamp)}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="text-xs text-zinc-400 group-hover:text-zinc-400">
+                              <IconChevron open={false} />
+                            </span>
+                          </td>
+                        </RovingRow>
+                      ))}
+                    </RovingRowsProvider>
                   </tbody>
                 </table>
               </div>

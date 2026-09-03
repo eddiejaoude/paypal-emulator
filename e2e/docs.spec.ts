@@ -10,6 +10,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs", "PayPal Studio"],
   ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
+  ["/docs/keyboard", "Keyboard shortcuts"],
   ["/docs/emulator", "Orders & payments"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],

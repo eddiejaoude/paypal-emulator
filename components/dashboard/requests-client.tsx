@@ -8,6 +8,7 @@ import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
@@ -156,101 +157,108 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                 hint="Point your app's PAYPAL_API_BASE at /api/paypal and every call lands here."
               />
             )}
-            {logs.map((log) => {
-              const isOpen = expandedId === log.id;
-              return (
-                <Fragment key={log.id}>
-                  <tr
-                    className={`cursor-pointer transition-colors ${
-                      isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
-                    }`}
-                    onClick={() =>
-                      setExpandedId((prev) => (prev === log.id ? null : log.id))
-                    }
-                  >
-                    <td className="px-3 py-3.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExpandedId((prev) =>
-                            prev === log.id ? null : log.id,
-                          );
-                        }}
-                        aria-expanded={isOpen}
-                        aria-label={`${isOpen ? "Collapse" : "Expand"} request ${log.method} ${log.path}`}
-                        className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
-                      >
-                        <IconChevron open={isOpen} />
-                      </button>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span
-                        className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[log.method] ?? "bg-zinc-800 text-zinc-300"}`}
-                      >
-                        {log.method}
-                      </span>
-                      <span className="font-mono text-xs text-zinc-300">
-                        {log.path}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span
-                        className={`font-mono text-xs font-semibold ${log.status === 0 ? "text-red-400" : httpStatusClass(log.status)}`}
-                      >
-                        {log.status === 0 ? "network error" : log.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 text-right font-mono text-xs text-zinc-400">
-                      {log.durationMs}ms
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <span
-                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[log.target] ?? TARGET_STYLES.emulator}`}
-                      >
-                        {log.target}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-400">
-                      {log.debugId ?? "—"}
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-zinc-400">
-                      {fmtTimeWithSeconds(log.createdAt)}
-                    </td>
-                  </tr>
-                  {isOpen && (
-                    <tr className="bg-zinc-900/80">
-                      <td colSpan={7} className="p-0">
-                        <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3">
-                          <section>
-                            <div className="mb-1.5 flex items-center justify-between">
-                              <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                                Request headers{" "}
-                                <span className="normal-case tracking-normal text-zinc-400">
-                                  (credentials redacted)
-                                </span>
-                              </p>
-                              <CopyButton
-                                text={curlFor(log)}
-                                label="Copy as curl"
-                              />
-                            </div>
-                            <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
-                              {Object.entries(log.requestHeaders)
-                                .map(([k, v]) => `${k}: ${v}`)
-                                .join("\n") || "(none)"}
-                            </pre>
-                          </section>
-                          <Body title="Request body" text={log.requestBody} />
-                          <Body title="Response body" text={log.responseBody} />
-                          <ErrorExplainer log={log} />
-                        </div>
+            <RovingRowsProvider count={logs.length}>
+              {logs.map((log, i) => {
+                const isOpen = expandedId === log.id;
+                const toggle = () =>
+                  setExpandedId((prev) => (prev === log.id ? null : log.id));
+                return (
+                  <Fragment key={log.id}>
+                    <RovingRow
+                      index={i}
+                      onOpen={toggle}
+                      label={`${log.method} ${log.path}`}
+                      className={`transition-colors ${
+                        isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
+                      }`}
+                    >
+                      <td className="px-3 py-3.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedId((prev) =>
+                              prev === log.id ? null : log.id,
+                            );
+                          }}
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? "Collapse" : "Expand"} request ${log.method} ${log.path}`}
+                          className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
+                        >
+                          <IconChevron open={isOpen} />
+                        </button>
                       </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`mr-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${METHOD_STYLES[log.method] ?? "bg-zinc-800 text-zinc-300"}`}
+                        >
+                          {log.method}
+                        </span>
+                        <span className="font-mono text-xs text-zinc-300">
+                          {log.path}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`font-mono text-xs font-semibold ${log.status === 0 ? "text-red-400" : httpStatusClass(log.status)}`}
+                        >
+                          {log.status === 0 ? "network error" : log.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono text-xs text-zinc-400">
+                        {log.durationMs}ms
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${TARGET_STYLES[log.target] ?? TARGET_STYLES.emulator}`}
+                        >
+                          {log.target}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-400">
+                        {log.debugId ?? "—"}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-zinc-400">
+                        {fmtTimeWithSeconds(log.createdAt)}
+                      </td>
+                    </RovingRow>
+                    {isOpen && (
+                      <tr className="bg-zinc-900/80">
+                        <td colSpan={7} className="p-0">
+                          <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3">
+                            <section>
+                              <div className="mb-1.5 flex items-center justify-between">
+                                <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+                                  Request headers{" "}
+                                  <span className="normal-case tracking-normal text-zinc-400">
+                                    (credentials redacted)
+                                  </span>
+                                </p>
+                                <CopyButton
+                                  text={curlFor(log)}
+                                  label="Copy as curl"
+                                />
+                              </div>
+                              <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
+                                {Object.entries(log.requestHeaders)
+                                  .map(([k, v]) => `${k}: ${v}`)
+                                  .join("\n") || "(none)"}
+                              </pre>
+                            </section>
+                            <Body title="Request body" text={log.requestBody} />
+                            <Body
+                              title="Response body"
+                              text={log.responseBody}
+                            />
+                            <ErrorExplainer log={log} />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </RovingRowsProvider>
           </tbody>
         </table>
       </div>

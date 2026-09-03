@@ -92,7 +92,7 @@ test.describe("Trial cycles", () => {
     await page.goto("/dashboard/webhooks");
     await expect(
       page
-        .getByRole("button", { name: /Inspect PAYMENT\.SALE\.COMPLETED/ })
+        .getByRole("row", { name: /Inspect PAYMENT\.SALE\.COMPLETED/ })
         .first(),
     ).toBeVisible();
   });
@@ -299,7 +299,7 @@ test.describe("Subscription revise (plan change)", () => {
     await page.goto("/dashboard/webhooks");
     await expect(
       page
-        .getByRole("button", { name: /Inspect BILLING\.SUBSCRIPTION\.UPDATED/ })
+        .getByRole("row", { name: /Inspect BILLING\.SUBSCRIPTION\.UPDATED/ })
         .first(),
     ).toBeVisible();
   });
@@ -365,7 +365,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     await page.goto("/dashboard/webhooks");
     await expect(
       page
-        .getByRole("button", { name: /Inspect PAYMENT\.CAPTURE\.PENDING/ })
+        .getByRole("row", { name: /Inspect PAYMENT\.CAPTURE\.PENDING/ })
         .first(),
     ).toBeVisible();
   });

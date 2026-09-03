@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { PAGE_SEARCH_ATTR } from "@/lib/use-key-sequence";
 
 interface Props {
   initialQ: string;
@@ -61,6 +62,8 @@ export function PaymentsFilter({ initialQ, initialFrom, initialTo }: Props) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Payment ID, customer email, or name…"
           className={INPUT}
+          // `/` from anywhere on the page focuses this box (#102).
+          {...{ [PAGE_SEARCH_ATTR]: "" }}
         />
       </div>
       <div className="flex flex-col gap-1">

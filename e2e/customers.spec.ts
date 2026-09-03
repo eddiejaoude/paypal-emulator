@@ -15,9 +15,10 @@ test.describe("Customers", () => {
     page,
   }) => {
     await page.goto("/dashboard/customers");
-    const row = page.getByRole("link", {
+    // #24: the row is a focusable row with an accessible name, not a
+    // <tr role="link">; the real link is the email cell inside it.
+    const row = page.getByRole("row", {
       name: "Open customer sarah.chen@email.com",
-      exact: true,
     });
     await row.focus();
     await page.keyboard.press("Enter");

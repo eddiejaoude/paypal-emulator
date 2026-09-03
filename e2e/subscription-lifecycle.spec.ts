@@ -225,7 +225,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     await page.goto("/dashboard/webhooks");
     await expect(
       page
-        .getByRole("button", {
+        .getByRole("row", {
           name: /Inspect BILLING\.SUBSCRIPTION\.SUSPENDED/,
         })
         .first(),
@@ -295,7 +295,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     await page.goto("/dashboard/webhooks");
     await expect(
       page
-        .getByRole("button", { name: /Inspect BILLING\.SUBSCRIPTION\.EXPIRED/ })
+        .getByRole("row", { name: /Inspect BILLING\.SUBSCRIPTION\.EXPIRED/ })
         .first(),
     ).toBeVisible();
   });
