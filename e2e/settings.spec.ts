@@ -17,6 +17,34 @@ test.describe("Settings & subscriptions pages", () => {
     ).toBeVisible();
   });
 
+  // The suite's Studio runs with PAYPAL_ENVIRONMENT=offline, which is exactly
+  // the value getEnvironment() cannot represent — so this is the case where a
+  // resolved-value display would silently print "sandbox" instead.
+  test("settings reports the process's PAYPAL_ENVIRONMENT verbatim", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+
+    const envRow = page.locator('[data-credential="PAYPAL_ENVIRONMENT"]');
+    await expect(envRow.getByText("offline", { exact: true })).toBeVisible();
+    await expect(envRow.getByText("sandbox", { exact: true })).toHaveCount(0);
+    // The resolved behaviour belongs in the note, not in the value
+    await expect(envRow).toContainText("the built-in emulator at");
+
+    // The shareable snapshot must be paste-accurate, not the routed value.
+    // Scoped to the snapshot block: the sidebar's lock tooltip names the
+    // variable too.
+    const snapshot = page
+      .locator("pre")
+      .filter({ hasText: "PAYPAL_ENVIRONMENT=" });
+    await expect(snapshot).toContainText("PAYPAL_ENVIRONMENT=offline");
+    await expect(snapshot).not.toContainText("PAYPAL_ENVIRONMENT=sandbox");
+
+    await expect(
+      page.getByText(/Read from the current process environment/),
+    ).toBeVisible();
+  });
+
   test("subscriptions page lists seeded plans and subscribers", async ({
     page,
   }) => {

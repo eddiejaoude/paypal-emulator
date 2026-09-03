@@ -4,12 +4,13 @@ import {
   hasSecret,
   getMaskedClientId,
   getMaskedSecret,
-  getEnvironment,
+  getRawEnvironmentSetting,
   getMode,
   getApiBase,
   getClientId,
   getForwardUrl,
   hasForwardUrl,
+  type StudioMode,
 } from "@/lib/env";
 import { CopyButton } from "@/components/dashboard/settings-copy";
 import { ResetButton } from "@/components/dashboard/settings-reset";
@@ -87,7 +88,10 @@ function CredentialRow({
   neutralWhenMissing?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-zinc-800 px-4 py-3.5 last:border-0">
+    <div
+      data-credential={label}
+      className="flex items-center justify-between gap-4 border-b border-zinc-800 px-4 py-3.5 last:border-0"
+    >
       <div className="min-w-0">
         <p className="font-mono text-xs font-medium text-zinc-400">{label}</p>
         {note && <p className="mt-0.5 text-xs text-zinc-500">{note}</p>}
@@ -115,6 +119,46 @@ function CredentialRow({
   );
 }
 
+/**
+ * What the literal PAYPAL_ENVIRONMENT value means at runtime.
+ *
+ * The row prints the raw value, so the resolved behaviour has to sit next to
+ * it: `offline` is not a value the PayPal client can target (it pins the
+ * built-in emulator), and anything unset or unrecognised falls back to sandbox
+ * rather than failing.
+ *
+ * The mode resolver gets the last word, so the note has to defer to it too:
+ * without credentials there is nothing to call, and loading sample data parks
+ * Studio offline even when credentials are present. Announcing "real money"
+ * while every request goes to the emulator would be the same class of lie this
+ * row exists to remove — and would contradict the Mode card above it.
+ */
+function environmentNote(
+  raw: string | null,
+  mode: StudioMode,
+  apiBase: string,
+  credentialsOk: boolean,
+): string {
+  if (raw === "offline") return `Offline → the built-in emulator at ${apiBase}`;
+
+  const target =
+    raw === null
+      ? "Unset → sandbox"
+      : raw === "sandbox"
+        ? "PayPal's sandbox"
+        : raw === "live"
+          ? "PayPal live (real money)"
+          : "Not a recognised value → sandbox";
+
+  if (mode === "offline") {
+    const why = credentialsOk
+      ? "sample data is loaded"
+      : "no credentials are set";
+    return `${target} — but ${why}, so Studio is offline: emulator at ${apiBase}`;
+  }
+  return `${target}. API base: ${apiBase}`;
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default async function SettingsPage() {
@@ -127,7 +171,7 @@ export default async function SettingsPage() {
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const credentialsOk = hasCredentials();
-  const environment = getEnvironment();
+  const rawEnvironment = getRawEnvironmentSetting();
   const mode = await getMode();
   const apiBase = await getApiBase();
   const maskedId = getMaskedClientId();
@@ -139,7 +183,7 @@ export default async function SettingsPage() {
   const envSnapshot = [
     `PAYPAL_CLIENT_ID=${maskedId || "<not set>"}`,
     `PAYPAL_CLIENT_SECRET=${maskedSecret || "<not set>"}`,
-    `PAYPAL_ENVIRONMENT=${environment}`,
+    `PAYPAL_ENVIRONMENT=${rawEnvironment ?? "<not set>"}`,
     `STUDIO_FORWARD_URL=${forwardUrl || "<not set — optional>"}`,
   ].join("\n");
 
@@ -306,7 +350,7 @@ export default async function SettingsPage() {
           <section>
             <SectionLabel
               title="Credentials"
-              description="Read from .env.local — restart the dev server after any changes."
+              description="Read from the current process environment — restart the dev server after any changes."
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
               <CredentialRow
@@ -325,9 +369,15 @@ export default async function SettingsPage() {
               />
               <CredentialRow
                 label="PAYPAL_ENVIRONMENT"
-                value={environment}
-                configured
-                note={`API base: ${apiBase}`}
+                value={rawEnvironment ?? "<not set>"}
+                configured={rawEnvironment !== null}
+                note={environmentNote(
+                  rawEnvironment,
+                  mode,
+                  apiBase,
+                  credentialsOk,
+                )}
+                neutralWhenMissing
               />
               <CredentialRow
                 label="STUDIO_FORWARD_URL"
