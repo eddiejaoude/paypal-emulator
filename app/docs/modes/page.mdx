@@ -2,11 +2,31 @@
 
 Studio runs in one of three modes, and the whole UI is honest about which one you're in — the environment badge, sync chip, and per-page banners always agree.
 
-| Mode                 | When                                                                | What it means                                                                                  |
-| -------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **Offline** (violet) | No credentials, `PAYPAL_ENVIRONMENT=offline`, or sample data loaded | The emulator serves everything; sample data fills every page; no network calls to PayPal, ever |
-| **Sandbox** (green)  | Credentials set, `PAYPAL_ENVIRONMENT=sandbox` (the default)         | Real API calls against PayPal's sandbox — simulated money                                      |
-| **Live** (red)       | Credentials set, `PAYPAL_ENVIRONMENT=live`                          | Real money moves. Live is always styled as the dangerous mode — never reassuring green         |
+| Mode                 | When                                                                | What it means                                                                                                |
+| -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Offline** (violet) | No credentials, `PAYPAL_ENVIRONMENT=offline`, or sample data loaded | The emulator serves everything; sample data fills every page; no PayPal account and no calls to PayPal, ever |
+| **Sandbox** (green)  | Credentials set, `PAYPAL_ENVIRONMENT=sandbox` (the default)         | Real API calls against PayPal's sandbox — simulated money                                                    |
+| **Live** (red)       | Credentials set, `PAYPAL_ENVIRONMENT=live`                          | Real money moves. Live is always styled as the dangerous mode — never reassuring green                       |
+
+## What leaves your machine
+
+Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service behind it: no Studio account, no backend, no telemetry. What talks to the outside world is decided entirely by the mode you are in, and by whether you started a tunnel or poll mode.
+
+| Where you are                | Talks to                                   | What crosses the wire                                                                                                           |
+| ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Offline**                  | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
+| **Sandbox**                  | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token — like any integration                      |
+| **Live**                     | PayPal (`api-m.paypal.com`)                | The same, against your real account. Writes additionally require `STUDIO_ALLOW_LIVE=true`                                       |
+| **Tunnel** (sandbox/live)    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
+| **Poll mode** (sandbox/live) | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s) — outbound only, no public URL                   |
+
+And in **every** mode:
+
+- **The database is local.** One SQLite file per environment in the data dir — no external database, no cloud sync. **One database file per environment**, below, covers how switching modes moves between them.
+- **Credentials stay in `.env.local`.** They are read server-side only, never rendered to the browser unmasked, and never sent anywhere except to PayPal's API to mint a token.
+- **Nothing is deployed.** Studio is the process you started. The only surface ever reachable from the internet is a single webhook route, and only while a tunnel is running — the [tunnel host gate](/docs/webhooks) rejects everything else with an empty 404.
+
+The threat model behind these statements is [SECURITY.md](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/SECURITY.md) in the repository.
 
 ## Configuration
 

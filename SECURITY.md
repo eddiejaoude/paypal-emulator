@@ -8,8 +8,10 @@ default branch receives security fixes. There are no maintained LTS branches
 
 ## Threat model
 
-PayPal Studio is a **local-only developer tool**. Understanding what it does
-and doesn't expose helps you judge what matters:
+PayPal Studio is a **developer tool that runs on your machine**. There is no
+hosted service behind it: no Studio account, no backend, no telemetry. What it
+does and does not send anywhere is scoped by mode — see "What leaves your
+machine, by mode" below. Understanding both helps you judge what matters:
 
 - **Studio has no authentication.** It is designed to run on `localhost` only
   and must never be deployed to a public host. Anyone who can reach the
@@ -160,9 +162,29 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   without a preflight that Studio's CORS-header-free answer fails.
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
-- **Local data lives in `.studio/events.db`** (SQLite). Treat it like any
-  other local dev data — it can contain real sandbox/live transaction
-  metadata after a sync.
+- **Local data lives in the data directory** — one SQLite file per
+  environment (`.studio/offline.db`, `.studio/sandbox.db`,
+  `.studio/live.db`). This is the case in every mode; there is no external
+  database and nothing is synced to a cloud. Treat the files like any other
+  local dev data — they can contain real sandbox or live transaction metadata
+  after a sync.
+
+## What leaves your machine, by mode
+
+"Local" is a claim worth being precise about, because it is only
+unconditionally true of offline mode:
+
+| Where you are                | Talks to                                   | What crosses the wire                                                                                                           |
+| ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Offline**                  | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
+| **Sandbox**                  | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token                                             |
+| **Live**                     | PayPal (`api-m.paypal.com`)                | The same, against your real account, with writes gated on `STUDIO_ALLOW_LIVE`                                                   |
+| **Tunnel** (sandbox/live)    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
+| **Poll mode** (sandbox/live) | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` — outbound only, no public URL                                 |
+
+In every mode the database is local, credentials are read server-side only and
+sent nowhere but PayPal's API, and nothing is deployed. The same table is in
+the app at `/docs/modes`, and the wording is deliberately identical.
 
 ## Test seams in the verification path
 

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
+import { LANDING_CARDS } from "@/lib/features";
 
 export const metadata: Metadata = {
   title:
@@ -31,54 +32,41 @@ const STATS: Array<{ value: string; label: string }> = [
   { value: "0", label: "credentials to start building" },
   { value: "7", label: "failure scenarios on demand" },
   { value: "1", label: "env var from emulator to sandbox" },
-  { value: "100%", label: "local — data stays on your machine" },
+  { value: "SQLite", label: "local database, in every mode" },
 ];
 
-const FEATURES: Array<{ title: string; desc: string; href: string }> = [
+/**
+ * What actually leaves your machine, per mode. The stats strip used to claim
+ * "100% local — data stays on your machine" unconditionally, which is only
+ * true of offline mode: sandbox and live send API data to PayPal, the tunnel
+ * routes webhook traffic through Cloudflare, and poll mode calls PayPal on an
+ * interval. What holds in every mode is that the database is local — so that
+ * is the part the stat claims, and the per-mode detail is stated here rather
+ * than left to the reader.
+ *
+ * The wording is kept in step with /docs/modes, the README, and SECURITY.md,
+ * so the four surfaces can be diffed by eye.
+ */
+const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
-    title: "Stateful PayPal emulator",
-    desc: "Orders v2 end-to-end — create, buyer approve, capture, refund — with production's real guards: capture an unapproved order and get the same 422 PayPal sends.",
-    href: "/docs/emulator",
+    mode: "Offline",
+    detail:
+      "No PayPal account and no calls to PayPal — the emulator answers on your machine.",
   },
   {
-    title: "Failure simulation",
-    desc: "Magic amounts make the unhappy path deterministic: end an amount in .19 for a decline, .29 for a rate limit, .79 for a dispute. Rehearse recovery before production finds it.",
-    href: "/docs/failure-simulation",
+    mode: "Sandbox & live",
+    detail:
+      "Your API calls go to PayPal, like any integration. Poll mode calls PayPal on an interval.",
   },
   {
-    title: "Subscription time-travel",
-    desc: "Renew now, renew ×3, fail a payment, end a trial, change plans — the lifecycle events production only produces on real calendar time, in one click.",
-    href: "/docs/subscriptions",
+    mode: "Tunnel",
+    detail:
+      "Webhook traffic reaches you through a Cloudflare tunnel — one route, and only while it runs.",
   },
   {
-    title: "Webhooks without a deploy",
-    desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall. Verified deliveries reach your handler, forged ones never do, and an event Studio couldn't check is held for redelivery rather than lost.",
-    href: "/docs/webhooks",
-  },
-  {
-    title: "Real signature verification",
-    desc: "Every offline delivery is HMAC-signed and the emulator recomputes it on verify — tamper with a payload and get FAILURE, exactly like production.",
-    href: "/docs/webhooks",
-  },
-  {
-    title: "Recording API proxy",
-    desc: "One base URL that forwards to the emulator offline and to real PayPal with credentials — while logging every call: status, latency, bodies, debug_id.",
-    href: "/docs/api-proxy",
-  },
-  {
-    title: "Journeys",
-    desc: "One click generates a coherent story — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
-    href: "/docs/journeys",
-  },
-  {
-    title: "Catalog-as-code",
-    desc: "Products and plans defined in a TypeScript file, then diffed and applied like a migration — offline or against the real sandbox.",
-    href: "/docs/catalog",
-  },
-  {
-    title: "Idempotency, disputes & more",
-    desc: "PayPal-Request-Id honoured like production, authorize → capture → void, a disputes surface, and a dashboard over all of it — synced into local SQLite.",
-    href: "/docs",
+    mode: "Every mode",
+    detail:
+      "The database is a local SQLite file, and credentials stay in your .env.local.",
   },
 ];
 
@@ -240,17 +228,61 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Features */}
+        {/* What leaves your machine — the honest version of the old "100%
+            local" stat, sitting with the diagram it qualifies. */}
         <section className="pt-20">
           <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
-            The hard parts, handled
+            What leaves your machine
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
-            The happy path is the easy part of a payments integration. Studio is
-            built around everything else.
+            Studio runs on your machine and binds to{" "}
+            <code className="font-mono text-zinc-300">127.0.0.1</code>. What
+            talks to the outside world depends on the mode you are in — and
+            nothing but PayPal and the tunnel you start ever does.
           </p>
+          <dl className="mt-6 grid gap-px overflow-hidden rounded-xl border border-zinc-800 bg-zinc-800 sm:grid-cols-2">
+            {DATA_FLOW.map((d) => (
+              <div key={d.mode} className="bg-zinc-950 p-5">
+                <dt className="text-sm font-medium text-zinc-100">{d.mode}</dt>
+                <dd className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  {d.detail}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 text-xs text-zinc-400">
+            <Link
+              href="/docs/modes"
+              className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-100"
+            >
+              Modes, in detail →
+            </Link>
+          </p>
+        </section>
+
+        {/* Features */}
+        <section className="pt-20">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+            <div>
+              <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+                The hard parts, handled
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
+                The happy path is the easy part of a payments integration.
+                Studio is built around everything else.
+              </p>
+            </div>
+            {/* The grid is a curated nine; everything Studio ships is one
+                click away in the matrix, which renders from the same list. */}
+            <Link
+              href="/docs/features"
+              className="text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100"
+            >
+              View all features →
+            </Link>
+          </div>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map((f) => (
+            {LANDING_CARDS.map((f) => (
               <Link
                 key={f.title}
                 href={f.href}

@@ -1,0 +1,18 @@
+import { FeatureMatrix } from "@/components/docs/feature-matrix";
+
+# Every feature
+
+The landing page shows nine cards, because a homepage that lists everything sells nothing. This is the complete inventory: what Studio ships today, one row per capability, with the page that covers it.
+
+Both surfaces render from one list — `lib/features.ts`. The homepage's cards are the entries in that list marked as highlights, so a feature can never appear there and be missing here. Adding a feature means adding a row.
+
+<FeatureMatrix />
+
+## What Studio does not do
+
+Named, so the matrix above can be read as exhaustive:
+
+- **No hosted service.** There is no Studio account, no backend, and no telemetry. Studio is a Next.js app you run, with a SQLite file next to it.
+- **No stored card data.** Buyer approval offline is a page that flips a state machine, and with credentials it is PayPal's own checkout. A raw card number or CVV crossing the recording proxy is masked before the call is written to the log.
+- **No production dashboard.** Live mode exists for reading your account and is double-gated for writes ([modes](/docs/modes)); Studio is a development tool, not an ops console.
+- **No PayPal APIs beyond these.** The emulator covers Orders v2, Billing (products, plans, subscriptions) v1, Customer Disputes v1, webhook management and verification, and OAuth. Payouts, Invoicing, and Vault are not emulated — though the [recording proxy](/docs/api-proxy) forwards and records calls to any PayPal endpoint once you have credentials.

@@ -335,7 +335,9 @@ function Step2({
       </div>
 
       <p className="text-xs text-zinc-500">
-        These are only used locally. They&apos;ll never leave your machine.
+        These are read server-side only and stay in your{" "}
+        <code className="font-mono">.env.local</code> — they are sent nowhere
+        except PayPal&apos;s own API, to mint a token.
       </p>
     </div>
   );
