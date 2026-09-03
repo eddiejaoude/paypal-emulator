@@ -89,6 +89,18 @@
  * The `~<n>` tail appears only on a collision, so an ordinary row's key is a
  * pure function of that row alone and cannot be disturbed by its neighbours.
  *
+ * ── Raw dates in the key, UTC dates in the row ──────────────────────────────
+ *
+ * `transaction_initiation_date` is reported "in the time zone of the
+ * account", so one instant reaches Studio as `…T10:00:00+05:30` from one
+ * account and `…T04:30:00Z` from another. Rows are STORED normalised to UTC
+ * (toUtcIso below) because the store orders and date-filters them
+ * lexicographically — but the key tuple hashes the RAW string PayPal sent,
+ * so no row key (and no saved `/dashboard/payments/<key>` link) moves
+ * because Studio started normalising. The two travel together:
+ * `UnkeyedTransaction.initiationDateRaw` carries the raw string beside the
+ * normalised `createdAt`.
+ *
  * An Orders v2 order needs none of this: its id is a unique PayPal resource
  * id, so its row key is simply that id (see orderRowKey).
  */
@@ -105,6 +117,26 @@ const FIELD = "\u001f";
 const ABSENT = "NA";
 
 /**
+ * A reporting timestamp as the store keeps it: UTC, ISO 8601, milliseconds
+ * always present (`2026-08-01T10:00:00.000Z`).
+ *
+ * Transaction Search reports `transaction_initiation_date` "in the time zone
+ * of the account", and the store orders by and date-filters on that column as
+ * TEXT — so `2026-08-01T10:00:00+05:30` would sort after a later UTC instant
+ * and fall outside a range it belongs to. One fixed-width UTC form makes the
+ * string comparison agree with the instant it represents; the constant width
+ * matters too, because `…:59Z` and `…:59.999Z` do not compare as their
+ * instants would.
+ *
+ * Anything Date cannot parse is passed through untouched: a value PayPal sent
+ * is better shown as-is than replaced by "Invalid Date".
+ */
+export function toUtcIso(value: string): string {
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? value : new Date(ms).toISOString();
+}
+
+/**
  * The immutable fields that identify a Transaction Search row. Every one is a
  * documented field of `transaction_info` that PayPal does not restate once
  * the row exists — see the module comment for why the mutable ones are out.
@@ -118,7 +150,11 @@ export interface TransactionIdentity {
    * T0107 Payment fee, T1107 Payment refund, …).
    */
   eventCode?: string;
-  /** `transaction_info.transaction_initiation_date`. */
+  /**
+   * `transaction_info.transaction_initiation_date`, RAW — exactly the string
+   * PayPal sent, offset and all. Normalising it here would move every
+   * existing row key; see the module comment.
+   */
   initiationDate?: string;
   /** `transaction_info.paypal_reference_id` — "Cannot be altered." */
   referenceId?: string;
@@ -202,16 +238,24 @@ export function orderRowKey(orderId: string): string {
   return orderId;
 }
 
-/** The identity fields, pulled off a mapped reporting row. */
+/**
+ * The identity fields, pulled off a mapped reporting row.
+ *
+ * `initiationDateRaw` is the un-normalised `transaction_initiation_date` when
+ * the caller has it; `createdAt` is the normalised form the row is stored
+ * with, and only stands in for rows authored without a raw one (samples,
+ * fixtures — already UTC, so the two agree).
+ */
 function identityOf(
   transaction: Omit<PaymentTransaction, "id">,
+  initiationDateRaw?: string,
 ): TransactionIdentity {
   return {
     transactionId: transaction.transactionId,
     eventCode: transaction.eventCode,
-    // createdAt carries transaction_initiation_date; updatedAt is deliberately
-    // absent — it is the field PayPal restates on every change.
-    initiationDate: transaction.createdAt,
+    // transaction_initiation_date, raw; updatedAt is deliberately absent —
+    // it is the field PayPal restates on every change.
+    initiationDate: initiationDateRaw ?? transaction.createdAt,
     referenceId: transaction.paypalReferenceId,
     referenceType: transaction.paypalReferenceType,
   };
@@ -256,6 +300,13 @@ export interface UnkeyedTransaction extends Omit<PaymentTransaction, "id"> {
    * stripped from the keyed row; it must not reach storage.
    */
   sourceFingerprint?: string;
+  /**
+   * `transaction_info.transaction_initiation_date` exactly as PayPal sent it,
+   * when `createdAt` holds the UTC-normalised form. The key tuple hashes
+   * THIS, so normalising the stored value moves no row key. Consumed here
+   * and stripped from the keyed row; it must not reach storage.
+   */
+  initiationDateRaw?: string;
 }
 
 /**
@@ -278,7 +329,11 @@ export function withRowKeys(
   const occurrences = new Map<string, number>();
   const keyed: PaymentTransaction[] = [];
 
-  for (const { sourceFingerprint, ...transaction } of transactions) {
+  for (const {
+    sourceFingerprint,
+    initiationDateRaw,
+    ...transaction
+  } of transactions) {
     // Pass 1 — an exact repeat of a row already taken carries no new fact.
     // The full source record decides what counts as one when it is available.
     const fingerprint = sourceFingerprint ?? fingerprintOf(transaction);
@@ -286,7 +341,7 @@ export function withRowKeys(
     seenFingerprints.add(fingerprint);
 
     // Pass 2 — same identity, different facts: a row of its own.
-    const identity = identityOf(transaction);
+    const identity = identityOf(transaction, initiationDateRaw);
     const base = transactionRowKey(identity);
     const occurrence = (occurrences.get(base) ?? 0) + 1;
     occurrences.set(base, occurrence);

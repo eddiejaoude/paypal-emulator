@@ -110,7 +110,11 @@ Transaction Search returns no intent, so a synced row showing `CAPTURE` would be
 
 PayPal's Transaction Search reference says it outright, on the `transaction_id` search parameter: "A transaction ID is not unique in the reporting system. The response can list two transactions with the same ID. One transaction can be balance affecting while the other is non-balance affecting." Each row instead carries its own `transaction_event_code`, "a five-digit transaction event code that classifies the transaction type based on money movement and debit or credit". Treating `transaction_id` as a primary key is therefore not a bet on an undocumented edge case — it loses against documented behaviour, and losing means one row silently overwriting another.
 
+Studio therefore asks for those rows: the sync sends `balance_affecting_records_only=N`. The parameter defaults to `Y`, which returns balance-affecting rows only — the very filter that would hide the second row of PayPal's own example. So a sync can bring in rows that move no balance: a payment fee (`T0107`), a hold, a pending authorisation. They appear on the Payments page as ordinary reporting **Transaction** rows, each with its own event code, beside the payment they belong to — which is what your PayPal account statement shows too.
+
 So Studio keys each row itself, by a **row key** derived only from the reporting fields PayPal documents as fixed: the transaction id, the event code, `transaction_initiation_date` ("when work on a transaction began") and the reference pair (`paypal_reference_id` is "PayPal exclusive. Cannot be altered.").
+
+That initiation date gets stored in UTC. PayPal reports it "in the time zone of the account", and Studio sorts, ranges and date-filters that column as text — an offset timestamp would order by its wall clock instead of its instant. The **key** keeps hashing the string PayPal sent, so a link you saved before this change still resolves to the same row.
 
 `transaction_updated_date` is deliberately left out. PayPal defines it as "the date and time when the transaction was last changed", so it moves exactly when the key must not — a row reported pending today and successful tomorrow keeps the key, and the URL, it already had, and the next sync updates it in place. The same goes for the status, the amounts, the fee and the payer.
 

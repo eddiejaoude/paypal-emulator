@@ -20,7 +20,11 @@ import "server-only";
 import { getApiBase, isOffline } from "@/lib/env";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
-import { withRowKeys, type UnkeyedTransaction } from "@/lib/payment-key";
+import {
+  toUtcIso,
+  withRowKeys,
+  type UnkeyedTransaction,
+} from "@/lib/payment-key";
 import { WEBHOOK_EVENTS } from "@/types";
 import type {
   PaymentTransaction,
@@ -161,6 +165,14 @@ interface PayPalTransactionDetail {
 }
 
 /**
+ * The widest window Transaction Search accepts in one request: PayPal rejects
+ * a `start_date`/`end_date` range over 31 days with a 400. Clamped inside the
+ * fetcher, so no caller can get that 400 by asking for more; also bounds what
+ * the settings page is allowed to persist (app/actions/sync.ts).
+ */
+export const MAX_TRANSACTION_SEARCH_DAYS = 31;
+
+/**
  * Fetch transactions from the PayPal Transaction Search API.
  * Uses /v1/reporting/transactions (Orders v2 has no list-all endpoint).
  *
@@ -177,6 +189,17 @@ interface PayPalTransactionDetail {
  * (drop exact repeats, then number rows that still share an identity) has to
  * see all the rows at once to be consistent. See lib/payment-key.ts.
  *
+ * `balance_affecting_records_only=N` is sent deliberately. It defaults to `Y`
+ * server-side, which returns ONLY balance-affecting rows — and PayPal's own
+ * example of one transaction id covering several rows is "one balance
+ * affecting while the other is non-balance affecting", so the default hides
+ * exactly the rows Studio's row keys exist for. With `N`, a fee (T0107) or a
+ * hold arrives as its own reporting row beside the payment it belongs to.
+ *
+ * `days` is clamped to MAX_TRANSACTION_SEARCH_DAYS: a wider range is a 400
+ * from PayPal, and a stale config value asking for one must not turn every
+ * sync into an error.
+ *
  * Paginated: 500 per page (the API maximum), following total_pages up to a
  * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in
  * a dev tool, and a guard against runaway loops on a misbehaving response.
@@ -185,11 +208,12 @@ export async function fetchPayPalTransactions(
   token: string,
   days: number,
 ): Promise<PaymentTransaction[]> {
+  const clampedDays = Math.min(
+    Math.max(1, Math.floor(days) || 1),
+    MAX_TRANSACTION_SEARCH_DAYS,
+  );
   const end = new Date();
-  const start = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-
-  // PayPal requires the timezone offset suffix, not Z
-  const fmt = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "-0000");
+  const start = new Date(end.getTime() - clampedDays * 24 * 60 * 60 * 1000);
 
   const MAX_PAGES = 20;
   // Unkeyed until every page is in: see withRowKeys() below.
@@ -199,9 +223,15 @@ export async function fetchPayPalTransactions(
 
   do {
     const params = new URLSearchParams({
-      start_date: fmt(start),
-      end_date: fmt(end),
+      // RFC 3339 / Internet date-time, exactly as the parameter documents it:
+      // `YYYY-MM-DDTHH:MM:SSZ`, pattern `…([Zz]|[+-]hh:mm)`. `Z` is
+      // explicitly allowed; `-0000` — an offset missing its colon — is not.
+      start_date: start.toISOString(),
+      end_date: end.toISOString(),
       fields: "all",
+      // Default is "Y", which drops every non-balance-affecting row — the
+      // fees and holds a transaction id shares with its payment.
+      balance_affecting_records_only: "N",
       page_size: "500",
       page: String(page),
     });
@@ -264,11 +294,19 @@ export async function fetchPayPalTransactions(
         // kept separately for display.
         customer: payer?.email_address || name || "Unknown",
         customerName: name || undefined,
-        createdAt: info.transaction_initiation_date,
+        // PayPal reports these "in the time zone of the account", and the
+        // store sorts and date-filters the column as TEXT — so both are
+        // normalised to UTC here, at ingest. The RAW initiation date rides
+        // along for the row key, which hashes it: normalising the stored
+        // value must not move a key, or every saved row URL would break.
+        createdAt: toUtcIso(info.transaction_initiation_date),
+        initiationDateRaw: info.transaction_initiation_date,
         // Stored because it is real reporting data, but kept OUT of the row
         // key: PayPal restates it whenever the transaction changes, and a key
         // that moved on every update would break the row's URL.
-        updatedAt: info.transaction_updated_date,
+        updatedAt: info.transaction_updated_date
+          ? toUtcIso(info.transaction_updated_date)
+          : undefined,
         // The whole source record, serialized: withRowKeys() judges paging
         // repeats on every field PayPal sent, not just the ones mapped above.
         sourceFingerprint: JSON.stringify(d),

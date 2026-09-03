@@ -218,6 +218,11 @@ function paymentInsert(payment: PaymentRecord): {
       payment.refundedAmount ?? 0,
       payment.customer,
       payment.customerName ?? "",
+      // UTC ISO 8601. Reads ORDER BY, MIN/MAX and date-filter this column as
+      // TEXT, so a local-offset timestamp would sort by its wall clock rather
+      // than its instant. A reporting row's transaction_initiation_date is
+      // normalised at ingest (lib/payment-key.ts, toUtcIso); the emulator and
+      // the sample set are UTC already.
       payment.createdAt,
       transaction?.updatedAt ?? null,
       // NULL for reporting rows — Transaction Search reports no intent.
@@ -337,7 +342,14 @@ export async function hasAnyPayments(): Promise<boolean> {
   return result.rows.length > 0;
 }
 
-/** Search / date-range filters for the Payments list. */
+/**
+ * Search / date-range filters for the Payments list.
+ *
+ * The date bounds compare against `created_at` as TEXT, which is sound
+ * because every writer stores UTC ISO 8601 — a reporting row's
+ * transaction_initiation_date is normalised at ingest (lib/payment-key.ts,
+ * toUtcIso), and the emulator and sample data are UTC already.
+ */
 export interface PaymentFilters {
   /**
    * Substring match against Studio's row key, PayPal's transaction_id,
@@ -370,9 +382,17 @@ function paymentWhere(filters: PaymentFilters): {
     args.push(filters.from);
   }
   if (filters.to) {
-    // Inclusive end date: everything before the following midnight
+    // Inclusive end date: everything before the NEXT day's midnight. A
+    // same-day cutoff would have to guess the stored sub-second form —
+    // "…T23:59:59Z" sorts AFTER "…T23:59:59.999Z" as text — and a day
+    // boundary is immune to that.
+    const midnight = Date.parse(`${filters.to}T00:00:00.000Z`);
     clauses.push("created_at < ?");
-    args.push(`${filters.to}T23:59:59.999Z`);
+    args.push(
+      Number.isNaN(midnight)
+        ? filters.to
+        : new Date(midnight + 24 * 60 * 60 * 1000).toISOString(),
+    );
   }
   return {
     where: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",

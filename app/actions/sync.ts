@@ -19,6 +19,7 @@ import {
   fetchPayPalPlans,
   fetchPayPalWebhookEndpoints,
   fetchPayPalWebhookEvents,
+  MAX_TRANSACTION_SEARCH_DAYS,
 } from "@/lib/paypal-api";
 import {
   replacePayments,
@@ -46,16 +47,14 @@ export interface SyncResult {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /**
- * PayPal's Transaction Search API rejects date ranges over 31 days, so the
- * window is clamped on read too — a larger value persisted by an older
- * build would otherwise make every sync fail with a 400.
+ * The sync window, in days. The Transaction Search maximum is enforced by
+ * fetchPayPalTransactions itself, so a stale config value cannot 400 a sync;
+ * this only has to turn the stored string into a usable positive number.
  */
-const MAX_SYNC_DAYS = 31;
-
 async function getSyncDays(): Promise<number> {
   const raw = await getConfig("sync_days", "7");
   const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_SYNC_DAYS) : 7;
+  return Number.isFinite(n) && n > 0 ? n : 7;
 }
 
 /**
@@ -349,10 +348,11 @@ export async function switchToSandbox(): Promise<SyncResult> {
 /**
  * Update the sync window (number of days to fetch on next sync).
  * Stored in SQLite so it persists across restarts without .env changes.
- * Capped at 31 days — the Transaction Search API's maximum range per request.
+ * Clamped to the Transaction Search maximum range per request, so what the
+ * settings page shows is what the next sync will actually ask for.
  */
 export async function updateSyncDays(days: number): Promise<void> {
-  const clamped = Math.max(1, Math.min(MAX_SYNC_DAYS, days));
+  const clamped = Math.max(1, Math.min(MAX_TRANSACTION_SEARCH_DAYS, days));
   await setConfig("sync_days", String(clamped));
   revalidatePath("/dashboard/settings");
 }
