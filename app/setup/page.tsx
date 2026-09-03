@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { copyLabel, useCopied } from "@/components/ui/copy-button";
 
 const TOTAL_STEPS = 4;
 
@@ -368,20 +369,13 @@ function Step3({
   clientSecret: string;
   environment: string;
 }) {
-  const [copied, setCopied] = useState(false);
-
   const envContent = [
     `PAYPAL_CLIENT_ID=${clientId || "YOUR_CLIENT_ID"}`,
     `PAYPAL_CLIENT_SECRET=${clientSecret || "YOUR_CLIENT_SECRET"}`,
     `PAYPAL_ENVIRONMENT=${environment}`,
   ].join("\n");
 
-  function handleCopy() {
-    navigator.clipboard.writeText(envContent).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }
+  const { state, copy } = useCopied(envContent);
 
   return (
     <div className="space-y-6">
@@ -402,11 +396,16 @@ function Step3({
           <span className="font-mono text-xs text-zinc-500">.env.local</span>
           <button
             type="button"
-            onClick={handleCopy}
-            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300"
+            onClick={copy}
+            aria-live="polite"
+            className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors ${
+              state === "failed"
+                ? "text-amber-300 hover:bg-zinc-800"
+                : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
+            }`}
           >
-            {copied ? <IconCheck /> : <IconCopy />}
-            {copied ? "Copied!" : "Copy"}
+            {state === "copied" ? <IconCheck /> : <IconCopy />}
+            {copyLabel(state, "Copy")}
           </button>
         </div>
         <pre className="overflow-x-auto p-4 font-mono text-sm leading-6 text-zinc-300">

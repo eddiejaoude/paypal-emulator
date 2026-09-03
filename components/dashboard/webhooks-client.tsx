@@ -1,9 +1,16 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useTransition } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
-import { CopyButton } from "@/components/ui/copy-button";
+import { CopyButton, copyLabel, useCopied } from "@/components/ui/copy-button";
 import type {
   WebhookEvent,
   WebhookEventSummary,
@@ -223,14 +230,24 @@ function EventDrawer({
   const router = useRouter();
   const [event, setEvent] = useState<WebhookEvent | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [typesCopied, setTypesCopied] = useState(false);
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
   const [reverifyMessage, setReverifyMessage] = useState("");
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Copy targets are derived from the fetched event, not mirrored in state.
+  const payloadJson = useMemo(
+    () => (event ? JSON.stringify(event.payload, null, 2) : ""),
+    [event],
+  );
+  const payloadTypes = useMemo(
+    () => (event ? eventPayloadTypes(event.type, event.payload) : ""),
+    [event],
+  );
+  const payloadCopy = useCopied(payloadJson);
+  const typesCopy = useCopied(payloadTypes);
 
   // The list ships payload-free summaries; the drawer owns fetching the full
   // event (payload included) so only the inspected event's body ever crosses
@@ -287,25 +304,10 @@ function EventDrawer({
     };
   }, [onClose]);
 
-  function copyPayload() {
-    if (!event) return;
-    navigator.clipboard.writeText(JSON.stringify(event.payload, null, 2));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
-
-  /** Generate TypeScript interfaces for this delivery and copy them. */
-  function copyTypes() {
-    if (!event) return;
-    navigator.clipboard.writeText(eventPayloadTypes(event.type, event.payload));
-    setTypesCopied(true);
-    setTimeout(() => setTypesCopied(false), 1500);
-  }
-
   /** Download the exact delivery body as a JSON fixture for the dev's tests. */
   function downloadFixture() {
     if (!event) return;
-    const blob = new Blob([JSON.stringify(event.payload, null, 2) + "\n"], {
+    const blob = new Blob([payloadJson + "\n"], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
@@ -618,12 +620,17 @@ function EventDrawer({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={copyTypes}
+                  onClick={typesCopy.copy}
                   title="Generate TypeScript interfaces for this delivery and copy them — paste into your webhook handler"
-                  className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                  aria-live="polite"
+                  className={`flex items-center gap-1.5 rounded border bg-zinc-900 px-2 py-1 text-xs transition-colors ${
+                    typesCopy.state === "failed"
+                      ? "border-amber-900/60 text-amber-300"
+                      : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
                   <IconCopy />
-                  {typesCopied ? "Copied!" : "Copy TS type"}
+                  {copyLabel(typesCopy.state, "Copy TS type")}
                 </button>
                 <button
                   type="button"
@@ -650,16 +657,21 @@ function EventDrawer({
                 </button>
                 <button
                   type="button"
-                  onClick={copyPayload}
-                  className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+                  onClick={payloadCopy.copy}
+                  aria-live="polite"
+                  className={`flex items-center gap-1.5 rounded border bg-zinc-900 px-2 py-1 text-xs transition-colors ${
+                    payloadCopy.state === "failed"
+                      ? "border-amber-900/60 text-amber-300"
+                      : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
                   <IconCopy />
-                  {copied ? "Copied!" : "Copy JSON"}
+                  {copyLabel(payloadCopy.state, "Copy JSON")}
                 </button>
               </div>
             </div>
             <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300">
-              {JSON.stringify(event.payload, null, 2)}
+              {payloadJson}
             </pre>
           </section>
         </div>

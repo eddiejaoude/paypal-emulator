@@ -11,7 +11,7 @@ import {
   getForwardUrl,
   hasForwardUrl,
 } from "@/lib/env";
-import { CopyButton } from "@/components/dashboard/settings-copy";
+import { CopyButton } from "@/components/ui/copy-button";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
 import { getEventCount } from "@/lib/webhook-store";
@@ -354,7 +354,7 @@ export default async function SettingsPage() {
                 <span className="font-mono text-xs text-zinc-500">
                   .env.local
                 </span>
-                <CopyButton text={envSnapshot} label="Copy" />
+                <CopyButton text={envSnapshot} label="Copy" size="md" />
               </div>
               <pre className="px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 select-all">
                 {envSnapshot}
@@ -373,7 +373,7 @@ export default async function SettingsPage() {
                 <span className="font-mono text-xs text-zinc-500">
                   Terminal
                 </span>
-                <CopyButton text={curlSnippet} label="Copy cURL" />
+                <CopyButton text={curlSnippet} label="Copy cURL" size="md" />
               </div>
               <pre className="overflow-x-auto px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre">
                 {curlSnippet}
@@ -414,7 +414,7 @@ export default async function SettingsPage() {
                   <span className="font-mono text-xs text-zinc-300">
                     /api/webhooks/paypal
                   </span>
-                  <CopyButton text="/api/webhooks/paypal" />
+                  <CopyButton text="/api/webhooks/paypal" label="Copy" />
                 </div>
               </div>
 
@@ -435,7 +435,7 @@ export default async function SettingsPage() {
                     <span className="font-mono text-xs text-zinc-300 break-all text-right max-w-[160px]">
                       {forwardUrl}
                     </span>
-                    <CopyButton text={forwardUrl} />
+                    <CopyButton text={forwardUrl} label="Copy" />
                   </div>
                 ) : (
                   <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-500">
