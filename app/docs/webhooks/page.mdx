@@ -179,6 +179,8 @@ sig = HMAC-SHA256(
 
 …and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (`webhook_id` is accepted but unchecked offline — no registrations exist.)
 
+Emulator deliveries reach your handler through the **same forward headers as the other two paths** — `x-studio-forwarded: 1` and `x-studio-signature-verification: studio-signed` alongside every `paypal-*` header — plus `x-studio-mock: 1`, the one marker that says this event came from the emulator rather than PayPal. So a handler that branches on those headers behaves the same whether the event arrived through the tunnel, through poll mode, or from the emulator.
+
 ## Fixtures & typed payloads
 
 Every observed delivery doubles as test material. In the payload drawer:
