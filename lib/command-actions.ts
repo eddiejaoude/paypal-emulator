@@ -8,12 +8,12 @@
  * calls (lib/mcp/tools.ts), so the palette and an agent drive Studio through
  * one code path.
  *
- * Deliberately server-import-free: this module is loaded by the client palette
- * AND by tests/unit/command-actions.test.ts, so it holds only metadata. The
- * palette (components/layout/command-palette.tsx) owns the wiring that turns an
- * `action` name + `params` into the real Server Action call — keeping the
- * "use server" imports where React can bind them, and this registry importable
- * in plain Node.
+ * Deliberately server-import-free (types only): this module is loaded by the
+ * client palette AND by tests/unit/command-actions.test.ts. It holds the
+ * metadata and the pure interpretation of each action's result — the palette
+ * (components/layout/command-palette.tsx) keeps only the "use server" imports
+ * and the one-line await per verb, so every message, link and refusal string
+ * is unit-testable without a browser or a database.
  *
  * Mode-awareness is the point: journeys are offline-only (they fabricate
  * history), sync and poll-mode are online-only (there is nothing to pull
@@ -24,6 +24,15 @@
 
 import { WEBHOOK_EVENTS } from "@/types";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
+// Type-only: erased at compile time, so the "use server" modules these result
+// shapes come from never reach the client bundle or the unit-test process.
+import type { TunnelState } from "@/types";
+import type { PollerState } from "@/lib/poller";
+import type { SyncResult } from "@/app/actions/sync";
+import type { SandboxResource, SandboxResult } from "@/app/actions/sandbox";
+import type { JourneyRunResult } from "@/lib/emulator/journeys";
+import type { CatalogApplyActionResult } from "@/app/actions/catalog";
+import type { SearchItem } from "@/app/api/studio/search/route";
 
 /** Studio's operating mode, as reported by /api/studio/sync-status. */
 export type StudioMode = "offline" | "sandbox" | "live";
@@ -245,4 +254,193 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
 /** The verbs offered in `mode`. */
 export function commandActionsForMode(mode: StudioMode): CommandActionDef[] {
   return COMMAND_ACTION_DEFS.filter((def) => def.modes.includes(mode));
+}
+
+// ─── Interpreting what an action did ─────────────────────────────────────────
+
+/** An in-app destination a toast can offer (structurally a ToastLink). */
+export interface CommandOutcomeLink {
+  href: string;
+  label?: string;
+}
+
+/** The normalised verdict the palette toasts. */
+export interface CommandOutcome {
+  ok: boolean;
+  message: string;
+  link?: CommandOutcomeLink;
+}
+
+/**
+ * What a Server Action handed back, tagged by result SHAPE rather than by
+ * action name: the eleven verbs return only these seven shapes, so tagging by
+ * shape keeps {@link commandOutcome} exhaustive without restating the action
+ * union.
+ */
+export type CommandActionRaw =
+  | { kind: "tunnel"; state: TunnelState }
+  | { kind: "poller"; state: PollerState }
+  | { kind: "sync"; result: SyncResult }
+  | { kind: "sandbox"; result: SandboxResult }
+  | { kind: "journey"; result: JourneyRunResult }
+  | { kind: "catalog"; result: CatalogApplyActionResult }
+  /** The action returns void — completing IS the result (loadMockData). */
+  | { kind: "void" };
+
+/** Where a fired webhook, a journey's events and a started relay all show up. */
+const FEED_LINK: CommandOutcomeLink = {
+  href: "/dashboard/webhooks",
+  label: "View feed",
+};
+
+/**
+ * Turn a raw Server Action result into the message (and destination) the
+ * palette reports.
+ *
+ * Every refusal string comes from the action itself — the tunnel's missing
+ * binary, poll mode's "online-only", the live-escalation block — because only
+ * the action knows why it said no. This function never invents a reason; it
+ * supplies wording only for the paths that carry no message of their own.
+ */
+export function commandOutcome(
+  def: CommandActionDef,
+  raw: CommandActionRaw,
+): CommandOutcome {
+  switch (raw.kind) {
+    case "tunnel": {
+      // Stopping has nothing to fail at: the state is reset either way.
+      if (def.action === "stopTunnel") {
+        return { ok: true, message: "Webhook tunnel stopped." };
+      }
+      const { state } = raw;
+      if (state.error) return { ok: false, message: state.error };
+      if (state.active) {
+        // Up, but PayPal refused the webhook registration: no event will
+        // arrive, so this must not read as a clean success.
+        return state.webhookError
+          ? { ok: false, message: state.webhookError }
+          : { ok: true, message: "Webhook tunnel enabled.", link: FEED_LINK };
+      }
+      if (state.reconnecting) {
+        return { ok: true, message: "Webhook tunnel reconnecting…" };
+      }
+      return { ok: false, message: "The tunnel is unavailable." };
+    }
+    case "poller": {
+      if (def.action === "stopPollingAction") {
+        return { ok: true, message: "Poll-mode relay stopped." };
+      }
+      const { state } = raw;
+      if (state.lastError) return { ok: false, message: state.lastError };
+      return state.active
+        ? { ok: true, message: "Poll-mode relay started.", link: FEED_LINK }
+        : { ok: false, message: "Poll mode did not start." };
+    }
+    case "sync": {
+      const { result } = raw;
+      const syncing = def.action === "syncAll";
+      if (!result.success) {
+        return {
+          ok: false,
+          message:
+            result.error ??
+            (syncing ? "Sync failed." : "Could not switch mode."),
+        };
+      }
+      return syncing
+        ? { ok: true, message: "Synced real PayPal data." }
+        : { ok: true, message: "Switched to Sandbox mode." };
+    }
+    case "sandbox": {
+      const { result } = raw;
+      if (def.action === "sandboxCreateOrder") {
+        if (!result.success) {
+          return {
+            ok: false,
+            message: result.error ?? "Order creation failed.",
+          };
+        }
+        const orderId = result.meta?.orderId;
+        return {
+          ok: true,
+          message: orderId ? `Order created — ${orderId}` : "Order created.",
+          ...(orderId
+            ? {
+                link: {
+                  href: `/dashboard/payments/${encodeURIComponent(orderId)}`,
+                  label: "View order",
+                },
+              }
+            : {}),
+        };
+      }
+      const eventType =
+        def.params?.kind === "fireEvent" ? def.params.eventType : "the event";
+      return result.success
+        ? { ok: true, message: `Fired ${eventType}.`, link: FEED_LINK }
+        : { ok: false, message: result.error ?? `Firing ${eventType} failed.` };
+    }
+    case "journey": {
+      const { result } = raw;
+      return result.success
+        ? {
+            ok: true,
+            message: `Journey complete: ${result.steps.length} steps.`,
+            link: FEED_LINK,
+          }
+        : { ok: false, message: result.error ?? "Journey failed." };
+    }
+    case "catalog": {
+      const { result } = raw;
+      if (!result.success) {
+        return { ok: false, message: result.error ?? "Catalog apply failed." };
+      }
+      // A blocked apply resolves success:true having written nothing — that is
+      // a refusal, and must never read as a reconciliation (the same rule the
+      // MCP catalog_apply tool enforces).
+      if (result.blocked) {
+        return {
+          ok: false,
+          message: "Catalog apply blocked by immutable changes.",
+        };
+      }
+      return {
+        ok: true,
+        message: `Catalog applied — ${result.applied?.length ?? 0} change(s).`,
+        link: { href: "/dashboard/catalog", label: "View catalog" },
+      };
+    }
+    case "void": {
+      return {
+        ok: true,
+        message:
+          def.id === "sample-reload"
+            ? "Sample data reloaded."
+            : "Switched to offline mode.",
+      };
+    }
+  }
+}
+
+/**
+ * Seed a fire-event with a real record, so the developer's handler can look up
+ * something it already stored — the "preseeded resource" the Sandbox page's
+ * picker supplies, chosen here from the search index by event family.
+ *
+ * Returns undefined when the index holds nothing of that family; the emulator
+ * then builds a synthetic resource rather than the action failing.
+ */
+export function resourceForEvent(
+  eventType: string,
+  records: readonly SearchItem[],
+): SandboxResource | undefined {
+  // Subscription events describe a subscriber; everything else an order.
+  if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
+    const subscriber = records.find((r) => r.type === "subscriber");
+    return subscriber ? { id: subscriber.id, type: "subscription" } : undefined;
+  }
+  const payment = records.find(
+    (r) => r.type === "order" || r.type === "transaction",
+  );
+  return payment ? { id: payment.id, type: "order" } : undefined;
 }

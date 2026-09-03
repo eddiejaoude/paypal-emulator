@@ -7,11 +7,13 @@ import type { SyncStatus } from "@/lib/sync-status";
 import { navItems } from "@/components/layout/nav-items";
 import {
   commandActionsForMode,
+  commandOutcome,
+  resourceForEvent,
   type CommandActionDef,
+  type CommandOutcome,
   type StudioMode,
 } from "@/lib/command-actions";
-import { useToast, type ToastLink } from "@/components/ui/toast";
-import type { SandboxResource, SandboxResult } from "@/app/actions/sandbox";
+import { useToast } from "@/components/ui/toast";
 import { startTunnel, stopTunnel } from "@/app/actions/tunnel";
 import { startPollingAction, stopPollingAction } from "@/app/actions/poller";
 import { syncAll, switchToSandbox, loadMockData } from "@/app/actions/sync";
@@ -171,162 +173,85 @@ function recordItems(records: SearchItem[]): PaletteItem[] {
 
 // ─── Running an action ─────────────────────────────────────────────────────────
 
-/** The normalised result the palette toasts, optionally with a destination. */
-interface ActionOutcome {
-  ok: boolean;
-  message: string;
-  /** Where the action's result lives, surfaced as a toast link (#114). */
-  link?: ToastLink;
-}
-
-/** Success/failure of a SandboxResult, with its headline. */
-function sandboxOutcome(
-  result: SandboxResult,
-  headline: string,
-): ActionOutcome {
-  return result.success
-    ? { ok: true, message: headline }
-    : { ok: false, message: result.error ?? `${headline} failed` };
-}
-
 /**
- * Seed a fire-event with a real record so the developer's handler can look up
- * something it already stored — the "preseeded resource" the Sandbox page's
- * picker provides, chosen here from the search index by event family.
- */
-function resourceForEvent(
-  eventType: string,
-  records: SearchItem[],
-): SandboxResource | undefined {
-  // Subscription events want a subscriber; everything else wants an order.
-  if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
-    const sub = records.find((r) => r.type === "subscriber");
-    return sub ? { id: sub.id, type: "subscription" } : undefined;
-  }
-  const order = records.find(
-    (r) => r.type === "order" || r.type === "transaction",
-  );
-  return order ? { id: order.id, type: "order" } : undefined;
-}
-
-/**
- * Invoke the Server Action a command names and normalise its varied result
- * into {ok, message}. The switch is exhaustive over CommandActionName, so a
- * new registry action is a compile error until it is handled here.
+ * Call the Server Action a command names and hand its raw result to
+ * {@link commandOutcome}, which owns every message, link and refusal string.
+ *
+ * This function is deliberately nothing but await-and-tag: the switch is
+ * exhaustive over CommandActionName, so a new registry verb is a compile error
+ * until it is wired, while the interpretation stays in lib/command-actions.ts
+ * where unit tests can reach it without a browser.
  */
 async function runCommandAction(
   def: CommandActionDef,
   records: SearchItem[],
-): Promise<ActionOutcome> {
+): Promise<CommandOutcome> {
   switch (def.action) {
-    case "startTunnel": {
-      const state = await startTunnel();
-      if (state.error) return { ok: false, message: state.error };
-      if (state.active) return { ok: true, message: "Webhook tunnel enabled." };
-      if (state.reconnecting)
-        return { ok: true, message: "Webhook tunnel reconnecting…" };
-      return { ok: false, message: "The tunnel is unavailable." };
-    }
-    case "stopTunnel": {
-      await stopTunnel();
-      return { ok: true, message: "Webhook tunnel stopped." };
-    }
-    case "startPollingAction": {
-      const state = await startPollingAction();
-      if (state.lastError) return { ok: false, message: state.lastError };
-      return state.active
-        ? { ok: true, message: "Poll-mode relay started." }
-        : { ok: false, message: "Poll mode did not start." };
-    }
-    case "stopPollingAction": {
-      await stopPollingAction();
-      return { ok: true, message: "Poll-mode relay stopped." };
-    }
-    case "syncAll": {
-      const result = await syncAll();
-      return result.success
-        ? { ok: true, message: "Synced real PayPal data." }
-        : { ok: false, message: result.error ?? "Sync failed." };
-    }
-    case "switchToSandbox": {
-      const result = await switchToSandbox();
-      return result.success
-        ? { ok: true, message: "Switched to Sandbox mode." }
-        : { ok: false, message: result.error ?? "Could not switch mode." };
-    }
-    case "loadMockData": {
+    case "startTunnel":
+      return commandOutcome(def, {
+        kind: "tunnel",
+        state: await startTunnel(),
+      });
+    case "stopTunnel":
+      return commandOutcome(def, { kind: "tunnel", state: await stopTunnel() });
+    case "startPollingAction":
+      return commandOutcome(def, {
+        kind: "poller",
+        state: await startPollingAction(),
+      });
+    case "stopPollingAction":
+      return commandOutcome(def, {
+        kind: "poller",
+        state: await stopPollingAction(),
+      });
+    case "syncAll":
+      return commandOutcome(def, { kind: "sync", result: await syncAll() });
+    case "switchToSandbox":
+      return commandOutcome(def, {
+        kind: "sync",
+        result: await switchToSandbox(),
+      });
+    case "loadMockData":
       await loadMockData();
-      return {
-        ok: true,
-        message:
-          def.id === "sample-reload"
-            ? "Sample data reloaded."
-            : "Switched to offline mode.",
-      };
-    }
+      return commandOutcome(def, { kind: "void" });
     case "sandboxCreateOrder": {
       const params =
         def.params?.kind === "createOrder"
           ? def.params
           : { amount: "10.00", currency: "USD", intent: "CAPTURE" as const };
-      const result = await sandboxCreateOrder(
-        params.amount,
-        params.currency,
-        params.intent,
-      );
-      const orderId = result.meta?.orderId;
-      const outcome = sandboxOutcome(
-        result,
-        orderId ? `Order created — ${orderId}` : "Order created.",
-      );
-      if (outcome.ok && orderId) {
-        outcome.link = {
-          href: `/dashboard/payments/${encodeURIComponent(orderId)}`,
-          label: "View order",
-        };
-      }
-      return outcome;
+      return commandOutcome(def, {
+        kind: "sandbox",
+        result: await sandboxCreateOrder(
+          params.amount,
+          params.currency,
+          params.intent,
+        ),
+      });
     }
     case "sandboxFireMockWebhook": {
       const eventType =
         def.params?.kind === "fireEvent" ? def.params.eventType : "";
-      const result = await sandboxFireMockWebhook(
-        eventType,
-        resourceForEvent(eventType, records),
-      );
-      const fired = sandboxOutcome(result, `Fired ${eventType}.`);
-      if (fired.ok) {
-        fired.link = { href: "/dashboard/webhooks", label: "View feed" };
-      }
-      return fired;
+      return commandOutcome(def, {
+        kind: "sandbox",
+        result: await sandboxFireMockWebhook(
+          eventType,
+          resourceForEvent(eventType, records),
+        ),
+      });
     }
     case "runJourneyAction": {
       const journeyId =
         def.params?.kind === "journey" ? def.params.journeyId : "";
-      const result = await runJourneyAction(journeyId);
-      return result.success
-        ? {
-            ok: true,
-            message: `Journey complete: ${result.steps.length} steps.`,
-            link: { href: "/dashboard/webhooks", label: "View feed" },
-          }
-        : { ok: false, message: result.error ?? "Journey failed." };
+      return commandOutcome(def, {
+        kind: "journey",
+        result: await runJourneyAction(journeyId),
+      });
     }
-    case "applyCatalogAction": {
-      const result = await applyCatalogAction();
-      if (!result.success)
-        return { ok: false, message: result.error ?? "Catalog apply failed." };
-      if (result.blocked)
-        return {
-          ok: false,
-          message: "Catalog apply blocked by immutable changes.",
-        };
-      return {
-        ok: true,
-        message: `Catalog applied — ${result.applied?.length ?? 0} change(s).`,
-        link: { href: "/dashboard/catalog", label: "View catalog" },
-      };
-    }
+    case "applyCatalogAction":
+      return commandOutcome(def, {
+        kind: "catalog",
+        result: await applyCatalogAction(),
+      });
   }
 }
 

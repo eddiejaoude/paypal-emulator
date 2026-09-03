@@ -5,6 +5,9 @@ import {
   COMMAND_ACTION_DEFS,
   SIMULATABLE_EVENT_TYPES,
   commandActionsForMode,
+  commandOutcome,
+  resourceForEvent,
+  type CommandActionDef,
   type StudioMode,
 } from "@/lib/command-actions";
 import { TRACKED_EVENTS } from "@/lib/coverage";
@@ -144,5 +147,389 @@ describe("SIMULATABLE_EVENT_TYPES mirror", () => {
       .map((d) => (d.params?.kind === "fireEvent" ? d.params.eventType : ""))
       .sort();
     expect(fired).toEqual([...SIMULATABLE_EVENT_TYPES].sort());
+  });
+});
+
+// ── What the palette reports ────────────────────────────────────────────────
+
+/** The registry entry for an id, so a test names the real verb. */
+function def(id: string): CommandActionDef {
+  const found = COMMAND_ACTION_DEFS.find((d) => d.id === id);
+  if (!found) throw new Error(`no command action with id ${id}`);
+  return found;
+}
+
+const IDLE_TUNNEL = {
+  active: false,
+  url: null,
+  webhookId: null,
+  error: null,
+  webhookError: null,
+  reconnecting: false,
+  reconnectAttempt: 0,
+};
+
+const IDLE_POLLER = {
+  active: false,
+  intervalMs: 10_000,
+  lastPollAt: null,
+  lastError: null,
+  eventsSeen: 0,
+  eventsForwarded: 0,
+  consecutiveFailures: 0,
+  backoffMs: 0,
+};
+
+describe("commandOutcome — tunnel", () => {
+  it("reports the action's own refusal verbatim", () => {
+    // The one failure a developer can fix themselves; inventing our own
+    // wording would bury the install command.
+    const message =
+      "cloudflared binary not installed. Run npm run tunnel:install.";
+    expect(
+      commandOutcome(def("tunnel-start"), {
+        kind: "tunnel",
+        state: { ...IDLE_TUNNEL, error: message },
+      }),
+    ).toEqual({ ok: false, message });
+  });
+
+  it("links an enabled tunnel to the feed", () => {
+    expect(
+      commandOutcome(def("tunnel-start"), {
+        kind: "tunnel",
+        state: {
+          ...IDLE_TUNNEL,
+          active: true,
+          url: "https://x.trycloudflare.com",
+        },
+      }),
+    ).toEqual({
+      ok: true,
+      message: "Webhook tunnel enabled.",
+      link: { href: "/dashboard/webhooks", label: "View feed" },
+    });
+  });
+
+  it("fails an active tunnel whose webhook registration was refused", () => {
+    // The tunnel is up but no event will arrive — reporting success here
+    // would leave the developer waiting for deliveries forever.
+    const outcome = commandOutcome(def("tunnel-start"), {
+      kind: "tunnel",
+      state: {
+        ...IDLE_TUNNEL,
+        active: true,
+        webhookError: "PayPal webhook registration failed: 401",
+      },
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.message).toMatch(/registration failed/);
+  });
+
+  it("treats reconnecting as in-progress, not failed", () => {
+    const outcome = commandOutcome(def("tunnel-start"), {
+      kind: "tunnel",
+      state: { ...IDLE_TUNNEL, reconnecting: true, reconnectAttempt: 1 },
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.message).toMatch(/reconnecting/);
+  });
+
+  it("says the tunnel is unavailable when it neither started nor errored", () => {
+    expect(
+      commandOutcome(def("tunnel-start"), {
+        kind: "tunnel",
+        state: IDLE_TUNNEL,
+      }),
+    ).toEqual({ ok: false, message: "The tunnel is unavailable." });
+  });
+
+  it("always succeeds on stop", () => {
+    expect(
+      commandOutcome(def("tunnel-stop"), {
+        kind: "tunnel",
+        state: IDLE_TUNNEL,
+      }),
+    ).toEqual({ ok: true, message: "Webhook tunnel stopped." });
+  });
+});
+
+describe("commandOutcome — poll mode", () => {
+  it("surfaces the online-only refusal", () => {
+    const message = "Polling is online-only.";
+    expect(
+      commandOutcome(def("poll-start"), {
+        kind: "poller",
+        state: { ...IDLE_POLLER, lastError: message },
+      }),
+    ).toEqual({ ok: false, message });
+  });
+
+  it("links a started relay to the feed", () => {
+    const outcome = commandOutcome(def("poll-start"), {
+      kind: "poller",
+      state: { ...IDLE_POLLER, active: true },
+    });
+    expect(outcome).toEqual({
+      ok: true,
+      message: "Poll-mode relay started.",
+      link: { href: "/dashboard/webhooks", label: "View feed" },
+    });
+  });
+
+  it("fails a start that neither activated nor explained itself", () => {
+    expect(
+      commandOutcome(def("poll-start"), { kind: "poller", state: IDLE_POLLER }),
+    ).toEqual({ ok: false, message: "Poll mode did not start." });
+  });
+
+  it("always succeeds on stop", () => {
+    expect(
+      commandOutcome(def("poll-stop"), { kind: "poller", state: IDLE_POLLER }),
+    ).toEqual({ ok: true, message: "Poll-mode relay stopped." });
+  });
+});
+
+describe("commandOutcome — sync and mode", () => {
+  it("confirms a sync, and names the live-escalation refusal", () => {
+    expect(
+      commandOutcome(def("sync-all"), {
+        kind: "sync",
+        result: { success: true },
+      }),
+    ).toEqual({ ok: true, message: "Synced real PayPal data." });
+
+    const refusal = "Refusing to leave offline mode: PAYPAL_ENVIRONMENT=live.";
+    expect(
+      commandOutcome(def("sync-all"), {
+        kind: "sync",
+        result: { success: false, error: refusal },
+      }),
+    ).toEqual({ ok: false, message: refusal });
+  });
+
+  it("distinguishes a failed sync from a failed mode switch when neither explains itself", () => {
+    expect(
+      commandOutcome(def("sync-all"), {
+        kind: "sync",
+        result: { success: false },
+      }).message,
+    ).toBe("Sync failed.");
+    expect(
+      commandOutcome(def("mode-sandbox"), {
+        kind: "sync",
+        result: { success: false },
+      }).message,
+    ).toBe("Could not switch mode.");
+  });
+
+  it("confirms the switch to Sandbox", () => {
+    expect(
+      commandOutcome(def("mode-sandbox"), {
+        kind: "sync",
+        result: { success: true },
+      }),
+    ).toEqual({ ok: true, message: "Switched to Sandbox mode." });
+  });
+
+  it("tells the two void verbs apart", () => {
+    expect(commandOutcome(def("mode-offline"), { kind: "void" })).toEqual({
+      ok: true,
+      message: "Switched to offline mode.",
+    });
+    expect(commandOutcome(def("sample-reload"), { kind: "void" })).toEqual({
+      ok: true,
+      message: "Sample data reloaded.",
+    });
+  });
+});
+
+describe("commandOutcome — sandbox mutations", () => {
+  const base = { endpoint: "/v2/checkout/orders", method: "POST" } as const;
+
+  it("names the created order and links to its row", () => {
+    const outcome = commandOutcome(def("create-order"), {
+      kind: "sandbox",
+      result: { ...base, success: true, meta: { orderId: "ORD-1A2B" } },
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.message).toContain("ORD-1A2B");
+    expect(outcome.link).toEqual({
+      href: "/dashboard/payments/ORD-1A2B",
+      label: "View order",
+    });
+  });
+
+  it("offers no link when the order carries no id", () => {
+    const outcome = commandOutcome(def("create-order"), {
+      kind: "sandbox",
+      result: { ...base, success: true },
+    });
+    expect(outcome).toEqual({ ok: true, message: "Order created." });
+  });
+
+  it("reports a refused order without claiming a link", () => {
+    const outcome = commandOutcome(def("create-order"), {
+      kind: "sandbox",
+      result: {
+        ...base,
+        success: false,
+        error: "Blocked a live-mode mutation.",
+      },
+    });
+    expect(outcome).toEqual({
+      ok: false,
+      message: "Blocked a live-mode mutation.",
+    });
+  });
+
+  it("names the event it fired and links to the feed", () => {
+    const fire = COMMAND_ACTION_DEFS.find(
+      (d) =>
+        d.action === "sandboxFireMockWebhook" &&
+        d.params?.kind === "fireEvent" &&
+        d.params.eventType === "PAYMENT.CAPTURE.COMPLETED",
+    );
+    expect(fire).toBeTruthy();
+    const outcome = commandOutcome(fire!, {
+      kind: "sandbox",
+      result: { ...base, success: true },
+    });
+    expect(outcome).toEqual({
+      ok: true,
+      message: "Fired PAYMENT.CAPTURE.COMPLETED.",
+      link: { href: "/dashboard/webhooks", label: "View feed" },
+    });
+
+    // The no-forward-URL refusal is the action's, and must reach the toast.
+    const refused = commandOutcome(fire!, {
+      kind: "sandbox",
+      result: {
+        ...base,
+        success: false,
+        error: "No STUDIO_FORWARD_URL configured.",
+      },
+    });
+    expect(refused).toEqual({
+      ok: false,
+      message: "No STUDIO_FORWARD_URL configured.",
+    });
+  });
+});
+
+describe("commandOutcome — journeys and catalog", () => {
+  it("counts a journey's steps and links to the feed", () => {
+    const journey = COMMAND_ACTION_DEFS.find(
+      (d) => d.action === "runJourneyAction",
+    )!;
+    const outcome = commandOutcome(journey, {
+      kind: "journey",
+      result: {
+        journeyId:
+          journey.params?.kind === "journey" ? journey.params.journeyId : "",
+        success: true,
+        steps: [
+          { label: "a", ok: true },
+          { label: "b", ok: true },
+        ],
+      },
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.message).toBe("Journey complete: 2 steps.");
+    expect(outcome.link?.href).toBe("/dashboard/webhooks");
+
+    expect(
+      commandOutcome(journey, {
+        kind: "journey",
+        result: {
+          journeyId: "x",
+          success: false,
+          steps: [],
+          error: "Journeys are offline-only.",
+        },
+      }),
+    ).toEqual({ ok: false, message: "Journeys are offline-only." });
+  });
+
+  it("never reads a blocked catalog apply as a reconciliation", () => {
+    // applyCatalogAction resolves success:true having written nothing when an
+    // immutable change blocks it — the same trap the MCP tool guards.
+    const outcome = commandOutcome(def("catalog-apply"), {
+      kind: "catalog",
+      result: { success: true, blocked: true, applied: [] },
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.message).toMatch(/blocked/i);
+  });
+
+  it("counts what a clean apply wrote", () => {
+    const outcome = commandOutcome(def("catalog-apply"), {
+      kind: "catalog",
+      result: {
+        success: true,
+        applied: [
+          { kind: "product", action: "create", id: "P1", name: "p" },
+          { kind: "plan", action: "update", id: "PL1", name: "q" },
+        ] as never,
+      },
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.message).toContain("2 change(s)");
+    expect(outcome.link?.href).toBe("/dashboard/catalog");
+  });
+
+  it("reports a failed apply", () => {
+    expect(
+      commandOutcome(def("catalog-apply"), {
+        kind: "catalog",
+        result: { success: false, error: "Catalog file did not parse." },
+      }),
+    ).toEqual({ ok: false, message: "Catalog file did not parse." });
+  });
+});
+
+describe("resourceForEvent", () => {
+  const records = [
+    { type: "event" as const, id: "EV-1", label: "e", sub: "", href: "/x" },
+    {
+      type: "transaction" as const,
+      id: "TXN-9",
+      label: "t",
+      sub: "",
+      href: "/x",
+    },
+    { type: "order" as const, id: "ORD-1", label: "o", sub: "", href: "/x" },
+    {
+      type: "subscriber" as const,
+      id: "SUB-1",
+      label: "s",
+      sub: "",
+      href: "/x",
+    },
+  ];
+
+  it("seeds a subscription event with a subscriber", () => {
+    expect(resourceForEvent("BILLING.SUBSCRIPTION.ACTIVATED", records)).toEqual(
+      { id: "SUB-1", type: "subscription" },
+    );
+  });
+
+  it("seeds a payment event with the newest payment, order or transaction", () => {
+    // The index is newest-first, so the first payment-ish row wins — here the
+    // reporting transaction, which is a legitimate resource id.
+    expect(resourceForEvent("PAYMENT.CAPTURE.COMPLETED", records)).toEqual({
+      id: "TXN-9",
+      type: "order",
+    });
+  });
+
+  it("returns undefined rather than seeding from the wrong family", () => {
+    const eventsOnly = [records[0]];
+    expect(
+      resourceForEvent("PAYMENT.CAPTURE.COMPLETED", eventsOnly),
+    ).toBeUndefined();
+    expect(
+      resourceForEvent("BILLING.SUBSCRIPTION.ACTIVATED", eventsOnly),
+    ).toBeUndefined();
   });
 });
