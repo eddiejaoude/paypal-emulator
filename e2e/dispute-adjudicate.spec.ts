@@ -83,11 +83,14 @@ test.describe("Dispute adjudication from the dashboard", () => {
     expect(refund.status()).toBe(201);
   });
 
-  test("Buyer wins settles the dispute and refunds the capture", async ({
+  test("Buyer wins settles the dispute, refunds the capture, and links the row", async ({
     page,
     request,
   }) => {
-    const { captureId, disputeId } = await disputedCapture(request, "25.79");
+    const { orderId, captureId, disputeId } = await disputedCapture(
+      request,
+      "25.79",
+    );
 
     await page.goto("/dashboard/disputes");
     const row = page.locator(`tr[id="${disputeId}"]`);
@@ -99,6 +102,12 @@ test.describe("Dispute adjudication from the dashboard", () => {
     const announced = page.getByRole("status", { name: "Action updates" });
     await expect(announced).toContainText("Settled for the buyer");
     await expect(announced).toContainText("CUSTOMER.DISPUTE.RESOLVED sent");
+    // A resolution in the buyer's favour moves money on the payment, so the
+    // confirmation offers it: the dispute knows which order it is against,
+    // and the developer's next question is what the row looks like now.
+    await expect(
+      announced.getByRole("link", { name: "View payment" }),
+    ).toHaveAttribute("href", `/dashboard/payments/${orderId}`);
 
     // The refund is real: the capture cannot be refunded a second time.
     const refund = await request.post(

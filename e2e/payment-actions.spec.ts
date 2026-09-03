@@ -249,6 +249,74 @@ test.describe("Payments page actions", () => {
     await page.getByRole("button", { name: "Yes, refund" }).click();
     await expect(page.getByText("REFUNDED", { exact: true })).toBeVisible();
   });
+
+  test("capture and refund toasts link to the row they touched", async ({
+    page,
+    request,
+  }) => {
+    const id = await createOrder(request, "CAPTURE", "67.00");
+    await approve(request, id);
+
+    await page.goto("/dashboard/payments");
+    const row = orderRow(page, id);
+    const announced = page.getByRole("status", { name: "Action updates" });
+
+    await clickRowAction(row, "Capture", async () => {
+      await expect(announced).toContainText("PAYMENT.CAPTURE.COMPLETED sent", {
+        timeout: 2_000,
+      });
+    });
+
+    // Naming the payment and leaving the developer to find it was the gap:
+    // the confirmation carries the click, inside the announced region.
+    const link = announced.getByRole("link", { name: "View payment" });
+    await expect(link).toBeVisible();
+
+    // Reachable, not just present: focus holds the dismiss window open. The
+    // wait is the assertion — 4s is the success window, so a card that still
+    // auto-dismissed would be gone by now and the link unclickable.
+    await link.focus();
+    await page.waitForTimeout(5_000);
+    await expect(link).toBeFocused();
+
+    await link.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/payments/${id}(\\?|$)`),
+    );
+    await expect(
+      page.getByText("Studio row key", { exact: true }),
+    ).toBeVisible();
+    // Followed, so it has said its piece: the card doesn't hang over the page
+    // it just navigated to.
+    await expect(announced.getByRole("link")).toHaveCount(0);
+
+    // On the row's OWN page the link is suppressed — a toast offering the
+    // page you are already reading is noise, not navigation.
+    await page.getByRole("button", { name: "Refund", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, refund" }).click();
+    await expect(announced).toContainText("PAYMENT.CAPTURE.REFUNDED sent");
+    await expect(announced.getByRole("link")).toHaveCount(0);
+
+    // Refund reports its own row, so the suppression above is a decision
+    // about WHERE the toast was raised, not a missing href: from the table,
+    // the same action links to the payment it refunded.
+    const other = await createOrder(request, "CAPTURE", "68.00");
+    await approve(request, other);
+    await page.goto("/dashboard/payments");
+    const otherRow = orderRow(page, other);
+    await clickRowAction(otherRow, "Capture", async () => {
+      await expect(
+        otherRow.getByText("COMPLETED", { exact: true }),
+      ).toBeVisible({ timeout: 2_000 });
+    });
+    await otherRow.getByRole("button", { name: "Refund", exact: true }).click();
+    await otherRow.getByRole("button", { name: "Yes, refund" }).click();
+    await expect(announced).toContainText("PAYMENT.CAPTURE.REFUNDED sent");
+    // The newest card: the capture toast above carries its own link.
+    await expect(
+      announced.getByRole("link", { name: "View payment" }).last(),
+    ).toHaveAttribute("href", `/dashboard/payments/${other}`);
+  });
 });
 
 test.describe("Action feedback under reduced motion", () => {

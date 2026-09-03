@@ -384,6 +384,11 @@ test.describe("Subscriptions page actions", () => {
     await expect(announced).toContainText("Renewal fired");
     await expect(announced).toContainText("PAYMENT.SALE.COMPLETED sent");
     await expect(announced).toContainText("next billing");
+    // Naming PAYMENT.SALE.COMPLETED and not offering the click was the gap:
+    // the payload only exists in the feed.
+    await expect(
+      announced.getByRole("link", { name: "View the webhook feed" }),
+    ).toHaveAttribute("href", "/dashboard/webhooks");
 
     await simulate(row, "Fail payment");
     await expect(row.getByText("SUSPENDED", { exact: true })).toBeVisible();

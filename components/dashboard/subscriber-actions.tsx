@@ -29,7 +29,7 @@ import {
 } from "@/lib/subscription-status";
 import type { SubscriptionStatus } from "@/types";
 import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
-import { actionMessage, useToast } from "@/components/ui/toast";
+import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useOutsideClick } from "@/lib/use-outside-click";
 
 interface PlanOption {
@@ -254,7 +254,8 @@ export function SubscriberActions({
    * Every lifecycle and time-travel action reports, both ways: the row's new
    * status never says which webhook the developer's handler just received,
    * and that event is the entire point of the button. `headline` says what
-   * happened; the action supplies the event name and the new billing date.
+   * happened; the action supplies the event name, the new billing date, and
+   * — when the consequence is off this page — where to go and read it.
    */
   function run(
     headline: string,
@@ -264,7 +265,9 @@ export function SubscriberActions({
     startTransition(async () => {
       const result = await action();
       if (result.success) {
-        toast.success(actionMessage(headline, result));
+        toast.success(actionMessage(headline, result), {
+          link: actionLink(result),
+        });
       } else {
         toast.error(result.error ?? "Action failed");
       }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
   refundOrderAction,
@@ -12,7 +12,7 @@ import {
   type OrderActionResult,
 } from "@/app/actions/order";
 import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
-import { actionMessage, useToast } from "@/components/ui/toast";
+import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import type { Order, PaymentStatus } from "@/types";
 
 interface Props {
@@ -50,6 +50,7 @@ export function PaymentActions({
   offline,
 }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState<Confirming>(null);
@@ -60,14 +61,20 @@ export function PaymentActions({
    * Every money action reports, both ways: the row's new status alone never
    * says which webhook the developer's handler is about to receive, and a
    * failure that only changes nothing is indistinguishable from a no-op.
-   * `headline` says what happened; the action supplies the event name.
+   * `headline` says what happened; the action supplies the event name and
+   * the row it touched.
    */
   function run(headline: string, action: () => Promise<OrderActionResult>) {
     setConfirming(null);
     startTransition(async () => {
       const result = await action();
       if (result.success) {
-        toast.success(actionMessage(headline, result));
+        const link = actionLink(result);
+        toast.success(actionMessage(headline, result), {
+          // These same buttons sit ON the payment's own page; a link back to
+          // the page you are already looking at is noise.
+          link: link && link.href !== pathname ? link : undefined,
+        });
       } else {
         toast.error(result.error ?? "Action failed");
       }

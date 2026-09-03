@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import { runJourneyAction } from "@/app/actions/journey";
 import { IconChevron } from "@/components/ui/icons";
+import { useToast } from "@/components/ui/toast";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
 
 /** The collapsible panel `aria-controls` points at. */
@@ -21,6 +22,7 @@ const PANEL_ID = "journey-scenarios";
  */
 export function JourneysSection() {
   const router = useRouter();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, JourneyRunResult>>({});
@@ -32,6 +34,20 @@ export function JourneysSection() {
       const result = await runJourneyAction(journeyId);
       setResults((prev) => ({ ...prev, [journeyId]: result }));
       setRunning(null);
+      // The step log below stays on the card, but a journey run is a webhook
+      // sequence: the feed is where the ordering it just produced is
+      // readable, and the panel it was launched from may be scrolled away.
+      // The whole run, not one of its events — anchoring on any single one
+      // of five would hide the sequence that IS the journey.
+      const name =
+        JOURNEY_CATALOG.find((j) => j.id === journeyId)?.name ?? journeyId;
+      if (result.success) {
+        toast.success(`Journey complete — ${name}`, {
+          link: { href: "/dashboard/webhooks", label: "View the webhook feed" },
+        });
+      } else {
+        toast.error(result.error ?? `Journey failed — ${name}`);
+      }
       router.refresh();
     });
   }

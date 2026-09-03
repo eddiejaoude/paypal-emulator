@@ -84,6 +84,30 @@ test.describe("Journeys", () => {
     ).toBeVisible();
   });
 
+  test("a completed run announces itself and links to the feed", async ({
+    page,
+  }) => {
+    await gotoScenarios(page);
+    await runJourney(page, "purchase-refund");
+
+    // The step log is on the card; the toast is what reaches a screen reader
+    // — and what a journey run produces is a webhook SEQUENCE, so the link is
+    // the feed, not one of its five events.
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText("Journey complete — Purchase");
+    const feed = announced.getByRole("link", {
+      name: "View the webhook feed",
+    });
+    await expect(feed).toHaveAttribute("href", "/dashboard/webhooks");
+
+    await feed.click();
+    await expect(page).toHaveURL(/\/dashboard\/webhooks$/);
+    // Scoped to <main>: the header repeats the page title as a breadcrumb.
+    await expect(
+      page.locator("#main").getByRole("heading", { name: "Webhooks" }),
+    ).toBeVisible();
+  });
+
   test("the chargeback journey leaves a buyer-won dispute", async ({
     page,
   }) => {

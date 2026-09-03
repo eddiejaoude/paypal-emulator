@@ -46,7 +46,28 @@ export interface SubscriberActionResult {
   firedEvent?: string;
   /** The new next-billing date (ISO yyyy-mm-dd) after time travel. */
   nextBillingDate?: string;
+  /**
+   * Where the event this action fired can be read. Time travel's whole
+   * output is a webhook — "PAYMENT.SALE.COMPLETED sent" names it and the
+   * feed is the only place its payload exists — so the confirmation offers
+   * the click. The lifecycle actions deliberately carry none: they change
+   * the row the developer is already looking at.
+   */
+  href?: string;
+  /** Link text for {@link SubscriberActionResult.href}. */
+  hrefLabel?: string;
 }
+
+/**
+ * The webhook feed, as the toast link for an action whose result is an
+ * event. The feed rather than one event's drawer: `emitWebhook` reports no
+ * id for a recorded-but-unforwarded delivery, and a multi-event simulation
+ * (failNextPayment, advanceCycles) has no single event to anchor on anyway.
+ */
+const FEED_LINK = {
+  href: "/dashboard/webhooks",
+  hrefLabel: "View the webhook feed",
+} as const;
 
 /** Pull a human-readable error out of an emulator response body. */
 function emulatorError(body: unknown): string {
@@ -332,6 +353,7 @@ export async function fireRenewal(
       success: true,
       firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
       nextBillingDate,
+      ...FEED_LINK,
     };
   } catch (err) {
     return {
@@ -383,6 +405,7 @@ export async function advanceCycles(
       success: true,
       firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
       nextBillingDate: from,
+      ...FEED_LINK,
     };
   } catch (err) {
     return {
@@ -436,6 +459,7 @@ export async function endTrialNow(
       success: true,
       firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
       nextBillingDate: nextBilling,
+      ...FEED_LINK,
     };
   } catch (err) {
     return {
@@ -486,6 +510,7 @@ export async function failNextPayment(
     return {
       success: true,
       firedEvent: `${WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED} → ${WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED}`,
+      ...FEED_LINK,
     };
   } catch (err) {
     return {
