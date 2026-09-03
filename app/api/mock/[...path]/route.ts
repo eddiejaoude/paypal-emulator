@@ -137,6 +137,11 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
   // Only a DECLARED JSON body is parsed. Guessing the encoding is what let a
   // cross-origin text/plain POST drive the emulator; every other body here is
   // either absent or already refused by the gate above.
+  //
+  // Consequence for /v1/oauth2/token (FORM_ENCODED_PATHS): its form-encoded
+  // body parses to `{}` here. handleToken ignores its body today, so nothing
+  // changes — but #14 (validate `grant_type`) needs a FORM parser
+  // (URLSearchParams over req.text()), not this JSON one.
   if (!isJsonContentType(req.headers.get("content-type"))) return {};
   try {
     const text = await req.text();
