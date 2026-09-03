@@ -13,6 +13,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  canSubscriptionAction,
+  SUBSCRIPTION_ACTION_ALLOWED_FROM,
+} from "@/lib/subscription-status";
+import { SUBSCRIPTION_STATUSES } from "@/types";
+import {
   authorizationIdFor,
   buildAuthorization,
   buildBillingCycles,
@@ -432,18 +437,18 @@ describe("buildSubscription", () => {
   });
 
   it("offers exactly the lifecycle actions the status allows", () => {
-    const linkSets = Object.fromEntries(
-      (
-        [
-          "APPROVAL_PENDING",
-          "APPROVED",
-          "ACTIVE",
-          "SUSPENDED",
-          "CANCELLED",
-          "EXPIRED",
-        ] as const
-      ).map((status) => [
-        status,
+    // Derived from the table the emulator's own guards and the Subscriptions
+    // page read, not a second copy of it: if #5's policy changes, this moves
+    // with it, and a link that offers a refused action fails here.
+    for (const status of SUBSCRIPTION_STATUSES) {
+      const expected = [
+        "self",
+        ...(status === "APPROVAL_PENDING" ? ["approve"] : []),
+        ...(["suspend", "activate", "cancel"] as const).filter((action) =>
+          canSubscriptionAction(status, action),
+        ),
+      ];
+      expect(
         rels(
           pin(
             `subscription-${status}`,
@@ -458,16 +463,16 @@ describe("buildSubscription", () => {
             }),
           ),
         ),
-      ]),
-    );
+        status,
+      ).toEqual(expected);
+    }
 
-    expect(linkSets).toEqual({
-      APPROVAL_PENDING: ["self", "approve", "cancel"],
-      APPROVED: ["self", "cancel"],
-      ACTIVE: ["self", "suspend", "cancel"],
-      SUSPENDED: ["self", "activate", "cancel"],
-      CANCELLED: ["self"],
-      EXPIRED: ["self"],
+    // …and the table itself still says what PayPal's lifecycle says, so the
+    // derivation above cannot pass by agreeing with an empty policy.
+    expect(SUBSCRIPTION_ACTION_ALLOWED_FROM).toEqual({
+      suspend: ["ACTIVE"],
+      activate: ["SUSPENDED"],
+      cancel: ["APPROVAL_PENDING", "APPROVED", "ACTIVE", "SUSPENDED"],
     });
   });
 
