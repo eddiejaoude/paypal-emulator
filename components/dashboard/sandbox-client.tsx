@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { orderIntent } from "@/types";
@@ -13,6 +13,7 @@ import type {
 import type { SandboxResult, SandboxResource } from "@/app/actions/sandbox";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import { JourneysSection } from "@/components/dashboard/journeys";
+import { IconChevron } from "@/components/ui/icons";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
@@ -36,7 +37,33 @@ interface Props {
   mode: "offline" | "sandbox" | "live";
   /** Preselect this event type in the webhook simulator (?simulate= links). */
   initialEventType?: string;
+  /**
+   * Static lookup tables rendered by the page (server): magic amounts and
+   * idempotency offline, test cards and rejection triggers on real sandbox.
+   * They live behind the collapsed Reference row so ~700px of documentation
+   * cannot push the forms off the screen.
+   */
+  reference?: React.ReactNode;
+  /** One line naming what the Reference row holds, for its summary. */
+  referenceSummary?: string;
 }
+
+/** The last call the page made, whichever section fired it. */
+interface ConsoleEntry {
+  /** Section that fired it — the console is shared, so it has to say. */
+  from: string;
+  result: SandboxResult;
+}
+
+/** Hands a section's result to the one shared console. */
+type Report = (result: SandboxResult) => void;
+
+interface NavItem {
+  id: string;
+  label: string;
+}
+
+const REFERENCE_ID = "sandbox-reference";
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
 
@@ -191,152 +218,271 @@ function SubmitButton({
   );
 }
 
-// ─── Response viewer ──────────────────────────────────────────────────────────
+// ─── Response console ─────────────────────────────────────────────────────────
 
-function ResponseViewer({ result }: { result: SandboxResult | null }) {
+/**
+ * The page's single response panel. Every section reports into it, so the last
+ * call is on screen whichever form fired it — instead of four per-section
+ * panels sitting dead until their own form runs.
+ *
+ * Sticky beside the forms on wide screens; scrolled into view on narrow ones,
+ * where it sits above them.
+ */
+function ResponseConsole({ entry }: { entry: ConsoleEntry | null }) {
   const [reqOpen, setReqOpen] = useState(false);
+  const ref = useRef<HTMLElement>(null);
 
-  if (!result) {
-    return (
-      <div className="flex h-full min-h-[160px] items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40">
-        <p className="text-xs text-zinc-400">Response will appear here</p>
-      </div>
-    );
-  }
+  // A response that lands off-screen is a response the developer misses.
+  // No-op where the console is already sticky and visible.
+  useEffect(() => {
+    if (entry) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [entry]);
+
+  const result = entry?.result ?? null;
 
   // 204 is a success PayPal answers with for void — labelling it "Error"
   // (the old fallback) contradicted the green status and the response body.
-  const statusText = result.statusCode
-    ? `${result.statusCode} ${result.statusCode === 201 ? "Created" : result.statusCode === 202 ? "Accepted" : result.statusCode === 204 ? "No Content" : result.statusCode === 200 ? "OK" : "Error"}`
-    : result.success
-      ? "OK"
-      : "Error";
+  const statusText = !result
+    ? ""
+    : result.statusCode
+      ? `${result.statusCode} ${result.statusCode === 201 ? "Created" : result.statusCode === 202 ? "Accepted" : result.statusCode === 204 ? "No Content" : result.statusCode === 200 ? "OK" : "Error"}`
+      : result.success
+        ? "OK"
+        : "Error";
 
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-950 text-xs">
-      {/* Endpoint + status bar */}
+    <section
+      ref={ref}
+      aria-labelledby="sandbox-console-title"
+      aria-live="polite"
+      className="scroll-mt-6 rounded-lg border border-zinc-800 bg-zinc-950 text-xs"
+    >
       <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="flex-shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">
-            {result.method}
-          </span>
-          <span className="truncate font-mono text-zinc-400">
-            {result.endpoint}
-          </span>
-        </div>
-        <span
-          className={`flex-shrink-0 font-mono font-semibold ${result.success ? "text-green-400" : "text-red-400"}`}
+        <h2
+          id="sandbox-console-title"
+          className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400"
         >
-          {statusText}
-        </span>
+          Response
+        </h2>
+        {entry && (
+          <span className="truncate text-[11px] text-zinc-400">
+            {entry.from}
+          </span>
+        )}
       </div>
 
-      {/* Meta chips (orderId, approveUrl, etc.) */}
-      {result.meta && Object.entries(result.meta).length > 0 && (
-        <div className="flex flex-wrap gap-2 border-b border-zinc-800 px-4 py-2.5">
-          {Object.entries(result.meta).map(([k, v]) => (
-            <div
-              key={k}
-              className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1"
+      {!result ? (
+        <p className="px-4 py-3 text-xs text-zinc-400">
+          Response will appear here
+        </p>
+      ) : (
+        <>
+          {/* Endpoint + status bar */}
+          <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex-shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">
+                {result.method}
+              </span>
+              <span className="truncate font-mono text-zinc-400">
+                {result.endpoint}
+              </span>
+            </div>
+            <span
+              className={`flex-shrink-0 font-mono font-semibold ${result.success ? "text-green-400" : "text-red-400"}`}
             >
-              <span className="text-zinc-400">{k}:</span>
-              {k === "approveUrl" && isSafeHttpUrl(v) ? (
-                <a
-                  href={v}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="max-w-[240px] truncate font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+              {statusText}
+            </span>
+          </div>
+
+          {/* Meta chips (orderId, approveUrl, etc.) */}
+          {result.meta && Object.entries(result.meta).length > 0 && (
+            <div className="flex flex-wrap gap-2 border-b border-zinc-800 px-4 py-2.5">
+              {Object.entries(result.meta).map(([k, v]) => (
+                <div
+                  key={k}
+                  className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1"
                 >
-                  Open approval page ↗
-                </a>
-              ) : k === "orderId" ? (
-                <Link
-                  href={`/dashboard/payments/${v}`}
-                  className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
-                >
-                  {v} →
-                </Link>
-              ) : k === "subscriptionId" ? (
-                <Link
-                  href={`/dashboard/subscriptions#${v}`}
-                  className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
-                >
-                  {v} →
-                </Link>
-              ) : (
-                <span className="font-mono text-zinc-200">{v}</span>
+                  <span className="text-zinc-400">{k}:</span>
+                  {k === "approveUrl" && isSafeHttpUrl(v) ? (
+                    <a
+                      href={v}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="max-w-[240px] truncate font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                    >
+                      Open approval page ↗
+                    </a>
+                  ) : k === "orderId" ? (
+                    <Link
+                      href={`/dashboard/payments/${v}`}
+                      className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                    >
+                      {v} →
+                    </Link>
+                  ) : k === "subscriptionId" ? (
+                    <Link
+                      href={`/dashboard/subscriptions#${v}`}
+                      className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                    >
+                      {v} →
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-zinc-200">{v}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Error */}
+          {result.error && (
+            <div className="border-b border-zinc-800 bg-red-950/20 px-4 py-3">
+              <p className="font-mono text-red-400">{result.error}</p>
+            </div>
+          )}
+
+          {/* Request (collapsible) */}
+          {result.requestBody != null && (
+            <div className="border-b border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setReqOpen((o) => !o)}
+                className="flex w-full items-center justify-between px-4 py-2 text-zinc-400 hover:text-zinc-400"
+              >
+                <span>Request body</span>
+                <span className="font-mono">{reqOpen ? "−" : "+"}</span>
+              </button>
+              {reqOpen && (
+                <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-400">
+                  {JSON.stringify(result.requestBody, null, 2)}
+                </pre>
               )}
             </div>
-          ))}
-        </div>
-      )}
+          )}
 
-      {/* Error */}
-      {result.error && (
-        <div className="border-b border-zinc-800 bg-red-950/20 px-4 py-3">
-          <p className="font-mono text-red-400">{result.error}</p>
-        </div>
-      )}
-
-      {/* Request (collapsible) */}
-      {result.requestBody != null && (
-        <div className="border-b border-zinc-800">
-          <button
-            type="button"
-            onClick={() => setReqOpen((o) => !o)}
-            className="flex w-full items-center justify-between px-4 py-2 text-zinc-400 hover:text-zinc-400"
-          >
-            <span>Request body</span>
-            <span className="font-mono">{reqOpen ? "−" : "+"}</span>
-          </button>
-          {reqOpen && (
-            <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-400">
-              {JSON.stringify(result.requestBody, null, 2)}
+          {/* Response — any JSON shape the API answers with */}
+          {result.responseBody != null && (
+            <pre className="max-h-[50vh] overflow-auto px-4 py-3 font-mono text-zinc-300 leading-relaxed">
+              {JSON.stringify(result.responseBody, null, 2)}
             </pre>
           )}
-        </div>
+        </>
       )}
+    </section>
+  );
+}
 
-      {/* Response */}
-      {result.responseBody != null && (
-        <pre className="max-h-64 overflow-auto px-4 py-3 font-mono text-zinc-300 leading-relaxed">
-          {JSON.stringify(result.responseBody, null, 2)}
-        </pre>
-      )}
-    </div>
+// ─── In-page navigation ───────────────────────────────────────────────────────
+
+/**
+ * Which section the reader is looking at, tracked against a thin reading line
+ * a quarter of the way down the viewport: whichever section crosses it is the
+ * current one. A band instead of a line hands the highlight to whatever has
+ * four pixels left on screen above the section actually being read; when
+ * nothing crosses (a gap between sections) the last answer stands.
+ *
+ * `ids` is in DOM order, and the observer only reports what CHANGED, so the
+ * crossing set is kept rather than recomputed from each callback.
+ */
+function useActiveSection(ids: string[]): string {
+  const key = ids.join(",");
+  const [active, setActive] = useState(ids[0] ?? "");
+
+  useEffect(() => {
+    const order = key ? key.split(",") : [];
+    const elements = order
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (elements.length === 0) return;
+
+    const crossing = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) crossing.add(entry.target.id);
+          else crossing.delete(entry.target.id);
+        }
+        const current = order.find((id) => crossing.has(id));
+        if (current) setActive(current);
+      },
+      { rootMargin: "-25% 0px -74% 0px" },
+    );
+    for (const el of elements) observer.observe(el);
+    return () => observer.disconnect();
+  }, [key]);
+
+  return active;
+}
+
+function SectionRail({
+  items,
+  activeId,
+  onNavigate,
+}: {
+  items: NavItem[];
+  activeId: string;
+  onNavigate: (id: string) => void;
+}) {
+  return (
+    <nav aria-label="Sandbox sections" className="min-w-0">
+      <p className="mb-2 hidden text-[10px] font-semibold uppercase tracking-widest text-zinc-400 lg:block">
+        On this page
+      </p>
+      <ul className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
+        {items.map((item) => {
+          const active = item.id === activeId;
+          return (
+            <li key={item.id} className="flex-shrink-0">
+              <a
+                href={`#${item.id}`}
+                onClick={() => onNavigate(item.id)}
+                aria-current={active ? "location" : undefined}
+                className={`block whitespace-nowrap rounded border px-2.5 py-1.5 text-xs transition-colors lg:whitespace-normal ${
+                  active
+                    ? "border-zinc-700 bg-zinc-800 text-zinc-100"
+                    : "border-transparent text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
+                }`}
+              >
+                {item.label}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 
 // ─── Section wrapper ──────────────────────────────────────────────────────────
 
 function SandboxSection({
+  id,
   title,
   description,
   children,
-  result,
 }: {
+  id: string;
   title: string;
   description: string;
   children: React.ReactNode;
-  result: SandboxResult | null;
 }) {
   return (
-    <section className="rounded-lg border border-zinc-800 bg-zinc-900">
+    <section
+      id={id}
+      className="scroll-mt-6 rounded-lg border border-zinc-800 bg-zinc-900"
+    >
       <div className="border-b border-zinc-800 px-5 py-4">
-        <p className="text-sm font-semibold text-zinc-100">{title}</p>
+        <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
         <p className="mt-0.5 text-xs text-zinc-400">{description}</p>
       </div>
-      <div className="grid gap-5 p-5 lg:grid-cols-2">
-        <div className="flex flex-col gap-4">{children}</div>
-        <ResponseViewer result={result} />
-      </div>
+      <div className="flex flex-col gap-4 p-5">{children}</div>
     </section>
   );
 }
 
 // ─── Orders section ───────────────────────────────────────────────────────────
 
-function OrdersSection() {
+function OrdersSection({ report }: { report: Report }) {
   const router = useRouter();
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
   const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
@@ -344,7 +490,6 @@ function OrdersSection() {
   );
   const [captureOrderId, setCaptureOrderId] = useState("");
   const [authorizationId, setAuthorizationId] = useState("");
-  const [activeResult, setActiveResult] = useState<SandboxResult | null>(null);
 
   const [amount, setAmount] = useState("10.00");
   const [currency, setCurrency] = useState("USD");
@@ -364,7 +509,7 @@ function OrdersSection() {
     startCreate(async () => {
       const res = await sandboxCreateOrder(amount, currency, intent);
       setCreateResult(res);
-      setActiveResult(res);
+      report(res);
       // Auto-fill the order ID for the next step
       if (res.success && res.meta?.orderId) {
         setCaptureOrderId(res.meta.orderId);
@@ -381,7 +526,7 @@ function OrdersSection() {
     startCapture(async () => {
       const res = await sandboxCaptureOrder(captureOrderId);
       setCaptureResult(res);
-      setActiveResult(res);
+      report(res);
       if (res.success) router.refresh();
     });
   }
@@ -391,7 +536,7 @@ function OrdersSection() {
     startCapture(async () => {
       const res = await sandboxAuthorizeOrder(captureOrderId);
       setCaptureResult(res);
-      setActiveResult(res);
+      report(res);
       if (res.success && res.meta?.authorizationId) {
         setAuthorizationId(res.meta.authorizationId);
       }
@@ -405,16 +550,16 @@ function OrdersSection() {
         action === "capture"
           ? await sandboxCaptureAuthorization(authorizationId)
           : await sandboxVoidAuthorization(authorizationId);
-      setActiveResult(res);
+      report(res);
       if (res.success) router.refresh();
     });
   }
 
   return (
     <SandboxSection
+      id="orders"
       title="Orders"
       description="Create and capture payments via the Orders v2 API. CAPTURE charges on approval; AUTHORIZE reserves funds to capture or void later."
-      result={activeResult}
     >
       {/* Step 1: Create */}
       <div>
@@ -513,12 +658,14 @@ function OrdersSection() {
         >
           <div>
             <Label htmlFor="sandbox-capture-id">Order ID</Label>
+            {/* A hint, never a plausible id: the old placeholder read like a
+                real order and invited capturing something that never existed. */}
             <Input
               id="sandbox-capture-id"
               type="text"
               value={captureOrderId}
               onChange={(e) => setCaptureOrderId(e.target.value)}
-              placeholder="5O190127TN364715T"
+              placeholder="Order ID from step 1"
               required
             />
           </div>
@@ -559,7 +706,7 @@ function OrdersSection() {
                   type="text"
                   value={authorizationId}
                   onChange={(e) => setAuthorizationId(e.target.value)}
-                  placeholder="AUTH-XXXXXX"
+                  placeholder="Authorization ID from step 2"
                   required
                 />
               </div>
@@ -597,7 +744,13 @@ function OrdersSection() {
 
 // ─── Subscriptions section ────────────────────────────────────────────────────
 
-function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
+function SubscriptionsSection({
+  plans,
+  report,
+}: {
+  plans: BillingPlan[];
+  report: Report;
+}) {
   const router = useRouter();
   const [result, setResult] = useState<SandboxResult | null>(null);
   const [planId, setPlanId] = useState(plans[0]?.id ?? "");
@@ -617,15 +770,19 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
         surname,
       );
       setResult(res);
+      report(res);
       if (res.success) router.refresh();
     });
   }
 
   if (plans.length === 0) {
     return (
-      <section className="rounded-lg border border-zinc-800 bg-zinc-900">
+      <section
+        id="subscriptions"
+        className="scroll-mt-6 rounded-lg border border-zinc-800 bg-zinc-900"
+      >
         <div className="border-b border-zinc-800 px-5 py-4">
-          <p className="text-sm font-semibold text-zinc-100">Subscriptions</p>
+          <h2 className="text-sm font-semibold text-zinc-100">Subscriptions</h2>
           <p className="mt-0.5 text-xs text-zinc-400">
             Create a subscription against an existing billing plan.
           </p>
@@ -652,9 +809,9 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
 
   return (
     <SandboxSection
+      id="subscriptions"
       title="Subscriptions"
       description="Create a subscription against a billing plan. Buyer approval is required before activation."
-      result={result}
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <div>
@@ -737,14 +894,15 @@ function WebhookSection({
   payments,
   subscribers,
   initialEventType,
+  report,
 }: {
   events: readonly SimulatableEvent[];
   forwardUrl: string;
   payments: PaymentRecord[];
   subscribers: Subscriber[];
   initialEventType?: string;
+  report: Report;
 }) {
-  const [result, setResult] = useState<SandboxResult | null>(null);
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
   );
@@ -783,15 +941,15 @@ function WebhookSection({
       const resource = resourceOptions.find(
         (o) => o.value === selectedResourceId,
       )?.data;
-      setResult(await sandboxFireMockWebhook(eventType, resource));
+      report(await sandboxFireMockWebhook(eventType, resource));
     });
   }
 
   return (
     <SandboxSection
+      id="simulator"
       title="Webhook Simulator"
       description="Fire a test event seeded with real data from Studio — your handler gets a payload it can actually look up."
-      result={result}
     >
       <form onSubmit={handleMockSubmit} className="flex flex-col gap-3">
         {/* Event type */}
@@ -885,12 +1043,13 @@ function EndpointPingSection({
   endpoints,
   events,
   initialEventType,
+  report,
 }: {
   endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   initialEventType?: string;
+  report: Report;
 }) {
-  const [result, setResult] = useState<SandboxResult | null>(null);
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
   );
@@ -900,15 +1059,15 @@ function EndpointPingSection({
   function handlePing(e: React.FormEvent) {
     e.preventDefault();
     startPing(async () => {
-      setResult(await sandboxSimulateWebhook(endpointId, eventType));
+      report(await sandboxSimulateWebhook(endpointId, eventType));
     });
   }
 
   return (
     <SandboxSection
+      id="endpoint-ping"
       title="Endpoint reachability"
       description="Ask PayPal to deliver a simulated event to your registered endpoint — verifies delivery and signature validation end-to-end. PayPal generates the payload, so resource IDs won't match Studio data."
-      result={result}
     >
       <form onSubmit={handlePing} className="flex flex-col gap-3">
         <div>
@@ -977,6 +1136,60 @@ function EndpointPingSection({
   );
 }
 
+// ─── Reference row ────────────────────────────────────────────────────────────
+
+/**
+ * The lookup tables, collapsed. Same shape as the scripted-scenarios row
+ * above it: a summary line that says what is inside, one click away.
+ */
+function ReferenceSection({
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  summary: string;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={REFERENCE_ID}
+      className="scroll-mt-6 rounded-lg border border-zinc-800 bg-zinc-900"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls="sandbox-reference-panel"
+        className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-zinc-800/40"
+      >
+        <span className="text-zinc-500">
+          <IconChevron open={open} />
+        </span>
+        <span className="flex-1">
+          <span className="block text-sm font-semibold text-zinc-100">
+            Reference
+          </span>
+          <span className="mt-0.5 block text-xs text-zinc-400">{summary}</span>
+        </span>
+        <span className="flex-shrink-0 text-xs text-zinc-400">
+          {open ? "Hide" : "Show"}
+        </span>
+      </button>
+      {open && (
+        <div
+          id="sandbox-reference-panel"
+          className="flex flex-col gap-6 border-t border-zinc-800 p-5"
+        >
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ─── Root component ───────────────────────────────────────────────────────────
 
 export function SandboxClient({
@@ -988,52 +1201,112 @@ export function SandboxClient({
   subscribers,
   mode,
   initialEventType,
+  reference,
+  referenceSummary,
 }: Props) {
+  // One console for the whole page: the last call, whichever section fired it.
+  const [entry, setEntry] = useState<ConsoleEntry | null>(null);
+  const [referenceOpen, setReferenceOpen] = useState(false);
+
+  // DOM order — the rail highlights the topmost visible one.
+  const nav: NavItem[] = [
+    { id: "orders", label: "Orders" },
+    { id: "subscriptions", label: "Subscriptions" },
+    { id: "simulator", label: "Webhook simulator" },
+    ...(mode === "offline"
+      ? [{ id: "journeys", label: "Scripted scenarios" }]
+      : []),
+    ...(endpoints.length > 0
+      ? [{ id: "endpoint-ping", label: "Endpoint reachability" }]
+      : []),
+    ...(reference ? [{ id: REFERENCE_ID, label: "Reference" }] : []),
+  ];
+  const activeId = useActiveSection(nav.map((item) => item.id));
+
   return (
-    <div className="flex flex-col gap-5">
-      {/* The label belongs directly above Step 1 — Create order: the Payments
-          page's "Test a payment →" CTA lands here and must show the form, not
-          a wall of scripted scenarios. */}
-      <div className="flex items-center gap-2">
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          API Tester
-        </p>
-        {/* Must agree with the page's mode banner — a blue "Live calls" pill
-            under a violet offline banner is a contradiction. */}
-        {mode === "offline" ? (
-          <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
-            Emulator calls
-          </span>
-        ) : mode === "live" ? (
-          <span className="rounded border border-red-900/50 bg-red-950/30 px-2 py-0.5 text-[10px] font-medium text-red-400">
-            LIVE calls — real money
-          </span>
-        ) : (
-          <span className="rounded border border-blue-900/50 bg-blue-950/30 px-2 py-0.5 text-[10px] font-medium text-blue-400">
-            Sandbox calls
-          </span>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+      {/* Rail + console: one column, sticky beside the forms on wide screens.
+          First in DOM so the rail is the first thing reachable on narrow ones. */}
+      <aside className="order-1 flex min-w-0 flex-col gap-4 lg:order-2 lg:sticky lg:top-6 lg:self-start">
+        <SectionRail
+          items={nav}
+          activeId={activeId}
+          onNavigate={(id) => {
+            // A rail link into the collapsed Reference row has to open it,
+            // or the anchor lands on a closed section.
+            if (id === REFERENCE_ID) setReferenceOpen(true);
+          }}
+        />
+        <ResponseConsole entry={entry} />
+      </aside>
+
+      <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-1">
+        {/* The label belongs directly above Step 1 — Create order: the Payments
+            page's "Test a payment →" CTA lands here and must show the form, not
+            a wall of scripted scenarios. */}
+        <div className="flex items-center gap-2">
+          <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+            API Tester
+          </p>
+          {/* Must agree with the page's mode banner — a blue "Live calls" pill
+              under a violet offline banner is a contradiction. */}
+          {mode === "offline" ? (
+            <span className="rounded border border-violet-900/50 bg-violet-950/30 px-2 py-0.5 text-[10px] font-medium text-violet-400">
+              Emulator calls
+            </span>
+          ) : mode === "live" ? (
+            <span className="rounded border border-red-900/50 bg-red-950/30 px-2 py-0.5 text-[10px] font-medium text-red-400">
+              LIVE calls — real money
+            </span>
+          ) : (
+            <span className="rounded border border-blue-900/50 bg-blue-950/30 px-2 py-0.5 text-[10px] font-medium text-blue-400">
+              Sandbox calls
+            </span>
+          )}
+        </div>
+        <OrdersSection
+          report={(result) => setEntry({ from: "Orders", result })}
+        />
+        <SubscriptionsSection
+          plans={plans}
+          report={(result) => setEntry({ from: "Subscriptions", result })}
+        />
+        <WebhookSection
+          events={events}
+          forwardUrl={forwardUrl}
+          payments={payments}
+          subscribers={subscribers}
+          initialEventType={initialEventType}
+          report={(result) => setEntry({ from: "Webhook Simulator", result })}
+        />
+        {/* Journeys are offline-only: they generate simulated history */}
+        {mode === "offline" && (
+          <div id="journeys" className="scroll-mt-6">
+            <JourneysSection />
+          </div>
+        )}
+        {/* Last: the rarely-used PayPal-side ping, which needs a registered
+            endpoint to aim at. */}
+        {endpoints.length > 0 && (
+          <EndpointPingSection
+            endpoints={endpoints}
+            events={events}
+            initialEventType={initialEventType}
+            report={(result) =>
+              setEntry({ from: "Endpoint reachability", result })
+            }
+          />
+        )}
+        {reference && (
+          <ReferenceSection
+            summary={referenceSummary ?? ""}
+            open={referenceOpen}
+            onToggle={() => setReferenceOpen((prev) => !prev)}
+          >
+            {reference}
+          </ReferenceSection>
         )}
       </div>
-      <OrdersSection />
-      <SubscriptionsSection plans={plans} />
-      <WebhookSection
-        events={events}
-        forwardUrl={forwardUrl}
-        payments={payments}
-        subscribers={subscribers}
-        initialEventType={initialEventType}
-      />
-      {/* Journeys are offline-only: they generate simulated history */}
-      {mode === "offline" && <JourneysSection />}
-      {/* Last: the rarely-used PayPal-side ping, which needs a registered
-          endpoint to aim at. */}
-      {endpoints.length > 0 && (
-        <EndpointPingSection
-          endpoints={endpoints}
-          events={events}
-          initialEventType={initialEventType}
-        />
-      )}
     </div>
   );
 }
