@@ -3,6 +3,8 @@ import { test, expect, type Page } from "@playwright/test";
 /**
  * Journeys — one-click stories. Each run must produce the step log AND the
  * matching state across Orders, Subscriptions, Disputes, and the feed.
+ *
+ * @action runJourneyAction
  */
 
 /**

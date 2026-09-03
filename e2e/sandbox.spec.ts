@@ -3,6 +3,9 @@ import { test, expect } from "@playwright/test";
 /**
  * The Sandbox API tester driven through the UI — create, fail an unapproved
  * capture the way real PayPal would, approve, capture.
+ *
+ * @action sandboxCreateOrder
+ * @action sandboxCaptureOrder
  */
 
 test.describe("Sandbox page", () => {

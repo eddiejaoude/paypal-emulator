@@ -10,6 +10,8 @@ import { authed } from "./support/api";
  * The buyer approval interstitial: browsers opening an order's approve link
  * get a real Approve/Cancel choice (with return_url / cancel_url redirects
  * like production), while scripts keep instant approval.
+ *
+ * @action approveOrderAction
  */
 
 const MOCK = "/api/mock";

@@ -1,0 +1,88 @@
+import { type Page } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
+import { SWITCH_PORT } from "./support/ports";
+
+/**
+ * The two error boundaries (#73 §2.5) — no spec triggered either, so neither
+ * "it renders" nor "Try again recovers" was ever a claim about running code.
+ *
+ * Studio deliberately lets store errors throw instead of quietly substituting
+ * sample data, which makes these boundaries the developer's actual failure
+ * experience. The throw comes from the test-only routes gated in
+ * lib/e2e-only.ts, armed per browser tab so `reset()` has something to recover
+ * TO — see components/dev/throw-on-render.tsx.
+ */
+
+/** Disarm the throw for this tab, so the next render succeeds. */
+async function disarm(page: Page, label: string): Promise<void> {
+  await page.evaluate(
+    (key) => window.sessionStorage.setItem(key, "disarmed"),
+    `studio-throw:${label}`,
+  );
+}
+
+test.describe("Error boundaries", () => {
+  test("the dashboard boundary renders, names the failure, and recovers", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/studio-throw");
+
+    await expect(
+      page.getByRole("heading", {
+        name: "Something went wrong loading this page",
+      }),
+    ).toBeVisible();
+    // The boundary shows the error, and it is OUR error, not Next's screen.
+    await expect(page.getByText(/Forced dashboard failure/)).toBeVisible();
+    // It also has to keep the diagnosis it promises — the .studio/ hint.
+    await expect(page.getByText(/events\.db/)).toBeVisible();
+
+    // The dashboard chrome survives: this boundary is inside the layout, so a
+    // page-level throw must not take the sidebar with it.
+    await expect(
+      page.getByRole("link", { name: "Overview" }).first(),
+    ).toBeVisible();
+
+    await disarm(page, "dashboard");
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect(page.getByTestId("throw-recovered")).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "Something went wrong loading this page",
+      }),
+    ).toHaveCount(0);
+  });
+
+  test("the root boundary renders outside the dashboard, and recovers", async ({
+    page,
+  }) => {
+    await page.goto("/studio-throw");
+
+    await expect(
+      page.getByRole("heading", { name: "Studio hit an unexpected error" }),
+    ).toBeVisible();
+    await expect(page.getByText(/Forced root failure/)).toBeVisible();
+
+    await disarm(page, "root");
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect(page.getByTestId("throw-recovered")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Studio hit an unexpected error" }),
+    ).toHaveCount(0);
+  });
+
+  test("the throw routes do not exist without STUDIO_E2E", async ({
+    request,
+  }) => {
+    // Only the offline e2e server sets STUDIO_E2E=1 (playwright.config.ts).
+    // On any other server the routes must be indistinguishable from absent —
+    // otherwise this seam would be a way to crash somebody's Studio.
+    const other = `http://localhost:${SWITCH_PORT}`;
+    for (const path of ["/studio-throw", "/dashboard/studio-throw"]) {
+      const res = await request.get(`${other}${path}`);
+      expect(res.status()).toBe(404);
+    }
+  });
+});

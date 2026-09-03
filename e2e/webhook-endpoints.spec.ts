@@ -4,6 +4,9 @@ import { authed } from "./support/api";
 /**
  * Webhook endpoint management — the emulator's Webhooks v1 CRUD surface and
  * Studio's inline create form.
+ *
+ * @action createWebhookEndpoint
+ * @action deleteWebhookEndpoint
  */
 
 const MOCK = "/api/mock";

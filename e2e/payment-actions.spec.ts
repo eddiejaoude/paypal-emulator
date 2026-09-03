@@ -10,6 +10,12 @@ import { authed } from "./support/api";
 /**
  * Money actions on the Orders page: capture, refund (with confirm),
  * authorize, and void (with confirm) — driven entirely from the table rows.
+ *
+ * @action captureOrderAction
+ * @action refundOrderAction
+ * @action authorizeOrderAction
+ * @action captureAuthorizationAction
+ * @action voidAuthorizationAction
  */
 
 const MOCK = "/api/mock";

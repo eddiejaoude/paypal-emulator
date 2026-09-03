@@ -1,0 +1,102 @@
+import { test, expect } from "./support/coverage-fixture";
+
+/**
+ * The sync chip (#73 §2.7.4) — the only surface that triggers syncs, and until
+ * now asserted to exist and nothing more. Offline behaviour lives here: the
+ * chip's own copy, the full-sync action (which reseeds the samples rather than
+ * calling PayPal), the per-type buttons being refused in offline mode, and the
+ * two ways the panel closes. The credentialed half — a per-type sync that
+ * actually syncs, and the error banner — is in sandbox-mode.spec.ts, since
+ * neither is reachable without credentials.
+ *
+ * @action syncAll
+ */
+
+test.describe("Sync indicator, offline", () => {
+  test("the chip says the data is samples, not a fresh sync", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const chip = page.getByRole("button", { name: /Mock data/ });
+    await expect(chip).toBeVisible();
+    // Offline is its own state — never the green "synced recently" chip.
+    await expect(chip).toHaveAttribute(
+      "title",
+      /Showing local sample data \(offline mode\)/,
+    );
+  });
+
+  test("the full-sync action reloads the samples and refreshes the panel", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: /Mock data/ }).click();
+
+    const panel = page.getByText("PayPal Sync", { exact: true });
+    await expect(panel).toBeVisible();
+
+    // No credentials on this server, so the honest label is "Reload samples",
+    // not "Sync real data" — the copy is the promise about what the click does.
+    const reload = page.getByRole("button", { name: "Reload samples" });
+    await expect(reload).toBeVisible();
+    await expect(reload).toHaveAttribute(
+      "title",
+      "Reload the offline sample dataset",
+    );
+
+    await reload.click();
+
+    // It finishes and re-reads status: the row stops saying "Syncing…" and the
+    // sample-data source is reported back.
+    await expect(
+      page.getByRole("button", { name: "Reload samples" }),
+    ).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByText("Sample data").first()).toBeVisible();
+    // Nothing failed, so no error banner appeared.
+    await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  });
+
+  test("per-type sync is refused in offline mode, and says why", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: /Mock data/ }).click();
+
+    const perType = page.getByRole("button", { name: "Sync", exact: true });
+    await expect(perType.first()).toBeDisabled();
+    await expect(perType.first()).toHaveAttribute(
+      "title",
+      "Per-type sync is disabled in offline mode",
+    );
+    // All four data types are listed, each with its own button.
+    await expect(perType).toHaveCount(4);
+  });
+
+  test("the panel closes on an outside click and on Escape", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const chip = page.getByRole("button", { name: /Mock data/ });
+
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-expanded", "true");
+    // useOutsideClick: a click anywhere that isn't the panel closes it.
+    await page.getByRole("heading", { level: 1 }).first().click();
+    await expect(chip).toHaveAttribute("aria-expanded", "false");
+
+    await chip.click();
+    await expect(chip).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(chip).toHaveAttribute("aria-expanded", "false");
+    // Escape hands focus back to the chip that opened the panel.
+    await expect(chip).toBeFocused();
+  });
+
+  test("the panel links to Settings for the sync window", async ({ page }) => {
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: /Mock data/ }).click();
+    await expect(page.getByText(/Window: last \d+ days/)).toBeVisible();
+    await page.getByRole("link", { name: "Settings →" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/settings/);
+  });
+});

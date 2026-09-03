@@ -4,6 +4,9 @@ import { authed } from "./support/api";
 /**
  * The AUTHORIZE intent flow: create → approve → authorize → capture or void,
  * with production's guards at every step.
+ *
+ * @action sandboxAuthorizeOrder
+ * @action sandboxCaptureAuthorization
  */
 
 const MOCK = "/api/mock";
