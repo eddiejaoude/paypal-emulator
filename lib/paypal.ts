@@ -1172,7 +1172,12 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       const start = Date.now();
       const res = await fetch(`${getMockBaseUrl()}/v1/oauth2/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          // The emulator requires the Basic header a real exchange carries;
+          // offline the pair itself is not checked.
+          Authorization: `Basic ${Buffer.from("studio-probe:studio-probe").toString("base64")}`,
+        },
         body: "grant_type=client_credentials",
         cache: "no-store",
         signal: controller.signal,

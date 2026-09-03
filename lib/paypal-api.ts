@@ -72,17 +72,33 @@ export function clearPayPalToken(): void {
 }
 
 /**
+ * Placeholder credentials for the offline emulator, which has no PayPal
+ * account behind it and accepts any non-empty pair — the exchange itself is
+ * what it insists on, exactly like PayPal.
+ */
+const OFFLINE_CLIENT_ID = "studio-offline-client";
+const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
+
+/**
  * Exchange client credentials for a bearer token, caching it until shortly
- * before expiry. In offline mode this returns a fake token without any
- * network call, so the rest of the client works unchanged against the local
- * emulator. Throws if credentials are missing in a non-offline mode, or the
- * request fails.
+ * before expiry.
+ *
+ * Offline this goes through the emulator's own token endpoint rather than
+ * returning a fake string: the emulator refuses every other call without a
+ * token it minted, and Studio has to live under the same rule it hands the
+ * developer — a dashboard that could skip the exchange would be free to let
+ * the exchange rot. The cache keys on the API base, so the offline token and
+ * a sandbox one never stand in for each other.
+ *
+ * Throws if credentials are missing in a non-offline mode, or the request
+ * fails.
  */
 export async function getPayPalToken(): Promise<string> {
-  if (await isOffline()) return "OFFLINE-FAKE-TOKEN";
-
-  const clientId = process.env.PAYPAL_CLIENT_ID;
-  const secret = process.env.PAYPAL_CLIENT_SECRET;
+  const offline = await isOffline();
+  const clientId = offline ? OFFLINE_CLIENT_ID : process.env.PAYPAL_CLIENT_ID;
+  const secret = offline
+    ? OFFLINE_CLIENT_SECRET
+    : process.env.PAYPAL_CLIENT_SECRET;
   if (!clientId || !secret) {
     throw new Error(
       "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required to sync",
