@@ -70,7 +70,7 @@ export default async function DisputesPage() {
       {/* Header */}
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Disputes</h1>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-zinc-400">
           Buyer disputes against captured payments — {open} awaiting a response,{" "}
           {disputes.length - open} resolved.
         </p>
@@ -81,7 +81,7 @@ export default async function DisputesPage() {
         <p className="text-sm font-semibold text-zinc-100">
           Simulate a dispute
         </p>
-        <p className="mb-3 mt-0.5 text-xs text-zinc-500">
+        <p className="mb-3 mt-0.5 text-xs text-zinc-400">
           {offline
             ? "Opens a dispute against a captured payment and fires CUSTOMER.DISPUTE.CREATED at your handler. Amounts ending .79 dispute themselves automatically on capture."
             : "Dispute simulation is offline-only. Real disputes are opened by buyers and managed in PayPal's Resolution Center."}
@@ -106,28 +106,28 @@ export default async function DisputesPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-800">
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Dispute
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Payment
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Reason
                 </th>
-                <th className="px-5 py-3.5 text-right font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
                   Amount
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Stage
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Status
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Updated
                 </th>
-                <th className="px-5 py-3.5 text-left font-medium text-zinc-500">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
                   Actions
                 </th>
               </tr>
@@ -154,7 +154,7 @@ export default async function DisputesPage() {
                     <span className="font-mono text-xs font-medium text-zinc-300">
                       {dispute.id}
                     </span>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
                       {dispute.customer}
                     </p>
                   </td>
@@ -173,14 +173,14 @@ export default async function DisputesPage() {
                     {fmtCurrency(dispute.amount, dispute.currency)}
                   </td>
                   <td className="px-5 py-4">
-                    <span className="font-mono text-[11px] text-zinc-500">
+                    <span className="font-mono text-[11px] text-zinc-400">
                       {dispute.lifeCycleStage}
                     </span>
                   </td>
                   <td className="px-5 py-4">
                     <StatusChip dispute={dispute} />
                   </td>
-                  <td className="px-5 py-4 text-xs text-zinc-500">
+                  <td className="px-5 py-4 text-xs text-zinc-400">
                     {fmtDateTimeMedium(dispute.updatedAt)}
                   </td>
                   <td className="px-5 py-4">
@@ -195,7 +195,7 @@ export default async function DisputesPage() {
           </table>
         </div>
         <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             {disputes.length} disputes · accepting a claim (or a buyer-favour
             settlement) refunds the capture and fires PAYMENT.CAPTURE.REFUNDED +
             CUSTOMER.DISPUTE.RESOLVED

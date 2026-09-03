@@ -14,7 +14,7 @@ const FlowDiagramInner = dynamic(() => import("./flow-diagram-inner"), {
       aria-hidden
       className="flex h-[470px] items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/40 sm:h-[550px]"
     >
-      <span className="text-xs text-zinc-600">Loading diagram…</span>
+      <span className="text-xs text-zinc-400">Loading diagram…</span>
     </div>
   ),
 });

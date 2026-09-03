@@ -2,7 +2,7 @@ import { tokenizeTs, type TokenType } from "@/lib/catalog/highlight";
 import { diffLines } from "@/lib/catalog/diff-lines";
 
 const TOKEN_CLASS: Record<TokenType, string> = {
-  comment: "text-zinc-500 italic",
+  comment: "text-zinc-400 italic",
   string: "text-emerald-400",
   number: "text-amber-300",
   keyword: "text-violet-400",

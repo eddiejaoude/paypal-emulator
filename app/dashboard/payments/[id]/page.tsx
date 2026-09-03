@@ -47,10 +47,10 @@ const TIMELINE_LABEL: Record<PaymentTimelineEvent["type"], string> = {
 };
 
 const TIMELINE_DETAIL: Record<PaymentTimelineEvent["type"], string> = {
-  info: "text-zinc-500",
-  success: "text-zinc-500",
-  error: "text-zinc-500",
-  webhook: "text-zinc-500",
+  info: "text-zinc-400",
+  success: "text-zinc-400",
+  error: "text-zinc-400",
+  webhook: "text-zinc-400",
 };
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -89,7 +89,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   return (
     <div className="flex flex-col gap-8 p-8">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-xs text-zinc-500">
+      <div className="flex items-center gap-2 text-xs text-zinc-400">
         <Link
           href="/dashboard/payments"
           className="hover:text-zinc-400 transition-colors"
@@ -110,7 +110,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           <CopyButton text={paypalId} />
         </div>
         {isPaymentTransaction(payment) && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
             <span
               className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
               title="PayPal's transaction_id — what you search for in the PayPal dashboard. PayPal documents that a transaction ID is not unique in the reporting system, so it can cover more than one row."
@@ -122,7 +122,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             </span>
             {payment.eventCode && (
               <span
-                className="font-mono text-zinc-500"
+                className="font-mono text-zinc-400"
                 title="transaction_event_code — what this particular row records, and the field that tells two rows sharing a transaction_id apart."
               >
                 · event {payment.eventCode}
@@ -130,7 +130,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             )}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
           <span
             className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
             title="Studio's key for this row — what addresses it in Studio's URLs and database. It is not a PayPal id; never send it to a PayPal API."
@@ -142,7 +142,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           </span>
           <CopyButton text={payment.id} />
         </div>
-        <p className="text-sm text-zinc-500">
+        <p className="text-sm text-zinc-400">
           {fmtDateTimeMedium(payment.createdAt)}
           {" · "}
           <Link
@@ -211,7 +211,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
 
       {/* Timeline */}
       <section>
-        <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Payment timeline
         </h2>
 
@@ -246,7 +246,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
                       >
                         {ev.label}
                       </span>
-                      <span className="flex-shrink-0 font-mono text-xs text-zinc-500">
+                      <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
                         {fmtTimeWithSeconds(ev.timestamp)}
                       </span>
                     </div>

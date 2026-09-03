@@ -10,7 +10,7 @@ interface Props {
 }
 
 const INPUT =
-  "rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-500 outline-none transition-colors focus:border-zinc-500";
+  "rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-400 outline-none transition-colors focus:border-zinc-500";
 
 /**
  * Search + date-range filters for the Payments table. Filters live in the URL
@@ -104,7 +104,7 @@ export function PaymentsFilter({ initialQ, initialFrom, initialTo }: Props) {
           <button
             type="button"
             onClick={clear}
-            className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+            className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
             Clear
           </button>

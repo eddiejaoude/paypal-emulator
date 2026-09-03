@@ -62,7 +62,7 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
 
   return (
     <section>
-      <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+      <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-400">
         What this error means
       </p>
       <div className="space-y-2">
@@ -75,10 +75,10 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
               {e.code}
             </p>
             <p className="mt-1.5 text-xs text-zinc-300">{e.meaning}</p>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-400">
               <span className="text-zinc-400">Likely cause:</span> {e.cause}
             </p>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-400">
               <span className="text-zinc-400">Fix:</span> {e.fix}
             </p>
             {e.docsUrl && (
@@ -103,7 +103,7 @@ function Body({ title, text }: { title: string; text: string }) {
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
           {title}
         </p>
         <CopyButton text={text} label="Copy" />
@@ -125,22 +125,22 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
           <thead>
             <tr className="border-b border-zinc-800">
               <th className="w-8 px-3 py-3.5" />
-              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Request
               </th>
-              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Status
               </th>
-              <th className="px-4 py-3.5 text-right font-medium text-zinc-500">
+              <th className="px-4 py-3.5 text-right font-medium text-zinc-400">
                 Duration
               </th>
-              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Target
               </th>
-              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Debug ID
               </th>
-              <th className="px-4 py-3.5 text-left font-medium text-zinc-500">
+              <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Time
               </th>
             </tr>
@@ -208,10 +208,10 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                         {log.target}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-500">
+                    <td className="px-4 py-3.5 font-mono text-[11px] text-zinc-400">
                       {log.debugId ?? "—"}
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-zinc-500">
+                    <td className="px-4 py-3.5 text-xs text-zinc-400">
                       {fmtTimeWithSeconds(log.createdAt)}
                     </td>
                   </tr>
@@ -221,9 +221,9 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                         <div className="space-y-4 px-5 pb-5 pt-3">
                           <section>
                             <div className="mb-1.5 flex items-center justify-between">
-                              <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                              <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
                                 Request headers{" "}
-                                <span className="normal-case tracking-normal text-zinc-500">
+                                <span className="normal-case tracking-normal text-zinc-400">
                                   (credentials redacted)
                                 </span>
                               </p>
@@ -252,7 +252,7 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
         </table>
       </div>
       <div className="border-t border-zinc-800 px-5 py-3">
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-zinc-400">
           {logs.length} recorded requests (newest 100 shown, last 500 kept) ·
           click a row for headers and bodies
         </p>

@@ -73,17 +73,17 @@ export async function ApprovalCard({ token }: { token?: string }) {
     if (revise && sub.status === "ACTIVE") {
       return (
         <>
-          <p className="text-xs uppercase tracking-widest text-zinc-500">
+          <p className="text-xs uppercase tracking-widest text-zinc-400">
             Change plan with merchant@business.example.com
           </p>
           <div className="mt-3 space-y-1.5 text-sm">
             <div className="flex items-center justify-between">
-              <span className="text-zinc-500">{sub.planName}</span>
+              <span className="text-zinc-400">{sub.planName}</span>
               <span className="font-mono text-zinc-400">
                 {fmtCurrency(sub.amount, sub.currency)}/period
               </span>
             </div>
-            <div className="text-center text-zinc-600">↓</div>
+            <div className="text-center text-zinc-400">↓</div>
             <div className="flex items-center justify-between">
               <span className="font-medium text-zinc-100">
                 {revise.planName}
@@ -95,11 +95,11 @@ export async function ApprovalCard({ token }: { token?: string }) {
           </div>
           <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
             <div className="flex justify-between">
-              <span className="text-zinc-500">Subscription</span>
+              <span className="text-zinc-400">Subscription</span>
               <span className="font-mono text-zinc-300">{sub.id}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-zinc-500">Subscriber</span>
+              <span className="text-zinc-400">Subscriber</span>
               <span className="font-mono text-zinc-300">{sub.email}</span>
             </div>
           </div>
@@ -117,12 +117,12 @@ export async function ApprovalCard({ token }: { token?: string }) {
 
     return (
       <>
-        <p className="text-xs uppercase tracking-widest text-zinc-500">
+        <p className="text-xs uppercase tracking-widest text-zinc-400">
           Subscribe with merchant@business.example.com
         </p>
         <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
           {fmtCurrency(sub.amount, sub.currency)}
-          <span className="text-base text-zinc-500">/period</span>
+          <span className="text-base text-zinc-400">/period</span>
         </p>
         {trialDays != null && (
           <p className="mt-1 text-xs text-violet-400">
@@ -131,15 +131,15 @@ export async function ApprovalCard({ token }: { token?: string }) {
         )}
         <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
           <div className="flex justify-between">
-            <span className="text-zinc-500">Subscription</span>
+            <span className="text-zinc-400">Subscription</span>
             <span className="font-mono text-zinc-300">{sub.id}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-zinc-500">Plan</span>
+            <span className="text-zinc-400">Plan</span>
             <span className="font-mono text-zinc-300">{sub.planName}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-zinc-500">Subscriber</span>
+            <span className="text-zinc-400">Subscriber</span>
             <span className="font-mono text-zinc-300">{sub.email}</span>
           </div>
         </div>
@@ -181,7 +181,7 @@ export async function ApprovalCard({ token }: { token?: string }) {
   return (
     <>
       {/* The "cart" */}
-      <p className="text-xs uppercase tracking-widest text-zinc-500">
+      <p className="text-xs uppercase tracking-widest text-zinc-400">
         Pay merchant@business.example.com
       </p>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
@@ -189,15 +189,15 @@ export async function ApprovalCard({ token }: { token?: string }) {
       </p>
       <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
         <div className="flex justify-between">
-          <span className="text-zinc-500">Order</span>
+          <span className="text-zinc-400">Order</span>
           <span className="font-mono text-zinc-300">{order.id}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-zinc-500">Buyer</span>
+          <span className="text-zinc-400">Buyer</span>
           <span className="font-mono text-zinc-300">{order.customer}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-zinc-500">Intent</span>
+          <span className="text-zinc-400">Intent</span>
           <span className="font-mono text-zinc-300">
             {order.intent === "AUTHORIZE"
               ? "AUTHORIZE — funds reserved on approval"

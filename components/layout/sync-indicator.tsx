@@ -249,7 +249,7 @@ export function SyncIndicator() {
           {/* Sync all row */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <div>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 {offline ? "Data source" : "Last full sync"}
               </p>
               <p className="mt-0.5 text-sm font-medium text-zinc-200">
@@ -304,7 +304,7 @@ export function SyncIndicator() {
                       <p className="text-xs font-medium text-zinc-300">
                         {TYPE_LABELS[m.dataType]}
                       </p>
-                      <p className="text-[10px] text-zinc-500 truncate">
+                      <p className="text-[10px] text-zinc-400 truncate">
                         {m.recordCount > 0
                           ? m.dataType === "webhook_events"
                             ? `${m.recordCount} on PayPal · `
@@ -334,7 +334,7 @@ export function SyncIndicator() {
 
           {/* Footer */}
           <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-2.5">
-            <div className="flex items-center gap-1 text-[10px] text-zinc-500">
+            <div className="flex items-center gap-1 text-[10px] text-zinc-400">
               <svg
                 width="9"
                 height="9"
@@ -360,7 +360,7 @@ export function SyncIndicator() {
             </div>
             <Link
               href="/dashboard/settings"
-              className="text-[10px] text-zinc-500 transition-colors hover:text-zinc-300"
+              className="text-[10px] text-zinc-400 transition-colors hover:text-zinc-300"
               onClick={() => setOpen(false)}
             >
               Settings →

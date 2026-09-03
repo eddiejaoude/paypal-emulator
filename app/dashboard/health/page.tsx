@@ -86,7 +86,7 @@ function CheckCard({ check }: { check: HealthCheck }) {
           </span>
           <div>
             <p className="text-sm font-medium text-zinc-200">{check.label}</p>
-            <p className="mt-0.5 text-xs text-zinc-500">{check.description}</p>
+            <p className="mt-0.5 text-xs text-zinc-400">{check.description}</p>
           </div>
         </div>
         <span
@@ -145,7 +145,7 @@ export default async function HealthPage() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Health Check</h1>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-400">
             Integration readiness checks for your PayPal setup.
           </p>
         </div>
@@ -174,21 +174,21 @@ export default async function HealthPage() {
       {/* Summary bar */}
       <div className="grid grid-cols-3 gap-4">
         <div className="rounded-lg border border-green-900/30 bg-green-950/10 px-5 py-4">
-          <p className="text-xs text-zinc-500">Passing</p>
+          <p className="text-xs text-zinc-400">Passing</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-green-400">
             {pass}
           </p>
         </div>
         <div className="rounded-lg border border-amber-900/30 bg-amber-950/10 px-5 py-4">
-          <p className="text-xs text-zinc-500">Warnings</p>
+          <p className="text-xs text-zinc-400">Warnings</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-amber-400">
             {warn}
           </p>
         </div>
         <div className="rounded-lg border border-red-900/30 bg-red-950/10 px-5 py-4">
-          <p className="text-xs text-zinc-500">Failing</p>
+          <p className="text-xs text-zinc-400">Failing</p>
           <p
-            className={`mt-2 font-mono text-2xl font-semibold ${fail > 0 ? "text-red-400" : "text-zinc-500"}`}
+            className={`mt-2 font-mono text-2xl font-semibold ${fail > 0 ? "text-red-400" : "text-zinc-400"}`}
           >
             {fail}
           </p>
@@ -206,7 +206,7 @@ export default async function HealthPage() {
                 ? "text-red-400"
                 : warn > 0
                   ? "text-amber-400"
-                  : "text-zinc-500"
+                  : "text-zinc-400"
             }`}
           >
             Needs attention ({fail + warn})
@@ -233,12 +233,12 @@ export default async function HealthPage() {
         </section>
 
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Passing ({pass})
           </h2>
           {pass === 0 ? (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-zinc-400">
                 No checks passing yet — work through the list on the left.
               </p>
             </div>
@@ -255,7 +255,7 @@ export default async function HealthPage() {
       </div>
 
       {/* Footer note */}
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-400">
         Checks run against your current environment — the offline emulator or
         your PayPal sandbox. Re-run by refreshing the page.
       </p>

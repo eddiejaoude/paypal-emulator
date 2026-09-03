@@ -49,7 +49,7 @@ export function DisputeActions({ disputeId, resolved }: Props) {
   }
 
   if (resolved) {
-    return <span className="text-[11px] text-zinc-500">—</span>;
+    return <span className="text-[11px] text-zinc-400">—</span>;
   }
 
   if (confirmingAccept) {

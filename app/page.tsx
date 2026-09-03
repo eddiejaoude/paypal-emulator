@@ -206,7 +206,7 @@ export default function Home() {
               <span className="text-zinc-500">$</span> cd paypal-studio && npm
               install{"\n"}
               <span className="text-zinc-500">$</span> npm run dev{"  "}
-              <span className="text-zinc-500">
+              <span className="text-zinc-400">
                 # boots offline with sample data — no credentials needed
               </span>
             </code>
@@ -220,7 +220,7 @@ export default function Home() {
               <p className="font-mono text-2xl font-semibold tracking-tight text-zinc-50">
                 {s.value}
               </p>
-              <p className="mt-1 text-xs text-zinc-500">{s.label}</p>
+              <p className="mt-1 text-xs text-zinc-400">{s.label}</p>
             </div>
           ))}
         </section>
@@ -257,10 +257,10 @@ export default function Home() {
                 className="group rounded-lg border border-zinc-800 bg-zinc-900 p-5 transition-colors hover:border-zinc-700 hover:bg-zinc-800/60"
               >
                 <h3 className="text-sm font-medium text-zinc-100">{f.title}</h3>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                <p className="mt-2 text-xs leading-relaxed text-zinc-400">
                   {f.desc}
                 </p>
-                <p className="mt-3 text-xs text-zinc-600 transition-colors group-hover:text-zinc-400">
+                <p className="mt-3 text-xs text-zinc-400 transition-colors group-hover:text-zinc-400">
                   Docs →
                 </p>
               </Link>
@@ -296,7 +296,7 @@ export default function Home() {
                   <h3 className="text-sm font-medium text-zinc-100">
                     {r.title}
                   </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                     {r.desc}
                   </p>
                 </div>
@@ -332,7 +332,7 @@ export default function Home() {
         <footer className="mt-20 border-t border-zinc-800 py-10">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <Wordmark />
-            <div className="flex items-center gap-4 text-xs text-zinc-500">
+            <div className="flex items-center gap-4 text-xs text-zinc-400">
               <Link
                 href="/docs"
                 className="transition-colors hover:text-zinc-300"
@@ -349,7 +349,7 @@ export default function Home() {
               <span>MIT license</span>
             </div>
           </div>
-          <p className="mt-6 max-w-3xl text-[11px] leading-relaxed text-zinc-600">
+          <p className="mt-6 max-w-3xl text-[11px] leading-relaxed text-zinc-400">
             Not affiliated with PayPal. PayPal and the PayPal logo are
             trademarks of PayPal, Inc. This is an independent open-source
             developer tool that integrates with PayPal&apos;s public APIs and is

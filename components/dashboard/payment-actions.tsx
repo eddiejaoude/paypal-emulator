@@ -99,7 +99,7 @@ export function PaymentActions({
             Approve →
           </Link>
         ) : (
-          <span className="text-[11px] text-zinc-500">awaiting buyer</span>
+          <span className="text-[11px] text-zinc-400">awaiting buyer</span>
         ))}
 
       {status === "APPROVED" &&
@@ -273,7 +273,7 @@ export function PaymentActions({
           </button>
         ))}
 
-      {terminal && <span className="text-[11px] text-zinc-500">—</span>}
+      {terminal && <span className="text-[11px] text-zinc-400">—</span>}
     </span>
   );
 }

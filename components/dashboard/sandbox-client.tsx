@@ -133,7 +133,7 @@ function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder-zinc-600 outline-none transition-colors focus:border-zinc-500 focus:ring-0 ${props.className ?? ""}`}
+      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-400 outline-none transition-colors focus:border-zinc-500 focus:ring-0 ${props.className ?? ""}`}
     />
   );
 }
@@ -199,7 +199,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
   if (!result) {
     return (
       <div className="flex h-full min-h-[160px] items-center justify-center rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40">
-        <p className="text-xs text-zinc-500">Response will appear here</p>
+        <p className="text-xs text-zinc-400">Response will appear here</p>
       </div>
     );
   }
@@ -218,7 +218,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
           <span className="flex-shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-300">
             {result.method}
           </span>
-          <span className="truncate font-mono text-zinc-500">
+          <span className="truncate font-mono text-zinc-400">
             {result.endpoint}
           </span>
         </div>
@@ -237,7 +237,7 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
               key={k}
               className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1"
             >
-              <span className="text-zinc-500">{k}:</span>
+              <span className="text-zinc-400">{k}:</span>
               {k === "approveUrl" && isSafeHttpUrl(v) ? (
                 <a
                   href={v}
@@ -282,13 +282,13 @@ function ResponseViewer({ result }: { result: SandboxResult | null }) {
           <button
             type="button"
             onClick={() => setReqOpen((o) => !o)}
-            className="flex w-full items-center justify-between px-4 py-2 text-zinc-500 hover:text-zinc-400"
+            className="flex w-full items-center justify-between px-4 py-2 text-zinc-400 hover:text-zinc-400"
           >
             <span>Request body</span>
             <span className="font-mono">{reqOpen ? "−" : "+"}</span>
           </button>
           {reqOpen && (
-            <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-500">
+            <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-400">
               {JSON.stringify(result.requestBody, null, 2)}
             </pre>
           )}
@@ -322,7 +322,7 @@ function SandboxSection({
     <section className="rounded-lg border border-zinc-800 bg-zinc-900">
       <div className="border-b border-zinc-800 px-5 py-4">
         <p className="text-sm font-semibold text-zinc-100">{title}</p>
-        <p className="mt-0.5 text-xs text-zinc-500">{description}</p>
+        <p className="mt-0.5 text-xs text-zinc-400">{description}</p>
       </div>
       <div className="grid gap-5 p-5 lg:grid-cols-2">
         <div className="flex flex-col gap-4">{children}</div>
@@ -416,7 +416,7 @@ function OrdersSection() {
     >
       {/* Step 1: Create */}
       <div>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
           Step 1 — Create order
         </p>
         <form onSubmit={handleCreate} className="flex flex-col gap-3">
@@ -476,7 +476,7 @@ function OrdersSection() {
             {createResult?.success &&
               createResult.meta?.approveUrl &&
               isSafeHttpUrl(createResult.meta.approveUrl) && (
-                <p className="mt-2 text-xs text-zinc-500">
+                <p className="mt-2 text-xs text-zinc-400">
                   Order created. Have your sandbox buyer{" "}
                   <a
                     href={createResult.meta.approveUrl}
@@ -498,7 +498,7 @@ function OrdersSection() {
 
       {/* Step 2: Capture (CAPTURE intent) or Authorize (AUTHORIZE intent) */}
       <div>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
           {createdIntent === "AUTHORIZE"
             ? "Step 2 — Authorize order"
             : "Step 2 — Capture order"}
@@ -546,7 +546,7 @@ function OrdersSection() {
         <>
           <div className="border-t border-zinc-800/60" />
           <div>
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
               Step 3 — Capture or void the authorization
             </p>
             <div className="flex flex-col gap-3">
@@ -580,7 +580,7 @@ function OrdersSection() {
                   Void authorization
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-zinc-400">
                 Capture moves the reserved funds (fires
                 PAYMENT.CAPTURE.COMPLETED); void releases them (fires
                 PAYMENT.AUTHORIZATION.VOIDED).
@@ -624,13 +624,13 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
       <section className="rounded-lg border border-zinc-800 bg-zinc-900">
         <div className="border-b border-zinc-800 px-5 py-4">
           <p className="text-sm font-semibold text-zinc-100">Subscriptions</p>
-          <p className="mt-0.5 text-xs text-zinc-500">
+          <p className="mt-0.5 text-xs text-zinc-400">
             Create a subscription against an existing billing plan.
           </p>
         </div>
         <div className="flex items-center gap-3 px-5 py-6">
           <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             No active billing plans found. Sync your PayPal data first, or
             create a plan in the{" "}
             <a
@@ -708,7 +708,7 @@ function SubscriptionsSection({ plans }: { plans: BillingPlan[] }) {
           {result?.success &&
             result.meta?.approveUrl &&
             isSafeHttpUrl(result.meta.approveUrl) && (
-              <p className="mt-2 text-xs text-zinc-500">
+              <p className="mt-2 text-xs text-zinc-400">
                 Subscription created. Have your sandbox buyer{" "}
                 <a
                   href={result.meta.approveUrl}
@@ -812,7 +812,7 @@ function WebhookSection({
         <div>
           <Label htmlFor="sandbox-resource">
             {resourceCategory === "order" ? "Order" : "Subscription"}{" "}
-            <span className="text-zinc-500">— embedded in payload</span>
+            <span className="text-zinc-400">— embedded in payload</span>
           </Label>
           {resourceOptions.length > 0 ? (
             <>
@@ -827,7 +827,7 @@ function WebhookSection({
                   </option>
                 ))}
               </Select>
-              <p className="mt-1.5 text-[11px] text-zinc-500">
+              <p className="mt-1.5 text-[11px] text-zinc-400">
                 Payload will include this{" "}
                 {resourceCategory === "order"
                   ? "order's ID, amount, and customer email"
@@ -837,7 +837,7 @@ function WebhookSection({
             </>
           ) : (
             <div className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2.5">
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-400">
                 No {resourceCategory === "order" ? "payments" : "subscriptions"}{" "}
                 in Studio yet — a mock resource ID will be used. Sync your
                 PayPal data to pick a real one.
@@ -854,7 +854,7 @@ function WebhookSection({
             pendingLabel="Sending…"
           />
           {hasForward ? (
-            <p className="mt-1.5 text-[11px] text-zinc-500">
+            <p className="mt-1.5 text-[11px] text-zinc-400">
               POSTing directly to{" "}
               <span className="font-mono">{forwardUrl}</span>
             </p>
@@ -993,7 +993,7 @@ export function SandboxClient({
           page's "Test a payment →" CTA lands here and must show the form, not
           a wall of scripted scenarios. */}
       <div className="flex items-center gap-2">
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
           API Tester
         </p>
         {/* Must agree with the page's mode banner — a blue "Live calls" pill

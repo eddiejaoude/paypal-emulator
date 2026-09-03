@@ -105,7 +105,7 @@ export function ResetButton({ eventCount, mode }: Props) {
       <div className="flex items-center justify-between">
         <div>
           <p className="text-xs font-medium text-zinc-300">Reset all data</p>
-          <p className="mt-0.5 text-xs text-zinc-500">
+          <p className="mt-0.5 text-xs text-zinc-400">
             Deletes the {mode} environment&apos;s synced data, subscribers,{" "}
             {eventCount > 0
               ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`

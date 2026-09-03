@@ -123,7 +123,7 @@ function CardNode({ data }: NodeProps<CardNodeType>) {
         />
         <p className="text-xs font-medium text-zinc-200">{data.title}</p>
       </div>
-      <p className="mt-1 font-mono text-[10px] leading-relaxed text-zinc-500">
+      <p className="mt-1 font-mono text-[10px] leading-relaxed text-zinc-400">
         {data.sub}
       </p>
       <WirePoints />
@@ -136,7 +136,7 @@ function StudioGroupNode({ data }: NodeProps<GroupNodeType>) {
     <div className="h-full w-full rounded-xl border border-zinc-700/70 bg-zinc-900/30">
       <div className="flex items-baseline gap-2 px-4 pt-3">
         <p className="text-xs font-semibold text-zinc-100">{data.label}</p>
-        <p className="font-mono text-[10px] text-zinc-500">{data.sub}</p>
+        <p className="font-mono text-[10px] text-zinc-400">{data.sub}</p>
       </div>
     </div>
   );
@@ -384,7 +384,7 @@ const MODES: Array<{ id: Mode; label: string; activeChip: string }> = [
 ];
 
 const IDLE_CHIP =
-  "border-zinc-800 bg-zinc-900 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300";
+  "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300";
 
 const NEXT_MODE: Record<Mode, Mode> = {
   offline: "tunnel",
@@ -442,7 +442,7 @@ export default function FlowDiagramInner() {
           <button
             type="button"
             onClick={() => setCycling(true)}
-            className="rounded-full px-2 py-1.5 text-xs text-zinc-600 transition-colors hover:text-zinc-400"
+            className="rounded-full px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-400"
           >
             Auto-cycle
           </button>

@@ -84,7 +84,7 @@ function ManagedTag({ managed }: { managed: boolean }) {
     </span>
   ) : (
     <span
-      className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500"
+      className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400"
       title="Exists in the environment but isn't described by your catalog"
     >
       unmanaged
@@ -104,7 +104,7 @@ function ChangeRow({ change }: { change: Change }) {
           <p className="mt-0.5 text-xs text-amber-400">{change.reason}</p>
         )}
         {change.detail && (
-          <p className="mt-0.5 text-xs text-zinc-500">{change.detail}</p>
+          <p className="mt-0.5 text-xs text-zinc-400">{change.detail}</p>
         )}
       </div>
     </li>
@@ -147,7 +147,7 @@ export default async function CatalogPage() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-zinc-50">Catalog</h1>
-          <p className="mt-1 max-w-xl text-sm text-zinc-500">
+          <p className="mt-1 max-w-xl text-sm text-zinc-400">
             Your products and plans as code, in{" "}
             <span className="font-mono text-zinc-400">paypal.catalog.ts</span>.
             Apply makes an environment match the file — the same as{" "}
@@ -188,7 +188,7 @@ export default async function CatalogPage() {
         <>
           {/* Products */}
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
               Products in your catalog
             </h2>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -199,12 +199,12 @@ export default async function CatalogPage() {
                 >
                   <div className="flex items-center justify-between">
                     <p className="font-medium text-zinc-100">{p.name}</p>
-                    <span className="font-mono text-[11px] text-zinc-500">
+                    <span className="font-mono text-[11px] text-zinc-400">
                       {p.id}
                     </span>
                   </div>
                   {p.description && (
-                    <p className="mt-1 text-xs text-zinc-500">
+                    <p className="mt-1 text-xs text-zinc-400">
                       {p.description}
                     </p>
                   )}
@@ -223,7 +223,7 @@ export default async function CatalogPage() {
 
           {/* Plans */}
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
               Plans in your catalog
             </h2>
             <div className="grid gap-4 lg:grid-cols-2">
@@ -239,7 +239,7 @@ export default async function CatalogPage() {
                         <p className="font-medium text-zinc-100">
                           {first.name}
                         </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                        <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
                           {planKey} ·{" "}
                           {intervalLabel(first.interval, first.intervalCount)}
                         </p>
@@ -260,7 +260,7 @@ export default async function CatalogPage() {
                             {fmtCurrency(c.price, c.currency)}
                           </span>
                           {isOffline && (
-                            <span className="font-mono text-[11px] text-zinc-500">
+                            <span className="font-mono text-[11px] text-zinc-400">
                               {offlinePlanId(planKey, c.currency)}
                             </span>
                           )}
@@ -276,7 +276,7 @@ export default async function CatalogPage() {
           {/* Changes (diff) */}
           {canManage && actionable.length > 0 && (
             <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
                 Changes on apply
               </h2>
               <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800 bg-zinc-900">
@@ -291,10 +291,10 @@ export default async function CatalogPage() {
           {canManage && view.live && (
             <section>
               <div className="mb-3 flex items-baseline gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
+                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
                   Live in {view.mode}
                 </h2>
-                <span className="text-xs text-zinc-600">
+                <span className="text-xs text-zinc-400">
                   {view.live.products.length} product
                   {view.live.products.length === 1 ? "" : "s"} ·{" "}
                   {view.live.plans.length} plan
@@ -316,7 +316,7 @@ export default async function CatalogPage() {
                         </p>
                         <ManagedTag managed={managedProductIds.has(p.id)} />
                       </div>
-                      <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                      <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
                         {p.id}
                       </p>
                     </div>
@@ -327,7 +327,7 @@ export default async function CatalogPage() {
               <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-zinc-800 text-left text-zinc-500">
+                    <tr className="border-b border-zinc-800 text-left text-zinc-400">
                       <th className="px-4 py-3 font-medium">Plan</th>
                       <th className="px-4 py-3 font-medium">Plan ID</th>
                       <th className="px-4 py-3 text-right font-medium">
@@ -343,7 +343,7 @@ export default async function CatalogPage() {
                       <tr>
                         <td
                           colSpan={6}
-                          className="px-4 py-6 text-center text-xs text-zinc-500"
+                          className="px-4 py-6 text-center text-xs text-zinc-400"
                         >
                           No plans in {view.mode} yet — apply the catalog to
                           create them.
@@ -360,13 +360,13 @@ export default async function CatalogPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-zinc-500">
+                        <td className="px-4 py-3 font-mono text-[11px] text-zinc-400">
                           {pl.id}
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-zinc-300">
                           {fmtCurrency(pl.price, pl.currency)}
                         </td>
-                        <td className="px-4 py-3 text-xs text-zinc-500">
+                        <td className="px-4 py-3 text-xs text-zinc-400">
                           {intervalLabel(pl.interval, pl.intervalCount)}
                         </td>
                         <td className="px-4 py-3">
@@ -374,7 +374,7 @@ export default async function CatalogPage() {
                             className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                               pl.status === "ACTIVE"
                                 ? "bg-green-950/40 text-green-400"
-                                : "bg-zinc-800 text-zinc-500"
+                                : "bg-zinc-800 text-zinc-400"
                             }`}
                           >
                             {pl.status}
@@ -393,7 +393,7 @@ export default async function CatalogPage() {
 
           {/* Edit & export */}
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-500">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
               Edit &amp; export
             </h2>
             <CatalogEditor catalog={view.catalog} />

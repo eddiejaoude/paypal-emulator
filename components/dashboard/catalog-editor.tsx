@@ -22,7 +22,7 @@ const INPUT =
   "rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-200 focus:border-blue-500 focus:outline-none";
 
 const REMOVE_BTN =
-  "rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-500 hover:border-red-800 hover:text-red-400 disabled:opacity-30 disabled:hover:border-zinc-700 disabled:hover:text-zinc-500";
+  "rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-400 hover:border-red-800 hover:text-red-400 disabled:opacity-30 disabled:hover:border-zinc-700 disabled:hover:text-zinc-500";
 
 interface Props {
   catalog: CatalogInput;
@@ -136,7 +136,7 @@ export function CatalogEditor({ catalog }: Props) {
     <div className="grid gap-4 lg:grid-cols-2">
       {/* ── Form ─────────────────────────────────────────── */}
       <div className="flex flex-col gap-4">
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-zinc-400">
           Edit, add, or remove products and plans, then{" "}
           <span className="text-zinc-300">Save</span> to write{" "}
           <span className="font-mono text-zinc-400">paypal.catalog.ts</span> (or{" "}
@@ -145,7 +145,7 @@ export function CatalogEditor({ catalog }: Props) {
         </p>
 
         {/* Products */}
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-600">
+        <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
           Products
         </p>
         {Object.entries(state.products).map(([productKey, product]) => {
@@ -176,7 +176,7 @@ export function CatalogEditor({ catalog }: Props) {
               </div>
               <div className="flex flex-col gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-zinc-500">
+                  <span className="text-[11px] font-medium text-zinc-400">
                     Name
                   </span>
                   <input
@@ -193,7 +193,7 @@ export function CatalogEditor({ catalog }: Props) {
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-zinc-500">
+                  <span className="text-[11px] font-medium text-zinc-400">
                     Description
                   </span>
                   <input
@@ -211,7 +211,7 @@ export function CatalogEditor({ catalog }: Props) {
                 </label>
                 <div className="flex gap-2">
                   <label className="flex flex-1 flex-col gap-1">
-                    <span className="text-[11px] font-medium text-zinc-500">
+                    <span className="text-[11px] font-medium text-zinc-400">
                       Type
                     </span>
                     <select
@@ -234,7 +234,7 @@ export function CatalogEditor({ catalog }: Props) {
                     </select>
                   </label>
                   <label className="flex flex-1 flex-col gap-1">
-                    <span className="text-[11px] font-medium text-zinc-500">
+                    <span className="text-[11px] font-medium text-zinc-400">
                       Category
                     </span>
                     <input
@@ -272,7 +272,7 @@ export function CatalogEditor({ catalog }: Props) {
         />
 
         {/* Plans */}
-        <p className="mt-2 text-[11px] font-semibold uppercase tracking-widest text-zinc-600">
+        <p className="mt-2 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
           Plans
         </p>
         {Object.entries(state.plans).map(([planKey, plan]) => (
@@ -285,7 +285,7 @@ export function CatalogEditor({ catalog }: Props) {
                 {planKey}
               </span>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
                   product:
                   <select
                     value={plan.product}
@@ -316,7 +316,7 @@ export function CatalogEditor({ catalog }: Props) {
 
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium text-zinc-500">
+                <span className="text-[11px] font-medium text-zinc-400">
                   Name
                 </span>
                 <input
@@ -331,7 +331,7 @@ export function CatalogEditor({ catalog }: Props) {
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium text-zinc-500">
+                <span className="text-[11px] font-medium text-zinc-400">
                   Description
                 </span>
                 <input
@@ -350,7 +350,7 @@ export function CatalogEditor({ catalog }: Props) {
 
               <div className="flex items-end gap-2">
                 <label className="flex flex-1 flex-col gap-1">
-                  <span className="text-[11px] font-medium text-zinc-500">
+                  <span className="text-[11px] font-medium text-zinc-400">
                     Billing interval
                   </span>
                   <select
@@ -375,7 +375,7 @@ export function CatalogEditor({ catalog }: Props) {
                   </select>
                 </label>
                 <label className="flex w-20 flex-col gap-1">
-                  <span className="text-[11px] font-medium text-zinc-500">
+                  <span className="text-[11px] font-medium text-zinc-400">
                     Count
                   </span>
                   <input
@@ -399,7 +399,7 @@ export function CatalogEditor({ catalog }: Props) {
 
               {/* Prices per currency */}
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-zinc-500">
+                <span className="text-[11px] font-medium text-zinc-400">
                   Price per currency
                 </span>
                 {Object.entries(plan.prices).map(([cur, val]) => (
@@ -482,7 +482,7 @@ export function CatalogEditor({ catalog }: Props) {
                       }
                       className={`${INPUT} w-16 font-mono`}
                     />
-                    <span className="text-[11px] text-zinc-500">days @</span>
+                    <span className="text-[11px] text-zinc-400">days @</span>
                     <input
                       type="number"
                       min={0}
@@ -521,7 +521,7 @@ export function CatalogEditor({ catalog }: Props) {
       {/* ── Code ─────────────────────────────────────────── */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs text-zinc-500">
+          <span className="font-mono text-xs text-zinc-400">
             paypal.catalog.ts{" "}
             {dirty && <span className="text-amber-400">· unsaved changes</span>}
           </span>

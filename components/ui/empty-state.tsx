@@ -21,8 +21,8 @@ export function EmptyRow({
   return (
     <tr>
       <td colSpan={colSpan} className="px-5 py-12 text-center">
-        <p className="text-sm text-zinc-500">{message}</p>
-        {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
+        <p className="text-sm text-zinc-400">{message}</p>
+        {hint && <p className="mt-1 text-xs text-zinc-400">{hint}</p>}
       </td>
     </tr>
   );
@@ -37,8 +37,8 @@ export function EmptyPanel({
 }) {
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-12 text-center">
-      <p className="text-sm text-zinc-500">{message}</p>
-      {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
+      <p className="text-sm text-zinc-400">{message}</p>
+      {hint && <p className="mt-1 text-xs text-zinc-400">{hint}</p>}
     </div>
   );
 }

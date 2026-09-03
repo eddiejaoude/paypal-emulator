@@ -238,9 +238,9 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search payments, events, subscribers..."
-            className="flex-1 bg-transparent font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
+            className="flex-1 bg-transparent font-mono text-sm text-zinc-200 placeholder:text-zinc-400 focus:outline-none"
           />
-          <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-500">
+          <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400">
             esc
           </kbd>
         </div>
@@ -259,13 +259,13 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                   }`}
                 >
                   <div>
-                    <span className="mr-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
+                    <span className="mr-2 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                       {TYPE_LABELS[r.type]}
                     </span>
                     <span className="font-mono text-sm text-zinc-200">
                       {r.label}
                     </span>
-                    <p className="mt-0.5 text-xs text-zinc-500">{r.sub}</p>
+                    <p className="mt-0.5 text-xs text-zinc-400">{r.sub}</p>
                   </div>
                   {i === active && (
                     <span className="text-zinc-500">
@@ -277,7 +277,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
         ) : query.trim().length > 0 ? (
-          <div className="px-4 py-8 text-center text-sm text-zinc-500">
+          <div className="px-4 py-8 text-center text-sm text-zinc-400">
             {index === null ? (
               "Loading your data…"
             ) : (
@@ -291,7 +291,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <div className="px-4 py-6">
-            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-500">
+            <p className="mb-2 text-xs font-medium uppercase tracking-widest text-zinc-400">
               Quick jump
             </p>
             <div className="grid grid-cols-2 gap-1">
@@ -324,7 +324,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
                   className="rounded-lg px-3 py-2 text-left transition-colors hover:bg-zinc-800"
                 >
                   <p className="text-sm text-zinc-300">{item.label}</p>
-                  <p className="text-xs text-zinc-500">{item.sub}</p>
+                  <p className="text-xs text-zinc-400">{item.sub}</p>
                 </button>
               ))}
             </div>
@@ -333,7 +333,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
 
         {/* Footer */}
         <div className="flex items-center gap-4 border-t border-zinc-800 px-4 py-2">
-          <span className="flex items-center gap-1 text-xs text-zinc-500">
+          <span className="flex items-center gap-1 text-xs text-zinc-400">
             <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1 font-mono text-[10px]">
               ↑
             </kbd>
@@ -342,7 +342,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
             </kbd>
             navigate
           </span>
-          <span className="flex items-center gap-1 text-xs text-zinc-500">
+          <span className="flex items-center gap-1 text-xs text-zinc-400">
             <kbd className="rounded border border-zinc-700 bg-zinc-800 px-1.5 font-mono text-[10px]">
               ↵
             </kbd>
@@ -688,7 +688,7 @@ function TunnelToggle() {
             <p className="text-xs font-medium text-zinc-200">
               Cloudflare tunnel
             </p>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
+            <p className="mt-0.5 text-[11px] text-zinc-400">
               Public URL — PayPal pushes deliveries in real time, signatures
               intact. Needs the cloudflared binary.
             </p>
@@ -700,9 +700,9 @@ function TunnelToggle() {
             className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800"
           >
             <p className="text-xs font-medium text-zinc-200">
-              Poll PayPal <span className="text-zinc-500">(no tunnel)</span>
+              Poll PayPal <span className="text-zinc-400">(no tunnel)</span>
             </p>
-            <p className="mt-0.5 text-[11px] text-zinc-500">
+            <p className="mt-0.5 text-[11px] text-zinc-400">
               Studio pulls new events every few seconds — no inbound
               connectivity, works behind firewalls. Forwards are Studio-signed
               and verify through Studio&apos;s API base.
@@ -730,7 +730,7 @@ function TunnelToggle() {
 
           <div className="mt-3 space-y-2.5">
             <div>
-              <p className="text-xs text-zinc-500">Checks every</p>
+              <p className="text-xs text-zinc-400">Checks every</p>
               <p className="mt-0.5 font-mono text-xs text-zinc-300">
                 {Math.round(polling.intervalMs / 1000)}s
                 {polling.lastPollAt
@@ -739,7 +739,7 @@ function TunnelToggle() {
               </p>
             </div>
             <div>
-              <p className="text-xs text-zinc-500">This session</p>
+              <p className="text-xs text-zinc-400">This session</p>
               <p className="mt-0.5 font-mono text-xs text-zinc-300">
                 {polling.eventsSeen} new event
                 {polling.eventsSeen === 1 ? "" : "s"} ·{" "}
@@ -765,7 +765,7 @@ function TunnelToggle() {
           </div>
 
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               PayPal never delivered these events, so forwards are{" "}
               <strong className="text-zinc-400">signed by Studio</strong>{" "}
               instead: a handler that verifies through Studio&apos;s API base
@@ -814,7 +814,7 @@ function TunnelToggle() {
             type="button"
             onClick={dismissPollingError}
             disabled={isPending}
-            className="mt-3 w-full rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300 disabled:cursor-wait"
+            className="mt-3 w-full rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300 disabled:cursor-wait"
           >
             Dismiss
           </button>
@@ -840,26 +840,26 @@ function TunnelToggle() {
 
           <div className="mt-3 space-y-2.5">
             <div>
-              <p className="text-xs text-zinc-500">Public URL</p>
+              <p className="text-xs text-zinc-400">Public URL</p>
               <p className="mt-0.5 font-mono text-xs text-green-400 break-all">
                 {url}
               </p>
             </div>
             <div>
-              <p className="text-xs text-zinc-500">Forwarding to</p>
+              <p className="text-xs text-zinc-400">Forwarding to</p>
               <p className="mt-0.5 font-mono text-xs text-zinc-300">
                 localhost:2999{WEBHOOK_PATH}
               </p>
             </div>
             <div>
-              <p className="text-xs text-zinc-500">Registered with PayPal</p>
+              <p className="text-xs text-zinc-400">Registered with PayPal</p>
               {webhookId ? (
                 <>
                   <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">
                     {url}
                     {WEBHOOK_PATH}
                   </p>
-                  <p className="mt-0.5 font-mono text-xs text-zinc-500">
+                  <p className="mt-0.5 font-mono text-xs text-zinc-400">
                     ID: {webhookId}
                   </p>
                 </>
@@ -869,7 +869,7 @@ function TunnelToggle() {
                   until registration succeeds.
                 </p>
               ) : (
-                <p className="mt-0.5 text-xs text-zinc-500">
+                <p className="mt-0.5 text-xs text-zinc-400">
                   Not registered — add PayPal credentials to auto-register on
                   start.
                 </p>
@@ -884,7 +884,7 @@ function TunnelToggle() {
           </div>
 
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Quick Tunnels generate a new URL each session. Studio registers it
               with PayPal on start and removes it on stop.
             </p>
@@ -966,7 +966,7 @@ function TunnelToggle() {
             <button
               type="button"
               onClick={dismissError}
-              className="flex-1 rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+              className="flex-1 rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
             >
               Dismiss
             </button>
@@ -1044,7 +1044,7 @@ function AppIndicator() {
       <Link
         href="/dashboard/settings"
         title="Webhook forwarding is off. Set STUDIO_FORWARD_URL to deliver incoming PayPal webhook events to your app's handler. Click to configure."
-        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300"
       >
         {glyph}
         Webhooks: off
@@ -1157,7 +1157,7 @@ export function Header({
           <button
             type="button"
             onClick={openSearch}
-            className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+            className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300"
           >
             <IconSearch />
             <span>Search…</span>

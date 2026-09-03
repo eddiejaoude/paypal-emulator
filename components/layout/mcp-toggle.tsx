@@ -68,7 +68,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
         className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all disabled:cursor-wait disabled:opacity-70 ${
           enabled
             ? "border-green-800 bg-green-950/40 text-green-400 hover:bg-green-900/30"
-            : "border-zinc-800 bg-zinc-900 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+            : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
         }`}
       >
         {enabled ? (
@@ -102,14 +102,14 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
 
           <div className="mt-3 space-y-2.5">
             <div>
-              <p className="text-xs text-zinc-500">Endpoint (HTTP transport)</p>
+              <p className="text-xs text-zinc-400">Endpoint (HTTP transport)</p>
               <p className="mt-0.5 font-mono text-xs text-zinc-300 break-all">
                 {endpoint}
               </p>
             </div>
             <div>
               <div className="flex items-center justify-between">
-                <p className="text-xs text-zinc-500">Connect your agent</p>
+                <p className="text-xs text-zinc-400">Connect your agent</p>
                 <CopyButton text={connectCmd} label="Copy" />
               </div>
               <code className="mt-1 block overflow-x-auto whitespace-nowrap rounded border border-zinc-800 bg-zinc-950 px-2 py-1.5 font-mono text-[11px] text-zinc-300">
@@ -119,7 +119,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
           </div>
 
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Local only. The agent drives the same tools as this dashboard — in
               whatever mode Studio is in. Live-mode writes stay blocked.
             </p>
