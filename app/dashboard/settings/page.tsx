@@ -17,6 +17,12 @@ import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
 import { getEventCount } from "@/lib/webhook-store";
 import { getConfig, getAllSyncMeta } from "@/lib/sync-store";
+import {
+  API_REQUEST_LIMIT,
+  SYNC_RUN_LIMIT,
+  WEBHOOK_DELIVERY_LIMIT,
+} from "@/lib/diagnostics";
+import { DiagnosticBundleSection } from "@/components/dashboard/diagnostic-bundle";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
 // ─── Icons (local — not shared) ──────────────────────────────────────────────
@@ -550,6 +556,22 @@ export default async function SettingsPage() {
               currentDays={syncDays}
               hasSyncedData={hasSyncedData}
             />
+          </section>
+
+          {/* Diagnostic bundle */}
+          <section>
+            <SectionLabel
+              title="Diagnostic bundle"
+              description={
+                `A support-ready JSON snapshot: version and mode, which ` +
+                `variables are set (never their values), the last ` +
+                `${SYNC_RUN_LIMIT} syncs, the health checks, ` +
+                `${API_REQUEST_LIMIT} API requests and ` +
+                `${WEBHOOK_DELIVERY_LIMIT} webhook deliveries — metadata ` +
+                `only, no bodies or headers.`
+              }
+            />
+            <DiagnosticBundleSection />
           </section>
 
           {/* Danger zone */}
