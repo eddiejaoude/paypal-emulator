@@ -133,8 +133,10 @@ const dedicatedProjects = [
     name: "forward",
     port: FORWARD_PORT,
     // webhook-resend rides this server for the same reason the policy spec
-    // does: "forwarded exactly once" is only provable at the far end.
-    testMatch: /(webhook-forward-policy|webhook-resend)\.spec\.ts/,
+    // does: "forwarded exactly once" is only provable at the far end. search
+    // (the ⌘K palette, #95) rides it too: its fire-event action only "appears
+    // in the feed" when a forward target exists to deliver and record it.
+    testMatch: /(webhook-forward-policy|webhook-resend|search)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
