@@ -1,0 +1,470 @@
+/**
+ * One list of what Studio does, read by both surfaces that enumerate it.
+ *
+ * The landing page renders the entries carrying `landing` (in `landing.order`)
+ * as its feature grid; `/docs/features` renders every entry, grouped by
+ * `area`. That is the whole point of the shared list: the homepage's curated
+ * selection is a *subset* of the matrix rather than a second hand-maintained
+ * copy of it, so a feature can never be advertised on one surface and missing
+ * from the other. Add a row here and it appears in the matrix by
+ * construction; give that row a `landing` and it also earns a card.
+ *
+ * Rules for a new row:
+ *   • `summary` states what ships today, in one sentence, with no marketing —
+ *     the matrix is a reference, and a claim here is a claim we must defend.
+ *   • `href` points at a route that exists: an in-app docs page where one
+ *     covers the feature, otherwise the dashboard page that hosts it.
+ *   • `landing.blurb` is where the voice goes.
+ */
+
+/** Matrix sections, in the order the matrix renders them. */
+export const FEATURE_AREAS = [
+  "The offline emulator",
+  "Subscriptions & billing",
+  "Webhooks",
+  "Your integration, observed",
+  "Tooling & automation",
+  "Environments & operations",
+] as const;
+
+export type FeatureArea = (typeof FEATURE_AREAS)[number];
+
+/** Presentation metadata for the features that also appear on the homepage. */
+export type LandingHighlight = {
+  /** Card headline — the matrix keeps the reference `title`. */
+  title: string;
+  desc: string;
+  /**
+   * Position in the landing grid. The homepage tells a story, so its order is
+   * not this list's reference order and has to be stated.
+   */
+  order: number;
+  /** Card target, for the two cards that stand for more than their own row. */
+  href?: string;
+};
+
+export type Feature = {
+  /** Reference name — the matrix row heading. */
+  title: string;
+  /** What it does today, factually, in one sentence. */
+  summary: string;
+  /** Docs page covering it, or the dashboard page that hosts it. */
+  href: string;
+  area: FeatureArea;
+  landing?: LandingHighlight;
+};
+
+export const FEATURES: Feature[] = [
+  // ─── The offline emulator ──────────────────────────────────────────────────
+  {
+    title: "Orders v2 lifecycle",
+    summary:
+      "Create, approve, capture, and refund orders against a stateful emulator that enforces production's guards — capturing an unapproved order returns the same 422 ORDER_NOT_APPROVED PayPal sends.",
+    href: "/docs/emulator",
+    area: "The offline emulator",
+    landing: {
+      order: 1,
+      title: "Stateful PayPal emulator",
+      desc: "Orders v2 end-to-end — create, buyer approve, capture, refund — with production's real guards: capture an unapproved order and get the same 422 PayPal sends.",
+    },
+  },
+  {
+    title: "Authorize → capture → void",
+    summary:
+      "Orders created with intent AUTHORIZE follow the two-step flow, including void and the real error shapes for capturing a voided or already-captured authorization.",
+    href: "/docs/emulator",
+    area: "The offline emulator",
+  },
+  {
+    title: "Partial refunds",
+    summary:
+      "Refund a capture in instalments; the emulator tracks the running refunded total and refuses to over-refund with PayPal's own 422.",
+    href: "/docs/emulator",
+    area: "The offline emulator",
+  },
+  {
+    title: "Buyer approval page",
+    summary:
+      "An order's approve link opens a mini checkout where the buyer can approve or cancel, redirecting to your return_url or cancel_url — so your onCancel path is testable offline.",
+    href: "/docs/emulator",
+    area: "The offline emulator",
+  },
+  {
+    title: "OAuth token exchange",
+    summary:
+      "POST /v1/oauth2/token mints the bearer token every other emulator route requires, so your SDK's credential plumbing runs offline instead of first failing on sandbox.",
+    href: "/docs/emulator",
+    area: "The offline emulator",
+  },
+  {
+    title: "Idempotent POSTs",
+    summary:
+      "A repeated POST carrying the same PayPal-Request-Id replays the stored response rather than creating a second resource, flagged with x-studio-idempotent-replay.",
+    href: "/docs/emulator",
+    area: "The offline emulator",
+    landing: {
+      order: 9,
+      title: "Idempotency, disputes & more",
+      desc: "PayPal-Request-Id honoured like production, authorize → capture → void, a disputes surface, and a dashboard over all of it — synced into local SQLite.",
+      href: "/docs",
+    },
+  },
+  {
+    title: "Failure simulation",
+    summary:
+      "Magic amounts make the unhappy path deterministic: an amount ending .19 declines, .29 rate-limits, .79 disputes itself, and others produce 5xx, slow responses, and pending settlement.",
+    href: "/docs/failure-simulation",
+    area: "The offline emulator",
+    landing: {
+      order: 2,
+      title: "Failure simulation",
+      desc: "Magic amounts make the unhappy path deterministic: end an amount in .19 for a decline, .29 for a rate limit, .79 for a dispute. Rehearse recovery before production finds it.",
+    },
+  },
+  {
+    title: "eCheck-style pending captures",
+    summary:
+      "A capture can land PENDING and later settle or bounce, so your handler sees the delayed-settlement path production produces days after checkout.",
+    href: "/docs/failure-simulation",
+    area: "The offline emulator",
+  },
+  {
+    title: "Disputes",
+    summary:
+      "A read-and-act surface modelled on Customer Disputes v1: list, fetch, accept-claim (buyer wins, capture refunded) and the sandbox-only adjudicate, each firing the matching CUSTOMER.DISPUTE.* event.",
+    href: "/docs/disputes",
+    area: "The offline emulator",
+  },
+  {
+    title: "Seeded sample dataset",
+    summary:
+      "First run fills every page with a coherent dataset built to demonstrate each feature — magic-amount orders, a suspended subscriber, all three dispute outcomes — resettable from Settings.",
+    href: "/docs",
+    area: "The offline emulator",
+  },
+
+  // ─── Subscriptions & billing ───────────────────────────────────────────────
+  {
+    title: "Subscriptions v1 lifecycle",
+    summary:
+      "Create returns APPROVAL_PENDING with an approve link, and suspend / activate / cancel answer 204 behind production's guards, each firing the matching BILLING.SUBSCRIPTION.* webhook.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
+    title: "Subscription time-travel",
+    summary:
+      "Renew now, renew three cycles, fail a payment, or end a trial on demand — the lifecycle events production only produces on calendar time.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+    landing: {
+      order: 3,
+      title: "Subscription time-travel",
+      desc: "Renew now, renew ×3, fail a payment, end a trial, change plans — the lifecycle events production only produces on real calendar time, in one click.",
+    },
+  },
+  {
+    title: "Plan changes",
+    summary:
+      "Revise a subscription onto another plan and approve the revision to get BILLING.SUBSCRIPTION.UPDATED, the same way production reports an upgrade.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
+    title: "Trial cycles",
+    summary:
+      "Plans with a no-payment trial activate without a sale, and End trial converts them onto the paid cycle so the first real charge is testable.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
+    title: "Plans & subscriber list",
+    summary:
+      "Every billing plan with its subscribers and per-subscriber lifecycle actions; subscribers accumulate from BILLING.SUBSCRIPTION.* deliveries, since PayPal has no list-subscribers API.",
+    href: "/dashboard/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
+    title: "Catalog-as-code",
+    summary:
+      "Products and plans declared in a TypeScript file, then diffed and applied like a migration — offline or against your real sandbox.",
+    href: "/docs/catalog",
+    area: "Subscriptions & billing",
+    landing: {
+      order: 8,
+      title: "Catalog-as-code",
+      desc: "Products and plans defined in a TypeScript file, then diffed and applied like a migration — offline or against the real sandbox.",
+    },
+  },
+
+  // ─── Webhooks ──────────────────────────────────────────────────────────────
+  {
+    title: "Cloudflare tunnel",
+    summary:
+      "One click starts a Cloudflare Quick Tunnel and registers it with your PayPal app as a webhook endpoint; it respawns with backoff after a crash and re-registers the fresh URL.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+    landing: {
+      order: 4,
+      title: "Webhooks without a deploy",
+      desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall. Verified deliveries reach your handler, forged ones never do, and an event Studio couldn't check is held for redelivery rather than lost.",
+    },
+  },
+  {
+    title: "Poll mode",
+    summary:
+      "With no tunnel and no inbound connectivity, Studio asks PayPal's webhook-events API for new events on an interval and forwards them identically, deduped durably by event id.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Fail-closed forwarding",
+    summary:
+      "A delivery whose signature verification fails is stored with its reason and never forwarded; one Studio could not check at all is held and answered 503, so PayPal redelivers instead of treating it as handled.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Real signature verification",
+    summary:
+      "Every offline delivery is HMAC-signed over the exact body, and the emulator's verify endpoint recomputes it rather than answering SUCCESS blindly — a tampered payload gets FAILURE.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+    landing: {
+      order: 5,
+      title: "Real signature verification",
+      desc: "Every offline delivery is HMAC-signed and the emulator recomputes it on verify — tamper with a payload and get FAILURE, exactly like production.",
+    },
+  },
+  {
+    title: "Forwarding to your handler",
+    summary:
+      "STUDIO_FORWARD_URL receives verified deliveries in every mode, so your handler is exercised with no deploy and no ngrok configuration.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Handler coverage report",
+    summary:
+      "Per-event-type verdicts built from your handler's actual responses, so the event types it has never accepted are visible before production sends one.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Event feed & payload inspector",
+    summary:
+      "Every delivery with its received, verified, forwarded, and processed states tracked independently, plus the full payload it carried.",
+    href: "/dashboard/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Payload tools",
+    summary:
+      "Turn any event payload into TypeScript types, or download it as a JSON fixture for your own test suite.",
+    href: "/dashboard/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Event resend",
+    summary:
+      "Replay a stored event to the endpoints registered with your PayPal app, to re-run a delivery your handler mishandled.",
+    href: "/dashboard/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Endpoint management",
+    summary:
+      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio.",
+    href: "/dashboard/webhooks",
+    area: "Webhooks",
+  },
+  {
+    title: "Journeys",
+    summary:
+      "One click generates a coherent multi-step history — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
+    href: "/docs/journeys",
+    area: "Webhooks",
+    landing: {
+      order: 7,
+      title: "Journeys",
+      desc: "One click generates a coherent story — a subscriber's first quarter, a chargeback, a decline-retry gauntlet — with correctly ordered webhooks fired at your handler.",
+    },
+  },
+
+  // ─── Your integration, observed ────────────────────────────────────────────
+  {
+    title: "Overview dashboard",
+    summary:
+      "Revenue, refunds, fees, and counts for the current environment, aggregated per currency from the local database.",
+    href: "/dashboard",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Payments with timeline",
+    summary:
+      "Orders and reporting transactions in one list, expandable to their event timeline, offering capture, refund, authorize, and void only where the object actually supports them.",
+    href: "/dashboard/payments",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Orders and transactions kept distinct",
+    summary:
+      "An Orders v2 order and a Transaction Search record are different objects with different keys and are stored as such, so nothing is displayed that PayPal never sent.",
+    href: "/docs/modes",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Customer profiles",
+    summary:
+      "Customers derived from payments and subscriptions, since PayPal exposes no customer list API.",
+    href: "/dashboard/customers",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Recording API proxy",
+    summary:
+      "One base URL that forwards to the emulator offline and to real PayPal with credentials, recording method, path, status, latency, bodies, and PayPal's debug_id for every call.",
+    href: "/docs/api-proxy",
+    area: "Your integration, observed",
+    landing: {
+      order: 6,
+      title: "Recording API proxy",
+      desc: "One base URL that forwards to the emulator offline and to real PayPal with credentials — while logging every call: status, latency, bodies, debug_id.",
+    },
+  },
+  {
+    title: "API requests inspector",
+    summary:
+      "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure — credential-bearing values masked before storage.",
+    href: "/dashboard/requests",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Global search",
+    summary:
+      "Cmd+K searches payments, webhook events, and subscribers from any page.",
+    href: "/dashboard",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Table pagination",
+    summary:
+      "Payments, webhooks, and customers page server-side, so a long history stays usable.",
+    href: "/dashboard/payments",
+    area: "Your integration, observed",
+  },
+
+  // ─── Tooling & automation ──────────────────────────────────────────────────
+  {
+    title: "MCP server",
+    summary:
+      "An off-by-default Model Context Protocol endpoint at /api/mcp that lets an AI agent drive the same tools you drive — sync, set_mode, start_tunnel, order and subscription actions — and read back what your integration did.",
+    href: "/docs/mcp",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Connect wizard",
+    summary:
+      "Copy-paste snippets for the official @paypal/paypal-server-sdk and for talking to the emulator, plus the one variable that moves you from offline to sandbox.",
+    href: "/dashboard/connect",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Sandbox playground",
+    summary:
+      "Fire real API calls by hand — create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data.",
+    href: "/dashboard/sandbox",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Test cards & sandbox accounts",
+    summary:
+      "The test card numbers and sandbox account reference you would otherwise keep in a browser tab.",
+    href: "/dashboard/accounts",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Built-in docs",
+    summary:
+      "MDX documentation shipped with Studio and served locally, covering the emulator's API surface, the webhook contract, and every feature on this page.",
+    href: "/docs",
+    area: "Tooling & automation",
+  },
+
+  // ─── Environments & operations ─────────────────────────────────────────────
+  {
+    title: "Environment switching",
+    summary:
+      "Offline, sandbox, and live are one toggle apart; your integration code and its base URL do not change, and the badge, sync chip, and banners always agree on which mode you are in.",
+    href: "/docs/modes",
+    area: "Environments & operations",
+  },
+  {
+    title: "A local database per environment",
+    summary:
+      "Each mode keeps its own SQLite file in the data directory, so switching modes switches files instead of destroying data — and the database is local in every mode, with no external database and no cloud sync.",
+    href: "/docs/modes",
+    area: "Environments & operations",
+  },
+  {
+    title: "Sync from PayPal",
+    summary:
+      "One click pulls transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's database.",
+    href: "/docs/modes",
+    area: "Environments & operations",
+  },
+  {
+    title: "Sync history",
+    summary:
+      "Every sync run recorded with what it fetched and the error text if it failed.",
+    href: "/dashboard/logs",
+    area: "Environments & operations",
+  },
+  {
+    title: "Integration health checks",
+    summary:
+      "Honest per-mode checks: offline asks whether the emulator answers; sandbox and live check that your credentials exchange for a token and that the critical webhook events are subscribed.",
+    href: "/dashboard/health",
+    area: "Environments & operations",
+  },
+  {
+    title: "Live mode is double-gated",
+    summary:
+      "With PAYPAL_ENVIRONMENT=live, writes to the live API are refused unless STUDIO_ALLOW_LIVE=true is also set in the server's environment — a browser session can never grant it.",
+    href: "/docs/modes",
+    area: "Environments & operations",
+  },
+  {
+    title: "Reset all data",
+    summary:
+      "Settings clears the database for the mode you are currently in, leaving the other environments untouched.",
+    href: "/dashboard/settings",
+    area: "Environments & operations",
+  },
+];
+
+/** A landing-grid card: what the homepage's feature section renders. */
+export type LandingCard = { title: string; desc: string; href: string };
+
+/**
+ * The homepage's curated grid, in narrative order — derived from `FEATURES`,
+ * so a card can only ever describe a feature the matrix also lists.
+ */
+export const LANDING_CARDS: LandingCard[] = FEATURES.filter(
+  (f): f is Feature & { landing: LandingHighlight } => f.landing !== undefined,
+)
+  .sort((a, b) => a.landing.order - b.landing.order)
+  .map((f) => ({
+    title: f.landing.title,
+    desc: f.landing.desc,
+    href: f.landing.href ?? f.href,
+  }));
+
+/** Every feature grouped for the matrix, in `FEATURE_AREAS` order. */
+export const FEATURES_BY_AREA: Array<{
+  area: FeatureArea;
+  features: Feature[];
+}> = FEATURE_AREAS.map((area) => ({
+  area,
+  features: FEATURES.filter((f) => f.area === area),
+}));
