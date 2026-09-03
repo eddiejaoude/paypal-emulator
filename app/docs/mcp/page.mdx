@@ -14,6 +14,8 @@ There's no separate process to launch: the endpoint is a route handler inside St
 
 Studio speaks the **Streamable HTTP** transport, so clients connect to a URL (no stdio process to spawn).
 
+It implements **protocol revision `2025-06-18`** — the one that removed JSON-RPC batching, which this endpoint doesn't accept. An older client is negotiated onto it at `initialize`, so mainstream clients just work. A request whose `MCP-Protocol-Version` header names a revision Studio doesn't speak gets a `400` listing the ones it does; a request with no header at all is served (the spec's backwards-compatible default).
+
 **Claude Code:**
 
 ```bash
@@ -71,6 +73,8 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 
 - **Bare `404` from the endpoint** — it's disabled. Enable it from the toolbar.
 - **`403` from the endpoint** — the request carried a non-loopback `Origin` (a browser page), or addressed Studio by a non-localhost hostname. MCP clients connecting to `127.0.0.1` send no Origin and pass.
+- **`400` with "Unsupported MCP-Protocol-Version"** — your client pinned a retired revision. Studio speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
+- **A tool call fails with "Unknown argument"** — the argument name isn't in that tool's schema. Studio refuses undeclared arguments rather than dropping them, so a typo can't quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
 - **Agent created something in sandbox but a list is empty** — the mirror is stale; run the `sync` tool.
 - **`sync` refuses with "parked in offline mode"** — Studio has credentials but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
 - **`set_mode`/`sync` refused for the live environment** — Studio is running with `PAYPAL_ENVIRONMENT=live`; switching onto the live account from a tool call is blocked. Set `PAYPAL_ENVIRONMENT=sandbox` to use sandbox.

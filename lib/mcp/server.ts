@@ -9,31 +9,40 @@
  *
  * This module is intentionally pure and transport-agnostic: it takes one parsed
  * JSON-RPC message plus the tool list and returns the reply (or null for a
- * notification). All the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and
- * all the PayPal wiring lives in lib/mcp/tools.ts — so the protocol logic can be
- * unit-tested against a fake registry with no server and no database.
+ * notification). Its one import is lib/mcp/validate, which is pure too. All
+ * the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and all the PayPal
+ * wiring lives in lib/mcp/tools.ts — so the protocol logic can be unit-tested
+ * against a fake registry with no server and no database.
  */
 
+import { rejectUnknownArgs } from "@/lib/mcp/validate";
+
 /**
- * The MCP protocol revision Studio answers when the client's request isn't
- * negotiable. 2025-06-18 matches the behavior actually implemented here:
- * Streamable HTTP (single POST, no SSE GET stream) with JSON-RPC batching
- * rejected — both of which that revision specifies. The older revisions below
- * are accepted for lenient clients; nothing in this server is version-gated.
+ * The MCP protocol revision Studio implements. 2025-06-18 matches the behavior
+ * actually implemented here: Streamable HTTP (single POST, no SSE GET stream)
+ * with JSON-RPC batching rejected — and 2025-06-18 is precisely the revision
+ * that REMOVED batching, so it is the only one this server can honestly claim.
  */
 export const PROTOCOL_VERSION = "2025-06-18";
 
 /**
- * Protocol revisions Studio can speak. On initialize we echo the client's
- * requested version when it's one of these, otherwise we answer with our own
- * — real negotiation, not blind echo (a client offering a version we don't
- * implement must be told what we actually support).
+ * Every protocol revision Studio can speak — just the one. Advertising
+ * 2025-03-26 or 2024-11-05 would promise the batching their transports
+ * require, which app/api/mcp/route.ts refuses; a client offering one is
+ * negotiated onto 2025-06-18 on `initialize`, and a request whose
+ * MCP-Protocol-Version header names one is refused with HTTP 400
+ * (checkProtocolVersion), as the transport spec mandates.
  */
-export const SUPPORTED_VERSIONS: ReadonlySet<string> = new Set([
-  PROTOCOL_VERSION,
-  "2025-03-26",
-  "2024-11-05",
-]);
+export const SUPPORTED_VERSIONS: readonly string[] = [PROTOCOL_VERSION];
+
+/**
+ * The revision to assume when a request carries NO MCP-Protocol-Version
+ * header. Fixed by the spec at 2025-03-26, for clients written before the
+ * header existed — so an absent header is explicitly not an error. Studio's
+ * replies are identical across revisions (nothing is version-gated apart from
+ * batching, refused for every version), so the assumption costs nothing.
+ */
+export const ASSUMED_PROTOCOL_VERSION = "2025-03-26";
 
 export const SERVER_INFO = {
   name: "paypal-studio",
@@ -89,13 +98,52 @@ function ok(id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse {
 }
 
 /** Build a JSON-RPC error response. Exported for the route's transport-level
- * faults (parse error, batch rejection) so the envelope has one author. */
+ * faults (parse error, batch rejection, bad protocol header) so the envelope
+ * has one author. `data` carries machine-readable detail when there is any;
+ * it is omitted rather than set to undefined so the member is absent, as
+ * JSON-RPC specifies for an error without data. */
 export function fail(
   id: JsonRpcResponse["id"],
   code: number,
   message: string,
+  data?: unknown,
 ): JsonRpcResponse {
-  return { jsonrpc: "2.0", id, error: { code, message } };
+  const error: JsonRpcError =
+    data === undefined ? { code, message } : { code, message, data };
+  return { jsonrpc: "2.0", id, error };
+}
+
+// ─── Protocol version header ───────────────────────────────────────────────────
+
+/**
+ * Vet the `MCP-Protocol-Version` header of an HTTP request.
+ *
+ * Returns null when the request may proceed, or the JSON-RPC error body to
+ * send with HTTP 400 — which the Streamable HTTP spec *mandates* for a header
+ * naming a revision the server doesn't support. `data.supported` lists what
+ * Studio actually speaks, so the client can retry on a real revision instead
+ * of guessing (the error alone doesn't tell it what to do).
+ *
+ * An absent header is accepted, not rejected: the spec says to assume
+ * ASSUMED_PROTOCOL_VERSION for clients that predate the header. The id is null
+ * because this fault is decided before the body is parsed — there is no
+ * request id to correlate with yet.
+ *
+ * Lives here rather than in the route so the rule is unit-testable without a
+ * server, like the rest of the protocol layer.
+ */
+export function checkProtocolVersion(
+  header: string | null | undefined,
+): JsonRpcResponse | null {
+  if (header === null || header === undefined) return null;
+  const requested = header.trim();
+  if (SUPPORTED_VERSIONS.includes(requested)) return null;
+  return fail(
+    null,
+    RPC.INVALID_REQUEST,
+    `Unsupported MCP-Protocol-Version: '${requested}'.`,
+    { supported: SUPPORTED_VERSIONS },
+  );
 }
 
 /**
@@ -157,8 +205,12 @@ export async function handleMessage(
         typeof params.protocolVersion === "string"
           ? params.protocolVersion
           : PROTOCOL_VERSION;
-      // Negotiate: echo the client's version only when we implement it.
-      const protocolVersion = SUPPORTED_VERSIONS.has(requested)
+      // Negotiate per the lifecycle spec: echo the client's version when we
+      // implement it, otherwise answer with the revision we do implement so
+      // the client can decide whether to continue or disconnect. Studio
+      // implements exactly one, so an older client is always answered
+      // 2025-06-18 rather than told "yes" to batching it can't have.
+      const protocolVersion = SUPPORTED_VERSIONS.includes(requested)
         ? requested
         : PROTOCOL_VERSION;
       return reply(
@@ -216,6 +268,13 @@ export async function handleMessage(
       }
       const args = (params.arguments ?? {}) as Record<string, unknown>;
       try {
+        // Honour the schema's own `additionalProperties: false` before the
+        // handler runs: an unrecognised argument is a caller mistake, and
+        // dropping it silently would let a typo change what a tool DOES (a
+        // mistyped optional `amount` turns a partial refund into a full one).
+        // Inside the try, so it surfaces as an isError result like every other
+        // argument-validation failure rather than as a protocol error.
+        rejectUnknownArgs(args, tool.inputSchema);
         const result = await tool.handler(args);
         return reply(ok(id, toolResult(asText(result))));
       } catch (err) {

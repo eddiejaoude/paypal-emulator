@@ -7,6 +7,20 @@
  * are written for a machine caller to act on.
  */
 
+// ─── Shared patterns ───────────────────────────────────────────────────────────
+
+/**
+ * PayPal money amount: digits with at most 2 decimals. Written once and
+ * exported so the tool schemas can advertise (via JSON Schema `pattern`)
+ * exactly what this module enforces — a constraint that drifts from the
+ * validator is worse than none, because the agent trusts what tools/list says.
+ * No `g` flag, so the instance is stateless and safe to share.
+ */
+export const MONEY_RE = /^[0-9]+(\.[0-9]{1,2})?$/;
+
+/** 3-letter upper-case ISO currency code — advertised as a `pattern` too. */
+export const CURRENCY_RE = /^[A-Z]{3}$/;
+
 // ─── Argument parsing ──────────────────────────────────────────────────────────
 
 /** Read a required non-empty string, distinguishing "missing" from "wrong type". */
@@ -75,7 +89,7 @@ export function optAmount(
     typeof v !== "number" ||
     !Number.isFinite(v) ||
     v <= 0 ||
-    !/^[0-9]+(\.[0-9]{1,2})?$/.test(String(v))
+    !MONEY_RE.test(String(v))
   ) {
     throw new Error(
       `Invalid ${key}: must be a positive number with at most 2 decimals`,
@@ -87,7 +101,7 @@ export function optAmount(
 /** Required PayPal money amount string, e.g. "9.99" (> 0, ≤ 2 decimals). */
 export function reqMoney(args: Record<string, unknown>, key: string): string {
   const v = reqStr(args, key);
-  if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(v) || Number(v) <= 0) {
+  if (!MONEY_RE.test(v) || Number(v) <= 0) {
     throw new Error(`Invalid ${key}: use a positive value like "9.99"`);
   }
   return v;
@@ -101,10 +115,39 @@ export function optCurrency(
 ): string {
   const v = args[key];
   if (v === undefined || v === null) return fallback;
-  if (typeof v !== "string" || !/^[A-Z]{3}$/.test(v)) {
+  if (typeof v !== "string" || !CURRENCY_RE.test(v)) {
     throw new Error(`Invalid ${key}: use a 3-letter ISO code like "USD"`);
   }
   return v;
+}
+
+/**
+ * Enforce the `additionalProperties: false` that every tool schema advertises.
+ *
+ * Without this the keyword is decoration: a mistyped argument name (`orderID`
+ * for `orderId`) is silently dropped, and the call then either fails with a
+ * misleading "missing required argument" or — on an OPTIONAL argument like a
+ * refund `amount` — succeeds with the wrong behaviour (a full refund). The
+ * constraint is read off the advertised schema rather than restated per tool,
+ * so whatever tools/list promised is exactly what tools/call enforces.
+ */
+export function rejectUnknownArgs(
+  args: Record<string, unknown>,
+  schema: Record<string, unknown>,
+): void {
+  if (schema.additionalProperties !== false) return;
+  // The schema is advertised JSON (Record<string, unknown>), so narrow rather
+  // than assert: a schema with no `properties` accepts nothing, which is
+  // exactly how the no-argument tools are written.
+  const props = schema.properties;
+  const accepted =
+    typeof props === "object" && props !== null ? Object.keys(props) : [];
+  const unknown = Object.keys(args).filter((key) => !accepted.includes(key));
+  if (unknown.length === 0) return;
+  throw new Error(
+    `Unknown argument${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")} ` +
+      `(this tool accepts ${accepted.length > 0 ? accepted.join(", ") : "no arguments"})`,
+  );
 }
 
 // ─── Result unwrapping ──────────────────────────────────────────────────────────

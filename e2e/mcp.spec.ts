@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 
 /**
  * The MCP endpoint + its toolbar toggle.
@@ -16,12 +17,14 @@ import { test, expect } from "@playwright/test";
 const MCP = "/api/mcp";
 
 async function rpc(
-  request: import("@playwright/test").APIRequestContext,
+  request: APIRequestContext,
   method: string,
   params?: unknown,
+  headers?: Record<string, string>,
 ) {
   return request.post(MCP, {
     data: { jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) },
+    ...(headers ? { headers } : {}),
   });
 }
 
@@ -66,7 +69,10 @@ test.describe("MCP endpoint", () => {
     await page.getByRole("button", { name: "MCP off" }).click();
     await expect(page.getByRole("button", { name: "MCP on" })).toBeVisible();
 
-    // initialize → server identifies itself.
+    // initialize → server identifies itself and negotiates the revision it
+    // implements. A client asking for a retired revision (whose transport
+    // requires the batching this endpoint refuses) is answered 2025-06-18,
+    // not echoed back its own.
     const init = await rpc(request, "initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
@@ -75,6 +81,23 @@ test.describe("MCP endpoint", () => {
     expect(init.status()).toBe(200);
     const initBody = await init.json();
     expect(initBody.result.serverInfo.name).toBe("paypal-studio");
+    expect(initBody.result.protocolVersion).toBe("2025-06-18");
+
+    // The negotiated revision is then accepted as the request header.
+    const withHeader = await rpc(request, "ping", undefined, {
+      "MCP-Protocol-Version": "2025-06-18",
+    });
+    expect(withHeader.status()).toBe(200);
+
+    // A header naming an unsupported revision is a 400, and the error says
+    // what to retry with — the transport spec's rule.
+    const staleHeader = await rpc(request, "ping", undefined, {
+      "MCP-Protocol-Version": "2025-03-26",
+    });
+    expect(staleHeader.status()).toBe(400);
+    const staleBody = await staleHeader.json();
+    expect(staleBody.error.code).toBe(-32600);
+    expect(staleBody.error.data.supported).toEqual(["2025-06-18"]);
 
     // tools/list → the catalogue is advertised.
     const list = await rpc(request, "tools/list");
@@ -128,6 +151,16 @@ test.describe("MCP endpoint", () => {
     });
     const badBody = await bad.json();
     expect(badBody.error.code).toBe(-32602);
+
+    // An undeclared argument is refused, not silently dropped — the schemas
+    // advertise additionalProperties:false and tools/call enforces it.
+    const typo = await rpc(request, "tools/call", {
+      name: "list_payments",
+      arguments: { limit: 5, limitt: 200 },
+    });
+    const typoBody = await typo.json();
+    expect(typoBody.result.isError).toBe(true);
+    expect(typoBody.result.content[0].text).toContain("limitt");
 
     // JSON-RPC batching is rejected outright.
     const batch = await request.post(MCP, {
