@@ -192,6 +192,114 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toHaveText("Sandbox Accounts");
   });
 
+  test("a dashboard navigation paints the skeleton at the size of the content", async ({
+    page,
+  }) => {
+    // app/dashboard/layout.tsx is force-dynamic, so every child page reads
+    // SQLite before it renders anything; app/dashboard/loading.tsx is what
+    // Next streams into that window (#99). Two things make this assertion
+    // worth having: the fallback has to actually appear, and it has to
+    // occupy the box the content will — so the sizes are measured off the
+    // real Overview and Payments first, not written down as constants.
+    //
+    // 1440×900 is the width the skeleton's sizes were measured at, and the
+    // widest one the dashboard has a fixed layout for: narrower than this,
+    // a card's subtitle and a table cell wrap, and how far they wrap is a
+    // property of the row's data that no generic skeleton can know.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/dashboard");
+    const overviewTitle = page
+      .getByRole("main")
+      .getByRole("heading", { name: "Overview" });
+    await expect(overviewTitle).toBeVisible();
+    const titleTop = (await overviewTitle.boundingBox())!.y;
+    // The Completed Payments StatCard — the first link to /dashboard/payments
+    // on the page, ahead of the "View all" in Recent Payments.
+    const cardHeight = (await page
+      .getByRole("main")
+      .locator('a[href="/dashboard/payments"]')
+      .first()
+      .boundingBox())!.height;
+
+    await page.goto("/dashboard/payments");
+    await expect(
+      page.getByRole("main").getByRole("heading", { name: "Payments" }),
+    ).toBeVisible();
+    const headHeight = (await page
+      .getByRole("main")
+      .locator("thead tr")
+      .boundingBox())!.height;
+    // What a row measures depends on what it carries — a refund sub-line, an
+    // event code, the action buttons — so the skeleton's row is asserted to
+    // sit inside the range the real rows span, not to equal one of them.
+    const rowHeights = await page
+      .getByRole("main")
+      .locator("tbody tr")
+      .evaluateAll((rows) =>
+        rows.map((row) => row.getBoundingClientRect().height),
+      );
+
+    await page.goto("/dashboard");
+    await expect(overviewTitle).toBeVisible();
+
+    // Hold the navigation payload — never the prefetch, which is what carries
+    // the fallback to the client — so the skeleton is observable for longer
+    // than the ~30ms this machine's SQLite read takes.
+    await page.route(
+      (url) => url.pathname === "/dashboard/payments",
+      async (route) => {
+        if (route.request().headers()["next-router-prefetch"]) {
+          await route.continue();
+          return;
+        }
+        await page.waitForTimeout(2_000);
+        await route.continue();
+      },
+    );
+
+    await page
+      .locator("aside")
+      .getByRole("link", { name: "Payments", exact: true })
+      .click();
+
+    const skeleton = page.getByTestId("dashboard-loading");
+    await expect(skeleton).toBeVisible();
+    await expect(skeleton).toHaveAttribute("aria-busy", "true");
+    // A screen reader gets a name for it; the bars carry none.
+    await expect(skeleton.getByText("Loading")).toBeAttached();
+
+    // No layout shift: the title starts on the same pixel row, and the card
+    // and table shells are the height the real ones measure.
+    expect(
+      (await skeleton.getByTestId("dashboard-loading-title").boundingBox())!.y,
+    ).toBe(titleTop);
+    expect(
+      (await skeleton
+        .getByTestId("dashboard-loading-card")
+        .first()
+        .boundingBox())!.height,
+    ).toBe(cardHeight);
+    // The real head row is a `<tr>` under `border-collapse: collapse`, so its
+    // box carries half of the shared 1px border and measures x.5; the
+    // skeleton's pinned height can only be a whole pixel.
+    const skeletonHead = (await skeleton
+      .getByTestId("dashboard-loading-head")
+      .boundingBox())!.height;
+    expect(Math.abs(skeletonHead - headHeight)).toBeLessThanOrEqual(1);
+    const skeletonRow = (await skeleton
+      .getByTestId("dashboard-loading-row")
+      .first()
+      .boundingBox())!.height;
+    expect(skeletonRow).toBeGreaterThanOrEqual(Math.min(...rowHeights));
+    expect(skeletonRow).toBeLessThanOrEqual(Math.max(...rowHeights));
+
+    // …and it gives way to the page it stood in for.
+    await expect(
+      page.getByRole("main").getByRole("heading", { name: "Payments" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(skeleton).toHaveCount(0);
+  });
+
   test("health page reports honest offline checks", async ({ page }) => {
     await page.goto("/dashboard/health");
     await expect(page.getByText("Offline mode active")).toBeVisible();
