@@ -12,17 +12,63 @@
 // two are merged (proven — a no-map 0% entry wins over mapped real data).
 
 import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMeasuredSource } from "./scripts/coverage-common.mjs";
+import {
+  isMeasuredSource,
+  normalizeTurbopackSourcePath,
+} from "./scripts/coverage-common.mjs";
 
 /** Turbopack emits helper chunks we never author — drop them from the entry set. */
 const isInternalChunk = (url) => /_next-internal_|\[externals\]/.test(url);
 
-/** Disk path of a chunk's source map, for both server (file://) and client (http) urls. */
+/**
+ * Disk path of an asset the coverage servers serve, for both server (file://)
+ * and client (http://host/_next/…) urls. Client assets live under `.next/`
+ * where the route serves them from `/_next/`.
+ */
+const diskPathFor = (url) => {
+  if (url.startsWith("file://")) return fileURLToPath(url);
+  return url.replace(/^https?:\/\/[^/]+\/_next\//, ".next/").split("?")[0];
+};
+
+/** File contents, or null when the path isn't there (or isn't readable). */
+const readIfExists = (file) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/** Parsed JSON at `file`, or null when it's missing or malformed. */
+const readJsonIfExists = (file) => {
+  const text = readIfExists(file);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Disk path of a chunk's source map.
+ *
+ * Server chunks get a sibling `<chunk>.js.map` (223/223 in a COVERAGE=1 build),
+ * so the sibling guess holds. Client chunks DO NOT: Turbopack hashes the map's
+ * name independently of the chunk's, so `<chunk>.js.map` exists for 0 of the 31
+ * client chunks and the only way to the map is the chunk's own
+ * `sourceMappingURL` comment (#93). Read it and resolve relative to the chunk.
+ */
 const mapPathFor = (url) => {
-  if (url.startsWith("file://")) return `${fileURLToPath(url)}.map`;
-  const rel = url.replace(/^https?:\/\/[^/]+\/_next\//, ".next/").split("?")[0];
-  return `${rel}.map`;
+  const dist = diskPathFor(url);
+  const sibling = `${dist}.map`;
+  if (fs.existsSync(sibling)) return sibling;
+  const source = readIfExists(dist);
+  const named = source && /\/\/#\s*sourceMappingURL=(\S+)/.exec(source);
+  if (!named) return sibling;
+  return path.join(path.dirname(dist), decodeURIComponent(named[1]));
 };
 
 /**
@@ -33,19 +79,33 @@ const mapPathFor = (url) => {
  * time) drops exactly those without losing any real chunk. #73 §1.6 spike.
  */
 const touchesOurSource = (url) => {
-  try {
-    const map = JSON.parse(fs.readFileSync(mapPathFor(url), "utf8"));
-    return (
-      Array.isArray(map.sources) &&
-      map.sources.some((s) =>
-        /(^|\/|\[project\]\/)(lib|app|components)\//.test(String(s)),
-      )
-    );
-  } catch {
+  const map = readJsonIfExists(mapPathFor(url));
+  if (!map) {
     // No readable map: let monocart try — better a rare stray entry than a
     // dropped real one.
     return true;
   }
+  return (
+    Array.isArray(map.sources) &&
+    map.sources.some((s) =>
+      /(^|\/|\[project\]\/)(lib|app|components)\//.test(String(s)),
+    )
+  );
+};
+
+/**
+ * Resolve a chunk's source map from disk instead of over HTTP.
+ *
+ * monocart's default resolver reads the `sourceMappingURL` comment and, for a
+ * client chunk, requests `http://host/_next/static/chunks/<hash>.js.map` from
+ * the Studio server that happens to still be running. The build that produced
+ * the chunk is right there on disk, so read it there: no request per chunk per
+ * test, and the browser half no longer depends on Next choosing to serve
+ * `.map` files (#93).
+ */
+const sourceMapResolver = async (url, defaultResolver) => {
+  const map = readJsonIfExists(diskPathFor(url));
+  return map ?? defaultResolver(url);
 };
 
 /**
@@ -74,6 +134,10 @@ const config = {
   baseDir: process.cwd(),
   outputDir: "coverage/e2e",
   entryFilter,
+  sourceMapResolver,
+  // Client chunks name their sources `turbopack:///[project]/…`; strip the
+  // prefix so they land on the same key as the server half (#93).
+  sourcePath: normalizeTurbopackSourcePath,
   // Only our own product source survives after the chunks are unpacked.
   sourceFilter: isMeasuredSource,
   // v8 html for humans, console-details in the CI log, lcov for the gate, raw
