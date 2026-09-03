@@ -20,6 +20,7 @@ const hoisted = vi.hoisted(() => ({
   getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
   assertLiveMutationAllowed: vi.fn(async () => undefined),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
+  getEnvironment: vi.fn((): "sandbox" | "live" => "sandbox"),
   /** The shared config store, standing in for .studio/state.json. */
   config: new Map<string, string>(),
   paypalRequest: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock("@/lib/env", () => ({
   hasCredentials: hoisted.hasCredentials,
   isOffline: hoisted.isOffline,
   getForwardUrl: hoisted.getForwardUrl,
+  getEnvironment: hoisted.getEnvironment,
   // The real lib/paypal-api and lib/paypal-http (imported for the pagination
   // and Retry-After tests) pull these in at module load.
   getApiBase: hoisted.getApiBase,
@@ -139,6 +141,7 @@ beforeEach(() => {
   hoisted.hasCredentials.mockReturnValue(true);
   hoisted.isOffline.mockResolvedValue(false);
   hoisted.getForwardUrl.mockReturnValue("http://localhost:3000/hook");
+  hoisted.getEnvironment.mockReturnValue("sandbox");
   hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValue([]);
   hoisted.addEventIfNew.mockResolvedValue(true);
   hoisted.hasEventWithPayloadId.mockResolvedValue(false);
@@ -500,8 +503,8 @@ describe("windows, pagination and the persisted cursor", () => {
 
     // The whole window was consumed, so the watermark advanced to this
     // poll's own anchor (every event in it is older) and was written
-    // through to the config store.
-    expect(Number(hoisted.config.get("poll_cursor"))).toBe(Date.now());
+    // through to the config store, under THIS environment's key.
+    expect(Number(hoisted.config.get("poll_cursor:sandbox"))).toBe(Date.now());
     expect(Date.parse(String(events[119].create_time))).toBeLessThan(
       Date.now(),
     );
@@ -530,7 +533,7 @@ describe("windows, pagination and the persisted cursor", () => {
 
     await startPolling();
     await flush();
-    const cursor = Number(hoisted.config.get("poll_cursor"));
+    const cursor = Number(hoisted.config.get("poll_cursor:sandbox"));
     expect(cursor).toBe(Date.now());
 
     // Studio is down for an hour: the module global goes away, the config
@@ -556,7 +559,10 @@ describe("windows, pagination and the persisted cursor", () => {
 
   it("clamps a stale cursor to PayPal's 30-day history window", async () => {
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1_000;
-    hoisted.config.set("poll_cursor", String(Date.now() - thirtyDaysMs * 4));
+    hoisted.config.set(
+      "poll_cursor:sandbox",
+      String(Date.now() - thirtyDaysMs * 4),
+    );
 
     await startPolling();
     await flush();
@@ -568,7 +574,7 @@ describe("windows, pagination and the persisted cursor", () => {
   });
 
   it("leaves the cursor alone when the window failed to load", async () => {
-    hoisted.config.set("poll_cursor", String(Date.now() - 5_000));
+    hoisted.config.set("poll_cursor:sandbox", String(Date.now() - 5_000));
     hoisted.fetchPayPalWebhookEventsRaw.mockRejectedValue(
       new Error("PayPal 503"),
     );
@@ -576,7 +582,41 @@ describe("windows, pagination and the persisted cursor", () => {
     await startPolling();
     await flush();
 
-    expect(hoisted.config.get("poll_cursor")).toBe(String(Date.now() - 5_000));
+    expect(hoisted.config.get("poll_cursor:sandbox")).toBe(
+      String(Date.now() - 5_000),
+    );
+  });
+
+  it("ignores a cursor written by another environment", async () => {
+    // A week of sandbox polling — whatever key that writes.
+    await startPolling();
+    await flush();
+    const sandboxCursor = Date.now();
+    stopPolling();
+    delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
+    vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60 * 1_000);
+
+    // ...then the developer flips to live and starts the relay there.
+    hoisted.getEnvironment.mockReturnValue("live");
+    hoisted.fetchPayPalWebhookEventsRaw.mockClear();
+    await startPolling();
+    await flush();
+
+    // Relaying begins NOW, the documented first-run semantic for an
+    // environment. Sandbox and live event streams have no relationship, so
+    // one shared watermark would replay a week of REAL events into the
+    // developer's handler on the first tick.
+    const startTime = String(
+      hoisted.fetchPayPalWebhookEventsRaw.mock.calls[0][1],
+    );
+    expect(Date.parse(startTime)).toBe(Date.now() - 60_000);
+
+    // Each environment keeps its own watermark: live's is written, sandbox's
+    // is left exactly where it was.
+    expect(Number(hoisted.config.get("poll_cursor:live"))).toBe(Date.now());
+    expect(Number(hoisted.config.get("poll_cursor:sandbox"))).toBe(
+      sandboxCursor,
+    );
   });
 });
 

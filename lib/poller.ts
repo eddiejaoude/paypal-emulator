@@ -11,10 +11,10 @@
  *   1. Rows are keyed by PayPal's globally-unique EVENT id (WH-…) via
  *      addEventIfNew — re-fetching the same event across polls and across
  *      Studio restarts is a durable, DB-enforced no-op.
- *   2. A watermark (persisted as `poll_cursor`, advancing with the newest
- *      create_time of a FULLY consumed window) bounds each fetch,
- *      re-requesting a 60s overlap so clock skew can't drop events; the
- *      overlap is absorbed by layer 1.
+ *   2. A watermark (persisted per environment as `poll_cursor:<env>`,
+ *      advancing with the newest create_time of a FULLY consumed window)
+ *      bounds each fetch, re-requesting a 60s overlap so clock skew can't
+ *      drop events; the overlap is absorbed by layer 1.
  *   3. hasEventWithPayloadId() catches the tunnel↔poll transition window:
  *      tunnel deliveries key rows by TRANSMISSION id, so the primary key
  *      alone can't see that a pushed delivery and a polled fetch are the
@@ -24,7 +24,8 @@
  * would silently drop everything created while Studio was down. It only
  * advances once the whole window has been paged in (webhooks-events
  * paginates by HATEOAS `next`, see fetchPayPalWebhookEventsRaw), because
- * advancing on a partial page would strand every event behind it.
+ * advancing on a partial page would strand every event behind it. Sandbox
+ * and live keep separate watermarks — see CURSOR_KEY_PREFIX.
  *
  * Failures back off exponentially from the configured interval up to
  * MAX_INTERVAL_MS, honouring a Retry-After when PayPal sent one, and reset
@@ -44,7 +45,12 @@
 
 import "server-only";
 
-import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
+import {
+  getEnvironment,
+  getForwardUrl,
+  hasCredentials,
+  isOffline,
+} from "@/lib/env";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { getConfig, setConfig } from "@/lib/sync-store";
 import { getPayPalToken, fetchPayPalWebhookEventsRaw } from "@/lib/paypal-api";
@@ -97,8 +103,18 @@ const OVERLAP_MS = 60_000;
  * months-old session resumes 30 days back, not at its own stale timestamp.
  */
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
-/** Config key holding the watermark, so it survives a restart. */
-const CURSOR_KEY = "poll_cursor";
+/**
+ * Config key holding the watermark, so it survives a restart — suffixed with
+ * the environment (`poll_cursor:sandbox`, `poll_cursor:live`).
+ *
+ * The two event streams have no relationship, so their watermarks must not
+ * either: one shared key would let a week-old SANDBOX cursor resume under
+ * live and replay up to MAX_LOOKBACK_MS of real events into the developer's
+ * handler, when the first run in an environment is documented to begin
+ * relaying now. The config store is shared across environments by design
+ * (lib/state-store.ts), so the separation has to be in the key.
+ */
+const CURSOR_KEY_PREFIX = "poll_cursor";
 
 interface PollerGlobal {
   state: PollerState;
@@ -150,17 +166,20 @@ export function getPollerState(): PollerState {
 }
 
 /**
- * The watermark to resume from: the persisted cursor, clamped into
- * [now − MAX_LOOKBACK_MS, now]. Both ends matter — an ancient cursor asks
- * for a window PayPal no longer serves, and one written by a skewed clock
- * (or corrupted to a huge number) would sit in the future and silently skip
- * every live event. With nothing stored, relaying starts now.
+ * The watermark to resume from: this environment's persisted cursor, clamped
+ * into [now − MAX_LOOKBACK_MS, now]. Both ends matter — an ancient cursor
+ * asks for a window PayPal no longer serves, and one written by a skewed
+ * clock (or corrupted to a huge number) would sit in the future and silently
+ * skip every live event. With nothing stored for this environment, relaying
+ * starts now.
  */
 async function resumeCursorMs(): Promise<number> {
   const now = Date.now();
   let stored = 0;
   try {
-    stored = Number(await getConfig(CURSOR_KEY, ""));
+    stored = Number(
+      await getConfig(`${CURSOR_KEY_PREFIX}:${getEnvironment()}`, ""),
+    );
   } catch {
     // An unreadable state file must not stop the relay from starting.
     return now;
@@ -354,11 +373,14 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
     }
 
     // The whole window was consumed (every HATEOAS page, every event in
-    // them), so the watermark may move — and is persisted, so a restart
-    // resumes here instead of at "now".
+    // them), so the watermark may move — and is persisted under this
+    // environment's key, so a restart resumes here instead of at "now".
     g.newestSeenMs = newestMs;
     try {
-      await setConfig(CURSOR_KEY, String(newestMs));
+      await setConfig(
+        `${CURSOR_KEY_PREFIX}:${getEnvironment()}`,
+        String(newestMs),
+      );
     } catch {
       // Bookkeeping only: a lost cursor costs one window of re-fetching,
       // which dedup absorbs — never a delivery.
