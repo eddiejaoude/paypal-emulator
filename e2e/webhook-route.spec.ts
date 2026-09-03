@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * The tunnel-facing webhook route: storage, replay dedupe, body-size cap,
- * and the UI-driven retry endpoint's validation.
+ * The tunnel-facing webhook route: storage, dedupe by PayPal event id,
+ * body-size cap, and the UI-driven retry endpoint's validation.
  */
 
 const ROUTE = "/api/webhooks/paypal";
@@ -51,6 +51,49 @@ test.describe("Webhook receive route", () => {
     expect(replay.status()).toBe(200);
     const replayBody = (await replay.json()) as { duplicate?: boolean };
     expect(replayBody.duplicate).toBe(true);
+  });
+
+  test("a redelivery under a NEW transmission id is deduped by event id", async ({
+    request,
+    page,
+  }) => {
+    // PayPal re-signs every attempt, so a redelivery carries its own
+    // transmission id — the row's primary key cannot recognise it. The event
+    // id in the BODY is the identity that survives, and it is a UNIQUE index,
+    // so the second attempt is acknowledged and stored nowhere.
+    const eventId = `e2e-event-${Date.now()}`;
+    const first = await request.post(ROUTE, {
+      headers: { "paypal-transmission-id": `tx-1-${eventId}` },
+      data: eventBody(eventId),
+    });
+    expect(first.status()).toBe(200);
+    expect(((await first.json()) as { duplicate?: boolean }).duplicate).toBe(
+      undefined,
+    );
+
+    const redelivery = await request.post(ROUTE, {
+      headers: { "paypal-transmission-id": `tx-2-${eventId}` },
+      data: eventBody(eventId),
+    });
+    expect(redelivery.status()).toBe(200);
+    expect(
+      ((await redelivery.json()) as { duplicate?: boolean }).duplicate,
+    ).toBe(true);
+
+    // One stored row, under the FIRST attempt's id: the redelivery left no
+    // trace, so nothing downstream can forward or process it a second time.
+    await page.goto(
+      `/dashboard/webhooks?event=${encodeURIComponent(`tx-1-${eventId}`)}`,
+    );
+    await expect(page.getByRole("dialog")).toContainText(`CAP-E2E-${eventId}`);
+    await page.keyboard.press("Escape");
+
+    await page.goto(
+      `/dashboard/webhooks?event=${encodeURIComponent(`tx-2-${eventId}`)}`,
+    );
+    await expect(
+      page.getByText("This event could not be loaded", { exact: false }),
+    ).toBeVisible();
   });
 
   test("stored events show up in the Webhooks feed with their payload", async ({

@@ -12,6 +12,7 @@ import {
   addAttempt,
   findEventsByPayloadId,
   getEvent,
+  payloadEventId,
   resolvePendingVerification,
   setProcessed,
   type ReceivedEvent,
@@ -79,11 +80,17 @@ async function readBodyCapped(
  *
  * PayPal sends events here (via the Cloudflare tunnel). Studio:
  *   1. Stores the raw payload + headers in the environment's SQLite file
- *      (persisted). Duplicate transmission ids are replays and are
- *      acknowledged but not stored, forwarded, or processed again.
- *   2. Establishes what the delivery IS (see resolveVerification).
+ *      (persisted). One row per PayPal EVENT id, enforced by a UNIQUE index
+ *      rather than by a look-before-insert two concurrent redeliveries could
+ *      both pass; the transmission id stays the primary key underneath. A
+ *      duplicate is acknowledged and nothing else — not stored, forwarded,
+ *      or processed again.
+ *   2. Establishes what the delivery IS (see resolveVerification), on a
+ *      5-second budget: PayPal wants its 2xx inside ~30s, and no answer in
+ *      that window is the recoverable pending state, not a verdict.
  *   3. Forwards it to STUDIO_FORWARD_URL — only if the forward policy allows
- *      it (lib/webhook-policy.ts).
+ *      it (lib/webhook-policy.ts), and without waiting for the developer's
+ *      handler, which is on nobody's clock but its own.
  *   4. Logs every attempt (status + latency) for the Webhooks UI.
  *   5. Answers PayPal with a 2xx for every SETTLED outcome — verified,
  *      failed, or terminally unverified — so PayPal stops redelivering.
@@ -183,6 +190,11 @@ async function resolveVerification(opts: {
   headers: Record<string, string>;
   rawBody: string;
   /**
+   * Timeout and retry budget for PayPal's verify-webhook-signature call —
+   * see verifyPayPalWebhookSignature. Bounds how long an answer may take.
+   */
+  verifyBudget?: { timeoutMs?: number; retries?: number };
+  /**
    * Whether this delivery is even a candidate for the pending state — see
    * isPlausiblySigned. Garbage without signature headers is answered
    * definitively, never held.
@@ -204,6 +216,7 @@ async function resolveVerification(opts: {
         opts.tunnelWebhookId,
         opts.headers,
         opts.rawBody,
+        opts.verifyBudget,
       );
     } catch {
       // Token exchange failed — no verdict, same as an unreachable API.
@@ -264,50 +277,16 @@ function isPlausiblySigned(
   return SIGNATURE_HEADERS.every((h) => (headers[h] ?? "").trim().length > 0);
 }
 
-/**
- * PayPal's own event id, from inside the body. This is the identifier PayPal
- * documents for deduplication and the only one that is stable across delivery
- * attempts — the transmission id in the header identifies one ATTEMPT, and
- * PayPal does not document whether a retry reuses it. Nothing here assumes
- * either way: recovery is keyed on this id, and the transmission-id primary
- * key keeps its own duplicate check underneath.
- */
-function payloadEventId(rawBody: string): string | null {
-  try {
-    const body = JSON.parse(rawBody) as { id?: unknown };
-    return typeof body.id === "string" && body.id ? body.id : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Is this redelivery the same event Studio is already holding?
- *
- * The body must be identical — a different payload wearing the same event id
- * is somebody else's, and must not touch the held row. The per-attempt
- * signature headers (transmission id, time, signature) are EXPECTED to differ:
- * PayPal re-signs each attempt. What must not change is who signed it, so the
- * certificate and algorithm are compared instead.
- */
-function isSameSignedDelivery(
-  stored: ReceivedEvent,
-  rawBody: string,
-  headers: Record<string, string>,
-): boolean {
-  if (stored.rawBody !== rawBody) return false;
-  const same = (h: string) => (stored.headers[h] ?? "") === (headers[h] ?? "");
-  return same("paypal-cert-url") && same("paypal-auth-algo");
-}
-
-/** Forward a stored delivery to the app and record the attempt. */
-async function forwardStored(opts: {
+interface ForwardStoredOpts {
   rowId: string;
   headers: Record<string, string>;
   rawBody: string;
   verification: EventVerification;
   decision: ForwardDecision;
-}): Promise<boolean> {
+}
+
+/** Forward a stored delivery to the app and record the attempt. */
+async function forwardStored(opts: ForwardStoredOpts): Promise<boolean> {
   const forwardUrl = getForwardUrl();
   if (!forwardUrl || !opts.decision.forward) return false;
   const result = await forwardToApp(
@@ -324,6 +303,20 @@ async function forwardStored(opts: {
   );
   await addAttempt(opts.rowId, result.attempt);
   return result.ok;
+}
+
+/**
+ * Start the initial forward WITHOUT waiting for it, and report whether one
+ * was started. Fire-and-forget for the same reason as processStored: the
+ * delivery is already stored, and PayPal acknowledges on a ~30s clock that a
+ * slow or hanging developer handler must not be allowed to spend. The attempt
+ * lands on the row when it completes, and the Webhooks feed shows it either
+ * way — including a failure, which is exactly what the UI retry is for.
+ */
+function queueForwardStored(opts: ForwardStoredOpts): boolean {
+  if (!getForwardUrl() || !opts.decision.forward) return false;
+  void forwardStored(opts).catch(() => undefined);
+  return true;
 }
 
 /**
@@ -501,12 +494,14 @@ async function handleDelivery(
     const candidates = eventId ? await findEventsByPayloadId(eventId) : [];
     // Match against ALL rows sharing the event id, not just the oldest: an
     // older imposter row wearing this id must not shadow the row this
-    // redelivery actually belongs to. A different body claiming the same
-    // event id matches nothing here — the stored rows are left untouched and
-    // the delivery is judged on its own merits by the normal path below.
-    const existing = candidates.find((c) =>
-      isSameSignedDelivery(c, rawBody, headers),
-    );
+    // redelivery actually belongs to. The match is byte equality of the body
+    // and nothing else — a different payload claiming the same event id is
+    // somebody else's and must not touch the held row, while the per-attempt
+    // signature headers are EXPECTED to differ (PayPal re-signs each
+    // attempt), as are the certificate and algorithm, because a certificate
+    // rotation between two attempts of one event must not make the second
+    // look like a new delivery.
+    const existing = candidates.find((c) => c.rawBody === rawBody);
     if (existing) {
       if (existing.verification !== "verification-pending") {
         // Settled already. Acknowledge so PayPal stops, and touch nothing.
@@ -526,6 +521,14 @@ async function handleDelivery(
     headers,
     rawBody,
     recoverable: isPlausiblySigned(headers, bodyParsed),
+    // PayPal drops the connection and redelivers if it does not get a 2xx
+    // within ~30 seconds, and the slowest case is exactly the one that ends
+    // in UNAVAILABLE. One attempt, 5 seconds: no answer inside that budget
+    // is already the recoverable pending state, which the 503 + Retry-After
+    // below turns into a redelivery Studio can resolve properly. The
+    // re-verify PATCH path keeps the client's generous defaults — it answers
+    // to an operator watching a button, not to PayPal's clock.
+    verifyBudget: { timeoutMs: 5000, retries: 0 },
   });
 
   if (held) {
@@ -582,8 +585,9 @@ async function handleDelivery(
     );
   }
 
-  // Forward to the developer's app — only when the policy allows it.
-  const forwarded = await forwardStored({
+  // Forward to the developer's app — only when the policy allows it, and
+  // never on the acknowledgement's clock (see queueForwardStored).
+  const forwarding = queueForwardStored({
     rowId: transmissionId,
     headers,
     rawBody,
@@ -626,7 +630,11 @@ async function handleDelivery(
     {
       received: true,
       verification,
-      forwarded,
+      // `forwarding`, not `forwarded`: the relay is now queued rather than
+      // awaited, so at this point Studio knows only whether it started one.
+      // Whether the app ACCEPTED it lands on the row as a forward attempt —
+      // read it from the event, or from the Webhooks feed.
+      forwarding,
       ...(decision.blockReason
         ? {
             blocked: !decision.forward,

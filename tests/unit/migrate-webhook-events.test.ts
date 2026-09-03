@@ -197,6 +197,28 @@ describe.each([
     }
   });
 
+  it("adds the event-id dedupe index without rejecting the file it upgrades", async () => {
+    // The UNIQUE index is the new dedupe gate, and it has to be creatable on
+    // a database that predates the column. It is: every migrated row keeps
+    // payload_event_id NULL, and SQLite counts NULLs as distinct — so a file
+    // full of legacy rows (several of which share nothing but a NULL here)
+    // cannot make the CREATE UNIQUE INDEX fail and take ensureSchema with it.
+    await migratedRows(env);
+    const { getDbForEnv } = await import("@/lib/db");
+    const db: Client = await getDbForEnv(env);
+
+    const nulls = await db.execute(
+      `SELECT COUNT(*) AS n FROM webhook_events WHERE payload_event_id IS NULL`,
+    );
+    expect(Number(nulls.rows[0].n)).toBe(ROWS.length);
+
+    const indexes = await db.execute(
+      `SELECT name FROM sqlite_master
+        WHERE type = 'index' AND name = 'idx_we_payload_event_id'`,
+    );
+    expect(indexes.rows).toHaveLength(1);
+  });
+
   it("keeps migrated failed deliveries blocked, and safe states retryable", async () => {
     const rows = await migratedRows(env);
     const { decideForward } = await import("@/lib/webhook-policy");

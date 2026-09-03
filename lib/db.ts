@@ -225,7 +225,16 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- awaiting verification can be re-checked against the SAME endpoint.
         -- PayPal's signature covers the webhook id, so re-verifying against a
         -- newer tunnel's id would answer FAILURE for a delivery that is fine.
-        verification_webhook_id TEXT
+        verification_webhook_id TEXT,
+        -- PayPal's own event id, read out of the body at insert time. This is
+        -- the identifier PayPal documents for deduplication and the only one
+        -- stable across delivery attempts (the id above is the per-attempt
+        -- PayPal-Transmission-Id). NULL when the body carries no id — a
+        -- malformed delivery, or a legacy row written before this column
+        -- existed. SQLite treats NULLs as DISTINCT in a UNIQUE index, so
+        -- such rows never dedupe against each other, which is exactly right:
+        -- an unidentifiable delivery must not silence the next one.
+        payload_event_id TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -423,6 +432,9 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification_webhook_id TEXT`,
   );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN payload_event_id TEXT`,
+  );
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
@@ -435,6 +447,17 @@ export async function ensureSchema(db: Client): Promise<void> {
   // column is guaranteed to exist.
   await db.execute(
     `CREATE INDEX IF NOT EXISTS idx_st_txn_id ON synced_transactions (transaction_id)`,
+  );
+
+  // The dedupe gate for received deliveries: one stored row per PayPal event
+  // id, enforced by the database rather than by a read-then-write check that
+  // two concurrent redeliveries can both pass. Created after the ALTER above
+  // for the same reason as idx_st_txn_id — a legacy file has no column yet.
+  // Legacy rows migrate in with payload_event_id NULL, and SQLite counts
+  // NULLs as distinct, so no pre-existing file can fail this index.
+  await db.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_we_payload_event_id
+       ON webhook_events (payload_event_id)`,
   );
 }
 
