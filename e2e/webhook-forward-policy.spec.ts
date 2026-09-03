@@ -403,7 +403,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(blockedTile).toBeVisible();
     // The row itself is tagged in the feed.
     await expect(
-      page.getByRole("button", { name: new RegExp(id) }).first(),
+      page.getByRole("row", { name: new RegExp(id) }).first(),
     ).toContainText("not forwarded");
   });
 
