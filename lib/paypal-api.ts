@@ -20,7 +20,11 @@ import "server-only";
 import { getApiBase, isOffline } from "@/lib/env";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
-import { withRowKeys, type UnkeyedTransaction } from "@/lib/payment-key";
+import {
+  toUtcIso,
+  withRowKeys,
+  type UnkeyedTransaction,
+} from "@/lib/payment-key";
 import { WEBHOOK_EVENTS } from "@/types";
 import type {
   PaymentTransaction,
@@ -161,6 +165,14 @@ interface PayPalTransactionDetail {
 }
 
 /**
+ * The widest window Transaction Search accepts in one request: PayPal rejects
+ * a `start_date`/`end_date` range over 31 days with a 400. Clamped inside the
+ * fetcher, so no caller can get that 400 by asking for more; also bounds what
+ * the settings page is allowed to persist (app/actions/sync.ts).
+ */
+export const MAX_TRANSACTION_SEARCH_DAYS = 31;
+
+/**
  * Fetch transactions from the PayPal Transaction Search API.
  * Uses /v1/reporting/transactions (Orders v2 has no list-all endpoint).
  *
@@ -177,6 +189,17 @@ interface PayPalTransactionDetail {
  * (drop exact repeats, then number rows that still share an identity) has to
  * see all the rows at once to be consistent. See lib/payment-key.ts.
  *
+ * `balance_affecting_records_only=N` is sent deliberately. It defaults to `Y`
+ * server-side, which returns ONLY balance-affecting rows — and PayPal's own
+ * example of one transaction id covering several rows is "one balance
+ * affecting while the other is non-balance affecting", so the default hides
+ * exactly the rows Studio's row keys exist for. With `N`, a fee (T0107) or a
+ * hold arrives as its own reporting row beside the payment it belongs to.
+ *
+ * `days` is clamped to MAX_TRANSACTION_SEARCH_DAYS: a wider range is a 400
+ * from PayPal, and a stale config value asking for one must not turn every
+ * sync into an error.
+ *
  * Paginated: 500 per page (the API maximum), following total_pages up to a
  * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in
  * a dev tool, and a guard against runaway loops on a misbehaving response.
@@ -185,11 +208,12 @@ export async function fetchPayPalTransactions(
   token: string,
   days: number,
 ): Promise<PaymentTransaction[]> {
+  const clampedDays = Math.min(
+    Math.max(1, Math.floor(days) || 1),
+    MAX_TRANSACTION_SEARCH_DAYS,
+  );
   const end = new Date();
-  const start = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-
-  // PayPal requires the timezone offset suffix, not Z
-  const fmt = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "-0000");
+  const start = new Date(end.getTime() - clampedDays * 24 * 60 * 60 * 1000);
 
   const MAX_PAGES = 20;
   // Unkeyed until every page is in: see withRowKeys() below.
@@ -199,9 +223,15 @@ export async function fetchPayPalTransactions(
 
   do {
     const params = new URLSearchParams({
-      start_date: fmt(start),
-      end_date: fmt(end),
+      // RFC 3339 / Internet date-time, exactly as the parameter documents it:
+      // `YYYY-MM-DDTHH:MM:SSZ`, pattern `…([Zz]|[+-]hh:mm)`. `Z` is
+      // explicitly allowed; `-0000` — an offset missing its colon — is not.
+      start_date: start.toISOString(),
+      end_date: end.toISOString(),
       fields: "all",
+      // Default is "Y", which drops every non-balance-affecting row — the
+      // fees and holds a transaction id shares with its payment.
+      balance_affecting_records_only: "N",
       page_size: "500",
       page: String(page),
     });
@@ -264,11 +294,19 @@ export async function fetchPayPalTransactions(
         // kept separately for display.
         customer: payer?.email_address || name || "Unknown",
         customerName: name || undefined,
-        createdAt: info.transaction_initiation_date,
+        // PayPal reports these "in the time zone of the account", and the
+        // store sorts and date-filters the column as TEXT — so both are
+        // normalised to UTC here, at ingest. The RAW initiation date rides
+        // along for the row key, which hashes it: normalising the stored
+        // value must not move a key, or every saved row URL would break.
+        createdAt: toUtcIso(info.transaction_initiation_date),
+        initiationDateRaw: info.transaction_initiation_date,
         // Stored because it is real reporting data, but kept OUT of the row
         // key: PayPal restates it whenever the transaction changes, and a key
         // that moved on every update would break the row's URL.
-        updatedAt: info.transaction_updated_date,
+        updatedAt: info.transaction_updated_date
+          ? toUtcIso(info.transaction_updated_date)
+          : undefined,
         // The whole source record, serialized: withRowKeys() judges paging
         // repeats on every field PayPal sent, not just the ones mapped above.
         sourceFingerprint: JSON.stringify(d),
@@ -284,6 +322,35 @@ export async function fetchPayPalTransactions(
   // whole response, and a row split across a paging overlap has to be
   // reconciled against its twin on the other page.
   return withRowKeys(all);
+}
+
+// ─── Paginated lists ─────────────────────────────────────────────────────────
+
+/**
+ * Collect every page of a paginated list: page 1 first (to learn total_pages),
+ * then the rest in parallel. Never silently truncates — past MAX_PAGES it
+ * warns, because a resource that falls off the list would be misdiagnosed as
+ * "missing" (catalog apply double-checks locked ids by direct GET, but the
+ * log is what tells you the list was short).
+ */
+const MAX_PAGES = 10;
+async function fetchAllPages<T>(
+  label: string,
+  fetchPage: (page: number) => Promise<{ items: T[]; totalPages: number }>,
+): Promise<T[]> {
+  const first = await fetchPage(1);
+  const totalPages = Math.min(first.totalPages, MAX_PAGES);
+  if (first.totalPages > MAX_PAGES) {
+    console.warn(
+      `[paypal] ${label}: ${first.totalPages} pages available but only ` +
+        `${MAX_PAGES} fetched — resources beyond page ${MAX_PAGES} are not ` +
+        `listed.`,
+    );
+  }
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)),
+  );
+  return [first, ...rest].flatMap((r) => r.items);
 }
 
 // ─── Billing Plans ────────────────────────────────────────────────────────────
@@ -305,61 +372,74 @@ interface PayPalPlan {
 }
 
 /**
- * Fetch all active billing plans from /v1/billing/plans.
+ * Every billing plan the app can list, raw — the ONE plans query, shared by
+ * the dashboard sync (fetchPayPalPlans) and the catalog diff
+ * (fetchCatalogPlans), so the two can never drift apart.
+ *
+ * `status` is NOT sent: GET /v1/billing/plans documents `product_id`,
+ * `page_size`, `page` and `total_required` and nothing else, so a `status`
+ * filter is an undocumented parameter PayPal is free to ignore — and while it
+ * was ignored, inactive plans arrived under the heading "active plans".
+ * Callers that want one status filter for it themselves.
  *
  * Paginated: the plans API caps page_size at 20, so anything beyond 20 plans
- * needs the total_required=true flag (which makes PayPal return total_pages)
- * and a page loop. Capped at 10 pages (200 plans) as a safety guard.
+ * needs total_required=true (which makes PayPal return total_pages) and a
+ * page loop. fetchAllPages caps it at 10 pages (200 plans) and warns rather
+ * than truncating silently.
  */
-export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
-  const MAX_PAGES = 10;
-  const collected: PayPalPlan[] = [];
-  let page = 1;
-  let totalPages = 1;
-
-  do {
+function fetchRawPlans(token: string): Promise<PayPalPlan[]> {
+  return fetchAllPages("plans", async (page) => {
     const { data } = await paypalRequest<{
       plans?: PayPalPlan[];
       total_pages?: number;
-    }>(
-      `/v1/billing/plans?page_size=20&page=${page}&status=ACTIVE&total_required=true`,
-      {
-        token,
-        // Without this the list returns minimal plan objects with no
-        // billing_cycles — every plan would sync with a $0 price.
-        headers: { Prefer: "return=representation" },
-      },
-    );
-
-    collected.push(...(data.plans ?? []));
-    totalPages = data.total_pages ?? 1;
-    page++;
-  } while (page <= totalPages && page <= MAX_PAGES);
-
-  return collected.map((p): BillingPlan => {
-    // Prefer the REGULAR billing cycle, fall back to first
-    const cycle =
-      p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
-      p.billing_cycles?.[0];
-
-    const price = parseFloat(cycle?.pricing_scheme?.fixed_price?.value ?? "0");
-    const currency = cycle?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
-    const interval = (cycle?.frequency?.interval_unit ??
-      "MONTH") as BillingPlan["interval"];
-
-    return {
-      id: p.id,
-      name: p.name,
-      description: p.description ?? "",
-      price,
-      currency,
-      interval,
-      intervalCount: cycle?.frequency?.interval_count ?? 1,
-      subscribers: 0, // PayPal plans API doesn't expose subscriber count
-      status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
-      createdAt: p.create_time,
-    };
+    }>(`/v1/billing/plans?page_size=20&page=${page}&total_required=true`, {
+      token,
+      // Without this the list returns minimal plan objects with no
+      // billing_cycles — every plan would sync with a $0 price.
+      headers: { Prefer: "return=representation" },
+    });
+    return { items: data.plans ?? [], totalPages: data.total_pages ?? 1 };
   });
+}
+
+/**
+ * Fetch the ACTIVE billing plans for the dashboard, filtered HERE rather than
+ * by a query parameter the API does not document (see fetchRawPlans). A plan
+ * PayPal reports as CREATED or INACTIVE is not one the dashboard's "active
+ * plans" list should carry.
+ */
+export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
+  const collected = await fetchRawPlans(token);
+
+  return collected
+    .filter((p) => p.status === "ACTIVE")
+    .map((p): BillingPlan => {
+      // Prefer the REGULAR billing cycle, fall back to first
+      const cycle =
+        p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
+        p.billing_cycles?.[0];
+
+      const price = parseFloat(
+        cycle?.pricing_scheme?.fixed_price?.value ?? "0",
+      );
+      const currency =
+        cycle?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
+      const interval = (cycle?.frequency?.interval_unit ??
+        "MONTH") as BillingPlan["interval"];
+
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description ?? "",
+        price,
+        currency,
+        interval,
+        intervalCount: cycle?.frequency?.interval_count ?? 1,
+        subscribers: 0, // PayPal plans API doesn't expose subscriber count
+        status: "ACTIVE",
+        createdAt: p.create_time,
+      };
+    });
 }
 
 // ─── Catalog: products + plans (catalog-as-code) ─────────────────────────────
@@ -399,32 +479,6 @@ export async function createPayPalProduct(
     },
   );
   return { id: data.id };
-}
-
-/**
- * Collect every page of a paginated list: page 1 first (to learn total_pages),
- * then the rest in parallel. Never silently truncates — past MAX_PAGES it
- * warns, because a plan that falls off the list would be misdiagnosed as
- * "missing" (apply double-checks those by direct GET, but the log matters).
- */
-const MAX_PAGES = 10;
-async function fetchAllPages<T>(
-  label: string,
-  fetchPage: (page: number) => Promise<{ items: T[]; totalPages: number }>,
-): Promise<T[]> {
-  const first = await fetchPage(1);
-  const totalPages = Math.min(first.totalPages, MAX_PAGES);
-  if (first.totalPages > MAX_PAGES) {
-    console.warn(
-      `[catalog] ${label}: ${first.totalPages} pages available but only ` +
-        `${MAX_PAGES} fetched — resources beyond page ${MAX_PAGES} are not ` +
-        `listed. Locked plan ids are still verified individually.`,
-    );
-  }
-  const rest = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)),
-  );
-  return [first, ...rest].flatMap((r) => r.items);
 }
 
 /** List catalog products (GET /v1/catalogs/products), paginated. */
@@ -599,18 +653,13 @@ function toLivePlan(p: PayPalPlan): LivePlan {
  * Fetch plans as the diff engine needs them — including the TRIAL cycle, which
  * fetchPayPalPlans (dashboard-oriented) drops. Parses REGULAR for price /
  * currency / interval and TRIAL for the trial window.
+ *
+ * Every status is returned: the diff engine compares a declared plan against
+ * whatever PayPal holds, and a plan gone INACTIVE is a difference to report,
+ * not a plan to re-create.
  */
 export async function fetchCatalogPlans(token: string): Promise<LivePlan[]> {
-  const collected = await fetchAllPages("plans", async (page) => {
-    const { data } = await paypalRequest<{
-      plans?: PayPalPlan[];
-      total_pages?: number;
-    }>(`/v1/billing/plans?page_size=20&page=${page}&total_required=true`, {
-      token,
-      headers: { Prefer: "return=representation" },
-    });
-    return { items: data.plans ?? [], totalPages: data.total_pages ?? 1 };
-  });
+  const collected = await fetchRawPlans(token);
   return collected.map(toLivePlan);
 }
 

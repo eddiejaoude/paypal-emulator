@@ -195,8 +195,10 @@ describe("fetchPayPalTransactions row keys", () => {
     expect(settled.status).toBe("COMPLETED");
     // The point of the whole design: an update is an update, not a new row.
     expect(settled.id).toBe(pending.id);
-    // The mutable date is still stored — just not keyed on.
-    expect(settled.updatedAt).toBe("2026-08-07T11:30:00+0000");
+    // The mutable date is still stored — just not keyed on, and normalised
+    // to UTC at ingest like every reporting timestamp (see
+    // transaction-search-query.test.ts).
+    expect(settled.updatedAt).toBe("2026-08-07T11:30:00.000Z");
   });
 
   it("is idempotent — the same response keys identically every time", async () => {
