@@ -15,13 +15,18 @@ function hoursAgo(h: number): string {
   return new Date(Date.now() - h * 3_600_000).toISOString();
 }
 
-export const mockStats: DashboardStats = {
+/**
+ * Sample headline figures for the pre-sync Overview. Webhook acceptance is
+ * deliberately absent: it is always measured from Studio's own delivery store
+ * (lib/webhook-health), because a fabricated 98.2% next to a coverage rail
+ * reporting nothing delivered is exactly the contradiction of #30.
+ */
+export const mockStats: Omit<DashboardStats, "webhookAcceptance"> = {
   revenue: [
     { currency: "USD", gross: 24863.5, refunded: 0, fees: 0, net: 24863.5 },
   ],
   completedPayments: 312,
   activeSubscriptions: 546,
-  webhookSuccessRate: 98.2,
 };
 
 /**

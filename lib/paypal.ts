@@ -69,9 +69,15 @@ import {
   countEvents,
   countBlockedEvents,
   countPendingVerification,
-  isMockEvent,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
+import {
+  isMockEvent,
+  outcomeOfStored,
+  webhookHealth,
+  NO_REAL_DELIVERIES,
+  WEBHOOK_HEALTH_WINDOW,
+} from "@/lib/webhook-health";
 import { describeOverride } from "@/lib/webhook-policy";
 import { toWebhookEvent } from "@/lib/event-mapping";
 import { getPayPalToken } from "@/lib/paypal-api";
@@ -607,6 +613,11 @@ export const listWebhookEndpoints = cache(
 /**
  * Compute dashboard stats from live synced data where available,
  * falling back to mock stats for any unsupported dimension.
+ *
+ * Webhook health is never one of those dimensions: it is always measured
+ * from Studio's own delivery store through lib/webhook-health, so the
+ * Overview headline, the Webhooks page and the Health check all report the
+ * same number over the same rows.
  */
 export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
   const [synced, webhookEvents] = await Promise.all([
@@ -614,17 +625,15 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
     cachedReceivedEvents(),
   ]);
 
-  // Before any sync — return full mock stats
-  if (!synced) return mockStats;
+  const health = webhookHealth(
+    webhookEvents.map(outcomeOfStored),
+    WEBHOOK_HEALTH_WINDOW,
+  );
+  const webhookAcceptance = { rate: health.rate, measured: health.attempted };
 
-  // Compute webhook success rate from the last 30 received tunnel events
-  const recent = webhookEvents.slice(0, 30);
-  const webhookSuccessRate =
-    recent.length > 0
-      ? Math.round(
-          (recent.filter((e) => e.forwarded).length / recent.length) * 100,
-        )
-      : 0;
+  // Before any sync — mock money figures, but the real webhook verdict: the
+  // seeded 98.2% was one of the four different answers of #30.
+  if (!synced) return { ...mockStats, webhookAcceptance };
 
   // Revenue aggregated in SQL, per currency — no full-table load, and no
   // cross-currency summing. Active subscription count from the subscribers
@@ -640,7 +649,7 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
     revenue: aggregates.revenue,
     completedPayments: aggregates.completedPayments,
     activeSubscriptions,
-    webhookSuccessRate,
+    webhookAcceptance,
   };
 });
 
@@ -904,58 +913,69 @@ export async function listPaymentsWithTimelinePage(
 // ─── Health checks ───────────────────────────────────────────────────────────
 
 /**
- * Recent webhook delivery success rate — genuinely local (reads Studio's own
- * event store), so it applies in offline and online mode alike. Returns null
- * when no events have been received yet.
+ * Recent handler acceptance — genuinely local (reads Studio's own event
+ * store), so it applies in offline and online mode alike. Returns null only
+ * when the store is empty: there is nothing at all to report on.
+ *
+ * The verdict comes from the shared definition in lib/webhook-health, over
+ * the same window as the Overview stat, so the two can never disagree. With
+ * seeded samples the only thing on file this check reports that it measured
+ * nothing, and PASSES: it exists to surface handler failures, and fixtures
+ * are not one. Blaming the developer's handler for sample data was the bug
+ * this check had (#30).
  */
 async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
   const recentEvents = await getEvents().catch(() => []);
   if (recentEvents.length === 0) return null;
 
-  // Measured only over deliveries Studio actually ATTEMPTED. An event Studio
-  // refused to forward, or never had a target for, says nothing about the
-  // handler — folding either into a "success rate" would misreport both.
-  const sample = recentEvents.slice(0, 10);
-  const attempted = sample.filter((e) => e.attempts.length > 0);
-  const failed = attempted.filter((e) => !e.forwarded);
-  const blocked = sample.filter(
-    (e) => e.forwardBlockReason && e.attempts.length === 0,
+  const health = webhookHealth(
+    recentEvents.map(outcomeOfStored),
+    WEBHOOK_HEALTH_WINDOW,
   );
-  const rate =
-    attempted.length > 0
-      ? Math.round(
-          ((attempted.length - failed.length) / attempted.length) * 100,
-        )
-      : 0;
 
   const status: HealthStatus =
-    failed.length === 0 ? (blocked.length > 0 ? "warn" : "pass") : "fail";
+    health.rejected > 0 ? "fail" : health.refused > 0 ? "warn" : "pass";
 
+  const refused = health.refused
+    ? ` · ${health.refused} refused by Studio (failed verification)`
+    : "";
+  const nothingMeasured = health.considered === 0;
   let detail: string;
-  if (failed.length > 0) {
-    detail = `${failed.length} of ${attempted.length} forwarded events were rejected by your handler · ${rate}% accepted`;
-  } else if (attempted.length === 0) {
-    detail = blocked.length
-      ? `Nothing forwarded from the last ${sample.length} events — ${blocked.length} refused by Studio (failed verification)`
-      : `No forward attempts in the last ${sample.length} events`;
+  if (health.rejected > 0) {
+    detail =
+      `${health.rejected} of ${health.attempted} forwarded events were ` +
+      `rejected by your handler · ${health.rate}% accepted`;
+  } else if (health.attempted > 0) {
+    detail = `Your handler accepted all ${health.attempted} forwarded events${refused}`;
+  } else if (!nothingMeasured) {
+    detail = `No forward attempts in the last ${health.considered} real deliveries${refused}`;
   } else {
-    detail = `Your handler accepted all ${attempted.length} forwarded events`;
-    if (blocked.length > 0) {
-      detail += ` · ${blocked.length} refused by Studio (failed verification)`;
-    }
+    detail =
+      `${NO_REAL_DELIVERIES} — the ${health.skippedSeeded} seeded sample ` +
+      "events don't count. Capture an order from the Sandbox to measure " +
+      "your handler.";
   }
 
-  const needsAttention = failed.length > 0 || blocked.length > 0;
+  const needsAttention = health.rejected > 0 || health.refused > 0;
   return {
     id: "webhook-delivery",
     label: "Recent webhook deliveries",
     description:
-      "Of your last 10 received events, how many your handler accepted — " +
-      "and how many Studio refused to forward.",
+      `Of your last ${WEBHOOK_HEALTH_WINDOW} real deliveries, how many your ` +
+      "handler accepted — and how many Studio refused to forward. Seeded " +
+      "sample events are never counted.",
     status,
     detail,
-    fixUrl: needsAttention ? "/dashboard/webhooks" : undefined,
-    fixLabel: needsAttention ? "View in Webhooks" : undefined,
+    fixUrl: needsAttention
+      ? "/dashboard/webhooks"
+      : nothingMeasured
+        ? "/dashboard/sandbox"
+        : undefined,
+    fixLabel: needsAttention
+      ? "View in Webhooks"
+      : nothingMeasured
+        ? "Capture an order"
+        : undefined,
   };
 }
 

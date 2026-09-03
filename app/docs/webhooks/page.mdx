@@ -210,11 +210,21 @@ The Webhooks page leads with a per-event-type verdict on what your handler has _
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Covered**       | Your forward target returned 2xx for this type at least once                                                                                                 |
 | **Failing**       | Deliveries were attempted but never accepted                                                                                                                 |
-| **Not forwarded** | Seen by Studio but never delivered (no `STUDIO_FORWARD_URL`)                                                                                                 |
+| **Not forwarded** | Studio holds events of this type, but never managed to offer one to a handler                                                                                |
 | **Blocked**       | Every delivery of this type failed verification, so Studio refused to forward it — not a handler failure                                                     |
 | **Never seen**    | No event of this type yet — the row deep-links to the Sandbox simulator preloaded with that type, or says how the event arrives when only PayPal can fire it |
 
-Seeded sample events are excluded at the query level: coverage reflects your real handler, not fixtures.
+Without a `STUDIO_FORWARD_URL` there is nowhere to deliver, so the report says that once rather than marking all 20 types as gaps.
+
+### One definition of webhook success
+
+Four places answer "is my handler working?" — the Overview **Handler Acceptance** card, the Webhooks page's event-feed rate, this report, and the **Recent webhook deliveries** health check. They all read the same function (`lib/webhook-health.ts`), so they cannot disagree:
+
+- Seeded sample events (`MOCK-RCV-…`) never count. Their outcomes are fixtures; measuring them measures the seeder. Deliveries you fire from the Sandbox simulator (`WH-MOCK-…`) are real POSTs to your forward target and do count.
+- Success means Studio forwarded the delivery **and** your handler answered 2xx.
+- The rate covers only deliveries Studio actually offered to your handler. One it refused (failed verification), or one it had nowhere to send, is evidence neither for nor against your handler.
+- "Recent" is the last 30 real deliveries, everywhere.
+- With no real delivery to measure there is no percentage: every surface reads **No real deliveries yet**, and the health check passes rather than blaming your handler for fixture data.
 
 ## Endpoint management
 

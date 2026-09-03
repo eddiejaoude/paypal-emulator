@@ -221,7 +221,8 @@ export const TOOLS: McpTool[] = [
     name: "get_dashboard_stats",
     description:
       "Headline stats: revenue by currency, completed payments, active " +
-      "subscriptions, and webhook success rate.",
+      "subscriptions, and webhook handler acceptance over recent real " +
+      "deliveries (null when there are none — seeded samples never count).",
     inputSchema: NO_ARGS,
     handler: async () => {
       const { getDashboardStats } = await import("@/lib/paypal");
