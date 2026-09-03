@@ -20,10 +20,13 @@ async function gotoScenarios(page: Page): Promise<void> {
 
 async function runJourney(page: Page, journeyId: string): Promise<void> {
   const card = page.locator(`[data-journey="${journeyId}"]`);
-  const runButton = card.getByRole("button", { name: "Run", exact: true });
+  // Each Run button is named after its journey, so this matches through the
+  // "Running…" label too — hence isEnabled, not isVisible, as the guard
+  // against clicking a run that is already in flight.
+  const runButton = card.getByRole("button", { name: /^Run journey:/ });
   await expect(runButton).toBeVisible();
   await expect(async () => {
-    if (await runButton.isVisible()) await runButton.click();
+    if (await runButton.isEnabled()) await runButton.click();
     await expect(card.getByText("Done — see Orders")).toBeVisible({
       timeout: 5_000,
     });
@@ -37,6 +40,11 @@ test.describe("Journeys", () => {
     await expect(page.getByText("Chargeback: buyer wins")).toBeVisible();
     await expect(
       page.getByText("Declines, retries, and recovery"),
+    ).toBeVisible();
+    // Five buttons all named "Run" are indistinguishable in a screen
+    // reader's control list; each names its journey instead.
+    await expect(
+      page.getByRole("button", { name: "Run journey: Chargeback: buyer wins" }),
     ).toBeVisible();
   });
 

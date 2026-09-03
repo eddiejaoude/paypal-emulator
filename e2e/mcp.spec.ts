@@ -36,13 +36,19 @@ test.afterEach(async ({ page, request }) => {
 
   await page.goto("/dashboard");
   // waitFor, not count(): the chip appears only after hydration, and count()
-  // doesn't retry — racing it here is what silently skips the reset.
-  const onChip = page.getByRole("button", { name: "MCP on" });
+  // doesn't retry — racing it here is what silently skips the reset. The chip
+  // keeps one name ("MCP endpoint") and carries its state in aria-pressed.
+  const onChip = page.getByRole("button", {
+    name: "MCP endpoint",
+    pressed: true,
+  });
   await onChip.waitFor();
   // Fresh navigation → popover starts closed; this click opens it.
   await onChip.click();
   await page.getByRole("button", { name: "Disable MCP endpoint" }).click();
-  await expect(page.getByRole("button", { name: "MCP off" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "MCP endpoint", pressed: false }),
+  ).toBeVisible();
 });
 
 test.describe("MCP endpoint", () => {
@@ -66,8 +72,12 @@ test.describe("MCP endpoint", () => {
     await page.goto("/dashboard");
 
     // Toggle on from the header chip. Enabling auto-opens the details popover.
-    await page.getByRole("button", { name: "MCP off" }).click();
-    await expect(page.getByRole("button", { name: "MCP on" })).toBeVisible();
+    await page
+      .getByRole("button", { name: "MCP endpoint", pressed: false })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "MCP endpoint", pressed: true }),
+    ).toBeVisible();
 
     // initialize → server identifies itself and negotiates the revision it
     // implements. A client asking for a retired revision (whose transport
