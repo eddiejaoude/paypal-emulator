@@ -44,6 +44,10 @@ export async function processWebhookEvent(
   } catch {
     return; // malformed — nothing to process
   }
+  // `null` is valid JSON but has no fields; reading `.resource` off it would
+  // throw, and a body with nothing in it is the same "nothing to process" as
+  // one that failed to parse.
+  if (typeof payload !== "object" || payload === null) return;
 
   const resource = payload.resource as Record<string, unknown> | undefined;
   if (!resource) return;
