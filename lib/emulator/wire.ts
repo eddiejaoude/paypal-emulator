@@ -1,13 +1,22 @@
 /**
- * Wire-format helpers shared by the emulator's handlers: id minting, HATEOAS
- * links, and PayPal's error envelopes.
+ * The emulator's wire format: id minting, HATEOAS links, PayPal's error
+ * envelopes, and ONE BUILDER PER PAYPAL OBJECT (order, capture,
+ * authorization, refund, subscription, plan, product, dispute, sale, webhook
+ * endpoint, event envelope).
  *
- * The envelopes are copied from real PayPal responses on purpose. An
- * integration that branches on `details[0].issue` or follows the
- * `information_link` offline must find the same fields, with the same values,
- * when it runs against sandbox — otherwise the emulator teaches error
- * handling that production breaks.
+ * Everything the emulator puts on the wire is shaped here, so a resource has
+ * exactly one definition no matter which side emits it: the REST handlers
+ * (lib/emulator/handlers.ts), the webhook engine (lib/emulator/events.ts) and
+ * the seeded fixtures (lib/sample-events.ts) all call these.
+ *
+ * The shapes are copied from real PayPal responses on purpose. An integration
+ * that reads `purchase_units[0].payments.captures[0]`, branches on
+ * `details[0].issue`, or follows a link offline must find the same fields,
+ * with the same values, when it runs against sandbox — otherwise the emulator
+ * teaches an integration that production breaks.
  */
+
+import { getMockPublicUrl } from "@/lib/env";
 
 export interface EmulatorResponse {
   status: number;
@@ -137,5 +146,950 @@ export function serverError(): EmulatorResponse {
         "amount ending .59 — retry; the retry will succeed.)",
       debug_id: debugId(),
     },
+  };
+}
+
+// ─── Resource builders ───────────────────────────────────────────────────────
+//
+// One builder per PayPal object, shared by the API handlers
+// (lib/emulator/handlers.ts), the webhook engine (lib/emulator/events.ts) and
+// the seeded fixtures (lib/sample-events.ts). A shape written down twice is a
+// shape that drifts: the emulator used to send a capture WITH a fee breakdown
+// in the webhook and WITHOUT one in the 201 that created it, and a
+// PAYMENT.CAPTURE.REFUNDED event whose resource was a capture rather than a
+// refund. Defining each object once removes the possibility.
+//
+// Every field set below is copied from PayPal's own reference or from the
+// webhook callback samples in its OpenAPI specifications; each builder names
+// the document it came from.
+
+/** PayPal's money shape: a three-letter code and a two-decimal string. */
+export interface Money {
+  currency_code: string;
+  value: string;
+}
+
+export interface Link {
+  href: string;
+  rel: string;
+  method: string;
+}
+
+export function money(amount: number, currency: string): Money {
+  return { currency_code: currency, value: amount.toFixed(2) };
+}
+
+/**
+ * PayPal's standard US rate for an online transaction — 2.9% + $0.30 — used
+ * for every `paypal_fee` the emulator reports. A merchant's real rate depends
+ * on their account, so the number is illustrative; what matters on the wire is
+ * that `gross_amount - paypal_fee = net_amount` holds, because that is the
+ * arithmetic an integration reconciles against.
+ */
+export function paypalFee(amount: number): number {
+  return Math.round((amount * 0.029 + 0.3) * 100) / 100;
+}
+
+// ─── Deterministic ids ───────────────────────────────────────────────────────
+//
+// Real PayPal mints opaque ids. The emulator mints DERIVED ones, so the id in
+// a capture response, the id in the webhook payload and the id the refund
+// endpoint accepts all agree — and so a link it emits can be resolved back to
+// the row that answers it with no extra storage.
+
+/**
+ * Derive the capture id for an emulator order (ORD-X → CAP-X). Real PayPal
+ * capture webhooks carry the CAPTURE id in `resource.id`, not the order id, so
+ * the emulator must too or a handler built offline breaks on sandbox.
+ * Non-emulator ids (a synced transaction id IS a capture id) pass through.
+ */
+export function captureIdFor(orderId: string): string {
+  return orderId.startsWith("ORD-") ? `CAP-${orderId.slice(4)}` : orderId;
+}
+
+/** Deterministic authorization id (ORD-X → AUTH-X), mirroring captureIdFor. */
+export function authorizationIdFor(orderId: string): string {
+  return orderId.startsWith("ORD-") ? `AUTH-${orderId.slice(4)}` : orderId;
+}
+
+/**
+ * The order behind a capture id, or null when the id names no capture.
+ *
+ * Only a CAP- id resolves. A bare ORDER id does not: real PayPal 404s
+ * `POST /v2/payments/captures/{order_id}/refund`, and an emulator that
+ * accepted it taught the single most common Payments v2 mistake as valid.
+ */
+export function orderIdForCapture(captureId: string): string | null {
+  return captureId.startsWith("CAP-") ? `ORD-${captureId.slice(4)}` : null;
+}
+
+/** The order behind an authorization id, or null. Same rule as captures. */
+export function orderIdForAuthorization(
+  authorizationId: string,
+): string | null {
+  return authorizationId.startsWith("AUTH-")
+    ? `ORD-${authorizationId.slice(5)}`
+    : null;
+}
+
+const REFUND_ID = /^REF-([A-Z0-9]+)-(\d+)-(\d+)$/;
+
+/**
+ * The id of one refund of an emulator capture: the order's suffix plus the
+ * refunded-total window this refund closed, in cents
+ * (`REF-8F3K2P-0-1000` refunded $10.00 of an as-yet-unrefunded capture).
+ *
+ * Two properties matter. Every refund gets its OWN id — a handler that
+ * de-duplicates on `resource.id` must see two partial refunds as two events,
+ * which is the double-refund bug class the shared id used to hide. And the id
+ * is reversible, so `GET /v2/payments/refunds/{id}` can answer from the
+ * order's stored refund total instead of a second table.
+ */
+export function refundIdFor(
+  orderId: string,
+  refundedBefore: number,
+  refundedAfter: number,
+): string {
+  const suffix = orderId.startsWith("ORD-") ? orderId.slice(4) : orderId;
+  return `REF-${suffix}-${Math.round(refundedBefore * 100)}-${Math.round(
+    refundedAfter * 100,
+  )}`;
+}
+
+/** Read a refund id back: which order, which amount, which running total. */
+export function parseRefundId(refundId: string): {
+  orderId: string;
+  amount: number;
+  totalRefunded: number;
+} | null {
+  const match = REFUND_ID.exec(refundId);
+  if (!match) return null;
+  const before = Number(match[2]) / 100;
+  const after = Number(match[3]) / 100;
+  if (after <= before) return null;
+  return {
+    orderId: `ORD-${match[1]}`,
+    amount: Math.round((after - before) * 100) / 100,
+    totalRefunded: after,
+  };
+}
+
+// ─── Payments v2: capture, authorization, refund ─────────────────────────────
+
+/**
+ * PayPal's seller-protection block. The emulator's captures are PayPal-wallet
+ * payments, which are protection-eligible, and the two dispute categories are
+ * the ones PayPal's own capture samples list.
+ * https://developer.paypal.com/docs/api/payments/v2/#captures_get
+ */
+const SELLER_PROTECTION = {
+  status: "ELIGIBLE",
+  dispute_categories: ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"],
+};
+
+/**
+ * PayPal's capture statuses. A refund does not remove the capture; it moves
+ * the capture's own status, which is why an order stays COMPLETED while its
+ * capture reads PARTIALLY_REFUNDED or REFUNDED.
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-capture_status
+ */
+export type CaptureStatus =
+  | "COMPLETED"
+  | "DECLINED"
+  | "PENDING"
+  | "PARTIALLY_REFUNDED"
+  | "REFUNDED";
+
+export interface CaptureInput {
+  captureId: string;
+  /** The order this capture belongs to, when it has one. */
+  orderId?: string;
+  status: CaptureStatus;
+  amount: number;
+  currency: string;
+  /** PENDING only — PayPal's reason code (the emulator simulates ECHECK). */
+  statusReason?: string;
+  finalCapture?: boolean;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A Payments v2 capture — the object in `purchase_units[].payments.captures[]`
+ * of a capture response, the body of `GET /v2/payments/captures/{id}`, and the
+ * `resource` of every PAYMENT.CAPTURE.COMPLETED / DECLINED / PENDING event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/payments/v2/#captures_get
+ * COMPLETED / DECLINED / PENDING samples (the fee breakdown is present on a
+ * declined capture and absent on a pending one — PayPal's own callback
+ * examples in openapi/payments_payment_v2.json, components.callbacks).
+ */
+export function buildCapture(input: CaptureInput): Record<string, unknown> {
+  const {
+    captureId,
+    orderId,
+    status,
+    amount,
+    currency,
+    statusReason,
+    finalCapture = true,
+    createTime,
+    updateTime = createTime,
+  } = input;
+  const fee = paypalFee(amount);
+  const namesOrder = !!orderId && orderId !== captureId;
+
+  const links: Link[] = [
+    selfLink(`${getMockPublicUrl()}/v2/payments/captures/${captureId}`),
+  ];
+  // Offered only while the capture still has a refundable balance: a declined
+  // capture moved no money and a fully refunded one has none left.
+  if (status !== "DECLINED" && status !== "REFUNDED") {
+    links.push(
+      selfLink(
+        `${getMockPublicUrl()}/v2/payments/captures/${captureId}/refund`,
+        "refund",
+        "POST",
+      ),
+    );
+  }
+  if (namesOrder) {
+    links.push(
+      selfLink(
+        `${getMockPublicUrl()}/v2/checkout/orders/${orderId}`,
+        "up",
+        "GET",
+      ),
+    );
+  }
+
+  return {
+    id: captureId,
+    status,
+    ...(statusReason ? { status_details: { reason: statusReason } } : {}),
+    amount: money(amount, currency),
+    final_capture: finalCapture,
+    seller_protection: SELLER_PROTECTION,
+    // PENDING money has not settled, so no receivable exists yet.
+    ...(status === "PENDING"
+      ? {}
+      : {
+          seller_receivable_breakdown: {
+            gross_amount: money(amount, currency),
+            paypal_fee: money(fee, currency),
+            net_amount: money(Math.max(0, amount - fee), currency),
+          },
+        }),
+    ...(namesOrder
+      ? { supplementary_data: { related_ids: { order_id: orderId } } }
+      : {}),
+    create_time: createTime,
+    update_time: updateTime,
+    links,
+  };
+}
+
+export interface AuthorizationInput {
+  authorizationId: string;
+  orderId?: string;
+  status: "CREATED" | "VOIDED" | "CAPTURED";
+  amount: number;
+  currency: string;
+  createTime: string;
+  updateTime?: string;
+  expirationTime?: string;
+}
+
+/** PayPal holds an authorization for 29 days before it expires. */
+export const AUTHORIZATION_VALID_MS = 29 * 24 * 60 * 60 * 1000;
+
+/**
+ * A Payments v2 authorization — `purchase_units[].payments.authorizations[]`,
+ * `GET /v2/payments/authorizations/{id}`, and the `resource` of every
+ * PAYMENT.AUTHORIZATION.* event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/payments/v2/#authorizations_get
+ * (`capture` / `void` links only while the authorization is still open, as in
+ * PayPal's PAYMENT.AUTHORIZATION.VOIDED sample, which carries `self` alone).
+ */
+export function buildAuthorization(
+  input: AuthorizationInput,
+): Record<string, unknown> {
+  const {
+    authorizationId,
+    orderId,
+    status,
+    amount,
+    currency,
+    createTime,
+    updateTime = createTime,
+    expirationTime = new Date(
+      Date.parse(createTime) + AUTHORIZATION_VALID_MS,
+    ).toISOString(),
+  } = input;
+  const namesOrder = !!orderId && orderId !== authorizationId;
+  const href = `${getMockPublicUrl()}/v2/payments/authorizations/${authorizationId}`;
+
+  const links: Link[] = [selfLink(href)];
+  if (status === "CREATED") {
+    links.push(selfLink(`${href}/capture`, "capture", "POST"));
+    links.push(selfLink(`${href}/void`, "void", "POST"));
+  }
+  if (namesOrder) {
+    links.push(
+      selfLink(
+        `${getMockPublicUrl()}/v2/checkout/orders/${orderId}`,
+        "up",
+        "GET",
+      ),
+    );
+  }
+
+  return {
+    id: authorizationId,
+    status,
+    amount: money(amount, currency),
+    seller_protection: SELLER_PROTECTION,
+    ...(namesOrder
+      ? { supplementary_data: { related_ids: { order_id: orderId } } }
+      : {}),
+    expiration_time: expirationTime,
+    create_time: createTime,
+    update_time: updateTime,
+    links,
+  };
+}
+
+export interface RefundInput {
+  refundId: string;
+  /** The capture this refund reverses. */
+  captureId: string;
+  amount: number;
+  currency: string;
+  /** Everything refunded from that capture so far, this refund included. */
+  totalRefunded: number;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A Payments v2 refund — the 201 body of
+ * `POST /v2/payments/captures/{id}/refund`, the body of
+ * `GET /v2/payments/refunds/{id}`, and (this is the fix) the `resource` of
+ * PAYMENT.CAPTURE.REFUNDED: real PayPal sends a REFUND there, with its own id
+ * and `status: COMPLETED`, never the capture with `status: REFUNDED`.
+ *
+ * Field set and the `paypal_fee: 0.00` / `net_amount == gross_amount`
+ * convention: https://developer.paypal.com/docs/api/payments/v2/#refunds_get
+ * and the PAYMENT.CAPTURE.REFUNDED callback sample in
+ * openapi/payments_payment_v2.json.
+ */
+export function buildRefund(input: RefundInput): Record<string, unknown> {
+  const {
+    refundId,
+    captureId,
+    amount,
+    currency,
+    totalRefunded,
+    createTime,
+    updateTime = createTime,
+  } = input;
+
+  return {
+    id: refundId,
+    // The emulator refunds synchronously, like a PayPal-balance refund.
+    status: "COMPLETED",
+    amount: money(amount, currency),
+    seller_payable_breakdown: {
+      gross_amount: money(amount, currency),
+      // PayPal returns the percentage fee with a refund, so the merchant pays
+      // nothing to reverse it.
+      paypal_fee: money(0, currency),
+      net_amount: money(amount, currency),
+      total_refunded_amount: money(totalRefunded, currency),
+    },
+    create_time: createTime,
+    update_time: updateTime,
+    links: [
+      selfLink(`${getMockPublicUrl()}/v2/payments/refunds/${refundId}`),
+      selfLink(
+        `${getMockPublicUrl()}/v2/payments/captures/${captureId}`,
+        "up",
+        "GET",
+      ),
+    ],
+  };
+}
+
+// ─── Orders v2 ───────────────────────────────────────────────────────────────
+
+export type OrderWireStatus = "CREATED" | "APPROVED" | "COMPLETED" | "VOIDED";
+
+export interface OrderInput {
+  id: string;
+  status: OrderWireStatus;
+  /** Present on create and on a read; PayPal's capture response omits it. */
+  intent?: "CAPTURE" | "AUTHORIZE";
+  /**
+   * The purchase unit's total. Omitted on a capture/authorize response, where
+   * PayPal returns the unit's `payments` without restating the amount.
+   */
+  amount?: number;
+  currency: string;
+  payerEmail?: string;
+  createTime?: string;
+  updateTime?: string;
+  captures?: Array<Record<string, unknown>>;
+  authorizations?: Array<Record<string, unknown>>;
+}
+
+/**
+ * An Orders v2 order — the create 201, the `GET /v2/checkout/orders/{id}`
+ * body, the capture/authorize 201 envelope, and the `resource` of
+ * CHECKOUT.ORDER.APPROVED.
+ *
+ * Field set: https://developer.paypal.com/docs/api/orders/v2/#orders_get
+ * (and `orders_capture` / `orders_authorize`, whose purchase units carry
+ * `payments` and whose order-level `links` are `self` alone).
+ *
+ * The link set follows the order's state, so it only ever offers a call the
+ * emulator implements AND the order will accept: `approve` while the buyer
+ * has not, then `capture` or `authorize` per the order's own intent.
+ */
+export function buildOrder(input: OrderInput): Record<string, unknown> {
+  const {
+    id,
+    status,
+    intent,
+    amount,
+    currency,
+    payerEmail,
+    createTime,
+    updateTime,
+    captures,
+    authorizations,
+  } = input;
+  const href = `${getMockPublicUrl()}/v2/checkout/orders/${id}`;
+
+  const links: Link[] = [selfLink(href)];
+  if (status === "CREATED") {
+    links.push(
+      selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
+    );
+  }
+  if (status === "CREATED" || status === "APPROVED") {
+    links.push(
+      intent === "AUTHORIZE"
+        ? selfLink(`${href}/authorize`, "authorize", "POST")
+        : selfLink(`${href}/capture`, "capture", "POST"),
+    );
+  }
+
+  const payments = {
+    ...(captures?.length ? { captures } : {}),
+    ...(authorizations?.length ? { authorizations } : {}),
+  };
+
+  return {
+    id,
+    status,
+    ...(intent ? { intent } : {}),
+    purchase_units: [
+      {
+        reference_id: "default",
+        ...(amount === undefined ? {} : { amount: money(amount, currency) }),
+        ...(Object.keys(payments).length ? { payments } : {}),
+      },
+    ],
+    ...(payerEmail ? { payer: { email_address: payerEmail } } : {}),
+    ...(createTime ? { create_time: createTime } : {}),
+    ...(updateTime ? { update_time: updateTime } : {}),
+    links,
+  };
+}
+
+// ─── Payments v1: the sale a subscription payment arrives as ─────────────────
+
+export interface SaleInput {
+  saleId: string;
+  amount: number;
+  currency: string;
+  /** The subscription being billed, for a renewal. */
+  billingAgreementId?: string;
+  /** The payment a one-off sale belongs to. */
+  parentPayment?: string;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A Payments v1 sale — the `resource` of PAYMENT.SALE.COMPLETED, which is how
+ * successful subscription billing arrives (the subscription id travels in
+ * `billing_agreement_id`, so a handler has to look it up from there).
+ *
+ * Field set: https://developer.paypal.com/docs/api/payments/v1/#sale_get —
+ * v1 money is `total` + `currency`, not `value` + `currency_code`. No `links`:
+ * PayPal's sale carries a self link to the deprecated v1 Payments API, which
+ * this emulator does not serve, and a link it cannot answer is the drift this
+ * module exists to remove.
+ */
+export function buildSale(input: SaleInput): Record<string, unknown> {
+  const {
+    saleId,
+    amount,
+    currency,
+    billingAgreementId,
+    parentPayment,
+    createTime,
+    updateTime = createTime,
+  } = input;
+
+  return {
+    id: saleId,
+    state: "completed",
+    amount: { total: amount.toFixed(2), currency },
+    payment_mode: "INSTANT_TRANSFER",
+    ...(billingAgreementId
+      ? { billing_agreement_id: billingAgreementId }
+      : parentPayment
+        ? { parent_payment: parentPayment }
+        : {}),
+    create_time: createTime,
+    update_time: updateTime,
+  };
+}
+
+// ─── Subscriptions v1 ────────────────────────────────────────────────────────
+
+/** PayPal's six documented subscription statuses. */
+export const SUBSCRIPTION_STATUSES = [
+  "APPROVAL_PENDING",
+  "APPROVED",
+  "ACTIVE",
+  "SUSPENDED",
+  "CANCELLED",
+  "EXPIRED",
+] as const;
+
+/**
+ * The payer id PayPal would have minted for this buyer: 13 characters of
+ * PayPal's own alphabet, derived from the email so the same buyer keeps the
+ * same id across restarts (a real `subscriber.payer_id` is stable too, and an
+ * integration keying customers on it must be able to rely on that offline).
+ */
+export function payerIdFor(email: string): string {
+  // FNV-1a, then base-36-ish over PayPal's uppercase id alphabet.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < email.length; i++) {
+    hash ^= email.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  let out = "";
+  for (let i = 0; i < 13; i++) {
+    out += ID_CHARS[hash % ID_CHARS.length];
+    hash = Math.imul(hash ^ (i + 1), 0x01000193) >>> 0;
+  }
+  return out;
+}
+
+export interface SubscriptionInput {
+  id: string;
+  planId: string;
+  status: string;
+  email: string;
+  amount: number;
+  currency: string;
+  createTime: string;
+  updateTime?: string;
+  /** When the status last changed; defaults to update_time, like PayPal. */
+  statusUpdateTime?: string;
+  /** When billing starts; defaults to create_time. */
+  startTime?: string;
+  /** The next scheduled charge, when the subscription has one. */
+  nextBillingTime?: string;
+  /** Retries PayPal has already burned on this subscription. */
+  failedPaymentsCount?: number;
+}
+
+/**
+ * A Subscriptions v1 subscription — the create 201, the
+ * `GET /v1/billing/subscriptions/{id}` body, and the `resource` of every
+ * BILLING.SUBSCRIPTION.* event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_get
+ * The status is passed through verbatim — an unrecognised one is never
+ * coerced, because a status the emulator does not know is still the status the
+ * caller has to handle. The link set follows the documented lifecycle: only an
+ * ACTIVE subscription can be suspended, only a SUSPENDED one activated, and a
+ * CANCELLED or EXPIRED one is terminal.
+ */
+export function buildSubscription(
+  input: SubscriptionInput,
+): Record<string, unknown> {
+  const {
+    id,
+    planId,
+    status,
+    email,
+    amount,
+    currency,
+    createTime,
+    updateTime = createTime,
+    startTime = createTime,
+    nextBillingTime,
+    failedPaymentsCount = 0,
+  } = input;
+  const statusUpdateTime = input.statusUpdateTime ?? updateTime;
+  const href = `${getMockPublicUrl()}/v1/billing/subscriptions/${id}`;
+
+  const links: Link[] = [selfLink(href)];
+  if (status === "APPROVAL_PENDING") {
+    links.push(
+      selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
+    );
+  }
+  if (status === "ACTIVE") {
+    links.push(selfLink(`${href}/suspend`, "suspend", "POST"));
+  }
+  if (status === "SUSPENDED") {
+    links.push(selfLink(`${href}/activate`, "activate", "POST"));
+  }
+  if (
+    status === "APPROVAL_PENDING" ||
+    status === "APPROVED" ||
+    status === "ACTIVE" ||
+    status === "SUSPENDED"
+  ) {
+    links.push(selfLink(`${href}/cancel`, "cancel", "POST"));
+  }
+
+  return {
+    id,
+    plan_id: planId,
+    // The emulator never overrides plan pricing per subscription.
+    plan_overridden: false,
+    status,
+    status_update_time: statusUpdateTime,
+    start_time: startTime,
+    quantity: "1",
+    subscriber: {
+      email_address: email,
+      name: { given_name: "Test", surname: "Subscriber" },
+      payer_id: payerIdFor(email),
+    },
+    billing_info: {
+      outstanding_balance: money(0, currency),
+      failed_payments_count: failedPaymentsCount,
+      ...(nextBillingTime ? { next_billing_time: nextBillingTime } : {}),
+      last_payment: { amount: money(amount, currency), time: statusUpdateTime },
+    },
+    create_time: createTime,
+    update_time: updateTime,
+    links,
+  };
+}
+
+// ─── Subscriptions v1: plans and billing cycles ──────────────────────────────
+
+export interface BillingCycleInput {
+  price: number;
+  currency: string;
+  interval: string;
+  intervalCount: number;
+  trial?: { price: number; days: number };
+}
+
+/**
+ * A plan's `billing_cycles[]`: the TRIAL cycle first (sequence 1) when there
+ * is one, then the REGULAR cycle, each with its own pricing scheme.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get
+ */
+export function buildBillingCycles(
+  input: BillingCycleInput,
+): Array<Record<string, unknown>> {
+  const { price, currency, interval, intervalCount, trial } = input;
+  const cycles: Array<Record<string, unknown>> = [];
+  if (trial) {
+    cycles.push({
+      tenure_type: "TRIAL",
+      sequence: 1,
+      total_cycles: 1,
+      frequency: { interval_unit: "DAY", interval_count: trial.days },
+      pricing_scheme: { fixed_price: money(trial.price, currency) },
+    });
+  }
+  cycles.push({
+    tenure_type: "REGULAR",
+    sequence: trial ? 2 : 1,
+    total_cycles: 0,
+    frequency: { interval_unit: interval, interval_count: intervalCount },
+    pricing_scheme: { fixed_price: money(price, currency) },
+  });
+  return cycles;
+}
+
+export interface PlanInput {
+  id: string;
+  productId?: string;
+  name: string;
+  description?: string;
+  status: string;
+  billingCycles: Array<Record<string, unknown>>;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A Subscriptions v1 plan — the create 201 and each entry of
+ * `GET /v1/billing/plans`.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get
+ */
+export function buildPlan(input: PlanInput): Record<string, unknown> {
+  const {
+    id,
+    productId,
+    name,
+    description,
+    status,
+    billingCycles,
+    createTime,
+    updateTime = createTime,
+  } = input;
+
+  return {
+    id,
+    ...(productId ? { product_id: productId } : {}),
+    name,
+    ...(description === undefined ? {} : { description }),
+    status,
+    billing_cycles: billingCycles,
+    payment_preferences: {
+      auto_bill_outstanding: true,
+      setup_fee_failure_action: "CONTINUE",
+      payment_failure_threshold: 3,
+    },
+    create_time: createTime,
+    update_time: updateTime,
+    links: [selfLink(`${getMockPublicUrl()}/v1/billing/plans/${id}`)],
+  };
+}
+
+// ─── Catalog products v1 ─────────────────────────────────────────────────────
+
+export interface ProductInput {
+  id: string;
+  name: string;
+  description?: string;
+  type?: string;
+  category?: string;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A catalog product — the create 201 and each entry of
+ * `GET /v1/catalogs/products`.
+ * https://developer.paypal.com/docs/api/catalog-products/v1/#products_get
+ */
+export function buildProduct(input: ProductInput): Record<string, unknown> {
+  const {
+    id,
+    name,
+    description,
+    type,
+    category,
+    createTime,
+    updateTime = createTime,
+  } = input;
+
+  return {
+    id,
+    name,
+    ...(description === undefined ? {} : { description }),
+    ...(type ? { type } : {}),
+    ...(category ? { category } : {}),
+    create_time: createTime,
+    update_time: updateTime,
+    links: [selfLink(`${getMockPublicUrl()}/v1/catalogs/products/${id}`)],
+  };
+}
+
+// ─── Customer disputes v1 ────────────────────────────────────────────────────
+
+/**
+ * The `dispute_state` PayPal reports alongside a dispute's `status`: whose
+ * move it is, rather than where the case has got to.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-dispute_state
+ */
+export function disputeStateFor(status: string): string {
+  switch (status) {
+    case "WAITING_FOR_SELLER_RESPONSE":
+      return "REQUIRED_ACTION";
+    case "WAITING_FOR_BUYER_RESPONSE":
+      return "REQUIRED_OTHER_PARTY_ACTION";
+    case "UNDER_REVIEW":
+      return "UNDER_PAYPAL_REVIEW";
+    case "RESOLVED":
+      return "RESOLVED";
+    default:
+      return "OPEN_INQUIRIES";
+  }
+}
+
+export interface DisputeInput {
+  id: string;
+  /** The disputed capture. */
+  transactionId: string;
+  reason: string;
+  status: string;
+  lifeCycleStage: string;
+  outcome?: string;
+  amount: number;
+  currency: string;
+  customer: string;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A Customer Disputes v1 dispute — `GET /v1/customer/disputes/{id}`, each
+ * entry of the list, and the `resource` of every CUSTOMER.DISPUTE.* event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_get
+ * The dispute is keyed by `dispute_id` — there is no `id` field on PayPal's
+ * dispute, and the emulator used to add one so Studio's own event feed could
+ * find a resource id. That crutch is gone; the feed reads `dispute_id`
+ * (lib/event-mapping.ts), exactly as a real integration must.
+ */
+export function buildDispute(input: DisputeInput): Record<string, unknown> {
+  const {
+    id,
+    transactionId,
+    reason,
+    status,
+    lifeCycleStage,
+    outcome,
+    amount,
+    currency,
+    customer,
+    createTime,
+    updateTime = createTime,
+  } = input;
+
+  return {
+    dispute_id: id,
+    create_time: createTime,
+    update_time: updateTime,
+    disputed_transactions: [
+      { seller_transaction_id: transactionId, buyer: { email: customer } },
+    ],
+    reason,
+    status,
+    dispute_state: disputeStateFor(status),
+    dispute_amount: money(amount, currency),
+    dispute_life_cycle_stage: lifeCycleStage,
+    // The buyer filed with PayPal rather than with their card issuer; an
+    // EXTERNAL dispute is a bank chargeback, which Studio does not simulate.
+    dispute_channel: "INTERNAL",
+    ...(outcome ? { dispute_outcome: { outcome_code: outcome } } : {}),
+    links: [selfLink(`${getMockPublicUrl()}/v1/customer/disputes/${id}`)],
+  };
+}
+
+// ─── Webhooks v1: endpoints and the event envelope ───────────────────────────
+
+export interface WebhookEndpointInput {
+  id: string;
+  url: string;
+  events: string[];
+  createTime: string;
+}
+
+/**
+ * A registered webhook endpoint — the create 201 and each entry of
+ * `GET /v1/notifications/webhooks`.
+ * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_get
+ * No `links`: PayPal's self link is `GET /v1/notifications/webhooks/{id}`,
+ * which this emulator does not serve.
+ */
+export function buildWebhookEndpoint(
+  input: WebhookEndpointInput,
+): Record<string, unknown> {
+  return {
+    id: input.id,
+    url: input.url,
+    event_types: input.events.map((name) => ({ name })),
+    create_time: input.createTime,
+  };
+}
+
+/**
+ * A complete webhook event notification, as PayPal POSTs it.
+ * https://developer.paypal.com/docs/api/webhooks/v1/#definition-event
+ */
+export interface WebhookEnvelope {
+  id: string;
+  event_version: string;
+  create_time: string;
+  resource_type: string;
+  event_type: string;
+  summary: string;
+  /** Only for resources PayPal versions — see resourceVersionFor. */
+  resource_version?: string;
+  resource: Record<string, unknown>;
+  links: Link[];
+}
+
+/**
+ * The `resource_version` PayPal stamps a delivery with, or undefined.
+ *
+ * Its own Payments v2 callback samples carry `"2.0"` on capture, refund and
+ * authorization deliveries (openapi/payments_payment_v2.json,
+ * components.callbacks — every example there). Nothing documents a version for
+ * the v1 resources (subscription, sale, dispute) or for checkout-order, so the
+ * emulator omits the field there rather than inventing one.
+ */
+export function resourceVersionFor(resourceType: string): string | undefined {
+  return resourceType === "capture" ||
+    resourceType === "refund" ||
+    resourceType === "authorization"
+    ? "2.0"
+    : undefined;
+}
+
+export interface EventEnvelopeInput {
+  eventId: string;
+  eventType: string;
+  resourceType: string;
+  resource: Record<string, unknown>;
+  createTime: string;
+  summary: string;
+}
+
+/**
+ * Wrap a resource in PayPal's event envelope.
+ *
+ * The links are the two PayPal sends with every delivery: `self`, and the
+ * `resend` that re-delivers it. Both are served by this emulator
+ * (`GET /v1/notifications/webhooks-events/{id}` and its `/resend`), so a
+ * handler can follow them offline — which is the whole point of emitting
+ * them.
+ */
+export function buildEventEnvelope(input: EventEnvelopeInput): WebhookEnvelope {
+  const { eventId, eventType, resourceType, resource, createTime, summary } =
+    input;
+  const href = `${getMockPublicUrl()}/v1/notifications/webhooks-events/${eventId}`;
+  const resourceVersion = resourceVersionFor(resourceType);
+
+  return {
+    id: eventId,
+    event_version: "1.0",
+    create_time: createTime,
+    resource_type: resourceType,
+    ...(resourceVersion ? { resource_version: resourceVersion } : {}),
+    event_type: eventType,
+    summary,
+    resource,
+    links: [selfLink(href), selfLink(`${href}/resend`, "resend", "POST")],
   };
 }
