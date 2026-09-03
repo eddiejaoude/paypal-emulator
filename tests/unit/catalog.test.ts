@@ -219,6 +219,12 @@ describe("defineCatalog validation", () => {
 describe("diffCatalog", () => {
   const desired = normalizeCatalog(SAMPLE);
 
+  /**
+   * A live plan that matches the catalog exactly — the baseline every drift
+   * case perturbs with `overrides`. It reports description and product_id, as
+   * PayPal's plan API does, so the mutable/immutable classification of those
+   * two fields is exercised rather than skipped as "not reported".
+   */
   function livePlanFor(
     planKey: string,
     currency: string,
@@ -228,14 +234,25 @@ describe("diffCatalog", () => {
     return {
       id: offlinePlanId(planKey, currency),
       name: p.name,
+      description: p.description,
       status: "ACTIVE",
       price: p.price,
       currency: p.currency,
       interval: p.interval,
       intervalCount: p.intervalCount,
+      productId: p.productId,
       ...(p.trial ? { trial: p.trial } : {}),
       ...overrides,
     };
+  }
+
+  /** The three-plan live state the sample catalog is in sync with. */
+  function inSyncPlans(overrides: Partial<LivePlan> = {}): LivePlan[] {
+    return [
+      livePlanFor("pro-monthly", "USD", overrides),
+      livePlanFor("pro-monthly", "EUR"),
+      livePlanFor("pro-annual", "USD"),
+    ];
   }
 
   it("creates everything against an empty environment", () => {
@@ -277,6 +294,128 @@ describe("diffCatalog", () => {
     expect(change.from).toBe(25);
     expect(change.to).toBe(20);
     expect(diff.blocked).toBe(false);
+  });
+
+  it("detects a renamed plan as a PATCHable update, not a no-op", () => {
+    const live: LiveState = {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: inSyncPlans({ name: "Pro (old name)" }),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    expect(diff.summary.update).toBe(1);
+    expect(diff.blocked).toBe(false);
+    const change = diff.changes.find((c) => c.kind === "plan-update")!;
+    expect(change.key).toBe("pro-monthly@USD");
+    expect(change.fields).toEqual([
+      { field: "name", from: "Pro (old name)", to: "Pro — Monthly" },
+    ]);
+    expect(change.summary).toContain("update name of pro-monthly@USD");
+  });
+
+  it("detects a description edit, and both fields together", () => {
+    const descOnly = diffCatalog(
+      desired,
+      {
+        products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+        plans: inSyncPlans({ description: "stale copy" }),
+      },
+      resolveOffline,
+    );
+    expect(
+      descOnly.changes.find((c) => c.kind === "plan-update")!.fields,
+    ).toEqual([{ field: "description", from: "stale copy", to: "" }]);
+
+    const both = diffCatalog(
+      desired,
+      {
+        products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+        plans: inSyncPlans({ name: "Old", description: "stale copy" }),
+      },
+      resolveOffline,
+    );
+    const change = both.changes.find((c) => c.kind === "plan-update")!;
+    expect(change.fields?.map((f) => f.field)).toEqual(["name", "description"]);
+    // One PATCH, one change — not two rows for one plan.
+    expect(both.summary.update).toBe(1);
+    expect(change.summary).toContain("name and description");
+  });
+
+  it("ignores a description the API didn't report", () => {
+    // fetchCatalogPlans omits the field when PayPal sends none; "unknown"
+    // must never read as "the developer cleared it".
+    const live: LiveState = {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: inSyncPlans().map(({ description: _drop, ...rest }) => rest),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    expect(hasPendingWork(diff)).toBe(false);
+  });
+
+  it("treats a live plan that isn't ACTIVE as drift, with an activate action", () => {
+    const live: LiveState = {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: inSyncPlans({ status: "INACTIVE" }),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    expect(hasPendingWork(diff)).toBe(true);
+    expect(diff.blocked).toBe(false);
+    expect(diff.summary.update).toBe(1);
+    const change = diff.changes.find((c) => c.kind === "plan-activate")!;
+    expect(change.id).toBe(offlinePlanId("pro-monthly", "USD"));
+    expect(change.liveStatus).toBe("INACTIVE");
+    expect(change.summary).toContain("activate plan pro-monthly@USD");
+    expect(change.summary).toContain("INACTIVE");
+  });
+
+  it("reactivates AND repairs a plan that is inactive, renamed and repriced", () => {
+    const live: LiveState = {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: inSyncPlans({ status: "CREATED", name: "Old", price: 25 }),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    const kinds = diff.changes
+      .filter((c) => c.key === "pro-monthly@USD")
+      .map((c) => c.kind);
+    // Activate first: patching and repricing a plan nobody can subscribe to
+    // would leave it unsellable.
+    expect(kinds).toEqual([
+      "plan-activate",
+      "plan-update",
+      "plan-price-update",
+    ]);
+    expect(diff.summary.update).toBe(3);
+    expect(diff.summary.noop).toBe(3); // the product + the two other plans
+  });
+
+  it("blocks a plan pointed at a different product — a move needs a new plan", () => {
+    const live: LiveState = {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: inSyncPlans({ productId: "LEGACY_PRO" }),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    expect(diff.blocked).toBe(true);
+    const blocked = diff.changes.find(
+      (c) => c.kind === "plan-immutable-block",
+    )!;
+    expect(blocked.key).toBe("pro-monthly@USD");
+    expect(blocked.reason).toBe("product LEGACY_PRO → STUDIO_PRO");
+    expect(blocked.detail).toMatch(/new plan/);
+    // The move blocks INSTEAD of being applied — no update is emitted for it.
+    expect(
+      diff.changes.some(
+        (c) => c.key === "pro-monthly@USD" && c.kind !== "plan-immutable-block",
+      ),
+    ).toBe(false);
+  });
+
+  it("doesn't invent a product move when the API omits product_id", () => {
+    const live: LiveState = {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: inSyncPlans().map(({ productId: _drop, ...rest }) => rest),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    expect(diff.blocked).toBe(false);
+    expect(hasPendingWork(diff)).toBe(false);
   });
 
   it("blocks an immutable interval change instead of recreating", () => {

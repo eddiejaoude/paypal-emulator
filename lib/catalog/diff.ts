@@ -3,12 +3,17 @@
  * state and classifies every difference. Pure and framework-free: apply feeds
  * it live state fetched over the API, the tests feed it hand-built state.
  *
- * The classification encodes the two PayPal constraints that make this a
+ * The classification encodes the PayPal constraints that make this a
  * reconcile, not a sync:
- *   • a price change on an existing plan is applied in place (mutable)
- *   • an interval or trial change is IMMUTABLE — it can't be applied, only
- *     revised into a new plan, so it's flagged as blocking rather than
- *     silently recreating and stranding subscribers.
+ *   • price, name and description change in place on an existing plan —
+ *     price via update-pricing-schemes, the other two via
+ *     PATCH /v1/billing/plans/{id};
+ *   • an interval, trial or product change is IMMUTABLE — it can't be applied,
+ *     only revised into a new plan, so it's flagged as blocking rather than
+ *     silently recreating and stranding subscribers;
+ *   • a plan PayPal no longer holds as ACTIVE is drift as well. The catalog
+ *     declares a sellable plan, so apply reactivates it instead of reporting
+ *     "up to date" for a plan nobody can subscribe to.
  */
 
 import type { BillingInterval } from "@/types";
@@ -25,6 +30,12 @@ export interface LiveProduct {
 export interface LivePlan {
   id: string;
   name: string;
+  /**
+   * The plan's description, when the API reported one. Absent means "not
+   * reported", not "empty" — the diff only compares a description it was
+   * actually given, so a source that omits the field never reads as drift.
+   */
+  description?: string;
   status: string;
   price: number;
   currency: string;
@@ -46,8 +57,43 @@ export type ChangeKind =
   | "product-create"
   | "plan-create"
   | "plan-price-update"
+  /** Mutable plan metadata (name / description), applied via PATCH. */
+  | "plan-update"
+  /** A live plan PayPal doesn't hold as ACTIVE, reactivated on apply. */
+  | "plan-activate"
   | "plan-immutable-block"
   | "noop";
+
+/**
+ * Which summary bucket each kind counts in — the single place that decides
+ * whether a new kind reads as "to create", "to change" or "blocked", so the
+ * counts, `hasPendingWork`, and the dashboard's drift wording can never
+ * disagree about a kind.
+ */
+const CHANGE_BUCKET: Record<
+  ChangeKind,
+  "create" | "update" | "blocked" | "noop"
+> = {
+  "product-create": "create",
+  "plan-create": "create",
+  "plan-price-update": "update",
+  "plan-update": "update",
+  "plan-activate": "update",
+  "plan-immutable-block": "blocked",
+  noop: "noop",
+};
+
+/** True for a change applied in place, to a resource that already exists. */
+export function isUpdateKind(kind: ChangeKind): boolean {
+  return CHANGE_BUCKET[kind] === "update";
+}
+
+/** One mutable plan field that has moved, carried on plan-update. */
+export interface PlanFieldChange {
+  field: "name" | "description";
+  from: string;
+  to: string;
+}
 
 export interface Change {
   kind: ChangeKind;
@@ -62,6 +108,10 @@ export interface Change {
   from?: number;
   to?: number;
   currency?: string;
+  /** The mutable fields to PATCH, on plan-update. */
+  fields?: PlanFieldChange[];
+  /** The status PayPal currently holds, on plan-activate. */
+  liveStatus?: string;
   /** Why an immutable change is blocked. */
   reason?: string;
 }
@@ -88,23 +138,51 @@ function money(n: number): string {
   return n.toFixed(2);
 }
 
-function planImmutableReason(
+/** An immutable difference: why it's blocked, and what to do about it. */
+interface ImmutableBlock {
+  reason: string;
+  detail: string;
+}
+
+const REVISE_DETAIL =
+  "PayPal locks this field after creation. Applying would strand current " +
+  "subscribers — revise into a new plan instead (a later phase).";
+
+const PRODUCT_MOVE_DETAIL =
+  "A plan's product is fixed at creation: PATCH can't move it and PayPal has " +
+  "no re-parent call. Point the plan back at its original product, or declare " +
+  "a new plan under the new product — current subscribers stay on the old one.";
+
+function planImmutableBlock(
   desired: NormalizedPlan,
   live: LivePlan,
-): string | null {
+): ImmutableBlock | null {
   if (
     desired.interval !== live.interval ||
     desired.intervalCount !== live.intervalCount
   ) {
-    return (
-      `billing interval ${live.intervalCount}× ${live.interval} → ` +
-      `${desired.intervalCount}× ${desired.interval}`
-    );
+    return {
+      reason:
+        `billing interval ${live.intervalCount}× ${live.interval} → ` +
+        `${desired.intervalCount}× ${desired.interval}`,
+      detail: REVISE_DETAIL,
+    };
+  }
+  // Only when the API told us which product the plan belongs to: a source that
+  // omits product_id (the offline emulator's plan list) must not read as a move.
+  if (live.productId && live.productId !== desired.productId) {
+    return {
+      reason: `product ${live.productId} → ${desired.productId}`,
+      detail: PRODUCT_MOVE_DETAIL,
+    };
   }
   const desiredTrial = desired.trial;
   const liveTrial = live.trial;
   if (Boolean(desiredTrial) !== Boolean(liveTrial)) {
-    return desiredTrial ? "a trial was added" : "the trial was removed";
+    return {
+      reason: desiredTrial ? "a trial was added" : "the trial was removed",
+      detail: REVISE_DETAIL,
+    };
   }
   if (
     desiredTrial &&
@@ -112,12 +190,44 @@ function planImmutableReason(
     (desiredTrial.days !== liveTrial.days ||
       desiredTrial.price !== liveTrial.price)
   ) {
-    return (
-      `trial ${liveTrial.days}d @ ${money(liveTrial.price)} → ` +
-      `${desiredTrial.days}d @ ${money(desiredTrial.price)}`
-    );
+    return {
+      reason:
+        `trial ${liveTrial.days}d @ ${money(liveTrial.price)} → ` +
+        `${desiredTrial.days}d @ ${money(desiredTrial.price)}`,
+      detail: REVISE_DETAIL,
+    };
   }
   return null;
+}
+
+/** The mutable metadata that has moved — PayPal PATCHes name and description. */
+function planFieldChanges(
+  desired: NormalizedPlan,
+  live: LivePlan,
+): PlanFieldChange[] {
+  const fields: PlanFieldChange[] = [];
+  if (desired.name !== live.name) {
+    fields.push({ field: "name", from: live.name, to: desired.name });
+  }
+  // An unreported description is unknown, so it can't be drift.
+  if (
+    live.description !== undefined &&
+    desired.description !== live.description
+  ) {
+    fields.push({
+      field: "description",
+      from: live.description,
+      to: desired.description,
+    });
+  }
+  return fields;
+}
+
+/** "name" / "name and description" — how a plan-update reads in one line. */
+function fieldList(fields: PlanFieldChange[]): string {
+  return fields.length === 1
+    ? fields[0].field
+    : fields.map((f) => f.field).join(" and ");
 }
 
 /**
@@ -157,7 +267,7 @@ export function diffCatalog(
     }
   }
 
-  // Plans — create / price-update / immutable-block / no-op.
+  // Plans — create / in-place update(s) / immutable-block / no-op.
   for (const plan of desired.plans) {
     const id = resolveTargetId(plan.planKey, plan.currency);
     targetPlanIds.add(id);
@@ -177,7 +287,7 @@ export function diffCatalog(
       continue;
     }
 
-    const immutable = planImmutableReason(plan, liveP);
+    const immutable = planImmutableBlock(plan, liveP);
     if (immutable) {
       changes.push({
         kind: "plan-immutable-block",
@@ -185,12 +295,46 @@ export function diffCatalog(
         key: plan.key,
         id,
         summary: `plan ${plan.key} needs a revision`,
-        reason: immutable,
-        detail:
-          "PayPal locks this field after creation. Applying would strand " +
-          "current subscribers — revise into a new plan instead (a later phase).",
+        reason: immutable.reason,
+        detail: immutable.detail,
       });
       continue;
+    }
+
+    // A plan can differ in several mutable ways at once (renamed AND
+    // deactivated AND repriced), and each is a separate API call, so each is
+    // its own change. Activation goes first: apply then patches and reprices a
+    // plan that is already sellable again.
+    const before = changes.length;
+
+    if (liveP.status !== "ACTIVE") {
+      changes.push({
+        kind: "plan-activate",
+        resource: "plan",
+        key: plan.key,
+        id,
+        summary: `activate plan ${plan.key} (${liveP.status} here)`,
+        liveStatus: liveP.status,
+        detail:
+          "The catalog declares a sellable plan, but PayPal holds this one " +
+          `as ${liveP.status} — no new subscription can be created against ` +
+          "it. Apply reactivates it (same id, same subscribers).",
+      });
+    }
+
+    const fields = planFieldChanges(plan, liveP);
+    if (fields.length > 0) {
+      changes.push({
+        kind: "plan-update",
+        resource: "plan",
+        key: plan.key,
+        id,
+        summary: `update ${fieldList(fields)} of ${plan.key}`,
+        fields,
+        detail: fields
+          .map((f) => `${f.field}: "${f.from}" → "${f.to}"`)
+          .join(" · "),
+      });
     }
 
     if (Math.abs(plan.price - liveP.price) > 0.0001) {
@@ -205,16 +349,17 @@ export function diffCatalog(
         currency: plan.currency,
         detail: `${money(liveP.price)} → ${money(plan.price)} ${plan.currency} (same id)`,
       });
-      continue;
     }
 
-    changes.push({
-      kind: "noop",
-      resource: "plan",
-      key: plan.key,
-      id,
-      summary: `plan ${plan.key} — up to date`,
-    });
+    if (changes.length === before) {
+      changes.push({
+        kind: "noop",
+        resource: "plan",
+        key: plan.key,
+        id,
+        summary: `plan ${plan.key} — up to date`,
+      });
+    }
   }
 
   // Orphaned = live plans this catalog minted before but no longer describes.
@@ -223,14 +368,13 @@ export function diffCatalog(
   );
 
   const summary = {
-    create: changes.filter(
-      (c) => c.kind === "product-create" || c.kind === "plan-create",
-    ).length,
-    update: changes.filter((c) => c.kind === "plan-price-update").length,
-    blocked: changes.filter((c) => c.kind === "plan-immutable-block").length,
-    noop: changes.filter((c) => c.kind === "noop").length,
+    create: 0,
+    update: 0,
+    blocked: 0,
+    noop: 0,
     orphaned: orphaned.length,
   };
+  for (const change of changes) summary[CHANGE_BUCKET[change.kind]]++;
 
   return {
     changes,

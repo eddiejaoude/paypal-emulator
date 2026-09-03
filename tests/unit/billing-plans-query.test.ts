@@ -149,23 +149,26 @@ describe("plan status filtering", () => {
     expect(plans[0].price).toBe(9.99);
   });
 
-  it("keeps every status for the catalog diff", async () => {
+  it("keeps every status for the catalog diff, verbatim", async () => {
     const { fetchCatalogPlans } = await apiPromise;
     respondWith(MIXED_STATUSES);
 
     const plans = await fetchCatalogPlans("TOKEN");
 
-    // A plan gone INACTIVE is a difference to report, not a plan to
+    // A plan that isn't ACTIVE is a difference to report, not a plan to
     // re-create, so the diff engine has to see it.
     expect(plans.map((p) => p.id)).toEqual([
       "P-ACTIVE",
       "P-INACTIVE",
       "P-CREATED",
     ]);
+    // Not narrowed to ACTIVE/INACTIVE: CREATED is a real third status, and the
+    // drift line the developer reads names the status PayPal actually holds
+    // ("activate plan pro-monthly@USD (CREATED here)").
     expect(plans.map((p) => p.status)).toEqual([
       "ACTIVE",
       "INACTIVE",
-      "INACTIVE",
+      "CREATED",
     ]);
   });
 });

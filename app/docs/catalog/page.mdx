@@ -14,7 +14,7 @@ Everything is reviewable in a PR, every teammate and environment gets the same c
 PayPal has two quirks that make this a **reconcile**, not a sync — apply is create-or-update, never delete:
 
 - **Nothing is deleted.** Products persist forever; plans can only be deactivated. Apply never removes anything.
-- **Plans are nearly immutable.** Only a plan's price can change in place (`update-pricing-schemes`). Interval, currency, product, and trial are fixed at creation — changing one means a _new_ plan.
+- **Plans are mostly immutable.** A plan's **price** changes in place (`update-pricing-schemes`), and its **name** and **description** change in place too (`PATCH /v1/billing/plans/{id}`). **Interval, currency, product, and trial** are fixed at creation — changing one means a _new_ plan. A plan that has been **deactivated** in PayPal is reactivated (`/activate`), not recreated.
 
 Two shapes follow from that:
 
@@ -63,7 +63,9 @@ The CLI is a thin client to Studio's own API, so there is exactly one code path 
 | `npm run catalog:plan -- <env>`   | dry-run diff — what apply would change, no writes         |
 | `npm run catalog:apply -- <env>`  | reconcile the environment with the file                   |
 
-You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and **Apply to offline** / **sandbox** with one click.
+You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and click **Apply to offline emulator** or **Apply to sandbox** — the button and the status banner always name the environment they mean.
+
+Both the CLI and the page go through `/api/catalog/*`, which only answers requests addressed to **localhost** and refuses any that carry a non-loopback `Origin` — the same gate the MCP endpoint uses. Apply reconciles a real sandbox, so a page you happen to visit must not be able to drive it.
 
 ## Resolving ids at runtime
 
@@ -105,9 +107,16 @@ Because apply knows what it last did, `plan` distinguishes an unapplied file edi
 ```
 ~ update price of pro-monthly@USD
     25.00 → 20.00 USD (same id)
+~ update name of pro-annual@USD
+    name: "Pro — Yearly" → "Pro — Annual"
+↻ activate plan pro-monthly@EUR (INACTIVE here)
 ```
 
-A **price change** applies in place — same id — and existing subscribers keep the price they subscribed at; new subscriptions get the new one.
+All three apply in place, on the same plan id:
+
+- a **price change** — existing subscribers keep the price they subscribed at; new subscriptions get the new one;
+- a **name or description change** — one PATCH, carrying only the fields that actually moved, so a rename never rewrites a description you didn't touch;
+- a **deactivated plan** — a plan PayPal doesn't hold as `ACTIVE` takes no new subscriptions, so a catalog that declares it is drifted until apply reactivates it. Subscribers and the id are untouched.
 
 ## Immutable changes are blocked
 
@@ -118,7 +127,16 @@ Editing an interval or a trial can't be applied — it would strand current subs
     billing interval 1× MONTH → 1× YEAR
 ```
 
-The guided revision flow (a new plan id, deactivate the old, migrate subscribers) is a later phase.
+Pointing a plan at a **different product** is refused for the same reason, and there is no PayPal call that would move it:
+
+```
+✗ plan pro-monthly@USD needs a revision
+    product LEGACY_PRO → STUDIO_PRO
+```
+
+Point the plan back at its original product, or declare a new plan under the new one — current subscribers stay where they are.
+
+One blocked change refuses the whole apply: half-reconciling would leave the file and the environment disagreeing in a way neither describes. The guided revision flow (a new plan id, deactivate the old, migrate subscribers) is a later phase.
 
 ## In the dashboard
 
@@ -129,6 +147,8 @@ The **Catalog** page mirrors the CLI and adds a form:
 - **Edit** a plan in the form; the `paypal.catalog.ts` source regenerates live, and the code panel shows a **diff of your unsaved changes**.
 - **Save** writes the file; **Copy** hands you the code to paste into a PR yourself.
 - **Apply** reconciles the environment, exactly like the CLI.
+
+Everything on the page reads `paypal.catalog.ts` **from disk**, so a Save (or a hand edit) shows up on the next render even under `next start`. If that file can't be evaluated, the page says so — _"Showing the compiled catalog — paypal.catalog.ts could not be evaluated: …"_ — and the parse error is also warned in the server log. The build-time copy stands in until the file parses again, and Apply would push that copy, so the notice is worth reading before you click.
 
 ## CI: fail the build on drift
 

@@ -13,8 +13,9 @@
  *             logical keys to real ids.
  *   live    — not enabled (no revision flow / CI safeguards yet).
  *
- * A price change applies in place (update-pricing-schemes); an immutable change
- * is detected and refuses to apply.
+ * Price, name and description apply in place (update-pricing-schemes / PATCH),
+ * a plan PayPal no longer holds as ACTIVE is reactivated, and an immutable
+ * change is detected and refuses to apply.
  */
 
 import "server-only";
@@ -25,6 +26,8 @@ import {
   createPayPalProduct,
   createPayPalPlan,
   updatePayPalPlanPricing,
+  updatePayPalPlanDetails,
+  activatePayPalPlan,
   fetchPayPalProducts,
   fetchCatalogPlans,
   fetchCatalogPlanById,
@@ -42,6 +45,7 @@ import {
   type ResolveTargetId,
 } from "@/lib/catalog/diff";
 import { offlinePlanId } from "@/lib/catalog/ids";
+import { CatalogEnvError } from "@/lib/catalog/errors";
 import {
   readLockfile,
   writeLockfile,
@@ -53,17 +57,6 @@ import { loadCatalogInput } from "@/lib/catalog/load";
 
 /** The environments catalog apply supports. */
 export type CatalogEnv = "offline" | "sandbox";
-
-export class CatalogEnvError extends Error {
-  constructor(mode: StudioMode) {
-    super(
-      `Catalog apply supports offline and sandbox. Studio is running in ` +
-        `"${mode}" mode; live apply is not enabled (it needs the revision flow ` +
-        `and CI safeguards from a later phase).`,
-    );
-    this.name = "CatalogEnvError";
-  }
-}
 
 /** Map a plan key + currency to its target id in the given environment. */
 function buildResolver(mode: StudioMode, lock: Lockfile): ResolveTargetId {
@@ -79,7 +72,8 @@ function buildResolver(mode: StudioMode, lock: Lockfile): ResolveTargetId {
 }
 
 async function loadDesired(): Promise<NormalizedCatalog> {
-  return normalizeCatalog(await loadCatalogInput());
+  const { catalog } = await loadCatalogInput();
+  return normalizeCatalog(catalog);
 }
 
 async function loadLive(token: string): Promise<LiveState> {
@@ -138,7 +132,12 @@ export async function planCatalog(): Promise<CatalogPlanResult> {
 }
 
 export interface AppliedChange {
-  action: "create-product" | "create-plan" | "update-price";
+  action:
+    | "create-product"
+    | "create-plan"
+    | "update-price"
+    | "update-details"
+    | "activate-plan";
   key: string;
   id: string;
 }
@@ -151,7 +150,18 @@ export interface CatalogApplyResult {
   blocked: boolean;
 }
 
-/** Apply the diff: create products, create plans, update prices. */
+/**
+ * Apply the diff: create products and plans, reactivate, patch metadata,
+ * update prices.
+ *
+ * Every create carries a DERIVED PayPal-Request-Id (`catalog:product:<id>` /
+ * `catalog:plan:<key>`) instead of the random one paypalRequest would mint.
+ * The random key is per-call, so it only dedupes retries INSIDE one call; a
+ * derived key also dedupes across calls, which is the failure that matters
+ * here — a create that succeeded but whose id never reached the lockfile is
+ * re-attempted by the next apply, and must return the original plan rather
+ * than mint a permanent duplicate.
+ */
 export async function applyCatalog(): Promise<CatalogApplyResult> {
   const mode = await getMode();
   if (mode === "live") throw new CatalogEnvError(mode);
@@ -184,13 +194,17 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
     if (change.kind !== "product-create") continue;
     const product = productsByKey.get(change.key);
     if (!product) continue;
-    await createPayPalProduct(token, {
-      id: product.id,
-      name: product.name,
-      description: product.description,
-      type: product.type,
-      category: product.category,
-    });
+    await createPayPalProduct(
+      token,
+      {
+        id: product.id,
+        name: product.name,
+        description: product.description,
+        type: product.type,
+        category: product.category,
+      },
+      `catalog:product:${product.id}`,
+    );
     applied.push({
       action: "create-product",
       key: product.key,
@@ -203,18 +217,22 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
     if (change.kind === "plan-create") {
       const plan = plansByKey.get(change.key);
       if (!plan) continue;
-      const { id } = await createPayPalPlan(token, {
-        // Offline honors our deterministic id; sandbox lets PayPal assign one.
-        ...(mode === "offline" ? { id: change.id } : {}),
-        productId: plan.productId,
-        name: plan.name,
-        description: plan.description,
-        currency: plan.currency,
-        price: plan.price,
-        interval: plan.interval,
-        intervalCount: plan.intervalCount,
-        ...(plan.trial ? { trial: plan.trial } : {}),
-      });
+      const { id } = await createPayPalPlan(
+        token,
+        {
+          // Offline honors our deterministic id; sandbox lets PayPal assign one.
+          ...(mode === "offline" ? { id: change.id } : {}),
+          productId: plan.productId,
+          name: plan.name,
+          description: plan.description,
+          currency: plan.currency,
+          price: plan.price,
+          interval: plan.interval,
+          intervalCount: plan.intervalCount,
+          ...(plan.trial ? { trial: plan.trial } : {}),
+        },
+        `catalog:plan:${plan.key}`,
+      );
       applied.push({ action: "create-plan", key: plan.key, id });
       // Record the PayPal-assigned id for sandbox (offline is deterministic).
       // Persisted IMMEDIATELY, not at the end: if a later create fails, the
@@ -224,6 +242,16 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
         lock = setPlanId(lock, "sandbox", plan.key, id);
         await writeLockfile(lock);
       }
+    } else if (change.kind === "plan-activate") {
+      const plan = plansByKey.get(change.key);
+      if (!plan) continue;
+      await activatePayPalPlan(token, change.id);
+      applied.push({ action: "activate-plan", key: plan.key, id: change.id });
+    } else if (change.kind === "plan-update") {
+      const plan = plansByKey.get(change.key);
+      if (!plan || !change.fields) continue;
+      await updatePayPalPlanDetails(token, change.id, change.fields);
+      applied.push({ action: "update-details", key: plan.key, id: change.id });
     } else if (change.kind === "plan-price-update") {
       const plan = plansByKey.get(change.key);
       if (!plan) continue;

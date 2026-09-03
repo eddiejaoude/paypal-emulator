@@ -74,6 +74,8 @@ const SYM = {
   "product-create": green("+"),
   "plan-create": green("+"),
   "plan-price-update": blue("~"),
+  "plan-update": blue("~"),
+  "plan-activate": yellow("↻"),
   "plan-immutable-block": red("✗"),
   noop: dim("="),
 };
@@ -178,14 +180,17 @@ async function cmdApply(env) {
     return;
   }
 
+  const APPLIED_LABEL = {
+    "create-product": green("+ product"),
+    "create-plan": green("+ plan   "),
+    "update-price": blue("~ price  "),
+    "update-details": blue("~ details"),
+    "activate-plan": yellow("↻ enable "),
+  };
   for (const a of json.applied) {
-    const label =
-      a.action === "create-product"
-        ? green("+ product")
-        : a.action === "create-plan"
-          ? green("+ plan   ")
-          : blue("~ price  ");
-    console.log(`  ${label} ${a.key} ${dim(a.id)} ✓`);
+    console.log(
+      `  ${APPLIED_LABEL[a.action] ?? dim(`· ${a.action}`)} ${a.key} ${dim(a.id)} ✓`,
+    );
   }
   console.log(
     green(`\n  Done. ${env} matches paypal.catalog.ts.`) +

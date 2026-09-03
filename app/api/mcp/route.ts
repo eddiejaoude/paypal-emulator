@@ -27,7 +27,7 @@
  */
 
 import { isMcpEnabled } from "@/lib/mcp/enabled";
-import { isCrossOriginBlocked, isLocalHostHeader } from "@/lib/request-origin";
+import { forbiddenLocalControl } from "@/lib/request-origin";
 import {
   handleMessage,
   checkProtocolVersion,
@@ -63,22 +63,10 @@ export async function OPTIONS(): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   if (!(await isMcpEnabled())) return NOT_FOUND();
 
-  const host = req.headers.get("host");
-  if (!host || !isLocalHostHeader(host)) {
-    return Response.json(
-      {
-        error: "The MCP endpoint only accepts requests addressed to localhost.",
-      },
-      { status: 403 },
-    );
-  }
-
-  if (isCrossOriginBlocked(req)) {
-    return Response.json(
-      { error: "Cross-origin requests to the MCP endpoint are not allowed." },
-      { status: 403 },
-    );
-  }
+  // The pair of gates every local control surface shares (lib/request-origin),
+  // used identically by the catalog control endpoint.
+  const forbidden = forbiddenLocalControl(req, "MCP endpoint");
+  if (forbidden) return forbidden;
 
   // Version check before the body is read: a client on a revision Studio
   // can't serve gets one clear 400 (with the supported list in `data`) rather

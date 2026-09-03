@@ -706,6 +706,46 @@ export async function setPlanPrice(id: string, price: number): Promise<void> {
   });
 }
 
+/**
+ * Set a plan's mutable metadata in place (backs the emulator's
+ * PATCH /v1/billing/plans/{id}). Only the fields PayPal lets you patch, and
+ * only the ones the caller actually supplied — a rename must not blank a
+ * description.
+ */
+export async function setPlanDetails(
+  id: string,
+  fields: { name?: string; description?: string },
+): Promise<void> {
+  const assignments: string[] = [];
+  const args: (string | number)[] = [];
+  if (fields.name !== undefined) {
+    assignments.push("name = ?");
+    args.push(fields.name);
+  }
+  if (fields.description !== undefined) {
+    assignments.push("description = ?");
+    args.push(fields.description);
+  }
+  if (assignments.length === 0) return;
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_plans SET ${assignments.join(", ")} WHERE id = ?`,
+    args: [...args, id],
+  });
+}
+
+/** Set a plan's status (backs the emulator's plan activate/deactivate). */
+export async function setPlanStatus(
+  id: string,
+  status: BillingPlan["status"],
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_plans SET status = ? WHERE id = ?`,
+    args: [status, id],
+  });
+}
+
 // ─── Catalog products ─────────────────────────────────────────────────────────
 //
 // Parents of billing plans. Kept in their own table so the emulator can list

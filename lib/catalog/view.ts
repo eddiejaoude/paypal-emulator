@@ -10,18 +10,18 @@ import "server-only";
 import { getMode, type StudioMode } from "@/lib/env";
 import {
   normalizeCatalog,
-  CatalogError,
   type CatalogInput,
   type NormalizedCatalog,
 } from "@/lib/catalog/schema";
 import { catalogToCode } from "@/lib/catalog/codegen";
 import { planCatalog } from "@/lib/catalog/apply";
 import {
-  hasPendingWork,
+  isUpdateKind,
   type CatalogDiff,
   type LiveState,
 } from "@/lib/catalog/diff";
-import { loadCatalogInput } from "@/lib/catalog/load";
+import { catalogErrorMessage, summarizeDiff } from "@/lib/catalog/present";
+import { loadCatalogInput, type CatalogSource } from "@/lib/catalog/load";
 
 export type CatalogStatus =
   | "in-sync"
@@ -39,6 +39,14 @@ export interface CatalogView {
   catalog: CatalogInput;
   /** paypal.catalog.ts rendered from the committed catalog. */
   code: string;
+  /**
+   * Where `catalog` came from. "compiled" means paypal.catalog.ts on disk
+   * couldn't be used, so everything on the page — including the diff and what
+   * Apply would push — describes the build-time copy instead.
+   */
+  source: CatalogSource;
+  /** Why the file on disk was rejected, when there was a file to reject. */
+  sourceError?: string;
   normalized?: NormalizedCatalog;
   diff?: CatalogDiff;
   /** What the environment actually has right now (offline/sandbox). */
@@ -51,54 +59,59 @@ export async function loadCatalogView(): Promise<CatalogView> {
   const mode = await getMode();
   // The catalog as it stands ON DISK — a dashboard Save is visible on the next
   // render even under `next start`, where the compiled import would be stale.
-  const catalog = await loadCatalogInput();
+  const { catalog, source, error: sourceError } = await loadCatalogInput();
   const code = catalogToCode(catalog);
+  const base = {
+    mode,
+    catalog,
+    code,
+    source,
+    ...(sourceError ? { sourceError } : {}),
+  };
 
   let normalized: NormalizedCatalog;
   try {
     normalized = normalizeCatalog(catalog);
   } catch (err) {
     return {
-      mode,
+      ...base,
       status: "invalid",
-      catalog,
-      code,
-      error: err instanceof CatalogError ? err.message : String(err),
+      error: catalogErrorMessage(err).message,
     };
   }
 
   // Apply targets offline and sandbox; live is not enabled, so the page still
   // browses the catalog and shows its code, with a note.
   if (mode === "live") {
-    return { mode, status: "unsupported-env", catalog, code, normalized };
+    return { ...base, status: "unsupported-env", normalized };
   }
 
   // Reading sandbox state hits the real API — a network/credential failure
   // shouldn't crash the page; surface it as data.
   try {
     const { diff, live } = await planCatalog();
+    const { drift, blocked } = summarizeDiff(diff);
     let status: CatalogStatus;
-    if (diff.blocked) {
+    if (blocked) {
       status = "blocked";
-    } else if (!hasPendingWork(diff)) {
+    } else if (!drift) {
       status = "in-sync";
     } else {
-      // If anything of ours already exists (a no-op or a price update), this is
-      // drift; if every change is a create, the catalog was never applied here.
+      // If anything of ours already exists (a no-op, or any in-place update),
+      // this is drift; if every change is a create, the catalog was never
+      // applied here.
       const anyExisting = diff.changes.some(
-        (c) => c.kind === "noop" || c.kind === "plan-price-update",
+        (c) => c.kind === "noop" || isUpdateKind(c.kind),
       );
       status = anyExisting ? "drift" : "never-applied";
     }
-    return { mode, status, catalog, code, normalized, diff, live };
+    return { ...base, status, normalized, diff, live };
   } catch (err) {
     return {
-      mode,
+      ...base,
       status: "error",
-      catalog,
-      code,
       normalized,
-      error: err instanceof Error ? err.message : String(err),
+      error: catalogErrorMessage(err).message,
     };
   }
 }
