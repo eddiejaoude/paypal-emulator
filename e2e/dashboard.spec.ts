@@ -68,6 +68,31 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toBeVisible();
   });
 
+  test("the dashboard runs clean under the CSP", async ({ page }) => {
+    // The dashboard renders internet-supplied strings (webhook bodies and
+    // their headers), which is why the policy exists — but it also holds an
+    // open SSE connection and calls server actions, all of which have to
+    // still be allowed by connect-src 'self'.
+    const refusals: string[] = [];
+    page.on("console", (msg) => {
+      if (/Content Security Policy|Refused to/i.test(msg.text()))
+        refusals.push(msg.text());
+    });
+
+    const res = await page.goto("/dashboard");
+    expect(res?.headers()["content-security-policy"]).toContain(
+      "connect-src 'self'",
+    );
+    expect(res?.headers()["x-content-type-options"]).toBe("nosniff");
+
+    await expect(
+      page.getByRole("main").getByRole("heading", { name: "Overview" }),
+    ).toBeVisible();
+    // Give the SSE connection and hydration a beat to report a refusal.
+    await page.waitForTimeout(1_000);
+    expect(refusals).toEqual([]);
+  });
+
   test("unknown routes render the branded 404", async ({ page }) => {
     await page.goto("/definitely-not-a-page");
     await expect(page.getByText("This page doesn't exist")).toBeVisible();
