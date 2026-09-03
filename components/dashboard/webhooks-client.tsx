@@ -24,6 +24,7 @@ import {
   type DeleteWebhookResult,
 } from "@/app/actions/webhook";
 import { FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
+import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
@@ -987,6 +988,10 @@ interface Props {
    * Delivery stats computed server-side over the recent (≤200) events.
    * `blocked` counts deliveries Studio refused to forward — never mixed into
    * `failed`, which means "your handler didn't accept it".
+   *
+   * The three counts describe the feed as listed (seeded samples included);
+   * `acceptanceRate` is the shared handler-acceptance metric from
+   * lib/webhook-health, which counts real deliveries only.
    */
   stats: {
     delivered: number;
@@ -994,7 +999,16 @@ interface Props {
     blocked: number;
     /** Deliveries Studio is holding until PayPal answers — not rejected. */
     heldForVerification: number;
-    deliveryRate: number;
+    /** 2xx share of real forwarded deliveries; null when there are none. */
+    acceptanceRate: number | null;
+    /** How many real deliveries `acceptanceRate` is measured over. */
+    acceptanceOf: number;
+    /**
+     * Seeded samples excluded from the rate. Named on screen so the tiles
+     * above — which count the feed as listed — cannot read as a contradiction
+     * of "no real deliveries yet".
+     */
+    seededSamples: number;
   };
   /** Resolved state of the fail-closed forward policy (see lib/webhook-policy). */
   forwardPolicy: {
@@ -1024,8 +1038,15 @@ export function WebhooksClient({
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
 
-  const { delivered, failed, blocked, heldForVerification, deliveryRate } =
-    stats;
+  const {
+    delivered,
+    failed,
+    blocked,
+    heldForVerification,
+    acceptanceRate,
+    acceptanceOf,
+    seededSamples,
+  } = stats;
 
   return (
     <>
@@ -1187,8 +1208,21 @@ export function WebhooksClient({
                 <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
                   Event Feed
                 </h2>
-                <span className="text-xs text-zinc-500">
-                  {deliveryRate}% delivery rate
+                <span
+                  className="text-xs text-zinc-500"
+                  title={
+                    acceptanceRate === null
+                      ? "Seeded sample deliveries don't count — their outcomes are fixtures. Capture an order from the Sandbox to measure your handler."
+                      : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples excluded.`
+                  }
+                >
+                  {acceptanceRate === null
+                    ? seededSamples > 0
+                      ? `${NO_REAL_DELIVERIES} · ${seededSamples} seeded ${seededSamples === 1 ? "sample" : "samples"}`
+                      : NO_REAL_DELIVERIES
+                    : `${acceptanceRate}% handler acceptance · last ${acceptanceOf} real ${
+                        acceptanceOf === 1 ? "delivery" : "deliveries"
+                      }`}
                 </span>
               </div>
               <div className="rounded-lg border border-zinc-800 bg-zinc-900">

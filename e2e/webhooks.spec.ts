@@ -11,6 +11,22 @@ test.describe("Webhooks page", () => {
     ).toBeVisible();
   });
 
+  test("the event feed reports acceptance honestly with no forward target", async ({
+    page,
+  }) => {
+    // Seeded samples arrive pre-marked "delivered", which is what used to
+    // put a 92% delivery rate next to a coverage panel reporting that nothing
+    // had ever been delivered. With no STUDIO_FORWARD_URL nothing real has
+    // been offered to a handler, so there is no percentage to show.
+    await page.goto("/dashboard/webhooks");
+    const feed = page.locator("section", {
+      has: page.getByRole("heading", { name: "Event Feed" }),
+    });
+    await expect(feed.getByText("No real deliveries yet")).toBeVisible();
+    await expect(feed.getByText(/% handler acceptance/)).toHaveCount(0);
+    await expect(feed.getByText(/% delivery rate/)).toHaveCount(0);
+  });
+
   test("clicking an event opens the payload drawer; Escape closes it", async ({
     page,
   }) => {

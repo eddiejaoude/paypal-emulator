@@ -4,11 +4,16 @@ import {
   listWebhookEndpoints,
 } from "@/lib/paypal";
 import { getTunnelStatus } from "@/app/actions/tunnel";
-import { getUnverifiedForwardOverride } from "@/lib/env";
+import { getUnverifiedForwardOverride, hasForwardUrl } from "@/lib/env";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
 import { getCoverageReport } from "@/lib/coverage";
 import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
 import { WebhooksClient } from "@/components/dashboard/webhooks-client";
+import {
+  outcomeOfWebhookEvent,
+  webhookHealth,
+  WEBHOOK_HEALTH_WINDOW,
+} from "@/lib/webhook-health";
 import type { WebhookEventSummary } from "@/types";
 
 const PAGE_SIZE = 20;
@@ -37,6 +42,7 @@ export default async function WebhooksPage({
 
   // Four independent states, counted separately — a delivery Studio refused
   // to forward is not a handler failure, and must never be reported as one.
+  // These describe the feed as listed, seeded samples included.
   const delivered = recentEvents.filter((e) => e.status === "DELIVERED").length;
   const failed = recentEvents.filter((e) => e.status === "FAILED").length;
   // Held deliveries are counted apart from rejected ones: Studio has not
@@ -47,11 +53,12 @@ export default async function WebhooksPage({
   const blocked = recentEvents.filter(
     (e) => e.status === "BLOCKED" && e.verification !== "verification-pending",
   ).length;
-  // Rate over the events Studio actually offered to the handler. Blocked and
-  // never-forwarded events aren't evidence about the handler either way.
-  const attempted = delivered + failed;
-  const deliveryRate =
-    attempted > 0 ? Math.round((delivered / attempted) * 100) : 0;
+  // The one shared definition of handler acceptance (lib/webhook-health):
+  // real deliveries only, 2xx only, null when there is nothing to measure.
+  const health = webhookHealth(
+    recentEvents.map(outcomeOfWebhookEvent),
+    WEBHOOK_HEALTH_WINDOW,
+  );
 
   // Strip payloads before crossing to the client — the drawer fetches the
   // full event on demand.
@@ -63,13 +70,23 @@ export default async function WebhooksPage({
 
   return (
     <WebhooksClient
-      coverage={<HandlerCoverage report={coverage} />}
+      coverage={
+        <HandlerCoverage report={coverage} hasForwardTarget={hasForwardUrl()} />
+      }
       events={summaries}
       total={total}
       page={page}
       pageSize={PAGE_SIZE}
       endpoints={endpoints}
-      stats={{ delivered, failed, blocked, heldForVerification, deliveryRate }}
+      stats={{
+        delivered,
+        failed,
+        blocked,
+        heldForVerification,
+        acceptanceRate: health.rate,
+        acceptanceOf: health.attempted,
+        seededSamples: health.skippedSeeded,
+      }}
       forwardPolicy={{
         overrideRequested: override.requested,
         overrideActive: override.active,

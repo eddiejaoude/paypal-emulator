@@ -2,20 +2,27 @@ import { test, expect } from "@playwright/test";
 
 /**
  * Handler coverage report — per-event-type verdicts on what the developer's
- * webhook handler has proven it can process. The e2e environment has no
- * STUDIO_FORWARD_URL, so nothing is ever "covered": seen types read
- * "Not forwarded" and unseen types offer a Simulate link.
+ * webhook handler has proven it can process.
+ *
+ * The e2e environment has no STUDIO_FORWARD_URL, which is also the state a
+ * developer opens Studio in for the first time. Nothing can be covered
+ * without somewhere to deliver, so the panel reports the missing target once
+ * instead of 20 rows of gaps Studio created itself. The measured side of the
+ * report (rows, verdicts, the acceptance rate) is proven in
+ * webhook-forward-policy.spec.ts, against a server that has a forward target
+ * and a sink that answers 200.
  */
 
 const MOCK = "/api/mock";
 
 test.describe("Handler coverage", () => {
-  test("reports per-type status against real delivery data", async ({
+  test("reports the missing forward target once, instead of a wall of gaps", async ({
     page,
     request,
   }) => {
     // Guarantee at least one PAYMENT.CAPTURE.COMPLETED event exists,
-    // independent of which other specs ran first.
+    // independent of which other specs ran first — the zero-state must hold
+    // even when Studio HAS events, because it still has nowhere to send them.
     const create = await request.post(`${MOCK}/v2/checkout/orders`, {
       data: {
         intent: "CAPTURE",
@@ -32,49 +39,34 @@ test.describe("Handler coverage", () => {
     });
     await expect(section).toBeVisible();
 
-    // No forward target in the e2e environment → nothing can be covered,
-    // and all 15 critical types (of the 20 tracked) are gaps.
+    // One zero-state that names the fix, and a link to where the fix lives.
     await expect(
-      section.getByText("0 of 20 event types covered · 15 critical gaps"),
+      section.getByText(
+        "Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env to your handler, then capture an order from the Sandbox.",
+      ),
     ).toBeVisible();
-
-    // A seen-but-never-forwarded type explains what's missing
-    const captureRow = section.locator("li", {
-      hasText: "PAYMENT.CAPTURE.COMPLETED",
-    });
     await expect(
-      captureRow.getByText("Not forwarded", { exact: true }),
-    ).toBeVisible();
-    await expect(captureRow.getByText(/set STUDIO_FORWARD_URL/)).toBeVisible();
+      section.getByRole("link", { name: /Open Settings/ }),
+    ).toHaveAttribute("href", "/dashboard/settings");
 
-    // A never-seen simulatable type links to the Sandbox simulator
-    const approvedRow = section.locator("li", {
-      hasText: "CHECKOUT.ORDER.APPROVED",
-    });
-    await expect(
-      approvedRow.getByText("Never seen", { exact: true }),
-    ).toBeVisible();
-
-    // A type only PayPal can fire has no Simulate link — the row says how it
-    // really arrives instead of looking like a broken gap.
-    const reversedRow = section.locator("li", {
-      hasText: "PAYMENT.CAPTURE.REVERSED",
-    });
-    await expect(reversedRow.getByText(/no API call fires it/)).toBeVisible();
+    // No red gap count, and no per-type rows to read a verdict from: neither
+    // says anything about the developer's handler in this state.
+    await expect(section.getByText(/critical gaps/)).toHaveCount(0);
+    await expect(section.getByText("Not measured yet")).toBeVisible();
+    await expect(section.getByText("PAYMENT.CAPTURE.COMPLETED")).toHaveCount(0);
+    await expect(section.locator("li")).toHaveCount(0);
   });
 
-  test("gap rows deep-link into the Sandbox simulator with the type preselected", async ({
+  test("the Sandbox simulator is still reachable with the type preselected", async ({
     page,
   }) => {
-    await page.goto("/dashboard/webhooks");
-    const approvedRow = page.locator("li", {
-      hasText: "CHECKOUT.ORDER.APPROVED",
-    });
-    await approvedRow
-      .getByRole("link", { name: /Simulate one from the Sandbox/ })
-      .click();
-
-    await expect(page).toHaveURL(/\/dashboard\/sandbox\?simulate=/);
+    // The coverage rows' deep links are gone in this state, so the simulator
+    // has to be reachable on its own — the zero-state's instruction to
+    // "capture an order from the Sandbox" depends on it.
+    await page.goto(
+      "/dashboard/sandbox?simulate=" +
+        encodeURIComponent("CHECKOUT.ORDER.APPROVED"),
+    );
     await expect(page.getByLabel("Event type")).toHaveValue(
       "CHECKOUT.ORDER.APPROVED",
     );
