@@ -2,9 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
+import {
+  isNavItemActive,
+  navGroups,
+  navItems,
+  type NavItem,
+  type NavKey,
+} from "@/components/layout/nav-items";
 import { IconStudioMark } from "@/components/ui/icons";
 import type { ActivityItem } from "@/types";
 
@@ -315,29 +322,64 @@ function IconConnect() {
 
 // ─── Nav config ──────────────────────────────────────────────────────────────
 
-const navItems = [
-  { href: "/dashboard", label: "Overview", icon: <IconOverview /> },
-  { href: "/dashboard/connect", label: "Connect", icon: <IconConnect /> },
-  { href: "/dashboard/payments", label: "Payments", icon: <IconPayments /> },
-  {
-    href: "/dashboard/subscriptions",
-    label: "Subscriptions",
-    icon: <IconSubscriptions />,
-  },
-  { href: "/dashboard/catalog", label: "Catalog", icon: <IconCatalog /> },
-  { href: "/dashboard/customers", label: "Customers", icon: <IconCustomers /> },
-  { href: "/dashboard/webhooks", label: "Webhooks", icon: <IconWebhooks /> },
-  { href: "/dashboard/disputes", label: "Disputes", icon: <IconDisputes /> },
-  {
-    href: "/dashboard/requests",
-    label: "API Requests",
-    icon: <IconRequests />,
-  },
-  { href: "/dashboard/logs", label: "Sync History", icon: <IconLogs /> },
-  { href: "/dashboard/health", label: "Health", icon: <IconHealth /> },
-  { href: "/dashboard/sandbox", label: "Sandbox", icon: <IconSandbox /> },
-  { href: "/dashboard/accounts", label: "Accounts", icon: <IconAccounts /> },
-];
+/**
+ * The icon each nav item renders with. The pages, their labels and their
+ * grouping live in `nav-items.ts` — the palette and the go-to shortcuts read
+ * that; only the rail draws icons. Keying on `NavKey` makes a page added
+ * without an icon a type error rather than a blank square.
+ */
+const NAV_ICONS: Record<NavKey, ReactNode> = {
+  overview: <IconOverview />,
+  connect: <IconConnect />,
+  sandbox: <IconSandbox />,
+  catalog: <IconCatalog />,
+  payments: <IconPayments />,
+  subscriptions: <IconSubscriptions />,
+  customers: <IconCustomers />,
+  disputes: <IconDisputes />,
+  webhooks: <IconWebhooks />,
+  requests: <IconRequests />,
+  health: <IconHealth />,
+  logs: <IconLogs />,
+  accounts: <IconAccounts />,
+};
+
+/**
+ * One navigation row. Rendered from both the top-level list and every group,
+ * so the active styling and the drawer's larger touch target can only be
+ * defined once.
+ */
+function NavRow({
+  item,
+  pathname,
+  touch,
+}: {
+  item: NavItem;
+  pathname: string;
+  touch: boolean;
+}) {
+  const isActive = isNavItemActive(item.href, pathname);
+
+  return (
+    <li>
+      <Link
+        href={item.href}
+        className={`flex items-center gap-2.5 rounded-md px-3 text-sm transition-colors ${
+          touch ? "py-3" : "py-1"
+        } ${
+          isActive
+            ? "bg-zinc-800 text-zinc-50"
+            : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+        }`}
+      >
+        <span className={isActive ? "text-zinc-50" : "text-zinc-500"}>
+          {NAV_ICONS[item.key]}
+        </span>
+        {item.label}
+      </Link>
+    </li>
+  );
+}
 
 // ─── Activity feed ────────────────────────────────────────────────────────────
 
@@ -475,36 +517,42 @@ function SidebarPanel({
         </span>
       </div>
 
-      {/* Navigation */}
-      <nav className="px-2 py-3">
+      {/* Navigation — one <nav>, four lists: the top-level Overview row and
+          the three labelled sections (#96). Groups are announced by name
+          through each list's aria-label rather than an id the panel would
+          duplicate when it renders again inside the drawer. */}
+      <nav className="px-2 py-2">
         <ul className="space-y-0.5">
-          {navItems.map(({ href, label, icon }) => {
-            const isActive =
-              href === "/dashboard"
-                ? pathname === "/dashboard"
-                : pathname.startsWith(href);
-
-            return (
-              <li key={href}>
-                <Link
-                  href={href}
-                  className={`flex items-center gap-2.5 rounded-md px-3 text-sm transition-colors ${
-                    touch ? "py-3" : "py-2"
-                  } ${
-                    isActive
-                      ? "bg-zinc-800 text-zinc-50"
-                      : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-                  }`}
-                >
-                  <span className={isActive ? "text-zinc-50" : "text-zinc-500"}>
-                    {icon}
-                  </span>
-                  {label}
-                </Link>
-              </li>
-            );
-          })}
+          {navItems
+            .filter((item) => item.group === null)
+            .map((item) => (
+              <NavRow
+                key={item.key}
+                item={item}
+                pathname={pathname}
+                touch={touch}
+              />
+            ))}
         </ul>
+        {navGroups.map((group) => (
+          <div key={group} className="mt-2">
+            <p className="mb-1 px-3 text-[11px] font-semibold uppercase leading-4 tracking-widest text-zinc-400">
+              {group}
+            </p>
+            <ul aria-label={group} className="space-y-0.5">
+              {navItems
+                .filter((item) => item.group === group)
+                .map((item) => (
+                  <NavRow
+                    key={item.key}
+                    item={item}
+                    pathname={pathname}
+                    touch={touch}
+                  />
+                ))}
+            </ul>
+          </div>
+        ))}
       </nav>
 
       {/* Activity feed */}

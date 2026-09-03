@@ -167,7 +167,7 @@ test.describe("Dashboard on a phone", () => {
     await expect(drawer(page)).toHaveCount(0);
   });
 
-  test("every drawer navigation row is a 44px touch target", async ({
+  test("every drawer navigation row is a 44px touch target, under the same three group labels as the rail", async ({
     page,
   }) => {
     await page.goto("/dashboard");
@@ -182,6 +182,20 @@ test.describe("Dashboard on a phone", () => {
     for (let i = 0; i < count; i++) {
       const link = links.nth(i);
       await expectTouchTarget(link, `drawer link ${await link.innerText()}`);
+    }
+
+    // The drawer renders the same Sidebar panel, so #96's grouping arrives
+    // here for free — and the denser desktop rows must not follow it.
+    for (const group of ["Build", "Inspect", "System"]) {
+      await expect(
+        drawer(page).getByText(group, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        drawer(page)
+          .getByRole("list", { name: group })
+          .getByRole("link")
+          .first(),
+      ).toBeVisible();
     }
   });
 

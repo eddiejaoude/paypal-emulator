@@ -330,7 +330,8 @@ studio/
 │       └── settings/            # Credentials, sync controls, data management
 ├── components/
 │   ├── layout/
-│   │   ├── sidebar.tsx      # Nav + activity feed
+│   │   ├── sidebar.tsx      # Grouped nav + activity feed
+│   │   ├── nav-items.ts     # The nav pages, labels and groups — one definition
 │   │   ├── header.tsx       # Sync status, tunnel toggle, Cmd+K search
 │   │   └── sync-indicator.tsx # Per-type sync chip + menu
 │   ├── dashboard/           # Page-specific client components
