@@ -16,6 +16,7 @@ import { getDb } from "./db";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
+import { parseSubscriptionStatus } from "./subscription-status";
 import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type {
   Order,
@@ -86,13 +87,6 @@ const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
   "YEAR",
   "WEEK",
   "DAY",
-];
-const SUBSCRIBER_STATUSES: readonly Subscriber["status"][] = [
-  "APPROVAL_PENDING",
-  "ACTIVE",
-  "SUSPENDED",
-  "CANCELLED",
-  "PENDING",
 ];
 
 // ─── Sync metadata ────────────────────────────────────────────────────────────
@@ -975,7 +969,11 @@ function rowToSubscriber(row: Row): Subscriber {
     planId: String(row.plan_id),
     planName: String(row.plan_name),
     email: String(row.email),
-    status: parseEnum(row.status, SUBSCRIBER_STATUSES, "PENDING"),
+    // The stored value is a row Studio wrote, but not necessarily one THIS
+    // build understands: a newer build (or a status PayPal added) writes a
+    // value the union does not carry, and it must read back as UNKNOWN
+    // rather than as some other status that happens to be the fallback.
+    status: parseSubscriptionStatus(row.status),
     nextBillingDate: String(row.next_billing_date),
     amount: Number(row.amount),
     currency: String(row.currency),

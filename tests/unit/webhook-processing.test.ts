@@ -206,7 +206,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
   });
 });
 
-describe("BILLING.SUBSCRIPTION.CANCELLED / SUSPENDED", () => {
+describe("BILLING.SUBSCRIPTION.CANCELLED / SUSPENDED / EXPIRED", () => {
   it("CANCELLED sets the status and touches nothing else", async () => {
     const sub = await seed();
     await deliver(
@@ -223,6 +223,17 @@ describe("BILLING.SUBSCRIPTION.CANCELLED / SUSPENDED", () => {
       body(subscriptionResource(sub.id, { status: "SUSPENDED" })),
     );
     expect(await read(sub.id)).toEqual({ ...sub, status: "SUSPENDED" });
+  });
+
+  it("EXPIRED ends the subscription — the term ran out", async () => {
+    // Before #5 this event had no rule at all, so a subscription whose term
+    // had ended kept reading ACTIVE and its access never lapsed.
+    const sub = await seed();
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
+      body(subscriptionResource(sub.id, { status: "EXPIRED" })),
+    );
+    expect(await read(sub.id)).toEqual({ ...sub, status: "EXPIRED" });
   });
 
   it("trusts the event type, not the resource's status field", async () => {
@@ -269,8 +280,13 @@ describe("BILLING.SUBSCRIPTION.PAYMENT.FAILED does not suspend", () => {
     expect((await read(sub.id))?.status).toBe("SUSPENDED");
   });
 
-  it("mirrors every other real status PayPal can report", async () => {
-    for (const status of ["APPROVAL_PENDING", "PENDING", "CANCELLED"]) {
+  it("mirrors every other documented status PayPal can report", async () => {
+    for (const status of [
+      "APPROVAL_PENDING",
+      "APPROVED",
+      "CANCELLED",
+      "EXPIRED",
+    ]) {
       const sub = await seed();
       await deliver(
         WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
@@ -280,9 +296,12 @@ describe("BILLING.SUBSCRIPTION.PAYMENT.FAILED does not suspend", () => {
     }
   });
 
-  it("ignores a status Studio does not model instead of inventing a transition", async () => {
+  it("leaves a known status alone when PayPal reports one Studio cannot read", async () => {
+    // The status is parsed, so an unreadable one is UNKNOWN — but a failed
+    // payment never contested the status Studio already had, so overwriting
+    // ACTIVE with UNKNOWN would lose information the event did not carry.
     const sub = await seed();
-    for (const status of ["EXPIRED", "FAILED", "", undefined, 42]) {
+    for (const status of ["FAILED", "PENDING", "", undefined, 42]) {
       await deliver(
         WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
         body(subscriptionResource(sub.id, { status })),
@@ -322,7 +341,6 @@ describe("events outside the processor's remit", () => {
     const sub = await seed();
     for (const eventType of [
       WEBHOOK_EVENTS.SUBSCRIPTION_CREATED,
-      WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
       "BILLING.SUBSCRIPTION.RENEWED",
       "BILLING.SUBSCRIPTION.RE-ACTIVATED",
     ]) {

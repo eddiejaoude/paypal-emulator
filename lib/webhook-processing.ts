@@ -20,19 +20,11 @@ import {
   updateSubscriberPlan,
 } from "@/lib/sync-store";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber, SubscriptionStatus } from "@/types";
-
-const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = [
-  "APPROVAL_PENDING",
-  "ACTIVE",
-  "SUSPENDED",
-  "CANCELLED",
-  "PENDING",
-];
-
-function isSubscriptionStatus(value: string): value is SubscriptionStatus {
-  return (SUBSCRIPTION_STATUSES as readonly string[]).includes(value);
-}
+import {
+  isDocumentedSubscriptionStatus,
+  parseSubscriptionStatus,
+} from "@/lib/subscription-status";
+import type { Subscriber } from "@/types";
 
 export async function processWebhookEvent(
   eventType: string,
@@ -124,14 +116,22 @@ export async function processWebhookEvent(
       case WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED:
         await updateSubscriberStatus(subId, "SUSPENDED");
         break;
+      // The term ran out. PayPal's clock fires this, and a subscription that
+      // keeps reading ACTIVE afterwards is a subscription whose access never
+      // ends — the whole reason the event exists.
+      case WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED:
+        await updateSubscriberStatus(subId, "EXPIRED");
+        break;
       case WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED: {
         // A failed payment does not itself suspend a subscription — PayPal
         // retries per the plan's payment_preferences and emits
         // BILLING.SUBSCRIPTION.SUSPENDED only if it gives up. The delivered
         // subscription resource carries its real status; mirror that instead
-        // of inventing a transition.
-        const status = String(resource.status ?? "");
-        if (isSubscriptionStatus(status)) {
+        // of inventing a transition — and only when PayPal named a status
+        // this build documents, since writing UNKNOWN over a status Studio
+        // already knows would lose information the event never contested.
+        const status = parseSubscriptionStatus(resource.status);
+        if (isDocumentedSubscriptionStatus(status)) {
           await updateSubscriberStatus(subId, status);
         }
         break;

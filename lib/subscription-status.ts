@@ -1,0 +1,151 @@
+/**
+ * The subscription status model: one parser for every boundary, one table of
+ * which lifecycle action each status allows, and one set of words for each.
+ *
+ * PayPal documents six statuses (see SUBSCRIPTION_STATUSES in types/index)
+ * and will add more without asking. Three boundaries carry a status into
+ * Studio — a webhook resource, an API response, and a stored row — and each
+ * one used to narrow it with its own list, which is how APPROVED and EXPIRED
+ * came to be dropped on the floor while a Studio-only "PENDING" filled in
+ * for anything unrecognised. Everything now goes through
+ * `parseSubscriptionStatus`, and anything unrecognised becomes the explicit
+ * UNKNOWN — visible in the UI, actionless, and logged once with its raw
+ * value, never quietly re-labelled as a status Studio does understand.
+ *
+ * Pure and dependency-free (no "server-only"): the emulator, the stores, the
+ * Server Actions and the client components all read the same tables.
+ */
+
+import { SUBSCRIPTION_STATUSES } from "@/types";
+import type { DocumentedSubscriptionStatus, SubscriptionStatus } from "@/types";
+
+/** True when `value` is a status PayPal documents today. */
+export function isDocumentedSubscriptionStatus(
+  value: unknown,
+): value is DocumentedSubscriptionStatus {
+  return (
+    typeof value === "string" &&
+    (SUBSCRIPTION_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Raw values already reported. A status Studio cannot read is worth one line
+ * in the log — an ACTIVE subscription re-read on every page render is not
+ * worth thousands, and a flooded log is one nobody looks at.
+ */
+const reportedUnknown = new Set<string>();
+
+/**
+ * Narrow any boundary value to a status Studio can act on.
+ *
+ * Unknown values (including `null`, a number, or a future PayPal status)
+ * become UNKNOWN and are logged once each with the raw value, so the
+ * developer sees WHAT PayPal sent rather than a subscription that silently
+ * looks cancelled.
+ */
+export function parseSubscriptionStatus(value: unknown): SubscriptionStatus {
+  if (isDocumentedSubscriptionStatus(value)) return value;
+  const raw = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  if (!reportedUnknown.has(raw)) {
+    reportedUnknown.add(raw);
+    console.warn(
+      `[subscription-status] unknown subscription status ${JSON.stringify(raw)} — ` +
+        `stored and shown as UNKNOWN. Documented statuses: ${SUBSCRIPTION_STATUSES.join(", ")}.`,
+    );
+  }
+  return "UNKNOWN";
+}
+
+/** The three lifecycle endpoints Subscriptions v1 exposes. */
+export type SubscriptionAction = "suspend" | "cancel" | "activate";
+
+/**
+ * Which statuses each lifecycle action accepts — PayPal's own guards:
+ *   suspend  — only an ACTIVE subscription can be paused.
+ *   activate — only a SUSPENDED one can resume (POST /activate is the
+ *              un-suspend endpoint, not a "start billing" one; a subscription
+ *              starts billing on its own start_time).
+ *   cancel   — anything not already over, including one the buyer has
+ *              approved but that has not started billing.
+ * CANCELLED and EXPIRED are terminal: they accept nothing, and neither does
+ * UNKNOWN, because Studio cannot know what it would be doing.
+ *
+ * The emulator enforces this table, the Subscriptions page shows only the
+ * buttons it permits, and real PayPal answers 422
+ * SUBSCRIPTION_STATUS_INVALID for the rest.
+ */
+export const SUBSCRIPTION_ACTION_ALLOWED_FROM: Record<
+  SubscriptionAction,
+  readonly DocumentedSubscriptionStatus[]
+> = {
+  suspend: ["ACTIVE"],
+  cancel: ["APPROVAL_PENDING", "APPROVED", "ACTIVE", "SUSPENDED"],
+  activate: ["SUSPENDED"],
+};
+
+/** Can this status take this lifecycle action? */
+export function canSubscriptionAction(
+  status: SubscriptionStatus,
+  action: SubscriptionAction,
+): boolean {
+  return (
+    SUBSCRIPTION_ACTION_ALLOWED_FROM[action] as readonly string[]
+  ).includes(status);
+}
+
+/**
+ * How each status reads to a developer: the timeline's label, its dot colour
+ * (Studio's timeline palette, see CustomerTimelineEvent), and the sentence
+ * the Subscriptions page uses when a row has nothing left to act on.
+ *
+ * Exhaustive by construction — a seventh status cannot compile without a
+ * decision about how it reads.
+ */
+export const SUBSCRIPTION_STATUS_PRESENTATION: Record<
+  SubscriptionStatus,
+  {
+    /** Customer-timeline label. */
+    label: string;
+    /** Timeline / activity-feed colour. */
+    color: "green" | "amber" | "zinc" | "orange";
+    /** What the status means, for a title attribute or an inert row. */
+    note: string;
+  }
+> = {
+  APPROVAL_PENDING: {
+    label: "Subscription created — awaiting buyer approval",
+    color: "amber",
+    note: "Created, not yet approved by the buyer — no billing until it is",
+  },
+  APPROVED: {
+    label: "Subscription approved — billing not started",
+    color: "amber",
+    note: "The buyer approved it; PayPal starts billing at the subscription's start_time",
+  },
+  ACTIVE: {
+    label: "Subscription active",
+    color: "green",
+    note: "Billing on the plan's cycle",
+  },
+  SUSPENDED: {
+    label: "Subscription suspended",
+    color: "amber",
+    note: "Billing paused — reactivate to resume it",
+  },
+  CANCELLED: {
+    label: "Subscription cancelled",
+    color: "zinc",
+    note: "Cancellation is terminal",
+  },
+  EXPIRED: {
+    label: "Subscription expired — term ran out",
+    color: "zinc",
+    note: "The term ran out; an expired subscription cannot be resumed",
+  },
+  UNKNOWN: {
+    label: "Subscription in an unrecognised status",
+    color: "orange",
+    note: "PayPal reported a status this build does not know — check the server log for the raw value",
+  },
+};

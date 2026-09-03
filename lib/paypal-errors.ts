@@ -196,8 +196,8 @@ const CATALOG: Record<string, CatalogEntry> = {
   SUBSCRIPTION_STATUS_INVALID: {
     meaning: "The subscription's current status doesn't allow that action.",
     cause:
-      "Suspending a non-ACTIVE subscription, activating a non-SUSPENDED one, or acting on a CANCELLED one (terminal).",
-    fix: "Fetch the subscription first and branch on its status — only ACTIVE can suspend, only SUSPENDED can activate, cancel works from APPROVAL_PENDING/ACTIVE/SUSPENDED.",
+      "Suspending a non-ACTIVE subscription, activating a non-SUSPENDED one, or acting on a CANCELLED or EXPIRED one (both terminal).",
+    fix: "Fetch the subscription first and branch on its status — only ACTIVE can suspend, only SUSPENDED can activate, cancel works from APPROVAL_PENDING/APPROVED/ACTIVE/SUSPENDED, and nothing works on CANCELLED or EXPIRED.",
     docsUrl: SUBSCRIPTIONS_DOCS,
   },
   AGREEMENT_ALREADY_CANCELLED: {
