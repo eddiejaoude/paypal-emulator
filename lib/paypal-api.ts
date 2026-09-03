@@ -324,6 +324,35 @@ export async function fetchPayPalTransactions(
   return withRowKeys(all);
 }
 
+// ─── Paginated lists ─────────────────────────────────────────────────────────
+
+/**
+ * Collect every page of a paginated list: page 1 first (to learn total_pages),
+ * then the rest in parallel. Never silently truncates — past MAX_PAGES it
+ * warns, because a resource that falls off the list would be misdiagnosed as
+ * "missing" (catalog apply double-checks locked ids by direct GET, but the
+ * log is what tells you the list was short).
+ */
+const MAX_PAGES = 10;
+async function fetchAllPages<T>(
+  label: string,
+  fetchPage: (page: number) => Promise<{ items: T[]; totalPages: number }>,
+): Promise<T[]> {
+  const first = await fetchPage(1);
+  const totalPages = Math.min(first.totalPages, MAX_PAGES);
+  if (first.totalPages > MAX_PAGES) {
+    console.warn(
+      `[paypal] ${label}: ${first.totalPages} pages available but only ` +
+        `${MAX_PAGES} fetched — resources beyond page ${MAX_PAGES} are not ` +
+        `listed.`,
+    );
+  }
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)),
+  );
+  return [first, ...rest].flatMap((r) => r.items);
+}
+
 // ─── Billing Plans ────────────────────────────────────────────────────────────
 
 interface PayPalBillingCycle {
@@ -343,61 +372,74 @@ interface PayPalPlan {
 }
 
 /**
- * Fetch all active billing plans from /v1/billing/plans.
+ * Every billing plan the app can list, raw — the ONE plans query, shared by
+ * the dashboard sync (fetchPayPalPlans) and the catalog diff
+ * (fetchCatalogPlans), so the two can never drift apart.
+ *
+ * `status` is NOT sent: GET /v1/billing/plans documents `product_id`,
+ * `page_size`, `page` and `total_required` and nothing else, so a `status`
+ * filter is an undocumented parameter PayPal is free to ignore — and while it
+ * was ignored, inactive plans arrived under the heading "active plans".
+ * Callers that want one status filter for it themselves.
  *
  * Paginated: the plans API caps page_size at 20, so anything beyond 20 plans
- * needs the total_required=true flag (which makes PayPal return total_pages)
- * and a page loop. Capped at 10 pages (200 plans) as a safety guard.
+ * needs total_required=true (which makes PayPal return total_pages) and a
+ * page loop. fetchAllPages caps it at 10 pages (200 plans) and warns rather
+ * than truncating silently.
  */
-export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
-  const MAX_PAGES = 10;
-  const collected: PayPalPlan[] = [];
-  let page = 1;
-  let totalPages = 1;
-
-  do {
+function fetchRawPlans(token: string): Promise<PayPalPlan[]> {
+  return fetchAllPages("plans", async (page) => {
     const { data } = await paypalRequest<{
       plans?: PayPalPlan[];
       total_pages?: number;
-    }>(
-      `/v1/billing/plans?page_size=20&page=${page}&status=ACTIVE&total_required=true`,
-      {
-        token,
-        // Without this the list returns minimal plan objects with no
-        // billing_cycles — every plan would sync with a $0 price.
-        headers: { Prefer: "return=representation" },
-      },
-    );
-
-    collected.push(...(data.plans ?? []));
-    totalPages = data.total_pages ?? 1;
-    page++;
-  } while (page <= totalPages && page <= MAX_PAGES);
-
-  return collected.map((p): BillingPlan => {
-    // Prefer the REGULAR billing cycle, fall back to first
-    const cycle =
-      p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
-      p.billing_cycles?.[0];
-
-    const price = parseFloat(cycle?.pricing_scheme?.fixed_price?.value ?? "0");
-    const currency = cycle?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
-    const interval = (cycle?.frequency?.interval_unit ??
-      "MONTH") as BillingPlan["interval"];
-
-    return {
-      id: p.id,
-      name: p.name,
-      description: p.description ?? "",
-      price,
-      currency,
-      interval,
-      intervalCount: cycle?.frequency?.interval_count ?? 1,
-      subscribers: 0, // PayPal plans API doesn't expose subscriber count
-      status: p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
-      createdAt: p.create_time,
-    };
+    }>(`/v1/billing/plans?page_size=20&page=${page}&total_required=true`, {
+      token,
+      // Without this the list returns minimal plan objects with no
+      // billing_cycles — every plan would sync with a $0 price.
+      headers: { Prefer: "return=representation" },
+    });
+    return { items: data.plans ?? [], totalPages: data.total_pages ?? 1 };
   });
+}
+
+/**
+ * Fetch the ACTIVE billing plans for the dashboard, filtered HERE rather than
+ * by a query parameter the API does not document (see fetchRawPlans). A plan
+ * PayPal reports as CREATED or INACTIVE is not one the dashboard's "active
+ * plans" list should carry.
+ */
+export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
+  const collected = await fetchRawPlans(token);
+
+  return collected
+    .filter((p) => p.status === "ACTIVE")
+    .map((p): BillingPlan => {
+      // Prefer the REGULAR billing cycle, fall back to first
+      const cycle =
+        p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
+        p.billing_cycles?.[0];
+
+      const price = parseFloat(
+        cycle?.pricing_scheme?.fixed_price?.value ?? "0",
+      );
+      const currency =
+        cycle?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
+      const interval = (cycle?.frequency?.interval_unit ??
+        "MONTH") as BillingPlan["interval"];
+
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description ?? "",
+        price,
+        currency,
+        interval,
+        intervalCount: cycle?.frequency?.interval_count ?? 1,
+        subscribers: 0, // PayPal plans API doesn't expose subscriber count
+        status: "ACTIVE",
+        createdAt: p.create_time,
+      };
+    });
 }
 
 // ─── Catalog: products + plans (catalog-as-code) ─────────────────────────────
@@ -437,32 +479,6 @@ export async function createPayPalProduct(
     },
   );
   return { id: data.id };
-}
-
-/**
- * Collect every page of a paginated list: page 1 first (to learn total_pages),
- * then the rest in parallel. Never silently truncates — past MAX_PAGES it
- * warns, because a plan that falls off the list would be misdiagnosed as
- * "missing" (apply double-checks those by direct GET, but the log matters).
- */
-const MAX_PAGES = 10;
-async function fetchAllPages<T>(
-  label: string,
-  fetchPage: (page: number) => Promise<{ items: T[]; totalPages: number }>,
-): Promise<T[]> {
-  const first = await fetchPage(1);
-  const totalPages = Math.min(first.totalPages, MAX_PAGES);
-  if (first.totalPages > MAX_PAGES) {
-    console.warn(
-      `[catalog] ${label}: ${first.totalPages} pages available but only ` +
-        `${MAX_PAGES} fetched — resources beyond page ${MAX_PAGES} are not ` +
-        `listed. Locked plan ids are still verified individually.`,
-    );
-  }
-  const rest = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)),
-  );
-  return [first, ...rest].flatMap((r) => r.items);
 }
 
 /** List catalog products (GET /v1/catalogs/products), paginated. */
@@ -637,18 +653,13 @@ function toLivePlan(p: PayPalPlan): LivePlan {
  * Fetch plans as the diff engine needs them — including the TRIAL cycle, which
  * fetchPayPalPlans (dashboard-oriented) drops. Parses REGULAR for price /
  * currency / interval and TRIAL for the trial window.
+ *
+ * Every status is returned: the diff engine compares a declared plan against
+ * whatever PayPal holds, and a plan gone INACTIVE is a difference to report,
+ * not a plan to re-create.
  */
 export async function fetchCatalogPlans(token: string): Promise<LivePlan[]> {
-  const collected = await fetchAllPages("plans", async (page) => {
-    const { data } = await paypalRequest<{
-      plans?: PayPalPlan[];
-      total_pages?: number;
-    }>(`/v1/billing/plans?page_size=20&page=${page}&total_required=true`, {
-      token,
-      headers: { Prefer: "return=representation" },
-    });
-    return { items: data.plans ?? [], totalPages: data.total_pages ?? 1 };
-  });
+  const collected = await fetchRawPlans(token);
   return collected.map(toLivePlan);
 }
 
