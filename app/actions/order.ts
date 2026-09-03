@@ -39,6 +39,24 @@ export interface OrderActionResult {
    * Webhooks page to see whether anything happened.
    */
   firedEvent?: string;
+  /**
+   * The row this action just changed. Pressing "Capture" is one click from
+   * the payment it captured, and the confirmation is where that click
+   * belongs. Safe to hand out unconditionally here: every action in this
+   * file is offline-gated by requireOrder, so the row is always one of
+   * Studio's own and the page always resolves.
+   */
+  href?: string;
+  /** Link text for {@link OrderActionResult.href}. */
+  hrefLabel?: string;
+}
+
+/** The payment row's own page, as the toast link for `orderId`. */
+function paymentLink(orderId: string): { href: string; hrefLabel: string } {
+  return {
+    href: `/dashboard/payments/${encodeURIComponent(orderId)}`,
+    hrefLabel: "View payment",
+  };
 }
 
 const OFFLINE_ONLY =
@@ -95,7 +113,7 @@ async function run(
     await call(token);
 
     revalidatePath("/dashboard", "layout");
-    return { success: true, firedEvent };
+    return { success: true, firedEvent, ...paymentLink(orderId) };
   } catch (err) {
     return {
       success: false,
@@ -141,7 +159,11 @@ export async function refundOrderAction(
     );
 
     revalidatePath("/dashboard", "layout");
-    return { success: true, firedEvent: WEBHOOK_EVENTS.CAPTURE_REFUNDED };
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      ...paymentLink(orderId),
+    };
   } catch (err) {
     return {
       success: false,
@@ -192,7 +214,7 @@ export async function settleCaptureAction(
     await emitWebhook(firedEvent, resource);
 
     revalidatePath("/dashboard", "layout");
-    return { success: true, firedEvent };
+    return { success: true, firedEvent, ...paymentLink(orderId) };
   } catch (err) {
     return {
       success: false,

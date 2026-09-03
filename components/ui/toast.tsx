@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import Link from "next/link";
 import { fmtDate } from "@/lib/format";
 
 /**
@@ -34,6 +35,12 @@ import { fmtDate } from "@/lib/format";
  * announces content added to a region that was already in the accessibility
  * tree — mounting the region together with its first message is silent in
  * most screen readers, which would defeat the entire host.
+ *
+ * A message may also carry a link to what it just did (the payment row, the
+ * event it fired) and a one-shot follow-up such as Undo. Both live inside
+ * the announced paragraph, and focus inside a card holds its dismiss
+ * window — a control that disappears while it is being reached for is not a
+ * control.
  */
 
 export type ToastTone = "success" | "error";
@@ -42,14 +49,50 @@ interface ToastItem {
   id: number;
   tone: ToastTone;
   message: string;
+  link?: ToastLink;
+  action?: ToastAction;
+}
+
+/**
+ * An in-app destination the toast names: the row an action just created, the
+ * event it just fired. Rendered inside the live region, so it is announced
+ * with the message it belongs to and reachable with the keyboard.
+ */
+export interface ToastLink {
+  /** A route inside Studio — followed as a soft navigation. */
+  href: string;
+  /** Link text. Defaults to {@link LINK_LABEL}. */
+  label?: string;
+}
+
+/**
+ * A one-shot follow-up offered beside the message — today, undoing an
+ * environment switch. Reversing an action the developer can already see the
+ * result of belongs next to that result, not behind a confirm gate in front
+ * of it.
+ */
+export interface ToastAction {
+  /** Button label, e.g. "Undo". */
+  label: string;
+  /**
+   * Runs on click. The toast retires itself first, so a follow-up can never
+   * be triggered twice from the same card.
+   */
+  run: () => void;
+}
+
+/** The optional extras either tone can carry. */
+export interface ToastExtras {
+  link?: ToastLink;
+  action?: ToastAction;
 }
 
 /** What {@link useToast} hands back. */
 export interface ToastApi {
   /** Confirm a completed action. Announced politely, clears itself. */
-  success: (message: string) => void;
+  success: (message: string, extras?: ToastExtras) => void;
   /** Report a failure. Announced assertively, stays until dismissed. */
-  error: (message: string) => void;
+  error: (message: string, extras?: ToastExtras) => void;
 }
 
 /** Long enough to read a sentence; short enough not to sit over the table. */
@@ -85,12 +128,25 @@ export function useToast(): ToastApi {
   return api;
 }
 
+/** Default link text, when the action names a destination but not a label. */
+const LINK_LABEL = "View";
+
 /** Extras a Server Action can attach so the toast can name what it did. */
 export interface ActionDetail {
   /** The webhook the action fired — the reason the button exists. */
   firedEvent?: string;
   /** New next-billing date (ISO or the "—" sentinel), for subscriptions. */
   nextBillingDate?: string;
+  /**
+   * Where what the action just did now lives: the payment row it captured,
+   * the event it fired. Only ever built from an id the action itself owns —
+   * the toast never guesses a route — and only set when the destination
+   * really holds the resource (offline actions write Studio's own tables; a
+   * live one has nothing local to link to).
+   */
+  href?: string;
+  /** Link text for {@link ActionDetail.href}. Defaults to "View". */
+  hrefLabel?: string;
 }
 
 /**
@@ -113,6 +169,17 @@ export function actionMessage(
   return parts.length > 0 ? `${headline} — ${parts.join(", ")}` : headline;
 }
 
+/**
+ * The link half of the same result object {@link actionMessage} reads, so a
+ * component hands the action's return value to both and neither one invents
+ * a destination the action didn't report.
+ */
+export function actionLink(detail: ActionDetail = {}): ToastLink | undefined {
+  return detail.href
+    ? { href: detail.href, label: detail.hrefLabel }
+    : undefined;
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   // Auto-dismiss handles by toast id. A ref, not state: nothing renders from
@@ -124,24 +191,56 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setToasts((list) => list.filter((t) => t.id !== id));
   }, []);
 
+  /** Start (or restart) a success toast's dismiss window. */
+  const arm = useCallback(
+    (id: number) => {
+      timers.current.set(
+        id,
+        window.setTimeout(() => dismiss(id), SUCCESS_DISMISS_MS),
+      );
+    },
+    [dismiss],
+  );
+
   const api = useMemo<ToastApi>(() => {
-    function push(tone: ToastTone, message: string) {
+    function push(tone: ToastTone, message: string, extras?: ToastExtras) {
       const id = ++lastId.current;
       // slice() enforces the cap in the updater itself, so it holds however
       // many pushes React batches into one commit.
-      setToasts((list) => [...list, { id, tone, message }].slice(-MAX_STACKED));
-      if (tone === "success") {
-        timers.current.set(
-          id,
-          window.setTimeout(() => dismiss(id), SUCCESS_DISMISS_MS),
-        );
-      }
+      setToasts((list) =>
+        [...list, { id, tone, message, ...extras }].slice(-MAX_STACKED),
+      );
+      if (tone === "success") arm(id);
     }
     return {
-      success: (message: string) => push("success", message),
-      error: (message: string) => push("error", message),
+      success: (message: string, extras?: ToastExtras) =>
+        push("success", message, extras),
+      error: (message: string, extras?: ToastExtras) =>
+        push("error", message, extras),
     };
-  }, [dismiss]);
+  }, [arm]);
+
+  /**
+   * Hold the dismiss window while focus is inside a card. A link or an Undo
+   * button is only reachable if it is still there when the developer's Tab
+   * arrives: four seconds is a reading window, not a deadline for acting on
+   * it. Plain functions, not callbacks — `toasts` is read below, and at most
+   * three cards re-render.
+   */
+  function holdDismiss(id: number) {
+    const handle = timers.current.get(id);
+    if (handle === undefined) return;
+    window.clearTimeout(handle);
+    timers.current.delete(id);
+  }
+
+  /** Focus left the card: run the window again from the top. */
+  function resumeDismiss(id: number) {
+    // Errors have no window at all, and a toast already dismissed while
+    // focused (Escape, ×) must not be re-armed from its own blur.
+    const item = toasts.find((t) => t.id === id);
+    if (item?.tone === "success" && !timers.current.has(id)) arm(id);
+  }
 
   // The single place auto-dismiss timers are cancelled: whatever removed a
   // toast — the × button, Escape, the stack cap — only has to drop it from
@@ -189,6 +288,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               toast={toast}
               reducedMotion={reducedMotion}
               onDismiss={dismiss}
+              onHoldDismiss={holdDismiss}
+              onResumeDismiss={resumeDismiss}
             />
           ))}
         </div>
@@ -204,6 +305,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               toast={toast}
               reducedMotion={reducedMotion}
               onDismiss={dismiss}
+              onHoldDismiss={holdDismiss}
+              onResumeDismiss={resumeDismiss}
             />
           ))}
         </div>
@@ -246,14 +349,24 @@ const TONE: Record<ToastTone, string> = {
   error: "border-red-900/60 bg-red-950 text-red-300",
 };
 
+/** Shared by the link and the follow-up button: one control, one style. */
+const CONTROL =
+  "rounded font-medium underline underline-offset-2 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500";
+
 function ToastCard({
   toast,
   reducedMotion,
   onDismiss,
+  onHoldDismiss,
+  onResumeDismiss,
 }: {
   toast: ToastItem;
   reducedMotion: boolean;
   onDismiss: (id: number) => void;
+  /** Focus entered the card — stop the auto-dismiss window. */
+  onHoldDismiss: (id: number) => void;
+  /** Focus left the card — start the window again. */
+  onResumeDismiss: (id: number) => void;
 }) {
   // Slide in from the right, once, on mount. `entered` only ever drives the
   // animated case: under reduced motion the card is simply there, which also
@@ -277,6 +390,8 @@ function ToastCard({
     };
   }, [reducedMotion]);
 
+  const { link, action } = toast;
+
   return (
     <div
       // Escape dismisses the toast the focus is inside — the keyboard route to
@@ -287,12 +402,52 @@ function ToastCard({
           onDismiss(toast.id);
         }
       }}
+      // Capture, not bubble: focus and blur don't bubble in the DOM, and the
+      // controls that need the window held are the ones INSIDE the card.
+      onFocusCapture={() => onHoldDismiss(toast.id)}
+      onBlurCapture={() => onResumeDismiss(toast.id)}
       className={`pointer-events-auto flex items-start gap-2 rounded-md border px-3 py-2.5 shadow-lg shadow-black/40 ${TONE[toast.tone]} ${
         reducedMotion ? "" : "transition duration-200 ease-out"
       } ${visible ? "translate-x-0 opacity-100" : "translate-x-3 opacity-0"}`}
     >
       {toast.tone === "success" ? <GlyphCheck /> : <GlyphWarn />}
-      <p className="min-w-0 flex-1 text-xs leading-relaxed">{toast.message}</p>
+      {/* Both controls sit INSIDE the announced paragraph: "Switched to
+          Sandbox · Undo" is one sentence to a screen reader, and the offer is
+          part of the confirmation rather than a widget beside it. */}
+      <p className="min-w-0 flex-1 text-xs leading-relaxed">
+        {toast.message}
+        {link && (
+          <>
+            {" · "}
+            <Link
+              href={link.href}
+              // The toast has said what it had to say; leaving it hanging over
+              // the page it just navigated to is noise.
+              onClick={() => onDismiss(toast.id)}
+              className={CONTROL}
+            >
+              {link.label ?? LINK_LABEL}
+            </Link>
+          </>
+        )}
+        {action && (
+          <>
+            {" · "}
+            <button
+              type="button"
+              // Retire the card first: the follow-up is one-shot, and a second
+              // press would run it again against state it already reversed.
+              onClick={() => {
+                onDismiss(toast.id);
+                action.run();
+              }}
+              className={CONTROL}
+            >
+              {action.label}
+            </button>
+          </>
+        )}
+      </p>
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}

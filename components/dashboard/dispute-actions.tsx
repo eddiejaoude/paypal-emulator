@@ -8,7 +8,7 @@ import {
   type DisputeActionResult,
 } from "@/app/actions/dispute";
 import { BTN, BTN_DANGER } from "@/components/ui/button-styles";
-import { actionMessage, useToast } from "@/components/ui/toast";
+import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 
 interface Props {
   disputeId: string;
@@ -29,14 +29,17 @@ export function DisputeActions({ disputeId, resolved }: Props) {
   /**
    * Every resolution reports, both ways: the outcome plus the webhook it
    * fired, since that event is what the developer's handler has to cope
-   * with. `headline` says what happened; the action supplies the event name.
+   * with. `headline` says what happened; the action supplies the event name
+   * and the payment the resolution moved money on.
    */
   function run(headline: string, action: () => Promise<DisputeActionResult>) {
     setConfirmingAccept(false);
     startTransition(async () => {
       const result = await action();
       if (result.success) {
-        toast.success(actionMessage(headline, result));
+        toast.success(actionMessage(headline, result), {
+          link: actionLink(result),
+        });
       } else {
         toast.error(result.error ?? "Action failed");
       }

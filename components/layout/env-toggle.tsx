@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
+import { useToast } from "@/components/ui/toast";
 
 type Mode = "offline" | "sandbox" | "live";
 
@@ -46,6 +47,11 @@ const LABEL: Record<Mode, string> = {
  * dashboards — and a failed first sync leaves the switch intact with an
  * inline error. When the mode is pinned (no credentials, or PAYPAL_ENVIRONMENT
  * forces it), it stays a read-only badge with a tooltip.
+ *
+ * Each switch confirms itself with a toast carrying an Undo, which flips
+ * straight back and never syncs: non-destructive is not the same as
+ * obviously reversible, and the badge that caused the change is a poor
+ * advertisement for being the way out of it.
  */
 export function EnvToggle({
   mode,
@@ -54,6 +60,7 @@ export function EnvToggle({
   targetNeverSynced = false,
 }: Props) {
   const router = useRouter();
+  const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -61,36 +68,78 @@ export function EnvToggle({
   const target: Mode = mode === "offline" ? "sandbox" : "offline";
   const willSync = mode === "offline" && targetNeverSynced;
 
-  function doSwitch() {
+  /**
+   * The flip itself. `firstSync` pulls sandbox's first batch so one click
+   * lands on data instead of empty dashboards; Undo passes false — reversing
+   * a switch must never fetch anything the developer didn't ask for, and on
+   * the way back to Offline there is nothing to fetch at all.
+   *
+   * Returns false when the switch was refused, having set the inline error.
+   */
+  async function flip(to: Mode, firstSync: boolean): Promise<boolean> {
+    if (to === "sandbox") {
+      const res = await switchToSandbox();
+      if (!res.success) {
+        setError(res.error ?? "Switch failed");
+        return false;
+      }
+      // Show the switched environment immediately — the first sync (below)
+      // can take a while and must not delay the mode flip.
+      router.refresh();
+      window.dispatchEvent(new Event("paypal:synced"));
+      if (firstSync) {
+        setSyncing(true);
+        const sync = await syncAll();
+        if (!sync.success) {
+          setError(
+            `Switched to Sandbox, but the first sync failed: ` +
+              `${sync.error ?? "unknown error"}. Retry with Sync in the header.`,
+          );
+        }
+      }
+    } else {
+      await loadMockData();
+    }
+    router.refresh();
+    // Nudge the sync chip + activity feed to re-fetch.
+    window.dispatchEvent(new Event("paypal:synced"));
+    return true;
+  }
+
+  /**
+   * One click still switches — the flip is non-destructive, so a confirm gate
+   * in front of it would tax every deliberate switch to guard against the
+   * accidental one. What was missing is the way BACK: the view changes
+   * completely (sample data gone, the feed empty, the sync chip red on a
+   * failed first sync) and the only reverse is the same badge, which reads as
+   * the thing that just caused it. So the confirmation carries the reversal.
+   *
+   * `undoable` is false for the Undo itself: one step back, no ping-pong, and
+   * no second sync.
+   */
+  function switchTo(to: Mode, { undoable }: { undoable: boolean }) {
     setError(null);
     startTransition(async () => {
       try {
-        if (mode === "offline") {
-          const res = await switchToSandbox();
-          if (!res.success) {
-            setError(res.error ?? "Switch failed");
-            return;
-          }
-          // Show the switched environment immediately — the first sync (below)
-          // can take a while and must not delay the mode flip.
-          router.refresh();
-          window.dispatchEvent(new Event("paypal:synced"));
-          if (targetNeverSynced) {
-            setSyncing(true);
-            const sync = await syncAll();
-            if (!sync.success) {
-              setError(
-                `Switched to Sandbox, but the first sync failed: ` +
-                  `${sync.error ?? "unknown error"}. Retry with Sync in the header.`,
-              );
-            }
-          }
-        } else {
-          await loadMockData();
-        }
-        router.refresh();
-        // Nudge the sync chip + activity feed to re-fetch.
-        window.dispatchEvent(new Event("paypal:synced"));
+        // Only the forward switch to a never-synced Sandbox syncs.
+        if (
+          !(await flip(to, undoable && to === "sandbox" && targetNeverSynced))
+        )
+          return;
+        toast.success(
+          undoable ? `Switched to ${LABEL[to]}` : `Restored ${LABEL[to]}`,
+          undoable
+            ? {
+                action: {
+                  label: "Undo",
+                  run: () =>
+                    switchTo(to === "sandbox" ? "offline" : "sandbox", {
+                      undoable: false,
+                    }),
+                },
+              }
+            : undefined,
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : "Switch failed");
       } finally {
@@ -126,13 +175,14 @@ export function EnvToggle({
   }
 
   // Switching is non-destructive, so the badge is a one-click toggle — no
-  // confirm gate. An inline error appears if the switch is rejected.
+  // confirm gate; the confirmation toast carries the Undo instead. An inline
+  // error appears if the switch is rejected.
   return (
     <div>
       <button
         type="button"
         data-testid="env-toggle"
-        onClick={doSwitch}
+        onClick={() => switchTo(target, { undoable: true })}
         disabled={isPending}
         title={
           willSync

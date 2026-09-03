@@ -11,7 +11,7 @@
 import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
 import { getOrderById } from "@/lib/sync-store";
-import { isDisputeReason } from "@/lib/dispute-store";
+import { getDisputeById, isDisputeReason } from "@/lib/dispute-store";
 import {
   handleEmulatorRequest,
   openDisputeForOrder,
@@ -28,6 +28,33 @@ export interface DisputeActionResult {
    * reported, never a refund that may not have happened.
    */
   firedEvent?: string;
+  /**
+   * The payment the dispute is against. A resolution moves money on that
+   * row — it refunds the capture in the buyer's favour — so the row is what
+   * the developer wants to look at next, and the dispute knows which one it
+   * is (`Dispute.orderId`).
+   */
+  href?: string;
+  /** Link text for {@link DisputeActionResult.href}. */
+  hrefLabel?: string;
+}
+
+/**
+ * The disputed payment's own page, for the resolution toast. Resolved from
+ * the stored dispute rather than passed in: the client only knows the
+ * dispute id, and inventing a route from it would link to nothing.
+ * `undefined` when the dispute (or its order) has gone — a toast with no
+ * link still says what happened.
+ */
+async function disputedPaymentLink(
+  disputeId: string,
+): Promise<{ href: string; hrefLabel: string } | undefined> {
+  const dispute = await getDisputeById(disputeId);
+  if (!dispute) return undefined;
+  return {
+    href: `/dashboard/payments/${encodeURIComponent(dispute.orderId)}`,
+    hrefLabel: "View payment",
+  };
 }
 
 const OFFLINE_ONLY =
@@ -87,7 +114,11 @@ export async function acceptClaim(
     return { success: false, error: emulatorError(res.body) };
   }
   revalidatePath("/dashboard", "layout");
-  return { success: true, firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED };
+  return {
+    success: true,
+    firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+    ...(await disputedPaymentLink(disputeId)),
+  };
 }
 
 /** Settle a dispute either way via the sandbox-only adjudicate endpoint. */
@@ -108,5 +139,9 @@ export async function adjudicateDispute(
     return { success: false, error: emulatorError(res.body) };
   }
   revalidatePath("/dashboard", "layout");
-  return { success: true, firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED };
+  return {
+    success: true,
+    firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+    ...(await disputedPaymentLink(disputeId)),
+  };
 }
