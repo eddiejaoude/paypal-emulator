@@ -26,7 +26,7 @@ import {
   updateSubscriberStatus,
   updateSubscriberPlan,
 } from "@/lib/sync-store";
-import { forwardToApp } from "@/lib/forward";
+import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
 import { getForwardUrl } from "@/lib/env";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -530,11 +530,19 @@ export async function deliverWebhookToApp(
   const rawBody = JSON.stringify(envelope);
   const headers = buildWebhookHeaders(envelope.id, now, rawBody);
 
-  // Shared client: same 5s ceiling as the tunnel proxy — a hung handler must
-  // never stall the caller (the Sandbox action, or an emulator API response).
+  // Shared client and shared header builder: same 5s ceiling as the tunnel
+  // proxy — a hung handler must never stall the caller (the Sandbox action,
+  // or an emulator API response) — and the same Studio markers, so a handler
+  // can branch on x-studio-forwarded / x-studio-signature-verification
+  // identically whichever of the three paths delivered the event.
+  // buildForwardHeaders passes only content-type and the paypal-* headers
+  // through, so the emulator's own marker is re-stated here.
   const result = await forwardToApp(
     forwardUrl,
-    { "Content-Type": "application/json", ...headers },
+    buildForwardHeaders(headers, {
+      "x-studio-signature-verification": "studio-signed",
+      "x-studio-mock": "1",
+    }),
     rawBody,
   );
 

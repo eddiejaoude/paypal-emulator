@@ -74,21 +74,43 @@ export function getRawEnvironmentSetting(): string | null {
 }
 
 /**
+ * The configured emulator base URL, or null when none is set or the one that
+ * is set is not loopback.
+ *
+ * Same fence, and for the same reason, as STUDIO_PAYPAL_API_BASE (see
+ * `getApiBaseOverride` below): this value is where Studio's own PayPal client
+ * points in offline mode, and it is also the URL the Connect wizard tells the
+ * developer to configure in their app. A non-loopback value would redirect
+ * both off this machine, so it is ignored with a warning and the loopback
+ * default is used instead.
+ */
+function getMockUrlOverride(): string | null {
+  const raw = process.env.STUDIO_MOCK_URL?.trim();
+  if (!raw) return null;
+  if (!isLocalOrigin(raw)) {
+    warnOnce(
+      "remote-mock-url",
+      `[studio] Ignoring STUDIO_MOCK_URL=${raw}: only a loopback address is ` +
+        "accepted, so Studio's emulator calls cannot be redirected off this " +
+        "machine. Using the default instead.",
+    );
+    return null;
+  }
+  return raw;
+}
+
+/**
  * Base URL the local emulator is served from. Used internally by Studio's own
  * API client so it dogfoods the exact same endpoints the developer's SDK hits.
  * 127.0.0.1 (not localhost) avoids IPv6 resolution mismatches on self-calls.
  */
 export function getMockBaseUrl(): string {
-  return (
-    process.env.STUDIO_MOCK_URL ?? `http://127.0.0.1:${DEFAULT_PORT}/api/mock`
-  );
+  return getMockUrlOverride() ?? `http://127.0.0.1:${DEFAULT_PORT}/api/mock`;
 }
 
 /** Human-friendly emulator URL shown in the Connect wizard and docs. */
 export function getMockPublicUrl(): string {
-  return (
-    process.env.STUDIO_MOCK_URL ?? `http://localhost:${DEFAULT_PORT}/api/mock`
-  );
+  return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
 }
 
 /**

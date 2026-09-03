@@ -238,6 +238,60 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(await sinkDeliveries(request, id)).toHaveLength(1);
   });
 
+  test("an emulator delivery carries the same Studio forward headers", async ({
+    request,
+  }) => {
+    // The emulator is the third delivery path (tunnel and poll being the
+    // others) and it used to hand the app a bare set of paypal-* headers —
+    // no x-studio-forwarded, no x-studio-signature-verification — so a
+    // handler that branches on them treated offline events as un-Studio
+    // traffic. Capturing an emulator order is the shortest route to a real
+    // emulator delivery.
+    const order = await request.post("/api/mock/v2/checkout/orders", {
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
+      },
+    });
+    expect(order.status()).toBe(201);
+    // Studio's own emulator, answering this test's own request — the shape is
+    // fixed by e2e/emulator-api.spec.ts, not by anything external.
+    const created = (await order.json()) as { id: string };
+    const orderId = created.id;
+
+    const approve = await request.get(`/api/mock/approve?token=${orderId}`);
+    expect(approve.status()).toBe(200);
+
+    const capture = await request.post(
+      `/api/mock/v2/checkout/orders/${orderId}/capture`,
+    );
+    expect(capture.status()).toBe(201);
+
+    // The emulator fires the webhook alongside its response, not inside it.
+    let delivery: SinkDelivery | undefined;
+    await expect(async () => {
+      const res = await request.get(`${SINK_URL}/_received`);
+      const all = (await res.json()) as SinkDelivery[];
+      delivery = all.find(
+        (d) => d.headers["x-studio-mock"] === "1" && d.body.includes(orderId),
+      );
+      expect(delivery).toBeDefined();
+    }).toPass({ timeout: 10_000 });
+
+    const headers = delivery!.headers;
+    expect(headers["x-studio-forwarded"]).toBe("1");
+    expect(headers["x-studio-signature-verification"]).toBe("studio-signed");
+    // The emulator marker survives the shared builder, so a handler can still
+    // tell a simulated event from a real one.
+    expect(headers["x-studio-mock"]).toBe("1");
+    // PayPal's own signature headers still come through, so the handler can
+    // verify the delivery against the emulator's verify endpoint.
+    expect(headers["paypal-transmission-id"]).toMatch(/^WH-MOCK-/);
+    expect(headers["paypal-transmission-sig"]).toBeTruthy();
+    expect(headers["paypal-transmission-time"]).toBeTruthy();
+    expect(headers["paypal-auth-algo"]).toBe("SHA256withRSA");
+  });
+
   test("a tunnel-origin delivery is refused before anything can be forwarded", async ({
     request,
   }) => {
