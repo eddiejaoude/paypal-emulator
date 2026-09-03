@@ -264,8 +264,11 @@ export function buildResourcePayload(
     };
   }
 
-  // ── Default: PAYMENT.CAPTURE.COMPLETED / DENIED / REFUNDED ────────────────
-  const isDeclined = eventType.includes("DENIED");
+  // ── Default: PAYMENT.CAPTURE.COMPLETED / DECLINED / DENIED / REFUNDED ─────
+  // A failed capture is DECLINED in Payments v2 and DENIED in v1; either name
+  // describes the same capture, whose own status field reads DECLINED.
+  const isDeclined =
+    eventType.includes("DECLINED") || eventType.includes("DENIED");
   const isRefunded = eventType.includes("REFUNDED");
   const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
   const captureStatus = isDeclined
@@ -405,7 +408,10 @@ export async function applyLifecycleTransition(
         await setPaymentStatus(resource.id, "COMPLETED");
       return;
     }
-    if (eventType === WEBHOOK_EVENTS.CAPTURE_DENIED) {
+    if (
+      eventType === WEBHOOK_EVENTS.CAPTURE_DENIED ||
+      eventType === WEBHOOK_EVENTS.CAPTURE_DECLINED
+    ) {
       if (await getOrderById(resource.id))
         await setPaymentStatus(resource.id, "DECLINED");
       return;
@@ -469,10 +475,6 @@ export async function applyLifecycleTransition(
     }
     if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED) {
       await updateSubscriberStatus(resource.id, "SUSPENDED");
-      return;
-    }
-    if (eventType === WEBHOOK_EVENTS.SUBSCRIPTION_REACTIVATED) {
-      await updateSubscriberStatus(resource.id, "ACTIVE");
       return;
     }
     // Mirrors the webhook route: a failed payment alone does not suspend —

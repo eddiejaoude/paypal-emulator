@@ -23,4 +23,4 @@ On the **Sandbox** page (offline mode) the cards live under the collapsed **Scri
 
 ## Using journeys as an integration test
 
-Point `STUDIO_FORWARD_URL` at your handler, run all five journeys, then open the [handler coverage report](/docs/webhooks). If every tracked event type reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive — including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model.
+Point `STUDIO_FORWARD_URL` at your handler, run all five journeys, then open the [handler coverage report](/docs/webhooks). If every type the journeys fire reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive — including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model. The few types only PayPal itself can fire — capture and approval reversals, a subscription expiring — stay **Never seen**; each row says so.

@@ -11,37 +11,17 @@ import {
   isOffline,
   getMockPublicUrl,
 } from "@/lib/env";
+import { TRACKED_EVENTS } from "@/lib/coverage";
 import { SandboxClient } from "@/components/dashboard/sandbox-client";
 import Link from "next/link";
 
-// PayPal event types available for simulation
-export const SIMULATABLE_EVENTS = [
-  { value: "PAYMENT.CAPTURE.COMPLETED", label: "Payment Capture Completed" },
-  { value: "PAYMENT.CAPTURE.DENIED", label: "Payment Capture Denied" },
-  { value: "PAYMENT.CAPTURE.REFUNDED", label: "Payment Capture Refunded" },
-  {
-    value: "PAYMENT.CAPTURE.PENDING",
-    label: "Payment Capture Pending (eCheck)",
-  },
-  { value: "CHECKOUT.ORDER.APPROVED", label: "Checkout Order Approved" },
-  { value: "BILLING.SUBSCRIPTION.ACTIVATED", label: "Subscription Activated" },
-  {
-    value: "BILLING.SUBSCRIPTION.UPDATED",
-    label: "Subscription Updated (plan change)",
-  },
-  { value: "BILLING.SUBSCRIPTION.CANCELLED", label: "Subscription Cancelled" },
-  { value: "BILLING.SUBSCRIPTION.SUSPENDED", label: "Subscription Suspended" },
-  {
-    value: "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
-    label: "Subscription Payment Failed",
-  },
-  { value: "PAYMENT.SALE.COMPLETED", label: "Sale Completed" },
-  { value: "PAYMENT.AUTHORIZATION.CREATED", label: "Authorization Created" },
-  { value: "PAYMENT.AUTHORIZATION.VOIDED", label: "Authorization Voided" },
-  { value: "CUSTOMER.DISPUTE.CREATED", label: "Dispute Created" },
-  { value: "CUSTOMER.DISPUTE.UPDATED", label: "Dispute Updated" },
-  { value: "CUSTOMER.DISPUTE.RESOLVED", label: "Dispute Resolved" },
-] as const;
+// The event types the simulator can fire, taken straight from Studio's event
+// catalogue so the picker and the Handler Coverage report can never disagree
+// about what "Simulate one from the Sandbox" is offered for. Wrapped in an
+// object because the client component takes an `events` option list.
+export const SIMULATABLE_EVENTS = TRACKED_EVENTS.filter(
+  (e) => e.simulatable,
+).map((e) => ({ value: e.type }));
 
 export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
 

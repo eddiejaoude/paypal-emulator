@@ -62,9 +62,7 @@ function StatusDetail({ row }: { row: CoverageRow }) {
           Simulate one from the Sandbox →
         </Link>
       ) : (
-        <span className="text-xs text-zinc-500">
-          Reactivate a suspended subscriber to fire it
-        </span>
+        <span className="text-xs text-zinc-500">{row.hint}</span>
       );
   }
 }

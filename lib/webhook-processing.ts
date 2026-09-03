@@ -85,8 +85,7 @@ export async function processWebhookEvent(
     const createdAt = String(resource.create_time ?? new Date().toISOString());
 
     switch (eventType) {
-      case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED:
-      case WEBHOOK_EVENTS.SUBSCRIPTION_REACTIVATED: {
+      case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED: {
         const sub: Subscriber = {
           id: subId,
           planId,

@@ -33,9 +33,9 @@ test.describe("Handler coverage", () => {
     await expect(section).toBeVisible();
 
     // No forward target in the e2e environment → nothing can be covered,
-    // and all 11 critical types (of the 17 tracked) are gaps.
+    // and all 15 critical types (of the 20 tracked) are gaps.
     await expect(
-      section.getByText("0 of 17 event types covered · 11 critical gaps"),
+      section.getByText("0 of 20 event types covered · 15 critical gaps"),
     ).toBeVisible();
 
     // A seen-but-never-forwarded type explains what's missing
@@ -55,13 +55,12 @@ test.describe("Handler coverage", () => {
       approvedRow.getByText("Never seen", { exact: true }),
     ).toBeVisible();
 
-    // RE-ACTIVATED can't be simulated directly — the hint says how to fire it
-    const reactivatedRow = section.locator("li", {
-      hasText: "BILLING.SUBSCRIPTION.RE-ACTIVATED",
+    // A type only PayPal can fire has no Simulate link — the row says how it
+    // really arrives instead of looking like a broken gap.
+    const reversedRow = section.locator("li", {
+      hasText: "PAYMENT.CAPTURE.REVERSED",
     });
-    await expect(
-      reactivatedRow.getByText(/Reactivate a suspended subscriber/),
-    ).toBeVisible();
+    await expect(reversedRow.getByText(/no API call fires it/)).toBeVisible();
   });
 
   test("gap rows deep-link into the Sandbox simulator with the type preselected", async ({

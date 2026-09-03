@@ -452,20 +452,29 @@ export interface ActivityItem {
 // ─── Webhook event types ─────────────────────────────────────────────────────
 //
 // The event names Studio handles, as one shared constant so a typo in a new
-// branch fails typechecking instead of silently never matching. Note the real
-// PayPal quirks encoded here: RE-ACTIVATED has a hyphen, and successful
-// subscription billing arrives as PAYMENT.SALE.COMPLETED (a v1 sale), not as
-// a BILLING.SUBSCRIPTION.* event.
+// branch fails typechecking instead of silently never matching. Names are
+// taken from PayPal's own list (developer.paypal.com/api/rest/webhooks/
+// event-names) — tests/unit/fixtures/paypal-event-names.txt holds a
+// checked-in copy and the catalogue is asserted against it.
+//
+// Note the real PayPal quirks encoded here: PAYMENT-APPROVAL has a hyphen;
+// a declined capture is DECLINED in Payments v2 but DENIED in v1 and in the
+// marketplaces table, so both spellings are real and both are handled; and
+// successful subscription billing arrives as PAYMENT.SALE.COMPLETED (a v1
+// sale), not as a BILLING.SUBSCRIPTION.* event.
 export const WEBHOOK_EVENTS = {
   CAPTURE_COMPLETED: "PAYMENT.CAPTURE.COMPLETED",
+  CAPTURE_DECLINED: "PAYMENT.CAPTURE.DECLINED",
   CAPTURE_DENIED: "PAYMENT.CAPTURE.DENIED",
   CAPTURE_REFUNDED: "PAYMENT.CAPTURE.REFUNDED",
+  CAPTURE_REVERSED: "PAYMENT.CAPTURE.REVERSED",
   CAPTURE_PENDING: "PAYMENT.CAPTURE.PENDING",
   ORDER_APPROVED: "CHECKOUT.ORDER.APPROVED",
+  PAYMENT_APPROVAL_REVERSED: "CHECKOUT.PAYMENT-APPROVAL.REVERSED",
   SUBSCRIPTION_CREATED: "BILLING.SUBSCRIPTION.CREATED",
   SUBSCRIPTION_UPDATED: "BILLING.SUBSCRIPTION.UPDATED",
   SUBSCRIPTION_ACTIVATED: "BILLING.SUBSCRIPTION.ACTIVATED",
-  SUBSCRIPTION_REACTIVATED: "BILLING.SUBSCRIPTION.RE-ACTIVATED",
+  SUBSCRIPTION_EXPIRED: "BILLING.SUBSCRIPTION.EXPIRED",
   SUBSCRIPTION_CANCELLED: "BILLING.SUBSCRIPTION.CANCELLED",
   SUBSCRIPTION_SUSPENDED: "BILLING.SUBSCRIPTION.SUSPENDED",
   SUBSCRIPTION_PAYMENT_FAILED: "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
