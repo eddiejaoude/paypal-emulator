@@ -66,6 +66,24 @@ async function sinkDeliveries(
 }
 
 /**
+ * Wait for the sink's inbox to settle on a count. The receive route queues
+ * the forward rather than awaiting it (PayPal acknowledges on a ~30s clock
+ * that a slow handler must not spend), so "arrived" is asserted by polling
+ * and "never arrived" by polling long enough to be a claim.
+ */
+function expectSinkDeliveries(
+  request: APIRequestContext,
+  transmissionId: string,
+) {
+  return expect.poll(
+    async () => (await sinkDeliveries(request, transmissionId)).length,
+    {
+      timeout: 10_000,
+    },
+  );
+}
+
+/**
  * POST a Studio-signed delivery. `signedBody` signs a different body than the
  * one sent (an in-transit modification); `origin` sends the `Origin` header a
  * browser would attach, which no real delivery ever carries.
@@ -101,7 +119,12 @@ async function deliver(
 interface DeliveryResult {
   received: boolean;
   verification: string;
-  forwarded: boolean;
+  /**
+   * Whether Studio STARTED a forward — the relay is queued, not awaited, so
+   * the route cannot report whether the app accepted it. That lands on the
+   * event as a forward attempt.
+   */
+  forwarding: boolean;
   blocked?: boolean;
   blockReason?: string;
   detail?: string;
@@ -128,11 +151,11 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     const body = (await res.json()) as DeliveryResult;
     expect(body.verification).toBe("studio-signed");
-    expect(body.forwarded).toBe(true);
+    expect(body.forwarding).toBe(true);
     expect(body.blocked).toBe(undefined);
 
+    await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(delivered).toHaveLength(1);
     expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
       "studio-signed",
     );
@@ -167,7 +190,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     const id = `WH-MOCK-drive-by-retry-${Date.now()}`;
     const delivered = await deliver(request, { transmissionId: id });
     expect(delivered.status()).toBe(200);
-    expect(await sinkDeliveries(request, id)).toHaveLength(1);
+    await expectSinkDeliveries(request, id).toBe(1);
 
     const retry = await request.put(ROUTE, {
       headers: { origin: "http://drive-by.example.com" },
@@ -194,7 +217,9 @@ test.describe("Fail-closed webhook forwarding", () => {
     const body = (await res.json()) as DeliveryResult;
     expect(body.received).toBe(true);
     expect(body.verification).toBe("failed");
-    expect(body.forwarded).toBe(false);
+    // Nothing was even queued, which is what makes the sink check below a
+    // claim rather than a race: the route decides before it answers.
+    expect(body.forwarding).toBe(false);
     expect(body.blocked).toBe(true);
     expect(body.blockReason).toBe("signature-failed");
     expect(body.detail).toMatch(/forged or was modified/i);
@@ -234,8 +259,8 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     const body = (await res.json()) as DeliveryResult;
     expect(body.verification).toBe("unverified");
-    expect(body.forwarded).toBe(true);
-    expect(await sinkDeliveries(request, id)).toHaveLength(1);
+    expect(body.forwarding).toBe(true);
+    await expectSinkDeliveries(request, id).toBe(1);
   });
 
   test("an emulator delivery carries the same Studio forward headers", async ({

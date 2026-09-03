@@ -60,13 +60,14 @@ test.describe("STUDIO_FORWARD_UNVERIFIED in live mode", () => {
 
     const body = (await res.json()) as {
       verification: string;
-      forwarded: boolean;
+      forwarding: boolean;
       blocked?: boolean;
       overridden?: boolean;
     };
     expect(body.verification).toBe("failed");
     expect(body.blocked).toBe(true);
-    expect(body.forwarded).toBe(false);
+    // No forward was even queued, so the sink check below cannot race one.
+    expect(body.forwarding).toBe(false);
     expect(body.overridden).toBe(undefined);
 
     // The claim that matters, checked at the far end.

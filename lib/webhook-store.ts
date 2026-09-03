@@ -128,6 +128,35 @@ const VERIFICATIONS = new Set<string>([
 
 const ORIGINS = new Set<string>(["tunnel", "local"]);
 
+/**
+ * Verification states that make a stored delivery worth keeping forever: it
+ * either carries an authenticity proof, or it is still awaiting one and a
+ * redelivery can still rescue it. Anything else is a delivery Studio could
+ * not authenticate, and — off the internet — is prunable.
+ */
+const RETAINED_VERIFICATIONS: Record<string, true> = {
+  verified: true,
+  "studio-signed": true,
+  polled: true,
+  "verification-pending": true,
+};
+
+/**
+ * How many unauthenticated TUNNEL deliveries are kept, oldest dropped first.
+ *
+ * The tunnel is the one internet-reachable surface, so anything can post at
+ * it: without a cap, a sender that never verifies can grow webhook_events
+ * until the disk is full (the same reason api_logs has MAX_LOGS). Verified,
+ * Studio-signed, polled and still-pending rows are never touched, and neither
+ * is anything that arrived on loopback.
+ */
+export const MAX_UNAUTHENTICATED_TUNNEL_EVENTS = 5000;
+
+/** SQL predicate for the prunable set — one definition, used twice below. */
+const PRUNABLE = `verification NOT IN ('verified', 'studio-signed', 'polled',
+                                       'verification-pending')
+                  AND delivery_origin = 'tunnel'`;
+
 function rowToEvent(row: Row): ReceivedEvent {
   const v = String(row.verification ?? "");
   const blocked = row.forward_block_reason
@@ -164,6 +193,32 @@ function rowToEvent(row: Row): ReceivedEvent {
 
 // ─── Store API ────────────────────────────────────────────────────────────────
 
+/**
+ * PayPal's own event id, read out of a delivery's raw body.
+ *
+ * This is the identifier PayPal documents for deduplication and the only one
+ * stable across delivery attempts — the PayPal-Transmission-Id header (the
+ * row's primary key) identifies one ATTEMPT, and PayPal does not document
+ * whether a retry reuses it. Returns null when the body is not JSON or
+ * carries no string `id`; such a delivery is stored with a NULL
+ * payload_event_id, which the UNIQUE index counts as distinct.
+ */
+export function payloadEventId(rawBody: string): string | null {
+  try {
+    const body = JSON.parse(rawBody) as { id?: unknown };
+    return typeof body.id === "string" && body.id ? body.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Columns every insert below writes, in `eventInsertArgs` order. */
+const INSERT_COLUMNS = `(id, type, received_at, headers, raw_body, forwarded,
+             attempts, verification, delivery_origin, forward_block_reason,
+             processed_state, verification_webhook_id, payload_event_id)`;
+
+const INSERT_PLACEHOLDERS = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
 function eventInsertArgs(event: ReceivedEvent) {
   return [
     event.id,
@@ -184,6 +239,7 @@ function eventInsertArgs(event: ReceivedEvent) {
         ? 1
         : 0,
     event.verificationWebhookId ?? null,
+    payloadEventId(event.rawBody),
   ];
 }
 
@@ -195,29 +251,23 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO webhook_events
-            (id, type, received_at, headers, raw_body, forwarded, attempts,
-             verification, delivery_origin, forward_block_reason,
-             processed_state, verification_webhook_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ${INSERT_COLUMNS}
+          VALUES ${INSERT_PLACEHOLDERS}`,
     args: eventInsertArgs(event),
   });
 }
 
 /**
- * Insert a received event only if its transmission id hasn't been seen.
- * Returns false for duplicates. This is the write path for tunnel deliveries:
- * the id is the attacker-controllable PayPal-Transmission-Id header, so a
- * replayed or id-colliding delivery must never overwrite a stored event or be
- * processed twice.
- */
-/**
  * True when a stored delivery already carries this PayPal event id — either
  * as its row id (a previously-polled event) or inside its body (an event
  * that arrived through the tunnel, whose row is keyed by TRANSMISSION id).
  *
- * This is poll mode's cross-mode dedup guard: the primary key alone can't
- * see that a tunnel delivery and a polled fetch are the same logical event,
- * because they key rows differently.
+ * Poll mode's pre-filter, not its guarantee: addEventIfNew's UNIQUE index on
+ * payload_event_id is the gate that actually decides. This runs first so a
+ * re-fetched event is skipped before Studio signs a forward for it, and it
+ * covers the one case the index cannot — a row written before that column
+ * existed, whose payload_event_id migrated in as NULL but whose body still
+ * carries the id.
  */
 export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
   const db = await getDb();
@@ -231,18 +281,75 @@ export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+/**
+ * Insert a received delivery only if Studio has not stored it before, and
+ * report whether this call is the one that stored it. THE dedupe gate: every
+ * caller forwards and processes only on `true`, so "one row" and "one
+ * forward" are the same guarantee.
+ *
+ * Two identities, both enforced by the database rather than by a
+ * read-then-write check two concurrent deliveries can both pass:
+ *
+ *   payload_event_id — PayPal's event id from the body. The identity that
+ *                      matters: PayPal redelivers the same event with a
+ *                      fresh transmission id (and, after a rotation, a fresh
+ *                      certificate), so this is the only key under which two
+ *                      attempts are recognisably one event. NULL for a body
+ *                      with no id, and SQLite counts NULLs as distinct — an
+ *                      unidentifiable delivery is stored, never used to
+ *                      silence the next one.
+ *   id               — the PayPal-Transmission-Id header, kept as the
+ *                      primary key. Attacker-controllable over the tunnel,
+ *                      so a replayed or id-colliding delivery must never
+ *                      overwrite a stored row either.
+ */
 export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute({
     sql: `INSERT INTO webhook_events
-            (id, type, received_at, headers, raw_body, forwarded, attempts,
-             verification, delivery_origin, forward_block_reason,
-             processed_state, verification_webhook_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO NOTHING`,
+            ${INSERT_COLUMNS}
+          VALUES ${INSERT_PLACEHOLDERS}
+          ON CONFLICT(id) DO NOTHING
+          ON CONFLICT(payload_event_id) DO NOTHING`,
     args: eventInsertArgs(event),
   });
-  return result.rowsAffected > 0;
+  if (result.rowsAffected === 0) return false;
+
+  // Bounded storage for the one surface the internet can reach. Runs only
+  // when the row just written is itself prunable, so a verified delivery
+  // never pays for it.
+  if (
+    event.origin === "tunnel" &&
+    !RETAINED_VERIFICATIONS[event.verification ?? "unverified"]
+  ) {
+    await pruneUnauthenticatedTunnelEvents();
+  }
+  return true;
+}
+
+/**
+ * Drop the oldest tunnel deliveries that never reached a trustworthy verdict,
+ * keeping at most `limit`. Returns how many rows were removed.
+ *
+ * `limit` exists so the retention RULE can be tested at a handful of rows
+ * instead of at the shipped cap — the eviction order and the spared set are
+ * the same claims at any limit. Callers pass nothing;
+ * MAX_UNAUTHENTICATED_TUNNEL_EVENTS is the only value Studio ever runs with.
+ */
+export async function pruneUnauthenticatedTunnelEvents(
+  limit = MAX_UNAUTHENTICATED_TUNNEL_EVENTS,
+): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `DELETE FROM webhook_events
+           WHERE ${PRUNABLE}
+             AND id NOT IN (SELECT id FROM webhook_events
+                             WHERE ${PRUNABLE}
+                             ORDER BY received_at DESC
+                             LIMIT ?)`,
+    args: [limit],
+  });
+  return result.rowsAffected;
 }
 
 /** Return the most recent events, newest first (default 200). */

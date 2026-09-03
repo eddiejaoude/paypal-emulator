@@ -82,6 +82,15 @@ export interface PayPalRequestInit {
   basicAuth?: string;
   /** JSON payload, serialized automatically. */
   jsonBody?: unknown;
+  /**
+   * Pre-serialized JSON payload, sent verbatim with
+   * `Content-Type: application/json`. For requests whose bytes must survive
+   * unchanged — splicing a received webhook body into a verification call,
+   * where re-serialising from a parsed object would reorder keys and rewrite
+   * number and unicode escapes that the signature covers. Ignored when
+   * `jsonBody` is also given.
+   */
+  rawJsonBody?: string;
   /** Pre-encoded application/x-www-form-urlencoded payload (OAuth). */
   formBody?: string;
   headers?: Record<string, string>;
@@ -155,6 +164,9 @@ export async function paypalRequest<T = unknown>(
   if (init.jsonBody !== undefined) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(init.jsonBody);
+  } else if (init.rawJsonBody !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = init.rawJsonBody;
   } else if (init.formBody !== undefined) {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     body = init.formBody;

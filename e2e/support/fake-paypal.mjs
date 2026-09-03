@@ -17,7 +17,9 @@
  *
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
  *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
- *        exchange itself fails).
+ *        exchange itself fails) · INVALID (HTTP 400 — the verification
+ *        REQUEST is rejected) · HANG (never answers, so the caller's own
+ *        timeout is the only thing that ends the call).
  *
  * Studio only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
  * which is loopback-only and refused in live mode (see lib/env.ts).
@@ -97,6 +99,9 @@ createServer((req, res) => {
         transmission_id: payload.transmission_id,
         transmission_time: payload.transmission_time,
         eventId: payload.webhook_event?.id,
+        // The request BYTES, so a spec can prove Studio spliced the delivery
+        // it received in verbatim rather than re-serialising it.
+        raw,
         mode,
       });
 
@@ -112,6 +117,11 @@ createServer((req, res) => {
           debug_id: "fake-debug-id",
         });
       }
+      // A PayPal that accepts the request and then says nothing — the case
+      // that used to cost Studio 15s × 3 attempts plus backoff, i.e. far
+      // more than PayPal's own ~30s acknowledgement window. The socket is
+      // simply left open; whatever ends this call is the CALLER's budget.
+      if (mode === "HANG") return;
       return json(res, 200, {
         verification_status: mode === "FAILURE" ? "FAILURE" : "SUCCESS",
       });
