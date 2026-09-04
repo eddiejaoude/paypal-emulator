@@ -21,7 +21,8 @@ import {
 } from "./e2e/support/ports";
 
 /**
- * E2E suite — two Studio servers:
+ * E2E suite — 12 Studio servers, one per environment a spec needs. Ports are
+ * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts):
  *
  *   • port 3999 (project "chromium"): offline mode against a throwaway database
  *     (.studio-e2e), so the bulk of tests never touch the developer's real
@@ -76,11 +77,18 @@ import {
  *     renders is the same one, to the millisecond, on every run
  *     (e2e/support/frozen-clock.cjs).
  *
+ *   • ports 3986 / 3985 (project "cassette"): the record-then-replay pair.
+ *     Recording is sandbox-only and replay offline-only, so the one spec
+ *     needs both: it records against the sandbox project's fake on 3990,
+ *     copies the cassette file across as a developer would commit it, and
+ *     replays it on the offline server, which has its own data dir so the
+ *     copied cassette is the only thing it can answer from.
+ *
  * `next build` runs once as a pre-step (the `pretest` / `test:e2e:coverage` npm
  * scripts), not inside a webServer command: Playwright boots webServers before
  * globalSetup, so the build cannot live in globalSetup, and keeping it out of
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
- * the build (#73 §1.6). All ten Studio servers therefore share the one
+ * the build (#73 §1.6). All 12 Studio servers therefore share the one
  * pre-built .next and just wait for its BUILD_ID before `next start`.
  *
  * Tests share one stateful database per server and run in a single worker —

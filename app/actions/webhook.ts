@@ -100,14 +100,6 @@ export async function updateWebhookEndpointEvents(
 }
 
 /**
- * Delete a webhook endpoint from PayPal and remove it from the local cache.
- *
- * Guards:
- *  - Refuses to delete the currently-active tunnel webhook (would break live
- *    event delivery until the tunnel is restarted).
- *  - Swallows 404 from PayPal (endpoint already gone — still cleans up SQLite).
- */
-/**
  * Full detail (including the payload) for one webhook event. The event list
  * ships payload-free summaries to the client; the drawer fetches this on open,
  * so 200 full payloads are never serialised into the page at once.
@@ -121,6 +113,14 @@ export async function getWebhookEventDetail(
   return mockWebhookEvents.find((e) => e.id === id) ?? null;
 }
 
+/**
+ * Delete a webhook endpoint from PayPal and remove it from the local cache.
+ *
+ * Guards:
+ *  - Refuses to delete the currently-active tunnel webhook (would break live
+ *    event delivery until the tunnel is restarted).
+ *  - Swallows 404 from PayPal (endpoint already gone — still cleans up SQLite).
+ */
 export async function deleteWebhookEndpoint(
   id: string,
 ): Promise<DeleteWebhookResult> {
