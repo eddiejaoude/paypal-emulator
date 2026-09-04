@@ -72,7 +72,7 @@ test.describe("Trial cycles", () => {
     // the emulator enforces the same — create the parent product first.
     const productRes = await request.post(`${MOCK}/v1/catalogs/products`, {
       headers: await authed(request),
-      data: { name: "Team Product" },
+      data: { name: "Team Product", type: "SERVICE" },
     });
     expect(productRes.status()).toBe(201);
     const { id: productId } = (await productRes.json()) as { id: string };

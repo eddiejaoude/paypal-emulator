@@ -72,8 +72,8 @@ async function createPlan(
   price = "29.00",
 ): Promise<string> {
   const product = await call("POST", ["v1", "catalogs", "products"], {
-    name: "Studio Test Product",
     type: "SERVICE",
+    name: "Studio Test Product",
     category: "SOFTWARE",
   });
   expect(product.status).toBe(201);
@@ -479,16 +479,20 @@ describe("POST /v1/billing/plans", () => {
   it("refuses an under-specified plan, naming every missing field", async () => {
     const res = await call("POST", ["v1", "billing", "plans"], {});
     expect(res.status).toBe(400);
+    // Named in the order PayPal's own document lists them: the emulator
+    // validates a plan against openapi/billing_subscriptions_v1.json's
+    // `plan_request_POST.required`, so the order is the spec's, not ours.
     expect(details(res).map((d) => d.field)).toEqual([
-      "/product_id",
       "/name",
       "/billing_cycles",
       "/payment_preferences",
+      "/product_id",
     ]);
   });
 
   it("requires a sequence on every billing cycle", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Sequenced",
     });
     const res = await call("POST", ["v1", "billing", "plans"], {
@@ -498,7 +502,9 @@ describe("POST /v1/billing/plans", () => {
       billing_cycles: [{ tenure_type: "REGULAR" }],
     });
     expect(res.status).toBe(400);
-    expect(details(res)[0].field).toBe("/billing_cycles/@sequence==1/sequence");
+    expect(details(res).map((d) => d.field)).toContain(
+      "/billing_cycles/@sequence==1/sequence",
+    );
   });
 
   it("refuses a plan whose product does not exist", async () => {
@@ -506,7 +512,13 @@ describe("POST /v1/billing/plans", () => {
       product_id: "PROD-NOPE",
       name: "Orphan",
       payment_preferences: {},
-      billing_cycles: [{ sequence: 1, tenure_type: "REGULAR" }],
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+        },
+      ],
     });
     expect(res.status).toBe(422);
     expect(details(res)[0]).toMatchObject({
@@ -518,13 +530,20 @@ describe("POST /v1/billing/plans", () => {
 
   it("refuses billing cycles with no REGULAR cycle", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Trial only",
     });
     const res = await call("POST", ["v1", "billing", "plans"], {
       product_id: body(product).id,
       name: "Trial only",
       payment_preferences: {},
-      billing_cycles: [{ sequence: 1, tenure_type: "TRIAL" }],
+      billing_cycles: [
+        {
+          sequence: 1,
+          tenure_type: "TRIAL",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+        },
+      ],
     });
     expect(res.status).toBe(422);
     expect(details(res)[0]).toMatchObject({
@@ -535,6 +554,7 @@ describe("POST /v1/billing/plans", () => {
 
   it("stores the REGULAR cycle's price, interval and currency", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Yearly product",
     });
     const res = await call("POST", ["v1", "billing", "plans"], {
@@ -570,6 +590,7 @@ describe("POST /v1/billing/plans", () => {
 
   it("converts a TRIAL cycle's frequency into a trial length in days", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Trial product",
     });
     const res = await call("POST", ["v1", "billing", "plans"], {
@@ -608,6 +629,7 @@ describe("POST /v1/billing/plans", () => {
 
   it("mints its own id, honouring only Studio's reserved offline namespace", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       id: "PROD-OFFLINE-CATALOG",
       name: "Catalog product",
     });
@@ -650,8 +672,9 @@ describe("POST /v1/billing/plans", () => {
     expect(String(body(supplied).id)).toMatch(/^P-[A-Z0-9]{10}$/);
   });
 
-  it("falls back to MONTH for an interval unit it does not model", async () => {
+  it("refuses an interval unit PayPal does not define", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Odd interval",
     });
     const res = await call("POST", ["v1", "billing", "plans"], {
@@ -666,12 +689,15 @@ describe("POST /v1/billing/plans", () => {
         },
       ],
     });
-    expect(res.status).toBe(201);
-    const plans = await store.getSyncedPlans();
-    expect(plans.find((p) => p.id === body(res).id)).toMatchObject({
-      interval: "MONTH",
-      price: 0,
-      currency: "USD",
+    // `frequency.interval_unit` is an enum of DAY/WEEK/MONTH/YEAR in
+    // openapi/billing_subscriptions_v1.json, so sandbox refuses FORTNIGHT and
+    // so does the emulator — it no longer quietly bills such a plan monthly.
+    expect(res.status).toBe(400);
+    expect(details(res)[0]).toMatchObject({
+      field: "/billing_cycles/@sequence==1/frequency/interval_unit",
+      value: "FORTNIGHT",
+      location: "body",
+      issue: "INVALID_PARAMETER_VALUE",
     });
   });
 });
@@ -679,6 +705,7 @@ describe("POST /v1/billing/plans", () => {
 describe("GET /v1/billing/plans", () => {
   it("renders each plan's billing cycles, trial first", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Listed product",
     });
     const created = await call("POST", ["v1", "billing", "plans"], {
@@ -756,7 +783,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     expect(plans.find((p) => p.id === planId)?.price).toBe(39.5);
   });
 
-  it("refuses an empty schemes array and a non-numeric price", async () => {
+  it("refuses a missing schemes array and a non-numeric price", async () => {
     const planId = await createPlan();
     const empty = await call("POST", [
       "v1",
@@ -765,15 +792,27 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       planId,
       "update-pricing-schemes",
     ]);
-    expect(empty.status).toBe(422);
-    expect(issue(empty)).toBe("INVALID_PARAMETER_VALUE");
+    // `pricing_schemes` is required by
+    // openapi/billing_subscriptions_v1.json, so a bodyless call is refused
+    // before the handler sees it — with PayPal's 400, not the emulator's
+    // former 422.
+    expect(empty.status).toBe(400);
+    expect(details(empty)[0]).toMatchObject({
+      field: "/pricing_schemes",
+      location: "body",
+      issue: "MISSING_REQUIRED_PARAMETER",
+    });
 
     const negative = await call(
       "POST",
       ["v1", "billing", "plans", planId, "update-pricing-schemes"],
       {
+        // `billing_cycle_sequence` is required by PayPal's document, so it
+        // has to be here for the request to reach the handler's own rule:
+        // the money pattern accepts "-1.00", PayPal's runtime does not.
         pricing_schemes: [
           {
+            billing_cycle_sequence: 1,
             pricing_scheme: {
               fixed_price: { value: "-1.00", currency_code: "USD" },
             },
@@ -789,7 +828,16 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     const res = await call(
       "POST",
       ["v1", "billing", "plans", "P-GHOST", "update-pricing-schemes"],
-      { pricing_schemes: [] },
+      {
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: 1,
+            pricing_scheme: {
+              fixed_price: { value: "1.00", currency_code: "USD" },
+            },
+          },
+        ],
+      },
     );
     expect(res.status).toBe(404);
   });
@@ -935,6 +983,7 @@ describe("plan activate / deactivate", () => {
 describe("catalog products", () => {
   it("creates a product with PayPal's own defaults and lists it back", async () => {
     const res = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       name: "Listed service",
       description: "For the list test",
     });
@@ -954,25 +1003,39 @@ describe("catalog products", () => {
     expect(body(list).total_items).toBe(products.length);
   });
 
-  it("requires a name", async () => {
+  it("requires a name and a type", async () => {
     const res = await call("POST", ["v1", "catalogs", "products"], {});
-    expect(res.status).toBe(422);
-    expect(issue(res)).toBe("INVALID_PARAMETER_VALUE");
+    // `product_request_POST.required` is `["name", "type"]` in
+    // openapi/catalogs_products_v1.json — the emulator used to default the
+    // type to SERVICE and accept the request sandbox refuses.
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      ["/name", "MISSING_REQUIRED_PARAMETER"],
+      ["/type", "MISSING_REQUIRED_PARAMETER"],
+    ]);
   });
 
   it("enforces PayPal's 6–50 character bound on a supplied id", async () => {
     const short = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       id: "TINY",
       name: "Too short",
     });
-    expect(short.status).toBe(422);
-    expect(details(short)[0].description).toContain("6–50 characters");
+    expect(short.status).toBe(400);
+    expect(details(short)[0]).toMatchObject({
+      field: "/id",
+      value: "TINY",
+      location: "body",
+      issue: "INVALID_STRING_LENGTH",
+    });
 
     const long = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       id: "P".repeat(51),
       name: "Too long",
     });
-    expect(long.status).toBe(422);
+    expect(long.status).toBe(400);
+    expect(issue(long)).toBe("INVALID_STRING_LENGTH");
   });
 });
 
@@ -1036,10 +1099,27 @@ describe("webhook endpoint management", () => {
     }
   });
 
-  it("keeps the wildcard subscription when every event name is blank", async () => {
+  it("refuses an event type with no name", async () => {
     const res = await call("POST", ["v1", "notifications", "webhooks"], {
       url: "http://localhost:3000/hook",
       event_types: [{}],
+    });
+    // `event_type.required` is `["name"]` in
+    // openapi/notifications_webhooks_v1.json. The emulator used to read a
+    // nameless entry as the `*` wildcard, so an endpoint that sandbox refuses
+    // registered offline and then received nothing.
+    expect(res.status).toBe(400);
+    expect(details(res)[0]).toMatchObject({
+      field: "/event_types/0/name",
+      location: "body",
+      issue: "MISSING_REQUIRED_PARAMETER",
+    });
+  });
+
+  it("subscribes to every event when asked for the wildcard", async () => {
+    const res = await call("POST", ["v1", "notifications", "webhooks"], {
+      url: "http://localhost:3000/hook",
+      event_types: [{ name: "*" }],
     });
     expect(res.status).toBe(201);
     expect(body(res).event_types).toEqual([{ name: "*" }]);
