@@ -1,7 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
-import { at } from "@/tests/support/at";
 
 /**
  * The Webhooks page.
@@ -80,10 +79,16 @@ test.describe("Webhooks page", () => {
       // without scrolling sideways.
       const layout = await rows.evaluateAll((trs) =>
         trs.map((tr) => {
+          // Runs in the page, so no helper import is available here: the
+          // cells are read with an explicit check instead.
           const cells = tr.querySelectorAll("td");
+          const timestampCell = cells[4];
+          const resourceId = cells[1]?.firstElementChild as HTMLElement;
+          if (!timestampCell || !resourceId) {
+            throw new Error("a feed row is missing its cells");
+          }
           const timestamp = document.createRange();
-          timestamp.selectNodeContents(at(cells, 4));
-          const resourceId = at(cells, 1).firstElementChild as HTMLElement;
+          timestamp.selectNodeContents(timestampCell);
           const style = getComputedStyle(resourceId);
           return {
             height: Math.round(tr.getBoundingClientRect().height),
