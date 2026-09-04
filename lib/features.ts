@@ -143,6 +143,20 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Invoicing v2",
+    summary:
+      "Draft, update, send, part-pay, pay and cancel invoices against the emulator, with the next invoice number minted for you and INVOICING.INVOICE.CREATED / UPDATED / PAID / CANCELLED fired as production fires them.",
+    href: "/docs/invoicing",
+    area: "The offline emulator",
+  },
+  {
+    title: "Payouts v1",
+    summary:
+      "Create a payout batch and walk it through PENDING → PROCESSING → SUCCESS or DENIED, with per-item SUCCESS, FAILED, BLOCKED and UNCLAIMED outcomes selected by magic amounts and every PAYMENT.PAYOUTSBATCH.* / PAYMENT.PAYOUTS-ITEM.* event fired.",
+    href: "/docs/payouts",
+    area: "The offline emulator",
+  },
+  {
     title: "Seeded sample dataset",
     summary:
       "First run fills every page with a coherent dataset built to demonstrate each feature — magic-amount orders, a suspended subscriber, all three dispute outcomes — resettable from Settings.",

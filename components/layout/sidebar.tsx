@@ -308,6 +308,45 @@ function IconSettings() {
   );
 }
 
+function IconInvoices() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M3.5 1.5h9v13l-2-1.2-2 1.2-2-1.2-2 1.2V1.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M6 5h4M6 7.5h4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function IconPayouts() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M1.5 4.5h13v7h-13v-7Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="8" r="1.75" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M4 8h.01M12 8h.01"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function IconConnect() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -339,6 +378,8 @@ const NAV_ICONS: Record<NavKey, ReactNode> = {
   subscriptions: <IconSubscriptions />,
   customers: <IconCustomers />,
   disputes: <IconDisputes />,
+  invoices: <IconInvoices />,
+  payouts: <IconPayouts />,
   webhooks: <IconWebhooks />,
   requests: <IconRequests />,
   health: <IconHealth />,

@@ -18,7 +18,12 @@
 
 import { getMockPublicUrl } from "@/lib/env";
 import { canSubscriptionAction } from "@/lib/subscription-status";
-import type { SubscriptionStatus } from "@/types";
+import type {
+  Invoice,
+  PayoutBatch,
+  PayoutItem,
+  SubscriptionStatus,
+} from "@/types";
 
 export interface EmulatorResponse {
   status: number;
@@ -1725,5 +1730,482 @@ export function buildEventEnvelope(input: EventEnvelopeInput): WebhookEnvelope {
     summary,
     resource,
     links: [selfLink(href), selfLink(`${href}/resend`, "resend", "POST")],
+  };
+}
+
+// ─── Invoicing v2 ────────────────────────────────────────────────────────────
+
+/**
+ * The invoice statuses that still accept a payment. Both are "sent and
+ * unsettled": PARTIALLY_PAID differs from SENT only in how much is left.
+ * https://developer.paypal.com/docs/api/invoicing/v2/#definition-invoice_status
+ */
+const INVOICE_PAYABLE: Record<string, true> = {
+  SENT: true,
+  PARTIALLY_PAID: true,
+};
+
+/**
+ * Only a DRAFT has not gone out yet, so only a DRAFT can be sent. PayPal also
+ * documents SCHEDULED as sendable, but nothing in the Invoicing v2 API
+ * schedules an invoice — that is a dashboard action — so the emulator never
+ * puts one in that state and does not pretend to.
+ */
+const INVOICE_SENDABLE: Record<string, true> = { DRAFT: true };
+
+export interface InvoiceItemInput {
+  name: string;
+  quantity: number;
+  unitAmount: number;
+}
+
+export interface InvoicePaymentInput {
+  paymentId: string;
+  type: "PAYPAL" | "EXTERNAL";
+  method: string;
+  amount: number;
+  /** `payment_date` — a date with no time, as PayPal reports it. */
+  date: string;
+  note?: string;
+}
+
+export interface InvoiceInput {
+  id: string;
+  number: string;
+  status: string;
+  currency: string;
+  recipient: string;
+  recipientName?: string;
+  items: InvoiceItemInput[];
+  /** The invoice total — `amount.value` and the item total behind it. */
+  amount: number;
+  paidAmount: number;
+  payments: InvoicePaymentInput[];
+  note?: string;
+  /** `detail.invoice_date`, a date with no time. */
+  invoiceDate: string;
+  /** `detail.payment_term.due_date`, a date with no time. */
+  dueDate: string;
+  createTime: string;
+  updateTime?: string;
+  /** `detail.metadata.first_sent_time` — set once the invoice went out. */
+  firstSentTime?: string;
+  /** `detail.metadata.cancel_time` — set when the invoicer cancelled it. */
+  cancelTime?: string;
+}
+
+/**
+ * A STORED invoice as this builder's input.
+ *
+ * The REST handlers and the webhook engine both answer with an invoice, and
+ * both start from the same row, so the row → wire mapping is written once
+ * here. `first_sent_time` and `cancel_time` are derived rather than stored:
+ * an invoice that has left DRAFT went out, a CANCELLED one was cancelled, and
+ * the moment either happened is the row's own update time.
+ */
+export function invoiceWireInput(invoice: Invoice): InvoiceInput {
+  return {
+    id: invoice.id,
+    number: invoice.number,
+    status: invoice.status,
+    currency: invoice.currency,
+    recipient: invoice.recipient,
+    ...(invoice.recipientName ? { recipientName: invoice.recipientName } : {}),
+    items: invoice.items,
+    amount: invoice.amount,
+    paidAmount: invoice.paidAmount,
+    payments: invoice.payments.map((payment) => ({
+      paymentId: payment.id,
+      type: payment.type,
+      method: payment.method,
+      amount: payment.amount,
+      date: payment.date,
+      ...(payment.note ? { note: payment.note } : {}),
+    })),
+    ...(invoice.note ? { note: invoice.note } : {}),
+    invoiceDate: invoice.invoiceDate,
+    dueDate: invoice.dueDate,
+    createTime: invoice.createdAt,
+    updateTime: invoice.updatedAt,
+    ...(invoice.status === "DRAFT" ? {} : { firstSentTime: invoice.updatedAt }),
+    ...(invoice.status === "CANCELLED"
+      ? { cancelTime: invoice.updatedAt }
+      : {}),
+  };
+}
+
+/**
+ * The merchant identity every emulated invoice is issued by. Real PayPal
+ * copies the invoicer out of the account's own profile; offline there is no
+ * account, so this is Studio's stand-in — and it is stated once, here, rather
+ * than in each handler.
+ */
+const INVOICER_EMAIL = "merchant@business.example.com";
+const INVOICER_BUSINESS_NAME = "PayPal Studio Merchant";
+
+/**
+ * An Invoicing v2 invoice — the create 201, `GET /v2/invoicing/invoices/{id}`,
+ * each entry of the list, and the `resource` of every INVOICING.INVOICE.*
+ * event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/invoicing/v2/#invoices_get
+ * The invoice is keyed by `id` and carries its human-readable number down in
+ * `detail.invoice_number` — two different identifiers, exactly as in
+ * production, so an integration that reconciles on the number cannot get away
+ * with reading the id.
+ *
+ * `due_amount` is derived (amount − paid) rather than stored: PayPal
+ * documents it as read-only, and a second stored copy of a subtraction is a
+ * second thing to get wrong.
+ *
+ * The action links follow the state, like every other builder here: a DRAFT
+ * offers `send`, a SENT invoice offers `record-payment` and `cancel`, and a
+ * settled or cancelled one offers neither. `self` is PayPal's own relation
+ * name; the action relations are the action names PayPal gives the endpoints
+ * (https://developer.paypal.com/api/rest/responses/#hateoas-links).
+ */
+export function buildInvoice(input: InvoiceInput): Record<string, unknown> {
+  const {
+    id,
+    number,
+    status,
+    currency,
+    recipient,
+    recipientName,
+    items,
+    amount,
+    paidAmount,
+    payments,
+    note,
+    invoiceDate,
+    dueDate,
+    createTime,
+    updateTime = createTime,
+    firstSentTime,
+    cancelTime,
+  } = input;
+
+  const base = `${getMockPublicUrl()}/v2/invoicing/invoices/${id}`;
+  const links: Link[] = [selfLink(base)];
+  if (INVOICE_SENDABLE[status]) {
+    links.push(selfLink(`${base}/send`, "send", "POST"));
+  }
+  if (INVOICE_PAYABLE[status]) {
+    links.push(selfLink(`${base}/payments`, "record-payment", "POST"));
+    links.push(selfLink(`${base}/cancel`, "cancel", "POST"));
+  }
+
+  return {
+    id,
+    status,
+    detail: {
+      invoice_number: number,
+      invoice_date: invoiceDate,
+      currency_code: currency,
+      ...(note ? { note } : {}),
+      // DUE_ON_DATE_SPECIFIED is the term that MATCHES a stored due date;
+      // NET_30 would claim a term the emulator never computed.
+      payment_term: { term_type: "DUE_ON_DATE_SPECIFIED", due_date: dueDate },
+      metadata: {
+        create_time: createTime,
+        last_update_time: updateTime,
+        ...(firstSentTime ? { first_sent_time: firstSentTime } : {}),
+        ...(cancelTime ? { cancel_time: cancelTime } : {}),
+      },
+    },
+    invoicer: {
+      email_address: INVOICER_EMAIL,
+      business_name: INVOICER_BUSINESS_NAME,
+    },
+    primary_recipients: [
+      {
+        billing_info: {
+          email_address: recipient,
+          ...(recipientName ? { name: { full_name: recipientName } } : {}),
+        },
+      },
+    ],
+    items: items.map((item, index) => ({
+      // PayPal mints an item id; deriving it from the position keeps it
+      // stable across reads of the same invoice.
+      id: `ITEM-${index + 1}`,
+      name: item.name,
+      // A string, like PayPal's — `quantity` is not a number on the wire.
+      quantity: item.quantity.toFixed(0),
+      unit_amount: money(item.unitAmount, currency),
+      unit_of_measure: "QUANTITY",
+    })),
+    amount: {
+      ...money(amount, currency),
+      breakdown: { item_total: money(amount, currency) },
+    },
+    due_amount: money(Math.max(amount - paidAmount, 0), currency),
+    payments: {
+      paid_amount: money(paidAmount, currency),
+      transactions: payments.map((payment) => ({
+        payment_id: payment.paymentId,
+        type: payment.type,
+        method: payment.method,
+        payment_date: payment.date,
+        amount: money(payment.amount, currency),
+        ...(payment.note ? { note: payment.note } : {}),
+      })),
+    },
+    links,
+  };
+}
+
+// ─── Payouts v1 ──────────────────────────────────────────────────────────────
+
+/**
+ * PayPal's payouts fee: 2% of the amount, capped at $20 per item for a
+ * domestic PayPal-wallet payout. Populated only once a batch reaches
+ * PROCESSING — before that PayPal reports 0, which the batch builder honours.
+ * https://developer.paypal.com/docs/payouts/standard/reference/fees/
+ */
+export function payoutFee(amount: number): number {
+  return Math.min(Math.round(amount * 0.02 * 100) / 100, 20);
+}
+
+/** The item statuses that are still in flight, so `cancel` is offered. */
+const PAYOUT_ITEM_CANCELLABLE: Record<string, true> = { UNCLAIMED: true };
+
+export interface PayoutItemInput {
+  itemId: string;
+  batchId: string;
+  status: string;
+  amount: number;
+  currency: string;
+  receiver: string;
+  recipientType: string;
+  senderItemId: string;
+  note?: string;
+  /** Only once the item has been processed. */
+  transactionId?: string;
+  /** PayPal's own error name, for a FAILED / BLOCKED / RETURNED item. */
+  errorName?: string;
+  errorMessage?: string;
+  /** `time_processed` — absent while the item is still PENDING. */
+  timeProcessed?: string;
+}
+
+/**
+ * A Payouts v1 payout item — `GET /v1/payments/payouts-item/{id}`, each entry
+ * of a batch's `items[]`, the cancel 200, and the `resource` of every
+ * PAYMENT.PAYOUTS-ITEM.* event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#definition-payout_item
+ * Note the nesting PayPal actually uses: the SENDER's instruction sits in the
+ * `payout_item` sub-object, while the status, ids and fee are on the item
+ * itself. An emulator that flattened it would teach an integration to read
+ * `receiver` off the wrong level.
+ *
+ * `payout_item_fee` appears only once the item has been processed, matching
+ * PayPal's "initially, the fee is 0; the fee is populated after the item
+ * moves to the PENDING state" — offline the item is created PENDING with no
+ * fee and gains one when the batch processes it.
+ */
+export function buildPayoutItem(
+  input: PayoutItemInput,
+): Record<string, unknown> {
+  const {
+    itemId,
+    batchId,
+    status,
+    amount,
+    currency,
+    receiver,
+    recipientType,
+    senderItemId,
+    note,
+    transactionId,
+    errorName,
+    errorMessage,
+    timeProcessed,
+  } = input;
+
+  const base = getMockPublicUrl();
+  const links: Link[] = [
+    selfLink(`${base}/v1/payments/payouts-item/${itemId}`),
+  ];
+  if (PAYOUT_ITEM_CANCELLABLE[status]) {
+    links.push(
+      selfLink(
+        `${base}/v1/payments/payouts-item/${itemId}/cancel`,
+        "cancel",
+        "POST",
+      ),
+    );
+  }
+  links.push(selfLink(`${base}/v1/payments/payouts/${batchId}`, "batch"));
+
+  return {
+    payout_item_id: itemId,
+    payout_batch_id: batchId,
+    ...(transactionId ? { transaction_id: transactionId } : {}),
+    transaction_status: status,
+    ...(timeProcessed
+      ? {
+          payout_item_fee: money(payoutFee(amount), currency),
+          time_processed: timeProcessed,
+        }
+      : {}),
+    payout_item: {
+      recipient_type: recipientType,
+      amount: money(amount, currency),
+      ...(note ? { note } : {}),
+      receiver,
+      sender_item_id: senderItemId,
+    },
+    ...(errorName
+      ? {
+          errors: {
+            name: errorName,
+            message: errorMessage ?? errorName,
+            debug_id: debugId(),
+            information_link: informationLink(errorName).href,
+          },
+        }
+      : {}),
+    links,
+  };
+}
+
+/**
+ * A STORED payout item as this builder's input — written once, because an
+ * item appears on its own (`GET /payouts-item/{id}`, the cancel 200), inside
+ * its batch, and as the `resource` of every PAYMENT.PAYOUTS-ITEM.* event.
+ *
+ * `time_processed` is derived: PayPal reports it once the item has left
+ * PENDING, and the row's own update time is when that happened.
+ */
+export function payoutItemWireInput(item: PayoutItem): PayoutItemInput {
+  return {
+    itemId: item.id,
+    batchId: item.batchId,
+    status: item.status,
+    amount: item.amount,
+    currency: item.currency,
+    receiver: item.receiver,
+    recipientType: item.recipientType,
+    senderItemId: item.senderItemId,
+    ...(item.note ? { note: item.note } : {}),
+    ...(item.transactionId ? { transactionId: item.transactionId } : {}),
+    ...(item.errorName ? { errorName: item.errorName } : {}),
+    ...(item.status === "PENDING" ? {} : { timeProcessed: item.updatedAt }),
+  };
+}
+
+/**
+ * The batch as a whole. `PayoutBatchHeaderInput` (below) is the sender's
+ * header plus the PayPal-generated status; a batch READ is that plus its
+ * items, so it extends rather than restates it.
+ */
+export interface PayoutBatchInput extends PayoutBatchHeaderInput {
+  items: PayoutItemInput[];
+}
+
+/**
+ * A Payouts v1 batch — `GET /v1/payments/payouts/{id}` and the `resource` of
+ * every PAYMENT.PAYOUTSBATCH.* event.
+ *
+ * Field set: https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#definition-payout_batch
+ * `total_items` / `total_pages` are the paging figures PayPal reports beside
+ * the header; the emulator answers a batch in one page, so total_pages is 1
+ * whenever there is anything to page over.
+ */
+export function buildPayoutBatch(
+  input: PayoutBatchInput,
+): Record<string, unknown> {
+  const { items } = input;
+
+  return {
+    batch_header: buildPayoutBatchHeader(input),
+    total_items: items.length,
+    total_pages: items.length === 0 ? 0 : 1,
+    items: items.map(buildPayoutItem),
+    links: [
+      selfLink(`${getMockPublicUrl()}/v1/payments/payouts/${input.batchId}`),
+    ],
+  };
+}
+
+export interface PayoutBatchHeaderInput {
+  batchId: string;
+  status: string;
+  senderBatchId: string;
+  emailSubject?: string;
+  amount: number;
+  currency: string;
+  fees: number;
+  createTime: string;
+  completedTime?: string;
+}
+
+/**
+ * A STORED batch as the header builder's input — the create 201, a batch
+ * read, and the `resource` of every PAYMENT.PAYOUTSBATCH.* event all start
+ * from this row, so the mapping is written once.
+ */
+export function payoutBatchHeaderWireInput(
+  batch: PayoutBatch,
+): PayoutBatchHeaderInput {
+  return {
+    batchId: batch.id,
+    status: batch.status,
+    senderBatchId: batch.senderBatchId,
+    ...(batch.emailSubject ? { emailSubject: batch.emailSubject } : {}),
+    amount: batch.amount,
+    currency: batch.currency,
+    fees: batch.fees,
+    createTime: batch.createdAt,
+    ...(batch.completedAt ? { completedTime: batch.completedAt } : {}),
+  };
+}
+
+/**
+ * A Payouts v1 batch HEADER on its own — the create 201's whole body (PayPal
+ * answers the create with the header and a link, not with the items) and the
+ * header nested inside a batch read.
+ * https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#definition-payout_batch_header
+ */
+export function buildPayoutBatchHeader(
+  input: PayoutBatchHeaderInput,
+): Record<string, unknown> {
+  const {
+    batchId,
+    status,
+    senderBatchId,
+    emailSubject,
+    amount,
+    currency,
+    fees,
+    createTime,
+    completedTime,
+  } = input;
+
+  return {
+    payout_batch_id: batchId,
+    batch_status: status,
+    time_created: createTime,
+    ...(completedTime ? { time_completed: completedTime } : {}),
+    sender_batch_header: {
+      sender_batch_id: senderBatchId,
+      ...(emailSubject ? { email_subject: emailSubject } : {}),
+    },
+    amount: money(amount, currency),
+    fees: money(fees, currency),
+  };
+}
+
+/** The create 201: the batch header plus the link that reads it back. */
+export function buildPayoutCreated(
+  input: PayoutBatchHeaderInput,
+): Record<string, unknown> {
+  return {
+    batch_header: buildPayoutBatchHeader(input),
+    links: [
+      selfLink(`${getMockPublicUrl()}/v1/payments/payouts/${input.batchId}`),
+    ],
   };
 }

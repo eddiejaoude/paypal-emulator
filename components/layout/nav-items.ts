@@ -28,6 +28,8 @@ export type NavKey =
   | "subscriptions"
   | "customers"
   | "disputes"
+  | "invoices"
+  | "payouts"
   | "webhooks"
   | "requests"
   | "health"
@@ -47,7 +49,8 @@ export interface NavItem {
    * One lowercase letter, unique across the list, and never `g` itself —
    * `g g` would be a chord that opens its own prefix. Taken from the label
    * where that letter is free, otherwise from another letter of the word:
-   * Catalog is `a`, Customers is `u`, Subscriptions is `b` (billing).
+   * Catalog is `a`, Customers is `u`, Subscriptions is `b` (billing),
+   * Payouts is `y`.
    * `tests/unit/nav-items.test.ts` holds the rules.
    */
   shortcut: string;
@@ -125,6 +128,21 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/disputes",
     group: "Inspect",
     shortcut: "d",
+  },
+  {
+    key: "invoices",
+    label: "Invoices",
+    href: "/dashboard/invoices",
+    group: "Inspect",
+    shortcut: "i",
+  },
+  {
+    key: "payouts",
+    label: "Payouts",
+    href: "/dashboard/payouts",
+    group: "Inspect",
+    // `p` is Payments and `o` is Overview, so Payouts takes the `y`.
+    shortcut: "y",
   },
   {
     key: "webhooks",

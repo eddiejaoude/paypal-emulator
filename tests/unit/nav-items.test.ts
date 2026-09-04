@@ -48,6 +48,8 @@ describe("the shared nav list", () => {
       "Subscriptions",
       "Customers",
       "Disputes",
+      "Invoices",
+      "Payouts",
       "Webhooks",
       "API Requests",
     ]);
@@ -105,6 +107,8 @@ describe("the shared nav list", () => {
       subscriptions: true,
       customers: true,
       disputes: true,
+      invoices: true,
+      payouts: true,
       webhooks: true,
       requests: true,
       health: true,

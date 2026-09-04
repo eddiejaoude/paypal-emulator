@@ -455,6 +455,66 @@ export async function ensureSchema(db: Client): Promise<void> {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_disp_updated_at ON disputes (updated_at DESC)`,
 
+      // Invoices — offline-emulated Invoicing v2 records. `items` and
+      // `payments` are JSON arrays rather than child tables: nothing queries
+      // inside them (the list pages read the invoice's own columns, and the
+      // detail page reads one row), so a join table would buy nothing and
+      // cost the ordering guarantee PayPal's arrays carry.
+      `CREATE TABLE IF NOT EXISTS invoices (
+        id             TEXT PRIMARY KEY,
+        number         TEXT NOT NULL,
+        status         TEXT NOT NULL DEFAULT 'DRAFT',
+        currency       TEXT NOT NULL DEFAULT 'USD',
+        recipient      TEXT NOT NULL DEFAULT '',
+        recipient_name TEXT,
+        items          TEXT NOT NULL DEFAULT '[]',
+        amount         REAL NOT NULL DEFAULT 0,
+        paid_amount    REAL NOT NULL DEFAULT 0,
+        payments       TEXT NOT NULL DEFAULT '[]',
+        note           TEXT,
+        invoice_date   TEXT NOT NULL,
+        due_date       TEXT NOT NULL,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_inv_created_at ON invoices (created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_inv_recipient  ON invoices (recipient)`,
+
+      // Payout batches — offline-emulated Payouts v1 batch headers.
+      `CREATE TABLE IF NOT EXISTS payout_batches (
+        id              TEXT PRIMARY KEY,
+        status          TEXT NOT NULL DEFAULT 'PENDING',
+        sender_batch_id TEXT NOT NULL,
+        email_subject   TEXT,
+        amount          REAL NOT NULL DEFAULT 0,
+        currency        TEXT NOT NULL DEFAULT 'USD',
+        fees            REAL NOT NULL DEFAULT 0,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL,
+        completed_at    TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_pob_created_at ON payout_batches (created_at DESC)`,
+
+      // Payout items — a table of their own, not a JSON column on the batch:
+      // PayPal addresses one item directly (GET /v1/payments/payouts-item/{id}
+      // and its cancel), so an item has to be findable without its batch.
+      `CREATE TABLE IF NOT EXISTS payout_items (
+        id             TEXT PRIMARY KEY,
+        batch_id       TEXT NOT NULL,
+        status         TEXT NOT NULL DEFAULT 'PENDING',
+        amount         REAL NOT NULL DEFAULT 0,
+        currency       TEXT NOT NULL DEFAULT 'USD',
+        receiver       TEXT NOT NULL DEFAULT '',
+        recipient_type TEXT NOT NULL DEFAULT 'EMAIL',
+        sender_item_id TEXT NOT NULL DEFAULT '',
+        note           TEXT,
+        transaction_id TEXT,
+        error_name     TEXT,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_poi_batch_id ON payout_items (batch_id)`,
+
       // Recorded API requests — everything proxied through /api/paypal
       `CREATE TABLE IF NOT EXISTS api_logs (
         id               TEXT PRIMARY KEY,

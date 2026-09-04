@@ -226,6 +226,81 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
     critical: true,
     simulatable: true,
   },
+  {
+    type: WEBHOOK_EVENTS.INVOICE_CREATED,
+    description: "Invoice drafted — record it before it is sent",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.INVOICE_UPDATED,
+    description: "Invoice rewritten — re-read the amount before chasing it",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.INVOICE_PAID,
+    description:
+      "Invoice paid or PARTIALLY paid — read due_amount, never assume settled",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.INVOICE_CANCELLED,
+    description: "Invoice withdrawn — stop chasing it",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTSBATCH_PROCESSING,
+    description: "Payout batch accepted and moving — do not pay twice",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTSBATCH_SUCCESS,
+    description:
+      "Batch finished — check each ITEM; success does not mean all paid",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTSBATCH_DENIED,
+    description: "Batch refused outright — nothing was paid, retry nothing",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTS_ITEM_SUCCEEDED,
+    description: "Payout landed — credit the recipient's ledger",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTS_ITEM_FAILED,
+    description: "Payout failed — the money stayed with you; re-pay it",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTS_ITEM_UNCLAIMED,
+    description:
+      "Recipient has no PayPal account yet — 30 days to claim, then returned",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTS_ITEM_BLOCKED,
+    description: "PayPal blocked this payout — do not retry it blindly",
+    critical: false,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.PAYOUTS_ITEM_CANCELED,
+    description: "Unclaimed payout cancelled — the money came back to you",
+    critical: false,
+    simulatable: true,
+  },
 ];
 
 /**

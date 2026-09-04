@@ -1,0 +1,132 @@
+export const metadata = {
+  title: "Invoicing",
+  description:
+    "Invoicing v2 emulated offline: draft, send, part-pay, pay and cancel, with the documented INVOICING.INVOICE.* webhooks.",
+};
+
+# Invoicing
+
+Studio emulates [PayPal Invoicing v2](https://developer.paypal.com/docs/api/invoicing/v2/)
+offline, at `/api/mock/v2/invoicing`. Invoicing is the API where the states
+that matter are reached by API calls rather than by a buyer clicking
+something — a draft nobody has seen, an invoice sent and unpaid, a deposit
+against a big job, a cancellation — so every one of them is one request away.
+
+Invoices live only in the offline database. Studio's sync does not mirror
+PayPal's Invoicing API, so the Invoices page and these endpoints are offline
+features, and the dashboard says so rather than showing an empty table in
+sandbox mode.
+
+## The lifecycle
+
+```
+DRAFT ──send──▶ SENT ──record payment──▶ PARTIALLY_PAID ──record payment──▶ PAID
+                 │
+                 └──cancel──▶ CANCELLED
+```
+
+A **draft** is not billed to anybody. That distinction is the one integrations
+get wrong, so the emulator refuses to collapse it: `send` is what puts an
+invoice in front of a recipient, and only a `DRAFT` can be sent.
+
+PayPal also documents `SCHEDULED`, `MARKED_AS_PAID` and a dozen more statuses.
+Nothing in the v2 API reaches them — they are dashboard actions — so Studio
+never puts an invoice in one instead of inventing a transition production does
+not offer.
+
+## Endpoints
+
+| Method | Path                                           | What it does                                                             |
+| ------ | ---------------------------------------------- | ------------------------------------------------------------------------ |
+| POST   | `/v2/invoicing/generate-next-invoice-number`   | `200` with the next `invoice_number`, so you need no counter of your own |
+| POST   | `/v2/invoicing/invoices`                       | `201` with a `DRAFT` invoice; fires `INVOICING.INVOICE.CREATED`          |
+| GET    | `/v2/invoicing/invoices`                       | `200` list, honouring `page`, `page_size` and `total_required`           |
+| GET    | `/v2/invoicing/invoices/{id}`                  | `200` with the invoice                                                   |
+| PUT    | `/v2/invoicing/invoices/{id}`                  | Fully update a `DRAFT`; fires `INVOICING.INVOICE.UPDATED`                |
+| POST   | `/v2/invoicing/invoices/{id}/send`             | `200` with a **link**, not the invoice — PayPal's documented body        |
+| POST   | `/v2/invoicing/invoices/{id}/payments`         | `200` with `{ payment_id }`; fires `INVOICING.INVOICE.PAID`              |
+| POST   | `/v2/invoicing/invoices/{id}/cancel`           | `204`, no body; fires `INVOICING.INVOICE.CANCELLED`                      |
+| POST   | `/v2/invoicing/invoices/{id}/generate-qr-code` | Validates the documented `qr_config`, then refuses — see below           |
+
+Two response shapes are worth reading twice, because they are the ones an
+integration built against a friendlier mock gets wrong against sandbox:
+
+- **`send` answers with a single link object**, `{ href, rel, method }` — not
+  the invoice.
+- **`payments` answers with `{ payment_id }`** — again not the invoice. Read
+  the invoice back if you need its new status.
+
+## An invoice, end to end
+
+```bash
+BASE=http://localhost:2999/api/mock
+TOKEN=$(curl -s -X POST $BASE/v1/oauth2/token \
+  -u "any:any" -d grant_type=client_credentials | jq -r .access_token)
+
+# 1. What number comes next?
+curl -s -X POST $BASE/v2/invoicing/generate-next-invoice-number \
+  -H "Authorization: Bearer $TOKEN"
+
+# 2. Draft it
+INVOICE=$(curl -s -X POST $BASE/v2/invoicing/invoices \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "detail": { "currency_code": "USD" },
+    "primary_recipients": [
+      { "billing_info": { "email_address": "client@example.com" } }
+    ],
+    "items": [
+      { "name": "Support plan", "quantity": "1",
+        "unit_amount": { "currency_code": "USD", "value": "480.00" } }
+    ]
+  }' | jq -r .id)
+
+# 3. Send it, then take a deposit
+curl -s -X POST $BASE/v2/invoicing/invoices/$INVOICE/send \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -X POST $BASE/v2/invoicing/invoices/$INVOICE/payments \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "method": "BANK_TRANSFER", "amount": { "value": "200.00" } }'
+```
+
+After the deposit the invoice reads `PARTIALLY_PAID` with a `due_amount` of
+`280.00`, and your handler has had one `INVOICING.INVOICE.PAID`.
+
+## The webhook to get right
+
+`INVOICING.INVOICE.PAID` fires for a **partial** payment too — PayPal's own
+trigger wording is "an invoice is paid, partially paid, or payment is made and
+is pending". A handler that treats it as "settled" will mark a job complete on
+a deposit. Read `due_amount`, or compare `payments.paid_amount` with
+`amount.value`.
+
+The other events are `INVOICING.INVOICE.CREATED`, `.UPDATED` and `.CANCELLED`.
+There is deliberately no "sent" event: PayPal emails the recipient, and no
+webhook announces it.
+
+## Validation
+
+A malformed create is refused before anything is stored, with PayPal's
+`400 INVALID_REQUEST` and one `details[]` entry per problem — a missing
+currency, an empty `items`, a recipient with no email address, an amount that
+is not a two-decimal numeric string. A payment over the balance still due is
+refused with a `422`, because PayPal documents that it "cannot exceed the
+amount due"; accepting it offline would let you over-collect and then fail in
+sandbox.
+
+## The QR code
+
+`generate-qr-code` returns **PNG bytes** at PayPal. Studio's emulator answers
+JSON only and ships no QR encoder, so rather than return an image that is not
+a scannable code it validates your `qr_config` (the documented 150–500 pixel
+bounds and the `pay` / `details` action) and then answers `501` with a
+`STUDIO_BINARY_RESPONSE_UNSUPPORTED` body and a link to the invoice. Your
+request shape is still checked; the image is not simulated.
+
+## In the dashboard
+
+[Invoices](/dashboard/invoices) lists every invoice with the one action its
+status allows — send a draft, record a payment, cancel a sent invoice — and
+each row opens onto the invoice's line items and the payments recorded against
+it. Every button drives the same handler as the REST call above, so the two
+can never disagree.

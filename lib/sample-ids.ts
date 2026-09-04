@@ -172,6 +172,92 @@ export const SAMPLE_DISPUTES = {
 } as const;
 
 /**
+ * The id prefix every seeded invoice carries. Same rule as the dispute
+ * prefix: it is the marker that tells a sample row from an invoice the
+ * developer's own integration created (lib/sample-freshness.ts).
+ */
+export const SAMPLE_INVOICE_ID_PREFIX = "INV2-SAMPLE-";
+
+/** Sample invoices — one per status the Invoices page can show. */
+export const SAMPLE_INVOICES = {
+  /** DRAFT — never sent, so the live Send button has something to press. */
+  draft: `${SAMPLE_INVOICE_ID_PREFIX}0001`,
+  /** SENT — awaiting payment, so Record payment and Cancel are both live. */
+  sent: `${SAMPLE_INVOICE_ID_PREFIX}0002`,
+  /** PARTIALLY_PAID — a deposit landed and a balance remains. */
+  partiallyPaid: `${SAMPLE_INVOICE_ID_PREFIX}0003`,
+  /** PAID — settled in full. */
+  paid: `${SAMPLE_INVOICE_ID_PREFIX}0004`,
+  /** CANCELLED — sent and then withdrawn. */
+  cancelled: `${SAMPLE_INVOICE_ID_PREFIX}0005`,
+} as const;
+
+/** The invoice NUMBERS the samples carry — separate from their ids. */
+export const SAMPLE_INVOICE_NUMBERS = {
+  draft: "INV-0001",
+  sent: "INV-0002",
+  partiallyPaid: "INV-0003",
+  paid: "INV-0004",
+  cancelled: "INV-0005",
+} as const;
+
+/** The id prefix every seeded payout batch and item carries. */
+export const SAMPLE_PAYOUT_ID_PREFIX = "PAYOUT-SAMPLE-";
+
+/** Sample payout batches — one per batch status the Payouts page can show. */
+export const SAMPLE_PAYOUT_BATCHES = {
+  /** PENDING — the live "Process batch" time-travel button. */
+  pending: `${SAMPLE_PAYOUT_ID_PREFIX}01`,
+  /** PROCESSING — the live "Complete batch" button. */
+  processing: `${SAMPLE_PAYOUT_ID_PREFIX}02`,
+  /** SUCCESS, with one succeeded item and one left UNCLAIMED to cancel. */
+  success: `${SAMPLE_PAYOUT_ID_PREFIX}03`,
+  /** DENIED — refused by PayPal's preliminary checks; nothing processed. */
+  denied: `${SAMPLE_PAYOUT_ID_PREFIX}04`,
+} as const;
+
+/**
+ * Sample payout items. Named for the state each one demonstrates; the ids
+ * carry the batch's own suffix so an item is traceable to its batch by eye,
+ * the same way `CAP-<order suffix>` is.
+ */
+export const SAMPLE_PAYOUT_ITEMS = {
+  pendingFirst: `${SAMPLE_PAYOUT_ID_PREFIX}01-1`,
+  processingFirst: `${SAMPLE_PAYOUT_ID_PREFIX}02-1`,
+  succeeded: `${SAMPLE_PAYOUT_ID_PREFIX}03-1`,
+  unclaimed: `${SAMPLE_PAYOUT_ID_PREFIX}03-2`,
+  denied: `${SAMPLE_PAYOUT_ID_PREFIX}04-1`,
+} as const;
+
+/** The payment ids recorded against the sample invoices. */
+export const SAMPLE_INVOICE_PAYMENTS = {
+  deposit: "INVPAY-SAMPLE01",
+  settled: "INVPAY-SAMPLE02",
+} as const;
+
+/** The SENDER's own batch ids — the 30-day duplicate key, not PayPal's id. */
+export const SAMPLE_PAYOUT_SENDER_BATCH_IDS = {
+  pending: "batch-sample-pending",
+  processing: "batch-sample-processing",
+  success: "batch-sample-success",
+  denied: "batch-sample-denied",
+} as const;
+
+/** The sender's own item ids, which an accounting system reconciles on. */
+export const SAMPLE_PAYOUT_SENDER_ITEM_IDS = {
+  pendingFirst: "item-sample-pending-1",
+  processingFirst: "item-sample-processing-1",
+  succeeded: "item-sample-success-1",
+  unclaimed: "item-sample-success-2",
+  denied: "item-sample-denied-1",
+} as const;
+
+/** PayPal's transaction id on the one sample payout item that landed. */
+export const SAMPLE_PAYOUT_TRANSACTIONS = {
+  succeeded: "0FJ44851PS3538047",
+} as const;
+
+/**
  * The sample buyers. A dispute, a webhook and a payment that name the same
  * person have to spell the address identically — the Customers page groups on
  * it, so a typo would split one buyer into two.

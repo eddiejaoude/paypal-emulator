@@ -39,19 +39,31 @@ import {
   buildCapture,
   buildDispute,
   buildEventEnvelope,
+  buildInvoice,
   buildOrder,
+  buildPayoutBatchHeader,
+  buildPayoutItem,
   buildRefund,
   buildSale,
   buildSaleRefund,
   buildSubscription,
   captureIdFor,
+  invoiceWireInput,
+  payoutBatchHeaderWireInput,
+  payoutItemWireInput,
   refundIdFor,
   saleIdFor,
   saleRefundIdFor,
   type WebhookEnvelope,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber, SubscriptionOverrides } from "@/types";
+import type {
+  Invoice,
+  PayoutBatch,
+  PayoutItem,
+  Subscriber,
+  SubscriptionOverrides,
+} from "@/types";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
 
@@ -62,7 +74,7 @@ import type { Subscriber, SubscriptionOverrides } from "@/types";
  */
 export interface EmulatorResource {
   id: string;
-  type: "order" | "subscription";
+  type: "order" | "subscription" | "invoice" | "payout-batch" | "payout-item";
   /**
    * The order's real intent, when the resource IS an Orders v2 order. Absent
    * for reporting transactions — they have none — so payload builders must
@@ -128,6 +140,17 @@ export interface EmulatorResource {
    * like production, so the caller must name the sale it is reversing.
    */
   saleId?: string;
+  /**
+   * The invoice an INVOICING.INVOICE.* event reports. Passed WHOLE rather
+   * than as a handful of fields: an invoice's payload is its items, its
+   * payments and its running paid total, and re-deriving those here would be
+   * a second, drifting definition of the row the handler already wrote.
+   */
+  invoice?: Invoice;
+  /** The batch a PAYMENT.PAYOUTSBATCH.* event reports, whole (same reason). */
+  payoutBatch?: PayoutBatch;
+  /** The item a PAYMENT.PAYOUTS-ITEM.* event reports, whole (same reason). */
+  payoutItem?: PayoutItem;
 }
 
 // ─── Payload builders ───────────────────────────────────────────────────────────
@@ -246,6 +269,99 @@ export function buildResourcePayload(
           customer,
           createTime: now,
         }),
+    };
+  }
+
+  // ── Invoicing v2 ─────────────────────────────────────────────────────────
+  //
+  // The resource is the invoice itself. When one was handed over (every event
+  // the Invoicing handlers fire) it is used verbatim; a one-off event fired
+  // from the Test Lab with no invoice on file gets a minimal, single-item
+  // stand-in whose status matches the event name — an INVOICING.INVOICE.PAID
+  // carrying an unpaid invoice would teach a handler the opposite of the
+  // truth.
+  if (eventType.startsWith("INVOICING.INVOICE.")) {
+    const status = eventType.endsWith(".PAID")
+      ? "PAID"
+      : eventType.endsWith(".CANCELLED")
+        ? "CANCELLED"
+        : (resource?.invoice?.status ?? "DRAFT");
+    const invoice: Invoice = resource?.invoice ?? {
+      id,
+      number: "INV-0000",
+      status,
+      currency,
+      recipient: customer,
+      items: [{ name: "Consulting", quantity: 1, unitAmount: amount }],
+      amount,
+      paidAmount: status === "PAID" ? amount : 0,
+      payments: [],
+      invoiceDate: now.slice(0, 10),
+      dueDate: new Date(Date.now() + DEFAULT_CYCLE_MS)
+        .toISOString()
+        .slice(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    return {
+      // PayPal's own `resource_type` for an invoicing delivery is the plural
+      // "invoices", not the resource's singular name.
+      resourceType: "invoices",
+      // The event name states the status it reports, so a stand-in built for
+      // a one-off INVOICING.INVOICE.PAID is PAID. A stored invoice keeps its
+      // own status: the handler that fired the event had already written it.
+      payload: buildInvoice({ ...invoiceWireInput(invoice), status }),
+    };
+  }
+
+  // ── Payouts v1: the batch ────────────────────────────────────────────────
+  //
+  // PayPal states outright that "the PAYOUTSBATCH webhooks do not contain
+  // item-related information" — the resource is the batch HEADER alone, and a
+  // handler is told to follow the links for the items. The emulator sends
+  // exactly that, so an integration cannot accidentally build on items it
+  // will not receive in production.
+  if (eventType.startsWith("PAYMENT.PAYOUTSBATCH.")) {
+    const status = eventType.slice("PAYMENT.PAYOUTSBATCH.".length);
+    const terminal = status === "SUCCESS" || status === "DENIED";
+    const batch: PayoutBatch = resource?.payoutBatch ?? {
+      id,
+      status: "PENDING",
+      senderBatchId: `BATCH-MOCK-${Date.now()}`,
+      amount,
+      currency,
+      fees: 0,
+      items: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    return {
+      resourceType: "payouts",
+      payload: buildPayoutBatchHeader({
+        ...payoutBatchHeaderWireInput(batch),
+        status,
+        ...(terminal ? { completedTime: batch.completedAt ?? now } : {}),
+      }),
+    };
+  }
+
+  // ── Payouts v1: one item ─────────────────────────────────────────────────
+  if (eventType.startsWith("PAYMENT.PAYOUTS-ITEM.")) {
+    const item: PayoutItem = resource?.payoutItem ?? {
+      id,
+      batchId: `PAYOUT-MOCK-${Date.now()}`,
+      status: "SUCCESS",
+      amount,
+      currency,
+      receiver: customer,
+      recipientType: "EMAIL",
+      senderItemId: "ITEM-MOCK",
+      createdAt: now,
+      updatedAt: now,
+    };
+    return {
+      resourceType: "payouts_item",
+      payload: buildPayoutItem(payoutItemWireInput(item)),
     };
   }
 

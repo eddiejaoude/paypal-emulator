@@ -1,0 +1,371 @@
+/**
+ * Invoicing v2 — the lifecycle and the response shapes PayPal documents.
+ *
+ * Driven through `handleEmulatorRequest` exactly as an HTTP client reaches it,
+ * against a real SQLite file with the real store underneath, because the
+ * things worth pinning here are stateful: a draft cannot be paid, a payment
+ * cannot exceed the balance, and the paid total has to agree with the
+ * payments list it was derived from.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
+import type * as AuthModule from "@/lib/emulator/auth";
+import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as InvoiceStoreModule from "@/lib/invoice-store";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
+
+tempDataDir("invoicing", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+let handlers: typeof HandlersModule;
+let store: typeof InvoiceStoreModule;
+let token: string;
+
+beforeAll(async () => {
+  handlers = await import("@/lib/emulator/handlers");
+  store = await import("@/lib/invoice-store");
+  const auth: typeof AuthModule = await import("@/lib/emulator/auth");
+  token = auth.issueToken().accessToken;
+});
+
+function call(
+  method: string,
+  segments: string[],
+  payload: Record<string, unknown> = {},
+  query = new URLSearchParams(),
+): Promise<EmulatorResponse> {
+  return handlers.handleEmulatorRequest(method, segments, payload, query, {
+    headers: new Headers({ authorization: `Bearer ${token}` }),
+  });
+}
+
+function body(res: EmulatorResponse): Record<string, unknown> {
+  return (res.body ?? {}) as Record<string, unknown>;
+}
+
+function rels(res: EmulatorResponse): string[] {
+  return ((body(res).links ?? []) as Array<{ rel: string }>).map((l) => l.rel);
+}
+
+/** A minimal valid create body — the one every case starts from. */
+function createBody(overrides: Record<string, unknown> = {}) {
+  return {
+    detail: { currency_code: "USD" },
+    primary_recipients: [
+      { billing_info: { email_address: "client@example.com" } },
+    ],
+    items: [
+      {
+        name: "Support plan",
+        quantity: "2",
+        unit_amount: { currency_code: "USD", value: "240.00" },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+async function draft(overrides: Record<string, unknown> = {}): Promise<string> {
+  const created = await call(
+    "POST",
+    ["v2", "invoicing", "invoices"],
+    createBody(overrides),
+  );
+  expect(created.status).toBe(201);
+  return String(body(created).id);
+}
+
+describe("POST /v2/invoicing/invoices", () => {
+  it("creates a DRAFT with the documented shape and a send link", async () => {
+    const created = await call(
+      "POST",
+      ["v2", "invoicing", "invoices"],
+      createBody(),
+    );
+    expect(created.status).toBe(201);
+    const invoice = body(created);
+
+    expect(String(invoice.id)).toMatch(/^INV2-/);
+    expect(invoice.status).toBe("DRAFT");
+    // The number is a SEPARATE identifier from the id, as in production.
+    const detail = invoice.detail as Record<string, unknown>;
+    expect(String(detail.invoice_number)).toMatch(/^INV-\d{4}$/);
+    expect(detail.currency_code).toBe("USD");
+    expect(detail.payment_term).toMatchObject({
+      term_type: "DUE_ON_DATE_SPECIFIED",
+    });
+    // The total is derived from quantity × unit amount, not taken on trust.
+    expect(invoice.amount).toMatchObject({
+      currency_code: "USD",
+      value: "480.00",
+      breakdown: { item_total: { value: "480.00" } },
+    });
+    expect(invoice.due_amount).toEqual({
+      currency_code: "USD",
+      value: "480.00",
+    });
+    // A draft can only be sent — no record-payment, no cancel.
+    expect(rels(created)).toEqual(["self", "send"]);
+  });
+
+  it("refuses an under-specified invoice with one detail per problem", async () => {
+    const invalid = await call("POST", ["v2", "invoicing", "invoices"], {});
+    expect(invalid.status).toBe(400);
+    const fields = (
+      body(invalid).details as Array<{ field: string; issue: string }>
+    ).map((d) => d.field);
+    expect(body(invalid).name).toBe("INVALID_REQUEST");
+    expect(fields).toContain("/detail/currency_code");
+    expect(fields).toContain("/items");
+    expect(fields).toContain("/primary_recipients");
+  });
+
+  it("hands out the next number, and honours one the caller chose", async () => {
+    const generated = await call("POST", [
+      "v2",
+      "invoicing",
+      "generate-next-invoice-number",
+    ]);
+    expect(generated.status).toBe(200);
+    const next = String(body(generated).invoice_number);
+    expect(next).toMatch(/^INV-\d{4}$/);
+
+    const id = await draft({
+      detail: { currency_code: "USD", invoice_number: "PO-42" },
+    });
+    const read = await call("GET", ["v2", "invoicing", "invoices", id]);
+    expect((body(read).detail as Record<string, unknown>).invoice_number).toBe(
+      "PO-42",
+    );
+  });
+});
+
+describe("the invoice lifecycle", () => {
+  it("sends, part-pays, then fully pays — and keeps the totals honest", async () => {
+    const id = await draft();
+
+    // Send answers with a single LINK object, not the invoice.
+    const sent = await call("POST", [
+      "v2",
+      "invoicing",
+      "invoices",
+      id,
+      "send",
+    ]);
+    expect(sent.status).toBe(200);
+    expect(body(sent)).toMatchObject({ rel: "self", method: "GET" });
+    expect(String(body(sent).href)).toContain(`/v2/invoicing/invoices/${id}`);
+
+    // A sent invoice offers payment and cancellation instead of send.
+    const afterSend = await call("GET", ["v2", "invoicing", "invoices", id]);
+    expect(body(afterSend).status).toBe("SENT");
+    expect(rels(afterSend)).toEqual(["self", "record-payment", "cancel"]);
+
+    // Record payment answers with a payment REFERENCE, not the invoice.
+    const partial = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      { method: "BANK_TRANSFER", amount: { value: "200.00" } },
+    );
+    expect(partial.status).toBe(200);
+    expect(Object.keys(body(partial))).toEqual(["payment_id"]);
+
+    const partlyPaid = await call("GET", ["v2", "invoicing", "invoices", id]);
+    expect(body(partlyPaid).status).toBe("PARTIALLY_PAID");
+    expect(body(partlyPaid).due_amount).toEqual({
+      currency_code: "USD",
+      value: "280.00",
+    });
+    const payments = body(partlyPaid).payments as {
+      paid_amount: { value: string };
+      transactions: Array<Record<string, unknown>>;
+    };
+    expect(payments.paid_amount.value).toBe("200.00");
+    expect(payments.transactions).toHaveLength(1);
+    expect(payments.transactions[0]).toMatchObject({
+      type: "EXTERNAL",
+      method: "BANK_TRANSFER",
+      amount: { value: "200.00" },
+    });
+
+    // No amount means "the rest of it", exactly as documented.
+    const rest = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      {
+        method: "PAYPAL",
+        type: "PAYPAL",
+      },
+    );
+    expect(rest.status).toBe(200);
+
+    const paid = await call("GET", ["v2", "invoicing", "invoices", id]);
+    expect(body(paid).status).toBe("PAID");
+    expect(body(paid).due_amount).toEqual({
+      currency_code: "USD",
+      value: "0.00",
+    });
+    // Settled: no action links left.
+    expect(rels(paid)).toEqual(["self"]);
+    // The stored total agrees with the payments it was derived from.
+    const row = await store.getInvoiceById(id);
+    expect(row?.paidAmount).toBe(480);
+    expect(row?.payments.reduce((sum, p) => sum + p.amount, 0)).toBe(480);
+  });
+
+  it("refuses a payment bigger than the balance still due", async () => {
+    const id = await draft();
+    await call("POST", ["v2", "invoicing", "invoices", id, "send"]);
+
+    const over = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      { method: "CASH", amount: { value: "600.00" } },
+    );
+    expect(over.status).toBe(422);
+    expect(
+      (over.body as { details: Array<{ issue: string }> }).details[0].issue,
+    ).toBe("PAYMENT_EXCEEDS_DUE_AMOUNT");
+    // Nothing was recorded.
+    expect((await store.getInvoiceById(id))?.paidAmount).toBe(0);
+  });
+
+  it("refuses to pay or cancel a draft, and to send a sent invoice", async () => {
+    const id = await draft();
+
+    const payDraft = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      { method: "CASH" },
+    );
+    expect(payDraft.status).toBe(422);
+    const cancelDraft = await call("POST", [
+      "v2",
+      "invoicing",
+      "invoices",
+      id,
+      "cancel",
+    ]);
+    expect(cancelDraft.status).toBe(422);
+
+    await call("POST", ["v2", "invoicing", "invoices", id, "send"]);
+    const sendAgain = await call("POST", [
+      "v2",
+      "invoicing",
+      "invoices",
+      id,
+      "send",
+    ]);
+    expect(sendAgain.status).toBe(422);
+  });
+
+  it("cancels a sent invoice with 204 and no body", async () => {
+    const id = await draft();
+    await call("POST", ["v2", "invoicing", "invoices", id, "send"]);
+
+    const cancelled = await call("POST", [
+      "v2",
+      "invoicing",
+      "invoices",
+      id,
+      "cancel",
+    ]);
+    expect(cancelled.status).toBe(204);
+    expect(cancelled.body).toBeNull();
+
+    const read = await call("GET", ["v2", "invoicing", "invoices", id]);
+    expect(body(read).status).toBe("CANCELLED");
+    expect(rels(read)).toEqual(["self"]);
+    // The audit metadata records WHEN it was cancelled.
+    const detail = body(read).detail as { metadata: Record<string, unknown> };
+    expect(detail.metadata.cancel_time).toBeTruthy();
+  });
+
+  it("updates a DRAFT only, and re-derives its total", async () => {
+    const id = await draft();
+    const updated = await call(
+      "PUT",
+      ["v2", "invoicing", "invoices", id],
+      createBody({
+        items: [
+          {
+            name: "Support plan",
+            quantity: "1",
+            unit_amount: { currency_code: "USD", value: "99.50" },
+          },
+        ],
+      }),
+    );
+    expect(updated.status).toBe(200);
+    expect(body(updated).amount).toMatchObject({ value: "99.50" });
+
+    await call("POST", ["v2", "invoicing", "invoices", id, "send"]);
+    const afterSend = await call(
+      "PUT",
+      ["v2", "invoicing", "invoices", id],
+      createBody(),
+    );
+    expect(afterSend.status).toBe(422);
+  });
+});
+
+describe("GET /v2/invoicing/invoices", () => {
+  it("pages, and reports the totals only when they are asked for", async () => {
+    const plain = await call("GET", ["v2", "invoicing", "invoices"]);
+    expect(plain.status).toBe(200);
+    expect(body(plain).total_items).toBeUndefined();
+    expect(Array.isArray(body(plain).items)).toBe(true);
+
+    const counted = await call(
+      "GET",
+      ["v2", "invoicing", "invoices"],
+      {},
+      new URLSearchParams({ total_required: "true", page_size: "1" }),
+    );
+    const listed = body(counted);
+    expect((listed.items as unknown[]).length).toBe(1);
+    expect(Number(listed.total_items)).toBeGreaterThan(1);
+    expect(Number(listed.total_pages)).toBe(Number(listed.total_items));
+  });
+});
+
+describe("POST /v2/invoicing/invoices/{id}/generate-qr-code", () => {
+  it("validates the documented config, then refuses to fake a PNG", async () => {
+    const id = await draft();
+
+    const badWidth = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "generate-qr-code"],
+      { width: 20 },
+    );
+    expect(badWidth.status).toBe(400);
+    expect(
+      (badWidth.body as { details: Array<{ field: string }> }).details[0].field,
+    ).toBe("/width");
+
+    const refused = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "generate-qr-code"],
+      { width: 300, height: 300, action: "pay" },
+    );
+    // Honest 501 rather than an image that is not a scannable code.
+    expect(refused.status).toBe(501);
+    expect(body(refused).name).toBe("STUDIO_BINARY_RESPONSE_UNSUPPORTED");
+    expect(rels(refused)).toEqual(["self"]);
+  });
+
+  it("404s every endpoint for an invoice that does not exist", async () => {
+    for (const [method, segments] of [
+      ["GET", ["v2", "invoicing", "invoices", "INV2-NOPE"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-NOPE", "send"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-NOPE", "cancel"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-NOPE", "payments"]],
+    ] as Array<[string, string[]]>) {
+      const missing = await call(method, segments, { method: "CASH" });
+      expect(missing.status, segments.join("/")).toBe(404);
+    }
+  });
+});

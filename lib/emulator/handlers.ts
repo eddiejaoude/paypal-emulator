@@ -22,6 +22,8 @@
  *   handlers/plans.ts         Billing plans + Catalog products
  *   handlers/disputes.ts      Customer Disputes v1
  *   handlers/webhooks.ts      Webhooks v1 (endpoints, events, verification)
+ *   handlers/invoicing.ts     Invoicing v2
+ *   handlers/payouts.ts       Payouts v1 (batches and items)
  *   handlers/approve.ts       the buyer-approval leg
  *
  * plus two leaves those share: handlers/payment-objects.ts (the capture and

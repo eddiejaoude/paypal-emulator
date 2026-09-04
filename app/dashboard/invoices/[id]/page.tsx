@@ -1,0 +1,178 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getInvoiceById } from "@/lib/invoice-store";
+import { fmtCurrency, fmtDate, fmtDateTimeMedium } from "@/lib/format";
+import { InvoiceActions } from "@/components/dashboard/invoice-actions";
+import { InvoiceStatusChip } from "@/components/dashboard/invoice-status-chip";
+import { EmptyRow } from "@/components/ui/empty-state";
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+/**
+ * The id is the invoice's own PayPal id, so the tab can name the invoice
+ * without a second read.
+ */
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  return { title: `Invoice ${decodeURIComponent(id)}` };
+}
+
+/**
+ * One invoice: its line items, every payment recorded against it, and the
+ * action its status allows. This is the page an invoice's `self` link is the
+ * API-side twin of — the same fields, read from the same row.
+ */
+export default async function InvoicePage({ params }: PageProps) {
+  const { id } = await params;
+  const invoice = await getInvoiceById(decodeURIComponent(id));
+  if (!invoice) notFound();
+
+  const due = Math.max(invoice.amount - invoice.paidAmount, 0);
+
+  return (
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link
+            href="/dashboard/invoices"
+            className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
+          >
+            ← Invoices
+          </Link>
+          <h1 className="mt-2 flex items-center gap-3 text-xl font-semibold text-zinc-50">
+            {invoice.number}
+            <InvoiceStatusChip status={invoice.status} />
+          </h1>
+          <p className="mt-1 font-mono text-xs text-zinc-400">{invoice.id}</p>
+        </div>
+        <InvoiceActions invoiceId={invoice.id} status={invoice.status} />
+      </div>
+
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {[
+          ["Billed to", invoice.recipientName ?? invoice.recipient],
+          ["Total", fmtCurrency(invoice.amount, invoice.currency)],
+          ["Paid", fmtCurrency(invoice.paidAmount, invoice.currency)],
+          ["Due", fmtCurrency(due, invoice.currency)],
+          ["Invoice date", fmtDate(invoice.invoiceDate)],
+          ["Due date", fmtDate(invoice.dueDate)],
+          ["Created", fmtDateTimeMedium(invoice.createdAt)],
+          ["Updated", fmtDateTimeMedium(invoice.updatedAt)],
+        ].map(([label, value]) => (
+          <div
+            key={label}
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
+          >
+            <dt className="text-[11px] uppercase tracking-wide text-zinc-500">
+              {label}
+            </dt>
+            <dd className="mt-1 text-sm text-zinc-200">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {invoice.note && (
+        <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4 text-sm text-zinc-300">
+          {invoice.note}
+        </p>
+      )}
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900">
+        <h2 className="border-b border-zinc-800 px-5 py-3 text-sm font-semibold text-zinc-100">
+          Line items
+        </h2>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-zinc-800">
+              <th className="px-5 py-3 text-left font-medium text-zinc-400">
+                Item
+              </th>
+              <th className="px-5 py-3 text-right font-medium text-zinc-400">
+                Quantity
+              </th>
+              <th className="px-5 py-3 text-right font-medium text-zinc-400">
+                Unit
+              </th>
+              <th className="px-5 py-3 text-right font-medium text-zinc-400">
+                Line total
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {invoice.items.map((item, index) => (
+              <tr key={`${item.name}-${index}`}>
+                <td className="px-5 py-3 text-zinc-200">{item.name}</td>
+                <td className="px-5 py-3 text-right font-mono text-xs text-zinc-400">
+                  {item.quantity}
+                </td>
+                <td className="px-5 py-3 text-right font-mono text-xs text-zinc-400">
+                  {fmtCurrency(item.unitAmount, invoice.currency)}
+                </td>
+                <td className="px-5 py-3 text-right font-mono text-zinc-200">
+                  {fmtCurrency(
+                    item.quantity * item.unitAmount,
+                    invoice.currency,
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="rounded-lg border border-zinc-800 bg-zinc-900">
+        <h2 className="border-b border-zinc-800 px-5 py-3 text-sm font-semibold text-zinc-100">
+          Payments recorded
+        </h2>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-zinc-800">
+              <th className="px-5 py-3 text-left font-medium text-zinc-400">
+                Payment
+              </th>
+              <th className="px-5 py-3 text-left font-medium text-zinc-400">
+                Method
+              </th>
+              <th className="px-5 py-3 text-right font-medium text-zinc-400">
+                Amount
+              </th>
+              <th className="px-5 py-3 text-left font-medium text-zinc-400">
+                Date
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {invoice.payments.length === 0 && (
+              <EmptyRow
+                colSpan={4}
+                message="No payments recorded."
+                hint="Record one from the button above, or POST to the invoice's payments endpoint."
+              />
+            )}
+            {invoice.payments.map((payment) => (
+              <tr key={payment.id}>
+                <td className="px-5 py-3 font-mono text-xs text-zinc-300">
+                  {payment.id}
+                </td>
+                <td className="px-5 py-3 font-mono text-[11px] text-zinc-400">
+                  {payment.type} · {payment.method}
+                </td>
+                <td className="px-5 py-3 text-right font-mono text-zinc-200">
+                  {fmtCurrency(payment.amount, invoice.currency)}
+                </td>
+                <td className="px-5 py-3 text-xs text-zinc-400">
+                  {fmtDate(payment.date)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

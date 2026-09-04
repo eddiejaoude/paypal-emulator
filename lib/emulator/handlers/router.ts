@@ -85,6 +85,23 @@ import {
   handleResendWebhookEvent,
   handleVerifyWebhookSignature,
 } from "@/lib/emulator/handlers/webhooks";
+import {
+  handleCancelInvoice,
+  handleCreateInvoice,
+  handleGenerateInvoiceNumber,
+  handleGenerateInvoiceQrCode,
+  handleGetInvoice,
+  handleListInvoices,
+  handleRecordInvoicePayment,
+  handleSendInvoice,
+  handleUpdateInvoice,
+} from "@/lib/emulator/handlers/invoicing";
+import {
+  handleCancelPayoutItem,
+  handleCreatePayout,
+  handleGetPayout,
+  handleGetPayoutItem,
+} from "@/lib/emulator/handlers/payouts";
 import type { DisputeDocument } from "@/types";
 
 /**
@@ -553,6 +570,80 @@ export async function handleEmulatorRequest(
     path === "v1/notifications/verify-webhook-signature"
   ) {
     return handleVerifyWebhookSignature(body);
+  }
+
+  // Invoicing v2
+  if (
+    method === "POST" &&
+    path === "v2/invoicing/generate-next-invoice-number"
+  ) {
+    return handleGenerateInvoiceNumber();
+  }
+  if (method === "POST" && path === "v2/invoicing/invoices") {
+    return handleCreateInvoice(body);
+  }
+  if (method === "GET" && path === "v2/invoicing/invoices") {
+    return handleListInvoices(query);
+  }
+  if (
+    segments[0] === "v2" &&
+    segments[1] === "invoicing" &&
+    segments[2] === "invoices" &&
+    segments.length === 4 &&
+    (method === "GET" || method === "PUT")
+  ) {
+    return method === "GET"
+      ? handleGetInvoice(segments[3])
+      : handleUpdateInvoice(segments[3], body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "invoicing" &&
+    segments[2] === "invoices" &&
+    segments.length === 5
+  ) {
+    if (segments[4] === "send") return handleSendInvoice(segments[3]);
+    if (segments[4] === "cancel") return handleCancelInvoice(segments[3]);
+    if (segments[4] === "payments") {
+      return handleRecordInvoicePayment(segments[3], body);
+    }
+    if (segments[4] === "generate-qr-code") {
+      return handleGenerateInvoiceQrCode(segments[3], body);
+    }
+  }
+
+  // Payouts v1
+  if (method === "POST" && path === "v1/payments/payouts") {
+    return handleCreatePayout(body);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "payments" &&
+    segments[2] === "payouts" &&
+    segments.length === 4
+  ) {
+    return handleGetPayout(segments[3]);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "payments" &&
+    segments[2] === "payouts-item" &&
+    segments.length === 4
+  ) {
+    return handleGetPayoutItem(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "payments" &&
+    segments[2] === "payouts-item" &&
+    segments.length === 5 &&
+    segments[4] === "cancel"
+  ) {
+    return handleCancelPayoutItem(segments[3]);
   }
 
   // Buyer approval — visiting the approve link approves the order
