@@ -38,6 +38,10 @@ curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
 
 Replaying through the proxy records the replay too — handy for bisecting a failing call one header at a time.
 
+## Recording a session for later — cassettes
+
+The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte, so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
+
 ## What never gets recorded
 
 Your `Authorization` header is **forwarded but never stored** — recorded headers show `Bearer ••••••••`. Bodies are truncated at ingest (10 KB requests / 20 KB responses), only the most recent 500 requests are kept, and a factory reset wipes the log.

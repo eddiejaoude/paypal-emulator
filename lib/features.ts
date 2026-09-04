@@ -382,6 +382,13 @@ export const FEATURES: Feature[] = [
     },
   },
   {
+    title: "Cassette record & replay",
+    summary:
+      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte — matched on method, path and normalised body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
+    href: "/docs/cassettes",
+    area: "Your integration, observed",
+  },
+  {
     title: "API requests inspector",
     summary:
       "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure — credential-bearing values masked before storage.",
