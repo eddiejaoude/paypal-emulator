@@ -491,11 +491,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             className="max-h-96 overflow-y-auto py-2"
           >
             {results.map((item, i) => (
-              <li key={item.key}>
+              // role="presentation" on the <li>: a listbox owns options, and
+              // an intervening listitem breaks that ownership — the option is
+              // then a child of nothing a screen reader will read as a list
+              // (axe: aria-required-children, aria-required-parent, listitem).
+              // The <li> stays because a <ul> may only contain <li>; stripping
+              // its role hands the option straight to the listbox.
+              <li key={item.key} role="presentation">
                 {groupStart[item.group] === i && (
                   <p
                     role="presentation"
-                    className="px-4 pb-1 pt-2 text-[10px] font-medium uppercase tracking-widest text-zinc-500"
+                    className="px-4 pb-1 pt-2 text-[10px] font-medium uppercase tracking-widest text-zinc-400"
                   >
                     {item.group}
                   </p>
