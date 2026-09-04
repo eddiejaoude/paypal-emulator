@@ -39,6 +39,39 @@ npm test                  # Playwright e2e suite (offline, port 3999, throwaway 
 The pre-commit hook runs `format:check`, `lint`, `typecheck` and `test:unit`
 automatically (the unit suite is a couple of seconds).
 
+## Indexed reads (`noUncheckedIndexedAccess`)
+
+`tsconfig.json` runs `strict` plus `noUncheckedIndexedAccess`, so `array[i]`,
+`record[key]` and a destructured element are typed `T | undefined`. That is
+the truth — the index may be past the end — and it is the flag that finds the
+reads which really can miss.
+
+Fix such an error by making the read honest, never by hiding it:
+
+- a fallback that is the value the caller already meant: `?? 0`, `?? ""`,
+  `?? []`, or `charAt(i)` for a character;
+- a check on the VALUE instead of on the length: read the element first, then
+  `if (!first) return …` — that is the same test the `length === 0` was;
+- a type that says the index is known: `as const` tuples, a
+  `Record<Union, T>`, or a type predicate (see `hasSegments` in
+  `lib/emulator/handlers/router.ts`).
+
+In tests, read through the shared helpers instead of asserting:
+
+```ts
+import { at, key } from "../support/at"; // e2e: "@/tests/support/at"
+
+expect(at(body.details, 0).issue).toBe("ORDER_NOT_APPROVED");
+expect(key(headers, "paypal-transmission-sig")).toBe(signature);
+```
+
+`at()`/`key()` throw naming the index (and the length) or the key (and the
+keys there were), so a spec that reads one row too many fails saying so
+instead of `Cannot read properties of undefined`.
+
+`!` and `as` are not fixes: they assert what the flag asked you to check. If
+a value genuinely cannot be missing, say why in a comment next to the guard.
+
 ## Tests
 
 Three layers, three homes:
