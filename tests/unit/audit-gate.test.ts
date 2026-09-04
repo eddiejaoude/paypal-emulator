@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   BLOCKING_SEVERITY,
   classifyAdvisories,
+  unavailableReason,
 } from "../../scripts/audit-gate.mjs";
 
 /** A slice of `npm audit --json`, one entry per package. */
@@ -101,5 +102,30 @@ describe("audit gate classification", () => {
 
   it("blocks at high and above", () => {
     expect(BLOCKING_SEVERITY).toBe("high");
+  });
+});
+
+describe("audit gate — unreachable advisory database", () => {
+  it("reads npm's top-level message when error.summary is empty", () => {
+    // Verbatim shape of the 503 this repo's CI hit on 2026-09-04.
+    expect(
+      unavailableReason({
+        message:
+          "503 Service Unavailable - POST https://registry.npmjs.org/-/npm/v1/security/advisories/bulk - Service Unavailable",
+        error: { summary: "", detail: "" },
+      }),
+    ).toMatch(/503 Service Unavailable/);
+  });
+
+  it("prefers the summary, then the detail", () => {
+    expect(unavailableReason({ error: { summary: "boom" } })).toBe("boom");
+    expect(unavailableReason({ error: { summary: "", detail: "bang" } })).toBe(
+      "bang",
+    );
+  });
+
+  it("treats a missing report as unavailable and a clean report as usable", () => {
+    expect(unavailableReason(null)).toMatch(/no JSON/);
+    expect(unavailableReason({ vulnerabilities: {} })).toBeNull();
   });
 });

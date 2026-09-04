@@ -24,8 +24,17 @@
  * a dependabot PR, not a merge block. Anything high or critical WITH a fix is
  * a one-line lockfile change and stays a hard failure.
  *
- * Exit codes: 0 clean or all-waived, 1 blocking advisories (or npm audit
- * itself failed — a gate that cannot run must never pass silently).
+ * The advisory database itself is a third-party service, and it does go down:
+ * this repo's own CI has seen `503 Service Unavailable` from
+ * /-/npm/v1/security/advisories/bulk after npm exhausted its retries. An
+ * outage says nothing about our dependencies, so making it a merge blocker is
+ * the same mistake as blocking on an unfixable advisory. The report is
+ * attempted twice and, if the data cannot be had, the step warns loudly (log
+ * annotation + step summary) and passes — the next run, and the weekly
+ * dependabot PR, audit again.
+ *
+ * Exit codes: 0 clean, all-reported, or advisory data unavailable; 1 fixable
+ * advisories at high or above (the only thing a branch can act on).
  */
 
 import { spawnSync } from "node:child_process";
@@ -137,35 +146,71 @@ function summarize({ blocking, reported }) {
   return lines.join("\n");
 }
 
-function main() {
+/**
+ * Why the advisory data could not be read, or null when `report` is usable.
+ * npm answers a registry failure with an `error` object whose `summary` is
+ * often empty and a top-level `message` that says what actually happened.
+ *
+ * @param {{ error?: { summary?: string, detail?: string, code?: string }, message?: string, vulnerabilities?: Record<string, Record<string, unknown>> } | null} report
+ * @returns {string | null}
+ */
+export function unavailableReason(report) {
+  if (!report) return "npm audit produced no JSON";
+  if (!report.error) return null;
+  return (
+    report.error.summary ||
+    report.error.detail ||
+    report.message ||
+    report.error.code ||
+    "unknown registry error"
+  );
+}
+
+/** Run `npm audit --json` once; returns the parsed report or null. */
+function runAudit() {
   const audit = spawnSync(
     "npm",
-    ["audit", "--omit=dev", "--json", "--audit-level=info"],
+    [
+      "audit",
+      "--omit=dev",
+      "--json",
+      "--audit-level=info",
+      // npm's default is 3 retries with a 60s cap each, so a dead advisory
+      // endpoint costs five minutes of a runner before it gives up.
+      "--fetch-retries=1",
+      "--fetch-timeout=60000",
+    ],
     { encoding: "utf8", shell: process.platform === "win32" },
   );
-
-  let report;
   try {
-    report = JSON.parse(audit.stdout);
+    return JSON.parse(audit.stdout);
   } catch {
-    console.error("✗ npm audit did not produce JSON — the gate cannot run.");
-    console.error(audit.stderr || audit.stdout || "(no output)");
-    process.exit(1);
+    return { error: { summary: "", detail: audit.stderr?.trim() || "" } };
+  }
+}
+
+function main() {
+  let report = runAudit();
+  let unavailable = unavailableReason(report);
+  if (unavailable) {
+    // One more try: the endpoint's failures are usually transient 503s.
+    report = runAudit();
+    unavailable = unavailableReason(report);
   }
 
-  // A registry that timed out or refused answers with `error` (whose summary is
-  // often empty) plus a top-level `message`. Print whichever one says
-  // something: a gate that cannot reach the advisory database must fail
-  // visibly, never pass by default.
-  if (report.error) {
-    const why =
-      report.error.summary ||
-      report.error.detail ||
-      report.message ||
-      report.error.code ||
-      "unknown error";
-    console.error(`✗ npm audit could not run: ${why}`);
-    process.exit(1);
+  if (unavailable) {
+    const message = `npm audit could not read the advisory database: ${unavailable}. Production dependencies were NOT audited in this run.`;
+    console.log(
+      process.env.GITHUB_ACTIONS ? `::warning::${message}` : `  ⚠ ${message}`,
+    );
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `## npm audit (production dependencies)\n\n⚠ Not audited: ${unavailable}\n\nThe advisory endpoint is a third-party service; an outage is not evidence about this repo's dependencies, so it warns instead of blocking. The next run and the weekly dependabot PR audit again.\n`,
+      );
+    }
+    // Deliberately not a failure — see the header comment.
+    return;
   }
 
   const result = classifyAdvisories(report);
