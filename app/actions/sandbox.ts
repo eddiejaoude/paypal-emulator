@@ -20,6 +20,15 @@ import {
   type EmulatorResource,
 } from "@/lib/emulator/events";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
+import {
+  isCurrencyCode,
+  isEmail,
+  isPayPalId,
+  isTrackedEventType,
+  MAX_NAME,
+  parseMoney,
+  parseText,
+} from "@/lib/action-input";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -40,6 +49,33 @@ export type SandboxResult = ActionResult<{
  */
 export type SandboxResource = EmulatorResource;
 
+/**
+ * A refusal in the shape the response console renders — the panel prints
+ * `error` and nothing else needs to be true for it. Every argument these
+ * actions refuse is refused HERE, before a token is minted, so a rejected
+ * call costs no round trip and reaches no PayPal client.
+ *
+ * The endpoint is named as its TEMPLATE (`/v2/checkout/orders/{id}/capture`)
+ * because the value that failed the check is exactly the value that must not
+ * be pasted into a path.
+ */
+function refuse(
+  endpoint: string,
+  error: string,
+  method: SandboxResult["method"] = "POST",
+): SandboxResult {
+  return { success: false, endpoint, method, error };
+}
+
+/** What the developer is told when an id could not be one. */
+const ID_REFUSAL =
+  "That is not a PayPal id — ids are letters, digits, hyphens and " +
+  "underscores. Paste the id from the create response.";
+
+/** What they are told when the event type is not one Studio can fire. */
+const EVENT_TYPE_REFUSAL =
+  "Unknown event type. Pick one of the event types Studio tracks.";
+
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
 export async function sandboxCreateOrder(
@@ -47,21 +83,41 @@ export async function sandboxCreateOrder(
   currency: string,
   intent: "CAPTURE" | "AUTHORIZE",
 ): Promise<SandboxResult> {
+  const endpoint = "/v2/checkout/orders";
+  // Parsed, not forwarded: this body is a POST to Orders v2, which in live
+  // mode moves real money, and `amount` arrives from a public POST of its own.
+  const value = parseMoney(amount);
+  if (value === null) {
+    return refuse(
+      endpoint,
+      "Enter an amount greater than zero with at most two decimal places, e.g. 10.00.",
+    );
+  }
+  if (!isCurrencyCode(currency)) {
+    return refuse(
+      endpoint,
+      "Enter a three-letter ISO-4217 currency code, e.g. USD.",
+    );
+  }
+  if (intent !== "CAPTURE" && intent !== "AUTHORIZE") {
+    return refuse(endpoint, "Intent must be CAPTURE or AUTHORIZE.");
+  }
+
   const requestBody = {
     intent,
-    purchase_units: [{ amount: { currency_code: currency, value: amount } }],
+    purchase_units: [{ amount: { currency_code: currency, value } }],
   };
   try {
     const token = await getPayPalToken();
     const { raw, orderId, approveUrl } = await createPayPalOrder(
       token,
-      amount,
+      value,
       currency,
       intent,
     );
     return {
       success: true,
-      endpoint: "/v2/checkout/orders",
+      endpoint,
       method: "POST",
       requestBody,
       responseBody: raw,
@@ -74,7 +130,7 @@ export async function sandboxCreateOrder(
   } catch (err) {
     return {
       success: false,
-      endpoint: "/v2/checkout/orders",
+      endpoint,
       method: "POST",
       requestBody,
       error: err instanceof Error ? err.message : "Unknown error",
@@ -131,6 +187,9 @@ async function sandboxOrderMutation(
 export async function sandboxCaptureOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  if (!isPayPalId(orderId)) {
+    return refuse("/v2/checkout/orders/{id}/capture", ID_REFUSAL);
+  }
   return sandboxOrderMutation(
     `/v2/checkout/orders/${orderId}/capture`,
     201,
@@ -145,6 +204,9 @@ export async function sandboxCaptureOrder(
 export async function sandboxAuthorizeOrder(
   orderId: string,
 ): Promise<SandboxResult> {
+  if (!isPayPalId(orderId)) {
+    return refuse("/v2/checkout/orders/{id}/authorize", ID_REFUSAL);
+  }
   return sandboxOrderMutation(
     `/v2/checkout/orders/${orderId}/authorize`,
     201,
@@ -156,6 +218,9 @@ export async function sandboxAuthorizeOrder(
 export async function sandboxCaptureAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  if (!isPayPalId(authorizationId)) {
+    return refuse("/v2/payments/authorizations/{id}/capture", ID_REFUSAL);
+  }
   return sandboxOrderMutation(
     `/v2/payments/authorizations/${authorizationId}/capture`,
     201,
@@ -167,6 +232,9 @@ export async function sandboxCaptureAuthorization(
 export async function sandboxVoidAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
+  if (!isPayPalId(authorizationId)) {
+    return refuse("/v2/payments/authorizations/{id}/void", ID_REFUSAL);
+  }
   return sandboxOrderMutation(
     `/v2/payments/authorizations/${authorizationId}/void`,
     204,
@@ -182,13 +250,29 @@ export async function sandboxCreateSubscription(
   givenName: string,
   surname: string,
 ): Promise<SandboxResult> {
+  const endpoint = "/v1/billing/subscriptions";
+  if (!isPayPalId(planId)) {
+    return refuse(endpoint, `Pick a billing plan. ${ID_REFUSAL}`);
+  }
+  if (!isEmail(email)) {
+    return refuse(endpoint, "Enter the subscriber's email address.");
+  }
+  const given = parseText(givenName, MAX_NAME);
+  const family = parseText(surname, MAX_NAME);
+  if (given === null || family === null) {
+    return refuse(
+      endpoint,
+      `Enter the subscriber's first and last name (at most ${MAX_NAME} characters each).`,
+    );
+  }
+
   // The displayed request body must be the request that goes out, so the
   // application_context comes from the same builder the client uses.
   const { returnUrl, cancelUrl } = getApprovalReturnUrls();
   const requestBody = {
     plan_id: planId,
     subscriber: {
-      name: { given_name: givenName, surname },
+      name: { given_name: given, surname: family },
       email_address: email,
     },
     application_context: {
@@ -202,13 +286,13 @@ export async function sandboxCreateSubscription(
       token,
       planId,
       email,
-      givenName,
-      surname,
+      given,
+      family,
     );
     refreshDashboard();
     return {
       success: true,
-      endpoint: "/v1/billing/subscriptions",
+      endpoint,
       method: "POST",
       requestBody,
       responseBody: raw,
@@ -221,7 +305,7 @@ export async function sandboxCreateSubscription(
   } catch (err) {
     return {
       success: false,
-      endpoint: "/v1/billing/subscriptions",
+      endpoint,
       method: "POST",
       requestBody,
       error: err instanceof Error ? err.message : "Unknown error",
@@ -239,13 +323,21 @@ export async function sandboxSimulateWebhook(
   webhookId: string,
   eventType: string,
 ): Promise<SandboxResult> {
+  const endpoint = "/v1/notifications/simulate-event";
+  if (!isPayPalId(webhookId)) {
+    return refuse(endpoint, `Pick a registered endpoint. ${ID_REFUSAL}`);
+  }
+  if (!isTrackedEventType(eventType)) {
+    return refuse(endpoint, EVENT_TYPE_REFUSAL);
+  }
+
   const requestBody = simulateEventBody(webhookId, eventType);
   try {
     const token = await getPayPalToken();
     const { raw } = await simulatePayPalWebhook(token, webhookId, eventType);
     return {
       success: true,
-      endpoint: "/v1/notifications/simulate-event",
+      endpoint,
       method: "POST",
       requestBody,
       responseBody: raw,
@@ -254,7 +346,7 @@ export async function sandboxSimulateWebhook(
   } catch (err) {
     return {
       success: false,
-      endpoint: "/v1/notifications/simulate-event",
+      endpoint,
       method: "POST",
       requestBody,
       error: err instanceof Error ? err.message : "Unknown error",
@@ -273,6 +365,18 @@ export interface MockDelivery {
   /** `delayed` holds the delivery back this long. */
   delaySeconds?: number;
 }
+
+/**
+ * Every delivery mode, as an exhaustive map rather than a list: `Record<
+ * DeliveryMode, true>` fails to compile if lib/forward.ts grows a mode this
+ * gate does not know, which a `readonly DeliveryMode[]` would not.
+ */
+const DELIVERY_MODES: Record<DeliveryMode, true> = {
+  normal: true,
+  duplicate: true,
+  "out-of-order": true,
+  delayed: true,
+};
 
 /** The events a delivery covers, in the order they HAPPENED. */
 function eventSequence(
@@ -311,6 +415,24 @@ export async function sandboxFireMockWebhook(
       error:
         "No STUDIO_FORWARD_URL configured. Add it to your .env to enable direct delivery.",
     };
+  }
+
+  // Both event types are checked against the catalogue the pickers offer
+  // (SIMULATABLE_EVENTS is TRACKED_EVENTS filtered), so a fabricated payload
+  // can only ever carry a type a handler could really receive — and only the
+  // delivery modes lib/forward.ts implements can be asked for.
+  if (!isTrackedEventType(eventType)) {
+    return refuse(forwardUrl, EVENT_TYPE_REFUSAL);
+  }
+  if (delivery != null && DELIVERY_MODES[delivery.mode] !== true) {
+    return refuse(forwardUrl, "Unknown delivery mode.");
+  }
+  if (
+    delivery?.mode === "out-of-order" &&
+    delivery.secondEventType !== undefined &&
+    !isTrackedEventType(delivery.secondEventType)
+  ) {
+    return refuse(forwardUrl, `Second event: ${EVENT_TYPE_REFUSAL}`);
   }
 
   const sequence = eventSequence(eventType, delivery);

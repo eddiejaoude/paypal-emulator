@@ -17,6 +17,14 @@ import {
 import { getOrderById } from "@/lib/sync-store";
 import { getDisputeById, isDisputeReason } from "@/lib/dispute-store";
 import {
+  isEnumToken,
+  isPayPalId,
+  MAX_DISPUTE_TEXT,
+  parseMoney,
+  parseOptionalText,
+  parseText,
+} from "@/lib/action-input";
+import {
   handleEmulatorRequest,
   openDisputeForOrder,
 } from "@/lib/emulator/handlers";
@@ -63,6 +71,35 @@ const OFFLINE_ONLY =
   "Disputes are simulated offline-only — real disputes are opened by buyers " +
   "and managed in PayPal's Resolution Center.";
 
+const NOT_AN_ID =
+  "That is not an id — ids are letters, digits, hyphens and underscores. " +
+  "Use the row's own controls.";
+
+/**
+ * What the developer is told when a free-text field is empty or past
+ * PayPal's 2000-character ceiling. One sentence for both, because both are
+ * the same mistake from the form's point of view: the text as typed cannot
+ * be sent.
+ */
+const TEXT_REFUSAL = `Enter between 1 and ${MAX_DISPUTE_TEXT} characters of text.`;
+
+/**
+ * A carrier name and a tracking number are labels rather than prose, and 64
+ * characters is what PayPal's Shipment Tracking API allows a tracking
+ * number — long enough for every real carrier reference.
+ */
+const MAX_LABEL = 64;
+
+/**
+ * Why an enum-shaped argument is checked for SHAPE here rather than against
+ * a list: PayPal publishes ~20 evidence types and four offer types and adds
+ * to them, the emulator already refuses a value outside the set it knows
+ * (`oneOf` in lib/emulator/handlers/disputes.ts) and these actions surface
+ * that refusal verbatim. What the shape check adds is the thing the set check
+ * cannot: free text and structure-bearing characters never reach the body.
+ */
+const ENUM_REFUSAL = "That is not a PayPal enum value.";
+
 /** Open a simulated dispute against a COMPLETED order. */
 export async function simulateDispute(
   orderId: string,
@@ -70,6 +107,7 @@ export async function simulateDispute(
 ): Promise<DisputeActionResult> {
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
+  if (!isPayPalId(orderId)) return fail(NOT_AN_ID);
   if (!isDisputeReason(reason)) {
     return fail("Unknown dispute reason.");
   }
@@ -105,6 +143,7 @@ export async function acceptClaim(
 ): Promise<DisputeActionResult> {
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
+  if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
   const res = await handleEmulatorRequest(
     "POST",
     ["v1", "customer", "disputes", disputeId, "accept-claim"],
@@ -128,6 +167,12 @@ export async function adjudicateDispute(
 ): Promise<DisputeActionResult> {
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
+  if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
+  if (outcome !== "BUYER_FAVOR" && outcome !== "SELLER_FAVOR") {
+    return fail(
+      "The adjudication outcome must be BUYER_FAVOR or SELLER_FAVOR.",
+    );
+  }
   const res = await handleEmulatorRequest(
     "POST",
     ["v1", "customer", "disputes", disputeId, "adjudicate"],
@@ -163,6 +208,7 @@ async function disputeAction(
 ): Promise<DisputeActionResult> {
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
+  if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
   const res = await handleEmulatorRequest(
     "POST",
     ["v1", "customer", "disputes", disputeId, action],
@@ -182,10 +228,12 @@ export async function sendDisputeMessage(
   disputeId: string,
   message: string,
 ): Promise<DisputeActionResult> {
+  const text = parseText(message, MAX_DISPUTE_TEXT);
+  if (text === null) return fail(TEXT_REFUSAL);
   return disputeAction(
     disputeId,
     "send-message",
-    { message },
+    { message: text },
     WEBHOOK_EVENTS.DISPUTE_UPDATED,
   );
 }
@@ -205,7 +253,16 @@ export async function provideDisputeEvidence(
     trackingNumber?: string;
   },
 ): Promise<DisputeActionResult> {
-  const trackingNumber = evidence.trackingNumber?.trim();
+  if (!isEnumToken(evidence.evidenceType)) return fail(ENUM_REFUSAL);
+  const notes = parseOptionalText(evidence.notes, MAX_DISPUTE_TEXT);
+  if (notes === null) return fail(TEXT_REFUSAL);
+  const carrier = parseOptionalText(evidence.carrier, MAX_LABEL);
+  const trackingNumber = parseOptionalText(evidence.trackingNumber, MAX_LABEL);
+  if (carrier === null || trackingNumber === null) {
+    return fail(
+      `A carrier name and a tracking number are at most ${MAX_LABEL} characters.`,
+    );
+  }
   return disputeAction(
     disputeId,
     "provide-evidence",
@@ -213,13 +270,13 @@ export async function provideDisputeEvidence(
       evidences: [
         {
           evidence_type: evidence.evidenceType,
-          ...(evidence.notes?.trim() ? { notes: evidence.notes.trim() } : {}),
+          ...(notes ? { notes } : {}),
           ...(trackingNumber
             ? {
                 evidence_info: {
                   tracking_info: [
                     {
-                      carrier_name: evidence.carrier?.trim() || "OTHER",
+                      carrier_name: carrier ?? "OTHER",
                       tracking_number: trackingNumber,
                     },
                   ],
@@ -238,16 +295,26 @@ export async function makeDisputeOffer(
   disputeId: string,
   offer: { note: string; offerType: string; amount?: string },
 ): Promise<DisputeActionResult> {
-  const amount = offer.amount?.trim();
+  const note = parseText(offer.note, MAX_DISPUTE_TEXT);
+  if (note === null) return fail(TEXT_REFUSAL);
+  if (!isEnumToken(offer.offerType)) return fail(ENUM_REFUSAL);
+  // An empty amount field is the REPLACEMENT_WITHOUT_REFUND case (the one
+  // offer type that moves no money), so absent stays absent; a typed one is
+  // parsed, because this value is what PayPal would refund.
+  const typed = typeof offer.amount === "string" ? offer.amount.trim() : "";
+  const value = typed === "" ? undefined : parseMoney(typed);
+  if (value === null) {
+    return fail(
+      "Enter an offer amount greater than zero with at most two decimal places.",
+    );
+  }
   return disputeAction(
     disputeId,
     "make-offer",
     {
-      note: offer.note,
+      note,
       offer_type: offer.offerType,
-      ...(amount
-        ? { offer_amount: { currency_code: "USD", value: amount } }
-        : {}),
+      ...(value ? { offer_amount: { currency_code: "USD", value } } : {}),
     },
     WEBHOOK_EVENTS.DISPUTE_UPDATED,
   );
@@ -275,10 +342,12 @@ export async function escalateDispute(
   disputeId: string,
   note: string,
 ): Promise<DisputeActionResult> {
+  const text = parseText(note, MAX_DISPUTE_TEXT);
+  if (text === null) return fail(TEXT_REFUSAL);
   return disputeAction(
     disputeId,
     "escalate",
-    { note },
+    { note: text },
     WEBHOOK_EVENTS.DISPUTE_UPDATED,
   );
 }
