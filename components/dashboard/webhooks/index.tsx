@@ -18,6 +18,69 @@ import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
 import { EndpointsSection } from "@/components/dashboard/webhooks/endpoints";
 import { EventFeed } from "@/components/dashboard/webhooks/event-feed";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
+import { exportFixtureLibrary } from "@/app/actions/fixtures";
+import { Button } from "@/components/ui/button";
+import { useServerAction } from "@/components/ui/use-server-action";
+
+// ─── Fixture library export ───────────────────────────────────────────────────
+
+/**
+ * "Export fixture library": every tracked event type as a signed delivery —
+ * headers, envelope and a generated `fixtures/index.ts` — in one zip.
+ *
+ * The drawer already downloads ONE payload; a handler test suite wants the
+ * whole set, which is what this is. The archive is built server-side (the
+ * payloads come from the emulator's builders and the signatures from its
+ * per-install key) and saved client-side, the way the diagnostic bundle is.
+ */
+function FixtureLibraryButton() {
+  const [saved, setSaved] = useState<number | null>(null);
+  const { run, isPending, error } = useServerAction();
+
+  function save() {
+    setSaved(null);
+    run(() => exportFixtureLibrary(), {
+      onSuccess: (result) => {
+        const archive = result.archive;
+        if (!archive) return;
+        const bytes = Uint8Array.from(atob(archive.base64), (c) =>
+          c.charCodeAt(0),
+        );
+        const url = URL.createObjectURL(
+          new Blob([bytes], { type: "application/zip" }),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = archive.fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        setSaved(archive.types.length);
+      },
+    });
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1 sm:items-end">
+      <Button
+        onClick={save}
+        disabled={isPending}
+        title="Every tracked event type as a signed JSON fixture (envelope + headers), plus a fixtures/index.ts helper for your handler tests"
+      >
+        {isPending ? "Building…" : "Export fixture library"}
+      </Button>
+      {saved !== null && (
+        <span className="text-xs text-zinc-400">
+          {saved} event types exported
+        </span>
+      )}
+      {error && (
+        <span role="alert" className="text-xs text-red-400">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
 
 // ─── Main client component ────────────────────────────────────────────────────
 
@@ -96,12 +159,16 @@ export function WebhooksClient({
         {/* Page header. One endpoint CTA lives on this page — "New endpoint"
             in the Endpoints section, which opens the inline form. The header
             used to carry a second, differently-labelled anchor to the PayPal
-            Developer Dashboard for the same intent (#103). */}
-        <div>
-          <h1 className="text-xl font-semibold text-zinc-50">Webhooks</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Registered endpoints and recent delivery events.
-          </p>
+            Developer Dashboard for the same intent (#103). The one control
+            here is an EXPORT, not a second way to register an endpoint. */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="text-xl font-semibold text-zinc-50">Webhooks</h1>
+            <p className="mt-1 text-sm text-zinc-400">
+              Registered endpoints and recent delivery events.
+            </p>
+          </div>
+          <FixtureLibraryButton />
         </div>
 
         <ForwardStatus

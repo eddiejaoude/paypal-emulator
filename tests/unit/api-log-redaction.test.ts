@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { redactForStorage } from "@/lib/api-log-store";
+import { redactForStorage } from "@/lib/redact";
 
 /**
  * redactForStorage is the one gate between a recorded exchange and the SQLite
- * file the Requests page reads. A credential that gets past it is stored on
- * disk and rendered in the UI, so these are the shapes it has to catch.
+ * file the Requests page reads — and, run again on the way out, between a
+ * recorded exchange and a HAR / Postman export. A credential that gets past
+ * it is stored on disk, rendered in the UI and written into a file the
+ * developer sends to support, so these are the shapes it has to catch.
  */
 
 const MASK = "••••••••";
