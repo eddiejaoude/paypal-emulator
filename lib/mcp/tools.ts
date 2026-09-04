@@ -25,6 +25,7 @@
  */
 
 import type { McpTool } from "@/lib/mcp/server";
+import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
 import {
   reqStr,
   reqEnum,
@@ -88,13 +89,6 @@ function idTool(
     handler: async (args) => unwrap(await run(reqStr(args, argKey))),
   };
 }
-
-const SYNC_TYPES = [
-  "transactions",
-  "plans",
-  "webhook_endpoints",
-  "webhook_events",
-] as const;
 
 // ─── Registry ──────────────────────────────────────────────────────────────────
 
@@ -264,7 +258,7 @@ export const TOOLS: McpTool[] = [
     inputSchema: object({
       type: {
         type: "string",
-        enum: [...SYNC_TYPES],
+        enum: [...SYNC_DATA_TYPES],
         description: "Optional single data type to sync; omit to sync all.",
       },
       exitOffline: {
@@ -298,7 +292,7 @@ export const TOOLS: McpTool[] = [
       }
 
       if (args.type !== undefined) {
-        const type = reqEnum(args, "type", SYNC_TYPES);
+        const type = reqEnum(args, "type", SYNC_DATA_TYPES);
         return unwrap(await sync.syncDataType(type));
       }
       return unwrap(await sync.syncAll());

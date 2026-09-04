@@ -2,6 +2,7 @@ import {
   getSyncRuns,
   getAllSyncMeta,
   getSyncRunTotals,
+  SYNC_DATA_TYPES,
 } from "@/lib/sync-store";
 import type { SyncRun, SyncDataType, SyncRunCounts } from "@/lib/sync-store";
 import { getPaymentDataScope } from "@/lib/paypal";
@@ -29,22 +30,13 @@ const COUNT_LABELS: Record<keyof SyncRunCounts, string> = {
   removed: "Rows removed",
 };
 
-/**
- * The four data types, in the order they are written. `removed` is not one of
- * them — it is a deletion, and it is chipped separately below.
- */
-const DATA_TYPES: SyncDataType[] = [
-  "transactions",
-  "plans",
-  "webhook_endpoints",
-  "webhook_events",
-];
-
 // ─── Run row ─────────────────────────────────────────────────────────────────
 
 function RunRow({ run }: { run: SyncRun }) {
   const isMock = run.kind === "mock_load";
-  const written = DATA_TYPES.map((type) => [type, run.counts[type]] as const)
+  const written = SYNC_DATA_TYPES.map(
+    (type) => [type, run.counts[type]] as const,
+  )
     .filter((entry): entry is [SyncDataType, number] => entry[1] !== undefined)
     .map(([type, count]) => ({ type, count }));
   // Rows this run DELETED, counted apart from the ones it wrote: folding a
