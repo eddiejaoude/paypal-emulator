@@ -1,0 +1,117 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { test, expect } from "./support/coverage-fixture";
+
+/**
+ * The buyer-approval page handling a REAL PayPal return (#68).
+ *
+ * Since #66 Studio sends its own /approve route as the return_url/cancel_url.
+ * In sandbox mode a real buyer approves on paypal.com and is redirected back
+ * with PayPal's own query (subscription_id + ba_token, or token + PayerID).
+ * The page classifies that return (lib/approval-return.ts), fetches the single
+ * resource from PayPal (here the fake — GET /v1/billing/subscriptions/{id} /
+ * GET /v2/checkout/orders/{id}), upserts it so the dashboard shows it, and
+ * renders the real status in the emulator flow's card.
+ *
+ * Runs on the credentialed "sandbox" server, whose PayPal calls the fake
+ * answers. The offline approval specs (approval-page / approval-modal) prove
+ * the emulator flow is untouched.
+ */
+
+test.describe.configure({ mode: "serial" });
+
+/** This server's shared-state file — dataSource lives here. */
+const STATE_FILE = ".studio-sandbox/state.json";
+
+let savedState: string | null = null;
+
+test.beforeAll(() => {
+  // A real return only happens when Studio is NOT offline. The sandbox server
+  // is non-offline whenever its data source is anything but "mock"; force it
+  // to "real" so this file is order-independent (sandbox-mode.spec.ts walks
+  // the source through "mock" and back), and restore it afterwards.
+  try {
+    savedState = readFileSync(STATE_FILE, "utf8");
+  } catch {
+    savedState = null;
+  }
+  const parsed = savedState ? JSON.parse(savedState) : { config: {} };
+  mkdirSync(dirname(STATE_FILE), { recursive: true });
+  writeFileSync(
+    STATE_FILE,
+    `${JSON.stringify({ ...parsed, dataSource: "real" }, null, 2)}\n`,
+  );
+});
+
+test.afterAll(() => {
+  // Restore what was there — or clear the file when we created it — so a
+  // later spec sharing this server sees its pristine state.
+  if (savedState !== null) writeFileSync(STATE_FILE, savedState);
+  else rmSync(STATE_FILE, { force: true });
+});
+
+test.describe("Buyer approval — real PayPal return", () => {
+  test("an approved subscription lands on the active-status card", async ({
+    page,
+  }) => {
+    const id = "I-REALSUB0001";
+    await page.goto(
+      `/approve?subscription_id=${id}&ba_token=BA-XYZ&token=EC-1`,
+    );
+
+    // The real status, in the emulator flow's card.
+    await expect(page.getByText(/Approved — status ACTIVE/)).toBeVisible();
+    await expect(page.getByText(id)).toBeVisible();
+    await expect(page.getByText("$29.00/period")).toBeVisible();
+
+    // Upserted — the dashboard now shows it.
+    await page.goto("/dashboard/subscriptions");
+    await expect(page.getByText(id).first()).toBeVisible();
+    await expect(
+      page.getByText("real.subscriber@example.com").first(),
+    ).toBeVisible();
+  });
+
+  test("an approved order shows the real status and a capture CTA", async ({
+    page,
+  }) => {
+    const id = "5O1REALORDER0001";
+    await page.goto(`/approve?token=${id}&PayerID=REALPAYER99`);
+
+    await expect(page.getByText(/Approved — status APPROVED/)).toBeVisible();
+    await expect(page.getByText(id)).toBeVisible();
+    await expect(page.getByText("$42.00")).toBeVisible();
+
+    // Sandbox is not live, so the capture next step is offered — a CTA to the
+    // payment detail page where the real capture action lives. (The payments
+    // list itself stays sample-backed until a transactions sync, so the CTA,
+    // not the list, is what proves the order was upserted and linked.)
+    const cta = page.getByRole("link", { name: /Capture this order/ });
+    await expect(cta).toBeVisible();
+    await expect(cta).toHaveAttribute("href", `/dashboard/payments/${id}`);
+  });
+
+  test("a cancelled subscription return shows the cancelled state", async ({
+    page,
+  }) => {
+    const id = "I-REALSUB0002";
+    await page.goto(`/approve?cancelled=1&subscription_id=${id}&ba_token=BA-2`);
+
+    await expect(page.getByText("Checkout cancelled")).toBeVisible();
+    await expect(page.getByText(id)).toBeVisible();
+    // A cancel is not an approval — no capture step is offered.
+    await expect(
+      page.getByRole("link", { name: /Capture this order/ }),
+    ).toHaveCount(0);
+  });
+
+  test("a cancelled order return shows the cancelled state", async ({
+    page,
+  }) => {
+    const id = "5O1REALORDER0002";
+    await page.goto(`/approve?cancelled=1&token=${id}`);
+
+    await expect(page.getByText("Checkout cancelled")).toBeVisible();
+    await expect(page.getByText(id)).toBeVisible();
+  });
+});

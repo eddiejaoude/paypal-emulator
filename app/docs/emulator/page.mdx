@@ -72,6 +72,10 @@ Real PayPal requires the buyer to approve before you can capture, and so does th
 
 Approval reached **from inside Studio's dashboard** (a pending row's "Approve →" button, a plan change's "Approve change →") opens the same checkout as an overlay on top of the current page, so you keep your place; direct visits — your app's redirects, a pasted link, a refresh — always get the full standalone page.
 
+### The same page in sandbox mode
+
+Since the create call sends Studio's own `/approve` route as the `return_url`/`cancel_url`, the page also catches a **real** PayPal return. In [sandbox mode](/docs/modes) a real buyer approves on paypal.com and PayPal redirects back with its own query — `?subscription_id=I-…&ba_token=…&token=…` for a subscription, `?token=<order id>&PayerID=…` for an order (a cancel drops `PayerID` and carries `?cancelled=1`). Studio tells this from the emulator flow by the query shape (emulator ids are deterministic; a real id is not), fetches the single resource (`GET /v1/billing/subscriptions/{id}` or `GET /v2/checkout/orders/{id}`), and shows the real status — **Approved — status ACTIVE** for a subscription, **APPROVED** for an order, with capture as the order's next step. The resource is upserted, so it appears on your dashboard right away. `?cancelled=1` renders the cancelled state for real ids too. The read is always allowed; the capture step is offered only when writes are permitted — in **live** mode it needs `STUDIO_ALLOW_LIVE=true`, otherwise the page is read-only. Nothing here runs offline: the offline server never calls PayPal.
+
 ## Capturing money-moving webhooks
 
 Capturing an order (or a subscription activating, a refund, a void…) fires the matching webhook to your `STUDIO_FORWARD_URL` **asynchronously**, exactly like production — the API response returns first, the webhook arrives after, so your integration can't accidentally depend on an ordering production won't give it. Events are recorded in Studio's feed even when no forward URL is configured.

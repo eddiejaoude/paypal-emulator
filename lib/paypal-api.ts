@@ -905,6 +905,49 @@ export async function createPayPalOrder(
   return { raw: data, orderId: data.id, approveUrl };
 }
 
+/**
+ * One Orders v2 order fetched by id (GET /v2/checkout/orders/{id}) — the
+ * fields Studio maps into a payment row, typed only that far. Returned raw
+ * (not as a domain Order) so the caller owns the mapping, exactly like the
+ * subscription read below.
+ */
+export interface PayPalOrderDetail {
+  id: string;
+  status: string;
+  intent?: string;
+  purchase_units?: Array<{
+    amount?: { value?: string; currency_code?: string };
+  }>;
+  payer?: {
+    email_address?: string;
+    name?: { given_name?: string; surname?: string };
+  };
+  create_time?: string;
+}
+
+/**
+ * Fetch one order by id (GET /v2/checkout/orders/{id}), or null when the id
+ * names nothing — the read the buyer-approval page runs after a real PayPal
+ * return so the approved order lands in the dashboard. A read, so it is never
+ * blocked in live mode; still routed through getApiBase, so offline it would
+ * hit the emulator (the caller guards against that).
+ */
+export async function fetchPayPalOrderById(
+  token: string,
+  orderId: string,
+): Promise<PayPalOrderDetail | null> {
+  try {
+    const { data } = await paypalRequest<PayPalOrderDetail>(
+      `/v2/checkout/orders/${encodeURIComponent(orderId)}`,
+      { token },
+    );
+    return data;
+  } catch (err) {
+    if (err instanceof PayPalApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 /** Capture an approved order via the Orders v2 API. */
 export async function capturePayPalOrder(
   token: string,
@@ -1009,6 +1052,49 @@ interface PayPalSubscriptionResponse {
   id: string;
   status: string;
   links?: PayPalOrderLink[];
+}
+
+/**
+ * One Subscriptions v1 subscription fetched by id — the fields Studio mirrors
+ * into a subscriber row, typed only that far (mapping is the caller's, like
+ * the order read above and lib/webhook-processing.ts).
+ */
+export interface PayPalSubscriptionDetail {
+  id: string;
+  status: string;
+  plan_id?: string;
+  plan?: { name?: string };
+  subscriber?: {
+    email_address?: string;
+    name?: { given_name?: string; surname?: string };
+  };
+  billing_info?: {
+    next_billing_time?: string;
+    last_payment?: { amount?: { value?: string; currency_code?: string } };
+  };
+  create_time?: string;
+}
+
+/**
+ * Fetch one subscription by id (GET /v1/billing/subscriptions/{id}), or null
+ * when the id names nothing — the read the buyer-approval page runs after a
+ * real PayPal subscription return so the active subscription lands in the
+ * dashboard. See fetchPayPalOrderById for why a read is always allowed.
+ */
+export async function fetchPayPalSubscriptionById(
+  token: string,
+  subscriptionId: string,
+): Promise<PayPalSubscriptionDetail | null> {
+  try {
+    const { data } = await paypalRequest<PayPalSubscriptionDetail>(
+      `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { token },
+    );
+    return data;
+  } catch (err) {
+    if (err instanceof PayPalApiError && err.status === 404) return null;
+    throw err;
+  }
 }
 
 /** Create a new subscription against an existing billing plan. */
