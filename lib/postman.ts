@@ -19,7 +19,8 @@
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { maskHeaderValue, redactForStorage } from "@/lib/redact";
 
-export const POSTMAN_SCHEMA =
+/** The collection schema Postman validates an import against. */
+const POSTMAN_SCHEMA =
   "https://schema.getpostman.com/json/collection/v2.1.0/collection.json";
 
 /** The collection variable an imported request reads its bearer token from. */
@@ -81,7 +82,8 @@ function postmanHeader(name: string, value: string): PostmanHeader {
   return { key: name, value: maskHeaderValue(name, value) };
 }
 
-export function buildPostmanItem(
+/** One collection `item[]`; `buildPostmanCollection` below is the only caller. */
+function buildPostmanItem(
   entry: ApiLogEntry,
   options: PostmanOptions,
 ): PostmanItem {
