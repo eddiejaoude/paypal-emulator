@@ -2,6 +2,8 @@ import "server-only";
 
 import type { PayPalEnvironment } from "@/types";
 import { resolveDbEnv } from "@/lib/state-store";
+import { isLiveEnv, rawEnvironment } from "@/lib/env-flags";
+export { forcedOfflineByEnv, hasCredentials } from "@/lib/env-flags";
 import { isLocalOrigin } from "@/lib/request-origin";
 import {
   resolveUnverifiedForwardOverride,
@@ -25,23 +27,6 @@ export const DEFAULT_PORT = "2999";
 export type StudioMode = "offline" | "sandbox" | "live";
 
 /**
- * Checks if the required PayPal credentials are present in env.
- * Only call this in Server Components or Server Actions.
- */
-export function hasCredentials(): boolean {
-  return !!(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET);
-}
-
-/**
- * Offline is forced by the environment when there are no credentials, or when
- * PAYPAL_ENVIRONMENT=offline is set explicitly. This check is synchronous and
- * does not consult the database.
- */
-export function forcedOfflineByEnv(): boolean {
-  return process.env.PAYPAL_ENVIRONMENT === "offline" || !hasCredentials();
-}
-
-/**
  * True when Studio should run fully offline against the built-in emulator.
  *
  * Offline when the environment forces it (no credentials), OR when the persisted
@@ -60,8 +45,7 @@ export async function getMode(): Promise<StudioMode> {
 
 /** Returns the configured environment (defaults to sandbox for safety). */
 export function getEnvironment(): PayPalEnvironment {
-  const env = process.env.PAYPAL_ENVIRONMENT;
-  return env === "live" ? "live" : "sandbox";
+  return isLiveEnv() ? "live" : "sandbox";
 }
 
 /**
@@ -74,7 +58,7 @@ export function getEnvironment(): PayPalEnvironment {
  * for routing — use getEnvironment() / getMode().
  */
 export function getRawEnvironmentSetting(): string | null {
-  return process.env.PAYPAL_ENVIRONMENT || null;
+  return rawEnvironment();
 }
 
 /**

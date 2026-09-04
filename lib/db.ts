@@ -4,10 +4,10 @@ import { createClient, type Client } from "@libsql/client";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
+import { dataDir } from "@/lib/env-flags";
 import {
   type DbEnv,
   adoptLegacyState,
-  dataDir,
   envForDataSource,
   resolveDbEnv,
 } from "./state-store";
