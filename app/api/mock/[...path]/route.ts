@@ -24,7 +24,6 @@ import { serverError, type EmulatorResponse } from "@/lib/emulator/wire";
 import { sleep } from "@/lib/emulator/failures";
 import type { DisputeDocument } from "@/types";
 
-export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 // ─── Who is allowed to drive the emulator ────────────────────────────────────

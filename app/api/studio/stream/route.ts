@@ -1,7 +1,5 @@
 import { eventBus, WEBHOOK_RECEIVED, REFRESH_UI } from "@/lib/event-bus";
 
-export const dynamic = "force-dynamic";
-
 /**
  * GET /api/studio/stream
  *

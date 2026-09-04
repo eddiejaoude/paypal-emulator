@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { markActivitySeen } from "@/lib/activity-store";
 import { forbiddenOrigin } from "@/lib/request-origin";
 
-export const dynamic = "force-dynamic";
-
 /**
  * POST /api/studio/activity/seen — move the activity watermark to now.
  *

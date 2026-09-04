@@ -21,7 +21,6 @@ import { forbiddenLocalControl } from "@/lib/request-origin";
 import { planCatalog, applyCatalog } from "@/lib/catalog/apply";
 import { summarizeDiff, catalogErrorMessage } from "@/lib/catalog/present";
 
-export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type Ctx = { params: Promise<{ action: string }> };
