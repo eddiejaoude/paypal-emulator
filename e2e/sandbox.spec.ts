@@ -224,4 +224,35 @@ test.describe("Test Lab", () => {
     );
     expect(invalid).toBe(true);
   });
+
+  test("the amount is refused SERVER-side when the input's validation is bypassed", async ({
+    page,
+  }) => {
+    // The test above proves the browser's `pattern` refuses "abc" — and that
+    // is ALL it proves. A Server Action is a public POST that never sees an
+    // HTML attribute, so the same amount is pushed past the attribute here:
+    // type it (React holds "abc"), then strip the constraints so the form
+    // actually submits, which is what any client could do (#173).
+    await page.goto("/dashboard/sandbox");
+    const amount = page.getByLabel("Amount");
+    await amount.fill("abc");
+    await amount.evaluate((el) => {
+      el.removeAttribute("pattern");
+      el.removeAttribute("required");
+    });
+    await expect(amount).toHaveValue("abc");
+
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+
+    // The action's own refusal, in the response console.
+    await expect(
+      page.getByText(/Enter an amount greater than zero/),
+    ).toBeVisible();
+    // And no order: nothing reached the emulator, so there is no 201 and no
+    // id for step 2.
+    await expect(page.getByText("201 Created")).toHaveCount(0);
+    await expect(page.getByLabel("Order ID")).toHaveValue("");
+  });
 });
