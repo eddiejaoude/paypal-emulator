@@ -19,9 +19,8 @@
  * by emulator-money-path.test.ts and by e2e/payment-actions.spec.ts, which
  * drives the same actions through a browser.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as AuthModule from "@/lib/emulator/auth";
 import type * as DisputeActionsModule from "@/app/actions/dispute";
 import type * as DisputeStoreModule from "@/lib/dispute-store";
@@ -45,18 +44,11 @@ vi.mock("@/lib/paypal-api", () => ({
   voidAuthorizationById: vi.fn(async () => ({})),
 }));
 
-const dir = mkdtempSync(`${tmpdir()}/studio-toast-links-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-// No forward target: emitWebhook records into the feed in-process.
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports, not static ones: lib/db resolves its SQLite path at
-// module load, so nothing that reaches the store may be evaluated before
-// STUDIO_DATA_DIR above is in place. Same reason as
-// emulator-money-path.test.ts and offline-seed-preserves-events.test.ts.
+tempDataDir("toast-links", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
 let auth: typeof AuthModule;
@@ -73,10 +65,6 @@ beforeAll(async () => {
   disputes = await import("@/app/actions/dispute");
   disputeStore = await import("@/lib/dispute-store");
   token = auth.issueToken().accessToken;
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 function call(

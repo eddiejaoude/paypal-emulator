@@ -18,15 +18,12 @@
  * The row-key change from the OTHER direction — a table that already has
  * `kind` — is covered in transaction-identity.test.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
-import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-payments-migrate-`);
-process.env.STUDIO_DATA_DIR = dir;
-
+const dir = tempDataDir("payments-migrate");
 const OFFLINE_DB = join(dir, "offline.db");
 
 // Build a pre-refactor offline.db by hand, before lib/db loads, so the real
@@ -81,10 +78,6 @@ beforeAll(async () => {
     "write",
   );
   legacy.close();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("synced_transactions migration — Order / PaymentTransaction split", () => {

@@ -33,17 +33,14 @@
  * T0107 "Payment fee", T1107 "Payment refund" — developer.paypal.com/reports/
  * reference/t-codes/).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
-import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 import { transactionRowKey, withRowKey, withRowKeys } from "@/lib/payment-key";
 import type { PaymentTransaction } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-txn-identity-`);
-process.env.STUDIO_DATA_DIR = dir;
-
+const dir = tempDataDir("txn-identity");
 const SANDBOX_DB = join(dir, "sandbox.db");
 
 // Import AFTER the env var is set — lib/db resolves its path at module load.
@@ -95,10 +92,6 @@ const OTHER = withRowKey({
 });
 
 const DATASET: PaymentTransaction[] = [PAID, FEE, OTHER];
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 
 describe("row key derivation", () => {
   it("is deterministic — the same identity always yields the same key", () => {

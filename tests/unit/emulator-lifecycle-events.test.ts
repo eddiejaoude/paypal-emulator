@@ -18,23 +18,19 @@
  *
  * Real SQLite in a temp dir, real sync-store, nothing mocked.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import { WEBHOOK_EVENTS } from "@/types";
 import type * as EventsModule from "@/lib/emulator/events";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { Order, Subscriber } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-lifecycle-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: lib/db resolves its file path at module load.
+tempDataDir("lifecycle", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let events: typeof EventsModule;
 let store: typeof SyncStoreModule;
 let wire: typeof WireModule;
@@ -43,10 +39,6 @@ beforeAll(async () => {
   events = await import("@/lib/emulator/events");
   store = await import("@/lib/sync-store");
   wire = await import("@/lib/emulator/wire");
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 async function order(

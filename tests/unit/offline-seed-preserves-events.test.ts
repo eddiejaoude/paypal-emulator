@@ -11,17 +11,10 @@
  * Runs against a real SQLite file in a temp dir (same harness as
  * migrate-db.test.ts) — the guarantee is about SQL, so it is tested in SQL.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-seed-`);
-process.env.STUDIO_DATA_DIR = dir;
-// Force offline: no credentials, explicit environment → offline.db.
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+tempDataDir("seed", { environment: "offline", credentials: false });
 /** A delivery that arrived for real — the thing that must survive. */
 function receivedEvent(id: string, type = "PAYMENT.CAPTURE.COMPLETED") {
   return {
@@ -50,10 +43,6 @@ function receivedEvent(id: string, type = "PAYMENT.CAPTURE.COMPLETED") {
 beforeAll(async () => {
   const { seedOfflineData } = await import("@/lib/emulator/seed");
   await seedOfflineData();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("seedOfflineData — re-seeding preserves received deliveries", () => {

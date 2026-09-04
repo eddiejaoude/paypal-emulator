@@ -8,19 +8,11 @@
  *      replaced wholesale, so narrowing the sync window discards everything
  *      outside it — and the run history only ever reported the writes.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { PaymentTransaction } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-like-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
-// Imported after the env var is set: lib/db resolves its data directory at
-// module load.
+tempDataDir("like", { environment: "offline", credentials: false });
 const storePromise = import("@/lib/sync-store");
 
 function tx(id: string, customer = "buyer@example.com"): PaymentTransaction {
@@ -47,10 +39,6 @@ const DATASET = [
 beforeAll(async () => {
   const store = await storePromise;
   await store.replacePayments(DATASET);
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("payments search", () => {

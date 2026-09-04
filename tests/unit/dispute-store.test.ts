@@ -10,23 +10,19 @@
  *
  * Real SQLite in a temp dir, real sync-store underneath, nothing mocked.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as DisputeStoreModule from "@/lib/dispute-store";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { Dispute, Order } from "@/types";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-disputes-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: lib/db resolves its file path at module load.
+tempDataDir("disputes", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let disputes: typeof DisputeStoreModule;
 let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
@@ -42,10 +38,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await disputes.clearDisputes();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 function dispute(overrides: Partial<Dispute> & Pick<Dispute, "id">): Dispute {

@@ -13,9 +13,8 @@
  * Real SQLite in a temp dir; the guarantees are about SQL, so they are
  * asserted in SQL. Nothing is mocked.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type {
   BillingPlan,
@@ -25,13 +24,10 @@ import type {
   WebhookEndpoint,
 } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-writers-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
-// Deferred import: lib/db resolves its file path at module load.
+tempDataDir("writers", {
+  environment: "offline",
+  credentials: false,
+});
 let store: typeof SyncStoreModule;
 
 beforeAll(async () => {
@@ -40,10 +36,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await store.resetAllStudioData();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 function order(partial: Partial<Order> & Pick<Order, "id">): Order {

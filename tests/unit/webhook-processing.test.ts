@@ -13,20 +13,16 @@
  * offline-seed-preserves-events.test.ts): the guarantee is about what lands
  * in the subscribers table, so it is tested there.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-webhook-processing-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
-// Import AFTER the env var is set — lib/db resolves its path at module load.
+tempDataDir("webhook-processing", {
+  environment: "offline",
+  credentials: false,
+});
 const processing = import("@/lib/webhook-processing");
 const store = import("@/lib/sync-store");
 
@@ -102,10 +98,6 @@ async function snapshot(): Promise<string> {
 beforeAll(async () => {
   await processing;
   await store;
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {

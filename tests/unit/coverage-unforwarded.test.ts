@@ -10,20 +10,14 @@
  * Runs against a real SQLite file, because the split the fix depends on lives
  * in the aggregate query.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { CoverageReport } from "@/lib/coverage";
 
 // The data layer resolves its SQLite file when the module first loads, so the
 // environment has to be set before it is imported — hence the `await import`
 // in beforeAll, as in the other store-backed unit tests.
-const dir = mkdtempSync(`${tmpdir()}/studio-coverage-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+tempDataDir("coverage", { environment: "offline", credentials: false });
 const AT = new Date().toISOString();
 
 function event(id: string, type: string, forwarded: boolean) {
@@ -61,10 +55,6 @@ beforeAll(async () => {
 
   const { getCoverageReport } = await import("@/lib/coverage");
   report = await getCoverageReport();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 const rowFor = (type: string) => report.rows.find((r) => r.type === type);

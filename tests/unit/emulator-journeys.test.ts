@@ -13,21 +13,17 @@
  * declined, .19 hard 422, .29 rate-limited-then-retried), and a journey that
  * silently swallowed one would still report success.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import type * as JourneysModule from "@/lib/emulator/journeys";
 import type * as SyncStoreModule from "@/lib/sync-store";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-journeys-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: lib/db resolves its file path at module load.
+tempDataDir("journeys", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let journeys: typeof JourneysModule;
 let store: typeof SyncStoreModule;
 
@@ -37,10 +33,6 @@ beforeAll(async () => {
   // The sample dataset gives subscriber-lifecycle a real plan to bill.
   const { seedOfflineData } = await import("@/lib/emulator/seed");
   await seedOfflineData();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 /** Run a journey and fail loudly with its own error if it did not finish. */

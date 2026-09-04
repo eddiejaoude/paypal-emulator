@@ -8,18 +8,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-migrate-`);
-process.env.STUDIO_DATA_DIR = dir;
-// Credentials + a non-live/offline environment so a "real" data source maps to
-// the sandbox file (not forced offline).
-process.env.PAYPAL_CLIENT_ID = "test-client-id";
-process.env.PAYPAL_CLIENT_SECRET = "test-secret";
-delete process.env.PAYPAL_ENVIRONMENT;
-
+const dir = tempDataDir("migrate", { environment: null, credentials: true });
 const LEGACY = join(dir, "events.db");
 const STATE = join(dir, "state.json");
 
@@ -43,10 +36,6 @@ beforeAll(async () => {
     "write",
   );
   legacy.close();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("migrateLegacyDb — legacy events.db adoption", () => {

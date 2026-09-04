@@ -14,28 +14,19 @@
  * call — a token minted by the real `issueToken` travels in the Authorization
  * header, like a client's would.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as AuthModule from "@/lib/emulator/auth";
 import type * as DisputeStoreModule from "@/lib/dispute-store";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-money-`);
-process.env.STUDIO_DATA_DIR = dir;
-// Force offline: no credentials, explicit environment → offline.db.
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-// No forward target: emitWebhook records into the feed instead of leaving the
-// process. Nothing in this file touches the network.
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports, not static ones: lib/db resolves its file path at module
-// load, so the store must not be evaluated until STUDIO_DATA_DIR above is in
-// place. Same reason as offline-seed-preserves-events.test.ts.
+tempDataDir("money", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
 let auth: typeof AuthModule;
@@ -49,10 +40,6 @@ beforeAll(async () => {
   auth = await import("@/lib/emulator/auth");
   disputeStore = await import("@/lib/dispute-store");
   token = auth.issueToken().accessToken;
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 /** An authenticated emulator request, the way the route makes one. */

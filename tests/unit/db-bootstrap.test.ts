@@ -13,21 +13,13 @@
  * how many times the rebuild inspects the table: exactly once, no matter how
  * many callers arrive together.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-bootstrap-`);
-process.env.STUDIO_DATA_DIR = dir;
-// No credentials → the current environment resolves to the offline file, which
-// is the one seeded with a legacy table below.
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.PAYPAL_ENVIRONMENT;
-
+const dir = tempDataDir("bootstrap", { environment: null, credentials: false });
 const OFFLINE_DB = join(dir, "offline.db");
 
 /** Every SQL statement lib/db.ts runs through a client it opened itself. */
@@ -82,10 +74,6 @@ beforeAll(async () => {
     "write",
   );
   legacy.close();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 /** How many times the payments rebuild inspected the table's shape. */

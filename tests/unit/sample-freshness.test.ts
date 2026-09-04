@@ -13,18 +13,14 @@
  * offline-seed-preserves-events.test.ts) — the guarantee is about SQL, so it
  * is tested in SQL.
  */
-import { beforeAll, afterAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { Client } from "@libsql/client";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-freshness-`);
-process.env.STUDIO_DATA_DIR = dir;
-// Force offline: no credentials, explicit environment → offline.db.
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+tempDataDir("freshness", {
+  environment: "offline",
+  credentials: false,
+});
 /** How far the seeded dataset is put in the past before booting. */
 const BACKDATE_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -277,10 +273,6 @@ beforeAll(async () => {
   // The boot a developer's `npm run dev` performs: the store is not empty, so
   // this re-bases instead of re-seeding.
   await ensureOfflineSeed();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("offline boot — re-basing a stale sample dataset", () => {

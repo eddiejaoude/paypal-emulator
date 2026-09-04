@@ -11,11 +11,9 @@
  * only reachable from here.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 
-process.env.STUDIO_DATA_DIR = mkdtempSync(`${tmpdir()}/studio-diag-gate-`);
-
+tempDataDir("diag-gate");
 let requestHeaders: Record<string, string> = {};
 
 vi.mock("next/headers", () => ({

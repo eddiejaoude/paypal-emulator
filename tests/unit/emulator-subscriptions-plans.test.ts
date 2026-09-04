@@ -11,24 +11,19 @@
  * none of them had a unit test. Real SQLite in a temp dir, real sync-store,
  * nothing mocked, bearer token on every call.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as EventsModule from "@/lib/emulator/events";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SignatureModule from "@/lib/emulator/signature";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-subs-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: lib/db resolves its file path at module load, so nothing
-// touching the store may be evaluated before STUDIO_DATA_DIR is set above.
+tempDataDir("subs", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
 let events: typeof EventsModule;
@@ -42,10 +37,6 @@ beforeAll(async () => {
   signature = await import("@/lib/emulator/signature");
   const { issueToken } = await import("@/lib/emulator/auth");
   token = issueToken().accessToken;
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 function call(

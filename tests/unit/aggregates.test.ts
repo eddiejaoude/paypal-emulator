@@ -7,15 +7,11 @@
  *   - the total labeled with whatever currency the newest row happened to be
  *   - any COMPLETED reporting row counted as revenue regardless of sign
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { Order, PaymentTransaction } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-unit-`);
-process.env.STUDIO_DATA_DIR = dir;
-
-// Import AFTER the env var is set — lib/db resolves its path at module load.
+tempDataDir("unit");
 const storePromise = import("@/lib/sync-store");
 
 /**
@@ -86,10 +82,6 @@ beforeAll(async () => {
     // prove both kinds round-trip through the same table.
     order({ id: "ORD-AUTH1", amount: 500 }),
   ]);
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("getPaymentAggregates", () => {
