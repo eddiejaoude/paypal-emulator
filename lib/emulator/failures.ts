@@ -9,6 +9,16 @@ import {
   type EmulatorResponse,
 } from "@/lib/emulator/wire";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
+import {
+  SCENARIO_BY_CENTS,
+  type ErrorScenario,
+  type FailureScenario,
+} from "@/lib/emulator/scenario-cents";
+
+// The scenario names and the cents that select them live in a leaf module so
+// the landing page can count them without importing this server-only one;
+// re-exported here because this is where callers reason about scenarios.
+export type { ErrorScenario, FailureScenario };
 
 /**
  * Failure simulation — two triggers, one set of answers.
@@ -38,7 +48,9 @@ import { invalid, validationFailure } from "@/lib/emulator/validate";
  *        the Disputes page.
  *
  * Any other cents value behaves normally. Scenarios only exist offline (the
- * emulator refuses to run against real data).
+ * emulator refuses to run against real data). The cents → scenario table
+ * itself is `lib/emulator/scenario-cents.ts`, so surfaces that only count the
+ * scenarios (the landing page's stats strip) need not import this module.
  *
  * ── PayPal-Mock-Response (PayPal's own) ──────────────────────────────────────
  *
@@ -62,38 +74,6 @@ import { invalid, validationFailure } from "@/lib/emulator/validate";
  * https://developer.paypal.com/api/orders/v2/error-messages
  * https://developer.paypal.com/api/payments/v2/errors/
  */
-
-/**
- * The scenarios that ARE an error response — the ones `scenarioFailure`
- * answers. Separated from the rest so a caller that has narrowed to one of
- * them gets a response back, not a maybe.
- */
-export type ErrorScenario =
-  "instrument_declined" | "rate_limit" | "server_error";
-
-/**
- * Every scenario. The four that are not an `ErrorScenario` answer 2xx and
- * differ in what they then do to the record — `capture_denied` and `echeck`
- * move the payment's status, `dispute` opens a case, `slow` just stalls — so
- * only the handler that owns the record can carry them out.
- */
-export type FailureScenario =
-  ErrorScenario | "capture_denied" | "slow" | "dispute" | "echeck";
-
-const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
-  19: "instrument_declined",
-  9: "capture_denied",
-  29: "rate_limit",
-  59: "server_error",
-  99: "slow",
-  // .49: eCheck — the capture call returns 201 but the money hasn't settled:
-  // captures[0].status is PENDING (reason ECHECK), PAYMENT.CAPTURE.PENDING
-  // fires, and settlement resolves later via the row's Settle buttons.
-  49: "echeck",
-  // .79: capture succeeds, then the buyer disputes it — fires
-  // CUSTOMER.DISPUTE.CREATED so the dispute-handling path is exercisable.
-  79: "dispute",
-};
 
 /** How long a `.99` capture stalls before succeeding. */
 export const SLOW_RESPONSE_MS = 8_000;
