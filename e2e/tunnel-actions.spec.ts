@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { bin } from "cloudflared";
+import { MISSING_CLOUDFLARED_BIN } from "./support/cloudflared";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { at } from "@/tests/support/at";
@@ -8,12 +8,12 @@ import { at } from "@/tests/support/at";
  * `startTunnel` / `stopTunnel` (#73 §2.4) as far as they can honestly be
  * driven: their refusal and no-op paths.
  *
- * The cloudflared download is opt-in (scripts/postinstall.cjs), so on CI —
- * and on any checkout that never ran `npm run tunnel:install` — the binary is
- * absent and startTunnel's refusal is the real behaviour. Where the binary IS
- * present these tests skip rather than spawn a public Quick Tunnel: a test
- * suite must not open a hole to the internet, and asserting the refusal there
- * would be asserting a fiction.
+ * The binary is never present as far as these tests are concerned: their
+ * server is pointed at a path that does not exist (CLOUDFLARED_BIN, see
+ * e2e/support/cloudflared.ts), because a test suite must not open a hole to
+ * the internet. So the refusal is the real behaviour here on every machine,
+ * installed binary or not — these tests always run, and the premise is
+ * asserted below rather than turned into a skip nobody reads (#185).
  *
  * A refused start leaves its error in the server's tunnel state, which every
  * later spec's header would render — so afterEach clears it through
@@ -24,8 +24,6 @@ import { at } from "@/tests/support/at";
  * @action stopTunnel
  * @action toggleMcp
  */
-
-const CLOUDFLARED_INSTALLED = existsSync(bin);
 
 interface ToolResult {
   isError?: boolean;
@@ -81,10 +79,12 @@ async function withMcp<T>(page: Page, fn: () => Promise<T>): Promise<T> {
 }
 
 test.describe("Tunnel lifecycle without cloudflared", () => {
-  test.skip(
-    CLOUDFLARED_INSTALLED,
-    "cloudflared is installed here — refusing to spawn a real Quick Tunnel",
-  );
+  // The premise, asserted instead of skipped on: the path this server's
+  // cloudflared is configured at is absent, so a start cannot reach a real
+  // Quick Tunnel. If that ever stops being true, this fails loudly.
+  test.beforeAll(() => {
+    expect(existsSync(MISSING_CLOUDFLARED_BIN)).toBe(false);
+  });
 
   test.afterEach(async ({ page, request }) => {
     await withMcp(page, async () => {

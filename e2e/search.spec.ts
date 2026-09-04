@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { bin } from "cloudflared";
+import { MISSING_CLOUDFLARED_BIN } from "./support/cloudflared";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
@@ -13,19 +13,21 @@ import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
  *   action — "capture completed" fires the simulator and the event lands in
  *            the feed; "tunnel" reports the unavailable relay.
  *
- * Runs on the "forward" project: an offline Studio (so the tunnel's refusal is
- * the real behaviour, and the sample dataset is present) that also has a
- * STUDIO_FORWARD_URL, so a fired webhook is actually delivered and recorded in
- * the feed — the only place "it appears in the feed" is provable end to end,
- * the same reason webhook-resend.spec rides this server.
+ * Runs on the "forward" project: an offline Studio with the sample dataset
+ * that also has a STUDIO_FORWARD_URL, so a fired webhook is actually
+ * delivered and recorded in the feed — the only place "it appears in the
+ * feed" is provable end to end, the same reason webhook-resend.spec rides
+ * this server.
+ *
+ * That server is also pointed at a cloudflared binary that does not exist
+ * (CLOUDFLARED_BIN, see e2e/support/cloudflared.ts), so the tunnel action's
+ * refusal is its real behaviour here whether or not this machine ran
+ * `npm run tunnel:install` — asserted below, never skipped on (#185).
  *
  * @action startTunnel
  * @action stopTunnel
  * @action sandboxFireMockWebhook
  */
-
-/** True when cloudflared is present — then a start would open a real tunnel. */
-const CLOUDFLARED_INSTALLED = existsSync(bin);
 
 /** Open the palette with ⌘K and wait for its dialog. */
 async function openPalette(page: Page) {
@@ -143,10 +145,9 @@ test.describe("Command palette", () => {
   });
 
   test.describe("tunnel action", () => {
-    test.skip(
-      CLOUDFLARED_INSTALLED,
-      "cloudflared is installed here — refusing to spawn a real Quick Tunnel",
-    );
+    test.beforeAll(() => {
+      expect(existsSync(MISSING_CLOUDFLARED_BIN)).toBe(false);
+    });
 
     // A refused start leaves its error in the server's tunnel state, which
     // every later spec on this server would render. Clear it through the
