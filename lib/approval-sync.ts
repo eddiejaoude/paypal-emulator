@@ -7,7 +7,7 @@
  * arrived, and there is no list-all-subscribers API — so the page fetches the
  * single resource and upserts it, so the dashboard shows the real status right
  * away. Mapping mirrors lib/webhook-processing.ts (subscriptions) and the
- * emulator's order writer (lib/emulator/handlers.ts).
+ * emulator's order writer (lib/emulator/handlers/orders.ts).
  *
  * Reads only: no capture, no activation. Whether the buyer's next step (an
  * order capture) is allowed is a separate, mode-gated question the page asks.

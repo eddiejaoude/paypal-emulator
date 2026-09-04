@@ -6,7 +6,7 @@
  *
  * Everything the emulator puts on the wire is shaped here, so a resource has
  * exactly one definition no matter which side emits it: the REST handlers
- * (lib/emulator/handlers.ts), the webhook engine (lib/emulator/events.ts) and
+ * (lib/emulator/handlers/*), the webhook engine (lib/emulator/events.ts) and
  * the seeded fixtures (lib/sample-events.ts) all call these.
  *
  * The shapes are copied from real PayPal responses on purpose. An integration
@@ -25,6 +25,21 @@ export interface EmulatorResponse {
   body: unknown;
   /** Extra response headers (e.g. Retry-After on a simulated 429). */
   headers?: Record<string, string>;
+}
+
+/**
+ * A parsed JSON request body, exactly as it arrives on the wire: an object
+ * whose values are still unknown. Every handler module reads its request
+ * through this, and narrows a nested field with `asObject` before reading it.
+ */
+export type Json = Record<string, unknown>;
+
+export function asObject(value: unknown): Json {
+  return value && typeof value === "object" ? (value as Json) : {};
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
 }
 
 const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -154,7 +169,7 @@ export function serverError(): EmulatorResponse {
 // ─── Resource builders ───────────────────────────────────────────────────────
 //
 // One builder per PayPal object, shared by the API handlers
-// (lib/emulator/handlers.ts), the webhook engine (lib/emulator/events.ts) and
+// (lib/emulator/handlers/*), the webhook engine (lib/emulator/events.ts) and
 // the seeded fixtures (lib/sample-events.ts). A shape written down twice is a
 // shape that drifts: the emulator used to send a capture WITH a fee breakdown
 // in the webhook and WITHOUT one in the 201 that created it, and a

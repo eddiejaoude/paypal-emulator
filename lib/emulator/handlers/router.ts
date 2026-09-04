@@ -1,0 +1,425 @@
+/**
+ * The emulator's router: path matching, dispatch and the 404.
+ *
+ * `segments` is the path after /api/mock — e.g. ["v2","checkout","orders"] —
+ * matched against the real PayPal routes, exactly as literally as production
+ * does: a v2 subscriptions path 404s here because it 404s there.
+ *
+ * This is the only module that knows about every API module, and the API
+ * modules know nothing about it or about each other: the dependency
+ * direction is router → per-API handler → wire/events/failures/stores.
+ *
+ * Reached through lib/emulator/handlers.ts, the public entry.
+ */
+
+import {
+  authenticationFailure,
+  bearerToken,
+  tokenIsValid,
+} from "@/lib/emulator/auth";
+import {
+  notFound,
+  type EmulatorResponse,
+  type Json,
+} from "@/lib/emulator/wire";
+import { handleToken } from "@/lib/emulator/handlers/oauth";
+import {
+  handleAuthorizeOrder,
+  handleCaptureOrder,
+  handleCreateOrder,
+  handleGetOrder,
+} from "@/lib/emulator/handlers/orders";
+import {
+  handleCaptureAuthorization,
+  handleGetAuthorization,
+  handleGetCapture,
+  handleGetRefund,
+  handleRefundCapture,
+  handleVoidAuthorization,
+} from "@/lib/emulator/handlers/payments";
+import {
+  handleCreateSubscription,
+  handleGetSubscription,
+  handleReviseSubscription,
+  handleSubscriptionAction,
+} from "@/lib/emulator/handlers/subscriptions";
+import {
+  handleCreatePlan,
+  handleCreateProduct,
+  handleGetPlan,
+  handleGetProduct,
+  handleListPlans,
+  handleListProducts,
+  handlePatchPlan,
+  handlePlanStatusAction,
+  handleUpdatePlanPricing,
+} from "@/lib/emulator/handlers/plans";
+import { handleApprove } from "@/lib/emulator/handlers/approve";
+import {
+  handleAcceptClaim,
+  handleAdjudicateDispute,
+  handleGetDispute,
+  handleListDisputes,
+} from "@/lib/emulator/handlers/disputes";
+import {
+  handleCreateWebhookEndpoint,
+  handleDeleteWebhookEndpoint,
+  handleGetWebhookEvent,
+  handleListWebhookEndpoints,
+  handleResendWebhookEvent,
+  handleVerifyWebhookSignature,
+} from "@/lib/emulator/handlers/webhooks";
+
+/**
+ * Endpoints that answer without a bearer token: the token exchange itself,
+ * and the buyer-approval link (a browser follows it, and the buyer has no
+ * merchant credentials — at real PayPal this leg happens on paypal.com).
+ */
+const UNAUTHENTICATED_PATHS: Record<string, true> = {
+  "v1/oauth2/token": true,
+  approve: true,
+};
+
+/**
+ * The 401 an HTTP request to `path` earns, or null when it may proceed.
+ *
+ * Exported because the route has to know the answer BEFORE it replays a
+ * cached PayPal-Request-Id response: a replay that skipped the bearer check
+ * would be a way to drive the emulator without ever exchanging credentials.
+ */
+export function emulatorAuthFailure(
+  path: string,
+  headers: Headers,
+): EmulatorResponse | null {
+  if (UNAUTHENTICATED_PATHS[path]) return null;
+  const token = bearerToken(headers);
+  return token && tokenIsValid(token) ? null : authenticationFailure();
+}
+
+export interface EmulatorRequestOptions {
+  /** A browser asked for the approve link, so send it the approval page. */
+  wantsHtml?: boolean;
+  /**
+   * The request's headers, when it arrived over HTTP. That is what the auth
+   * gate reads. Studio's own in-process callers (server actions, the guided
+   * journeys) pass none: they are not API clients holding credentials, they
+   * run inside the emulator's own process.
+   */
+  headers?: Headers;
+}
+
+/**
+ * Route an emulator request. `segments` is the path after /api/mock,
+ * e.g. ["v2","checkout","orders"]. `query` carries the URL's search params
+ * (used by the buyer-approval redirect).
+ */
+export async function handleEmulatorRequest(
+  method: string,
+  segments: string[],
+  body: Json,
+  query: URLSearchParams = new URLSearchParams(),
+  options: EmulatorRequestOptions = {},
+): Promise<EmulatorResponse> {
+  const path = segments.join("/");
+
+  // Auth gate — every PayPal endpoint but the token exchange is bearer
+  // authenticated, including the ones that 404. An emulator that skips this
+  // lets an integration be built with no token exchange at all, and then
+  // sandbox 401s the very first call.
+  if (options.headers) {
+    const unauthenticated = emulatorAuthFailure(path, options.headers);
+    if (unauthenticated) return unauthenticated;
+  }
+
+  // OAuth
+  if (method === "POST" && path === "v1/oauth2/token") {
+    return handleToken(body, options.headers ?? new Headers());
+  }
+
+  // Orders v2
+  if (method === "POST" && path === "v2/checkout/orders") {
+    return handleCreateOrder(body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments[4] === "capture" &&
+    segments.length === 5
+  ) {
+    return handleCaptureOrder(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments[4] === "authorize" &&
+    segments.length === 5
+  ) {
+    return handleAuthorizeOrder(segments[3]);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments.length === 4
+  ) {
+    return handleGetOrder(segments[3]);
+  }
+
+  // Refunds
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "payments" &&
+    segments[2] === "captures" &&
+    segments[4] === "refund" &&
+    segments.length === 5
+  ) {
+    return handleRefundCapture(segments[3], body);
+  }
+
+  // Authorizations (intent=AUTHORIZE flow)
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "payments" &&
+    segments[2] === "authorizations" &&
+    segments.length === 5 &&
+    (segments[4] === "capture" || segments[4] === "void")
+  ) {
+    return segments[4] === "capture"
+      ? handleCaptureAuthorization(segments[3])
+      : handleVoidAuthorization(segments[3]);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v2" &&
+    segments[1] === "payments" &&
+    segments.length === 4 &&
+    (segments[2] === "captures" ||
+      segments[2] === "authorizations" ||
+      segments[2] === "refunds")
+  ) {
+    return segments[2] === "captures"
+      ? handleGetCapture(segments[3])
+      : segments[2] === "authorizations"
+        ? handleGetAuthorization(segments[3])
+        : handleGetRefund(segments[3]);
+  }
+
+  // Subscriptions — v1 only, exactly like the real API. Accepting v2 here
+  // would train integrations on a path that 404s against real PayPal.
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 3
+  ) {
+    return handleCreateSubscription(body);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 4
+  ) {
+    return handleGetSubscription(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    (segments[4] === "suspend" ||
+      segments[4] === "cancel" ||
+      segments[4] === "activate")
+  ) {
+    return handleSubscriptionAction(
+      segments[3],
+      segments[4] as "suspend" | "cancel" | "activate",
+      body,
+    );
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    segments[4] === "revise"
+  ) {
+    return handleReviseSubscription(segments[3], body);
+  }
+
+  // Plans
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 3
+  ) {
+    return handleListPlans();
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 4
+  ) {
+    return handleGetPlan(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 3
+  ) {
+    return handleCreatePlan(body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 5 &&
+    segments[4] === "update-pricing-schemes"
+  ) {
+    return handleUpdatePlanPricing(segments[3], body);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 4
+  ) {
+    return handlePatchPlan(segments[3], body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "plans" &&
+    segments.length === 5 &&
+    (segments[4] === "activate" || segments[4] === "deactivate")
+  ) {
+    return handlePlanStatusAction(
+      segments[3],
+      segments[4] as "activate" | "deactivate",
+    );
+  }
+
+  // Catalog products
+  if (method === "POST" && path === "v1/catalogs/products") {
+    return handleCreateProduct(body);
+  }
+  if (method === "GET" && path === "v1/catalogs/products") {
+    return handleListProducts();
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "catalogs" &&
+    segments[2] === "products" &&
+    segments.length === 4
+  ) {
+    return handleGetProduct(segments[3]);
+  }
+
+  // Disputes (Customer Disputes v1)
+  if (method === "GET" && path === "v1/customer/disputes") {
+    return handleListDisputes(query);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 4
+  ) {
+    return handleGetDispute(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 5 &&
+    segments[4] === "accept-claim"
+  ) {
+    return handleAcceptClaim(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 5 &&
+    segments[4] === "adjudicate"
+  ) {
+    return handleAdjudicateDispute(segments[3], body);
+  }
+
+  // Webhook endpoint management
+  if (method === "POST" && path === "v1/notifications/webhooks") {
+    return handleCreateWebhookEndpoint(body);
+  }
+  if (method === "GET" && path === "v1/notifications/webhooks") {
+    return handleListWebhookEndpoints();
+  }
+  if (
+    method === "DELETE" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks" &&
+    segments.length === 4
+  ) {
+    return handleDeleteWebhookEndpoint(segments[3]);
+  }
+
+  // Webhook event notifications — the links every delivery carries
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks-events" &&
+    segments.length === 4
+  ) {
+    return handleGetWebhookEvent(segments[3]);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks-events" &&
+    segments.length === 5 &&
+    segments[4] === "resend"
+  ) {
+    return handleResendWebhookEvent(segments[3]);
+  }
+
+  // Webhook signature verification
+  if (
+    method === "POST" &&
+    path === "v1/notifications/verify-webhook-signature"
+  ) {
+    return handleVerifyWebhookSignature(body);
+  }
+
+  // Buyer approval — visiting the approve link approves the order
+  if (method === "GET" && path === "approve") {
+    return handleApprove(query.get("token") ?? "", options.wantsHtml ?? false);
+  }
+
+  return notFound(`No mock handler for ${method} /${path}`);
+}
