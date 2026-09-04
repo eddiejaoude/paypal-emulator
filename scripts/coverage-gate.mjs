@@ -2,8 +2,9 @@
 // gate lives in this repo's CI).
 //
 // Two gates:
-//   1. Project floors — total line % and lib/** line % must not drop below the
-//      committed floors in coverage-floors.json. Floors only ratchet up; the
+//   1. Project floors — the total line % and the per-directory line % of every
+//      measured source dir (lib/**, app/**, components/**) must not drop below
+//      the committed floors in coverage-floors.json. Floors only ratchet up; the
 //      script prints "bump the floor" when a metric is >1 point above its floor.
 //   2. Patch gate — the lines this branch ADDS to lib/app/components (from
 //      `git diff -U0 <base>...HEAD`), intersected with the merged lcov DA lines,
@@ -14,13 +15,18 @@
 //
 // Exit codes:
 //   0  both gates pass
-//   1  a project floor regressed
+//   1  a project floor regressed, or a measured dir has no floor
 //   2  the patch gate failed (project floors OK)
 //   3  the merged lcov.info is missing (run the merge first)
 
 import { execSync } from "node:child_process";
 import fs from "node:fs";
-import { parseLcov, linesPct, isMeasuredSource } from "./coverage-common.mjs";
+import {
+  parseLcov,
+  linesPct,
+  isMeasuredSource,
+  SOURCE_DIRS,
+} from "./coverage-common.mjs";
 
 const LCOV = "coverage/merged/lcov.info";
 const FLOORS = "coverage-floors.json";
@@ -41,15 +47,31 @@ const files = parseLcov(fs.readFileSync(LCOV, "utf8"));
 const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
 
 // ---------------------------------------------------------------- project gate
-const isLib = (p) => p.startsWith("lib/");
+// One row per measured source dir beside `total`, because `total` averages them
+// together: components/** and app/** are proven almost entirely by the e2e
+// suite, and without their own floors they can rot behind lib/**'s much larger
+// covered-line count (#184).
+const inDir = (dir) => (sourcePath) => sourcePath.startsWith(`${dir}/`);
+
+const floorFor = (scope) => {
+  const floor = floors[scope]?.lines;
+  if (typeof floor !== "number") {
+    console.error(
+      `\u2717 ${FLOORS} has no \`${scope}\`.lines floor. Every dir in ` +
+        `SOURCE_DIRS needs one — measure it from the merged report and add it.`,
+    );
+    process.exit(1);
+  }
+  return floor;
+};
 
 const projectChecks = [
-  { label: "total", pct: linesPct(files), floor: floors.total.lines },
-  {
-    label: "lib/**",
-    pct: linesPct(files, isLib),
-    floor: floors["lib/**"].lines,
-  },
+  { label: "total", pct: linesPct(files), floor: floorFor("total") },
+  ...SOURCE_DIRS.map((dir) => ({
+    label: `${dir}/**`,
+    pct: linesPct(files, inDir(dir)),
+    floor: floorFor(`${dir}/**`),
+  })),
 ];
 
 let projectFailed = false;
