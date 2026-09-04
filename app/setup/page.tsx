@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { copyLabel, useCopied } from "@/components/ui/copy-button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { IconStudioMark } from "@/components/ui/icons";
 import type { SyncStatus } from "@/lib/sync-status";
 import {
@@ -316,13 +317,14 @@ function Step2({
               }
               className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 pr-20 font-mono text-sm text-zinc-200 placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
             />
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setShowSecret(!showSecret)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-zinc-400"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs"
             >
               {showSecret ? "Hide" : "Show"}
-            </button>
+            </Button>
           </div>
           {clientSecretHint && (
             <p
@@ -457,19 +459,16 @@ function Step3({
       <div className="relative rounded-lg border border-zinc-800 bg-zinc-950">
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
           <span className="font-mono text-xs text-zinc-500">.env.local</span>
-          <button
-            type="button"
+          <Button
+            variant={state === "failed" ? "warn" : "ghost"}
+            size="sm"
             onClick={copy}
             aria-live="polite"
-            className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs transition-colors ${
-              state === "failed"
-                ? "text-amber-300 hover:bg-zinc-800"
-                : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-            }`}
+            className="text-xs hover:bg-zinc-800"
           >
             {state === "copied" ? <IconCheck /> : <IconCopy />}
             {copyLabel(state, "Copy")}
-          </button>
+          </Button>
         </div>
         <pre className="overflow-x-auto p-4 font-mono text-sm leading-6 text-zinc-300">
           {envContent}
@@ -568,31 +567,38 @@ export default function SetupPage() {
 
           {/* Navigation */}
           <div className="mt-8 flex items-center justify-between">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="lg"
               onClick={() => setStep((s) => Math.max(0, s - 1))}
               disabled={step === 0}
-              className="rounded-md px-4 py-2 text-sm text-zinc-500 transition-colors hover:text-zinc-300 disabled:pointer-events-none disabled:opacity-0"
+              className="rounded-md disabled:pointer-events-none disabled:opacity-0!"
             >
               Back
-            </button>
+            </Button>
 
+            {/* The wizard's one CTA keeps its solid light treatment — the only
+                one in Studio, and the whole point of the page. `!` because it
+                must beat the ghost variant's own text colour. */}
             {step < TOTAL_STEPS - 1 ? (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="none"
                 onClick={() => setStep((s) => s + 1)}
                 disabled={!canProceed()}
-                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200 disabled:cursor-not-allowed! disabled:opacity-40!"
               >
                 Continue
-              </button>
+              </Button>
             ) : (
-              <Link
+              <ButtonLink
                 href="/"
-                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
+                variant="ghost"
+                size="none"
+                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200"
               >
                 Go to Dashboard
-              </Link>
+              </ButtonLink>
             )}
           </div>
         </div>

@@ -5,6 +5,7 @@ import { toggleMcp } from "@/app/actions/mcp";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { CopyButton } from "@/components/ui/copy-button";
 import { IconX } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 
 /**
  * Toolbar control for the MCP endpoint (/api/mcp).
@@ -56,8 +57,9 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
 
   return (
     <div className="relative" ref={ref}>
-      <button
-        type="button"
+      <Button
+        variant={enabled ? "ok" : "default"}
+        pill
         onClick={() => (enabled ? setOpen((o) => !o) : flip(true))}
         // A toggle names the thing it toggles, not its state: the label used
         // to BE the state ("MCP on" / "MCP off"), so a screen-reader user
@@ -70,11 +72,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             ? "MCP endpoint is enabled — click for the connect command"
             : "Expose Studio's tools to an AI agent over MCP"
         }
-        className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all disabled:cursor-wait disabled:opacity-70 ${
-          enabled
-            ? "border-green-800 bg-green-950/40 text-green-400 hover:bg-green-900/30"
-            : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
-        }`}
+        className="font-medium disabled:opacity-70!"
       >
         {enabled ? (
           <span className="relative flex h-1.5 w-1.5">
@@ -87,7 +85,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
           </span>
         )}
         {enabled ? "MCP on" : "MCP off"}
-      </button>
+      </Button>
 
       {enabled && open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
@@ -95,14 +93,14 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             <p className="text-xs font-semibold text-green-400">
               MCP endpoint enabled
             </p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setOpen(false)}
               aria-label="Close MCP details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
 
           <div className="mt-3 space-y-2.5">
@@ -130,14 +128,14 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             </p>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="danger"
             onClick={() => flip(false)}
             disabled={isPending}
-            className="mt-3 w-full rounded border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/50 disabled:cursor-wait disabled:opacity-50"
+            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50!"
           >
             Disable MCP endpoint
-          </button>
+          </Button>
         </div>
       )}
     </div>

@@ -14,7 +14,9 @@ import type { SandboxResult, SandboxResource } from "@/app/actions/sandbox";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import { JourneysSection } from "@/components/dashboard/journeys";
 import { IconChevron } from "@/components/ui/icons";
-import { BTN, BTN_DANGER } from "@/components/ui/button-styles";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import {
   MUTATIONS_BLOCKED_REASON,
   TEST_LAB_TARGET_LABELS,
@@ -169,24 +171,6 @@ function Label({
   );
 }
 
-function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <input
-      {...props}
-      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-400 outline-none transition-colors focus:border-zinc-500 focus:ring-0 ${props.className ?? ""}`}
-    />
-  );
-}
-
-function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select
-      {...props}
-      className={`mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 outline-none transition-colors focus:border-zinc-500 ${props.className ?? ""}`}
-    />
-  );
-}
-
 function SubmitButton({
   pending,
   label,
@@ -200,11 +184,13 @@ function SubmitButton({
   locked?: boolean;
 }) {
   return (
-    <button
+    <Button
       type="submit"
+      variant="primary"
+      size="lg"
       disabled={pending || locked}
       title={locked ? MUTATIONS_BLOCKED_REASON : undefined}
-      className={`flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:opacity-50 ${locked ? "disabled:cursor-not-allowed disabled:hover:bg-blue-950/40" : "disabled:cursor-wait"}`}
+      className={`font-medium ${locked ? "disabled:cursor-not-allowed! disabled:hover:bg-blue-950/40" : ""}`}
     >
       {pending && (
         <svg
@@ -231,7 +217,7 @@ function SubmitButton({
         </svg>
       )}
       {pending ? pendingLabel : label}
-    </button>
+    </Button>
   );
 }
 
@@ -316,24 +302,19 @@ function ConfirmPrompt({
     >
       <p className="text-xs font-medium text-red-300">{pending.prompt}</p>
       <div className="mt-2.5 flex items-center gap-2">
-        <button
-          type="button"
-          ref={cancelRef}
-          onClick={onDismiss}
-          className={BTN}
-        >
+        <Button ref={cancelRef} onClick={onDismiss} variant="default" size="sm">
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() => {
             pending.run();
             onDismiss();
           }}
-          className={BTN_DANGER}
+          variant="danger"
+          size="sm"
         >
           Yes — do it on live PayPal
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -497,14 +478,15 @@ function ResponseConsole({
           {/* Request (collapsible) */}
           {result.requestBody != null && (
             <div className="border-b border-zinc-800">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="none"
                 onClick={() => setReqOpen((o) => !o)}
-                className="flex w-full items-center justify-between px-4 py-2 text-zinc-400 hover:text-zinc-400"
+                className="w-full justify-between px-4 py-2"
               >
                 <span>Request body</span>
                 <span className="font-mono">{reqOpen ? "−" : "+"}</span>
-              </button>
+              </Button>
               {reqOpen && (
                 <pre className="overflow-x-auto px-4 pb-3 font-mono text-zinc-400">
                   {JSON.stringify(result.requestBody, null, 2)}
@@ -886,17 +868,18 @@ function OrdersSection({ report, gate }: { report: Report; gate: WriteGate }) {
                 />
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="lg"
                   onClick={() => runAuthorizationAction("capture")}
                   disabled={authPending || !authorizationId || gate.blocked}
                   title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
-                  className="flex items-center gap-2 rounded border border-blue-800/60 bg-blue-950/40 px-4 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:opacity-50"
+                  className="font-medium"
                 >
                   {authPending ? "Working…" : "Capture authorization"}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  size="lg"
                   onClick={() => runAuthorizationAction("void")}
                   disabled={authPending || !authorizationId || gate.blocked}
                   title={
@@ -904,10 +887,10 @@ function OrdersSection({ report, gate }: { report: Report; gate: WriteGate }) {
                       ? MUTATIONS_BLOCKED_REASON
                       : "Release the reserved funds without charging"
                   }
-                  className="flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50"
+                  className="font-medium"
                 >
                   Void authorization
-                </button>
+                </Button>
               </div>
               <p className="text-[11px] text-zinc-400">
                 Capture moves the reserved funds (fires
@@ -1331,11 +1314,12 @@ function EndpointPingSection({
           </Select>
         </div>
         <div>
-          <button
+          <Button
             type="submit"
+            size="lg"
             disabled={pingPending || gate.blocked}
             title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
-            className={`flex items-center gap-2 rounded border border-zinc-700 bg-zinc-800/60 px-4 py-2 text-sm font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-50 ${gate.blocked ? "disabled:cursor-not-allowed" : "disabled:cursor-wait"}`}
+            className={`font-medium ${gate.blocked ? "disabled:cursor-not-allowed!" : ""}`}
           >
             {pingPending && (
               <svg
@@ -1362,7 +1346,7 @@ function EndpointPingSection({
               </svg>
             )}
             {pingPending ? "Pinging…" : "Ping endpoint via PayPal →"}
-          </button>
+          </Button>
         </div>
       </form>
       {gate.blocked && <LockedNotice />}
@@ -1395,12 +1379,13 @@ function ReferenceSection({
       id={REFERENCE_ID}
       className="scroll-mt-6 rounded-lg border border-zinc-800 bg-zinc-900"
     >
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="none"
         onClick={onToggle}
         aria-expanded={open}
         aria-controls="sandbox-reference-panel"
-        className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-zinc-800/40"
+        className="w-full gap-3 px-5 py-4 text-left hover:bg-zinc-800/40"
       >
         <span className="text-zinc-500">
           <IconChevron open={open} />
@@ -1414,7 +1399,7 @@ function ReferenceSection({
         <span className="flex-shrink-0 text-xs text-zinc-400">
           {open ? "Hide" : "Show"}
         </span>
-      </button>
+      </Button>
       {open && (
         <div
           id="sandbox-reference-panel"

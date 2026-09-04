@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { IconX } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import {
   FOCUSABLE_SELECTOR,
   lockScroll,
@@ -100,17 +101,18 @@ export function NavDrawerTrigger() {
   const { open, toggle, triggerRef } = useNavDrawer();
 
   return (
-    <button
+    <Button
       ref={triggerRef}
-      type="button"
+      variant="ghost"
+      size="none"
       onClick={toggle}
       aria-label="Open navigation menu"
       aria-expanded={open}
       aria-controls={DRAWER_ID}
-      className="-ml-1.5 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 md:hidden"
+      className="-ml-1.5 h-11 w-11 flex-shrink-0 rounded-md hover:bg-zinc-900 md:hidden"
     >
       <IconMenu />
-    </button>
+    </Button>
   );
 }
 
@@ -190,15 +192,16 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
         }}
         className="fixed left-0 top-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-r border-zinc-800 bg-zinc-950 shadow-2xl"
       >
-        <button
+        <Button
           ref={closeButtonRef}
-          type="button"
+          variant="ghost"
+          size="none"
           onClick={close}
           aria-label="Close navigation menu"
-          className="absolute right-1.5 top-1.5 z-10 flex h-11 w-11 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
+          className="absolute right-1.5 top-1.5 z-10 h-11 w-11 rounded-md hover:bg-zinc-900"
         >
           <IconX />
-        </button>
+        </Button>
         {children}
       </div>
     </>

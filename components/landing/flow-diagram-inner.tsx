@@ -12,6 +12,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { Button } from "@/components/ui/button";
 
 /**
  * Animated architecture diagram for the landing page. Purely presentational:
@@ -414,6 +415,9 @@ export default function FlowDiagramInner() {
         {MODES.map((m) => {
           const active = mode === m.id;
           return (
+            // Left as a raw <button>: the mode chips wear a per-mode
+            // palette (violet / sky / orange) that belongs to the diagram,
+            // not to the button vocabulary in components/ui/button.tsx.
             <button
               key={m.id}
               type="button"
@@ -439,13 +443,9 @@ export default function FlowDiagramInner() {
           );
         })}
         {!cycling && (
-          <button
-            type="button"
-            onClick={() => setCycling(true)}
-            className="rounded-full px-2 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-400"
-          >
+          <Button variant="ghost" pill onClick={() => setCycling(true)}>
             Auto-cycle
-          </button>
+          </Button>
         )}
       </div>
 

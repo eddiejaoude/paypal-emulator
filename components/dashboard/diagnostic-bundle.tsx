@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { getDiagnosticBundle } from "@/app/actions/diagnostics";
+import { Button } from "@/components/ui/button";
 
 /**
  * "Diagnostic bundle" in Settings — preview, then decide.
@@ -71,13 +72,9 @@ export function DiagnosticBundleSection() {
           uploaded anywhere.
         </p>
         {state === "idle" || state === "error" ? (
-          <button
-            type="button"
-            onClick={preview}
-            className="flex-shrink-0 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
-          >
+          <Button onClick={preview} className="flex-shrink-0">
             Preview bundle
-          </button>
+          </Button>
         ) : null}
         {state === "loading" ? (
           <span className="flex-shrink-0 px-3 py-1.5 text-xs text-zinc-400">
@@ -109,20 +106,10 @@ export function DiagnosticBundleSection() {
             {json}
           </pre>
           <div className="flex items-center gap-2 border-t border-zinc-800 px-4 py-3">
-            <button
-              type="button"
-              onClick={download}
-              className="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:bg-zinc-700 hover:text-zinc-50"
-            >
-              Download bundle
-            </button>
-            <button
-              type="button"
-              onClick={cancel}
-              className="rounded-md px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
-            >
+            <Button onClick={download}>Download bundle</Button>
+            <Button variant="ghost" onClick={cancel}>
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}

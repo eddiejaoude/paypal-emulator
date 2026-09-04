@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { updateSyncDays, loadMockData } from "@/app/actions/sync";
+import { Button } from "@/components/ui/button";
 
 interface Props {
   currentDays: number;
@@ -77,14 +78,13 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               className="w-16 rounded border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-center font-mono text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
             />
             <span className="text-xs text-zinc-400">days</span>
-            <button
-              type="button"
+            <Button
               onClick={handleSaveDays}
               disabled={isPending || days === currentDays}
-              className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+              className="disabled:cursor-not-allowed! disabled:opacity-40!"
             >
               {saved ? "Saved ✓" : "Save"}
-            </button>
+            </Button>
           </div>
         </div>
         <p className="mt-2 text-[10px] text-zinc-400">
@@ -125,20 +125,14 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               showing mock/sample data until you sync again.
             </p>
             <div className="mt-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setMockState("idle")}
-                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
+              <Button onClick={() => setMockState("idle")}>Cancel</Button>
+              <Button
+                variant="warn"
                 onClick={handleLoadMock}
-                className="rounded border border-amber-800 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-900/40"
+                className="font-medium"
               >
                 Yes, restore mock data
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -153,14 +147,13 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
                   : "No synced data — dashboard already showing sample data."}
               </p>
             </div>
-            <button
-              type="button"
+            <Button
               onClick={() => setMockState("confirming")}
               disabled={!hasSyncedData || mockState === "loading"}
-              className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex-shrink-0 disabled:cursor-not-allowed! disabled:opacity-40!"
             >
               {mockState === "loading" ? "Clearing…" : "Load mock data"}
-            </button>
+            </Button>
           </div>
         )}
         {mockError && (

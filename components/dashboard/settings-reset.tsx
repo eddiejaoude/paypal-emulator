@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { resetAllData } from "@/app/dashboard/settings/actions";
+import { Button } from "@/components/ui/button";
 
 interface Props {
   eventCount: number;
@@ -91,21 +92,16 @@ export function ResetButton({ eventCount, mode }: Props) {
           </p>
         </div>
         <div className="mt-3 flex items-center gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={() => setState("idle")}
-            className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700"
-          >
+          <Button ref={cancelRef} onClick={() => setState("idle")}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="danger"
             onClick={handleConfirm}
-            className="rounded border border-red-800 bg-red-950 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-900 hover:text-red-200"
+            className="font-medium"
           >
             Yes, delete {mode} data
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -129,14 +125,14 @@ export function ResetButton({ eventCount, mode }: Props) {
             , and sync history. Other environments are kept.
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="danger"
           onClick={() => setState("confirming")}
           disabled={state === "loading"}
-          className="flex-shrink-0 rounded border border-red-900/50 bg-transparent px-3 py-1.5 text-xs text-red-500 transition-colors hover:border-red-800 hover:bg-red-950/30 hover:text-red-400 disabled:opacity-50"
+          className="flex-shrink-0"
         >
           {state === "loading" ? "Deleting…" : "Reset all data"}
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { buildCurlCommand } from "@/lib/curl";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -173,8 +174,9 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                       }`}
                     >
                       <td className="px-3 py-3.5">
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="none"
                           onClick={(e) => {
                             e.stopPropagation();
                             setExpandedId((prev) =>
@@ -183,10 +185,10 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                           }}
                           aria-expanded={isOpen}
                           aria-label={`${isOpen ? "Collapse" : "Expand"} request ${log.method} ${log.path}`}
-                          className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
+                          className="h-11 w-11 rounded sm:h-auto sm:w-auto sm:p-1"
                         >
                           <IconChevron open={isOpen} />
-                        </button>
+                        </Button>
                       </td>
                       <td className="px-4 py-3.5">
                         <span

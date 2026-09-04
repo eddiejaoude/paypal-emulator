@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+
 /**
  * Error boundary for every dashboard page. Without this, any server-side
  * throw (a locked/corrupt SQLite file, a failed PayPal call in a server
@@ -31,13 +33,9 @@ export default function DashboardError({
           {error.message}
         </pre>
         <div className="mt-4 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => reset()}
-            className="rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-700"
-          >
+          <Button size="lg" onClick={() => reset()} className="rounded-md">
             Try again
-          </button>
+          </Button>
           <p className="text-xs text-zinc-500">
             Still failing? Stop Studio, delete{" "}
             <code className="font-mono">.studio/</code>, and restart.

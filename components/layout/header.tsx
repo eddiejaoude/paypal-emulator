@@ -23,6 +23,7 @@ import {
 import type { PollerState } from "@/lib/poller";
 import { syncAll } from "@/app/actions/sync";
 import { IconX } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -232,24 +233,26 @@ function TunnelToggle({
         /* Split control: main button starts the tunnel (the default relay);
            the chevron opens the mode menu where poll mode lives. */
         <div className="flex items-stretch">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="none"
             onClick={handleStart}
-            className="flex items-center gap-2 rounded-l-full border border-zinc-700 bg-zinc-900 py-1.5 pl-3 pr-2 text-xs font-medium text-zinc-400 transition-all hover:border-zinc-600 hover:text-zinc-200"
+            className="gap-2 rounded-l-full border border-zinc-700 bg-zinc-900 py-1.5 pl-3 pr-2 text-xs font-medium hover:border-zinc-600"
           >
             <span className="text-zinc-500">
               <IconTunnel />
             </span>
             Enable tunnel
-          </button>
-          <button
+          </Button>
+          <Button
             ref={menuTriggerRef}
-            type="button"
+            variant="ghost"
+            size="none"
             onClick={() => setShowMenu((s) => !s)}
             aria-label="Choose webhook relay mode"
             aria-haspopup="menu"
             aria-expanded={showMenu}
-            className="flex items-center rounded-r-full border border-l-0 border-zinc-700 bg-zinc-900 px-1.5 text-zinc-500 transition-all hover:text-zinc-200"
+            className="rounded-r-full border border-l-0 border-zinc-700 bg-zinc-900 px-1.5"
           >
             <svg
               width="10"
@@ -266,33 +269,32 @@ function TunnelToggle({
                 strokeLinejoin="round"
               />
             </svg>
-          </button>
+          </Button>
         </div>
       ) : (
-        <button
+        <Button
           ref={chipRef}
-          type="button"
+          // The chip's colour IS the relay's state (#98): red for failed,
+          // amber for degraded or reconnecting, green for up, violet-free
+          // zinc for idle. Poll mode's orange folded into the amber "not
+          // fully healthy" hue — it was the only orange in Studio.
+          variant={
+            error || pollingFailed
+              ? "danger"
+              : reconnecting ||
+                  polling.active ||
+                  (active && (webhookError || syncError))
+                ? "warn"
+                : active
+                  ? "ok"
+                  : isPending && syncPhase === "syncing"
+                    ? "primary"
+                    : "default"
+          }
+          pill
           onClick={() => setShowDetails((s) => !s)}
           disabled={isPending}
-          className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
-            error
-              ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
-              : pollingFailed
-                ? "border-red-800 bg-red-950/30 text-red-400 hover:bg-red-950/50"
-                : reconnecting
-                  ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
-                  : polling.active
-                    ? "border-orange-800 bg-orange-950/40 text-orange-400 hover:bg-orange-950/60"
-                    : active && (webhookError || syncError)
-                      ? "border-amber-800 bg-amber-950/40 text-amber-400 hover:bg-amber-950/60"
-                      : active
-                        ? "border-green-800 bg-green-950 text-green-400 hover:bg-green-900"
-                        : isPending
-                          ? syncPhase === "syncing"
-                            ? "cursor-wait border-blue-900/50 bg-blue-950/20 text-blue-400"
-                            : "cursor-wait border-zinc-700 bg-zinc-800 text-zinc-500"
-                          : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
-          }`}
+          className="gap-2 font-medium"
         >
           {isPending ? (
             <>
@@ -370,7 +372,7 @@ function TunnelToggle({
               Enable tunnel
             </>
           )}
-        </button>
+        </Button>
       )}
 
       {/* Relay mode menu (idle only) */}
@@ -380,11 +382,12 @@ function TunnelToggle({
           aria-label="Webhook relay mode"
           className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
         >
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="none"
             role="menuitem"
             onClick={handleStart}
-            className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800"
+            className="w-full flex-col items-start rounded-md px-3 py-2 text-left hover:bg-zinc-800"
           >
             <p className="text-xs font-medium text-zinc-200">
               Cloudflare tunnel
@@ -393,12 +396,13 @@ function TunnelToggle({
               Public URL — PayPal pushes deliveries in real time, signatures
               intact. Needs the cloudflared binary.
             </p>
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            size="none"
             role="menuitem"
             onClick={handleStartPolling}
-            className="w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800"
+            className="w-full flex-col items-start rounded-md px-3 py-2 text-left hover:bg-zinc-800"
           >
             <p className="text-xs font-medium text-zinc-200">
               Poll PayPal <span className="text-zinc-400">(no tunnel)</span>
@@ -408,7 +412,7 @@ function TunnelToggle({
               connectivity, works behind firewalls. Forwards are Studio-signed
               and verify through Studio&apos;s API base.
             </p>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -419,14 +423,14 @@ function TunnelToggle({
             <p className="text-xs font-semibold text-orange-400">
               Polling PayPal for webhooks
             </p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setShowDetails(false)}
               aria-label="Close polling details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
 
           <div className="mt-3 space-y-2.5">
@@ -481,14 +485,13 @@ function TunnelToggle({
             </p>
           </div>
 
-          <button
-            type="button"
+          <Button
             onClick={handleStopPolling}
             disabled={isPending}
-            className="mt-3 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50"
+            className="mt-3 w-full"
           >
             Stop polling
-          </button>
+          </Button>
         </div>
       )}
 
@@ -499,26 +502,26 @@ function TunnelToggle({
             <p className="text-xs font-semibold text-red-400">
               Poll mode unavailable
             </p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setShowDetails(false)}
               aria-label="Close polling error details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
           <p className="mt-2 text-xs text-zinc-400 break-words">
             {polling.lastError}
           </p>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={dismissPollingError}
             disabled={isPending}
-            className="mt-3 w-full rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300 disabled:cursor-wait"
+            className="mt-3 w-full border border-zinc-800"
           >
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
@@ -529,14 +532,14 @@ function TunnelToggle({
             <p className="text-xs font-semibold text-zinc-300">
               Cloudflare tunnel active
             </p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setShowDetails(false)}
               aria-label="Close tunnel details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
 
           <div className="mt-3 space-y-2.5">
@@ -591,14 +594,14 @@ function TunnelToggle({
             </p>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="danger"
             onClick={handleStop}
             disabled={isPending}
-            className="mt-3 w-full rounded border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/50 disabled:cursor-wait disabled:opacity-50"
+            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50!"
           >
             Stop tunnel + remove webhook
-          </button>
+          </Button>
         </div>
       )}
 
@@ -609,14 +612,14 @@ function TunnelToggle({
             <p className="text-xs font-semibold text-amber-400">
               Tunnel reconnecting
             </p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setShowDetails(false)}
               aria-label="Close tunnel reconnect details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
           <p className="mt-2 text-xs text-zinc-400">
             The cloudflared process exited unexpectedly. Studio is respawning it
@@ -624,14 +627,13 @@ function TunnelToggle({
             webhook on the new URL automatically. Events PayPal sends while the
             tunnel is down will not reach Studio.
           </p>
-          <button
-            type="button"
+          <Button
             onClick={handleStop}
             disabled={isPending}
-            className="mt-3 w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait disabled:opacity-50"
+            className="mt-3 w-full"
           >
             Stop trying + stop tunnel
-          </button>
+          </Button>
         </div>
       )}
 
@@ -640,37 +642,36 @@ function TunnelToggle({
         <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
           <div className="flex items-start justify-between">
             <p className="text-xs font-semibold text-red-400">Tunnel error</p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setShowDetails(false)}
               aria-label="Close tunnel error details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
           <p className="mt-2 font-mono text-xs text-zinc-400 break-words">
             {error}
           </p>
           <div className="mt-3 flex gap-2">
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 dismissError();
                 handleStart();
               }}
               disabled={isPending}
-              className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:text-zinc-100 disabled:cursor-wait"
+              className="flex-1"
             >
               Retry
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="ghost"
               onClick={dismissError}
-              className="flex-1 rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
+              className="flex-1 border border-zinc-800"
             >
               Dismiss
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -912,10 +913,11 @@ export function Header({
         {/* Right: search + tunnel */}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {/* Search trigger */}
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="none"
             onClick={openSearch}
-            className="flex h-11 items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300 md:h-auto md:py-1.5"
+            className="h-11 gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs hover:border-zinc-700 md:h-auto md:py-1.5"
           >
             <IconSearch />
             <span>Search…</span>
@@ -928,7 +930,7 @@ export function Header({
                 K
               </kbd>
             </span>
-          </button>
+          </Button>
 
           {/* Sync status indicator */}
           <SyncIndicator initialStatus={initialSyncStatus} />
