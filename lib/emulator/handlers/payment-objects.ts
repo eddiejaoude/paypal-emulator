@@ -16,6 +16,10 @@ import {
   type CaptureStatus,
 } from "@/lib/emulator/wire";
 import { captureHasShipment } from "@/lib/tracking-store";
+import {
+  getPaymentSource,
+  processorResponseFor,
+} from "@/lib/emulator/payment-source";
 import type { Order } from "@/types";
 
 /**
@@ -53,12 +57,18 @@ export function captureStatusFor(order: Order): CaptureStatus | null {
  * without is PARTIALLY_ELIGIBLE. Reading that here rather than taking it as
  * an argument is what keeps the capture inside an order, the capture on its
  * own, and the capture in a track response from ever disagreeing.
+ *
+ * A card capture also carries the processor's verdict — the `response_code`
+ * that says WHY it was refused (lib/emulator/payment-source.ts). Read from
+ * the same place for the same reason: the decline reason in the create
+ * response and in a later `GET /v2/payments/captures/{id}` must agree.
  */
 export async function captureFor(
   order: Order,
   status: CaptureStatus,
 ): Promise<Record<string, unknown>> {
   const captureId = captureIdFor(order.id);
+  const rejection = getPaymentSource(order.id)?.card?.rejection;
   return buildCapture({
     captureId,
     orderId: order.id,
@@ -68,6 +78,9 @@ export async function captureFor(
     hasShipment: await captureHasShipment(captureId),
     // The emulator's only PENDING capture is the simulated eCheck.
     ...(status === "PENDING" ? { statusReason: "ECHECK" } : {}),
+    ...(status === "DECLINED" && rejection
+      ? { processorResponse: processorResponseFor(rejection) }
+      : {}),
     createTime: order.createdAt,
     updateTime: nowIso(),
   });

@@ -1,0 +1,572 @@
+/**
+ * The vault (Payment Method Tokens v3) and the card payment source.
+ *
+ * Both halves of #45 are here because they meet: a card save produces a
+ * token, a token pays for an order, and an order's capture can produce a
+ * token. What is pinned is what an integration would otherwise learn the hard
+ * way against sandbox:
+ *
+ *   • a setup token for a PayPal wallet is PAYER_ACTION_REQUIRED and offers
+ *     an `approve` link; exchanging it before the buyer approves is PayPal's
+ *     own `422 INVALID_SETUP_TOKEN`;
+ *   • a card save with no verification is APPROVED at once and offers
+ *     `confirm` instead;
+ *   • the setup token is CONSUMED by the exchange, so one consent cannot mint
+ *     two saved methods;
+ *   • a plain card order is charged INSIDE the create call (`COMPLETED`, with
+ *     the capture in the purchase unit) — there is no approve leg;
+ *   • a 3D Secure step-up card parks in PAYER_ACTION_REQUIRED with a
+ *     `payer-action` link, refuses capture until the buyer authenticates, and
+ *     only then reports `authentication_result`;
+ *   • a rejection trigger in the card's name declines the CAPTURE while the
+ *     ORDER still reads COMPLETED, carrying the documented processor response.
+ *
+ * Real SQLite in a temp dir, driven through handleEmulatorRequest.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
+import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as VaultStoreModule from "@/lib/vault-store";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
+
+tempDataDir("vault", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+let handlers: typeof HandlersModule;
+let vaultStore: typeof VaultStoreModule;
+let token: string;
+
+beforeAll(async () => {
+  handlers = await import("@/lib/emulator/handlers");
+  vaultStore = await import("@/lib/vault-store");
+  const { issueToken } = await import("@/lib/emulator/auth");
+  token = issueToken().accessToken;
+});
+
+function call(
+  method: string,
+  segments: string[],
+  payload: Record<string, unknown> | unknown[] = {},
+  query = new URLSearchParams(),
+): Promise<EmulatorResponse> {
+  return handlers.handleEmulatorRequest(
+    method,
+    segments,
+    payload as Record<string, unknown>,
+    query,
+    { headers: new Headers({ authorization: `Bearer ${token}` }) },
+  );
+}
+
+function body(res: EmulatorResponse): Record<string, unknown> {
+  return (res.body ?? {}) as Record<string, unknown>;
+}
+
+function links(res: EmulatorResponse): Record<string, string> {
+  const raw = body(res).links;
+  const entries = Array.isArray(raw) ? raw : [];
+  return Object.fromEntries(
+    entries.map((link) => {
+      const l = link as { rel?: string; href?: string };
+      return [String(l.rel), String(l.href)];
+    }),
+  );
+}
+
+function source(res: EmulatorResponse): Record<string, unknown> {
+  return (body(res).payment_source ?? {}) as Record<string, unknown>;
+}
+
+function card(res: EmulatorResponse): Record<string, unknown> {
+  return (source(res).card ?? {}) as Record<string, unknown>;
+}
+
+function captures(res: EmulatorResponse): Array<Record<string, unknown>> {
+  const units = body(res).purchase_units;
+  const unit = (Array.isArray(units) ? units[0] : {}) as Record<
+    string,
+    unknown
+  >;
+  const payments = (unit.payments ?? {}) as Record<string, unknown>;
+  return Array.isArray(payments.captures)
+    ? (payments.captures as Array<Record<string, unknown>>)
+    : [];
+}
+
+/** PayPal's plain approved test card. */
+const PLAIN_CARD = {
+  number: "4012888888881881",
+  expiry: "2030-01",
+  name: "Ada Lovelace",
+};
+
+/** Test case 7 — the successful STEP-UP, so a challenge is required. */
+const STEP_UP_CARD = { number: "4868719166101368", expiry: "2030-01" };
+
+/** Test case 1 — frictionless success, authenticated inside the create call. */
+const FRICTIONLESS_CARD = { number: "4868719196829038", expiry: "2030-01" };
+
+function orderRequest(
+  paymentSource: Record<string, unknown>,
+  value = "42.00",
+  intent = "CAPTURE",
+) {
+  return {
+    intent,
+    purchase_units: [{ amount: { currency_code: "USD", value } }],
+    payment_source: paymentSource,
+  };
+}
+
+describe("setup tokens", () => {
+  it("asks for buyer approval for a PayPal wallet, and offers confirm after", async () => {
+    const created = await call("POST", ["v3", "vault", "setup-tokens"], {
+      customer: { merchant_customer_id: "buyer@personal.example.com" },
+      payment_source: {
+        paypal: {
+          usage_type: "MERCHANT",
+          usage_pattern: "SUBSCRIPTION_PREPAID",
+          description: "Studio subscription",
+          email_address: "buyer@personal.example.com",
+        },
+      },
+    });
+
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
+    expect(links(created).approve).toContain("/approve?token=");
+    expect(links(created).confirm).toBeUndefined();
+    const paypal = (source(created).paypal ?? {}) as Record<string, unknown>;
+    expect(paypal.usage_type).toBe("MERCHANT");
+    expect(paypal.usage_pattern).toBe("SUBSCRIPTION_PREPAID");
+
+    const setupId = String(body(created).id);
+
+    // Exchanging an unapproved setup token is PayPal's own refusal.
+    const early = await call("POST", ["v3", "vault", "payment-tokens"], {
+      payment_source: { token: { id: setupId, type: "SETUP_TOKEN" } },
+    });
+    expect(early.status).toBe(422);
+    expect((body(early).details as Array<{ issue: string }>)[0].issue).toBe(
+      "INVALID_SETUP_TOKEN",
+    );
+
+    // The buyer approves — the same leg every other offline flow uses.
+    const approved = await call(
+      "GET",
+      ["approve"],
+      {},
+      new URLSearchParams({ token: setupId }),
+    );
+    expect(approved.status).toBe(200);
+
+    const read = await call("GET", ["v3", "vault", "setup-tokens", setupId]);
+    expect(body(read).status).toBe("APPROVED");
+    expect(links(read).confirm).toContain("/v3/vault/payment-tokens");
+    expect(links(read).approve).toBeUndefined();
+
+    const exchanged = await call("POST", ["v3", "vault", "payment-tokens"], {
+      payment_source: { token: { id: setupId, type: "SETUP_TOKEN" } },
+    });
+    expect(exchanged.status).toBe(201);
+    expect(links(exchanged).delete).toContain("/v3/vault/payment-tokens/");
+    // A payment token has no status: it exists, therefore it is vaulted.
+    expect(body(exchanged).status).toBeUndefined();
+
+    // The setup token is spent — one consent, one saved method.
+    const replay = await call("POST", ["v3", "vault", "payment-tokens"], {
+      payment_source: { token: { id: setupId, type: "SETUP_TOKEN" } },
+    });
+    expect(replay.status).toBe(422);
+  });
+
+  it("approves a card save with no verification immediately", async () => {
+    const created = await call("POST", ["v3", "vault", "setup-tokens"], {
+      payment_source: { card: PLAIN_CARD },
+    });
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("APPROVED");
+    expect(links(created).confirm).toContain("/v3/vault/payment-tokens");
+    expect(card(created).last_digits).toBe("1881");
+    expect(card(created).brand).toBe("VISA");
+    // The number itself is never echoed, and never stored.
+    expect(JSON.stringify(created.body)).not.toContain(PLAIN_CARD.number);
+  });
+
+  it("asks for approval when the save requests SCA_ALWAYS", async () => {
+    const created = await call("POST", ["v3", "vault", "setup-tokens"], {
+      payment_source: {
+        card: { ...PLAIN_CARD, verification_method: "SCA_ALWAYS" },
+      },
+    });
+    expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
+  });
+
+  it("refuses a save that names no instrument", async () => {
+    const refused = await call("POST", ["v3", "vault", "setup-tokens"], {
+      payment_source: {},
+    });
+    expect(refused.status).toBe(400);
+    expect(body(refused).name).toBe("INVALID_REQUEST");
+  });
+});
+
+describe("payment tokens", () => {
+  it("lists a customer's vault, pages it, and deletes on request", async () => {
+    const saved = await call("POST", ["v3", "vault", "payment-tokens"], {
+      customer: { merchant_customer_id: "lister@personal.example.com" },
+      payment_source: { card: PLAIN_CARD },
+    });
+    expect(saved.status).toBe(201);
+    const customerId = String(
+      (body(saved).customer as Record<string, unknown>).id,
+    );
+    const tokenId = String(body(saved).id);
+
+    const listed = await call(
+      "GET",
+      ["v3", "vault", "payment-tokens"],
+      {},
+      new URLSearchParams({ customer_id: customerId, total_required: "true" }),
+    );
+    expect(listed.status).toBe(200);
+    expect(body(listed).total_items).toBe(1);
+    expect(body(listed).total_pages).toBe(1);
+    expect(
+      (body(listed).payment_tokens as Array<{ id: string }>).map((t) => t.id),
+    ).toEqual([tokenId]);
+
+    // `total_required` is opt-in, exactly as PayPal documents it.
+    const bare = await call(
+      "GET",
+      ["v3", "vault", "payment-tokens"],
+      {},
+      new URLSearchParams({ customer_id: customerId }),
+    );
+    expect(body(bare).total_items).toBeUndefined();
+
+    const missingCustomer = await call("GET", [
+      "v3",
+      "vault",
+      "payment-tokens",
+    ]);
+    expect(missingCustomer.status).toBe(400);
+
+    const deleted = await call("DELETE", [
+      "v3",
+      "vault",
+      "payment-tokens",
+      tokenId,
+    ]);
+    expect(deleted.status).toBe(204);
+    expect(deleted.body).toBeNull();
+    expect(await vaultStore.getVaultTokenById(tokenId)).toBeNull();
+
+    const gone = await call("GET", ["v3", "vault", "payment-tokens", tokenId]);
+    expect(gone.status).toBe(404);
+    const deletedTwice = await call("DELETE", [
+      "v3",
+      "vault",
+      "payment-tokens",
+      tokenId,
+    ]);
+    expect(deletedTwice.status).toBe(404);
+  });
+});
+
+describe("orders funded by a card", () => {
+  it("charges a plain card inside the create call", async () => {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: PLAIN_CARD }),
+    );
+
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("COMPLETED");
+    expect(captures(created)[0].status).toBe("COMPLETED");
+    expect(card(created).last_digits).toBe("1881");
+    expect(card(created).type).toBe("CREDIT");
+    // No approve link: there is no buyer leg in a card payment.
+    expect(links(created).approve).toBeUndefined();
+    expect(links(created)["payer-action"]).toBeUndefined();
+  });
+
+  it("reports a frictionless card's authentication result at once", async () => {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: FRICTIONLESS_CARD }),
+    );
+    const result = card(created).authentication_result as Record<
+      string,
+      unknown
+    >;
+    expect(result.liability_shift).toBe("POSSIBLE");
+    expect(result.three_d_secure).toEqual({
+      authentication_status: "Y",
+      enrollment_status: "Y",
+    });
+  });
+
+  it("parks a 3D Secure step-up card until the buyer authenticates", async () => {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({
+        card: {
+          ...STEP_UP_CARD,
+          attributes: { verification: { method: "SCA_WHEN_REQUIRED" } },
+        },
+      }),
+    );
+
+    expect(created.status).toBe(201);
+    expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
+    expect(links(created)["payer-action"]).toContain("/approve?token=");
+    // Nothing was charged, and no result is reported before the challenge.
+    expect(captures(created)).toHaveLength(0);
+    expect(card(created).authentication_result).toBeUndefined();
+
+    const orderId = String(body(created).id);
+    const tooEarly = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      orderId,
+      "capture",
+    ]);
+    expect(tooEarly.status).toBe(422);
+    expect((body(tooEarly).details as Array<{ issue: string }>)[0].issue).toBe(
+      "PAYER_ACTION_REQUIRED",
+    );
+
+    await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
+
+    const read = await call("GET", ["v2", "checkout", "orders", orderId]);
+    expect(body(read).status).toBe("APPROVED");
+    expect(
+      (card(read).authentication_result as Record<string, unknown>)
+        .liability_shift,
+    ).toBe("POSSIBLE");
+
+    const captured = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      orderId,
+      "capture",
+    ]);
+    expect(captured.status).toBe(201);
+    expect(captures(captured)[0].status).toBe("COMPLETED");
+  });
+
+  it("declines the capture — not the order — for a rejection trigger", async () => {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({
+        card: { ...PLAIN_CARD, name: "CCREJECT-REFUSED" },
+      }),
+    );
+
+    expect(created.status).toBe(201);
+    // PayPal's own sample: the ORDER reads COMPLETED and the CAPTURE DECLINED.
+    expect(body(created).status).toBe("COMPLETED");
+    const capture = captures(created)[0];
+    expect(capture.status).toBe("DECLINED");
+    expect(capture.processor_response).toEqual({
+      avs_code: "G",
+      cvv_code: "P",
+      response_code: "0500",
+    });
+
+    // The same verdict is readable from the capture endpoint afterwards.
+    const captureId = String(capture.id);
+    const read = await call("GET", ["v2", "payments", "captures", captureId]);
+    expect(
+      (body(read).processor_response as Record<string, string>).response_code,
+    ).toBe("0500");
+  });
+
+  it("refuses a card order whose amount always declines", async () => {
+    const refused = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: PLAIN_CARD }, "10.19"),
+    );
+    expect(refused.status).toBe(422);
+    expect((body(refused).details as Array<{ issue: string }>)[0].issue).toBe(
+      "INSTRUMENT_DECLINED",
+    );
+  });
+
+  it("refuses a card that is neither a number nor a saved token", async () => {
+    const refused = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: { name: "Ada Lovelace" } }),
+    );
+    expect(refused.status).toBe(400);
+    const fields = (body(refused).details as Array<{ field: string }>).map(
+      (d) => d.field,
+    );
+    expect(fields).toContain("/payment_source/card/number");
+    expect(fields).toContain("/payment_source/card/expiry");
+  });
+
+  it("holds an AUTHORIZE-intent card order for its authorize call", async () => {
+    const created = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: PLAIN_CARD }, "31.00", "AUTHORIZE"),
+    );
+    expect(body(created).status).toBe("APPROVED");
+    expect(captures(created)).toHaveLength(0);
+
+    const authorized = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      String(body(created).id),
+      "authorize",
+    ]);
+    expect(authorized.status).toBe(201);
+  });
+});
+
+describe("vaulting through an order", () => {
+  it("saves the wallet on capture and pays with the token afterwards", async () => {
+    const created = await call("POST", ["v2", "checkout", "orders"], {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "25.00" } }],
+      payment_source: {
+        paypal: {
+          email_address: "vaulter@personal.example.com",
+          attributes: {
+            vault: { store_in_vault: "ON_SUCCESS", usage_type: "MERCHANT" },
+          },
+        },
+      },
+    });
+    expect(created.status).toBe(201);
+    // The wallet flow still needs the buyer: nothing is vaulted yet.
+    expect(body(created).status).toBe("CREATED");
+    const orderId = String(body(created).id);
+
+    await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
+    const captured = await call("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      orderId,
+      "capture",
+    ]);
+    expect(captured.status).toBe(201);
+
+    const vault = (
+      (source(captured).paypal as Record<string, unknown>).attributes as Record<
+        string,
+        unknown
+      >
+    ).vault as Record<string, unknown>;
+    expect(vault.status).toBe("VAULTED");
+    const tokenId = String(vault.id);
+
+    const stored = await vaultStore.getVaultTokenById(tokenId);
+    expect(stored?.kind).toBe("PAYMENT");
+    expect(stored?.email).toBe("vaulter@personal.example.com");
+    expect(stored?.orderId).toBe(orderId);
+
+    // Pay with the saved wallet: no approval leg, money moves in the create.
+    const repeat = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ paypal: { vault_id: tokenId } }, "9.00"),
+    );
+    expect(repeat.status).toBe(201);
+    expect(body(repeat).status).toBe("COMPLETED");
+    expect(captures(repeat)[0].status).toBe("COMPLETED");
+
+    // And through Orders v2's own token shape, which types a saved wallet as
+    // the billing agreement it is.
+    const viaToken = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest(
+        { token: { id: tokenId, type: "BILLING_AGREEMENT" } },
+        "11.00",
+      ),
+    );
+    expect(body(viaToken).status).toBe("COMPLETED");
+  });
+
+  it("saves a card on the create-call capture", async () => {
+    const created = await call("POST", ["v2", "checkout", "orders"], {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "77.00" } }],
+      payment_source: {
+        card: {
+          ...PLAIN_CARD,
+          attributes: {
+            vault: { store_in_vault: "ON_SUCCESS" },
+            customer: { merchant_customer_id: "carder@personal.example.com" },
+          },
+        },
+      },
+    });
+
+    expect(body(created).status).toBe("COMPLETED");
+    const vault = (card(created).attributes as Record<string, unknown>)
+      .vault as Record<string, unknown>;
+    expect(vault.status).toBe("VAULTED");
+
+    const stored = await vaultStore.getVaultTokenById(String(vault.id));
+    expect(stored?.sourceType).toBe("CARD");
+    expect(stored?.cardLastDigits).toBe("1881");
+    expect(stored?.email).toBe("carder@personal.example.com");
+
+    // The saved card is chargeable by vault_id alone — no number in sight.
+    const repeat = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: { vault_id: String(vault.id) } }, "5.00"),
+    );
+    expect(body(repeat).status).toBe("COMPLETED");
+    expect(card(repeat).last_digits).toBe("1881");
+  });
+
+  it("refuses an order paid with a token that does not exist", async () => {
+    const refused = await call(
+      "POST",
+      ["v2", "checkout", "orders"],
+      orderRequest({ card: { vault_id: "VT-NOPE" } }),
+    );
+    expect(refused.status).toBe(422);
+    expect((body(refused).details as Array<{ field?: string }>)[0].field).toBe(
+      "/payment_source/card/vault_id",
+    );
+  });
+
+  it("saves nothing when the payment is declined", async () => {
+    const created = await call("POST", ["v2", "checkout", "orders"], {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "13.00" } }],
+      payment_source: {
+        card: {
+          ...PLAIN_CARD,
+          name: "CCREJECT-IF",
+          attributes: { vault: { store_in_vault: "ON_SUCCESS" } },
+        },
+      },
+    });
+
+    expect(captures(created)[0].status).toBe("DECLINED");
+    expect(card(created).attributes).toBeUndefined();
+    const all = await vaultStore.getVaultTokens();
+    expect(all.some((t) => t.orderId === String(body(created).id))).toBe(false);
+  });
+});

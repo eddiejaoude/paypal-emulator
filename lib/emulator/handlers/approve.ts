@@ -26,6 +26,9 @@ import {
   clearPendingRevise,
   getPendingRevise,
 } from "@/lib/emulator/revise-context";
+import { completeCardChallenge } from "@/lib/emulator/payment-source";
+import { getVaultTokenById } from "@/lib/vault-store";
+import { approveSetupToken } from "@/lib/emulator/handlers/vault";
 import { notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 
@@ -54,6 +57,14 @@ export async function handleApprove(
       headers: { Location: `/approve?token=${encodeURIComponent(token)}` },
       body: null,
     };
+  }
+
+  // Payment Method Tokens v3: approving a SETUP token is the buyer
+  // consenting to the instrument being saved. It vaults nothing by itself —
+  // the merchant still has to exchange the approved token (handlers/vault.ts).
+  const setup = await getVaultTokenById(token);
+  if (setup) {
+    return approveSetupToken(setup);
   }
 
   // Subscriptions: buyer approval activates, mirroring real PayPal's
@@ -167,6 +178,36 @@ export async function handleApprove(
 
   const order = await getOrderById(token);
   if (!order) return notFound(`Order ${token} not found`);
+
+  // A card order parked on a 3D Secure challenge: this leg IS the challenge.
+  // The buyer authenticates at their issuer, the order becomes APPROVED, and
+  // the authentication result the card's test case documents becomes readable
+  // on the order (lib/emulator/payment-source.ts).
+  const authenticated = completeCardChallenge(order.id);
+  if (authenticated?.card) {
+    await setPaymentStatus(order.id, "APPROVED");
+    const result = authenticated.card.threeDSecure;
+    const shift = result?.liabilityShift ?? "UNKNOWN";
+    return {
+      status: 200,
+      body: {
+        message:
+          `3D Secure authentication simulated — order ${order.id} is APPROVED ` +
+          `and payment_source.card.authentication_result reads ` +
+          `liability_shift ${shift}` +
+          (result?.authenticationStatus
+            ? `, authentication_status ${result.authenticationStatus}`
+            : "") +
+          (result?.enrollmentStatus
+            ? `, enrollment_status ${result.enrollmentStatus}`
+            : "") +
+          `. Capture it with an empty payload next, exactly like production.` +
+          (shift === "POSSIBLE"
+            ? ""
+            : " PayPal's own guidance for a liability shift that is not POSSIBLE is not to continue with the authorization — the chargeback stays with you."),
+      },
+    };
+  }
 
   if (order.status === "PENDING") {
     await setPaymentStatus(order.id, "APPROVED");
