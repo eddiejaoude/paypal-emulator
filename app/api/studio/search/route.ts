@@ -10,8 +10,7 @@ import {
 import { mockPayments, mockSubscribers } from "@/lib/mock";
 import { fmtCurrency } from "@/lib/format";
 import { paypalIdFor } from "@/types";
-
-export const dynamic = "force-dynamic";
+import { jsonError } from "@/lib/api-error";
 
 export interface SearchItem {
   /**
@@ -45,7 +44,7 @@ const MAX_INDEX_ROWS_PER_SOURCE = 500;
  * for instant keystrokes; each source is capped at the most recent
  * MAX_INDEX_ROWS_PER_SOURCE rows (all readers return newest-first).
  */
-export async function GET(): Promise<NextResponse<SearchItem[]>> {
+export async function GET(): Promise<NextResponse> {
   try {
     // Rows are capped in SQL (LIMIT) — never load whole tables to slice them.
     // Mode fallbacks mirror lib/paypal's readers: synced data when present,
@@ -99,7 +98,17 @@ export async function GET(): Promise<NextResponse<SearchItem[]>> {
     ];
 
     return NextResponse.json(items);
-  } catch {
-    return NextResponse.json([]);
+  } catch (err) {
+    // Each source above already falls back to [] on its own failure, so
+    // reaching here means something no source could absorb. A 200 `[]` told
+    // the palette "your account has nothing in it" (#182); the palette needs
+    // to know the index is missing so it can say so.
+    return jsonError(
+      500,
+      "STUDIO_STORE_UNAVAILABLE",
+      `The search index could not be built: ${
+        err instanceof Error ? err.message : "unknown error"
+      }`,
+    );
   }
 }

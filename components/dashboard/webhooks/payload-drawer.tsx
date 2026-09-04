@@ -151,8 +151,9 @@ export function EventDrawer({
           setResendState("success");
         }
       } else {
-        const data = (await res.json()) as { error?: string };
-        setResendError(data.error ?? "Retry failed");
+        // Every non-2xx from app/api carries `{ name, message }` (#182).
+        const data = (await res.json()) as { message?: string };
+        setResendError(data.message ?? "Retry failed");
         setResendState("error");
       }
     } catch {
@@ -183,7 +184,9 @@ export function EventDrawer({
       const data = (await res.json()) as {
         verification?: string;
         forwarded?: boolean;
-        error?: string;
+        /** Present on a refusal envelope; `detail` on a settled 200. */
+        message?: string;
+        detail?: string;
       };
       if (data.verification === "verified") {
         setReverifyState("success");
@@ -199,7 +202,9 @@ export function EventDrawer({
         );
       } else {
         setReverifyState("error");
-        setReverifyMessage(data.error ?? "PayPal could not be reached.");
+        setReverifyMessage(
+          data.message ?? data.detail ?? "PayPal could not be reached.",
+        );
       }
     } catch {
       setReverifyState("error");

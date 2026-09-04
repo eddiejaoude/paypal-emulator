@@ -77,6 +77,21 @@ test.describe("/api/studio/activity", () => {
       expect(item.href.startsWith("/dashboard/")).toBe(true);
     }
   });
+
+  test("answers the exact feed shape and nothing else", async ({ request }) => {
+    // The 200 body is the whole contract now that a failure is a 500
+    // `{ name: "STUDIO_STORE_UNAVAILABLE", message }` rather than this same
+    // shape with empty values (#182): if `items`/`unseen` ever came back
+    // alongside a `name`, the sidebar could not tell the two apart. The
+    // refusal itself is asserted in tests/unit/store-unavailable-routes.test.ts
+    // — lib/db.ts caches one open connection per environment, so nothing a
+    // spec can do to the data dir makes a BOOTED server's reads throw.
+    const res = await request.get("/api/studio/activity");
+    expect(res.status()).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["items", "unseen"]);
+    expect(typeof body.unseen).toBe("number");
+  });
 });
 
 test.describe("/api/studio/search", () => {

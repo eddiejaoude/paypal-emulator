@@ -37,6 +37,7 @@ import {
   verifyRawDelivery,
 } from "@/lib/emulator/signature";
 import { EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
+import { jsonError } from "@/lib/api-error";
 
 /**
  * PayPal Studio webhook proxy.
@@ -437,7 +438,12 @@ export async function handleDelivery(
 ): Promise<NextResponse> {
   const rawBody = await readBodyCapped(req, MAX_BODY_BYTES);
   if (rawBody === null) {
-    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+    return jsonError(
+      413,
+      "STUDIO_PAYLOAD_TOO_LARGE",
+      `A webhook delivery may not exceed ${MAX_BODY_BYTES} bytes. Real ` +
+        "PayPal payloads are a few KB.",
+    );
   }
 
   // Capture all PayPal-specific headers
@@ -642,14 +648,20 @@ export async function handleDelivery(
 export async function retryForward(eventId: string): Promise<NextResponse> {
   const event = await getEvent(eventId);
   if (!event) {
-    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    return jsonError(
+      404,
+      "STUDIO_EVENT_NOT_FOUND",
+      `Studio has no stored delivery with id ${eventId}.`,
+    );
   }
 
   const forwardUrl = getForwardUrl();
   if (!forwardUrl) {
-    return NextResponse.json(
-      { error: "STUDIO_FORWARD_URL not configured" },
-      { status: 422 },
+    return jsonError(
+      422,
+      "STUDIO_FORWARD_URL_MISSING",
+      "STUDIO_FORWARD_URL is not configured, so there is nowhere to re-send " +
+        "this delivery.",
     );
   }
 
@@ -669,16 +681,13 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   });
 
   if (!decision.forward) {
-    return NextResponse.json(
-      {
-        error: decision.blockReason
-          ? FORWARD_BLOCK_REASONS[decision.blockReason]
-          : "Studio will not forward this delivery.",
-        blockReason: decision.blockReason,
-        verification,
-        origin,
-      },
-      { status: 403 },
+    return jsonError(
+      403,
+      "STUDIO_FORWARD_BLOCKED",
+      decision.blockReason
+        ? FORWARD_BLOCK_REASONS[decision.blockReason]
+        : "Studio will not forward this delivery.",
+      { blockReason: decision.blockReason, verification, origin },
     );
   }
 
@@ -699,9 +708,16 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   await addAttempt(eventId, result.attempt);
 
   if (!result.ok && result.status === null) {
-    return NextResponse.json(
+    // No HTTP status came back at all — the forward target refused the
+    // connection or timed out. `ok`/`attempt` stay for the drawer's success
+    // path; the envelope is what gives the failure a sentence to show.
+    return jsonError(
+      502,
+      "STUDIO_FORWARD_UNREACHABLE",
+      result.attempt.error ??
+        `${forwardUrl} could not be reached, so the delivery was not ` +
+          "re-sent.",
       { ok: false, attempt: result.attempt },
-      { status: 502 },
     );
   }
   return NextResponse.json({ ok: result.ok, attempt: result.attempt });
@@ -717,28 +733,28 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
 export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   const event = await getEvent(eventId);
   if (!event) {
-    return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    return jsonError(
+      404,
+      "STUDIO_EVENT_NOT_FOUND",
+      `Studio has no stored delivery with id ${eventId}.`,
+    );
   }
   if (event.verification !== "verification-pending") {
-    return NextResponse.json(
-      {
-        error:
-          "Only a delivery awaiting verification can be re-verified. This " +
-          `one is already ${event.verification ?? "unverified"}.`,
-        verification: event.verification ?? "unverified",
-      },
-      { status: 409 },
+    return jsonError(
+      409,
+      "STUDIO_NOT_AWAITING_VERIFICATION",
+      "Only a delivery awaiting verification can be re-verified. This " +
+        `one is already ${event.verification ?? "unverified"}.`,
+      { verification: event.verification ?? "unverified" },
     );
   }
   if (!hasCredentials() || (await isOffline())) {
-    return NextResponse.json(
-      {
-        error:
-          "Re-verification asks PayPal directly, so it needs credentials and " +
-          "an online mode.",
-        verification: event.verification,
-      },
-      { status: 409 },
+    return jsonError(
+      409,
+      "STUDIO_REVERIFY_NEEDS_PAYPAL",
+      "Re-verification asks PayPal directly, so it needs credentials and " +
+        "an online mode.",
+      { verification: event.verification },
     );
   }
   // PayPal's signature covers the webhook id, so the check has to use the id
@@ -746,14 +762,12 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   // answer FAILURE for a delivery that is perfectly good — better to say we
   // cannot check than to record a verdict that isn't one.
   if (!event.verificationWebhookId) {
-    return NextResponse.json(
-      {
-        error:
-          "Studio did not record which webhook endpoint received this " +
-          "delivery, so it cannot re-verify it against the right one.",
-        verification: event.verification,
-      },
-      { status: 409 },
+    return jsonError(
+      409,
+      "STUDIO_VERIFICATION_ENDPOINT_UNKNOWN",
+      "Studio did not record which webhook endpoint received this " +
+        "delivery, so it cannot re-verify it against the right one.",
+      { verification: event.verification },
     );
   }
 
@@ -837,13 +851,12 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   }
 
   // Still no answer — the delivery stays held, and stays re-verifiable.
-  return NextResponse.json(
-    {
-      verification: "verification-pending",
-      error:
-        "PayPal still could not be reached to verify this delivery. It is " +
-        "held, not rejected — try again, or wait for PayPal to redeliver.",
-    },
-    { status: 503, headers: { "Retry-After": "60" } },
+  return jsonError(
+    503,
+    "STUDIO_VERIFICATION_UNAVAILABLE",
+    "PayPal still could not be reached to verify this delivery. It is " +
+      "held, not rejected — try again, or wait for PayPal to redeliver.",
+    { verification: "verification-pending" },
+    { headers: { "Retry-After": "60" } },
   );
 }

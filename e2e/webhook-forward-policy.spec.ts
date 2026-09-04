@@ -387,11 +387,16 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     const retry = await request.put(ROUTE, { data: { eventId: id } });
     expect(retry.status()).toBe(403);
-    const error = (await retry.json()) as {
-      error: string;
+    const refusal = (await retry.json()) as {
+      name: string;
+      message: string;
       blockReason: string;
     };
-    expect(error.blockReason).toBe("signature-failed");
+    // One envelope across app/api since #182: `{ name, message }`, plus the
+    // fields this endpoint's own client acts on.
+    expect(refusal.name).toBe("STUDIO_FORWARD_BLOCKED");
+    expect(refusal.message).toBeTruthy();
+    expect(refusal.blockReason).toBe("signature-failed");
     expect(await sinkDeliveries(request, id)).toHaveLength(0);
   });
 

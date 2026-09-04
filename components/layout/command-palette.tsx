@@ -270,6 +270,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   // null while loading — the index is fetched fresh on every open so results
   // always match the data on screen (synced real data, or samples offline).
   const [records, setRecords] = useState<SearchItem[] | null>(null);
+  // The index could not be built, as opposed to being empty. Pages and
+  // actions still work without it, so the palette stays open and says which
+  // half is missing rather than silently offering nothing to search (#182).
+  const [indexFailed, setIndexFailed] = useState(false);
   // The mode gates which actions are offered; null until the status arrives.
   const [mode, setMode] = useState<StudioMode | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -278,12 +282,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let cancelled = false;
     fetch("/api/studio/search")
-      .then((res) => res.json() as Promise<SearchItem[]>)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return (await res.json()) as SearchItem[];
+      })
       .then((items) => {
         if (!cancelled) setRecords(items);
       })
       .catch(() => {
-        if (!cancelled) setRecords([]);
+        if (cancelled) return;
+        setRecords([]);
+        setIndexFailed(true);
       });
     fetch("/api/studio/sync-status")
       .then((res) => res.json() as Promise<SyncStatus>)
@@ -483,6 +492,18 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             esc
           </kbd>
         </div>
+
+        {/* The index is one of three sources; when it is the one that failed,
+            pages and actions are still listed below, so this line says what
+            is missing rather than the whole palette pretending to be empty. */}
+        {indexFailed && (
+          <p
+            role="status"
+            className="border-b border-zinc-800 px-4 py-2 text-xs text-amber-400"
+          >
+            Search unavailable — pages and actions only.
+          </p>
+        )}
 
         {/* The list changing length is the only answer a query gets; sighted
             users read it, so announce it too. */}
