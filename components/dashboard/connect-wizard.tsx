@@ -22,13 +22,7 @@ interface Props {
 // it can never break the snippet — just colour less of it.
 
 type TokenType =
-  | "comment"
-  | "string"
-  | "number"
-  | "keyword"
-  | "literal"
-  | "type"
-  | "plain";
+  "comment" | "string" | "number" | "keyword" | "literal" | "type" | "plain";
 
 const TOKEN_CLASS: Record<TokenType, string> = {
   comment: "text-zinc-400 italic",

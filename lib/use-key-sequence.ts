@@ -35,9 +35,7 @@ export const PAGE_SEARCH_ATTR = "data-page-search";
 
 /** What a keystroke resolved to. `null` from `resolveKey` means "ignored". */
 export type KeyAction =
-  | { kind: "goto"; letter: string }
-  | { kind: "help" }
-  | { kind: "search" };
+  { kind: "goto"; letter: string } | { kind: "help" } | { kind: "search" };
 
 /** A `g` that is waiting for its second key, and when it was pressed. */
 export interface PendingChord {

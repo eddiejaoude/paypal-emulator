@@ -925,14 +925,12 @@ export async function fetchPayPalWebhookEndpoints(
     { token },
   );
 
-  return (data.webhooks ?? []).map(
-    (w): WebhookEndpoint => ({
-      id: w.id,
-      url: w.url,
-      events: w.event_types?.map((e) => e.name) ?? [],
-      createdAt: w.create_time ?? new Date().toISOString(),
-    }),
-  );
+  return (data.webhooks ?? []).map((w): WebhookEndpoint => ({
+    id: w.id,
+    url: w.url,
+    events: w.event_types?.map((e) => e.name) ?? [],
+    createdAt: w.create_time ?? new Date().toISOString(),
+  }));
 }
 
 /**
@@ -1477,10 +1475,7 @@ export async function simulatePayPalWebhook(
  *                       failure — asking again can still produce the answer.
  */
 export type WebhookSignatureCheck =
-  | "SUCCESS"
-  | "FAILURE"
-  | "REJECTED"
-  | "UNAVAILABLE";
+  "SUCCESS" | "FAILURE" | "REJECTED" | "UNAVAILABLE";
 
 /** The statuses that mean PayPal read the request and rejected its content. */
 const REJECTED_STATUSES = new Set([400, 422]);
@@ -1694,8 +1689,7 @@ export async function fetchPayPalWebhookEvents(
     // resource.id is the capture id. Sale events (subscription payments)
     // reference their subscription via billing_agreement_id.
     const supp = e.resource.supplementary_data as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const related = supp?.related_ids as Record<string, unknown> | undefined;
     const agreementId = e.resource.billing_agreement_id;
 

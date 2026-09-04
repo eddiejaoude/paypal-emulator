@@ -79,69 +79,62 @@ export async function getActivityItems(
   ]);
 
   return [
-    ...payments.map(
-      (p): ActivityItem => ({
-        id: `payment-${p.id}`,
-        kind: "payment",
-        // PayPal's id — an order id, or a reporting row's transaction_id.
-        // The row key keys the feed item, but it is not what a developer
-        // recognises at a glance.
-        label: paypalIdFor(p),
-        sub: `${p.customer.split("@")[0]} · $${p.amount}`,
-        href: "/dashboard/payments",
-        timestamp: p.createdAt,
-        status:
-          p.status === "COMPLETED"
-            ? "ok"
-            : p.status === "DECLINED"
-              ? "failed"
-              : // Money that came back, an authorization released, a payment
-                // that will never complete: over, and nothing went wrong.
-                p.status === "REFUNDED" ||
-                  p.status === "PARTIALLY_REFUNDED" ||
-                  p.status === "VOIDED"
-                ? "neutral"
-                : // APPROVED, AUTHORIZED, PENDING — money not settled yet.
-                  "pending",
-      }),
-    ),
-    ...webhookEvents.map(
-      (e): ActivityItem => ({
-        id: `webhook-${e.id}`,
-        kind: "webhook",
-        label: e.type.split(".").slice(1).join(".").toLowerCase(),
-        // A refused delivery says so in the feed rather than sitting in the
-        // amber "pending" pile, where it would read as "still on its way".
-        sub:
-          e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
-        title:
-          e.status === "BLOCKED"
-            ? "Studio refused to forward this delivery — its signature did not verify. It was never sent to your app."
-            : undefined,
-        href: "/dashboard/webhooks",
-        timestamp: e.timestamp,
-        status:
-          e.status === "DELIVERED"
-            ? "ok"
-            : e.status === "FAILED"
-              ? "failed"
-              : e.status === "BLOCKED"
-                ? "blocked"
-                : "pending",
-      }),
-    ),
-    ...subscribers.map(
-      (s): ActivityItem => ({
-        id: `sub-${s.id}`,
-        kind: "subscriber",
-        label: s.email.split("@")[0] ?? s.email,
-        sub: s.planName,
-        href: "/dashboard/subscriptions",
-        timestamp: s.createdAt,
-        status:
-          SUBSCRIBER_STATUS[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],
-      }),
-    ),
+    ...payments.map((p): ActivityItem => ({
+      id: `payment-${p.id}`,
+      kind: "payment",
+      // PayPal's id — an order id, or a reporting row's transaction_id.
+      // The row key keys the feed item, but it is not what a developer
+      // recognises at a glance.
+      label: paypalIdFor(p),
+      sub: `${p.customer.split("@")[0]} · $${p.amount}`,
+      href: "/dashboard/payments",
+      timestamp: p.createdAt,
+      status:
+        p.status === "COMPLETED"
+          ? "ok"
+          : p.status === "DECLINED"
+            ? "failed"
+            : // Money that came back, an authorization released, a payment
+              // that will never complete: over, and nothing went wrong.
+              p.status === "REFUNDED" ||
+                p.status === "PARTIALLY_REFUNDED" ||
+                p.status === "VOIDED"
+              ? "neutral"
+              : // APPROVED, AUTHORIZED, PENDING — money not settled yet.
+                "pending",
+    })),
+    ...webhookEvents.map((e): ActivityItem => ({
+      id: `webhook-${e.id}`,
+      kind: "webhook",
+      label: e.type.split(".").slice(1).join(".").toLowerCase(),
+      // A refused delivery says so in the feed rather than sitting in the
+      // amber "pending" pile, where it would read as "still on its way".
+      sub: e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
+      title:
+        e.status === "BLOCKED"
+          ? "Studio refused to forward this delivery — its signature did not verify. It was never sent to your app."
+          : undefined,
+      href: "/dashboard/webhooks",
+      timestamp: e.timestamp,
+      status:
+        e.status === "DELIVERED"
+          ? "ok"
+          : e.status === "FAILED"
+            ? "failed"
+            : e.status === "BLOCKED"
+              ? "blocked"
+              : "pending",
+    })),
+    ...subscribers.map((s): ActivityItem => ({
+      id: `sub-${s.id}`,
+      kind: "subscriber",
+      label: s.email.split("@")[0] ?? s.email,
+      sub: s.planName,
+      href: "/dashboard/subscriptions",
+      timestamp: s.createdAt,
+      status:
+        SUBSCRIBER_STATUS[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],
+    })),
   ]
     .sort(
       (a, b) =>
