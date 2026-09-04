@@ -35,7 +35,8 @@ test.describe("/api/studio/activity", () => {
   }) => {
     const before = await request.get("/api/studio/activity");
     expect(before.status()).toBe(200);
-    const baseline = (await before.json()) as ActivityItem[];
+    // Since #158 the route answers { items, unseen }; the feed is `items`.
+    const baseline = ((await before.json()) as { items: ActivityItem[] }).items;
 
     // Make something happen, then insist the feed knows about it. A feed that
     // only ever returns the seed would pass a "shape" assertion.
@@ -45,16 +46,18 @@ test.describe("/api/studio/activity", () => {
       .poll(
         async () => {
           const res = await request.get("/api/studio/activity");
-          const items = (await res.json()) as ActivityItem[];
+          const { items } = (await res.json()) as { items: ActivityItem[] };
           return items.some((i) => JSON.stringify(i).includes(orderId));
         },
         { timeout: 10_000 },
       )
       .toBe(true);
 
-    const after = (await (
-      await request.get("/api/studio/activity")
-    ).json()) as ActivityItem[];
+    const after = (
+      (await (await request.get("/api/studio/activity")).json()) as {
+        items: ActivityItem[];
+      }
+    ).items;
     expect(after.length).toBeGreaterThanOrEqual(baseline.length);
 
     // Newest first: the sidebar renders the array in order and its "Xm ago"
