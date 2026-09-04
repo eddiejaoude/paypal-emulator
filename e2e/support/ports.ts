@@ -25,6 +25,13 @@
  *   BASE-10    Studio with its own data dir for the DESTRUCTIVE actions
  *              (resetAllData, loadMockData, updateSyncDays), which are
  *              hostile to the shared single-worker database.
+ *   BASE-11    Studio for the SURFACE audits — axe over every route, the
+ *              Pixel-7 mobile project and the WebKit project. Read-only, so
+ *              they can share one server, and its own data dir keeps the one
+ *              order the /approve audit creates out of everyone else's data.
+ *   BASE-12    Studio for the VISUAL snapshots, alone on an untouched seed
+ *              and with a FROZEN clock (see playwright.config.ts) so every
+ *              rendered timestamp is the same pixel on every run.
  *
  * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
  * WHATWG blocked-port list is enforced by undici and by Chromium, so a
@@ -62,8 +69,10 @@ const [
   sandboxPort,
   sandboxFakePayPalPort,
   destructivePort,
+  surfacesPort,
+  visualPort,
   deadForwardPort,
-] = descendingUsablePorts(BASE_PORT, 12);
+] = descendingUsablePorts(BASE_PORT, 14);
 
 export const SWITCH_PORT = switchPort;
 export const FORWARD_PORT = forwardPort;
@@ -75,6 +84,8 @@ export const LIVE_REFUSED_PORT = liveRefusedPort;
 export const SANDBOX_PORT = sandboxPort;
 export const SANDBOX_FAKE_PAYPAL_PORT = sandboxFakePayPalPort;
 export const DESTRUCTIVE_PORT = destructivePort;
+export const SURFACES_PORT = surfacesPort;
+export const VISUAL_PORT = visualPort;
 
 /** Base URL of the sink; its inbox is readable at `${SINK_URL}/_received`. */
 export const SINK_URL = `http://127.0.0.1:${SINK_PORT}`;

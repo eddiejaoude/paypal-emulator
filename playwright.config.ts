@@ -11,8 +11,10 @@ import {
   SANDBOX_PORT,
   SINK_HOOK_URL,
   SINK_PORT,
+  SURFACES_PORT,
   SWITCH_PORT,
   TUNNEL_PORT,
+  VISUAL_PORT,
 } from "./e2e/support/ports";
 
 /**
@@ -61,11 +63,21 @@ import {
  *     nothing binds, which is also how the "unreachable" verdict of
  *     /api/health/forward-target gets proven.
  *
+ *   • port 3988 (projects "a11y", "mobile", "webkit"): the surface audits.
+ *     They only read, so one offline server serves all three — but not the
+ *     shared one, because the /approve audit has to create an order and no
+ *     other spec should meet it.
+ *
+ *   • port 3987 (project "visual"): the screenshot server, alone on an
+ *     untouched seed and running with a FROZEN clock so the dataset it
+ *     renders is the same one, to the millisecond, on every run
+ *     (e2e/support/frozen-clock.cjs).
+ *
  * `next build` runs once as a pre-step (the `pretest` / `test:e2e:coverage` npm
  * scripts), not inside a webServer command: Playwright boots webServers before
  * globalSetup, so the build cannot live in globalSetup, and keeping it out of
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
- * the build (#73 §1.6). All eight Studio servers therefore share the one
+ * the build (#73 §1.6). All ten Studio servers therefore share the one
  * pre-built .next and just wait for its BUILD_ID before `next start`.
  *
  * Tests share one stateful database per server and run in a single worker —
@@ -79,6 +91,13 @@ const WAIT_FOR_BUILD = `node -e "(function w(){fs.existsSync('.next/BUILD_ID')?p
 
 /** COVERAGE=1 turns on server-side V8 coverage collection for the run. */
 const COVERAGE = process.env.COVERAGE === "1";
+
+/**
+ * The instant the "visual" server believes it is. Any fixed ISO string would
+ * do; this one is a Tuesday afternoon, so the seeded dataset reads as a
+ * normal working day rather than a suspiciously round number.
+ */
+const FROZEN_NOW = "2026-03-17T14:23:45.000Z";
 
 type StudioServerSpec = {
   /** stable id, also the NODE_V8_COVERAGE sub-dir for this server's dumps */
@@ -172,8 +191,56 @@ const dedicatedProjects = [
   },
 ];
 
+/**
+ * The surface suites (#80). They read; they never drive an action that
+ * rewrites the database, so three of them share one server — and the fourth,
+ * `visual`, gets its own precisely because the a11y audit of /approve has to
+ * create an order, and a screenshot of the payments table must be of the
+ * untouched seed.
+ *
+ * Each one brings its own `use`, which is the point: a Pixel 7 is a device
+ * (412×839 at DSR 2.625, touch, mobile UA), not a narrow window, and WebKit
+ * is a different engine rather than a different viewport.
+ */
+const surfaceProjects = [
+  {
+    name: "visual",
+    port: VISUAL_PORT,
+    testMatch: /visual\.spec\.ts/,
+    use: {
+      ...devices["Desktop Chrome"],
+      // Everything that decides how the page RENDERS is pinned here, next to
+      // the frozen clock that decides what it renders: the app is dark-only,
+      // and reduced motion lands every transition (the toast slide, the
+      // drawer) in its final position instead of mid-animation.
+      colorScheme: "dark" as const,
+      reducedMotion: "reduce" as const,
+    },
+  },
+  {
+    name: "a11y",
+    port: SURFACES_PORT,
+    testMatch: /a11y\.spec\.ts/,
+    use: devices["Desktop Chrome"],
+  },
+  {
+    name: "mobile",
+    port: SURFACES_PORT,
+    testMatch: /mobile-shell\.spec\.ts/,
+    use: devices["Pixel 7"],
+  },
+  {
+    name: "webkit",
+    port: SURFACES_PORT,
+    testMatch: /webkit-readonly\.spec\.ts/,
+    use: devices["Desktop Safari"],
+  },
+];
+
 const chromiumTestIgnore = new RegExp(
-  dedicatedProjects.map((p) => p.testMatch.source).join("|"),
+  [...dedicatedProjects, ...surfaceProjects]
+    .map((p) => p.testMatch.source)
+    .join("|"),
 );
 
 export default defineConfig({
@@ -211,6 +278,11 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         baseURL: `http://localhost:${p.port}`,
       },
+      testMatch: p.testMatch,
+    })),
+    ...surfaceProjects.map((p) => ({
+      name: p.name,
+      use: { ...p.use, baseURL: `http://localhost:${p.port}` },
       testMatch: p.testMatch,
     })),
   ],
@@ -389,6 +461,46 @@ export default defineConfig({
         STUDIO_DATA_DIR: ".studio-destructive",
         STUDIO_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-destructive/paypal.catalog.generated.ts",
+      },
+    }),
+    studioServer({
+      name: "surfaces",
+      port: SURFACES_PORT,
+      dataDir: ".studio-surfaces",
+      env: {
+        // Offline, on its own seed: the axe audit, the Pixel 7 project and
+        // the WebKit project all read every route, and the /approve audit
+        // creates one order — which is why they are not on the shared
+        // offline server, where that order would appear mid-suite in
+        // somebody else's table.
+        PAYPAL_ENVIRONMENT: "offline",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_FORWARD_URL: "",
+        STUDIO_DATA_DIR: ".studio-surfaces",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-surfaces/paypal.catalog.generated.ts",
+      },
+    }),
+    studioServer({
+      name: "visual",
+      port: VISUAL_PORT,
+      dataDir: ".studio-visual",
+      env: {
+        PAYPAL_ENVIRONMENT: "offline",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_FORWARD_URL: "",
+        STUDIO_DATA_DIR: ".studio-visual",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-visual/paypal.catalog.generated.ts",
+        // A frozen clock, and the only server that has one: the seed writes
+        // now-relative timestamps and the dashboard renders them as absolute
+        // strings, so without this every screenshot differs from the last by
+        // the width of a changed date — which masking cannot fix, because a
+        // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
+        NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
+        STUDIO_FROZEN_NOW: FROZEN_NOW,
       },
     }),
   ],

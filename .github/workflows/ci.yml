@@ -83,6 +83,10 @@ jobs:
       # The browser cache key has to carry the Playwright version, not just the
       # lockfile: browser builds are tied to the runner's @playwright/test, and
       # a stale bundle makes `playwright test` fail on a missing executable.
+      # The browser LIST is part of the key too — the suite has a WebKit
+      # project (#80), and a cache entry saved before webkit was added holds
+      # chromium only, which restores as a hit and then fails on a missing
+      # executable.
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -91,17 +95,17 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-playwright-chromium-webkit-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-
+            ${{ runner.os }}-playwright-chromium-webkit-${{ steps.pw.outputs.version }}-
       # Cache hit: the browser bundles are already there, only the apt-level
       # system libraries have to be (re)installed — they live outside the cache.
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Install Playwright system dependencies
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install-deps chromium webkit
       # The same cache entry the checks job uses. This job's build is the
       # COVERAGE=1 one (productionBrowserSourceMaps, so client coverage can be
       # attributed); the two jobs run in parallel, whichever finishes first

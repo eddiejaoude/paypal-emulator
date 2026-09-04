@@ -1,0 +1,103 @@
+import { test, expect } from "./support/coverage-fixture";
+import type { Page } from "@playwright/test";
+
+/**
+ * Visual regression on the surfaces that are supposed to hold still (#73
+ * Part 3): the landing page, the dashboard overview, the payments table, the
+ * webhook payload drawer, the docs, and the Test Lab.
+ *
+ * Determinism comes from the server, not from tolerances. This project runs
+ * against its own Studio (port BASE-12) with a FROZEN clock, so the seeded
+ * dataset is written at one fixed instant and every date the dashboard
+ * renders is the same string on every run — see e2e/support/frozen-clock.cjs
+ * for why masking a timestamp cell cannot achieve that (a masked cell still
+ * resizes its column, and everything to its right moves with it).
+ *
+ * Baselines are Linux PNGs, generated in the same
+ * `mcr.microsoft.com/playwright` image CI uses — a screenshot compared across
+ * platforms is comparing font rasterisers. CONTRIBUTING.md has the one-liner
+ * that regenerates them.
+ *
+ * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
+ * shot waits for the content it is about, and the toast host is empty on a
+ * page nobody has acted on.
+ */
+
+// `colorScheme` and `reducedMotion` are pinned on the project itself
+// (playwright.config.ts): they are what makes the render deterministic, so
+// they belong beside the frozen clock rather than in one spec file.
+
+/**
+ * Wait for the page to be visually settled: fonts loaded (a fallback face
+ * shifts every line of text) and no pending network.
+ */
+async function settled(page: Page): Promise<void> {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready);
+}
+
+test.describe("Visual regression", () => {
+  test("the landing page", async ({ page }) => {
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "The local developer dashboard for your PayPal integration",
+      }),
+    ).toBeVisible();
+    await settled(page);
+
+    await expect(page).toHaveScreenshot("landing.png", { fullPage: true });
+  });
+
+  test("the dashboard overview", async ({ page }) => {
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toBeVisible();
+    await settled(page);
+
+    await expect(page).toHaveScreenshot("dashboard-overview.png", {
+      fullPage: true,
+    });
+  });
+
+  test("the payments table", async ({ page }) => {
+    await page.goto("/dashboard/payments");
+    const table = page.getByRole("table").first();
+    await expect(table).toBeVisible();
+    await settled(page);
+
+    // The table alone, not the whole page: this shot is about the row layout,
+    // the status chips and the money column.
+    await expect(table).toHaveScreenshot("payments-table.png");
+  });
+
+  test("the webhook payload drawer", async ({ page }) => {
+    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("MOCK-RCV-001");
+    await settled(page);
+
+    await expect(drawer).toHaveScreenshot("webhook-drawer.png");
+  });
+
+  test("the docs", async ({ page }) => {
+    await page.goto("/docs");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await settled(page);
+
+    await expect(page).toHaveScreenshot("docs.png", { fullPage: true });
+  });
+
+  test("the Test Lab", async ({ page }) => {
+    await page.goto("/dashboard/sandbox");
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toHaveText("Test Lab");
+    await settled(page);
+
+    await expect(page).toHaveScreenshot("test-lab.png", { fullPage: true });
+  });
+});
