@@ -1,5 +1,7 @@
 {
   "unit": { "lines": 89 },
-  "total": { "lines": 89 },
-  "lib/**": { "lines": 90 }
+  "total": { "lines": 92 },
+  "lib/**": { "lines": 93 },
+  "app/**": { "lines": 89 },
+  "components/**": { "lines": 91 }
 }
