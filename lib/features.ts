@@ -337,7 +337,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Endpoint management",
     summary:
-      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio.",
+      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio — and edit which events one is subscribed to in place, which keeps the webhook id every stored delivery refers to.",
     href: "/dashboard/webhooks",
     area: "Webhooks",
   },
@@ -523,6 +523,27 @@ export const FEATURES: Feature[] = [
     summary:
       "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes — previewed in full before it is saved, and never uploaded.",
     href: "/dashboard/settings",
+    area: "Environments & operations",
+  },
+  {
+    title: "Credential profiles & token inspector",
+    summary:
+      "Settings lists what the last OAuth exchanges granted — app_id, scopes and a live expiry countdown, never the token — runs a fresh exchange on demand and explains the failure, and switches between several sandbox apps without editing .env.local.",
+    href: "/dashboard/settings",
+    area: "Environments & operations",
+  },
+  {
+    title: "Account balances",
+    summary:
+      "The Overview shows GET /v1/reporting/balances per currency, with the available and withheld figures PayPal reported; offline the emulator answers from the payments Studio holds.",
+    href: "/dashboard",
+    area: "Environments & operations",
+  },
+  {
+    title: "Transaction Search filters",
+    summary:
+      "Narrow what a sync fetches by PayPal's own transaction status, type and currency parameters, saved as settings and sent on the next sync.",
+    href: "/dashboard/payments",
     area: "Environments & operations",
   },
 ];
