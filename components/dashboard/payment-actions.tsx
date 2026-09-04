@@ -11,7 +11,7 @@ import {
   voidAuthorizationAction,
   type OrderActionResult,
 } from "@/app/actions/order";
-import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
+import { Button } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import type { Order, PaymentStatus } from "@/types";
 
@@ -98,45 +98,45 @@ export function PaymentActions({
           // button weight rather than reading as body-copy. router.push
           // keeps the soft navigation the dashboard's (...)approve
           // interception needs to open it as an overlay.
-          <button
-            type="button"
+          <Button
             onClick={() =>
               router.push(`/approve?token=${encodeURIComponent(paymentId)}`)
             }
             title="Open the buyer approval page for this order"
-            className={BTN_PRIMARY}
+            variant="primary"
+            size="sm"
           >
             Approve →
-          </button>
+          </Button>
         ) : (
           <span className="text-[11px] text-zinc-400">awaiting buyer</span>
         ))}
 
       {status === "APPROVED" &&
         (intent === "AUTHORIZE" ? (
-          <button
-            type="button"
+          <Button
             onClick={() =>
               run("Funds reserved", () => authorizeOrderAction(paymentId))
             }
             disabled={isPending}
             title="Reserve the funds — fires PAYMENT.AUTHORIZATION.CREATED"
-            className={BTN}
+            variant="default"
+            size="sm"
           >
             Authorize
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
             onClick={() =>
               run("Payment captured", () => captureOrderAction(paymentId))
             }
             disabled={isPending}
             title="Capture the payment — fires PAYMENT.CAPTURE.COMPLETED"
-            className={BTN}
+            variant="default"
+            size="sm"
           >
             Capture
-          </button>
+          </Button>
         ))}
 
       {status === "AUTHORIZED" &&
@@ -145,30 +145,29 @@ export function PaymentActions({
             <span className="text-[11px] text-red-400">
               Void — releases the funds?
             </span>
-            <button
-              type="button"
+            <Button
               onClick={() => setConfirming(null)}
-              className={BTN}
+              variant="default"
+              size="sm"
             >
               Keep
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() =>
                 run("Authorization voided", () =>
                   voidAuthorizationAction(paymentId),
                 )
               }
               disabled={isPending}
-              className={BTN_DANGER}
+              variant="danger"
+              size="sm"
             >
               Yes, void
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <button
-              type="button"
+            <Button
               onClick={() =>
                 run("Authorization captured", () =>
                   captureAuthorizationAction(paymentId),
@@ -176,26 +175,26 @@ export function PaymentActions({
               }
               disabled={isPending}
               title="Move the reserved funds — fires PAYMENT.CAPTURE.COMPLETED"
-              className={BTN}
+              variant="default"
+              size="sm"
             >
               Capture
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() => setConfirming("void")}
               disabled={isPending}
               title="Release the reserved funds — terminal"
-              className={BTN_DANGER}
+              variant="danger"
+              size="sm"
             >
               Void
-            </button>
+            </Button>
           </>
         ))}
 
       {status === "PENDING_SETTLEMENT" && offline && (
         <>
-          <button
-            type="button"
+          <Button
             onClick={() =>
               run("eCheck settled", () =>
                 settleCaptureAction(paymentId, "complete"),
@@ -203,12 +202,12 @@ export function PaymentActions({
             }
             disabled={isPending}
             title="Simulate the eCheck clearing — fires PAYMENT.CAPTURE.COMPLETED"
-            className={BTN}
+            variant="default"
+            size="sm"
           >
             Settle
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={() =>
               run("Settlement failure simulated", () =>
                 settleCaptureAction(paymentId, "deny"),
@@ -216,10 +215,11 @@ export function PaymentActions({
             }
             disabled={isPending}
             title="Simulate the eCheck bouncing — fires PAYMENT.CAPTURE.DENIED"
-            className={BTN_DANGER}
+            variant="danger"
+            size="sm"
           >
             Fail settlement
-          </button>
+          </Button>
         </>
       )}
 
@@ -237,15 +237,14 @@ export function PaymentActions({
               aria-label="Refund amount"
               className="w-20 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-red-800"
             />
-            <button
-              type="button"
+            <Button
               onClick={() => setConfirming(null)}
-              className={BTN}
+              variant="default"
+              size="sm"
             >
               Keep
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() => {
                 const parsed = Number(refundValue);
                 if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -263,24 +262,25 @@ export function PaymentActions({
                 );
               }}
               disabled={isPending}
-              className={BTN_DANGER}
+              variant="danger"
+              size="sm"
             >
               Yes, refund
-            </button>
+            </Button>
           </>
         ) : (
-          <button
-            type="button"
+          <Button
             onClick={() => {
               setRefundValue(remaining.toFixed(2));
               setConfirming("refund");
             }}
             disabled={isPending}
             title="Refund the capture, fully or partially — fires PAYMENT.CAPTURE.REFUNDED with the refund amount"
-            className={BTN_DANGER}
+            variant="danger"
+            size="sm"
           >
             {status === "PARTIALLY_REFUNDED" ? "Refund more" : "Refund"}
-          </button>
+          </Button>
         ))}
 
       {terminal && <span className="text-[11px] text-zinc-400">—</span>}

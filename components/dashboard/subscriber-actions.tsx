@@ -28,7 +28,7 @@ import {
   SUBSCRIPTION_STATUS_PRESENTATION,
 } from "@/lib/subscription-status";
 import type { SubscriptionStatus } from "@/types";
-import { BTN, BTN_DANGER, BTN_PRIMARY } from "@/components/ui/button-styles";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useOutsideClick } from "@/lib/use-outside-click";
 
@@ -152,19 +152,19 @@ function SimulateMenu({
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5" ref={wrapRef}>
-      <button
+      <Button
         ref={triggerRef}
-        type="button"
         onClick={() => (open ? setOpen(false) : openAt(0))}
         onKeyDown={onTriggerKeyDown}
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         title="Time-travel this subscription: fabricate a renewal, a failed payment or the end of the trial. Offline only — none of it is something a real PayPal account does."
-        className={BTN}
+        variant="default"
+        size="sm"
       >
         Simulate <span aria-hidden>▾</span>
-      </button>
+      </Button>
       {open && (
         <span
           role="menu"
@@ -173,12 +173,11 @@ function SimulateMenu({
           className="inline-flex flex-wrap items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950/60 p-1"
         >
           {simulations.map((sim, i) => (
-            <button
+            <Button
               key={sim.label}
               ref={(el) => {
                 itemRefs.current[i] = el;
               }}
-              type="button"
               role="menuitem"
               tabIndex={i === activeIndex ? 0 : -1}
               onClick={() => {
@@ -187,10 +186,11 @@ function SimulateMenu({
               }}
               disabled={disabled}
               title={sim.title}
-              className={BTN}
+              variant="default"
+              size="sm"
             >
               {sim.label}
-            </button>
+            </Button>
           ))}
         </span>
       )}
@@ -295,25 +295,25 @@ export function SubscriberActions({
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
         <span className="text-[11px] text-red-400">Cancel — no undo?</span>
-        <button
-          type="button"
+        <Button
           onClick={() => setConfirmingCancel(false)}
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Keep
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() =>
             run("Subscription cancelled", () =>
               cancelSubscriber(subscriptionId),
             )
           }
           disabled={isPending}
-          className={BTN_DANGER}
+          variant="danger"
+          size="sm"
         >
           Yes, cancel
-        </button>
+        </Button>
       </span>
     );
   }
@@ -333,21 +333,21 @@ export function SubscriberActions({
             </option>
           ))}
         </select>
-        <button
-          type="button"
+        <Button
           onClick={() => setChangingPlan(false)}
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Keep
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={requestPlanChange}
           disabled={isPending || !selectedPlan}
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Request change
-        </button>
+        </Button>
       </span>
     );
   }
@@ -400,17 +400,17 @@ export function SubscriberActions({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {approveLink && (
-        <Link
+        <ButtonLink
           href={approveLink}
-          className={BTN_PRIMARY}
+          variant="primary"
+          size="sm"
           title="The plan does not change until the buyer approves — open the approval page"
         >
           Approve change →
-        </Link>
+        </ButtonLink>
       )}
       {status === "APPROVAL_PENDING" && offline && (
-        <button
-          type="button"
+        <Button
           onClick={() =>
             run("Buyer approval simulated", () =>
               approveSubscriber(subscriptionId),
@@ -418,27 +418,27 @@ export function SubscriberActions({
           }
           disabled={isPending}
           title="Simulate the buyer approving: activates the subscription and fires BILLING.SUBSCRIPTION.ACTIVATED"
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Approve
-        </button>
+        </Button>
       )}
       {status === "APPROVED" && offline && (
-        <button
-          type="button"
+        <Button
           onClick={() =>
             run("Billing started", () => startBillingNow(subscriptionId))
           }
           disabled={isPending}
           title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED — there is no API call that starts it early"
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Start billing
-        </button>
+        </Button>
       )}
       {canSuspend && (
-        <button
-          type="button"
+        <Button
           onClick={() =>
             run("Subscription suspended", () =>
               suspendSubscriber(subscriptionId),
@@ -446,28 +446,28 @@ export function SubscriberActions({
           }
           disabled={isPending}
           title="Suspend billing — fires BILLING.SUBSCRIPTION.SUSPENDED. Reversible."
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Suspend
-        </button>
+        </Button>
       )}
       {status === "ACTIVE" && planOptions.length > 0 && !approveLink && (
-        <button
-          type="button"
+        <Button
           onClick={() => {
             setSelectedPlan(planOptions[0].id);
             setChangingPlan(true);
           }}
           disabled={isPending}
           title="Upgrade or downgrade — POST /revise, then buyer approval, then BILLING.SUBSCRIPTION.UPDATED"
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Change plan
-        </button>
+        </Button>
       )}
       {canActivate && (
-        <button
-          type="button"
+        <Button
           onClick={() =>
             run("Subscription reactivated", () =>
               reactivateSubscriber(subscriptionId),
@@ -475,24 +475,25 @@ export function SubscriberActions({
           }
           disabled={isPending}
           title="Reactivate billing — fires BILLING.SUBSCRIPTION.ACTIVATED"
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Reactivate
-        </button>
+        </Button>
       )}
       {status === "ACTIVE" && offline && (
         <SimulateMenu simulations={simulations} disabled={isPending} />
       )}
       {canCancel && (
-        <button
-          type="button"
+        <Button
           onClick={() => setConfirmingCancel(true)}
           disabled={isPending}
           title="Cancel the subscription — terminal, cannot be undone"
-          className={BTN_DANGER}
+          variant="danger"
+          size="sm"
         >
           Cancel subscription
-        </button>
+        </Button>
       )}
     </span>
   );

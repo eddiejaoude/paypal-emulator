@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { catalogToCode } from "@/lib/catalog/codegen";
 import { productIdForKey, PRODUCT_TYPES } from "@/lib/catalog/ids";
@@ -23,9 +24,6 @@ const UNITS: BillingInterval[] = ["MONTH", "YEAR", "WEEK", "DAY"];
 // 410px and pushed it off a 390px screen.
 const INPUT =
   "w-full min-w-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-200 focus:border-blue-500 focus:outline-none";
-
-const REMOVE_BTN =
-  "rounded border border-zinc-700 px-2 py-1 text-xs text-zinc-400 hover:border-red-800 hover:text-red-400 disabled:opacity-30 disabled:hover:border-zinc-700 disabled:hover:text-zinc-500";
 
 interface Props {
   catalog: CatalogInput;
@@ -162,8 +160,11 @@ export function CatalogEditor({ catalog }: Props) {
                 <span className="font-mono text-xs font-medium text-zinc-300">
                   {productKey}
                 </span>
-                <button
-                  type="button"
+                {/* Danger weight: Remove used to read as a quiet zinc button
+                    until hover, which made it look safer than "Refund". */}
+                <Button
+                  variant="danger"
+                  size="sm"
                   aria-label={`Remove product ${productKey}`}
                   disabled={refs > 0}
                   title={
@@ -172,10 +173,10 @@ export function CatalogEditor({ catalog }: Props) {
                       : "Remove this product"
                   }
                   onClick={() => removeProduct(productKey)}
-                  className={REMOVE_BTN}
+                  className="disabled:cursor-not-allowed!"
                 >
                   Remove
-                </button>
+                </Button>
               </div>
               <div className="flex flex-col gap-3">
                 <label className="flex flex-col gap-1">
@@ -305,15 +306,15 @@ export function CatalogEditor({ catalog }: Props) {
                     ))}
                   </select>
                 </label>
-                <button
-                  type="button"
+                <Button
+                  variant="danger"
+                  size="sm"
                   aria-label={`Remove plan ${planKey}`}
                   title="Remove this plan from the catalog (existing PayPal plans are never deleted — it just becomes unmanaged)"
                   onClick={() => removePlan(planKey)}
-                  className={REMOVE_BTN}
                 >
                   Remove
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -423,8 +424,9 @@ export function CatalogEditor({ catalog }: Props) {
                       }}
                       className={`${INPUT} flex-1 font-mono`}
                     />
-                    <button
-                      type="button"
+                    <Button
+                      variant="danger"
+                      size="sm"
                       aria-label={`Remove ${cur}`}
                       disabled={Object.keys(plan.prices).length <= 1}
                       onClick={() => {
@@ -432,10 +434,10 @@ export function CatalogEditor({ catalog }: Props) {
                         delete prices[cur];
                         setPlan(planKey, { ...plan, prices });
                       }}
-                      className={REMOVE_BTN}
+                      className="disabled:cursor-not-allowed!"
                     >
                       ×
-                    </button>
+                    </Button>
                   </div>
                 ))}
                 <AddCurrency
@@ -533,14 +535,15 @@ export function CatalogEditor({ catalog }: Props) {
           </span>
           <div className="flex items-center gap-2">
             <CopyButton text={code} label="Copy code" />
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
               onClick={save}
               disabled={!dirty || isPending}
-              className="rounded border border-blue-600 bg-blue-600 px-3 py-0.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:border-zinc-700 disabled:bg-zinc-800 disabled:text-zinc-500"
+              className="font-medium disabled:cursor-not-allowed!"
             >
               {isPending ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </div>
         </div>
         <CodeBlock code={code} prev={baseCode} className="max-h-[560px]" />
@@ -603,15 +606,14 @@ function AddEntry({
           }}
           className={`${INPUT} flex-1 font-mono disabled:opacity-40`}
         />
-        <button
-          type="button"
+        <Button
           disabled={disabled || !key.trim()}
           title={disabled ? disabledReason : undefined}
           onClick={add}
-          className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
+          className="disabled:cursor-not-allowed!"
         >
           {buttonLabel}
-        </button>
+        </Button>
       </div>
       {err && <span className="text-[11px] text-red-400">{err}</span>}
     </div>
@@ -643,17 +645,16 @@ function AddCurrency({
           </option>
         ))}
       </select>
-      <button
-        type="button"
+      <Button
         disabled={!sel}
         onClick={() => {
           if (sel) onAdd(sel);
           setSel("");
         }}
-        className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
+        className="disabled:cursor-not-allowed!"
       >
         Add
-      </button>
+      </Button>
     </div>
   );
 }

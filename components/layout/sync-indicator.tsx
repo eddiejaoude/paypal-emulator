@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Button, type ButtonVariant } from "@/components/ui/button";
 import { syncAll, syncDataType } from "@/app/actions/sync";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { fmtRelativeTime } from "@/lib/format";
@@ -180,13 +181,14 @@ export function SyncIndicator({
   const offline = status.mode === "offline";
   const hasCreds = status.hasCredentials;
 
-  const chipStyles: Record<string, string> = {
-    mock: "border-violet-800/60 bg-violet-950/40 text-violet-300 hover:bg-violet-900/40",
-    never: "border-red-900/50 bg-red-950/20 text-red-400 hover:bg-red-950/30",
-    stale:
-      "border-amber-900/50 bg-amber-950/20 text-amber-400 hover:bg-amber-950/30",
-    recent:
-      "border-green-800 bg-green-950/40 text-green-400 hover:bg-green-900/30",
+  // Sync freshness IS the chip's colour, so the state picks the variant:
+  // violet for "these are samples, not real data", then red / amber / green
+  // for never / stale / recent (#98).
+  const chipVariant: Record<string, ButtonVariant> = {
+    mock: "info",
+    never: "danger",
+    stale: "warn",
+    recent: "ok",
   };
 
   const chipState = offline ? "mock" : globalStatus;
@@ -223,9 +225,10 @@ export function SyncIndicator({
   return (
     <div className="relative" ref={panelRef}>
       {/* ── Chip ─────────────────────────────────────────────────────────── */}
-      <button
+      <Button
         ref={triggerRef}
-        type="button"
+        variant={chipVariant[chipState]}
+        pill
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         disabled={syncing === "all"}
@@ -238,13 +241,13 @@ export function SyncIndicator({
                 ? "Some data types not synced or stale — click to manage"
                 : `All data synced recently · click to manage`
         }
-        className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${chipStyles[chipState]} disabled:cursor-wait disabled:opacity-70`}
+        className="font-medium disabled:opacity-70!"
       >
         <IconRefresh
           className={syncing === "all" ? "animate-spin" : undefined}
         />
         {chipLabel}
-      </button>
+      </Button>
 
       {/* ── Dropdown panel ───────────────────────────────────────────────── */}
       {open && (
@@ -252,14 +255,14 @@ export function SyncIndicator({
           {/* Header */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <p className="text-xs font-semibold text-zinc-200">PayPal Sync</p>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="none"
               onClick={() => setOpen(false)}
               aria-label="Close sync details"
-              className="text-zinc-500 hover:text-zinc-400"
             >
               <IconClose />
-            </button>
+            </Button>
           </div>
 
           {/* Sync all row */}
@@ -272,8 +275,8 @@ export function SyncIndicator({
                 {offline ? "Sample data" : fmtRelativeTime(mostRecent)}
               </p>
             </div>
-            <button
-              type="button"
+            <Button
+              variant={offline && hasCreds ? "ok" : "primary"}
               onClick={handleSyncAll}
               disabled={!!syncing}
               title={
@@ -283,11 +286,7 @@ export function SyncIndicator({
                     ? "Reload the offline sample dataset"
                     : "Sync all data from PayPal"
               }
-              className={`flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-50 ${
-                offline && hasCreds
-                  ? "border-green-800/60 bg-green-950/40 text-green-400 hover:bg-green-900/40"
-                  : "border-blue-800/60 bg-blue-950/40 text-blue-400 hover:bg-blue-900/40"
-              }`}
+              className="font-medium"
             >
               <IconRefresh
                 className={syncing === "all" ? "animate-spin" : undefined}
@@ -297,7 +296,7 @@ export function SyncIndicator({
                 : offline
                   ? offlineActionLabel
                   : "Sync all"}
-            </button>
+            </Button>
           </div>
 
           {/* Per-type rows */}
@@ -332,8 +331,8 @@ export function SyncIndicator({
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
                     onClick={() => void handleSyncType(m.dataType)}
                     disabled={!!syncing || offline}
                     title={
@@ -341,10 +340,10 @@ export function SyncIndicator({
                         ? "Per-type sync is disabled in offline mode"
                         : TYPE_SUB[m.dataType]
                     }
-                    className="ml-3 flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="ml-3 flex-shrink-0 font-medium disabled:cursor-not-allowed! disabled:opacity-40!"
                   >
                     {isSyncingThis ? "…" : "Sync"}
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -392,13 +391,14 @@ export function SyncIndicator({
               <p className="max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-red-400">
                 {error}
               </p>
-              <button
-                type="button"
+              <Button
+                variant="link"
+                size="none"
                 onClick={() => setError(null)}
-                className="mt-1.5 text-xs text-red-500 underline hover:text-red-400"
+                className="mt-1.5 text-xs text-red-500 hover:text-red-400"
               >
                 Dismiss
-              </button>
+              </Button>
             </div>
           )}
         </div>

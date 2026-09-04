@@ -7,7 +7,7 @@ import {
   adjudicateDispute,
   type DisputeActionResult,
 } from "@/app/actions/dispute";
-import { BTN, BTN_DANGER } from "@/components/ui/button-styles";
+import { Button } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 
 interface Props {
@@ -57,40 +57,39 @@ export function DisputeActions({ disputeId, resolved }: Props) {
         <span className="text-[11px] text-red-400">
           Accept — refunds the buyer?
         </span>
-        <button
-          type="button"
+        <Button
           onClick={() => setConfirmingAccept(false)}
-          className={BTN}
+          variant="default"
+          size="sm"
         >
           Keep
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() =>
             run("Claim accepted, buyer refunded", () => acceptClaim(disputeId))
           }
           disabled={isPending}
-          className={BTN_DANGER}
+          variant="danger"
+          size="sm"
         >
           Yes, accept
-        </button>
+        </Button>
       </span>
     );
   }
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <button
-        type="button"
+      <Button
         onClick={() => setConfirmingAccept(true)}
         disabled={isPending}
         title="Accept liability — resolves in the buyer's favour and refunds the capture"
-        className={BTN_DANGER}
+        variant="danger"
+        size="sm"
       >
         Accept claim
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         onClick={() =>
           run("Settled in your favour", () =>
             adjudicateDispute(disputeId, "SELLER_FAVOR"),
@@ -98,12 +97,12 @@ export function DisputeActions({ disputeId, resolved }: Props) {
         }
         disabled={isPending}
         title="Sandbox-only adjudication: settle in your favour — no refund"
-        className={BTN}
+        variant="default"
+        size="sm"
       >
         Win as seller
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         onClick={() =>
           run("Settled for the buyer", () =>
             adjudicateDispute(disputeId, "BUYER_FAVOR"),
@@ -111,10 +110,11 @@ export function DisputeActions({ disputeId, resolved }: Props) {
         }
         disabled={isPending}
         title="Sandbox-only adjudication: settle in the buyer's favour — refunds the capture"
-        className={BTN}
+        variant="default"
+        size="sm"
       >
         Buyer wins
-      </button>
+      </Button>
     </span>
   );
 }

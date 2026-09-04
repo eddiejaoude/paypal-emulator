@@ -1,16 +1,36 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { applyCatalogAction } from "@/app/actions/catalog";
 import { catalogApplyLabel, catalogTargetLabel } from "@/lib/catalog/present";
 import type { CatalogStatus } from "@/lib/catalog/view";
 import type { StudioMode } from "@/lib/env";
+import { Button } from "@/components/ui/button";
 
 interface Props {
   status: CatalogStatus;
   /** The mode Studio is in — Apply targets it, so the copy names it. */
   mode: StudioMode;
+}
+
+/** Subscribing to nothing: this "store" only ever answers its snapshot. */
+const noSubscribe = () => () => {};
+
+/**
+ * Whether React has taken this tree over. Apply renders enabled straight from
+ * the server, so nothing about the button says whether its onClick exists yet
+ * — and a click that lands first is silently swallowed. Read as an external
+ * store, the same way `usePrefersReducedMotion` reads the browser's own state:
+ * the server snapshot is `false`, and the client snapshot flips to `true` once
+ * hydration has run, with no setState-in-an-effect.
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
 }
 
 /**
@@ -23,6 +43,9 @@ export function CatalogApply({ status, mode }: Props) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The e2e suite waits for `data-hydrated` before clicking Apply (#121):
+  // without it there is no way to tell a live button from a dead one.
+  const hydrated = useHydrated();
 
   const canApply = status === "drift" || status === "never-applied";
   const target = catalogTargetLabel(mode);
@@ -59,8 +82,10 @@ export function CatalogApply({ status, mode }: Props) {
 
   return (
     <div className="flex flex-col items-end gap-1.5">
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size="lg"
+        data-hydrated={hydrated ? "true" : "false"}
         onClick={apply}
         disabled={!canApply || isPending}
         title={
@@ -68,10 +93,10 @@ export function CatalogApply({ status, mode }: Props) {
             ? "Resolve the immutable change first — a revision flow arrives in a later phase"
             : `Create/update products and plans in ${target}`
         }
-        className="rounded-md border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:border-zinc-700 disabled:bg-zinc-800 disabled:text-zinc-500"
+        className="font-medium disabled:cursor-not-allowed!"
       >
         {isPending ? "Applying…" : catalogApplyLabel(mode)}
-      </button>
+      </Button>
       {status === "blocked" && (
         <span className="text-[11px] text-amber-400">
           An immutable change needs a revision (later phase).

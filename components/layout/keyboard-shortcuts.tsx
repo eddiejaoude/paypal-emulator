@@ -11,6 +11,7 @@ import {
   type PendingChord,
   type TypingTargetLike,
 } from "@/lib/use-key-sequence";
+import { Button } from "@/components/ui/button";
 import {
   navGroups,
   navItemForShortcut,
@@ -184,14 +185,15 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
             <h2 id={TITLE_ID} className="text-sm font-semibold text-zinc-100">
               Keyboard shortcuts
             </h2>
-            <button
+            <Button
               ref={closeButtonRef}
-              type="button"
+              variant="ghost"
+              size="sm"
               onClick={onClose}
-              className="rounded px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+              className="text-xs hover:bg-zinc-800"
             >
               Close (Esc)
-            </button>
+            </Button>
           </div>
 
           <div className="grid gap-6 px-5 py-4 sm:grid-cols-2">

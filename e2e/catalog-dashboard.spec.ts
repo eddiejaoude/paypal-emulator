@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { authed } from "./support/api";
@@ -19,6 +20,39 @@ const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";
 const CATALOG_FILE = ".studio-e2e/paypal.catalog.generated.ts";
 /** The Apply button's label names the target environment (offline here). */
 const APPLY = "Apply to offline emulator";
+/** The banner that proves the apply landed — it names the target too. */
+const IN_SYNC = "In sync with the offline emulator.";
+/** Apply creates/updates in the emulator and re-renders; 5s is tight on CI. */
+const APPLY_TIMEOUT = 15_000;
+
+/**
+ * Click Apply once React owns the button. It renders enabled straight from the
+ * server, so a click dispatched before hydration is swallowed and the status
+ * never changes — that is #121, which reproduces every time this page is the
+ * first one a browser loads. `data-hydrated` is CatalogApply's own answer to
+ * "has React taken this tree over yet": the earliest point the click lands on
+ * a live handler.
+ */
+async function clickApply(page: Page): Promise<void> {
+  const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
+  await expect(applyBtn).toHaveAttribute("data-hydrated", "true");
+  await applyBtn.click();
+}
+
+/**
+ * Leave the environment in sync whatever the shared e2e database started as,
+ * and assert the RENDERED status says so. The page shows either Apply (never
+ * applied / drifted) or the In-sync banner, so settle on one of the two before
+ * branching: `count()` resolves once and doesn't retry, so it can read an
+ * unpainted page and skip the click.
+ */
+async function ensureApplied(page: Page): Promise<void> {
+  const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
+  const inSync = page.getByText(IN_SYNC);
+  await expect(applyBtn.or(inSync)).toBeVisible();
+  if (await applyBtn.isVisible()) await clickApply(page);
+  await expect(inSync).toBeVisible({ timeout: APPLY_TIMEOUT });
+}
 
 test.describe("Catalog dashboard", () => {
   test("browses the catalog and shows the generated code", async ({ page }) => {
@@ -37,28 +71,15 @@ test.describe("Catalog dashboard", () => {
     page,
   }) => {
     await page.goto("/dashboard/catalog");
-
-    // Ensure applied: if the Apply button is present, click it.
-    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
-    if (await applyBtn.count()) {
-      await applyBtn.click();
-    }
-    await expect(
-      page.getByText("In sync with the offline emulator."),
-    ).toBeVisible();
+    // Apply if the page offers it, then the status must read In sync.
+    await ensureApplied(page);
   });
 
   test("shows the real environment data (Live in offline) as first-class", async ({
     page,
   }) => {
     await page.goto("/dashboard/catalog");
-    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
-    if (await applyBtn.count()) {
-      await applyBtn.click();
-      await expect(
-        page.getByText("In sync with the offline emulator."),
-      ).toBeVisible();
-    }
+    await ensureApplied(page);
 
     // The live section pulls back what's actually in the emulator.
     await expect(page.getByText(/Live in offline/)).toBeVisible();
@@ -107,13 +128,7 @@ test.describe("Catalog dashboard", () => {
   }) => {
     // Make sure the plan exists first (apply if needed).
     await page.goto("/dashboard/catalog");
-    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
-    if (await applyBtn.count()) {
-      await applyBtn.click();
-      await expect(
-        page.getByText("In sync with the offline emulator."),
-      ).toBeVisible();
-    }
+    await ensureApplied(page);
 
     // Simulate a dashboard-style price change straight against the emulator.
     const edit = await page.request.post(
@@ -144,23 +159,17 @@ test.describe("Catalog dashboard", () => {
     ).toBeVisible();
 
     // …and applying clears it back to In sync.
-    await page.getByRole("button", { name: APPLY, exact: true }).click();
-    await expect(
-      page.getByText("In sync with the offline emulator."),
-    ).toBeVisible();
+    await clickApply(page);
+    await expect(page.getByText(IN_SYNC)).toBeVisible({
+      timeout: APPLY_TIMEOUT,
+    });
   });
 
   test("a rename surfaces as drift, and Apply patches it back", async ({
     page,
   }) => {
     await page.goto("/dashboard/catalog");
-    const applyBtn = page.getByRole("button", { name: APPLY, exact: true });
-    if (await applyBtn.count()) {
-      await applyBtn.click();
-      await expect(
-        page.getByText("In sync with the offline emulator."),
-      ).toBeVisible();
-    }
+    await ensureApplied(page);
 
     // Rename the plan in the environment — mutable, so this is drift.
     const patch = await page.request.patch(
@@ -180,10 +189,10 @@ test.describe("Catalog dashboard", () => {
     const renamedRow = page.getByRole("cell", { name: /Renamed elsewhere/ });
     await expect(renamedRow).toBeVisible();
 
-    await page.getByRole("button", { name: APPLY, exact: true }).click();
-    await expect(
-      page.getByText("In sync with the offline emulator."),
-    ).toBeVisible();
+    await clickApply(page);
+    await expect(page.getByText(IN_SYNC)).toBeVisible({
+      timeout: APPLY_TIMEOUT,
+    });
     await expect(renamedRow).toHaveCount(0);
   });
 
