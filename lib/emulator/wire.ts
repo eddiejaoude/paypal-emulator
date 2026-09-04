@@ -310,19 +310,25 @@ export function orderIdForAuthorization(
 }
 
 /**
- * True when an id was minted by the emulator, recognised by its deterministic
- * prefix (see the derivations above). Real PayPal mints opaque ids that carry
- * none of these prefixes, so this cleanly separates an emulator resource from
- * a genuine one — the buyer-approval page uses it to tell an offline return
- * (which the emulator answers) from a real PayPal return (which it must not).
+ * True when an id that arrived on the buyer-approval return is one the
+ * EMULATOR minted — the only question this answers, and the reason it is
+ * named for the approval flow rather than for emulator ids in general.
  *
- * Note the one shape it cannot claim: a plain subscription id (`I-` + 12
- * characters) is minted the same way by both sides, so it is deliberately
- * absent here. The approval classifier separates those by query shape instead
- * — only real PayPal returns a subscription via `subscription_id` — while
- * journey subscriptions (`I-JRNY…`) keep a prefix this can still recognise.
+ * What can land on /approve is an order id (`ORD-`), one of the ids derived
+ * from it (`CAP-`, `AUTH-`, `REF-`), or a journey subscription (`I-JRNY…`).
+ * Those are the prefixes tested here. The emulator mints plenty of others —
+ * `PP-D-`, `PAYOUT-`, `INV2-`, `SETUP-`/`VT-`, `P-`/`PROD-`,
+ * `WH-MOCK-EP-` — and none of them can be the subject of an approval
+ * return, so a broader claim would only invite a caller this cannot serve.
+ * Real PayPal mints opaque ids carrying none of these prefixes, which is
+ * what makes the test decisive (lib/approval-return.ts).
+ *
+ * Note the one approval shape it cannot claim: a plain subscription id
+ * (`I-` + 12 characters) is minted the same way by both sides, so it is
+ * deliberately absent. The classifier separates those by query shape instead
+ * — only real PayPal returns a subscription via `subscription_id`.
  */
-export function isEmulatorResourceId(id: string): boolean {
+export function isEmulatorApprovalId(id: string): boolean {
   return (
     id.startsWith("ORD-") ||
     id.startsWith("CAP-") ||
