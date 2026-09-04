@@ -33,20 +33,22 @@ jobs:
           cache: npm
       - run: npm ci
       # Next's compiler cache, shared with the e2e job's COVERAGE=1 build.
-      # Keyed on the lockfile (a dependency change invalidates the compiler)
-      # plus the source tree, with a lockfile-only restore-key so an ordinary
-      # source edit still restores the previous build's cache and recompiles
-      # only what changed. Measured on this branch (Turbopack, cold vs cache):
-      # plain 7.8s -> 3.2s, COVERAGE=1 7.3s -> 3.2s, and COVERAGE=1 over the
-      # *plain* build's cache 3.7s — the flavours reuse each other's cache
-      # almost perfectly, so one entry is worth more than two.
+      # Keyed on the lockfile ALONE, deliberately. A source-tree hash in the
+      # key minted a fresh ~85 MB entry on every commit — 28 live at once —
+      # and the repo cache is capped at 10 GB, so those entries evicted the
+      # 200 MB npm cache and `npm ci` went from ~20s to ~300s in all three
+      # jobs. The compiler cache is worth ~4.6s per build (Turbopack, 7.8s
+      # cold -> 3.2s warm, measured on #27's branch); the npm cache it was
+      # evicting is worth ~280s x3. One entry per lockfile generation, reused
+      # by every later run on the branch, is the trade that keeps both — and
+      # COVERAGE=1 reuses the plain build's cache almost perfectly (3.7s over
+      # it), so one entry still serves both flavours.
       - name: Restore Next build cache
         uses: actions/cache@v4
         with:
           path: .next/cache
-          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs') }}
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
             ${{ runner.os }}-next-
       - run: npm run format:check
       - run: npm run check:docs
@@ -69,6 +71,12 @@ jobs:
 
   e2e:
     name: Playwright
+    # PR-only. A push to main is a merge commit PR CI already ran this exact
+    # suite on, and at ~14 billable minutes it was buying a second opinion on
+    # an identical tree. `checks` deliberately still runs on main: Actions
+    # caches are branch-scoped, so only a default-branch run can seed the npm
+    # and .next caches every PR's first run restores from.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -106,18 +114,18 @@ jobs:
       - name: Install Playwright system dependencies
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium webkit
-      # The same cache entry the checks job uses. This job's build is the
-      # COVERAGE=1 one (productionBrowserSourceMaps, so client coverage can be
-      # attributed); the two jobs run in parallel, whichever finishes first
-      # saves the entry and the other's save is a no-op. Two builds per run is
-      # deliberate — see "one build feeding both jobs" in #27's PR body.
+      # The same single entry the checks job uses — see the note there for why
+      # the key is the lockfile alone. This job's build is the COVERAGE=1 one
+      # (productionBrowserSourceMaps, so client coverage can be attributed);
+      # the two jobs run in parallel, whichever finishes first saves the entry
+      # and the other's save is a no-op. Two builds per run is deliberate —
+      # see "one build feeding both jobs" in #27's PR body.
       - name: Restore Next build cache
         uses: actions/cache@v4
         with:
           path: .next/cache
-          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs') }}
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
             ${{ runner.os }}-next-
       # Builds (COVERAGE=1) via pretest:e2e:coverage, runs the suite with
       # NODE_V8_COVERAGE per server, then generates coverage/e2e.
@@ -145,6 +153,9 @@ jobs:
   coverage:
     name: Merge & gate coverage
     needs: [checks, e2e]
+    # Skipped with e2e — the gate has no e2e artifact to merge without it, and
+    # the patch gate only means something against a PR's base.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
