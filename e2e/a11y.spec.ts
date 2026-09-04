@@ -66,6 +66,14 @@ test.describe("Accessibility", () => {
       await expect(
         page.getByRole("heading", { level: 1 }).first(),
       ).toBeVisible();
+      // The landing page's architecture diagram mounts client-side, so an
+      // audit that ran on arrival would be an audit of the loading
+      // placeholder — and the diagram's `role="img"` label and its
+      // `aria-describedby` caption reference (#178) are exactly the things
+      // axe should be looking at.
+      if (route === "/") {
+        await expect(page.locator(".react-flow")).toBeVisible();
+      }
       await expectNoSeriousA11yViolations(page, route);
     }
   });

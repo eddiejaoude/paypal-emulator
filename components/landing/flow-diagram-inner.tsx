@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -220,7 +220,9 @@ function buildNodes(mode: Mode): LandingNode[] {
       position: { x: 760, y: 40 },
       data: {
         title: "PayPal sandbox / live",
-        sub: "api-m.sandbox.paypal.com",
+        // Both hosts, because the node's title names both environments — one
+        // host read as "sandbox / live" is the kind of detail a reader copies.
+        sub: "api-m.sandbox.paypal.com · api-m.paypal.com",
         tone: "blue",
         dimmed: mode === "offline",
       },
@@ -403,6 +405,9 @@ export default function FlowDiagramInner() {
   );
   const nodes = useMemo(() => buildNodes(mode), [mode]);
   const edges = useMemo(() => buildEdges(mode), [mode]);
+  // The caption's id, so `aria-describedby` can point at it without a
+  // hand-picked global id.
+  const captionId = useId();
 
   const pick = useCallback((m: Mode) => {
     setMode(m);
@@ -449,40 +454,59 @@ export default function FlowDiagramInner() {
         )}
       </div>
 
-      <div
-        aria-label="Diagram of how Studio sits between your app and PayPal"
-        className="mt-4 h-[380px] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 sm:h-[460px]"
-      >
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          colorMode="dark"
-          fitView
-          fitViewOptions={{ padding: 0.06 }}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          nodesFocusable={false}
-          edgesFocusable={false}
-          elementsSelectable={false}
-          panOnDrag={false}
-          zoomOnScroll={false}
-          zoomOnPinch={false}
-          zoomOnDoubleClick={false}
-          preventScrolling={false}
-        >
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={24}
-            size={1}
-            color="#27272a"
-          />
-        </ReactFlow>
-      </div>
+      {/* The canvas is an illustration, so it is labelled as one and its
+          per-mode explanation is attached as the description — an aria-label
+          on the role-less <div> this used to be is ignored by assistive tech,
+          and no axe rule catches that.
 
-      <p aria-live="polite" className="mt-4 max-w-2xl text-sm text-zinc-400">
-        {CAPTIONS[mode]}
-      </p>
+          The label lives on the <figure> (implicit role=figure), NOT on a
+          `role="img"` wrapper around the canvas: React Flow renders its own
+          attribution link inside, and a role that promises no interactive
+          content while containing a focusable link is axe's serious
+          `nested-interactive` — proven by e2e/a11y.spec.ts, which now audits
+          the page with the diagram mounted. role=figure is named the same way
+          and permits the link. */}
+      <figure
+        aria-label="Diagram of how Studio sits between your app and PayPal"
+        aria-describedby={captionId}
+        className="mt-4"
+      >
+        <div className="h-[380px] overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 sm:h-[460px]">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            colorMode="dark"
+            fitView
+            fitViewOptions={{ padding: 0.06 }}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            nodesFocusable={false}
+            edgesFocusable={false}
+            elementsSelectable={false}
+            panOnDrag={false}
+            zoomOnScroll={false}
+            zoomOnPinch={false}
+            zoomOnDoubleClick={false}
+            preventScrolling={false}
+          >
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={24}
+              size={1}
+              color="#27272a"
+            />
+          </ReactFlow>
+        </div>
+
+        <figcaption
+          id={captionId}
+          aria-live="polite"
+          className="mt-4 max-w-2xl text-sm text-zinc-400"
+        >
+          {CAPTIONS[mode]}
+        </figcaption>
+      </figure>
     </div>
   );
 }
