@@ -6,6 +6,7 @@
  * generated command substitutes a shell variable instead — the command is
  * safe to paste into a terminal, a bug report, or a script.
  */
+import { MASK } from "@/lib/redact";
 
 export interface RecordedRequest {
   method: string;
@@ -21,8 +22,6 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-const REDACTION_MARK = "•";
-
 export function buildCurlCommand(req: RecordedRequest): string {
   const method = req.method.toUpperCase();
   const lines: string[] = [];
@@ -33,10 +32,7 @@ export function buildCurlCommand(req: RecordedRequest): string {
 
   for (const [name, value] of Object.entries(req.headers)) {
     if (!value) continue;
-    if (
-      name.toLowerCase() === "authorization" &&
-      value.includes(REDACTION_MARK)
-    ) {
+    if (name.toLowerCase() === "authorization" && value.includes(MASK)) {
       // The log stores "Bearer ••••••••"/"Basic ••••••••" — keep the scheme,
       // swap the redacted secret for an env var the developer fills in.
       const scheme = value.split(" ")[0] || "Bearer";

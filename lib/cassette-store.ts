@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { redactForStorage } from "@/lib/api-log-store";
+import { redactForStorage } from "@/lib/redact";
 import {
   CASSETTE_VERSION,
   type CassetteEntry,

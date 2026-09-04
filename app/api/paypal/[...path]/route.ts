@@ -5,7 +5,8 @@ import {
   getEnvironment,
   isOffline,
 } from "@/lib/env";
-import { addApiLog, redactForStorage } from "@/lib/api-log-store";
+import { addApiLog } from "@/lib/api-log-store";
+import { redactForStorage } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
