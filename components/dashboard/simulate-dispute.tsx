@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { simulateDispute } from "@/app/actions/dispute";
+import { Button } from "@/components/ui/button";
 
 interface Props {
   /** COMPLETED orders eligible for a dispute. */
@@ -101,13 +102,14 @@ export function SimulateDisputeForm({ orders }: Props) {
           ))}
         </select>
       </div>
-      <button
+      <Button
         type="submit"
+        variant="primary"
         disabled={isPending}
-        className="rounded border border-blue-800/60 bg-blue-950/40 px-3 py-1.5 text-xs font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+        className="font-medium"
       >
         {isPending ? "Opening…" : "Open dispute"}
-      </button>
+      </Button>
       {error && <p className="basis-full text-xs text-red-400">{error}</p>}
     </form>
   );

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import { runJourneyAction } from "@/app/actions/journey";
 import { IconChevron } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
 
@@ -54,12 +55,13 @@ export function JourneysSection() {
 
   return (
     <section className="rounded-lg border border-zinc-800 bg-zinc-900">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="none"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-controls={PANEL_ID}
-        className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-zinc-800/40"
+        className="w-full gap-3 px-5 py-4 text-left hover:bg-zinc-800/40"
       >
         <span className="text-zinc-500">
           <IconChevron open={open} />
@@ -76,7 +78,7 @@ export function JourneysSection() {
         <span className="flex-shrink-0 text-xs text-zinc-400">
           {open ? "Hide" : "Show"}
         </span>
-      </button>
+      </Button>
       {open && (
         <div
           id={PANEL_ID}
@@ -100,18 +102,18 @@ export function JourneysSection() {
                       {journey.description}
                     </p>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
                     onClick={() => run(journey.id)}
                     disabled={running !== null}
                     // Five buttons all named "Run" are indistinguishable in a
                     // screen reader's control list; the journey name is the
                     // only thing that tells them apart.
                     aria-label={`Run journey: ${journey.name}`}
-                    className="flex-shrink-0 rounded border border-blue-800/60 bg-blue-950/40 px-3 py-1.5 text-xs font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+                    className="flex-shrink-0 font-medium"
                   >
                     {isRunning ? "Running…" : "Run"}
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Planned beats (before a run) or the actual run log (after) */}

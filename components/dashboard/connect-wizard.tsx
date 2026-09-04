@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { KeyboardEvent } from "react";
 import Link from "next/link";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Button } from "@/components/ui/button";
 import type { StudioMode } from "@/lib/env";
 
 interface Props {
@@ -406,9 +407,10 @@ PAYPAL_ENVIRONMENT=sandbox`;
         className="flex gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1"
       >
         {STEPS.map((s) => (
-          <button
+          <Button
             key={s.id}
-            type="button"
+            variant="ghost"
+            size="none"
             role="tab"
             id={stepTabId(s.id)}
             aria-selected={step === s.id}
@@ -417,15 +419,16 @@ PAYPAL_ENVIRONMENT=sandbox`;
             aria-controls={step === s.id ? stepPanelId(s.id) : undefined}
             tabIndex={step === s.id ? 0 : -1}
             onClick={() => setStep(s.id)}
-            className={`flex-1 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
-              step === s.id
-                ? "bg-zinc-800 text-zinc-50"
-                : "text-zinc-400 hover:text-zinc-300"
+            // A tab's selected paint is state, not a button weight, so it
+            // stays here; `!` because it must beat the ghost variant's own
+            // text colour.
+            className={`flex-1 rounded-md px-3 py-2 text-xs font-medium ${
+              step === s.id ? "bg-zinc-800 text-zinc-50!" : ""
             }`}
           >
             <span className="font-mono text-zinc-400">{s.id + 1}.</span>{" "}
             {s.label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -451,9 +454,10 @@ PAYPAL_ENVIRONMENT=sandbox`;
             className="flex gap-2"
           >
             {FLAVOURS.map(([value, label]) => (
-              <button
+              <Button
                 key={value}
-                type="button"
+                variant="ghost"
+                size="none"
                 role="tab"
                 id={flavourTabId(value)}
                 aria-selected={lang === value}
@@ -462,14 +466,14 @@ PAYPAL_ENVIRONMENT=sandbox`;
                 }
                 tabIndex={lang === value ? 0 : -1}
                 onClick={() => setLang(value)}
-                className={`rounded-md border px-3 py-1.5 text-xs transition-colors ${
+                className={`rounded-md border px-3 py-1.5 text-xs ${
                   lang === value
-                    ? "border-zinc-600 bg-zinc-800 text-zinc-100"
-                    : "border-zinc-800 text-zinc-400 hover:text-zinc-300"
+                    ? "border-zinc-600 bg-zinc-800 text-zinc-100!"
+                    : "border-zinc-800"
                 }`}
               >
                 {label}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -486,13 +490,14 @@ PAYPAL_ENVIRONMENT=sandbox`;
                   The official SDK only targets PayPal&apos;s sandbox and
                   production hosts. For offline work against the emulator,
                   switch to the{" "}
-                  <button
-                    type="button"
+                  <Button
+                    variant="link"
+                    size="none"
                     onClick={() => setLang("fetch")}
-                    className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+                    className="text-zinc-300 hover:text-zinc-100"
                   >
                     Fetch client
-                  </button>
+                  </Button>
                   .
                 </p>
               </>

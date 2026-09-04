@@ -28,6 +28,7 @@ import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { eventPayloadTypes, fixtureFileName } from "@/lib/payload-types";
 import { IconChevron, IconCopy, IconX } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -420,15 +421,16 @@ function EventDrawer({
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">{eventId}</p>
-            <button
+            <Button
               ref={closeButtonRef}
-              type="button"
+              variant="ghost"
+              size="none"
               onClick={onClose}
               aria-label="Close event details"
-              className="flex h-11 w-11 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 sm:h-auto sm:w-auto sm:p-1.5"
+              className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
           <p className="p-5 text-sm text-zinc-400">
             This event could not be loaded — it may have been removed by a sync
@@ -456,15 +458,16 @@ function EventDrawer({
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
             <p className="font-mono text-sm text-zinc-400">Loading event…</p>
-            <button
+            <Button
               ref={closeButtonRef}
-              type="button"
+              variant="ghost"
+              size="none"
               onClick={onClose}
               aria-label="Close event details"
-              className="flex h-11 w-11 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 sm:h-auto sm:w-auto sm:p-1.5"
+              className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
             >
               <IconX />
-            </button>
+            </Button>
           </div>
         </aside>
       </>
@@ -496,15 +499,16 @@ function EventDrawer({
             </p>
             <p className="mt-0.5 font-mono text-xs text-zinc-400">{event.id}</p>
           </div>
-          <button
+          <Button
             ref={closeButtonRef}
-            type="button"
+            variant="ghost"
+            size="none"
             onClick={onClose}
             aria-label="Close event details"
-            className="flex h-11 w-11 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 sm:h-auto sm:w-auto sm:p-1.5"
+            className="h-11 w-11 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
           >
             <IconX />
-          </button>
+          </Button>
         </div>
 
         {/* Scrollable body */}
@@ -620,25 +624,20 @@ function EventDrawer({
                 Payload
               </h3>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
+                <Button
+                  variant={typesCopy.state === "failed" ? "warn" : "default"}
+                  size="sm"
                   onClick={typesCopy.copy}
                   title="Generate TypeScript interfaces for this delivery and copy them — paste into your webhook handler"
                   aria-live="polite"
-                  className={`flex items-center gap-1.5 rounded border bg-zinc-900 px-2 py-1 text-xs transition-colors ${
-                    typesCopy.state === "failed"
-                      ? "border-amber-900/60 text-amber-300"
-                      : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
                 >
                   <IconCopy />
                   {copyLabel(typesCopy.state, "Copy TS type")}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  size="sm"
                   onClick={downloadFixture}
                   title="Download the exact delivery body as a JSON fixture for your test suite"
-                  className="flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
                 >
                   <svg
                     width="12"
@@ -656,20 +655,16 @@ function EventDrawer({
                     />
                   </svg>
                   Download fixture
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant={payloadCopy.state === "failed" ? "warn" : "default"}
+                  size="sm"
                   onClick={payloadCopy.copy}
                   aria-live="polite"
-                  className={`flex items-center gap-1.5 rounded border bg-zinc-900 px-2 py-1 text-xs transition-colors ${
-                    payloadCopy.state === "failed"
-                      ? "border-amber-900/60 text-amber-300"
-                      : "border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
                 >
                   <IconCopy />
                   {copyLabel(payloadCopy.state, "Copy JSON")}
-                </button>
+                </Button>
               </div>
             </div>
             <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300">
@@ -682,24 +677,25 @@ function EventDrawer({
         <div className="border-t border-zinc-800 px-5 py-4">
           {awaitingVerification ? (
             <>
-              <button
-                type="button"
+              <Button
+                variant={
+                  reverifyState === "success"
+                    ? "ok"
+                    : reverifyState === "error"
+                      ? "danger"
+                      : "warn"
+                }
+                size="lg"
                 onClick={() => void reverify()}
                 disabled={reverifyState === "pending"}
                 data-testid="reverify-button"
-                className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
-                  reverifyState === "success"
-                    ? "border border-green-800 bg-green-950 text-green-400"
-                    : reverifyState === "error"
-                      ? "border border-red-800 bg-red-950 text-red-400"
-                      : "border border-amber-800 bg-amber-950/60 text-amber-300 hover:bg-amber-900/50"
-                }`}
+                className="w-full gap-2 rounded-md font-medium"
               >
                 <IconShield />
                 {reverifyState === "pending"
                   ? "Asking PayPal…"
                   : "Re-verify signature"}
-              </button>
+              </Button>
               <p className="mt-2 text-center text-xs text-zinc-400">
                 {reverifyMessage ||
                   "Asks PayPal's verify-webhook-signature about this delivery again. Forwarding stays off until PayPal answers — a manual retry can never stand in for verification."}
@@ -707,8 +703,15 @@ function EventDrawer({
             </>
           ) : (
             <>
-              <button
-                type="button"
+              <Button
+                variant={
+                  resendState === "success"
+                    ? "ok"
+                    : resendState === "error"
+                      ? "danger"
+                      : "default"
+                }
+                size="lg"
                 onClick={() => void resend()}
                 disabled={resendState === "pending" || retryRefused}
                 title={
@@ -716,13 +719,7 @@ function EventDrawer({
                     ? "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that."
                     : undefined
                 }
-                className={`flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-wait disabled:opacity-60 ${
-                  resendState === "success"
-                    ? "border border-green-800 bg-green-950 text-green-400"
-                    : resendState === "error"
-                      ? "border border-red-800 bg-red-950 text-red-400"
-                      : "border border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 hover:text-zinc-50"
-                }`}
+                className="w-full gap-2 rounded-md font-medium"
               >
                 <IconRefresh />
                 {resendState === "success"
@@ -732,7 +729,7 @@ function EventDrawer({
                     : resendState === "pending"
                       ? "Forwarding…"
                       : "Retry forward"}
-              </button>
+              </Button>
               <p className="mt-2 text-center text-xs text-zinc-400">
                 {retryRefused
                   ? "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app."
@@ -793,15 +790,7 @@ function AddEndpointForm() {
   }
 
   if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:bg-zinc-700"
-      >
-        New endpoint
-      </button>
-    );
+    return <Button onClick={() => setOpen(true)}>New endpoint</Button>;
   }
 
   return (
@@ -826,23 +815,24 @@ function AddEndpointForm() {
           Subscribes to Studio&apos;s tracked event catalogue
         </p>
       </div>
-      <button
+      <Button
         type="submit"
+        variant="primary"
         disabled={isPending}
-        className="rounded border border-blue-800/60 bg-blue-950/40 px-3 py-1.5 text-xs font-medium text-blue-400 transition-colors hover:bg-blue-900/40 disabled:cursor-wait disabled:opacity-50"
+        className="font-medium"
       >
         {isPending ? "Creating…" : "Create"}
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        variant="ghost"
         onClick={() => {
           setOpen(false);
           setError(null);
         }}
-        className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
+        className="border border-zinc-800"
       >
         Cancel
-      </button>
+      </Button>
     </form>
   );
 }
@@ -901,16 +891,19 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
             Active tunnel
           </span>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="none"
             onClick={() => setConfirming(true)}
             disabled={isPending || confirming}
             title="Delete this endpoint from PayPal"
             aria-label={`Delete webhook endpoint ${endpoint.url} from PayPal`}
-            className="shrink-0 rounded p-1.5 text-zinc-500 transition-colors hover:bg-red-950 hover:text-red-400 disabled:cursor-wait disabled:opacity-50"
+            // Quiet until hover, then unmistakably destructive: `!` because
+            // this hover colour must beat the ghost variant's own.
+            className="shrink-0 rounded p-1.5 hover:bg-red-950 hover:text-red-400!"
           >
             <IconTrash />
-          </button>
+          </Button>
         )}
       </div>
 
@@ -923,20 +916,14 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
             delivering events to it. This cannot be undone from Studio.
           </p>
           <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setConfirming(false)}
-              className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
+            <Button onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button
+              variant="danger"
               onClick={handleDelete}
-              className="rounded border border-red-800 bg-red-950 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-900 hover:text-red-200"
+              className="font-medium"
             >
               Yes, delete endpoint
-            </button>
+            </Button>
           </div>
         </div>
       )}

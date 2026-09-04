@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PAGE_SEARCH_ATTR } from "@/lib/use-key-sequence";
+import { Button } from "@/components/ui/button";
 
 interface Props {
   initialQ: string;
@@ -97,20 +98,15 @@ export function PaymentsFilter({ initialQ, initialFrom, initialTo }: Props) {
         />
       </div>
       <div className="flex items-center gap-2">
-        <button
-          type="submit"
-          className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:bg-zinc-700"
-        >
-          Apply
-        </button>
+        <Button type="submit">Apply</Button>
         {hasActiveFilters && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={clear}
-            className="rounded border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:text-zinc-300"
+            className="border border-zinc-800"
           >
             Clear
-          </button>
+          </Button>
         )}
       </div>
     </form>

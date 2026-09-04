@@ -11,6 +11,7 @@ import {
   fmtTimeWithSeconds,
 } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
@@ -281,8 +282,9 @@ export function PaymentsClient({
                         }`}
                       >
                         <td className="px-3 py-4">
-                          <button
-                            type="button"
+                          <Button
+                            variant="ghost"
+                            size="none"
                             onClick={(e) => {
                               e.stopPropagation();
                               toggle(payment.id);
@@ -293,10 +295,10 @@ export function PaymentsClient({
                             // transaction_id, and identical labels would make
                             // them indistinguishable to a screen reader.
                             aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, Studio row ${payment.id}`}
-                            className="flex h-11 w-11 items-center justify-center rounded text-zinc-500 transition-colors hover:text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 sm:h-auto sm:w-auto sm:p-1"
+                            className="h-11 w-11 rounded sm:h-auto sm:w-auto sm:p-1"
                           >
                             <IconChevron open={isOpen} />
-                          </button>
+                          </Button>
                         </td>
                         <td className="px-5 py-4">
                           {/* The link TEXT is PayPal's id — the one a developer

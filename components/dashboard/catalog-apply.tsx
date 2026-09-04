@@ -6,6 +6,7 @@ import { applyCatalogAction } from "@/app/actions/catalog";
 import { catalogApplyLabel, catalogTargetLabel } from "@/lib/catalog/present";
 import type { CatalogStatus } from "@/lib/catalog/view";
 import type { StudioMode } from "@/lib/env";
+import { Button } from "@/components/ui/button";
 
 interface Props {
   status: CatalogStatus;
@@ -81,8 +82,9 @@ export function CatalogApply({ status, mode }: Props) {
 
   return (
     <div className="flex flex-col items-end gap-1.5">
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size="lg"
         data-hydrated={hydrated ? "true" : "false"}
         onClick={apply}
         disabled={!canApply || isPending}
@@ -91,10 +93,10 @@ export function CatalogApply({ status, mode }: Props) {
             ? "Resolve the immutable change first — a revision flow arrives in a later phase"
             : `Create/update products and plans in ${target}`
         }
-        className="rounded-md border border-blue-600 bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:border-zinc-700 disabled:bg-zinc-800 disabled:text-zinc-500"
+        className="font-medium disabled:cursor-not-allowed!"
       >
         {isPending ? "Applying…" : catalogApplyLabel(mode)}
-      </button>
+      </Button>
       {status === "blocked" && (
         <span className="text-[11px] text-amber-400">
           An immutable change needs a revision (later phase).
