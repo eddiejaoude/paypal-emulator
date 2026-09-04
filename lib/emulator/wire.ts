@@ -27,6 +27,21 @@ export interface EmulatorResponse {
   headers?: Record<string, string>;
 }
 
+/**
+ * A parsed JSON request body, exactly as it arrives on the wire: an object
+ * whose values are still unknown. Every handler module reads its request
+ * through this, and narrows a nested field with `asObject` before reading it.
+ */
+export type Json = Record<string, unknown>;
+
+export function asObject(value: unknown): Json {
+  return value && typeof value === "object" ? (value as Json) : {};
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
 const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 export function randomId(length: number): string {

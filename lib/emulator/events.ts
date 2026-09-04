@@ -600,3 +600,20 @@ export async function emitWebhook(
   eventBus.emit(WEBHOOK_RECEIVED);
   return null;
 }
+
+/**
+ * Fire a webhook for an emulator-side state change.
+ *
+ * Fire-and-forget, like real PayPal: the API response (capture, refund,
+ * subscription create) returns immediately and the webhook arrives
+ * asynchronously — so a slow handler never stalls the developer's API call,
+ * and integrations can't accidentally depend on webhook-before-response
+ * ordering that production won't give them. The event is recorded in
+ * Studio's feed even when no STUDIO_FORWARD_URL is configured.
+ */
+export function fireWebhook(
+  eventType: string,
+  resource: EmulatorResource,
+): void {
+  emitWebhook(eventType, resource).catch(() => undefined);
+}

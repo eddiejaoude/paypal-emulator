@@ -36,8 +36,8 @@ import {
 } from "@/lib/sync-store";
 import {
   emitWebhook,
+  fireWebhook,
   resendWebhookDelivery,
-  type EmulatorResource,
 } from "@/lib/emulator/events";
 import { getEvent } from "@/lib/webhook-store";
 import { OFFLINE_PLAN_PREFIX } from "@/lib/catalog/ids";
@@ -86,6 +86,7 @@ import {
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
+  asObject,
   authorizationIdFor,
   buildAuthorization,
   buildBillingCycles,
@@ -100,6 +101,7 @@ import {
   captureIdFor,
   disputeStateFor,
   notFound,
+  nowIso,
   orderIdForAuthorization,
   orderIdForCapture,
   parseRefundId,
@@ -111,33 +113,8 @@ import {
   unprocessable,
   type CaptureStatus,
   type EmulatorResponse,
+  type Json,
 } from "@/lib/emulator/wire";
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-type Json = Record<string, unknown>;
-
-function asObject(value: unknown): Json {
-  return value && typeof value === "object" ? (value as Json) : {};
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
-
-/**
- * Fire a webhook for an emulator-side state change.
- *
- * Fire-and-forget, like real PayPal: the API response (capture, refund,
- * subscription create) returns immediately and the webhook arrives
- * asynchronously — so a slow handler never stalls the developer's API call,
- * and integrations can't accidentally depend on webhook-before-response
- * ordering that production won't give them. The event is recorded in
- * Studio's feed even when no STUDIO_FORWARD_URL is configured.
- */
-function fireWebhook(eventType: string, resource: EmulatorResource): void {
-  emitWebhook(eventType, resource).catch(() => undefined);
-}
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
