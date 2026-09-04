@@ -187,7 +187,10 @@ test.describe("Unhappy delivery", () => {
     for (const row of await inbox(request)) {
       try {
         const parsed = JSON.parse(row.body) as Partial<Delivered>;
-        if (typeof parsed.event_type === "string" && typeof parsed.id === "string") {
+        if (
+          typeof parsed.event_type === "string" &&
+          typeof parsed.id === "string"
+        ) {
           bodies.push({ event_type: parsed.event_type, id: parsed.id });
         }
       } catch {
@@ -268,7 +271,9 @@ test.describe("Unhappy delivery", () => {
         timeout: 10_000,
       })
       .toBe(beforeFirst + 1);
-    await expect(await bodiesFor(request, SECOND)).toHaveLength(beforeSecond + 1);
+    await expect(await bodiesFor(request, SECOND)).toHaveLength(
+      beforeSecond + 1,
+    );
 
     // ...and the SECOND event was delivered FIRST: among the two this run
     // added, the reverse-order one leads. Tests run sequentially (workers: 1),
