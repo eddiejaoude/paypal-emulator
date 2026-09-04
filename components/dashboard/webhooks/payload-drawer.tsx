@@ -24,6 +24,7 @@ import {
   lockScroll,
   nextTrapFocus,
 } from "@/lib/focus-trap";
+import { useTimeout } from "@/lib/use-timeout";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
@@ -46,6 +47,12 @@ export function EventDrawer({
   const [reverifyMessage, setReverifyMessage] = useState("");
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // Retry and re-verify each revert their banner on their own schedule, so
+  // they get their own timer: one shared instance would let a re-verify
+  // cancel the retry's reset and leave that banner up for good. Both are
+  // cleared if the drawer closes while a banner is still showing.
+  const scheduleResendIdle = useTimeout();
+  const scheduleReverifyIdle = useTimeout();
 
   // Copy targets are derived from the fetched event, not mirrored in state.
   const payloadJson = useMemo(
@@ -155,7 +162,7 @@ export function EventDrawer({
     // Re-fetch so the drawer and table reflect the new attempt and status
     void load();
     router.refresh();
-    setTimeout(() => setResendState("idle"), 3000);
+    scheduleResendIdle(() => setResendState("idle"), 3000);
   }
 
   /**
@@ -200,7 +207,7 @@ export function EventDrawer({
     }
     void load();
     router.refresh();
-    setTimeout(() => setReverifyState("idle"), 4000);
+    scheduleReverifyIdle(() => setReverifyState("idle"), 4000);
   }
 
   // A delivery the policy refused stays refused: the retry endpoint returns

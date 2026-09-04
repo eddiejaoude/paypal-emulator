@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { updateSyncDays, loadMockData } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
+import { useTimeout } from "@/lib/use-timeout";
 
 interface Props {
   currentDays: number;
@@ -17,6 +18,24 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   >("idle");
   const [mockError, setMockError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // Two independent confirmations, so two timers: a mock-data load must not
+  // strand "Saved ✓" on screen, or the other way round.
+  const scheduleSavedReset = useTimeout();
+  const scheduleMockReset = useTimeout();
+
+  // The stored window is the source of truth. A reset (or a save made in
+  // another tab) revalidates this page with a new `currentDays`, and the input
+  // has to follow it — reconciled during render, React's way of resetting
+  // state from a changed prop, rather than a setState-in-effect cascade.
+  // A value the user has typed but not saved does not move: the prop is
+  // unchanged until the server's number actually does. `saved` is left alone
+  // — the save itself revalidates this page, so clearing the acknowledgement
+  // here would erase "Saved ✓" the instant it appeared.
+  const [seenDays, setSeenDays] = useState(currentDays);
+  if (currentDays !== seenDays) {
+    setSeenDays(currentDays);
+    setDays(currentDays);
+  }
 
   function handleDaysChange(e: React.ChangeEvent<HTMLInputElement>) {
     setDays(Number(e.target.value));
@@ -32,7 +51,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
       await updateSyncDays(clamped);
       setDays(clamped);
       setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
+      scheduleSavedReset(() => setSaved(false), 3000);
     });
   }
 
@@ -43,7 +62,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
       await loadMockData();
       window.dispatchEvent(new Event("paypal:synced"));
       setMockState("done");
-      setTimeout(() => setMockState("idle"), 3000);
+      scheduleMockReset(() => setMockState("idle"), 3000);
     } catch (err) {
       // Without this, a failure left the button stuck on "Clearing…" forever
       // with no indication anything went wrong.
