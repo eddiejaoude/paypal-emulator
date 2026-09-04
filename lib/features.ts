@@ -129,6 +129,13 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Chaos settings and PayPal-Mock-Response",
+    summary:
+      "Chaos in Settings adds latency, 500s, and 429s with Retry-After across the emulator, which also honours PayPal's own PayPal-Mock-Response header where PayPal documents it.",
+    href: "/docs/failure-simulation",
+    area: "The offline emulator",
+  },
+  {
     title: "Disputes",
     summary:
       "The whole Customer Disputes v1 response surface: list with its filters and paging, evidence (multipart), messages, offers and their acceptance, escalation from INQUIRY to CHARGEBACK, accept-claim and the sandbox-only adjudicate — each transition firing CUSTOMER.DISPUTE.UPDATED with the documented resource.",
@@ -328,6 +335,13 @@ export const FEATURES: Feature[] = [
     area: "Webhooks",
   },
   {
+    title: "Fixture library export",
+    summary:
+      "One click saves a zip of every tracked event type as a signed fixture — envelope and delivery headers — plus a generated fixtures/index.ts and a README for your handler tests.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+  },
+  {
     title: "Event resend",
     summary:
       "Replay a stored event to the endpoints registered with your PayPal app, to re-run a delivery your handler mishandled.",
@@ -410,6 +424,20 @@ export const FEATURES: Feature[] = [
     area: "Your integration, observed",
   },
   {
+    title: "Edit and resend a recorded request",
+    summary:
+      "Replay opens a recorded call's method, path, headers, and body for editing and sends it back through the proxy, where the resend is recorded as its own row.",
+    href: "/docs/api-proxy",
+    area: "Your integration, observed",
+  },
+  {
+    title: "HAR and Postman export",
+    summary:
+      "The recorded calls on screen export as a HAR 1.2 log, or as a Postman Collection v2.1 that runs once you supply your own token, with credentials masked in both.",
+    href: "/docs/api-proxy",
+    area: "Your integration, observed",
+  },
+  {
     title: "Global search",
     summary:
       "Cmd+K searches payments, webhook events, and subscribers from any page.",
@@ -458,6 +486,20 @@ export const FEATURES: Feature[] = [
     summary:
       "The test card numbers and sandbox account reference you would otherwise keep in a browser tab.",
     href: "/dashboard/accounts",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Keyboard shortcuts",
+    summary:
+      "Every dashboard page has a g-then-letter shortcut, the record tables carry a j/k row cursor with Enter and Esc, and ? shows the list — none of it firing while you type.",
+    href: "/docs/keyboard",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Command palette actions",
+    summary:
+      "Cmd+K also runs Studio: the relay, sync, mode, order, event, journey, and catalog verbs, each through the Server Action its MCP tool calls, and only where the mode allows.",
+    href: "/docs/command-palette",
     area: "Tooling & automation",
   },
   {

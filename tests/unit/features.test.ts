@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, resolve, sep } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -44,6 +44,24 @@ describe("the shared feature list", () => {
     for (const { title, href } of FEATURES) {
       expect(href, title).toMatch(/^\/(docs|dashboard)(\/|$)/);
       expect(routeExists(href), `${title} → ${href}`).toBe(true);
+    }
+  });
+
+  /**
+   * The class of bug a per-row assertion cannot catch: a *missing* row. The
+   * matrix calls itself the complete inventory, so a docs page that no feature
+   * points at is a shipped capability with no row — which is how
+   * `/docs/keyboard` and `/docs/command-palette` went unlisted. Two pages are
+   * exempt: `/docs` is the index that links them all, and `/docs/features` is
+   * the matrix itself.
+   */
+  it("references every docs page from at least one feature", () => {
+    const referenced = new Set(FEATURES.map((f) => f.href));
+    const routes = docsRoutes();
+    // A broken walk would otherwise pass this test by finding nothing.
+    expect(routes.length).toBeGreaterThan(10);
+    for (const route of routes) {
+      expect(referenced.has(route), `no feature points at ${route}`).toBe(true);
     }
   });
 
@@ -99,6 +117,27 @@ describe("the rendered matrix", () => {
 function routeExists(href: string): boolean {
   const dir = resolve(__dirname, "../../app", href.replace(/^\//, ""));
   return ["page.tsx", "page.mdx"].some((f) => existsSync(resolve(dir, f)));
+}
+
+/**
+ * The docs pages a feature is expected to point at: every `app/docs/**` MDX
+ * route bar the index and the matrix, which describe the set rather than a
+ * capability in it.
+ */
+const DOCS_ROUTES_EXEMPT: Record<string, true> = {
+  "/docs": true,
+  "/docs/features": true,
+};
+
+function docsRoutes(): string[] {
+  const root = resolve(__dirname, "../../app/docs");
+  return readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((entry) => entry === "page.mdx" || entry.endsWith(`${sep}page.mdx`))
+    .map((entry) => {
+      const dir = dirname(entry);
+      return dir === "." ? "/docs" : `/docs/${dir.split(sep).join("/")}`;
+    })
+    .filter((route) => DOCS_ROUTES_EXEMPT[route] !== true);
 }
 
 function escapeHtml(value: string): string {
