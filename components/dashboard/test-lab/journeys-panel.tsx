@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import { runJourneyAction } from "@/app/actions/journey";
 import { IconChevron } from "@/components/ui/icons";
@@ -22,7 +21,6 @@ const PANEL_ID = "journey-scenarios";
  * summary row keeps the scenarios one click away instead.
  */
 export function JourneysSection() {
-  const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
@@ -49,7 +47,6 @@ export function JourneysSection() {
       } else {
         toast.error(result.error ?? `Journey failed — ${name}`);
       }
-      router.refresh();
     });
   }
 

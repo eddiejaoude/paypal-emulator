@@ -22,6 +22,7 @@ import {
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
+import { specValidationFailure } from "@/lib/emulator/openapi";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
   handleAuthorizeOrder,
@@ -133,6 +134,13 @@ export async function handleEmulatorRequest(
     const unauthenticated = emulatorAuthFailure(path, options.headers);
     if (unauthenticated) return unauthenticated;
   }
+
+  // Spec gate — the request is validated against PayPal's own published
+  // OpenAPI document for this operation before any handler runs, exactly
+  // where production validates it. Routes PayPal publishes no contract for
+  // (the token exchange, the approve leg) pass through untouched.
+  const invalid = specValidationFailure(method, segments, body, query);
+  if (invalid) return invalid;
 
   // OAuth
   if (method === "POST" && path === "v1/oauth2/token") {

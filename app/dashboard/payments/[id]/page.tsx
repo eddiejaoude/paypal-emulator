@@ -83,8 +83,9 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   //     developer pick the row they meant, rather than choosing one for them.
   //   - Otherwise the record really is gone: a sync or a mock/real mode switch
   //     can remove it (samples purged on real sync, real rows wiped by "Load
-  //     mock data"). This page re-renders in place via router.refresh(), so a
-  //     404 would strand the user — send them to the list with a note.
+  //     mock data"). This page re-renders in place whenever an action
+  //     revalidates the dashboard, so a 404 would strand the user — send them
+  //     to the list with a note.
   if (!payment) {
     const sharing = await countPaymentsForTransactionId(id);
     redirect(

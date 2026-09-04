@@ -35,7 +35,6 @@ export function SimulateDisputeForm({ orders }: Props) {
   const [orderId, setOrderId] = useState(orders[0]?.id ?? "");
   const [reason, setReason] = useState(REASONS[0].value);
   const { run, isPending, error } = useServerAction({
-    refresh: "success",
     fallbackError: "Simulation failed",
   });
 

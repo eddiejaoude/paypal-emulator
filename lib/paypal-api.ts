@@ -509,12 +509,15 @@ export async function createPayPalProduct(
       method: "POST",
       token,
       ...(requestId ? { requestId } : {}),
+      // Empty optional strings are OMITTED, not sent: PayPal types
+      // `description` and `category` with `minLength: 1`, so `""` is a 400
+      // (INVALID_STRING_LENGTH) rather than "no description".
       jsonBody: {
         id: input.id,
         name: input.name,
-        description: input.description,
+        ...(input.description ? { description: input.description } : {}),
         type: input.type,
-        category: input.category,
+        ...(input.category ? { category: input.category } : {}),
       },
       validate: (d) =>
         typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
@@ -618,7 +621,8 @@ export async function createPayPalPlan(
       ...(input.id ? { id: input.id } : {}),
       product_id: input.productId,
       name: input.name,
-      description: input.description,
+      // Omitted when blank — PayPal's `description` is `minLength: 1`.
+      ...(input.description ? { description: input.description } : {}),
       status: "ACTIVE",
       billing_cycles: billingCyclesFor(input),
       payment_preferences: {

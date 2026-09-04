@@ -11,21 +11,13 @@
  * initial-prop read (the toolbar chip owns its state client-side after that).
  */
 
-import { headers } from "next/headers";
+import { assertLocalRequest } from "@/app/actions/result";
 import { setMcpEnabled } from "@/lib/mcp/enabled";
-import { isLocalHostHeader } from "@/lib/request-origin";
 
 export async function toggleMcp(enabled: boolean): Promise<boolean> {
-  // Next's built-in Server Action CSRF check compares Origin to Host — a
-  // comparison DNS rebinding defeats (the attacker page controls both). This
-  // action gates the MCP endpoint's exposure, so require a loopback Host
-  // outright, the same fixed allowlist the endpoint itself enforces.
-  const host = (await headers()).get("host");
-  if (!host || !isLocalHostHeader(host)) {
-    throw new Error(
-      "The MCP toggle only accepts requests addressed to localhost.",
-    );
-  }
+  // This action gates the MCP endpoint's exposure, so it takes the same
+  // loopback-Host + loopback-Origin gate the endpoint itself enforces.
+  await assertLocalRequest("MCP toggle");
   await setMcpEnabled(enabled);
   return enabled;
 }

@@ -349,9 +349,12 @@ describe("POST /v2/checkout/orders — request validation", () => {
       purchase_units: [{ amount: {} }],
     });
     expect(res.status).toBe(400);
+    // PayPal's `money` schema lists `currency_code` before `value`, and the
+    // emulator now validates against that document, so its order is the
+    // spec's (openapi/checkout_orders_v2.json, `components.schemas.money`).
     expect(details(res).map((d) => d.field)).toEqual([
-      "/purchase_units/@reference_id=='default'/amount/value",
       "/purchase_units/@reference_id=='default'/amount/currency_code",
+      "/purchase_units/@reference_id=='default'/amount/value",
     ]);
   });
 

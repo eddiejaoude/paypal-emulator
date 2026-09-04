@@ -15,6 +15,8 @@
  * lib/webhook-store.ts holds events received via the tunnel proxy.
  */
 
+import "server-only";
+
 import { cache } from "react";
 
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";

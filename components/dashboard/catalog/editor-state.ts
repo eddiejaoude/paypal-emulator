@@ -24,7 +24,7 @@ export function useCatalogEditor(catalog: CatalogInput) {
     isPending,
     error: saveErr,
     setError: setSaveErr,
-  } = useServerAction({ refresh: "success", fallbackError: "Save failed" });
+  } = useServerAction({ fallbackError: "Save failed" });
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [state, setState] = useState<CatalogInput>(
     () => JSON.parse(JSON.stringify(catalog)) as CatalogInput,

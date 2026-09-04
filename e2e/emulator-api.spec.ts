@@ -410,6 +410,95 @@ test.describe("PayPal API emulator — request validation", () => {
     ]);
   });
 
+  test("the order's contract is PayPal's own document, not a hand-ported copy", async ({
+    request,
+  }) => {
+    // Every claim here comes from openapi/checkout_orders_v2.json at the
+    // commit lib/emulator/openapi/specs/README.md pins.
+    const emptyUnits = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: { intent: "CAPTURE", purchase_units: [] },
+    });
+    const arrayBound = await expectInvalidRequest(emptyUnits, [
+      ["/purchase_units", "INVALID_ARRAY_MIN_ITEMS"],
+    ]);
+    expect(arrayBound.details?.[0].value).toBe("[]");
+
+    const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USDX", value: "1.00" } }],
+      },
+    });
+    await expectInvalidRequest(badCurrency, [
+      [
+        "/purchase_units/@reference_id=='default'/amount/currency_code",
+        "INVALID_STRING_LENGTH",
+      ],
+    ]);
+
+    // A field the document refuses outright — PayPal's NOT_SUPPORTED.
+    const unsupported = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "1.00" } }],
+        payer: { address: { country_code: "US", admin_area_3: "Anywhere" } },
+      },
+    });
+    await expectInvalidRequest(unsupported, [
+      ["/payer/address/admin_area_3", "NOT_SUPPORTED"],
+    ]);
+
+    // A field the document does not mention is accepted: no PayPal request
+    // schema sets additionalProperties:false, so refusing it would be an
+    // invention, and an integration that passes offline would still 400 here.
+    const unknownField = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "1.00" } }],
+        studio_was_here: true,
+      },
+    });
+    expect(unknownField.status()).toBe(201);
+  });
+
+  test("a query parameter is held to the document's own bounds", async ({
+    request,
+  }) => {
+    const tooSmall = await request.get(
+      `${MOCK}/v1/catalogs/products?page_size=0`,
+      { headers: await authed(request) },
+    );
+    expect(tooSmall.status()).toBe(400);
+    const body = (await tooSmall.json()) as ErrorBody;
+    expect(body.name).toBe("INVALID_REQUEST");
+    expect(body.details?.[0]).toMatchObject({
+      field: "page_size",
+      value: "0",
+      location: "query",
+      issue: "INVALID_PARAMETER_VALUE",
+    });
+
+    const fine = await request.get(
+      `${MOCK}/v1/catalogs/products?page_size=20&page=1&total_required=true`,
+      { headers: await authed(request) },
+    );
+    expect(fine.status()).toBe(200);
+  });
+
+  test("a product create needs the type the emulator used to invent", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v1/catalogs/products`, {
+      headers: await authed(request),
+      data: { name: "Typeless" },
+    });
+    await expectInvalidRequest(res, [["/type", "MISSING_REQUIRED_PARAMETER"]]);
+  });
+
   test("order create checks the intent enum and the amount's shape", async ({
     request,
   }) => {
@@ -425,12 +514,16 @@ test.describe("PayPal API emulator — request validation", () => {
     ]);
     expect(body.details?.[0].value).toBe("SETTLE");
 
+    // The schema's money pattern catches the value. PayPal's own document is
+    // LOOSER about the currency code than PayPal is (length 3, catch-all
+    // pattern), so `usd` is caught by the emulator's own rule instead — and
+    // the schema gate answers first, so each request shows one of them.
     const badAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [
-          { amount: { currency_code: "usd", value: "ten dollars" } },
+          { amount: { currency_code: "USD", value: "ten dollars" } },
         ],
       },
     });
@@ -439,6 +532,16 @@ test.describe("PayPal API emulator — request validation", () => {
         "/purchase_units/@reference_id=='default'/amount/value",
         "INVALID_PARAMETER_SYNTAX",
       ],
+    ]);
+
+    const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "usd", value: "1.00" } }],
+      },
+    });
+    await expectInvalidRequest(badCurrency, [
       [
         "/purchase_units/@reference_id=='default'/amount/currency_code",
         "INVALID_PARAMETER_SYNTAX",

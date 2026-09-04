@@ -73,7 +73,6 @@ function AddEndpointForm() {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const { run, isPending, error, setError } = useServerAction({
-    refresh: "success",
     fallbackError: "Create failed",
   });
 
@@ -145,7 +144,6 @@ interface EndpointCardProps {
 
 function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
   const { run, isPending, error } = useServerAction({
-    refresh: false,
     fallbackError: "Delete failed",
   });
   const [deleted, setDeleted] = useState(false);

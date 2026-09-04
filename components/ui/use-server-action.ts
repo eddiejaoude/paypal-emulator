@@ -1,15 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 
 /**
  * The transition + result-dispatch every Server-Action button repeats.
  *
- * A client action button does the same four things: mark itself pending with
- * `useTransition`, await the action, split success from `{ success: false,
- * error }`, and re-render the route. Twelve components hand-rolled that block,
- * each with its own `useState<string | null>` for the error and its own `run`.
+ * A client action button does the same three things: mark itself pending with
+ * `useTransition`, await the action, and split success from `{ success:
+ * false, error }`. Twelve components hand-rolled that block, each with its
+ * own `useState<string | null>` for the error and its own `run`.
  *
  * `run(action, handlers)` takes the thunk at call time, so one hook serves both
  * the toast buttons (a different action + headline per press) and the
@@ -20,8 +19,17 @@ import { useRouter } from "next/navigation";
  *
  * With no `onError`, a failure lands in `error` (cleared on the next run) so a
  * form can render it inline; pass `onError` to route it to a toast instead.
- * `refresh` controls the `router.refresh()`: "settled" (default) always,
- * "success" only when the action succeeded, false never.
+ *
+ * It deliberately does NOT call `router.refresh()` (#24). Every action it
+ * fires revalidates through `refreshDashboard()`, and Next's docs are explicit
+ * that a Server Function's `revalidatePath` "updates the UI immediately (if
+ * viewing the affected path)" — so the refresh was a SECOND RSC render of the
+ * whole layout and page for one action, and on the failure path (where
+ * nothing revalidated) it re-rendered the tree to show the same data. A
+ * client that needs a refresh is one whose data changed WITHOUT a Server
+ * Action: the SSE listener in the header, and the two webhook drawer buttons
+ * that POST to a Route Handler (whose revalidation, per the same docs, only
+ * marks the path for the next visit). Those call `router.refresh()` directly.
  */
 
 interface RunHandlers<R> {
@@ -30,16 +38,14 @@ interface RunHandlers<R> {
 }
 
 interface Options {
-  refresh?: "settled" | "success" | false;
   /** Message used when a failed action returns no `error` string. */
   fallbackError?: string;
 }
 
 export function useServerAction(options: Options = {}) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const { refresh = "settled", fallbackError = "Action failed" } = options;
+  const { fallbackError = "Action failed" } = options;
 
   function run<R extends { success: boolean; error?: string }>(
     action: () => Promise<R>,
@@ -54,9 +60,6 @@ export function useServerAction(options: Options = {}) {
         const message = result.error ?? fallbackError;
         if (handlers.onError) handlers.onError(message);
         else setError(message);
-      }
-      if (refresh === "settled" || (refresh === "success" && result.success)) {
-        router.refresh();
       }
     });
   }
