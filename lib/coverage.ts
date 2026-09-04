@@ -149,6 +149,21 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
     simulatable: true,
   },
   {
+    // The refund of a renewal, and the only place a handler can learn about
+    // it: the resource names the SALE, not the subscription, so a handler
+    // that only knows billing_agreement_id cannot revoke anything.
+    type: WEBHOOK_EVENTS.SALE_REFUNDED,
+    description: "Renewal refunded — take back what that cycle paid for",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    type: WEBHOOK_EVENTS.SALE_REVERSED,
+    description: "PayPal reversed a renewal — revoke access and reconcile",
+    critical: true,
+    simulatable: true,
+  },
+  {
     type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
     description: "Renewal failed — start dunning before access lapses",
     critical: true,

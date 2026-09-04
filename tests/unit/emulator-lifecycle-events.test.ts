@@ -309,8 +309,19 @@ describe("buildResourcePayload — sales", () => {
     );
     expect(resourceType).toBe("sale");
     // A handler must look the subscription up via billing_agreement_id —
-    // the sale's own id is NOT the subscription id.
-    expect(payload.id).toBe("SALE-SUB0001");
+    // the sale's own id is NOT the subscription id. It carries the CYCLE it
+    // paid for, so two renewals are two sales (they used to share one id,
+    // and a handler de-duplicating on resource.id saw only the first).
+    expect(payload.id).toBe("SALE-SUB0001-1");
+    expect(
+      events.buildResourcePayload(WEBHOOK_EVENTS.SALE_COMPLETED, {
+        id: "I-SUB0001",
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+        saleSequence: 2,
+      }).payload.id,
+    ).toBe("SALE-SUB0001-2");
     expect(payload.billing_agreement_id).toBe("I-SUB0001");
     expect(payload.parent_payment).toBeUndefined();
     expect(payload.state).toBe("completed");
@@ -326,6 +337,76 @@ describe("buildResourcePayload — sales", () => {
     expect(payload.id).toBe("ORD-ONEOFF");
     expect(payload.parent_payment).toBe("ORD-ONEOFF");
     expect(payload.billing_agreement_id).toBeUndefined();
+  });
+});
+
+describe("buildResourcePayload — refunded and reversed sales", () => {
+  for (const eventType of [
+    WEBHOOK_EVENTS.SALE_REFUNDED,
+    WEBHOOK_EVENTS.SALE_REVERSED,
+  ]) {
+    it(`sends the v1 refund of the sale for ${eventType}`, () => {
+      const { resourceType, payload } = events.buildResourcePayload(eventType, {
+        id: "I-SUB0001",
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+        saleId: "SALE-SUB0001-2",
+      });
+      expect(resourceType).toBe("refund");
+      // The ONLY id tying it to anything is the sale it reversed — exactly
+      // like production, so a handler cannot read a subscription id PayPal
+      // never sends.
+      expect(payload.sale_id).toBe("SALE-SUB0001-2");
+      expect(payload.billing_agreement_id).toBeUndefined();
+      // A v1 refund, not the Payments v2 one: v1 money, no
+      // total_refunded_amount, no seller_receivable_breakdown.
+      expect(payload.amount).toEqual({ total: "29.00", currency: "USD" });
+      expect(payload.state).toBe("completed");
+      expect(payload.total_refunded_amount).toBeUndefined();
+      expect(payload.id).toBe("REF-SUB0001-2-2900");
+    });
+  }
+
+  it("carries a partial refund's own amount and running total", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.SALE_REFUNDED,
+      {
+        id: "I-SUB0001",
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+        saleId: "SALE-SUB0001-1",
+        refundAmount: 9,
+        refundedTotal: 9,
+      },
+    );
+    expect(payload.amount).toEqual({ total: "9.00", currency: "USD" });
+    // Two partial refunds of one sale get two ids, so a handler
+    // de-duplicating on resource.id sees two events.
+    expect(payload.id).toBe("REF-SUB0001-1-900");
+  });
+
+  it("is not versioned like the Payments v2 refund that shares its name", () => {
+    // PAYMENT.CAPTURE.REFUNDED carries resource_version 2.0; these carry a v1
+    // resource, which PayPal versions no more than it versions the sale.
+    const v1 = events.buildWebhookEnvelope(WEBHOOK_EVENTS.SALE_REFUNDED, {
+      id: "I-SUB0001",
+      type: "subscription",
+      amount: 29,
+      currency: "USD",
+      saleId: "SALE-SUB0001-1",
+    });
+    expect(v1.resource_type).toBe("refund");
+    expect(v1.resource_version).toBeUndefined();
+    expect(
+      events.buildWebhookEnvelope(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
+        id: "ORD-X",
+        type: "order",
+        amount: 10,
+        currency: "USD",
+      }).resource_version,
+    ).toBe("2.0");
   });
 });
 

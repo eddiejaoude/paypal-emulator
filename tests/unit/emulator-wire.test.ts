@@ -29,6 +29,12 @@ import {
   buildProduct,
   buildRefund,
   buildSale,
+  buildSaleRefund,
+  buildSubscriptionTransaction,
+  buildSubscriptionTransactions,
+  saleIdFor,
+  saleRefundIdFor,
+  subscriptionIdForSale,
   buildSubscription,
   buildWebhookEndpoint,
   captureIdFor,
@@ -591,6 +597,97 @@ describe("buildSale", () => {
   });
 });
 
+describe("buildSaleRefund / saleIdFor", () => {
+  it("derives a sale id per cycle, and resolves it back", () => {
+    expect(saleIdFor("I-ABC123", 1)).toBe("SALE-ABC123-1");
+    expect(saleIdFor("I-ABC123", 4)).toBe("SALE-ABC123-4");
+    expect(subscriptionIdForSale("SALE-ABC123-4")).toBe("I-ABC123");
+    expect(subscriptionIdForSale("CAP-ABC123")).toBeNull();
+  });
+
+  it("uses v1's money shape and names only the sale it reversed", () => {
+    const refund = pin(
+      "sale-refund",
+      buildSaleRefund({
+        refundId: saleRefundIdFor("SALE-ABC123-2", 29),
+        saleId: "SALE-ABC123-2",
+        amount: 29,
+        currency: "USD",
+        reason: "Refunded by the merchant",
+        createTime: NOW,
+      }),
+    );
+    expect(Object.keys(refund).sort()).toEqual([
+      "amount",
+      "create_time",
+      "id",
+      "reason",
+      "sale_id",
+      "state",
+      "update_time",
+    ]);
+    expect(refund.id).toBe("REF-ABC123-2-2900");
+    expect(refund.amount).toEqual({ total: "29.00", currency: "USD" });
+    // No links: the v1 Payments API this resource belongs to is not served.
+    expect(refund.links).toBeUndefined();
+  });
+});
+
+describe("buildSubscriptionTransaction / buildSubscriptionTransactions", () => {
+  it("carries the documented fields, fee and net included", () => {
+    const transaction = buildSubscriptionTransaction({
+      saleId: "SALE-ABC123-1",
+      status: "COMPLETED",
+      amount: 29,
+      currency: "USD",
+      payerEmail: "subscriber@example.com",
+      time: NOW,
+    });
+    expect(Object.keys(transaction).sort()).toEqual([
+      "amount_with_breakdown",
+      "id",
+      "payer_email",
+      "payer_name",
+      "status",
+      "time",
+    ]);
+    // The same fee function the captures use — a subscription's fee and an
+    // order's cannot disagree.
+    expect(transaction.amount_with_breakdown).toEqual({
+      gross_amount: { currency_code: "USD", value: "29.00" },
+      fee_amount: { currency_code: "USD", value: paypalFee(29).toFixed(2) },
+      net_amount: {
+        currency_code: "USD",
+        value: (29 - paypalFee(29)).toFixed(2),
+      },
+    });
+  });
+
+  it("pages the list and links back to the query that produced it", () => {
+    const list = pin(
+      "subscription-transactions",
+      buildSubscriptionTransactions({
+        subscriptionId: "I-ABC123",
+        transactions: [{ id: "SALE-ABC123-1" }],
+        startTime: "2026-01-01T00:00:00Z",
+        endTime: "2026-12-31T23:59:59Z",
+      }),
+    );
+    expect(list.total_items).toBe(1);
+    expect(list.total_pages).toBe(1);
+    expect(rels(list)).toEqual(["self"]);
+    // An empty history is zero pages, like PayPal's own response.
+    expect(
+      buildSubscriptionTransactions({
+        subscriptionId: "I-ABC123",
+        transactions: [],
+        startTime: "2026-01-01T00:00:00Z",
+        endTime: "2026-12-31T23:59:59Z",
+      }).total_pages,
+    ).toBe(0);
+  });
+});
+
 describe("buildWebhookEndpoint", () => {
   it("carries the documented field set", () => {
     const endpoint = pin(
@@ -764,6 +861,7 @@ const SERVED = [
   /^\/v2\/payments\/refunds\/[^/]+$/,
   /^\/v1\/billing\/subscriptions\/[^/]+$/,
   /^\/v1\/billing\/subscriptions\/[^/]+\/(suspend|activate|cancel)$/,
+  /^\/v1\/billing\/subscriptions\/[^/]+\/transactions\?start_time=[^&]+&end_time=[^&]+$/,
   /^\/v1\/billing\/plans\/[^/]+$/,
   /^\/v1\/catalogs\/products\/[^/]+$/,
   /^\/v1\/customer\/disputes\/[^/]+$/,

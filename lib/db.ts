@@ -414,6 +414,19 @@ export async function ensureSchema(db: Client): Promise<void> {
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
         trial_ends_at     TEXT,
+        -- The reason PayPal requires on suspend and cancel, kept because it
+        -- is the only record of WHY a subscription is in its current status
+        -- (PayPal reports it back as the subscription's status_change_note).
+        status_reason     TEXT,
+        -- billing_info.outstanding_balance: what a failed cycle left unpaid,
+        -- and what POST /v1/billing/subscriptions/{id}/capture charges.
+        outstanding_balance REAL NOT NULL DEFAULT 0,
+        -- The subscription-level values a PATCH overrode (quantity,
+        -- shipping_amount, custom_id, subscriber.shipping_address) as JSON.
+        -- One column rather than four: PayPal's own framing is "override plan
+        -- level default attributes", the set is sparse, and nothing queries
+        -- across them.
+        overrides         TEXT NOT NULL DEFAULT '{}',
         created_at        TEXT NOT NULL,
         raw               TEXT NOT NULL DEFAULT '{}'
       )`,
@@ -511,6 +524,13 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
+  await addColumn(`ALTER TABLE subscribers ADD COLUMN status_reason TEXT`);
+  await addColumn(
+    `ALTER TABLE subscribers ADD COLUMN outstanding_balance REAL NOT NULL DEFAULT 0`,
+  );
+  await addColumn(
+    `ALTER TABLE subscribers ADD COLUMN overrides TEXT NOT NULL DEFAULT '{}'`,
+  );
   // The cross-referencing ids every read now matches on. Backfilled from the
   // stored bodies ONCE — the same parse those reads used to repeat on every
   // render — and only when the ALTER just succeeded, so a file that already

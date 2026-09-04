@@ -285,6 +285,44 @@ export interface Subscriber {
   createdAt: string;
   /** Set while the subscription is in its trial period (ISO date). */
   trialEndsAt?: string;
+  /**
+   * The `reason` the merchant sent with the suspend or cancel that produced
+   * the current status. PayPal requires one on both calls and reports it back
+   * as the subscription's `status_change_note`, so it is part of the record —
+   * "why is this subscriber suspended?" is not answerable from the status
+   * alone.
+   */
+  statusReason?: string;
+  /**
+   * Unpaid balance PayPal carries on the subscription after a failed billing
+   * cycle (`billing_info.outstanding_balance`). Charged by
+   * `POST /v1/billing/subscriptions/{id}/capture`.
+   */
+  outstandingBalance?: number;
+  /** Subscription-level values a PATCH has overridden — see below. */
+  overrides?: SubscriptionOverrides;
+}
+
+/**
+ * The subscription fields `PATCH /v1/billing/subscriptions/{id}` may override,
+ * as Studio stores them. PayPal's patchable set is wider (pricing schemes,
+ * total cycles, taxes, payment preferences, start_time, payment source); these
+ * four are the subscription-level ones that do not require modelling a plan
+ * override inside the subscription, and each is echoed back by the GET.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_patch
+ */
+export interface SubscriptionOverrides {
+  /** How many of the plan's units the subscriber is billed for. */
+  quantity?: string;
+  /** Shipping charged on top of the plan price. */
+  shippingAmount?: number;
+  /** The merchant's own id for this subscription. */
+  customId?: string;
+  /**
+   * PayPal's `shipping_detail` object, stored as delivered: the emulator
+   * echoes it under `subscriber.shipping_address` and never reads inside it.
+   */
+  shippingAddress?: Record<string, unknown>;
 }
 
 // Webhook types
@@ -515,6 +553,13 @@ export const WEBHOOK_EVENTS = {
   SUBSCRIPTION_SUSPENDED: "BILLING.SUBSCRIPTION.SUSPENDED",
   SUBSCRIPTION_PAYMENT_FAILED: "BILLING.SUBSCRIPTION.PAYMENT.FAILED",
   SALE_COMPLETED: "PAYMENT.SALE.COMPLETED",
+  // A refunded or reversed subscription payment arrives the same way a
+  // successful one does: as a v1 PAYMENT.SALE.* event whose resource is the
+  // v1 refund object naming the sale it reversed (`sale_id`). PayPal lists
+  // both under subscriptions — REFUNDED is "a merchant refunds a sale",
+  // REVERSED is "a payment is reversed on a subscription".
+  SALE_REFUNDED: "PAYMENT.SALE.REFUNDED",
+  SALE_REVERSED: "PAYMENT.SALE.REVERSED",
   AUTHORIZATION_CREATED: "PAYMENT.AUTHORIZATION.CREATED",
   AUTHORIZATION_VOIDED: "PAYMENT.AUTHORIZATION.VOIDED",
   DISPUTE_CREATED: "CUSTOMER.DISPUTE.CREATED",

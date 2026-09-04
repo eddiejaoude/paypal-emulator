@@ -38,8 +38,11 @@ import {
   handleVoidAuthorization,
 } from "@/lib/emulator/handlers/payments";
 import {
+  handleCaptureSubscription,
   handleCreateSubscription,
   handleGetSubscription,
+  handleListSubscriptionTransactions,
+  handlePatchSubscription,
   handleReviseSubscription,
   handleSubscriptionAction,
 } from "@/lib/emulator/handlers/subscriptions";
@@ -256,6 +259,35 @@ export async function handleEmulatorRequest(
     segments[4] === "revise"
   ) {
     return handleReviseSubscription(segments[3], body);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 4
+  ) {
+    return handlePatchSubscription(segments[3], body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    segments[4] === "capture"
+  ) {
+    return handleCaptureSubscription(segments[3], body);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    segments[4] === "transactions"
+  ) {
+    return handleListSubscriptionTransactions(segments[3], query);
   }
 
   // Plans

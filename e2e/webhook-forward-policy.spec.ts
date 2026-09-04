@@ -410,13 +410,13 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(
       coverage.getByText(/Coverage needs somewhere to deliver/),
     ).toHaveCount(0);
-    await expect(coverage.getByText(/of 20 event types covered/)).toBeVisible();
+    await expect(coverage.getByText(/of 22 event types covered/)).toBeVisible();
 
     // Collapsed, the report is a chip strip: one chip per tracked type,
     // carrying the verdict and the same simulator preseed its card does
     // (#103). The cards stay behind the disclosure.
     const chips = coverage.getByTestId("coverage-chip");
-    await expect(chips).toHaveCount(20);
+    await expect(chips).toHaveCount(22);
     const captureChip = coverage.locator(
       '[data-testid="coverage-chip"][data-type="PAYMENT.CAPTURE.COMPLETED"]',
     );

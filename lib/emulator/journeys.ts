@@ -164,8 +164,13 @@ async function subscriberLifecycle(log: StepLogger): Promise<void> {
   );
   log("Subscription activated", `${sub.id} on ${sub.planName}`);
 
+  // Each cycle is its own sale with its own id — three renewals over the
+  // quarter, not one sale delivered three times.
   for (const cycle of [1, 2] as const) {
-    await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, subscriptionResource(sub));
+    await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      ...subscriptionResource(sub),
+      saleSequence: cycle,
+    });
     log(`Renewal ${cycle} billed`, "PAYMENT.SALE.COMPLETED");
   }
 
@@ -188,7 +193,10 @@ async function subscriberLifecycle(log: StepLogger): Promise<void> {
   );
   log("Subscriber recovered", "BILLING.SUBSCRIPTION.ACTIVATED");
 
-  await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, subscriptionResource(sub));
+  await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+    ...subscriptionResource(sub),
+    saleSequence: 3,
+  });
   log("Renewal billed again", "PAYMENT.SALE.COMPLETED");
 }
 
