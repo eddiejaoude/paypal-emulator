@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { SAMPLE_EMAILS } from "@/lib/sample-ids";
 
 test.describe("Customers", () => {
   test("lists customers derived from orders + subscribers", async ({
@@ -6,7 +7,7 @@ test.describe("Customers", () => {
   }) => {
     await page.goto("/dashboard/customers");
     await expect(
-      page.getByRole("link", { name: "sarah.chen@email.com", exact: true }),
+      page.getByRole("link", { name: SAMPLE_EMAILS.chen, exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/\d+ customers/)).toBeVisible();
   });
@@ -18,12 +19,12 @@ test.describe("Customers", () => {
     // #24: the row is a focusable row with an accessible name, not a
     // <tr role="link">; the real link is the email cell inside it.
     const row = page.getByRole("row", {
-      name: "Open customer sarah.chen@email.com",
+      name: `Open customer ${SAMPLE_EMAILS.chen}`,
     });
     await row.focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/dashboard\/customers\/sarah\.chen/);
-    await expect(page.getByText("sarah.chen@email.com").first()).toBeVisible();
+    await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
   });
 
   test("a vanished customer redirects to the list with a notice", async ({

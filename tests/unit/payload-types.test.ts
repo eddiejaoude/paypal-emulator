@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import {
   eventInterfaceName,
   eventPayloadTypes,
@@ -123,7 +124,7 @@ describe("jsonToTypescript", () => {
           net_amount: { currency_code: "USD", value: "10.35" },
         },
         supplementary_data: {
-          related_ids: { order_id: "5O190127TN364715T" },
+          related_ids: { order_id: SAMPLE_TRANSACTIONS.referencedOrder },
         },
         links: [
           {

@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * Studio in WebKit — the `webkit` project (#73 Part 3, §2.8).
@@ -98,11 +99,13 @@ test.describe("WebKit", () => {
   });
 
   test("the webhook payload drawer opens and closes", async ({ page }) => {
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
 
     const drawer = page.getByRole("dialog", { name: /Webhook event/ });
     await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText("MOCK-RCV-001");
+    await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
 
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);

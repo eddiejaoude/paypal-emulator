@@ -18,6 +18,7 @@ import {
   type APIRequestContext,
   type APIResponse,
 } from "@playwright/test";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
 
 /** The emulator's base path, relative to the Studio under test. */
 export const MOCK = "/api/mock";
@@ -178,7 +179,7 @@ export async function createSubscription(
   options: CreateSubscriptionOptions = {},
 ): Promise<CreatedResource> {
   const {
-    planId = "P-7K23456789",
+    planId = SAMPLE_PLANS.proMonthly,
     email = "e2e-subscriber@test.example.com",
     startTime,
   } = options;

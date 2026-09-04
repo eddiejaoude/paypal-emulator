@@ -8,6 +8,7 @@
  *   - any COMPLETED reporting row counted as revenue regardless of sign
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { SAMPLE_SUBSCRIBERS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Order, PaymentTransaction } from "@/types";
 
@@ -167,7 +168,7 @@ describe("payment kinds", () => {
       tx({
         id: "TXN-REF1",
         amount: 12,
-        paypalReferenceId: "5O190127TN364715T",
+        paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
         paypalReferenceType: "ODR",
       }),
     );
@@ -176,7 +177,7 @@ describe("payment kinds", () => {
         id: "TXN-REF2",
         amount: 12,
         // A non-order reference must NOT be presented as an order id.
-        paypalReferenceId: "I-BW452GLLEP1G",
+        paypalReferenceId: SAMPLE_SUBSCRIBERS.chen,
         paypalReferenceType: "SUB",
       }),
     );
@@ -185,12 +186,12 @@ describe("payment kinds", () => {
     const sub = await store.getPaymentById("TXN-REF2");
     expect(ordr).toMatchObject({
       kind: "transaction",
-      paypalReferenceId: "5O190127TN364715T",
+      paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
       paypalReferenceType: "ODR",
     });
     expect(sub).toMatchObject({
       kind: "transaction",
-      paypalReferenceId: "I-BW452GLLEP1G",
+      paypalReferenceId: SAMPLE_SUBSCRIBERS.chen,
       paypalReferenceType: "SUB",
     });
   });

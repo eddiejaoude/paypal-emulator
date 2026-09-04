@@ -3,6 +3,8 @@ import "server-only";
 import type { Client, Row } from "@libsql/client";
 import { getDb } from "./db";
 import { parseJson } from "./row-parse";
+import { LIKE_ESCAPE, likeStartsWith } from "./sql-like";
+import { MOCK_REQUEST_ID_PREFIX } from "./sample-ids";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -52,13 +54,16 @@ function rowToEntry(row: Row): ApiLogEntry {
 }
 
 /**
- * Delete the seeded sample requests (MOCK-REQ-*) — and ONLY those. Requests
+ * Delete the seeded sample requests — and ONLY those. Requests
  * the developer's own app genuinely made against the emulator are real
  * recordings and survive both a sample reload and the first real sync.
  */
 export async function clearSampleApiLogs(): Promise<void> {
   const db = await getDb();
-  await db.execute(`DELETE FROM api_logs WHERE id LIKE 'MOCK-REQ-%'`);
+  await db.execute({
+    sql: `DELETE FROM api_logs WHERE id LIKE ? ${LIKE_ESCAPE}`,
+    args: [likeStartsWith(MOCK_REQUEST_ID_PREFIX)],
+  });
 }
 
 /** The column list + values for one recorded request. */

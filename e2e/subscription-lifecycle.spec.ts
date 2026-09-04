@@ -8,6 +8,7 @@ import {
   authed,
   createSubscription,
 } from "./support/api";
+import { SAMPLE_PLANS, SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -276,7 +277,7 @@ test.describe("Emulator subscription lifecycle API", () => {
 });
 
 test.describe("Subscriptions page actions", () => {
-  const SARAH_ROW = 'tr[id="I-BW452GLLEP1G"]';
+  const SARAH_ROW = `tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`;
 
   test("suspend and reactivate a seeded subscriber from the table", async ({
     page,
@@ -423,7 +424,7 @@ test.describe("Subscriptions page actions", () => {
   }) => {
     // A WEEKLY subscriber makes the arithmetic exact: 3 cycles = 21 days.
     const id = await approvedSubscription(request, {
-      planId: "P-9W11223344",
+      planId: SAMPLE_PLANS.snackBoxWeekly,
       email: "renew-x3@test.example.com",
     });
 

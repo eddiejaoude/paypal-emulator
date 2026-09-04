@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
+import { SAMPLE_EMAILS, SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 
 /**
  * The Settings page: how it frames missing credentials, the reset confirm,
@@ -56,8 +57,10 @@ test.describe("Settings & subscriptions pages", () => {
     page,
   }) => {
     await page.goto("/dashboard/subscriptions");
-    await expect(page.getByText("Pro Monthly").first()).toBeVisible();
-    await expect(page.getByText("sarah.chen@email.com").first()).toBeVisible();
+    await expect(
+      page.getByText(SAMPLE_PLAN_NAMES.proMonthly).first(),
+    ).toBeVisible();
+    await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
   });
 
   test("reset all data requires explicit confirmation", async ({ page }) => {

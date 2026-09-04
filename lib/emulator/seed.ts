@@ -38,10 +38,13 @@ import {
 import { addEvents, clearSampleEvents } from "@/lib/webhook-store";
 import { addApiLogs, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
+import { refreshSampleTimestamps } from "@/lib/sample-freshness";
 import {
-  refreshSampleTimestamps,
-  SAMPLE_DISPUTE_ID_PREFIX,
-} from "@/lib/sample-freshness";
+  SAMPLE_CAPTURES,
+  SAMPLE_DISPUTES,
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+} from "@/lib/sample-ids";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
@@ -85,50 +88,49 @@ export async function seedOfflineData(): Promise<void> {
 
   // Sample disputes: one awaiting a response against the captured sample
   // order, and one resolved in the buyer's favour — which is WHY the seeded
-  // ORD-5V2N8Y shows as REFUNDED.
+  // parkRefunded order shows as REFUNDED.
   await clearDisputes();
   const dayMs = 86_400_000;
   await insertDispute({
-    id: `${SAMPLE_DISPUTE_ID_PREFIX}01`,
-    transactionId: "CAP-8F3K2P",
-    orderId: "ORD-8F3K2P",
+    id: SAMPLE_DISPUTES.needsResponse,
+    transactionId: SAMPLE_CAPTURES.chenCaptured,
+    orderId: SAMPLE_ORDERS.chenCaptured,
     reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
     status: "WAITING_FOR_SELLER_RESPONSE",
     lifeCycleStage: "INQUIRY",
     amount: 149.99,
     currency: "USD",
-    customer: "sarah.chen@email.com",
+    customer: SAMPLE_EMAILS.chen,
     createdAt: new Date(Date.now() - dayMs).toISOString(),
     updatedAt: new Date(Date.now() - dayMs).toISOString(),
   });
   await insertDispute({
-    id: `${SAMPLE_DISPUTE_ID_PREFIX}02`,
-    transactionId: "CAP-5V2N8Y",
-    orderId: "ORD-5V2N8Y",
+    id: SAMPLE_DISPUTES.buyerWon,
+    transactionId: SAMPLE_CAPTURES.parkRefunded,
+    orderId: SAMPLE_ORDERS.parkRefunded,
     reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
     status: "RESOLVED",
     lifeCycleStage: "CHARGEBACK",
     outcome: "RESOLVED_BUYER_FAVOUR",
     amount: 89.0,
     currency: "USD",
-    // james.park owns ORD-5V2N8Y — the buyer must match the disputed order
-    customer: "james.park@email.com",
+    customer: SAMPLE_EMAILS.park,
     createdAt: new Date(Date.now() - 6 * dayMs).toISOString(),
     updatedAt: new Date(Date.now() - 5 * dayMs).toISOString(),
   });
   // A dispute the seller won — the payment stays captured, so all three
   // resolution chips (needs response / buyer won / seller won) are visible.
   await insertDispute({
-    id: `${SAMPLE_DISPUTE_ID_PREFIX}03`,
-    transactionId: "CAP-1B4D6M",
-    orderId: "ORD-1B4D6M",
+    id: SAMPLE_DISPUTES.sellerWon,
+    transactionId: SAMPLE_CAPTURES.bianchiCaptured,
+    orderId: SAMPLE_ORDERS.bianchiCaptured,
     reason: "INCORRECT_AMOUNT",
     status: "RESOLVED",
     lifeCycleStage: "CHARGEBACK",
     outcome: "RESOLVED_SELLER_FAVOUR",
     amount: 59.0,
     currency: "USD",
-    customer: "luca.bianchi@email.com",
+    customer: SAMPLE_EMAILS.bianchi,
     createdAt: new Date(Date.now() - 4 * dayMs).toISOString(),
     updatedAt: new Date(Date.now() - 3 * dayMs).toISOString(),
   });

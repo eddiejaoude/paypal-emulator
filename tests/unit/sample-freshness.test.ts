@@ -14,6 +14,13 @@
  * is tested in SQL.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  MOCK_REQUEST_ID_PREFIX,
+  SAMPLE_DISPUTE_ID_PREFIX,
+  SAMPLE_EVENTS,
+  SAMPLE_ORDERS,
+} from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Client } from "@libsql/client";
 
@@ -86,7 +93,7 @@ async function backDateEverything(): Promise<void> {
  * real fixtures will grow — one bare-Z, one with milliseconds, one on a
  * numeric zone — plus strings that merely look date-ish and must not move.
  */
-const PLANTED_ID = "MOCK-RCV-PLANTED";
+const PLANTED_ID = `${MOCK_EVENT_ID_PREFIX}PLANTED`;
 const PLANTED_BODY = JSON.stringify({
   id: "WH-PLANTED-EVENT-ID",
   event_type: "PAYMENT.CAPTURE.COMPLETED",
@@ -178,13 +185,13 @@ beforeAll(async () => {
   });
 
   const capturable = await one(
-    `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-APCAP1'`,
+    `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.readyToCapture}'`,
   );
   const authorized = await one(
-    `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-AUTHZ1'`,
+    `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.authorized}'`,
   );
   const sampleEvent = await one(
-    `SELECT received_at, headers FROM webhook_events WHERE id = 'MOCK-RCV-001'`,
+    `SELECT received_at, headers FROM webhook_events WHERE id = '${SAMPLE_EVENTS.captureCompleted}'`,
   );
   const sampleHeaders = JSON.parse(String(sampleEvent.headers)) as Record<
     string,
@@ -278,7 +285,7 @@ beforeAll(async () => {
 describe("offline boot — re-basing a stale sample dataset", () => {
   it("moves the sample rows forward by the dataset's own age", async () => {
     const capturable = await one(
-      `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-APCAP1'`,
+      `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.readyToCapture}'`,
     );
     const shiftMs =
       Date.parse(String(capturable.created_at)) -
@@ -297,9 +304,9 @@ describe("offline boot — re-basing a stale sample dataset", () => {
       `SELECT MAX(at) AS at FROM (
          SELECT MAX(created_at)  AS at FROM synced_transactions WHERE row_key <> 'ORD-DEVMADE'
          UNION ALL
-         SELECT MAX(received_at) AS at FROM webhook_events WHERE id LIKE 'MOCK-RCV-%'
+         SELECT MAX(received_at) AS at FROM webhook_events WHERE id LIKE '${MOCK_EVENT_ID_PREFIX}%'
          UNION ALL
-         SELECT MAX(created_at)  AS at FROM api_logs WHERE id LIKE 'MOCK-REQ-%'
+         SELECT MAX(created_at)  AS at FROM api_logs WHERE id LIKE '${MOCK_REQUEST_ID_PREFIX}%'
        )`,
     );
     expect(Date.now() - Date.parse(String(newest.at))).toBeLessThan(60_000);
@@ -318,10 +325,10 @@ describe("offline boot — re-basing a stale sample dataset", () => {
   it("keeps the dataset's internal story — one offset for every row", async () => {
     // Authored 1h and 4h ago (lib/mock.ts), so they must still sit 3h apart.
     const capturable = await one(
-      `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-APCAP1'`,
+      `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.readyToCapture}'`,
     );
     const authorized = await one(
-      `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-AUTHZ1'`,
+      `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.authorized}'`,
     );
     const gapMs =
       Date.parse(String(capturable.created_at)) -
@@ -347,7 +354,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
 
   it("re-bases every other table the seeder writes", async () => {
     const event = await one(
-      `SELECT received_at, attempts FROM webhook_events WHERE id = 'MOCK-RCV-001'`,
+      `SELECT received_at, attempts FROM webhook_events WHERE id = '${SAMPLE_EVENTS.captureCompleted}'`,
     );
     expect(hoursOld(String(event.received_at))).toBeLessThan(24);
     // The forward-attempt log inside the row moves with the receipt it
@@ -360,12 +367,12 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     expect(hoursOld(attempts[0].timestamp)).toBeLessThan(24);
 
     const apiLog = await one(
-      `SELECT MAX(created_at) AS at FROM api_logs WHERE id LIKE 'MOCK-REQ-%'`,
+      `SELECT MAX(created_at) AS at FROM api_logs WHERE id LIKE '${MOCK_REQUEST_ID_PREFIX}%'`,
     );
     expect(hoursOld(String(apiLog.at))).toBeLessThan(24);
 
     const dispute = await one(
-      `SELECT MAX(updated_at) AS at FROM disputes WHERE id LIKE 'PP-D-SAMPLE-%'`,
+      `SELECT MAX(updated_at) AS at FROM disputes WHERE id LIKE '${SAMPLE_DISPUTE_ID_PREFIX}%'`,
     );
     expect(hoursOld(String(dispute.at))).toBeLessThan(48);
 
@@ -401,7 +408,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
 
   it("re-dates a seeded delivery's whole envelope, header included", async () => {
     const event = await one(
-      `SELECT received_at, headers FROM webhook_events WHERE id = 'MOCK-RCV-001'`,
+      `SELECT received_at, headers FROM webhook_events WHERE id = '${SAMPLE_EVENTS.captureCompleted}'`,
     );
     const headers = JSON.parse(String(event.headers)) as Record<string, string>;
     // The feed reads the receipt time and the drawer reads the header, so a
@@ -421,7 +428,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     const { verifyRawDelivery } = await import("@/lib/emulator/signature");
     const event = await one(
       `SELECT id, headers, raw_body, verification FROM webhook_events
-        WHERE id = 'MOCK-RCV-001'`,
+        WHERE id = '${SAMPLE_EVENTS.captureCompleted}'`,
     );
     const headers = JSON.parse(String(event.headers)) as Record<string, string>;
     // Exactly the check the receive route runs on a replayed delivery
@@ -545,11 +552,11 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     expect(await refreshSampleTimestamps()).toBe(0);
 
     const before = await one(
-      `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-APCAP1'`,
+      `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.readyToCapture}'`,
     );
     await refreshSampleTimestamps();
     const after = await one(
-      `SELECT created_at FROM synced_transactions WHERE row_key = 'ORD-APCAP1'`,
+      `SELECT created_at FROM synced_transactions WHERE row_key = '${SAMPLE_ORDERS.readyToCapture}'`,
     );
     expect(after.created_at).toBe(before.created_at);
   });

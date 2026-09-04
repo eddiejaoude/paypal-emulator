@@ -11,6 +11,7 @@
  * in the aggregate query.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { CoverageReport } from "@/lib/coverage";
 
@@ -47,7 +48,9 @@ beforeAll(async () => {
   const { addEvent } = await import("@/lib/webhook-store");
   // A seeded sample: pre-baked as delivered, and never evidence about the
   // developer's handler.
-  await addEvent(event("MOCK-RCV-001", "PAYMENT.CAPTURE.COMPLETED", true));
+  await addEvent(
+    event(SAMPLE_EVENTS.captureCompleted, "PAYMENT.CAPTURE.COMPLETED", true),
+  );
   // A real simulator delivery with no forward target: received, never sent.
   await addEvent(event("WH-MOCK-1", "CHECKOUT.ORDER.APPROVED", false));
   // A real delivery the handler accepted.

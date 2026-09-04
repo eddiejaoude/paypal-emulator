@@ -1,5 +1,15 @@
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed } from "./support/api";
+import {
+  SAMPLE_AUTHORIZATIONS,
+  SAMPLE_DISPUTES,
+  SAMPLE_EMAILS,
+  SAMPLE_EVENTS,
+  SAMPLE_NAMES,
+  SAMPLE_ORDERS,
+  SAMPLE_PLAN_NAMES,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 
 /**
  * The seeded dataset must let a first-run user SEE every feature: every
@@ -10,26 +20,30 @@ import { MOCK, authed } from "./support/api";
 test.describe("Seeded showcase data", () => {
   test("every interactive order state is one click away", async ({ page }) => {
     // Ready-to-capture order (APPROVED, CAPTURE intent)
-    await page.goto("/dashboard/payments?q=ORD-APCAP1");
-    const capRow = page.locator("tbody tr").filter({ hasText: "ORD-APCAP1" });
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.readyToCapture}`);
+    const capRow = page
+      .locator("tbody tr")
+      .filter({ hasText: SAMPLE_ORDERS.readyToCapture });
     await expect(capRow.getByText("APPROVED", { exact: true })).toBeVisible();
     await expect(
       capRow.getByRole("button", { name: "Capture", exact: true }),
     ).toBeVisible();
-    await expect(capRow.getByText("Daniel Wu")).toBeVisible();
+    await expect(capRow.getByText(SAMPLE_NAMES.wu)).toBeVisible();
 
     // Ready-to-authorize order (APPROVED, AUTHORIZE intent)
-    await page.goto("/dashboard/payments?q=ORD-APAUT1");
-    const authRow = page.locator("tbody tr").filter({ hasText: "ORD-APAUT1" });
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.readyToAuthorize}`);
+    const authRow = page
+      .locator("tbody tr")
+      .filter({ hasText: SAMPLE_ORDERS.readyToAuthorize });
     await expect(
       authRow.getByRole("button", { name: "Authorize", exact: true }),
     ).toBeVisible();
 
     // Reserved funds (AUTHORIZED): capture or void
-    await page.goto("/dashboard/payments?q=ORD-AUTHZ1");
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.authorized}`);
     const reservedRow = page
       .locator("tbody tr")
-      .filter({ hasText: "ORD-AUTHZ1" });
+      .filter({ hasText: SAMPLE_ORDERS.authorized });
     await expect(
       reservedRow.getByText("AUTHORIZED", { exact: true }),
     ).toBeVisible();
@@ -41,9 +55,11 @@ test.describe("Seeded showcase data", () => {
     ).toBeVisible();
 
     // Currency + display-name variety
-    await page.goto("/dashboard/payments?q=ORD-EU4021");
-    const eurRow = page.locator("tbody tr").filter({ hasText: "ORD-EU4021" });
-    await expect(eurRow.getByText("Lena Fischer")).toBeVisible();
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.euro}`);
+    const eurRow = page
+      .locator("tbody tr")
+      .filter({ hasText: SAMPLE_ORDERS.euro });
+    await expect(eurRow.getByText(SAMPLE_NAMES.fischer)).toBeVisible();
     await expect(eurRow.getByText("€129.50")).toBeVisible();
   });
 
@@ -52,14 +68,16 @@ test.describe("Seeded showcase data", () => {
     request,
   }) => {
     // The seeded .19 order exists as PENDING with an explanatory name
-    await page.goto("/dashboard/payments?q=ORD-MAGIC1");
-    const row = page.locator("tbody tr").filter({ hasText: "ORD-MAGIC1" });
-    await expect(row.getByText("Magic: always declines")).toBeVisible();
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.magicDecline}`);
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: SAMPLE_ORDERS.magicDecline });
+    await expect(row.getByText(SAMPLE_NAMES.magicDecline)).toBeVisible();
 
     // Approve + capture → the documented INSTRUMENT_DECLINED experience
-    await request.get(`${MOCK}/approve?token=ORD-MAGIC1`);
+    await request.get(`${MOCK}/approve?token=${SAMPLE_ORDERS.magicDecline}`);
     const capture = await request.post(
-      `${MOCK}/v2/checkout/orders/ORD-MAGIC1/capture`,
+      `${MOCK}/v2/checkout/orders/${SAMPLE_ORDERS.magicDecline}/capture`,
       { headers: await authed(request) },
     );
     expect(capture.status()).toBe(422);
@@ -72,42 +90,58 @@ test.describe("Seeded showcase data", () => {
   test("all three dispute outcomes are represented", async ({ page }) => {
     await page.goto("/dashboard/disputes");
     await expect(
-      page.locator('tr[id="PP-D-SAMPLE-01"]').getByText("Needs response"),
+      page
+        .locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`)
+        .getByText("Needs response"),
     ).toBeVisible();
     await expect(
-      page.locator('tr[id="PP-D-SAMPLE-02"]').getByText("Buyer won"),
+      page
+        .locator(`tr[id="${SAMPLE_DISPUTES.buyerWon}"]`)
+        .getByText("Buyer won"),
     ).toBeVisible();
     await expect(
-      page.locator('tr[id="PP-D-SAMPLE-03"]').getByText("Seller won"),
+      page
+        .locator(`tr[id="${SAMPLE_DISPUTES.sellerWon}"]`)
+        .getByText("Seller won"),
     ).toBeVisible();
     // The buyer on the resolved dispute matches the disputed order's owner
     await expect(
-      page.locator('tr[id="PP-D-SAMPLE-02"]').getByText("james.park@email.com"),
+      page
+        .locator(`tr[id="${SAMPLE_DISPUTES.buyerWon}"]`)
+        .getByText(SAMPLE_EMAILS.park),
     ).toBeVisible();
   });
 
   test("the event feed explains the seeded states", async ({ page }) => {
     // Suspension story: payment failed → suspended (marcus)
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-008");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.subscriptionPaymentFailed}`,
+    );
     let dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("BILLING.SUBSCRIPTION.PAYMENT.FAILED");
-    await expect(dialog).toContainText("I-KX8Y7MMAJL0W");
+    await expect(dialog).toContainText(SAMPLE_SUBSCRIBERS.obi);
     await page.keyboard.press("Escape");
 
     // The authorization behind the AUTHORIZED showcase order
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-010");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.authorizationCreated}`,
+    );
     dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("AUTH-AUTHZ1");
+    await expect(dialog).toContainText(SAMPLE_AUTHORIZATIONS.authorized);
 
     // The dispute events behind the seeded dispute rows
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-011");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.disputeCreated}`,
+    );
     dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("PP-D-SAMPLE-01");
+    await expect(dialog).toContainText(SAMPLE_DISPUTES.needsResponse);
   });
 
   test("plan intervals cover weekly billing", async ({ page }) => {
     await page.goto("/dashboard/subscriptions");
-    await expect(page.getByText("Snack Box Weekly").first()).toBeVisible();
+    await expect(
+      page.getByText(SAMPLE_PLAN_NAMES.snackBoxWeekly).first(),
+    ).toBeVisible();
     await expect(page.getByText("/ week").first()).toBeVisible();
   });
 
@@ -120,7 +154,9 @@ test.describe("Seeded showcase data", () => {
     await expect(page.getByText("/v1/oauth2/token").first()).toBeVisible();
     const row422 = page
       .locator("tbody tr")
-      .filter({ hasText: "/v2/checkout/orders/ORD-8F3K2P/capture" })
+      .filter({
+        hasText: `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`,
+      })
       .filter({ hasText: "422" })
       .first();
     await expect(row422).toBeVisible();

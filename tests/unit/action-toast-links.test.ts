@@ -20,6 +20,7 @@
  * drives the same actions through a browser.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as AuthModule from "@/lib/emulator/auth";
 import type * as DisputeActionsModule from "@/app/actions/dispute";
@@ -158,7 +159,9 @@ describe("order actions report the row they touched", () => {
   it("offers no link when the row is not an Orders v2 order", async () => {
     // A Transaction Search reporting row: its id is a transaction_id, and
     // the actions refuse it outright — so there is nothing to link to.
-    const result = await orders.captureOrderAction("7AB12345CD6789012");
+    const result = await orders.captureOrderAction(
+      SAMPLE_TRANSACTIONS.completed,
+    );
 
     expect(result.success).toBe(false);
     expect(result.href).toBeUndefined();

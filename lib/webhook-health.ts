@@ -25,15 +25,8 @@
  *      surface renders as NO_REAL_DELIVERIES rather than 0% or a failure.
  */
 
+import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
 import type { WebhookEvent } from "@/types";
-
-/**
- * Sample received events seeded by `loadMockData()` use this id prefix so they
- * can be told apart from genuinely-received deliveries. It lives here, in the
- * pure module, because it is the same fact the store filters on in SQL and
- * the UI counts on in the browser — same arrangement as lib/webhook-policy.
- */
-export const MOCK_EVENT_ID_PREFIX = "MOCK-RCV-";
 
 /** True for seeded sample events (not real deliveries). */
 export function isMockEvent(event: { id: string }): boolean {

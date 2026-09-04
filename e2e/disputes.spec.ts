@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, capturedOrder } from "./support/api";
+import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
 
 /**
  * Disputes: the .79 self-disputing capture, the Customer Disputes v1
@@ -155,9 +156,9 @@ test.describe("Disputes API", () => {
 test.describe("Disputes page", () => {
   test("lists seeded disputes with honest status chips", async ({ page }) => {
     await page.goto("/dashboard/disputes");
-    const openRow = page.locator('tr[id="PP-D-SAMPLE-01"]');
+    const openRow = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
     await expect(openRow.getByText("Needs response")).toBeVisible();
-    const resolvedRow = page.locator('tr[id="PP-D-SAMPLE-02"]');
+    const resolvedRow = page.locator(`tr[id="${SAMPLE_DISPUTES.buyerWon}"]`);
     await expect(resolvedRow.getByText("Buyer won")).toBeVisible();
   });
 

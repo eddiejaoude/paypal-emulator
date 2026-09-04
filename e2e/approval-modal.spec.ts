@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { approvedSubscription, createOrder } from "./support/api";
+import { SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 
 /**
  * The approval overlay: reaching /approve from inside the dashboard is
@@ -97,7 +98,7 @@ test.describe("Approval overlay", () => {
     await row.getByRole("button", { name: "Change plan" }).click();
     await row
       .getByRole("combobox", { name: "New plan" })
-      .selectOption({ label: "Enterprise Annual" });
+      .selectOption({ label: SAMPLE_PLAN_NAMES.enterpriseAnnual });
     await row.getByRole("button", { name: "Request change" }).click();
     await row.getByRole("link", { name: "Approve change →" }).click();
 
@@ -115,7 +116,9 @@ test.describe("Approval overlay", () => {
     await expect(dialog(page)).toHaveCount(0);
 
     // Server state refreshed: the row shows the NEW plan…
-    await expect(row.getByText("Enterprise Annual")).toBeVisible();
+    await expect(
+      row.getByText(SAMPLE_PLAN_NAMES.enterpriseAnnual),
+    ).toBeVisible();
     // …and the client-held consent link was consumed, not left dangling
     await expect(
       row.getByRole("link", { name: "Approve change →" }),

@@ -1,6 +1,13 @@
 import "server-only";
 
 import type { ApiLogEntry } from "@/lib/api-log-store";
+import {
+  MOCK_REQUEST_ID_PREFIX,
+  SAMPLE_CAPTURES,
+  SAMPLE_ORDERS,
+  SAMPLE_STALE_SUBSCRIPTION_ID,
+  SAMPLE_WEBHOOK_ENDPOINTS,
+} from "@/lib/sample-ids";
 
 /**
  * Sample recorded API requests, seeded by loadMockData() so the API Requests
@@ -9,15 +16,13 @@ import type { ApiLogEntry } from "@/lib/api-log-store";
  * pointed their own app at the proxy.
  *
  * The rows tell one coherent session that matches the rest of the sample
- * dataset: authenticate, hit a rate limit creating ORD-8F3K2P and retry with
- * the SAME PayPal-Request-Id, capture too early (422 ORDER_NOT_APPROVED),
- * capture after approval (CAP-8F3K2P — the capture the seeded event feed
- * shows), plus a stale-id 404. Ids use the MOCK_REQUEST_ID_PREFIX so the
+ * dataset: authenticate, hit a rate limit creating the sample captured order
+ * and retry with the SAME PayPal-Request-Id, capture too early (422
+ * ORDER_NOT_APPROVED), capture after approval (the capture the seeded event
+ * feed shows), plus a stale-id 404. Ids use the MOCK_REQUEST_ID_PREFIX so the
  * first real sync can sweep samples while keeping requests the developer's
  * own app genuinely made against the emulator.
  */
-
-export const MOCK_REQUEST_ID_PREFIX = "MOCK-REQ-";
 
 const minutesAgo = (m: number) =>
   new Date(Date.now() - m * 60_000).toISOString();
@@ -89,12 +94,12 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         purchase_units: [{ amount: { currency_code: "USD", value: "149.99" } }],
       }),
       responseBody: JSON.stringify({
-        id: "ORD-8F3K2P",
+        id: SAMPLE_ORDERS.chenCaptured,
         status: "PENDING",
         links: [
           {
             rel: "approve",
-            href: "http://localhost:2999/api/mock/approve?token=ORD-8F3K2P",
+            href: `http://localhost:2999/api/mock/approve?token=${SAMPLE_ORDERS.chenCaptured}`,
             method: "GET",
           },
         ],
@@ -104,7 +109,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
     {
       id: `${MOCK_REQUEST_ID_PREFIX}004`,
       method: "POST",
-      path: "/v2/checkout/orders/ORD-8F3K2P/capture",
+      path: `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`,
       status: 422,
       durationMs: 9,
       target: "emulator",
@@ -116,8 +121,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         details: [
           {
             issue: "ORDER_NOT_APPROVED",
-            description:
-              "Order ORD-8F3K2P has not been approved by the buyer. Open the order's approve link (GET /approve?token=ORD-8F3K2P) first — offline, visiting it approves instantly.",
+            description: `Order ${SAMPLE_ORDERS.chenCaptured} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${SAMPLE_ORDERS.chenCaptured}) first — offline, visiting it approves instantly.`,
           },
         ],
         message:
@@ -129,21 +133,21 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
     {
       id: `${MOCK_REQUEST_ID_PREFIX}005`,
       method: "POST",
-      path: "/v2/checkout/orders/ORD-8F3K2P/capture",
+      path: `/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}/capture`,
       status: 201,
       durationMs: 64,
       target: "emulator",
       requestHeaders: JSON_POST,
       requestBody: "",
       responseBody: JSON.stringify({
-        id: "ORD-8F3K2P",
+        id: SAMPLE_ORDERS.chenCaptured,
         status: "COMPLETED",
         purchase_units: [
           {
             payments: {
               captures: [
                 {
-                  id: "CAP-8F3K2P",
+                  id: SAMPLE_CAPTURES.chenCaptured,
                   status: "COMPLETED",
                   amount: { currency_code: "USD", value: "149.99" },
                 },
@@ -157,7 +161,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
     {
       id: `${MOCK_REQUEST_ID_PREFIX}006`,
       method: "GET",
-      path: "/v1/billing/subscriptions/I-STALEID404",
+      path: `/v1/billing/subscriptions/${SAMPLE_STALE_SUBSCRIPTION_ID}`,
       status: 404,
       durationMs: 8,
       target: "emulator",
@@ -166,7 +170,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       requestBody: "",
       responseBody: JSON.stringify({
         name: "RESOURCE_NOT_FOUND",
-        message: "Subscription I-STALEID404 not found",
+        message: `Subscription ${SAMPLE_STALE_SUBSCRIPTION_ID} not found`,
         debug_id: "mock-SAMPLE0404",
       }),
       createdAt: minutesAgo(30),
@@ -183,7 +187,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       responseBody: JSON.stringify({
         webhooks: [
           {
-            id: "WH-2VB21910VR872723N",
+            id: SAMPLE_WEBHOOK_ENDPOINTS.app,
             url: "https://yourapp.com/api/webhooks/paypal",
           },
         ],

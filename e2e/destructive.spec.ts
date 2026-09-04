@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
+import { SAMPLE_EMAILS } from "@/lib/sample-ids";
 
 /**
  * The actions that are hostile to a shared database (#73 §2.4): a factory
@@ -139,7 +140,7 @@ test.describe("Reset all data", () => {
     // ...and the offline sample dataset reloads, which is the other half of
     // the promise ("The sample dataset reloads automatically afterwards").
     await page.goto("/dashboard/subscriptions");
-    await expect(page.getByText("sarah.chen@email.com").first()).toBeVisible();
+    await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
   });
 });
 
@@ -181,9 +182,7 @@ test.describe("Reloading the offline samples", () => {
       // The data source is recorded as mock, and the samples are there.
       expect(readState().dataSource).toBe("mock");
       await page.goto("/dashboard/subscriptions");
-      await expect(
-        page.getByText("sarah.chen@email.com").first(),
-      ).toBeVisible();
+      await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
     } finally {
       await page.goto("/dashboard");
       const on = page.getByRole("button", {

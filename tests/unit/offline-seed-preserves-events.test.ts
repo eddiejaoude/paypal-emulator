@@ -12,6 +12,7 @@
  * migrate-db.test.ts) — the guarantee is about SQL, so it is tested in SQL.
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { MOCK_EVENT_ID_PREFIX, SAMPLE_EVENTS } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
 
 tempDataDir("seed", { environment: "offline", credentials: false });
@@ -59,7 +60,7 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
 
     const before = await getEvents();
     const sampleCount = before.filter((e) =>
-      e.id.startsWith("MOCK-RCV-"),
+      e.id.startsWith(MOCK_EVENT_ID_PREFIX),
     ).length;
     expect(sampleCount).toBeGreaterThan(0);
 
@@ -78,9 +79,9 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
     expect(tunnel?.attempts).toHaveLength(1);
 
     // The samples are refreshed, not duplicated.
-    expect(after.filter((e) => e.id.startsWith("MOCK-RCV-"))).toHaveLength(
-      sampleCount,
-    );
+    expect(
+      after.filter((e) => e.id.startsWith(MOCK_EVENT_ID_PREFIX)),
+    ).toHaveLength(sampleCount);
   });
 
   it("still refreshes stale sample rows", async () => {
@@ -89,14 +90,16 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
 
     // A sample row doctored to look stale — a re-seed must overwrite it.
     await addEvent({
-      ...receivedEvent("MOCK-RCV-001", "STALE.SAMPLE"),
+      ...receivedEvent(SAMPLE_EVENTS.captureCompleted, "STALE.SAMPLE"),
       receivedAt: "2020-01-01T00:00:00.000Z",
     });
-    expect((await getEvent("MOCK-RCV-001"))?.type).toBe("STALE.SAMPLE");
+    expect((await getEvent(SAMPLE_EVENTS.captureCompleted))?.type).toBe(
+      "STALE.SAMPLE",
+    );
 
     await seedOfflineData();
 
-    const refreshed = await getEvent("MOCK-RCV-001");
+    const refreshed = await getEvent(SAMPLE_EVENTS.captureCompleted);
     expect(refreshed?.type).not.toBe("STALE.SAMPLE");
     expect(refreshed?.receivedAt).not.toBe("2020-01-01T00:00:00.000Z");
   });
@@ -106,8 +109,8 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
     const { seedOfflineData } = await import("@/lib/emulator/seed");
 
     // A leftover from an older Studio version whose sample set was bigger.
-    await addEvent(receivedEvent("MOCK-RCV-999", "OLD.SAMPLE"));
+    await addEvent(receivedEvent(`${MOCK_EVENT_ID_PREFIX}999`, "OLD.SAMPLE"));
     await seedOfflineData();
-    expect(await getEvent("MOCK-RCV-999")).toBe(undefined);
+    expect(await getEvent(`${MOCK_EVENT_ID_PREFIX}999`)).toBe(undefined);
   });
 });

@@ -4,6 +4,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
 import { authed, capturedOrder } from "./support/api";
+import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * The fail-closed forward policy — Studio's promise that a delivery it could
@@ -488,8 +489,12 @@ test.describe("Fail-closed webhook forwarding", () => {
     await page.keyboard.press("Escape");
 
     // The seeded samples are back too — a refresh, not a purge.
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
-    await expect(page.getByRole("dialog")).toContainText("CAP-8F3K2P");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
+    await expect(page.getByRole("dialog")).toContainText(
+      SAMPLE_CAPTURES.chenCaptured,
+    );
   });
 
   test("a delivery migrated from an older Studio cannot be retried into the app", async ({

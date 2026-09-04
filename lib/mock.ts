@@ -9,6 +9,16 @@ import type {
 } from "@/types";
 import { sampleWebhookEvents } from "@/lib/sample-events";
 import { withRowKey } from "@/lib/payment-key";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_NAMES,
+  SAMPLE_ORDERS,
+  SAMPLE_PLANS,
+  SAMPLE_PLAN_NAMES,
+  SAMPLE_SUBSCRIBERS,
+  SAMPLE_TRANSACTIONS,
+  SAMPLE_WEBHOOK_ENDPOINTS,
+} from "@/lib/sample-ids";
 
 /** Relative timestamps so the showcase rows sit at the top and never look stale. */
 function hoursAgo(h: number): string {
@@ -44,28 +54,28 @@ export const mockStats: Omit<DashboardStats, "webhookAcceptance"> = {
  */
 const sampleCompletedTransaction = withRowKey({
   kind: "transaction",
-  transactionId: "7AB12345CD6789012",
+  transactionId: SAMPLE_TRANSACTIONS.completed,
   eventCode: "T0006",
   status: "COMPLETED",
   amount: 64.0,
   currency: "USD",
   fee: -2.16,
-  paypalReferenceId: "5O190127TN364715T",
+  paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
   paypalReferenceType: "ODR",
-  customer: "synced.buyer@email.com",
-  customerName: "Synced Buyer",
+  customer: SAMPLE_EMAILS.syncedBuyer,
+  customerName: SAMPLE_NAMES.syncedBuyer,
   createdAt: hoursAgo(3),
 });
 
 const samplePendingTransaction = withRowKey({
   kind: "transaction",
-  transactionId: "9CD98765EF4321098",
+  transactionId: SAMPLE_TRANSACTIONS.pending,
   eventCode: "T0006",
   status: "PENDING",
   amount: 180.0,
   currency: "USD",
-  customer: "synced.buyer@email.com",
-  customerName: "Synced Buyer",
+  customer: SAMPLE_EMAILS.syncedBuyer,
+  customerName: SAMPLE_NAMES.syncedBuyer,
   createdAt: hoursAgo(5),
 });
 
@@ -85,149 +95,149 @@ export const mockPayments: PaymentRecord[] = [
   // clickable from the seeded data alone.
   {
     kind: "order",
-    id: "ORD-APCAP1",
+    id: SAMPLE_ORDERS.readyToCapture,
     status: "APPROVED", // → the Capture button is live on this row
     amount: 24.0,
     currency: "USD",
-    customer: "daniel.wu@email.com",
-    customerName: "Daniel Wu",
+    customer: SAMPLE_EMAILS.wu,
+    customerName: SAMPLE_NAMES.wu,
     createdAt: hoursAgo(1),
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-APAUT1",
+    id: SAMPLE_ORDERS.readyToAuthorize,
     status: "APPROVED", // → the Authorize button is live on this row
     amount: 350.0,
     currency: "USD",
-    customer: "fatima.noor@email.com",
-    customerName: "Fatima Noor",
+    customer: SAMPLE_EMAILS.noor,
+    customerName: SAMPLE_NAMES.noor,
     createdAt: hoursAgo(2),
     intent: "AUTHORIZE",
   },
   {
     kind: "order",
-    id: "ORD-AUTHZ1",
+    id: SAMPLE_ORDERS.authorized,
     status: "AUTHORIZED", // → Capture + Void buttons are live on this row
     amount: 520.0,
     currency: "USD",
-    customer: "acme-corp@enterprise.com",
-    customerName: "Acme Corp",
+    customer: SAMPLE_EMAILS.acme,
+    customerName: SAMPLE_NAMES.acme,
     createdAt: hoursAgo(4),
     intent: "AUTHORIZE",
   },
   {
     kind: "order",
-    id: "ORD-MAGIC1",
+    id: SAMPLE_ORDERS.magicDecline,
     // .19 magic amount: approve it, then capture → 422 INSTRUMENT_DECLINED.
     status: "PENDING",
     amount: 10.19,
     currency: "USD",
-    customer: "magic.decline@email.com",
-    customerName: "Magic: always declines",
+    customer: SAMPLE_EMAILS.magicDecline,
+    customerName: SAMPLE_NAMES.magicDecline,
     createdAt: hoursAgo(6),
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-MAGIC2",
+    id: SAMPLE_ORDERS.magicRetry,
     // .29 magic amount: first capture 429s, the retry succeeds.
     status: "PENDING",
     amount: 10.29,
     currency: "USD",
-    customer: "magic.retry@email.com",
-    customerName: "Magic: 429 then success",
+    customer: SAMPLE_EMAILS.magicRetry,
+    customerName: SAMPLE_NAMES.magicRetry,
     createdAt: hoursAgo(7),
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-EU4021",
+    id: SAMPLE_ORDERS.euro,
     status: "COMPLETED", // non-USD currency + display-name rendering
     amount: 129.5,
     currency: "EUR",
-    customer: "lena.fischer@email.com",
-    customerName: "Lena Fischer",
+    customer: SAMPLE_EMAILS.fischer,
+    customerName: SAMPLE_NAMES.fischer,
     createdAt: hoursAgo(9),
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-8F3K2P",
+    id: SAMPLE_ORDERS.chenCaptured,
     status: "COMPLETED",
     amount: 149.99,
     currency: "USD",
-    customer: "sarah.chen@email.com",
+    customer: SAMPLE_EMAILS.chen,
     createdAt: "2026-06-14T14:23:01Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-2M9X7Q",
+    id: SAMPLE_ORDERS.obiPending,
     status: "PENDING",
     amount: 79.0,
     currency: "USD",
-    customer: "marcus.obi@email.com",
+    customer: SAMPLE_EMAILS.obi,
     createdAt: "2026-06-14T11:45:22Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-6L4N1R",
+    id: SAMPLE_ORDERS.sharmaCaptured,
     status: "COMPLETED",
     amount: 299.0,
     currency: "USD",
-    customer: "priya.sharma@email.com",
+    customer: SAMPLE_EMAILS.sharma,
     createdAt: "2026-06-13T09:12:44Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-4P7H5T",
+    id: SAMPLE_ORDERS.wrightVoided,
     status: "VOIDED",
     amount: 49.99,
     currency: "USD",
-    customer: "tom.wright@email.com",
+    customer: SAMPLE_EMAILS.wright,
     createdAt: "2026-06-13T16:30:11Z",
     intent: "AUTHORIZE",
   },
   {
     kind: "order",
-    id: "ORD-9K8J3W",
+    id: SAMPLE_ORDERS.kozlovCaptured,
     status: "COMPLETED",
     amount: 199.0,
     currency: "USD",
-    customer: "elena.kozlov@email.com",
+    customer: SAMPLE_EMAILS.kozlov,
     createdAt: "2026-06-12T20:05:33Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-5V2N8Y",
+    id: SAMPLE_ORDERS.parkRefunded,
     status: "REFUNDED",
     amount: 89.0,
     currency: "USD",
-    customer: "james.park@email.com",
+    customer: SAMPLE_EMAILS.park,
     createdAt: "2026-06-12T15:41:09Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-3R7T1X",
+    id: SAMPLE_ORDERS.hassanDeclined,
     status: "DECLINED",
     amount: 249.0,
     currency: "USD",
-    customer: "amira.hassan@email.com",
+    customer: SAMPLE_EMAILS.hassan,
     createdAt: "2026-06-11T10:17:55Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-1B4D6M",
+    id: SAMPLE_ORDERS.bianchiCaptured,
     status: "COMPLETED",
     amount: 59.0,
     currency: "USD",
-    customer: "luca.bianchi@email.com",
+    customer: SAMPLE_EMAILS.bianchi,
     createdAt: "2026-06-11T08:02:18Z",
     intent: "CAPTURE",
   },
@@ -235,52 +245,52 @@ export const mockPayments: PaymentRecord[] = [
   // the common journey: one-time buyer → repeat → declined → subscriber
   {
     kind: "order",
-    id: "ORD-7A1C4J",
+    id: SAMPLE_ORDERS.chenFirstPurchase,
     status: "COMPLETED",
     amount: 49.0,
     currency: "USD",
-    customer: "sarah.chen@email.com",
+    customer: SAMPLE_EMAILS.chen,
     createdAt: "2026-01-22T10:14:33Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-2R5P8M",
+    id: SAMPLE_ORDERS.chenRepeatPurchase,
     status: "COMPLETED",
     amount: 149.99,
     currency: "USD",
-    customer: "sarah.chen@email.com",
+    customer: SAMPLE_EMAILS.chen,
     createdAt: "2026-03-08T16:42:19Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-6D3K9N",
+    id: SAMPLE_ORDERS.chenDeclined,
     status: "DECLINED",
     amount: 299.0,
     currency: "USD",
-    customer: "sarah.chen@email.com",
+    customer: SAMPLE_EMAILS.chen,
     createdAt: "2026-04-01T09:05:44Z",
     intent: "CAPTURE",
   },
   // elena.kozlov — two additional orders: a small one, then one that was refunded
   {
     kind: "order",
-    id: "ORD-4F7L2Q",
+    id: SAMPLE_ORDERS.kozlovFirstPurchase,
     status: "COMPLETED",
     amount: 59.0,
     currency: "USD",
-    customer: "elena.kozlov@email.com",
+    customer: SAMPLE_EMAILS.kozlov,
     createdAt: "2026-02-10T11:30:22Z",
     intent: "CAPTURE",
   },
   {
     kind: "order",
-    id: "ORD-8H5T3Y",
+    id: SAMPLE_ORDERS.kozlovRefunded,
     status: "REFUNDED",
     amount: 199.0,
     currency: "USD",
-    customer: "elena.kozlov@email.com",
+    customer: SAMPLE_EMAILS.kozlov,
     createdAt: "2026-04-18T14:22:07Z",
     intent: "CAPTURE",
   },
@@ -288,8 +298,8 @@ export const mockPayments: PaymentRecord[] = [
 
 export const mockPlans: BillingPlan[] = [
   {
-    id: "P-TRIAL14PRO",
-    name: "Pro Monthly (14-day trial)",
+    id: SAMPLE_PLANS.proMonthlyTrial,
+    name: SAMPLE_PLAN_NAMES.proMonthlyTrial,
     description: "Free for 14 days, then full access billed monthly",
     price: 29.0,
     currency: "USD",
@@ -301,8 +311,8 @@ export const mockPlans: BillingPlan[] = [
     trial: { price: 0, days: 14 },
   },
   {
-    id: "P-7K23456789",
-    name: "Pro Monthly",
+    id: SAMPLE_PLANS.proMonthly,
+    name: SAMPLE_PLAN_NAMES.proMonthly,
     description: "Full access to all features, billed monthly",
     price: 29.0,
     currency: "USD",
@@ -313,8 +323,8 @@ export const mockPlans: BillingPlan[] = [
     createdAt: "2026-01-15T10:00:00Z",
   },
   {
-    id: "P-3M89123456",
-    name: "Starter Monthly",
+    id: SAMPLE_PLANS.starterMonthly,
+    name: SAMPLE_PLAN_NAMES.starterMonthly,
     description: "Core features for individuals and small teams",
     price: 9.0,
     currency: "USD",
@@ -325,8 +335,8 @@ export const mockPlans: BillingPlan[] = [
     createdAt: "2026-01-15T10:00:00Z",
   },
   {
-    id: "P-1X56789012",
-    name: "Enterprise Annual",
+    id: SAMPLE_PLANS.enterpriseAnnual,
+    name: SAMPLE_PLAN_NAMES.enterpriseAnnual,
     description: "Unlimited seats, priority support, SLA",
     price: 499.0,
     currency: "USD",
@@ -337,8 +347,8 @@ export const mockPlans: BillingPlan[] = [
     createdAt: "2026-02-01T10:00:00Z",
   },
   {
-    id: "P-9Q34567890",
-    name: "Legacy Basic",
+    id: SAMPLE_PLANS.legacyBasic,
+    name: SAMPLE_PLAN_NAMES.legacyBasic,
     description: "Deprecated starter plan — no new signups",
     price: 5.0,
     currency: "USD",
@@ -349,8 +359,8 @@ export const mockPlans: BillingPlan[] = [
     createdAt: "2025-06-01T10:00:00Z",
   },
   {
-    id: "P-9W11223344",
-    name: "Snack Box Weekly",
+    id: SAMPLE_PLANS.snackBoxWeekly,
+    name: SAMPLE_PLAN_NAMES.snackBoxWeekly,
     description: "Weekly billing — renewal time-travel advances by 7 days",
     price: 12.0,
     currency: "USD",
@@ -364,10 +374,10 @@ export const mockPlans: BillingPlan[] = [
 
 export const mockSubscribers: Subscriber[] = [
   {
-    id: "I-BW452GLLEP1G",
-    planId: "P-7K23456789",
-    planName: "Pro Monthly",
-    email: "sarah.chen@email.com",
+    id: SAMPLE_SUBSCRIBERS.chen,
+    planId: SAMPLE_PLANS.proMonthly,
+    planName: SAMPLE_PLAN_NAMES.proMonthly,
+    email: SAMPLE_EMAILS.chen,
     status: "ACTIVE",
     nextBillingDate: "2026-07-14T00:00:00Z",
     amount: 29.0,
@@ -375,10 +385,10 @@ export const mockSubscribers: Subscriber[] = [
     createdAt: "2026-05-14T09:30:00Z",
   },
   {
-    id: "I-KX8Y7MMAJL0W",
-    planId: "P-3M89123456",
-    planName: "Starter Monthly",
-    email: "marcus.obi@email.com",
+    id: SAMPLE_SUBSCRIBERS.obi,
+    planId: SAMPLE_PLANS.starterMonthly,
+    planName: SAMPLE_PLAN_NAMES.starterMonthly,
+    email: SAMPLE_EMAILS.obi,
     status: "SUSPENDED",
     nextBillingDate: "2026-07-01T00:00:00Z",
     amount: 9.0,
@@ -386,10 +396,10 @@ export const mockSubscribers: Subscriber[] = [
     createdAt: "2026-04-01T14:00:00Z",
   },
   {
-    id: "I-JF391MRXHX93",
-    planId: "P-1X56789012",
-    planName: "Enterprise Annual",
-    email: "acme-corp@enterprise.com",
+    id: SAMPLE_SUBSCRIBERS.acme,
+    planId: SAMPLE_PLANS.enterpriseAnnual,
+    planName: SAMPLE_PLAN_NAMES.enterpriseAnnual,
+    email: SAMPLE_EMAILS.acme,
     status: "ACTIVE",
     nextBillingDate: "2027-02-01T00:00:00Z",
     amount: 499.0,
@@ -397,10 +407,10 @@ export const mockSubscribers: Subscriber[] = [
     createdAt: "2026-02-01T11:00:00Z",
   },
   {
-    id: "I-PA2G8N7KQ4RT",
-    planId: "P-3M89123456",
-    planName: "Starter Monthly",
-    email: "priya.sharma@email.com",
+    id: SAMPLE_SUBSCRIBERS.sharma,
+    planId: SAMPLE_PLANS.starterMonthly,
+    planName: SAMPLE_PLAN_NAMES.starterMonthly,
+    email: SAMPLE_EMAILS.sharma,
     status: "CANCELLED",
     nextBillingDate: "—",
     amount: 9.0,
@@ -409,10 +419,10 @@ export const mockSubscribers: Subscriber[] = [
   },
   // elena.kozlov upgraded to Pro Monthly after two one-time purchases
   {
-    id: "I-EK2JK7MNPX41",
-    planId: "P-7K23456789",
-    planName: "Pro Monthly",
-    email: "elena.kozlov@email.com",
+    id: SAMPLE_SUBSCRIBERS.kozlov,
+    planId: SAMPLE_PLANS.proMonthly,
+    planName: SAMPLE_PLAN_NAMES.proMonthly,
+    email: SAMPLE_EMAILS.kozlov,
     status: "ACTIVE",
     nextBillingDate: "2026-07-12T00:00:00Z",
     amount: 29.0,
@@ -423,7 +433,7 @@ export const mockSubscribers: Subscriber[] = [
 
 export const mockWebhookEndpoints: WebhookEndpoint[] = [
   {
-    id: "WH-2VB21910VR872723N",
+    id: SAMPLE_WEBHOOK_ENDPOINTS.app,
     url: "https://yourapp.com/api/webhooks/paypal",
     events: [
       "PAYMENT.CAPTURE.COMPLETED",
@@ -434,7 +444,7 @@ export const mockWebhookEndpoints: WebhookEndpoint[] = [
     createdAt: "2026-01-20T09:00:00Z",
   },
   {
-    id: "WH-9XY44837DB152890P",
+    id: SAMPLE_WEBHOOK_ENDPOINTS.refunds,
     url: "https://yourapp.com/api/webhooks/paypal-refunds",
     events: ["PAYMENT.CAPTURE.REFUNDED", "PAYMENT.CAPTURE.REVERSED"],
     createdAt: "2026-03-05T14:30:00Z",
@@ -481,7 +491,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-APCAP1": [
+  [SAMPLE_ORDERS.readyToCapture]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $24.00 USD",
@@ -495,7 +505,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-APAUT1": [
+  [SAMPLE_ORDERS.readyToAuthorize]: [
     {
       label: "Order created",
       detail: "Intent: AUTHORIZE · $350.00 USD",
@@ -509,7 +519,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-AUTHZ1": [
+  [SAMPLE_ORDERS.authorized]: [
     {
       label: "Order created",
       detail: "Intent: AUTHORIZE · $520.00 USD",
@@ -523,7 +533,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-MAGIC1": [
+  [SAMPLE_ORDERS.magicDecline]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $10.19 USD — capture always declines",
@@ -531,7 +541,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-MAGIC2": [
+  [SAMPLE_ORDERS.magicRetry]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $10.29 USD — first capture rate-limits",
@@ -539,7 +549,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-EU4021": [
+  [SAMPLE_ORDERS.euro]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · €129.50 EUR",
@@ -553,7 +563,7 @@ export const mockPaymentTimelines: Record<
       type: "success",
     },
   ],
-  "ORD-8F3K2P": [
+  [SAMPLE_ORDERS.chenCaptured]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $149.99 USD",
@@ -562,7 +572,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Payer approved",
-      detail: "sarah.chen@email.com approved via PayPal",
+      detail: `${SAMPLE_EMAILS.chen} approved via PayPal`,
       timestamp: "2026-06-14T14:23:00Z",
       type: "info",
     },
@@ -579,7 +589,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-2M9X7Q": [
+  [SAMPLE_ORDERS.obiPending]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $79.00 USD",
@@ -593,7 +603,7 @@ export const mockPaymentTimelines: Record<
       type: "info",
     },
   ],
-  "ORD-4P7H5T": [
+  [SAMPLE_ORDERS.wrightVoided]: [
     {
       label: "Order created",
       detail: "Intent: AUTHORIZE · $49.99 USD",
@@ -613,7 +623,7 @@ export const mockPaymentTimelines: Record<
       type: "error",
     },
   ],
-  "ORD-5V2N8Y": [
+  [SAMPLE_ORDERS.parkRefunded]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $89.00 USD",
@@ -645,7 +655,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-3R7T1X": [
+  [SAMPLE_ORDERS.hassanDeclined]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $249.00 USD",
@@ -654,7 +664,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Payer approved",
-      detail: "amira.hassan@email.com approved via PayPal",
+      detail: `${SAMPLE_EMAILS.hassan} approved via PayPal`,
       timestamp: "2026-06-11T10:17:52Z",
       type: "info",
     },
@@ -671,7 +681,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-7A1C4J": [
+  [SAMPLE_ORDERS.chenFirstPurchase]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $49.00 USD",
@@ -680,7 +690,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Payer approved",
-      detail: "sarah.chen@email.com approved via PayPal",
+      detail: `${SAMPLE_EMAILS.chen} approved via PayPal`,
       timestamp: "2026-01-22T10:14:34Z",
       type: "info",
     },
@@ -697,7 +707,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-2R5P8M": [
+  [SAMPLE_ORDERS.chenRepeatPurchase]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $149.99 USD",
@@ -706,7 +716,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Payer approved",
-      detail: "sarah.chen@email.com approved via PayPal",
+      detail: `${SAMPLE_EMAILS.chen} approved via PayPal`,
       timestamp: "2026-03-08T16:42:21Z",
       type: "info",
     },
@@ -723,7 +733,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-6D3K9N": [
+  [SAMPLE_ORDERS.chenDeclined]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $299.00 USD",
@@ -732,7 +742,7 @@ export const mockPaymentTimelines: Record<
     },
     {
       label: "Payer approved",
-      detail: "sarah.chen@email.com approved via PayPal",
+      detail: `${SAMPLE_EMAILS.chen} approved via PayPal`,
       timestamp: "2026-04-01T09:05:45Z",
       type: "info",
     },
@@ -749,7 +759,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-4F7L2Q": [
+  [SAMPLE_ORDERS.kozlovFirstPurchase]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $59.00 USD",
@@ -769,7 +779,7 @@ export const mockPaymentTimelines: Record<
       type: "webhook",
     },
   ],
-  "ORD-8H5T3Y": [
+  [SAMPLE_ORDERS.kozlovRefunded]: [
     {
       label: "Order created",
       detail: "Intent: CAPTURE · $199.00 USD",

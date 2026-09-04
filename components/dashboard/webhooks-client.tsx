@@ -26,15 +26,17 @@ import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
 
 /**
  * Synthetic events — seeded samples and emulator/simulator deliveries — are
  * never PayPal-signed, so showing them as "unverified" would just be noise.
- * Prefixes mirror lib/webhook-store (a server-only module this client
- * component can't import).
+ * The sample prefix comes from the pure lib/sample-ids leaf; the emulator's
+ * mirrors lib/webhook-store (a server-only module this client component
+ * cannot import).
  */
 function isSyntheticEvent(id: string): boolean {
-  return id.startsWith("MOCK-RCV-") || id.startsWith("WH-MOCK-");
+  return id.startsWith(MOCK_EVENT_ID_PREFIX) || id.startsWith("WH-MOCK-");
 }
 
 /** Short label + colour for the verification state, used in the drawer. */

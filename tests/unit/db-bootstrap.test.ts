@@ -14,6 +14,7 @@
  * many callers arrive together.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { SAMPLE_EMAILS } from "@/lib/sample-ids";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
@@ -69,7 +70,7 @@ beforeAll(async () => {
       `INSERT INTO synced_transactions
          (id, status, amount, currency, customer, created_at, intent)
        VALUES ('5TY05013RG002845M', 'COMPLETED', 149.99, 'USD',
-               'sarah.chen@email.com', '2026-06-14T14:23:01Z', 'CAPTURE')`,
+               '${SAMPLE_EMAILS.chen}', '2026-06-14T14:23:01Z', 'CAPTURE')`,
     ],
     "write",
   );

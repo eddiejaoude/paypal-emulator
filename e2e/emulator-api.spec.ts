@@ -8,6 +8,7 @@ import {
   createSubscription,
   mintToken,
 } from "./support/api";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
 
 /**
  * The PayPal API emulator's contract — the create → approve → capture →
@@ -283,7 +284,7 @@ test.describe("PayPal API emulator", () => {
     request,
   }) => {
     const created = await createSubscription(request, {
-      planId: "P-7K23456789",
+      planId: SAMPLE_PLANS.proMonthly,
       email: "e2e-subscriber@test.example.com",
     });
     expect(created.id).toMatch(/^I-/);
@@ -497,7 +498,7 @@ test.describe("PayPal API emulator — request validation", () => {
     request,
   }) => {
     const created = await createSubscription(request, {
-      planId: "P-7K23456789",
+      planId: SAMPLE_PLANS.proMonthly,
       email: "reason-required@test.example.com",
     });
     await approveOrder(request, created.id);

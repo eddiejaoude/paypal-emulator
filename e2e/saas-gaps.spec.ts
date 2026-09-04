@@ -9,6 +9,7 @@ import {
   capture,
   capturedOrder,
 } from "./support/api";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
 
 /**
  * The SaaS-shaped emulator features: partial refunds, eCheck-style pending
@@ -27,7 +28,7 @@ test.describe("Trial cycles", () => {
   }) => {
     // Subscribe to the seeded 14-day trial plan
     const id = await approvedSubscription(request, {
-      planId: "P-TRIAL14PRO",
+      planId: SAMPLE_PLANS.proMonthlyTrial,
       email: "saas-gaps@test.example.com",
     });
 
@@ -183,7 +184,7 @@ test.describe("Subscription revise (plan change)", () => {
     const { plans } = (await plansRes.json()) as {
       plans: Array<{ id: string; name: string }>;
     };
-    const target = plans.find((p) => p.id !== "P-7K23456789");
+    const target = plans.find((p) => p.id !== SAMPLE_PLANS.proMonthly);
     expect(target).toBeTruthy();
 
     // Revise: 200 + approve link, but the plan has NOT changed yet
@@ -203,7 +204,7 @@ test.describe("Subscription revise (plan change)", () => {
       headers: await authed(request),
     });
     expect(((await before.json()) as { plan_id: string }).plan_id).toBe(
-      "P-7K23456789",
+      SAMPLE_PLANS.proMonthly,
     );
 
     // Buyer approves → plan applies
@@ -235,7 +236,10 @@ test.describe("Subscription revise (plan change)", () => {
     });
     const suspended = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/revise`,
-      { headers: await authed(request), data: { plan_id: "P-7K23456789" } },
+      {
+        headers: await authed(request),
+        data: { plan_id: SAMPLE_PLANS.proMonthly },
+      },
     );
     expect(suspended.status()).toBe(422);
     expect(

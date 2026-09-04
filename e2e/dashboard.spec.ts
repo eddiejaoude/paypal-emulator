@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 
 /**
  * First-run experience: the zero-config offline promise — seeded data on
@@ -214,10 +215,13 @@ test.describe("Dashboard shell & offline mode", () => {
       ["/dashboard/logs", "Sync History"],
       // Resource-aware detail titles: "Payments" three times over would tell
       // a developer with three payments open nothing.
-      ["/dashboard/payments/7AB12345CD6789012", "Payment 7AB12345CD6789012"],
       [
-        "/dashboard/customers/sarah.chen%40email.com",
-        "Customer sarah.chen@email.com",
+        `/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`,
+        `Payment ${SAMPLE_TRANSACTIONS.completed}`,
+      ],
+      [
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}`,
+        `Customer ${SAMPLE_EMAILS.chen}`,
       ],
     ];
 
