@@ -16,6 +16,7 @@ import { EmptyRow } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { PaymentsFilter } from "@/components/dashboard/payments-filter";
+import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 
@@ -125,6 +126,10 @@ interface Props {
   synced: boolean;
   /** Hide money actions for the static pre-sync sample view. */
   showActions: boolean;
+  /** The Transaction Search filters the next sync will send to PayPal. */
+  syncFilters: TransactionSearchFilters;
+  /** Currencies present in the stored rows, offered in the currency filter. */
+  currencies: string[];
 }
 
 export function PaymentsClient({
@@ -139,6 +144,8 @@ export function PaymentsClient({
   offline,
   synced,
   showActions,
+  syncFilters,
+  currencies,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const hasFilters = !!(filters.q || filters.from || filters.to);
@@ -220,6 +227,8 @@ export function PaymentsClient({
         initialQ={filters.q ?? ""}
         initialFrom={filters.from ?? ""}
         initialTo={filters.to ?? ""}
+        syncFilters={syncFilters}
+        currencies={currencies}
       />
 
       {/* Table */}

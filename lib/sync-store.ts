@@ -17,6 +17,8 @@ import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
 import { parseSubscriptionStatus } from "./subscription-status";
+import { parseTransactionFilters } from "./transaction-filters";
+import type { TransactionSearchFilters } from "./transaction-filters";
 import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type {
   Order,
@@ -158,6 +160,53 @@ export {
   removeOwnedTunnelWebhookId,
   type DataSource,
 } from "./state-store";
+
+// …and imported for this module's own use: the transaction filters below are
+// stored through the same two functions.
+import { getConfig, setConfig } from "./state-store";
+
+/**
+ * The state-store keys the three PayPal-side Transaction Search filters
+ * persist under. Shared, like the sync window: they describe what to ask
+ * PayPal for, not what any one environment's database holds.
+ */
+const TRANSACTION_FILTER_KEYS = {
+  status: "sync_txn_status",
+  type: "sync_txn_type",
+  currency: "sync_txn_currency",
+} as const;
+
+/**
+ * The filters the next transaction sync will send, normalised through the
+ * same parser the form uses (lib/transaction-filters.ts): a value stored
+ * before a rule tightened is dropped here rather than forwarded to PayPal to
+ * be answered with a 400.
+ */
+export async function getTransactionFilters(): Promise<TransactionSearchFilters> {
+  const [status, type, currency] = await Promise.all([
+    getConfig(TRANSACTION_FILTER_KEYS.status, ""),
+    getConfig(TRANSACTION_FILTER_KEYS.type, ""),
+    getConfig(TRANSACTION_FILTER_KEYS.currency, ""),
+  ]);
+  return parseTransactionFilters({ status, type, currency });
+}
+
+/**
+ * Persist the transaction filters. Normalised on the way in as well as on the
+ * way out, and an unset filter is stored as the empty string rather than
+ * deleted — `getConfig` has no delete, and "" is what "unfiltered" reads as.
+ */
+export async function setTransactionFilters(
+  filters: TransactionSearchFilters,
+): Promise<TransactionSearchFilters> {
+  const clean = parseTransactionFilters(filters);
+  await Promise.all([
+    setConfig(TRANSACTION_FILTER_KEYS.status, clean.status ?? ""),
+    setConfig(TRANSACTION_FILTER_KEYS.type, clean.type ?? ""),
+    setConfig(TRANSACTION_FILTER_KEYS.currency, clean.currency ?? ""),
+  ]);
+  return clean;
+}
 
 // ─── Payments (Orders v2 orders + Transaction Search rows) ───────────────────
 //
