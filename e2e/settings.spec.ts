@@ -1,6 +1,15 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
-import { SAMPLE_EMAILS, SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+  SAMPLE_PLAN_NAMES,
+} from "@/lib/sample-ids";
+import { MOCK, authed } from "./support/api";
+
+/** A seeded order — the chaos tests only need a call that normally 200s. */
+const SAMPLE_ORDER = SAMPLE_ORDERS.chenCaptured;
 
 /**
  * The Settings page: how it frames missing credentials, the reset confirm,
@@ -189,5 +198,115 @@ test.describe("Settings & subscriptions pages", () => {
     const saved = readFileSync(path, "utf8");
     expect(saved.trim()).toBe(shown.trim());
     expect(JSON.parse(saved).schemaVersion).toBe(1);
+  });
+});
+
+/**
+ * Global chaos (#40). Three claims, none of which a screenshot could make:
+ * the settings SURVIVE a reload, the emulator actually OBEYS them, and the
+ * header says so while they are on.
+ *
+ * Every test here restores chaos to off before it finishes — this Studio is
+ * shared with the rest of the suite, and a stray 100% error rate would fail
+ * every spec that runs after it.
+ *
+ * @action updateChaosSettings
+ */
+test.describe("Chaos settings", () => {
+  const STATUS = "chaos-status";
+
+  async function setChaos(
+    page: Page,
+    values: { latency?: number; errors?: number; throttle?: number },
+  ) {
+    await page.goto("/dashboard/settings");
+    await page.getByLabel("Added latency").fill(String(values.latency ?? 0));
+    await page.getByLabel("Error rate").fill(String(values.errors ?? 0));
+    await page.getByLabel("429 rate").fill(String(values.throttle ?? 0));
+    // Apply is disabled when nothing changed — filling the values that are
+    // already stored is a no-op, and clicking a disabled button would hang.
+    const apply = page.getByRole("button", { name: "Apply chaos" });
+    if (await apply.isEnabled()) await apply.click();
+  }
+
+  // Chaos outlives the tab, and this Studio is shared with the rest of the
+  // suite — leave it off so no later spec inherits a flaky emulator.
+  test.afterEach(async ({ page }) => {
+    await setChaos(page, {});
+    await expect(page.getByTestId(STATUS)).toContainText("Chaos off");
+  });
+
+  test("persists across a reload and clamps what it stored", async ({
+    page,
+  }) => {
+    await setChaos(page, { latency: 120, errors: 500 });
+
+    // 500% is not a rate: the form shows what the server actually stored.
+    await expect(page.getByTestId(STATUS)).toContainText("+120ms · 100% 500s");
+    await expect(page.getByLabel("Error rate")).toHaveValue("100");
+
+    await page.reload();
+    await expect(page.getByTestId(STATUS)).toContainText("+120ms · 100% 500s");
+    await expect(page.getByLabel("Added latency")).toHaveValue("120");
+  });
+
+  test("warns in the header on every dashboard page while it is on", async ({
+    page,
+  }) => {
+    await expect(page.getByTestId("chaos-chip")).toHaveCount(0);
+
+    await setChaos(page, { throttle: 25 });
+    await expect(page.getByTestId("chaos-chip")).toBeVisible();
+
+    // Not just the page that set it — the chip rides the dashboard layout.
+    await page.goto("/dashboard/payments");
+    await expect(page.getByTestId("chaos-chip")).toContainText("25% 429s");
+  });
+
+  test("is applied to every emulated call, not just the money-moving ones", async ({
+    page,
+    request,
+  }) => {
+    await setChaos(page, { throttle: 100 });
+    await expect(page.getByTestId(STATUS)).toContainText("100% 429s");
+
+    // A read, which no magic amount could ever have failed.
+    const read = await request.get(
+      `${MOCK}/v2/checkout/orders/${SAMPLE_ORDER}`,
+      {
+        headers: await authed(request),
+      },
+    );
+    expect(read.status()).toBe(429);
+    expect(read.headers()["retry-after"]).toBe("1");
+    const body = (await read.json()) as { name: string; message: string };
+    expect(body.name).toBe("RATE_LIMIT_REACHED");
+    expect(body.message).toContain("chaos settings");
+
+    // Off again, and the same call succeeds — chaos is the only difference.
+    await setChaos(page, {});
+    await expect(page.getByTestId(STATUS)).toContainText("Chaos off");
+    const after = await request.get(
+      `${MOCK}/v2/checkout/orders/${SAMPLE_ORDER}`,
+      { headers: await authed(request) },
+    );
+    expect(after.status()).toBe(200);
+  });
+
+  test("adds the configured latency to a call that still succeeds", async ({
+    page,
+    request,
+  }) => {
+    await setChaos(page, { latency: 1500 });
+
+    const started = Date.now();
+    const read = await request.get(
+      `${MOCK}/v2/checkout/orders/${SAMPLE_ORDER}`,
+      {
+        headers: await authed(request),
+      },
+    );
+    expect(read.status()).toBe(200);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
   });
 });

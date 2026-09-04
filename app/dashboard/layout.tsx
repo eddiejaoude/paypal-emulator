@@ -23,6 +23,7 @@ import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
+import { getChaosSettings } from "@/lib/emulator/chaos";
 
 // ─── Mock data alert ──────────────────────────────────────────────────────────
 
@@ -281,7 +282,7 @@ export default async function DashboardLayout({
   // first paint and after a revalidate; the client re-fetches the same
   // builder via /api/studio/activity on every `paypal:synced` event.
   //
-  // Five INDEPENDENT reads, so they run together (#24): sequenced, the
+  // Six INDEPENDENT reads, so they run together (#24): sequenced, the
   // layout paid the sum of them on every navigation and every refresh, and
   // nothing here reads what another one writes. Only the offline/seed pair
   // above has to come first — the seed is what the others then read.
@@ -291,6 +292,7 @@ export default async function DashboardLayout({
     activityUnseen,
     mcpEnabled,
     sandboxNeverSynced,
+    chaos,
   ] = await Promise.all([
     buildSyncStatus(),
     getActivityItems(),
@@ -300,6 +302,10 @@ export default async function DashboardLayout({
     getUnseenActivityCount(),
     isMcpEnabled(),
     sandboxNeedsFirstSync(envSwitchable && offline),
+    // The header's chaos chip. Read here with everything else it renders
+    // (#94), so a setting that makes every emulated call fail is visible on
+    // the very first paint rather than after a client fetch.
+    getChaosSettings(),
   ]);
 
   const neverSynced =
@@ -363,6 +369,7 @@ export default async function DashboardLayout({
               initialPolling={getPollerState()}
               initialSyncStatus={syncStatus}
               initialForwardTarget={forwardTargetConfig()}
+              initialChaos={chaos}
             />
             <MockDataAlert state={mockState} hasCreds={credentialsOk} />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE

@@ -25,6 +25,8 @@ import type { PollerState } from "@/lib/poller";
 import { Button } from "@/components/ui/button";
 import { AppIndicator } from "@/components/layout/header/forward-target-chip";
 import { TunnelToggle } from "@/components/layout/header/tunnel-toggle";
+import { ChaosChip } from "@/components/layout/header/chaos-chip";
+import type { ChaosSettings } from "@/lib/chaos";
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
@@ -34,6 +36,7 @@ export function Header({
   initialPolling,
   initialSyncStatus,
   initialForwardTarget,
+  initialChaos,
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
@@ -53,6 +56,12 @@ export function Header({
   initialPolling: PollerState;
   initialSyncStatus: SyncStatus;
   initialForwardTarget: ForwardTargetHealth;
+  /**
+   * The chaos settings, read server-side with the rest of the toolbar's
+   * state. The chip is a warning about a setting, not live data, so it comes
+   * down this same path rather than polling for itself (#40).
+   */
+  initialChaos: ChaosSettings;
 }) {
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -132,6 +141,9 @@ export function Header({
               </kbd>
             </span>
           </Button>
+
+          {/* Chaos warning — renders nothing at all unless chaos is on */}
+          <ChaosChip chaos={initialChaos} />
 
           {/* Sync status indicator */}
           <SyncIndicator initialStatus={initialSyncStatus} />
