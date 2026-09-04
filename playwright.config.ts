@@ -218,6 +218,26 @@ const dedicatedProjects = [
 ];
 
 /**
+ * Project-level overrides of the top-level `retries`, by project name; a name
+ * absent from here inherits it. Only "visual" is listed, and only at 0.
+ *
+ * A screenshot comparison is deterministic by construction here — one frozen
+ * clock, one pinned device — so re-asking it cannot produce a different true
+ * answer, only a different reported one. Two ways that bites (#175): a real
+ * cross-platform mismatch spends three attempts and, if the render ever were
+ * unstable, lands in the report as "flaky" rather than failed; and a MISSING
+ * baseline — every screenshot on a Linux runner, since the committed ones are
+ * darwin-only — makes Playwright write the actual render to disk and fail,
+ * which the next attempt would compare against the file the first one wrote.
+ * @playwright/test 1.62 happens not to retry that second case; `retries: 0`
+ * is what makes it never depend on that, on any version.
+ *
+ * The other half of #175 lives in e2e/visual.spec.ts, which skips the project
+ * outright — with a logged reason — when CI has no baselines for its platform.
+ */
+const PROJECT_RETRIES: Record<string, number> = { visual: 0 };
+
+/**
  * The surface suites (#80). They read; they never drive an action that
  * rewrites the database, so three of them share one server — and the fourth,
  * `visual`, gets its own precisely because the a11y audit of /approve has to
@@ -274,6 +294,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
+  // Flake tolerance for the whole suite EXCEPT the "visual" project, whose
+  // screenshot comparisons are deterministic and must not be re-asked — see
+  // PROJECT_RETRIES (#175).
   retries: process.env.CI ? 2 : 0,
   // The JSON reporter feeds the CI "retried-but-passed" flake report; keep list
   // and html as before.
@@ -310,6 +333,9 @@ export default defineConfig({
       name: p.name,
       use: { ...p.use, baseURL: `http://localhost:${p.port}` },
       testMatch: p.testMatch,
+      // `undefined` for a project with no override, which Playwright reads as
+      // "inherit the top-level retries".
+      retries: PROJECT_RETRIES[p.name],
     })),
   ],
   webServer: [
