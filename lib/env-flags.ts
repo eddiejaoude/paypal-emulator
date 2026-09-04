@@ -30,9 +30,19 @@ import { resolve } from "node:path";
  * so an absolute override is honoured as given — `join(cwd, "/tmp/x")` yields
  * `<cwd>/tmp/x`, which silently wrote into the repo and forced every unit
  * test to pass its temp directory through `relative()` first.
+ *
+ * `turbopackIgnore` because the path is only ever read at RUNTIME, by the
+ * SQLite client and the state file. Without it Turbopack sees a
+ * `process.cwd()` it cannot fold to a constant, assumes the build output has
+ * to carry whatever might be under it, and traces the entire project into
+ * the server bundle — the warning `next build` prints, and its own suggested
+ * opt-out.
  */
 export function dataDir(): string {
-  return resolve(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
+  return resolve(
+    /*turbopackIgnore: true*/ process.cwd(),
+    process.env.STUDIO_DATA_DIR || ".studio",
+  );
 }
 
 /**

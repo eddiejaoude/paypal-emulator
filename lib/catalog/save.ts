@@ -19,10 +19,16 @@ import {
 } from "@/lib/catalog/schema";
 import { catalogToCode } from "@/lib/catalog/codegen";
 
-/** Absolute path of the catalog file to write. */
+/**
+ * Absolute path of the catalog file to write.
+ *
+ * `turbopackIgnore` for the same reason as lib/env-flags.ts's `dataDir()`:
+ * the path is read at runtime only, and a `process.cwd()` Turbopack cannot
+ * fold makes it trace the whole project into the server bundle.
+ */
 export function catalogFilePath(): string {
   return join(
-    process.cwd(),
+    /*turbopackIgnore: true*/ process.cwd(),
     process.env.STUDIO_CATALOG_FILE ?? "paypal.catalog.ts",
   );
 }
