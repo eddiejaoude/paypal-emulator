@@ -27,6 +27,15 @@ import type {
 
 export interface EmulatorResponse {
   status: number;
+  /**
+   * The response body: a JSON-serialisable value, a string, or BYTES.
+   *
+   * A `Uint8Array` (or a `string` that is not JSON) is streamed through
+   * verbatim by /api/mock, and only when the handler also declared its own
+   * `content-type` below — that header is what says "this is not JSON".
+   * Invoicing's `generate-qr-code` answers `image/png` that way, and the
+   * webhook signing certificate answers PEM text.
+   */
   body: unknown;
   /** Extra response headers (e.g. Retry-After on a simulated 429). */
   headers?: Record<string, string>;
