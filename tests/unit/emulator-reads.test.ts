@@ -377,4 +377,37 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
       ).status,
     ).toBe(404);
   });
+
+  it("answers a JSON error for a delivery whose stored body is not JSON", async () => {
+    // What the ingest route stores for a malformed delivery: the bytes
+    // verbatim, so they stay inspectable. Reading one back used to throw out
+    // of the emulator route as Next's HTML error page (#180).
+    await webhooks.addEvent({
+      id: "WH-MOCK-MALFORMED",
+      type: "UNKNOWN",
+      receivedAt: "2026-05-01T09:00:00.000Z",
+      headers: { "paypal-transmission-id": "WH-MOCK-MALFORMED" },
+      rawBody: "not json",
+      forwarded: false,
+      attempts: [],
+      verification: "unverified",
+      origin: "tunnel",
+      processed: false,
+    });
+
+    const res = await call("GET", [
+      "v1",
+      "notifications",
+      "webhooks-events",
+      "WH-MOCK-MALFORMED",
+    ]);
+    // A server fault, PayPal-shaped: the request was fine, the stored
+    // resource cannot be serialised as an envelope.
+    expect(res.status).toBe(500);
+    expect(body(res).name).toBe("INTERNAL_SERVER_ERROR");
+    expect(body(res).debug_id).toMatch(/^mock-/);
+    // Says which row, so the malformed body can be found in Studio's feed.
+    expect(String(body(res).message)).toContain("WH-MOCK-MALFORMED");
+    expect(String(body(res).message)).toContain("not JSON");
+  });
 });
