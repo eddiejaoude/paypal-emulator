@@ -16,6 +16,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
+import {
+  fakeDelay,
+  hangUntilAborted,
+  json,
+  recordFetch,
+} from "../support/fetch-recorder";
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
@@ -56,68 +62,6 @@ const RAW_BODY =
   '"resource":{"amount":{"value":"1.50","currency_code":"USD"},"note":"caf\\u00e9 \\/ th\\u00e9"},' +
   '"summary": "Payment completed for $ 1.50 USD" }';
 
-interface Seen {
-  url: string;
-  method: string | undefined;
-  headers: Record<string, string>;
-  body: string | undefined;
-  signal: AbortSignal | null | undefined;
-}
-
-function stubFetch(
-  reply: (seen: Seen) => Response | Promise<Response>,
-): Seen[] {
-  const calls: Seen[] = [];
-  vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
-    const seen: Seen = {
-      url: String(url),
-      method: init.method,
-      headers: (init.headers ?? {}) as Record<string, string>,
-      body: typeof init.body === "string" ? init.body : undefined,
-      signal: init.signal,
-    };
-    calls.push(seen);
-    return reply(seen);
-  });
-  return calls;
-}
-
-function json(
-  status: number,
-  body: unknown,
-  headers: HeadersInit = {},
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json", ...headers },
-  });
-}
-
-/**
- * A delay on the FAKE clock — only ever awaited under vi.useFakeTimers().
- *
- * Executor form, which reads fine here and needs nothing from the runtime.
- * (`Promise.withResolvers` is available too — the repo pins Node 24.)
- */
-function fakeDelay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** A PayPal that never answers — the call can only end by being aborted. */
-function hangUntilAborted(
-  signal: AbortSignal,
-  onAbort: () => void,
-): Promise<Response> {
-  return new Promise((_resolve, reject) => {
-    signal.addEventListener("abort", () => {
-      onAbort();
-      reject(new DOMException("This operation was aborted", "AbortError"));
-    });
-  });
-}
-
 /** Ask once, no retries — what the receive route does. */
 const ONCE = { timeoutMs: 1_000, retries: 0 };
 
@@ -145,7 +89,7 @@ afterEach(() => {
 
 describe("the request Studio sends", () => {
   it("POSTs to verify-webhook-signature with the bearer token and a JSON content type", async () => {
-    const calls = stubFetch(() =>
+    const calls = recordFetch(() =>
       json(200, { verification_status: "SUCCESS" }),
     );
     await verify();
@@ -158,7 +102,7 @@ describe("the request Studio sends", () => {
   });
 
   it("copies the five signature headers and the webhook id into the request", async () => {
-    const calls = stubFetch(() =>
+    const calls = recordFetch(() =>
       json(200, { verification_status: "SUCCESS" }),
     );
     await verify();
@@ -181,7 +125,7 @@ describe("the request Studio sends", () => {
   });
 
   it("splices the received body in byte-for-byte — `1.50`, `\\u00e9`, key order and whitespace intact", async () => {
-    const calls = stubFetch(() =>
+    const calls = recordFetch(() =>
       json(200, { verification_status: "SUCCESS" }),
     );
     await verify();
@@ -199,7 +143,7 @@ describe("the request Studio sends", () => {
   });
 
   it("sends an empty string for a signature header that is missing rather than dropping the field", async () => {
-    const calls = stubFetch(() =>
+    const calls = recordFetch(() =>
       json(200, { verification_status: "SUCCESS" }),
     );
     await verifyPayPalWebhookSignature(
@@ -230,7 +174,7 @@ describe("the request Studio sends", () => {
   });
 
   it("does not ask PayPal at all when the body is not JSON — UNAVAILABLE", async () => {
-    const calls = stubFetch(() =>
+    const calls = recordFetch(() =>
       json(200, { verification_status: "SUCCESS" }),
     );
     for (const raw of ["", "not json", "{", "<html>"]) {
@@ -244,18 +188,18 @@ describe("the request Studio sends", () => {
 
 describe("PayPal answered — definitive verdicts", () => {
   it("SUCCESS", async () => {
-    stubFetch(() => json(200, { verification_status: "SUCCESS" }));
+    recordFetch(() => json(200, { verification_status: "SUCCESS" }));
     await expect(verify()).resolves.toBe("SUCCESS");
   });
 
   it("FAILURE", async () => {
-    stubFetch(() => json(200, { verification_status: "FAILURE" }));
+    recordFetch(() => json(200, { verification_status: "FAILURE" }));
     await expect(verify()).resolves.toBe("FAILURE");
   });
 
   it("does not read a near-miss as a verdict", async () => {
     for (const status of ["success", "Success", "SUCCESS ", "FAILED", "OK"]) {
-      stubFetch(() => json(200, { verification_status: status }));
+      recordFetch(() => json(200, { verification_status: status }));
       await expect(verify(), status).resolves.toBe("UNAVAILABLE");
     }
   });
@@ -264,7 +208,7 @@ describe("PayPal answered — definitive verdicts", () => {
 describe("PayPal refused the question — REJECTED", () => {
   it("400 and 422 are REJECTED, and are not retried", async () => {
     for (const status of [400, 422]) {
-      const calls = stubFetch(() =>
+      const calls = recordFetch(() =>
         json(status, { name: "VALIDATION_ERROR", message: "bad cert_url" }),
       );
       await expect(verify({ retries: 2 }), String(status)).resolves.toBe(
@@ -278,20 +222,20 @@ describe("PayPal refused the question — REJECTED", () => {
 describe("PayPal did not answer usably — UNAVAILABLE", () => {
   it("401 / 403 / 404 (auth or config trouble, Studio-side and temporary)", async () => {
     for (const status of [401, 403, 404]) {
-      stubFetch(() => json(status, { name: "NOT_AUTHORIZED" }));
+      recordFetch(() => json(status, { name: "NOT_AUTHORIZED" }));
       await expect(verify(), String(status)).resolves.toBe("UNAVAILABLE");
     }
   });
 
   it("429 and 5xx", async () => {
     for (const status of [429, 500, 502, 503, 504]) {
-      stubFetch(() => json(status, { name: "INTERNAL_SERVICE_ERROR" }));
+      recordFetch(() => json(status, { name: "INTERNAL_SERVICE_ERROR" }));
       await expect(verify(), String(status)).resolves.toBe("UNAVAILABLE");
     }
   });
 
   it("a network error", async () => {
-    stubFetch(() => {
+    recordFetch(() => {
       throw new TypeError("fetch failed: ENOTFOUND api-m.sandbox.paypal.com");
     });
     await expect(verify()).resolves.toBe("UNAVAILABLE");
@@ -300,7 +244,7 @@ describe("PayPal did not answer usably — UNAVAILABLE", () => {
   it("a timeout — the per-attempt budget aborts the request", async () => {
     vi.useFakeTimers();
     let aborted = false;
-    stubFetch(({ signal }) =>
+    recordFetch(({ signal }) =>
       hangUntilAborted(signal!, () => (aborted = true)),
     );
     const pending = verify({ timeoutMs: 2_000, retries: 0 });
@@ -312,7 +256,7 @@ describe("PayPal did not answer usably — UNAVAILABLE", () => {
   });
 
   it("a 200 whose body is not JSON", async () => {
-    stubFetch(
+    recordFetch(
       () =>
         new Response("<html>maintenance</html>", {
           status: 200,
@@ -324,14 +268,14 @@ describe("PayPal did not answer usably — UNAVAILABLE", () => {
 
   it("a 200 whose JSON lacks verification_status", async () => {
     for (const body of [{}, { status: "SUCCESS" }, [], null, "SUCCESS"]) {
-      stubFetch(() => json(200, body));
+      recordFetch(() => json(200, body));
       await expect(verify(), JSON.stringify(body)).resolves.toBe("UNAVAILABLE");
     }
   });
 
   it("an empty 200 / 204", async () => {
     for (const status of [200, 204]) {
-      stubFetch(() => new Response(null, { status }));
+      recordFetch(() => new Response(null, { status }));
       await expect(verify(), String(status)).resolves.toBe("UNAVAILABLE");
     }
   });
@@ -339,14 +283,14 @@ describe("PayPal did not answer usably — UNAVAILABLE", () => {
 
 describe("budget passthrough", () => {
   it("retries: 0 asks exactly once even for a retryable 503", async () => {
-    const calls = stubFetch(() => json(503, {}));
+    const calls = recordFetch(() => json(503, {}));
     await expect(verify({ retries: 0 })).resolves.toBe("UNAVAILABLE");
     expect(calls).toHaveLength(1);
   });
 
   it("retries: N asks N+1 times for a retryable failure, on the backoff clock", async () => {
     vi.useFakeTimers();
-    const calls = stubFetch(() => json(503, {}));
+    const calls = recordFetch(() => json(503, {}));
     const pending = verify({ retries: 2 });
     // backoff: 300ms after attempt 0, 600ms after attempt 1.
     await vi.advanceTimersByTimeAsync(300);
@@ -358,7 +302,7 @@ describe("budget passthrough", () => {
 
   it("a retry that then succeeds yields the verdict", async () => {
     vi.useFakeTimers();
-    const calls = stubFetch(() =>
+    const calls = recordFetch(() =>
       calls.length === 1
         ? json(503, {})
         : json(200, { verification_status: "SUCCESS" }),
@@ -372,7 +316,7 @@ describe("budget passthrough", () => {
   it("timeoutMs bounds each attempt; a response inside it is not aborted", async () => {
     vi.useFakeTimers();
     let aborted = false;
-    stubFetch(async ({ signal }) => {
+    recordFetch(async ({ signal }) => {
       signal!.addEventListener("abort", () => (aborted = true));
       await fakeDelay(500);
       return json(200, { verification_status: "SUCCESS" });

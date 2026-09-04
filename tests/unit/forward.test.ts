@@ -13,6 +13,11 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
+import {
+  fakeDelay,
+  hangUntilAborted,
+  recordFetch,
+} from "../support/fetch-recorder";
 
 import {
   buildForwardHeaders,
@@ -31,49 +36,6 @@ const MODES: DeliveryMode[] = [
 
 const TARGET = "http://localhost:3000/api/paypal/webhook";
 const BODY = JSON.stringify({ id: "WH-1", event_type: "X" });
-
-interface Seen {
-  url: string;
-  init: RequestInit;
-}
-
-/** Stand in for the developer's app. Returns what it saw. */
-function stubFetch(
-  reply: (seen: Seen) => Response | Promise<Response>,
-): Seen[] {
-  const calls: Seen[] = [];
-  vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
-    const seen = { url: String(url), init };
-    calls.push(seen);
-    return reply(seen);
-  });
-  return calls;
-}
-
-/**
- * A delay on the FAKE clock — only ever awaited under vi.useFakeTimers().
- *
- * Executor form, which reads fine here and needs nothing from the runtime.
- * (`Promise.withResolvers` is available too — the repo pins Node 24.)
- */
-function fakeDelay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** A request that never answers — it can only end by being aborted. */
-function hangUntilAborted(
-  signal: AbortSignal,
-  onAbort: () => void,
-): Promise<Response> {
-  return new Promise((_resolve, reject) => {
-    signal.addEventListener("abort", () => {
-      onAbort();
-      reject(new DOMException("This operation was aborted", "AbortError"));
-    });
-  });
-}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -155,7 +117,7 @@ describe("buildForwardHeaders", () => {
 
 describe("forwardToApp", () => {
   it("POSTs the body and headers to the target and records a 2xx as accepted", async () => {
-    const calls = stubFetch(() => new Response("ok", { status: 200 }));
+    const calls = recordFetch(() => new Response("ok", { status: 200 }));
     const headers = buildForwardHeaders({ "paypal-transmission-id": "TX-1" });
 
     const result = await forwardToApp(TARGET, headers, BODY);
@@ -179,7 +141,7 @@ describe("forwardToApp", () => {
 
   it("treats every 2xx as accepted", async () => {
     for (const status of [200, 201, 202, 204]) {
-      stubFetch(() => new Response(null, { status }));
+      recordFetch(() => new Response(null, { status }));
       const result = await forwardToApp(TARGET, {}, BODY);
       expect(result.ok, String(status)).toBe(true);
       expect(result.status).toBe(status);
@@ -188,7 +150,7 @@ describe("forwardToApp", () => {
 
   it("records a non-2xx as a refused attempt WITH its status, without throwing", async () => {
     for (const status of [301, 400, 401, 403, 404, 422, 500, 502, 503]) {
-      stubFetch(() => new Response("no", { status }));
+      recordFetch(() => new Response("no", { status }));
       const result = await forwardToApp(TARGET, {}, BODY);
       expect(result.ok, String(status)).toBe(false);
       expect(result.status).toBe(status);
@@ -201,7 +163,7 @@ describe("forwardToApp", () => {
 
   it("measures latency from before the request to after the response", async () => {
     vi.useFakeTimers();
-    stubFetch(async () => {
+    recordFetch(async () => {
       await fakeDelay(1_234);
       return new Response(null, { status: 200 });
     });
@@ -216,7 +178,7 @@ describe("forwardToApp", () => {
     expect(FORWARD_TIMEOUT_MS).toBe(5_000);
 
     let aborted = false;
-    stubFetch(({ init }) =>
+    recordFetch(({ init }) =>
       hangUntilAborted(init.signal!, () => (aborted = true)),
     );
 
@@ -238,7 +200,7 @@ describe("forwardToApp", () => {
   it("does not abort a response that arrives inside the ceiling", async () => {
     vi.useFakeTimers();
     let aborted = false;
-    stubFetch(async ({ init }) => {
+    recordFetch(async ({ init }) => {
       init.signal!.addEventListener("abort", () => (aborted = true));
       await fakeDelay(100);
       return new Response(null, { status: 200 });
@@ -253,7 +215,7 @@ describe("forwardToApp", () => {
   });
 
   it("records a network error as an attempt carrying the error message", async () => {
-    stubFetch(() => {
+    recordFetch(() => {
       throw new TypeError("fetch failed: ECONNREFUSED 127.0.0.1:3000");
     });
     const result = await forwardToApp(TARGET, {}, BODY);
@@ -267,7 +229,7 @@ describe("forwardToApp", () => {
   });
 
   it("falls back to a generic message when the thrown value is not an Error", async () => {
-    stubFetch(() => {
+    recordFetch(() => {
       throw "boom";
     });
     const result = await forwardToApp(TARGET, {}, BODY);

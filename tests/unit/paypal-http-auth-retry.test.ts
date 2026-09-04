@@ -15,6 +15,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
+import {
+  json,
+  recordFetch,
+  type RecordedCall,
+} from "../support/fetch-recorder";
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
@@ -33,42 +38,13 @@ vi.mock("@/lib/env", () => ({
 import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
 import { clearPayPalToken, getPayPalToken } from "@/lib/paypal-api";
 
-interface RecordedCall {
-  path: string;
-  method: string;
-  authorization: string | undefined;
-  requestId: string | undefined;
-}
-
-function json(
-  status: number,
-  body: unknown,
-  headers: HeadersInit = {},
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json", ...headers },
-  });
-}
-
 /**
- * Stand in for the network. `reply` sees each request in the order Studio
- * made it; the returned array is the transcript to assert on.
+ * Stand in for the network, with the PayPal base stripped off every
+ * recorded path. `reply` sees each request in the order Studio made it;
+ * the returned array is the transcript to assert on.
  */
 function stubFetch(reply: (call: RecordedCall) => Response): RecordedCall[] {
-  const calls: RecordedCall[] = [];
-  vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
-    const headers = (init.headers ?? {}) as Record<string, string>;
-    const call: RecordedCall = {
-      path: String(url).slice(env.API_BASE.length),
-      method: init.method ?? "GET",
-      authorization: headers.Authorization,
-      requestId: headers["PayPal-Request-Id"],
-    };
-    calls.push(call);
-    return reply(call);
-  });
-  return calls;
+  return recordFetch(reply, { base: env.API_BASE });
 }
 
 /** A token endpoint that mints a new token on every exchange. */
@@ -93,7 +69,7 @@ describe("401 re-authentication", () => {
   it("clears the cached token and replays the call once with a fresh one", async () => {
     const calls = stubFetch((call) => {
       if (call.path === "/v1/oauth2/token") return tokenReply(calls);
-      return call.authorization === "Bearer TOKEN-1"
+      return call.headers.Authorization === "Bearer TOKEN-1"
         ? json(401, { name: "AUTHENTICATION_FAILURE" })
         : json(200, { id: "ORD-1", status: "COMPLETED" });
     });
@@ -117,12 +93,13 @@ describe("401 re-authentication", () => {
       "POST /v1/oauth2/token",
       "POST /v2/checkout/orders/ORD-1/capture",
     ]);
-    expect(at(calls, 3).authorization).toBe("Bearer TOKEN-2");
+    expect(at(calls, 3).headers.Authorization).toBe("Bearer TOKEN-2");
 
     // The replay is the SAME request to PayPal — same idempotency key, so a
     // re-authenticated create cannot double-create.
-    expect(at(calls, 3).requestId).toBe(at(calls, 1).requestId);
-    expect(at(calls, 3).requestId).toBeTruthy();
+    const replayed = at(calls, 3).headers["PayPal-Request-Id"];
+    expect(replayed).toBe(at(calls, 1).headers["PayPal-Request-Id"]);
+    expect(replayed).toBeTruthy();
 
     // The cache now holds the working token, so the next caller reuses it.
     expect(await getPayPalToken()).toBe("TOKEN-2");
