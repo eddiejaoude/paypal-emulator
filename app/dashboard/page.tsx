@@ -299,7 +299,7 @@ export default async function OverviewPage() {
         <StatCard
           label={
             stats.revenue.length > 1
-              ? `Gross Revenue (${stats.revenue[0].currency})`
+              ? `Gross Revenue (${stats.revenue[0]?.currency ?? "USD"})`
               : "Gross Revenue"
           }
           value={fmtCurrency(

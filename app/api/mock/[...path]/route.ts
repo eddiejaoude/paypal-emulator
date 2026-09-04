@@ -153,9 +153,18 @@ const FORM_ENCODED_PATHS = new Set(["v1/oauth2/token"]);
 const MULTIPART_DISPUTE_ACTION =
   /^v1\/customer\/disputes\/[^/]+\/(provide-evidence|send-message|make-offer|accept-offer|escalate)$/;
 
+/**
+ * A Content-Type header's media type: parameters dropped, lower-cased. Split
+ * always yields a head for any input, and `?? ""` is the absent header the
+ * three predicates below already treat as "no type".
+ */
+function mediaType(value: string | null): string {
+  return (value ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
 /** True for `multipart/form-data` and PayPal's `multipart/related` alias. */
 function isMultipartContentType(value: string | null): boolean {
-  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  const type = mediaType(value);
   return (
     type === "multipart/form-data" ||
     type === "multipart/related" ||
@@ -165,7 +174,7 @@ function isMultipartContentType(value: string | null): boolean {
 
 /** True for `application/json` and its `+json` suffixes, parameters ignored. */
 function isJsonContentType(value: string | null): boolean {
-  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  const type = mediaType(value);
   return type === "application/json" || type.endsWith("+json");
 }
 
@@ -208,10 +217,7 @@ function refuseContentType(req: Request, path: string): NextResponse | null {
 
 /** True for `application/x-www-form-urlencoded`, parameters ignored. */
 function isFormContentType(value: string | null): boolean {
-  return (
-    (value ?? "").split(";")[0].trim().toLowerCase() ===
-    "application/x-www-form-urlencoded"
-  );
+  return mediaType(value) === "application/x-www-form-urlencoded";
 }
 
 /**
