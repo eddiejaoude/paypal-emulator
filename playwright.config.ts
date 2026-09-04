@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
   BASE_PORT,
   BYPASS_PORT,
@@ -130,6 +131,12 @@ function studioServer({ name, port, dataDir, env }: StudioServerSpec) {
     // exiting, and SIGKILL is untrappable so it would write nothing (#73 §1.2).
     gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 } as const,
     env: {
+      // No Studio server the suite launches can spawn a Cloudflare Quick
+      // Tunnel: they are all pointed at a binary that does not exist, so
+      // startTunnel's refusal is the branch under test on every machine
+      // whether or not `npm run tunnel:install` has been run (#185). Listed
+      // first so a server that ever needs something else can override it.
+      CLOUDFLARED_BIN: MISSING_CLOUDFLARED_BIN,
       ...env,
       // Each server writes its dump to its own sub-dir so they don't clobber.
       ...(COVERAGE ? { NODE_V8_COVERAGE: `.coverage/e2e-v8/${name}` } : {}),
