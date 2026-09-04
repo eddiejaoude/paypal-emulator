@@ -63,6 +63,13 @@ function getInitials(email: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
+/**
+ * Latest activity across both lists.
+ *
+ * Safe against the read cap: both lists are newest-first, so the newest row
+ * is the one the cap keeps. "First seen" is the opposite case and comes from
+ * the store's aggregate instead (lib/sync-store.ts, getCustomerRecords).
+ */
 function getLastActive(
   customer: Awaited<ReturnType<typeof getCustomer>>,
 ): string | null {
@@ -103,26 +110,22 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   // record this page groups (lib/vault-store.ts).
   const savedMethods = await getVaultTokensForEmail(email);
 
-  const activeSubscriptions = customer.subscriptions.filter(
-    (s) => s.status === "ACTIVE",
-  );
-  const completedPayments = customer.payments.filter(
-    (p) => p.status === "COMPLETED",
-  );
+  const { totals } = customer;
+  const activePlanNames = customer.subscriptions
+    .filter((s) => s.status === "ACTIVE")
+    .map((s) => s.planName);
   const lastActive = getLastActive(customer);
   // Averages only make sense within one currency — use the largest one and
-  // divide by the completed payments in that same currency.
+  // divide by the completed payments in that same currency. Both figures are
+  // whole-history, so the average does not change with the read cap.
   const primarySpend = customer.spend[0];
-  const completedInPrimary = primarySpend
-    ? completedPayments.filter((p) => p.currency === primarySpend.currency)
-    : [];
+  const completedInPrimary = primarySpend?.completed ?? 0;
   const avgPayment =
-    primarySpend && completedInPrimary.length > 0
-      ? primarySpend.total / completedInPrimary.length
+    primarySpend && completedInPrimary > 0
+      ? primarySpend.total / completedInPrimary
       : 0;
 
   const initials = getInitials(email);
-  const activePlanNames = activeSubscriptions.map((s) => s.planName);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -149,7 +152,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             <h1 className="text-xl font-semibold text-zinc-50 break-all">
               {email}
             </h1>
-            {activeSubscriptions.length > 0 && <Badge status="ACTIVE" />}
+            {totals.activeSubscriptions > 0 && <Badge status="ACTIVE" />}
           </div>
 
           <p className="mt-1 text-sm text-zinc-400">
@@ -218,7 +221,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         <StatCard
           label="Total spend"
           value={fmtCurrencyList(customer.spend)}
-          sub={`${completedPayments.length} completed payment${completedPayments.length !== 1 ? "s" : ""}`}
+          sub={`${totals.completedPayments} completed payment${totals.completedPayments !== 1 ? "s" : ""}`}
         />
         <StatCard
           label="Avg. payment"
@@ -229,16 +232,16 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           }
           sub={
             customer.spend.length > 1
-              ? `across ${completedInPrimary.length} completed (${primarySpend?.currency})`
-              : `across ${completedInPrimary.length} completed`
+              ? `across ${completedInPrimary} completed (${primarySpend?.currency})`
+              : `across ${completedInPrimary} completed`
           }
         />
         <StatCard
           label="Subscriptions"
-          value={customer.subscriptions.length.toString()}
+          value={totals.subscriptions.toString()}
           sub={
-            activeSubscriptions.length > 0
-              ? `${activeSubscriptions.length} active · ${activePlanNames[0] ?? ""}`
+            totals.activeSubscriptions > 0
+              ? `${totals.activeSubscriptions} active · ${activePlanNames[0] ?? ""}`
               : "none active"
           }
         />
@@ -421,8 +424,12 @@ export default async function CustomerDetailPage({ params }: PageProps) {
             </table>
           </div>
           <div className="flex items-center justify-between border-t border-zinc-800 px-5 py-3">
+            {/* Named as a partial view only when it IS one, like the sync
+                history page — most customers fit inside the cap. */}
             <p className="text-xs text-zinc-400">
-              {customer.payments.length} payments
+              {totals.payments > customer.payments.length
+                ? `Showing the ${customer.payments.length} most recent of ${totals.payments} payments`
+                : `${totals.payments} payments`}
             </p>
             {customer.spend.length > 0 && (
               <p className="text-xs text-zinc-400">
@@ -621,10 +628,11 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           </div>
           <div className="border-t border-zinc-800 px-5 py-3">
             <p className="text-xs text-zinc-400">
-              {customer.subscriptions.length} subscription
-              {customer.subscriptions.length !== 1 ? "s" : ""}
-              {activeSubscriptions.length > 0 &&
-                ` · ${activeSubscriptions.length} active`}
+              {totals.subscriptions > customer.subscriptions.length
+                ? `Showing the ${customer.subscriptions.length} most recent of ${totals.subscriptions} subscriptions`
+                : `${totals.subscriptions} subscription${totals.subscriptions !== 1 ? "s" : ""}`}
+              {totals.activeSubscriptions > 0 &&
+                ` · ${totals.activeSubscriptions} active`}
             </p>
           </div>
         </div>

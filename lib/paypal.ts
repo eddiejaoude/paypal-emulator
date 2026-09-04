@@ -35,6 +35,7 @@ import type {
   DashboardStats,
   Customer,
   CurrencyTotal,
+  CustomerSpend,
 } from "@/types";
 import {
   mockPayments,
@@ -281,8 +282,8 @@ export const listSubscribers = cache(
 // ─── Customers ───────────────────────────────────────────────────────────────
 
 /** COMPLETED payment totals per currency, largest first — never cross-summed. */
-function spendByCurrency(payments: PaymentRecord[]): CurrencyTotal[] {
-  const totals = new Map<string, number>();
+function spendByCurrency(payments: PaymentRecord[]): CustomerSpend[] {
+  const totals = new Map<string, { total: number; completed: number }>();
   for (const p of payments) {
     if (p.amount <= 0) continue;
     // Completed money counts; partially refunded counts what was kept.
@@ -293,14 +294,20 @@ function spendByCurrency(payments: PaymentRecord[]): CurrencyTotal[] {
           ? p.amount - (p.refundedAmount ?? 0)
           : 0;
     if (kept <= 0) continue;
-    totals.set(p.currency, (totals.get(p.currency) ?? 0) + kept);
+    const entry = totals.get(p.currency) ?? { total: 0, completed: 0 };
+    entry.total += kept;
+    // Only COMPLETED rows are counted, so this is the same denominator the
+    // SQL aggregate produces for a synced customer.
+    if (p.status === "COMPLETED") entry.completed += 1;
+    totals.set(p.currency, entry);
   }
   // Rounded on the way out, exactly as the SQL aggregate is: this is the
   // same figure, computed over sample data instead of stored rows, and it
   // reaches the same customer profile.
-  return Array.from(totals, ([currency, total]) => ({
+  return Array.from(totals, ([currency, entry]) => ({
     currency,
-    total: roundMinorUnits(total),
+    total: roundMinorUnits(entry.total),
+    completed: entry.completed,
   })).sort((a, b) => b.total - a.total);
 }
 
@@ -377,19 +384,34 @@ export async function listCustomersPage(
   };
 }
 
+/**
+ * One customer's profile: recent payments and subscriptions, and the figures
+ * that describe their whole history.
+ *
+ * Post-sync the lists are capped and the figures are SQL aggregates over
+ * every stored row (lib/sync-store.ts, getCustomerRecords). Pre-sync the
+ * sample dataset is small enough to hold, so the same shape is derived from
+ * it in memory and nothing is ever truncated.
+ */
 export async function getCustomer(email: string): Promise<Customer | null> {
-  let customerPayments: PaymentRecord[];
-  let customerSubs: Subscriber[];
-
   if (await hasSyncedTransactions()) {
     const records = await getCustomerRecords(email);
-    customerPayments = records.payments;
-    customerSubs = records.subscribers;
-  } else {
-    const subscribers = await listSubscribers();
-    customerPayments = mockPayments.filter((p) => p.customer === email);
-    customerSubs = subscribers.filter((s) => s.email === email);
+    // No rows for this email at all — the same "no such customer" the mock
+    // branch reports. firstSeen is non-null whenever a row exists.
+    if (records.firstSeen === null) return null;
+    return {
+      email,
+      payments: records.payments,
+      subscriptions: records.subscribers,
+      spend: records.spend,
+      firstSeen: records.firstSeen,
+      totals: records.totals,
+    };
   }
+
+  const subscribers = await listSubscribers();
+  const customerPayments = mockPayments.filter((p) => p.customer === email);
+  const customerSubs = subscribers.filter((s) => s.email === email);
   if (customerPayments.length === 0 && customerSubs.length === 0) return null;
 
   const allDates = [
@@ -407,6 +429,15 @@ export async function getCustomer(email: string): Promise<Customer | null> {
     subscriptions: customerSubs,
     spend: spendByCurrency(customerPayments),
     firstSeen,
+    totals: {
+      payments: customerPayments.length,
+      completedPayments: customerPayments.filter(
+        (p) => p.status === "COMPLETED",
+      ).length,
+      subscriptions: customerSubs.length,
+      activeSubscriptions: customerSubs.filter((s) => s.status === "ACTIVE")
+        .length,
+    },
   };
 }
 

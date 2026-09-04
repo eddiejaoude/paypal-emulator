@@ -3,10 +3,11 @@
  * must READ a handful of rows.
  *
  * The store's own rule (app/api/studio/search/route.ts) is that nothing loads
- * a whole table to slice it, and three places broke it: the Overview read
+ * a whole table to slice it, and four places broke it: the Overview read
  * every payment and every event to render five of each, the sidebar activity
- * feed read three whole tables to render six items, and every event read
- * pulled 200 raw bodies plus headers to display none of them.
+ * feed read three whole tables to render six items, every event read pulled
+ * 200 raw bodies plus headers to display none of them, and the customer
+ * profile read a repeat buyer's entire payment and subscription history.
  *
  * These cases assert against the SQL that actually ran, not just the values
  * returned — a `.slice(0, 5)` over a full-table read would satisfy the row
@@ -100,19 +101,62 @@ function subscriber(n: number): Subscriber {
   };
 }
 
+// One repeat buyer, the case the customer profile has to survive: more
+// history than it lists, all of it older than the rows above so the
+// Overview's "newest five" are unaffected.
+const REPEAT_EMAIL = "repeat.buyer@example.com";
+const REPEAT_PAYMENTS = 6;
+const REPEAT_SUBSCRIPTIONS = 3;
+/** Smaller than either count, so both reads are genuinely truncated. */
+const REPEAT_LIMIT = 2;
+
+function repeatPayment(n: number): PaymentTransaction {
+  const id = `TXN-REPEAT-${String(n).padStart(2, "0")}`;
+  return {
+    kind: "transaction",
+    id,
+    transactionId: id,
+    status: "COMPLETED",
+    amount: 5,
+    currency: "USD",
+    customer: REPEAT_EMAIL,
+    createdAt: `2026-07-${String(n + 1).padStart(2, "0")}T00:00:00.000Z`,
+  };
+}
+
+// CANCELLED: a lapsed subscription still has to be listed and counted, and
+// leaving them out of the ACTIVE tallies keeps the per-plan case above exact.
+function repeatSubscriber(n: number): Subscriber {
+  return {
+    id: `I-REPEAT-${n}`,
+    planId: "P-REPEAT",
+    planName: "Repeat",
+    email: REPEAT_EMAIL,
+    status: "CANCELLED",
+    nextBillingDate: "—",
+    amount: 9,
+    currency: "USD",
+    createdAt: `2026-07-${String(n + 10).padStart(2, "0")}T02:00:00.000Z`,
+  };
+}
+
 beforeAll(async () => {
   // Imported here, not at the top: lib/db resolves its data directory at
   // module load, so it must not load before STUDIO_DATA_DIR is set.
   const store = await import("@/lib/sync-store");
   const events = await import("@/lib/webhook-store");
 
-  await store.replacePayments(
-    Array.from({ length: ROWS }, (_, n) => payment(n)),
-  );
+  await store.replacePayments([
+    ...Array.from({ length: ROWS }, (_, n) => payment(n)),
+    ...Array.from({ length: REPEAT_PAYMENTS }, (_, n) => repeatPayment(n)),
+  ]);
   await store.setSyncMeta("transactions", ROWS);
   for (let n = 0; n < ROWS; n += 1) {
     await events.addEvent(event(n));
     await store.upsertSubscriber(subscriber(n));
+  }
+  for (let n = 0; n < REPEAT_SUBSCRIPTIONS; n += 1) {
+    await store.upsertSubscriber(repeatSubscriber(n));
   }
   await store.setSyncMeta("webhook_events", ROWS);
 });
@@ -203,5 +247,69 @@ describe("per-plan subscriber counts come from SQL", () => {
     expect(reads).toHaveLength(1);
     expect(at(reads, 0).sql).toContain("GROUP BY plan_id");
     expect(at(reads, 0).sql).toContain("COUNT(*)");
+  });
+});
+
+describe("a customer's own history is bounded", () => {
+  it("caps both of the profile's list reads", async () => {
+    const store = await import("@/lib/sync-store");
+    executed = [];
+    await store.getCustomerRecords(REPEAT_EMAIL, REPEAT_LIMIT);
+
+    // Enumerated per table rather than per query: a new list read on this
+    // path fails here unless it carries the cap too.
+    for (const table of ["synced_transactions", "subscribers"]) {
+      const reads = queriesAgainst(table);
+      expect(reads.length).toBeGreaterThan(0);
+      for (const read of reads) {
+        // An aggregate answers with one row whatever the table holds; a read
+        // that returns ROWS has to name a limit.
+        if (read.sql.includes("COUNT(")) continue;
+        expect(read.sql).toContain("LIMIT ?");
+        expect(read.args).toEqual([REPEAT_EMAIL, REPEAT_LIMIT]);
+      }
+    }
+  });
+
+  it("lists the cap but counts the whole history", async () => {
+    const store = await import("@/lib/sync-store");
+    const records = await store.getCustomerRecords(REPEAT_EMAIL, REPEAT_LIMIT);
+
+    expect(records.payments).toHaveLength(REPEAT_LIMIT);
+    // Newest first, so the cap keeps the most recent rows.
+    expect(at(records.payments, 0).id).toBe("TXN-REPEAT-05");
+    expect(records.subscribers).toHaveLength(REPEAT_LIMIT);
+    expect(at(records.subscribers, 0).id).toBe("I-REPEAT-2");
+
+    // Every figure the profile shows spans all six payments, not the two it
+    // listed — 6 × $5, and a "first seen" the capped list does not contain.
+    expect(records.totals).toEqual({
+      payments: REPEAT_PAYMENTS,
+      completedPayments: REPEAT_PAYMENTS,
+      subscriptions: REPEAT_SUBSCRIPTIONS,
+      activeSubscriptions: 0,
+    });
+    expect(records.spend).toEqual([
+      { currency: "USD", total: 30, completed: REPEAT_PAYMENTS },
+    ]);
+    expect(records.firstSeen).toBe("2026-07-01T00:00:00.000Z");
+  });
+
+  it("bounds the subscription read to the profile's cap by default", async () => {
+    const store = await import("@/lib/sync-store");
+    executed = [];
+    const result = await store.getSubscribersByEmail(REPEAT_EMAIL);
+
+    expect(result.total).toBe(REPEAT_SUBSCRIPTIONS);
+    expect(result.active).toBe(0);
+    const lists = queriesAgainst("subscribers").filter(
+      (read) => !read.sql.includes("COUNT("),
+    );
+    expect(lists).toHaveLength(1);
+    expect(at(lists, 0).sql).toContain("LIMIT ?");
+    expect(at(lists, 0).args).toEqual([
+      REPEAT_EMAIL,
+      store.CUSTOMER_HISTORY_LIMIT,
+    ]);
   });
 });

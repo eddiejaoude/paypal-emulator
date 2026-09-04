@@ -469,12 +469,36 @@ export interface CurrencyTotal {
 // Customer — derived by joining payments + subscribers on email
 export interface Customer {
   email: string;
-  /** Orders and reporting transactions alike, newest first. */
+  /**
+   * Orders and reporting transactions alike, newest first — at most
+   * CUSTOMER_HISTORY_LIMIT rows (lib/sync-store.ts). `totals` describes the
+   * whole history, however much of it is listed here.
+   */
   payments: PaymentRecord[];
+  /** Newest first, capped the same way. */
   subscriptions: Subscriber[];
   /** COMPLETED payment totals, one entry per currency, largest first. */
-  spend: CurrencyTotal[];
+  spend: CustomerSpend[];
   firstSeen: string; // earliest createdAt across payments + subscriptions
+  totals: CustomerTotals;
+}
+
+/** Spend in one currency, with the payments behind it. */
+export interface CustomerSpend extends CurrencyTotal {
+  /** COMPLETED payments making up `total` — the denominator for an average. */
+  completed: number;
+}
+
+/**
+ * What the customer profile counts, counted over EVERY stored row rather
+ * than over the capped lists above: a figure that shrank with the read cap
+ * would be a wrong figure, not a smaller one.
+ */
+export interface CustomerTotals {
+  payments: number;
+  completedPayments: number;
+  subscriptions: number;
+  activeSubscriptions: number;
 }
 
 /**

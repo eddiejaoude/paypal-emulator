@@ -32,6 +32,8 @@ import type {
   SubscriptionOverrides,
   CurrencyBreakdown,
   CurrencyTotal,
+  CustomerSpend,
+  CustomerTotals,
 } from "@/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1131,17 +1133,61 @@ export async function getSubscribers(limit?: number): Promise<Subscriber[]> {
   return result.rows.map(rowToSubscriber);
 }
 
-/** One customer's subscriptions, newest first (uses idx_sub_email). */
+/**
+ * How many of one customer's rows the customer profile reads.
+ *
+ * That page is a recent history, not a ledger: it used to load every
+ * payment a repeat buyer had ever made in order to render a table
+ * (tests/unit/bounded-reads.test.ts). 50 is the Payments page's page size,
+ * and every figure the profile shows beside the two lists is counted in SQL
+ * so none of them shrinks with this cap.
+ */
+export const CUSTOMER_HISTORY_LIMIT = 50;
+
+/** One customer's subscriptions: a capped list, uncapped counts. */
+export interface SubscribersByEmail {
+  /** Newest first, at most `limit` rows. */
+  subscribers: Subscriber[];
+  /** Every subscription stored for the email, cap or no cap. */
+  total: number;
+  /** …of which ACTIVE. */
+  active: number;
+  /** Earliest created_at across them all, null when the email has none. */
+  firstSeen: string | null;
+}
+
+/**
+ * One customer's subscriptions, newest first (uses idx_sub_email).
+ *
+ * The counts come from their own aggregate rather than from the returned
+ * rows: `total` is what the profile has to say it is showing part of.
+ */
 export async function getSubscribersByEmail(
   email: string,
-): Promise<Subscriber[]> {
+  limit: number = CUSTOMER_HISTORY_LIMIT,
+): Promise<SubscribersByEmail> {
   const db = await getDb();
-  const result = await db.execute({
-    sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
-          WHERE email = ? ORDER BY created_at DESC`,
-    args: [email],
-  });
-  return result.rows.map(rowToSubscriber);
+  const [listResult, countResult] = await Promise.all([
+    db.execute({
+      sql: `SELECT ${SUBSCRIBER_COLUMNS} FROM subscribers
+            WHERE email = ? ORDER BY created_at DESC LIMIT ?`,
+      args: [email, limit],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS total,
+              COUNT(CASE WHEN status = 'ACTIVE' THEN 1 END) AS active,
+              MIN(created_at) AS first_seen
+            FROM subscribers WHERE email = ?`,
+      args: [email],
+    }),
+  ]);
+  const counts = countResult.rows[0];
+  return {
+    subscribers: listResult.rows.map(rowToSubscriber),
+    total: Number(counts?.total ?? 0),
+    active: Number(counts?.active ?? 0),
+    firstSeen: counts?.first_seen == null ? null : String(counts.first_seen),
+  };
 }
 
 /** Look up a single subscriber by subscription id, or null. */
@@ -1480,21 +1526,91 @@ export async function getCustomerSummariesPage(
   return Array.from(summaries.values());
 }
 
-/** All of one customer's payments and subscriptions, newest first. */
-export async function getCustomerRecords(email: string): Promise<{
+/** One customer's records: capped lists, uncapped figures. */
+export interface CustomerRecords {
+  /** Newest first, at most `limit` rows. */
   payments: PaymentRecord[];
+  /** Newest first, capped the same way. */
   subscribers: Subscriber[];
-}> {
+  /** COMPLETED spend per currency, largest first. */
+  spend: CustomerSpend[];
+  totals: CustomerTotals;
+  /** Earliest activity across both tables, null when the email is unknown. */
+  firstSeen: string | null;
+}
+
+/**
+ * One customer's recent payments and subscriptions, newest first, plus the
+ * figures their profile displays.
+ *
+ * Both lists stop at `limit`; every count and total beside them is an
+ * aggregate over ALL of that customer's rows. That split is the Payments
+ * page's (a page of rows, getPaymentAggregates() for the numbers) and it is
+ * what lets the profile cap the read without lying about the history —
+ * "first seen" especially, which is the OLDEST row and therefore the one a
+ * newest-first cap drops first.
+ *
+ * Spend counts what the customer actually paid, matching
+ * getCustomerSummariesPage: completed money in full, partially refunded
+ * money net of the refund.
+ */
+export async function getCustomerRecords(
+  email: string,
+  limit: number = CUSTOMER_HISTORY_LIMIT,
+): Promise<CustomerRecords> {
   const db = await getDb();
-  const [paymentResult, subscribers] = await Promise.all([
+  const [paymentResult, totalsResult, subscribers] = await Promise.all([
     db.execute({
       sql: `SELECT ${PAYMENT_COLUMNS} FROM synced_transactions
-            WHERE customer = ? ORDER BY created_at DESC, row_key DESC`,
+            WHERE customer = ? ORDER BY created_at DESC, row_key DESC LIMIT ?`,
+      args: [email, limit],
+    }),
+    db.execute({
+      sql: `SELECT currency,
+              COUNT(*) AS payments,
+              COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN 1 END) AS completed,
+              ROUND(COALESCE(SUM(CASE WHEN amount > 0 AND status = 'COMPLETED' THEN amount
+                                WHEN amount > 0 AND status = 'PARTIALLY_REFUNDED' THEN amount - refunded_amount END), 0), 2) AS spend,
+              MIN(created_at) AS first_seen
+            FROM synced_transactions WHERE customer = ?
+            GROUP BY currency`,
       args: [email],
     }),
-    getSubscribersByEmail(email),
+    getSubscribersByEmail(email, limit),
   ]);
-  return { payments: paymentResult.rows.map(rowToPayment), subscribers };
+
+  const spend: CustomerSpend[] = [];
+  let payments = 0;
+  let completedPayments = 0;
+  let firstSeen = subscribers.firstSeen;
+  for (const row of totalsResult.rows) {
+    const completed = Number(row.completed ?? 0);
+    const total = Number(row.spend ?? 0);
+    payments += Number(row.payments ?? 0);
+    completedPayments += completed;
+    // A currency the customer only ever had refunded in contributes no
+    // spend row, exactly as the Customers list treats it.
+    if (total > 0)
+      spend.push({ currency: String(row.currency), total, completed });
+    const seen = row.first_seen == null ? null : String(row.first_seen);
+    if (seen !== null && (firstSeen === null || seen < firstSeen)) {
+      firstSeen = seen;
+    }
+  }
+  spend.sort((a, b) => b.total - a.total);
+
+  return {
+    payments: paymentResult.rows.map(rowToPayment),
+    subscribers: subscribers.subscribers,
+    spend,
+    totals: {
+      payments,
+      completedPayments,
+      subscriptions: subscribers.total,
+      activeSubscriptions: subscribers.active,
+    },
+    firstSeen,
+  };
 }
 
 // ─── Sync run history ─────────────────────────────────────────────────────────
