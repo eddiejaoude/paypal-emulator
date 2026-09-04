@@ -1,36 +1,18 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { applyCatalogAction } from "@/app/actions/catalog";
 import { catalogApplyLabel, catalogTargetLabel } from "@/lib/catalog/present";
 import type { CatalogStatus } from "@/lib/catalog/view";
 import type { StudioMode } from "@/lib/env";
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { useHydrated } from "@/lib/use-hydrated";
 
 interface Props {
   status: CatalogStatus;
   /** The mode Studio is in — Apply targets it, so the copy names it. */
   mode: StudioMode;
-}
-
-/** Subscribing to nothing: this "store" only ever answers its snapshot. */
-const noSubscribe = () => () => {};
-
-/**
- * Whether React has taken this tree over. Apply renders enabled straight from
- * the server, so nothing about the button says whether its onClick exists yet
- * — and a click that lands first is silently swallowed. Read as an external
- * store, the same way `usePrefersReducedMotion` reads the browser's own state:
- * the server snapshot is `false`, and the client snapshot flips to `true` once
- * hydration has run, with no setState-in-an-effect.
- */
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    noSubscribe,
-    () => true,
-    () => false,
-  );
 }
 
 /**
