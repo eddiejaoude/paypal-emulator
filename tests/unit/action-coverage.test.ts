@@ -21,9 +21,13 @@ import { at } from "../support/at";
  * deleted action leaves no stale claim behind.
  */
 
+/**
+ * Every Server Action lives in app/actions — the Settings reset was the last
+ * one beside its route, and #182 moved it here. `finds the server actions to
+ * check` below pins two known files, so a scan that stopped matching cannot
+ * make the rest of this file pass vacuously.
+ */
 const ACTION_DIRS = ["app/actions"];
-/** Server-action files that live beside their route rather than in app/actions. */
-const ACTION_FILES = ["app/dashboard/settings/actions.ts"];
 const E2E_DIR = "e2e";
 
 /** `export async function name(` / `export function name(` — no other form. */
@@ -32,14 +36,11 @@ const ACTION_TAG = /@action\s+(\w+)/g;
 
 function serverActionExports(): Map<string, string> {
   const byName = new Map<string, string>();
-  const files = [
-    ...ACTION_DIRS.flatMap((dir) =>
-      readdirSync(dir)
-        .filter((f) => f.endsWith(".ts"))
-        .map((f) => join(dir, f)),
-    ),
-    ...ACTION_FILES,
-  ];
+  const files = ACTION_DIRS.flatMap((dir) =>
+    readdirSync(dir)
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => join(dir, f)),
+  );
 
   for (const file of files) {
     const source = readFileSync(file, "utf8");
@@ -75,9 +76,7 @@ describe("Server action e2e coverage", () => {
     // A regex that stopped matching would make every assertion below vacuous.
     expect(exports.size).toBeGreaterThan(30);
     expect(exports.get("syncAll")).toBe("app/actions/sync.ts");
-    expect(exports.get("resetAllData")).toBe(
-      "app/dashboard/settings/actions.ts",
-    );
+    expect(exports.get("resetAllData")).toBe("app/actions/reset.ts");
   });
 
   it("has a spec claiming every server action", () => {

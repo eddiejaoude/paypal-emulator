@@ -130,13 +130,13 @@ describe("assertLocalRequest", () => {
 
 describe("resetAllData", () => {
   it("wipes the store for this machine's own request", async () => {
-    const { resetAllData } = await import("@/app/dashboard/settings/actions");
+    const { resetAllData } = await import("@/app/actions/reset");
     await expect(resetAllData()).resolves.toBeUndefined();
     expect(resetAllStudioData).toHaveBeenCalledTimes(1);
   });
 
   it("deletes nothing for a request from off this machine", async () => {
-    const { resetAllData } = await import("@/app/dashboard/settings/actions");
+    const { resetAllData } = await import("@/app/actions/reset");
     for (const host of REMOTE_HOSTS) {
       requestHeaders = { host };
       await expect(resetAllData()).rejects.toThrow(/localhost/);
