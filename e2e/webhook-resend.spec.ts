@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import { type APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_PORT, SINK_URL } from "./support/ports";
+import { at } from "@/tests/support/at";
 
 /**
  * The enabled half of the webhook drawer's retry (#73 §2.7.1), the simulator's
@@ -129,7 +130,7 @@ test.describe("Retry forward", () => {
     expect(settled).toHaveLength(2);
     // The re-forward is the SAME payload, byte for byte — a re-serialised
     // body would break the developer's signature check.
-    expect(settled[1].body).toBe(settled[0].body);
+    expect(at(settled, 1).body).toBe(at(settled, 0).body);
   });
 });
 
@@ -233,11 +234,11 @@ test.describe("Unhappy delivery", () => {
     // The SAME id twice — that is what makes it a duplicate rather than two
     // events, and what a handler's de-duplication has to key on.
     const pair = (await bodiesFor(request, EVENT)).slice(-2);
-    expect(pair[0].id).toBe(pair[1].id);
+    expect(at(pair, 0).id).toBe(at(pair, 1).id);
 
     // And the feed shows ONE event carrying two attempts, not two events.
     await page.goto(
-      `/dashboard/webhooks?event=${encodeURIComponent(pair[0].id)}`,
+      `/dashboard/webhooks?event=${encodeURIComponent(at(pair, 0).id)}`,
     );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();

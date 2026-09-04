@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
+import { at } from "@/tests/support/at";
 
 /**
  * The development-only bypass, switched on for real.
@@ -105,11 +106,11 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
 
     await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
       "failed",
     );
     // The handler can still refuse it on its own terms.
-    expect(delivered[0].headers["x-studio-forward-override"]).toBe(
+    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
       "signature-failed",
     );
   });

@@ -2,6 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { createOrder } from "./support/api";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import type { Locator, Page } from "@playwright/test";
+import { at } from "@/tests/support/at";
 
 /**
  * The dashboard on narrow viewports (#3).
@@ -121,7 +122,7 @@ test.describe("Dashboard on a phone", () => {
     // Tab from the last focusable inside the panel cycles back to the first.
     await drawer(page).evaluate((panel, selector) => {
       const focusables = panel.querySelectorAll<HTMLElement>(selector);
-      focusables[focusables.length - 1].focus();
+      at(focusables, focusables.length - 1).focus();
     }, FOCUSABLES);
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
@@ -129,7 +130,7 @@ test.describe("Dashboard on a phone", () => {
     // …and Shift+Tab off the first wraps to the last.
     const lastLabel = await drawer(page).evaluate((panel, selector) => {
       const focusables = panel.querySelectorAll<HTMLElement>(selector);
-      return focusables[focusables.length - 1].textContent?.trim() ?? "";
+      return at(focusables, focusables.length - 1).textContent?.trim() ?? "";
     }, FOCUSABLES);
     await close.focus();
     await page.keyboard.press("Shift+Tab");

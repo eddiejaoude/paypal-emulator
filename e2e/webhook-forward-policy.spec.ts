@@ -19,6 +19,7 @@ import {
   createOrder,
 } from "./support/api";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * The fail-closed forward policy — Studio's promise that a delivery it could
@@ -239,11 +240,13 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
       "studio-signed",
     );
     // No bypass involved, so no override marker.
-    expect(delivered[0].headers["x-studio-forward-override"]).toBe(undefined);
+    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
+      undefined,
+    );
   });
 
   test("a cross-origin delivery is refused, even with a valid signature", async ({

@@ -9,6 +9,7 @@ import {
   createSubscription,
 } from "./support/api";
 import { SAMPLE_PLANS, SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -132,7 +133,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     const body = (await activateActive.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(body.details[0].issue).toBe("SUBSCRIPTION_STATUS_INVALID");
+    expect(at(body.details, 0).issue).toBe("SUBSCRIPTION_STATUS_INVALID");
 
     // Cancellation is terminal — nothing works afterwards
     await request.post(`${MOCK}/v1/billing/subscriptions/${id}/cancel`, {
@@ -226,7 +227,9 @@ test.describe("Emulator subscription lifecycle API", () => {
       );
       expect(res.status(), action).toBe(422);
       const body = (await res.json()) as { details: Array<{ issue: string }> };
-      expect(body.details[0].issue, action).toBe("SUBSCRIPTION_STATUS_INVALID");
+      expect(at(body.details, 0).issue, action).toBe(
+        "SUBSCRIPTION_STATUS_INVALID",
+      );
     }
 
     // Cancel works: a merchant can cancel a subscription the buyer approved
@@ -633,8 +636,8 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
       transactions: Array<{ status: string; amount_with_breakdown: unknown }>;
     };
     expect(history.total_items).toBe(1);
-    expect(history.transactions[0].status).toBe("COMPLETED");
-    expect(history.transactions[0].amount_with_breakdown).toBeTruthy();
+    expect(at(history.transactions, 0).status).toBe("COMPLETED");
+    expect(at(history.transactions, 0).amount_with_breakdown).toBeTruthy();
 
     // Nothing left owed, so a second capture is refused the way PayPal does.
     const again = await request.post(
@@ -652,7 +655,7 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     const refused = (await again.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(refused.details[0].issue).toBe("ZERO_OUTSTANDING_BALANCE");
+    expect(at(refused.details, 0).issue).toBe("ZERO_OUTSTANDING_BALANCE");
   });
 
   test("the transaction list needs its window, and 404s an unknown subscription", async ({

@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * The Webhooks page.
@@ -81,8 +82,8 @@ test.describe("Webhooks page", () => {
         trs.map((tr) => {
           const cells = tr.querySelectorAll("td");
           const timestamp = document.createRange();
-          timestamp.selectNodeContents(cells[4]);
-          const resourceId = cells[1].firstElementChild as HTMLElement;
+          timestamp.selectNodeContents(at(cells, 4));
+          const resourceId = at(cells, 1).firstElementChild as HTMLElement;
           const style = getComputedStyle(resourceId);
           return {
             height: Math.round(tr.getBoundingClientRect().height),

@@ -52,48 +52,34 @@ const FETCH_BLOCKED_PORTS = new Set([
   6667, 6668, 6669, 6679, 6697, 10080,
 ]);
 
-/** `count` usable ports, descending from `from` inclusive. */
-function descendingUsablePorts(from: number, count: number): number[] {
-  const ports: number[] = [];
-  for (let port = from; ports.length < count; port--) {
-    if (!FETCH_BLOCKED_PORTS.has(port)) ports.push(port);
+/**
+ * The `offset`-th usable port at or below BASE_PORT — offset 0 IS BASE_PORT.
+ * That is what "BASE-9" above names: the ninth usable port, which is not
+ * BASE_PORT - 9 when a blocked port falls in between.
+ */
+function usablePort(offset: number): number {
+  let remaining = offset;
+  for (let port = BASE_PORT; ; port--) {
+    if (FETCH_BLOCKED_PORTS.has(port)) continue;
+    if (remaining === 0) return port;
+    remaining--;
   }
-  return ports;
 }
 
-const [
-  ,
-  switchPort,
-  forwardPort,
-  bypassPort,
-  sinkPort,
-  tunnelPort,
-  fakePayPalPort,
-  liveRefusedPort,
-  sandboxPort,
-  sandboxFakePayPalPort,
-  destructivePort,
-  surfacesPort,
-  visualPort,
-  cassetteRecordPort,
-  cassetteReplayPort,
-  deadForwardPort,
-] = descendingUsablePorts(BASE_PORT, 16);
-
-export const SWITCH_PORT = switchPort;
-export const FORWARD_PORT = forwardPort;
-export const BYPASS_PORT = bypassPort;
-export const SINK_PORT = sinkPort;
-export const TUNNEL_PORT = tunnelPort;
-export const FAKE_PAYPAL_PORT = fakePayPalPort;
-export const LIVE_REFUSED_PORT = liveRefusedPort;
-export const SANDBOX_PORT = sandboxPort;
-export const SANDBOX_FAKE_PAYPAL_PORT = sandboxFakePayPalPort;
-export const DESTRUCTIVE_PORT = destructivePort;
-export const SURFACES_PORT = surfacesPort;
-export const VISUAL_PORT = visualPort;
-export const CASSETTE_RECORD_PORT = cassetteRecordPort;
-export const CASSETTE_REPLAY_PORT = cassetteReplayPort;
+export const SWITCH_PORT = usablePort(1);
+export const FORWARD_PORT = usablePort(2);
+export const BYPASS_PORT = usablePort(3);
+export const SINK_PORT = usablePort(4);
+export const TUNNEL_PORT = usablePort(5);
+export const FAKE_PAYPAL_PORT = usablePort(6);
+export const LIVE_REFUSED_PORT = usablePort(7);
+export const SANDBOX_PORT = usablePort(8);
+export const SANDBOX_FAKE_PAYPAL_PORT = usablePort(9);
+export const DESTRUCTIVE_PORT = usablePort(10);
+export const SURFACES_PORT = usablePort(11);
+export const VISUAL_PORT = usablePort(12);
+export const CASSETTE_RECORD_PORT = usablePort(13);
+export const CASSETTE_REPLAY_PORT = usablePort(14);
 
 /** Base URL of the sink; its inbox is readable at `${SINK_URL}/_received`. */
 export const SINK_URL = `http://127.0.0.1:${SINK_PORT}`;
@@ -112,5 +98,5 @@ export const SANDBOX_FAKE_PAYPAL_URL = `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_P
  * "unreachable" verdict comes from a refused connection rather than from a
  * URL `fetch` declined to dial.
  */
-export const DEAD_FORWARD_PORT = deadForwardPort;
+export const DEAD_FORWARD_PORT = usablePort(15);
 export const DEAD_FORWARD_URL = `http://127.0.0.1:${DEAD_FORWARD_PORT}/hook`;

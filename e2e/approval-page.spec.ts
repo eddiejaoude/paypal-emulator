@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, createOrder, createSubscription } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * The buyer approval interstitial: browsers opening an order's approve link
@@ -98,7 +99,7 @@ test.describe("Buyer approval page", () => {
     const body = (await capture.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(body.details[0].issue).toBe("ORDER_NOT_APPROVED");
+    expect(at(body.details, 0).issue).toBe("ORDER_NOT_APPROVED");
   });
 
   test("without application_context the page settles into explanatory states", async ({
