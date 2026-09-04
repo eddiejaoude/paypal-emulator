@@ -161,10 +161,14 @@ test.describe("Accessibility", () => {
     const palette = page.getByRole("dialog", {
       name: "Search pages, actions, and records",
     });
-    await expect(async () => {
-      await page.keyboard.press("ControlOrMeta+k");
-      await expect(palette).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
+    // No retry: the header's trigger reports when the ⌘K chord is live, so
+    // one press is enough (#135).
+    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+      "data-hydrated",
+      "true",
+    );
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the ⌘K command palette");
   });
 });

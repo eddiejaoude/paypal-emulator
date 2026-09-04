@@ -28,9 +28,15 @@ const CLOUDFLARED_INSTALLED = existsSync(bin);
 
 /** Open the palette with ⌘K and wait for its dialog. */
 async function openPalette(page: Page) {
-  // Wait for the header's trigger so the ⌘K keydown listener is mounted before
-  // we press it — on a fresh navigation the shortcut can beat the mount.
-  await expect(page.getByRole("button", { name: /Search/ })).toBeVisible();
+  // `data-hydrated` on the header's trigger is the ⌘K chord's own report that
+  // its window keydown listener is installed (#135, the same answer #121 gave
+  // for the catalog Apply button): press before that and the keystroke is
+  // swallowed with no trace, which is how a cold CI runner flaked this spec.
+  // It guards the trigger's click path too — same commit, same attribute.
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
   await page.keyboard.press("Meta+k");
   const dialog = page.getByRole("dialog", {
     name: "Search pages, actions, and records",
@@ -57,12 +63,16 @@ test.describe("Command palette", () => {
 
   test("a record result navigates to its detail", async ({ page, request }) => {
     // Take a real record from the same index the palette loads, so the test
-    // never hardcodes sample ids that a reseed could change.
+    // never hardcodes sample ids that a reseed could change. An order, not a
+    // Transaction Search row: a transaction's row key hashes its initiation
+    // date (lib/payment-key.ts) and the sample rows date themselves relative
+    // to now, so their keys — and the query that would find them — differ
+    // between this fetch and the palette's own moments later.
     const index = (await (
       await request.get("/api/studio/search")
     ).json()) as Array<{ type: string; id: string; href: string }>;
-    const payment = index.find((r) =>
-      r.href.startsWith("/dashboard/payments/"),
+    const payment = index.find(
+      (r) => r.type === "order" && r.href.startsWith("/dashboard/payments/"),
     );
     expect(payment, "sample data has a payment to open").toBeTruthy();
 
