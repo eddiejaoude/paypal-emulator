@@ -39,6 +39,7 @@ import { emitWebhook } from "@/lib/emulator/events";
 import { lastRecordedSale, nextSaleSequence } from "@/lib/emulator/sales";
 import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
+import { nowIso } from "@/lib/now";
 
 export type SubscriberActionResult = ActionResult<{
   /**
@@ -424,10 +425,7 @@ export async function endTrialNow(
   }
 
   try {
-    const nextBilling = await advanceByPlanInterval(
-      sub.planId,
-      new Date().toISOString(),
-    );
+    const nextBilling = await advanceByPlanInterval(sub.planId, nowIso());
     await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
     await setSubscriberTrialEnd(sub.id, null);
 
@@ -533,10 +531,7 @@ export async function startBillingNow(
   const { sub } = checked;
 
   try {
-    const nextBilling = await advanceByPlanInterval(
-      sub.planId,
-      new Date().toISOString(),
-    );
+    const nextBilling = await advanceByPlanInterval(sub.planId, nowIso());
     await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
       id: sub.id,

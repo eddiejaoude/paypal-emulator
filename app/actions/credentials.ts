@@ -33,6 +33,7 @@ import {
   OFFLINE_CLIENT_SECRET,
 } from "@/lib/paypal-api";
 import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
+import { nowIso } from "@/lib/now";
 
 /**
  * What the credential test reports. `explanation` is the plain-language
@@ -166,7 +167,7 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     },
     requestBody: redacted.requestBody,
     responseBody: redacted.responseBody,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
   }).catch(() => undefined);
 
   // The Settings page reads both the profile list and the recorded exchanges,

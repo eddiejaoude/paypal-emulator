@@ -38,7 +38,6 @@ import {
   buildSubscriptionTransaction,
   buildSubscriptionTransactions,
   notFound,
-  nowIso,
   randomId,
   selfLink,
   unprocessable,
@@ -47,6 +46,7 @@ import {
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionOverrides } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * The statuses each endpoint PayPal guards by status accepts, in PayPal's own

@@ -56,7 +56,6 @@ import {
   debugId,
   disputeStateFor,
   notFound,
-  nowIso,
   refundIdFor,
   selfLink,
   unprocessable,
@@ -74,6 +73,7 @@ import type {
   DisputeStage,
   DisputeStatus,
 } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * PayPal's offer types. `REPLACEMENT_WITHOUT_REFUND` moves no money and is

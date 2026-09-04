@@ -75,6 +75,7 @@ import type {
   SubscriptionOverrides,
   VaultToken,
 } from "@/types";
+import { nowIso } from "@/lib/now";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
 
@@ -198,7 +199,7 @@ export function buildResourcePayload(
   const amount = resource?.amount ?? 10;
   const currency = resource?.currency ?? "USD";
   const customer = resource?.customer ?? "buyer@personal.example.com";
-  const now = new Date().toISOString();
+  const now = nowIso();
 
   // ── Subscription events ──────────────────────────────────────────────────
   if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
@@ -599,7 +600,7 @@ export function buildWebhookEnvelope(
     eventType,
     resourceType,
     resource: payload,
-    createTime: new Date().toISOString(),
+    createTime: nowIso(),
     summary: `${eventType} — mock event from PayPal Studio`,
   });
 }
@@ -671,7 +672,7 @@ export async function applyLifecycleTransition(
         nextBillingDate,
         amount: resource.amount ?? 0,
         currency: resource.currency ?? "USD",
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso(),
       };
       await upsertSubscriber(sub);
       return;
@@ -785,7 +786,7 @@ async function deliverOnce(
   envelope: WebhookEnvelope,
   stored: boolean,
 ): Promise<DeliveryOutcome> {
-  const now = new Date().toISOString();
+  const now = nowIso();
   // The signature covers the exact body string that goes over the wire.
   const rawBody = JSON.stringify(envelope);
   const { headers, result } = await postSignedDelivery(
@@ -890,7 +891,7 @@ export async function resendWebhookDelivery(
     forwardUrl,
     eventId,
     rawBody,
-    new Date().toISOString(),
+    nowIso(),
   );
   await addAttempt(eventId, result.attempt).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
@@ -922,7 +923,7 @@ export async function emitWebhook(
     return deliverWebhookToApp(forwardUrl, envelope);
   }
 
-  const now = new Date().toISOString();
+  const now = nowIso();
   const rawBody = JSON.stringify(envelope);
   const studioEvent: ReceivedEvent = {
     id: envelope.id,

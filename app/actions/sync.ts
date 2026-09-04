@@ -42,6 +42,7 @@ import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { forcedOfflineByEnv, getEnvironment } from "@/lib/env";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
+import { nowIso } from "@/lib/now";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -91,7 +92,7 @@ function liveEscalationBlocked(currentSource: string | null): string | null {
  */
 export async function syncAll(): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
-  const startedAt = new Date().toISOString();
+  const startedAt = nowIso();
 
   // No reachable PayPal account (no credentials) → reload the sample dataset
   // and stay offline. "Sync" here just refreshes the samples: webhook
@@ -152,7 +153,7 @@ export async function syncAll(): Promise<SyncResult> {
     await addSyncRun({
       id: runId,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt: nowIso(),
       success: true,
       error: null,
       counts,
@@ -172,7 +173,7 @@ export async function syncAll(): Promise<SyncResult> {
     await addSyncRun({
       id: runId,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt: nowIso(),
       success: false,
       error,
       counts: {},
@@ -191,7 +192,7 @@ export async function syncAll(): Promise<SyncResult> {
  */
 export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
-  const startedAt = new Date().toISOString();
+  const startedAt = nowIso();
 
   // No credentials → just refresh the offline samples.
   if (forcedOfflineByEnv()) {
@@ -226,7 +227,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await addSyncRun({
           id: runId,
           startedAt,
-          finishedAt: new Date().toISOString(),
+          finishedAt: nowIso(),
           success: true,
           error: null,
           counts,
@@ -245,7 +246,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await addSyncRun({
           id: runId,
           startedAt,
-          finishedAt: new Date().toISOString(),
+          finishedAt: nowIso(),
           success: true,
           error: null,
           counts: { plans: items.length },
@@ -264,7 +265,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await addSyncRun({
           id: runId,
           startedAt,
-          finishedAt: new Date().toISOString(),
+          finishedAt: nowIso(),
           success: true,
           error: null,
           counts: { webhook_endpoints: items.length },
@@ -279,7 +280,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
         await addSyncRun({
           id: runId,
           startedAt,
-          finishedAt: new Date().toISOString(),
+          finishedAt: nowIso(),
           success: true,
           error: null,
           counts: { webhook_events: items.length },
@@ -301,7 +302,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
     await addSyncRun({
       id: runId,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt: nowIso(),
       success: false,
       error,
       counts: { [type]: 0 } as Partial<Record<SyncDataType, number>>,

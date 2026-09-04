@@ -31,6 +31,7 @@ import {
 } from "@/lib/emulator/handlers";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order, Subscriber } from "@/types";
+import { nowIso } from "@/lib/now";
 
 export interface JourneyStepResult {
   label: string;
@@ -90,7 +91,7 @@ async function approvedOrder(
     amount: parseFloat(amount),
     currency: "USD",
     customer,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
     intent,
   };
   await insertPayment(order);
@@ -154,7 +155,7 @@ async function subscriberLifecycle(log: StepLogger): Promise<void> {
       .slice(0, 10),
     amount: plan?.price ?? 29,
     currency: plan?.currency ?? "USD",
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
   };
 
   await upsertSubscriber(sub);

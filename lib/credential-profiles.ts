@@ -31,6 +31,7 @@ import "server-only";
 
 import { paypalClientId, paypalClientSecret } from "@/lib/env-flags";
 import { getConfig, setConfig } from "@/lib/state-store";
+import { nowIso } from "@/lib/now";
 
 /** The state-store key holding the profile list, as JSON. */
 const PROFILES_KEY = "credential_profiles";
@@ -231,7 +232,7 @@ export async function addCredentialProfile(input: {
     label,
     clientId,
     secret,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
   });
   await setConfig(PROFILES_KEY, JSON.stringify(profiles));
   return { id };

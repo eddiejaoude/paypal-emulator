@@ -10,7 +10,8 @@ import {
   oauthError,
   TOKEN_TTL_SECONDS,
 } from "@/lib/emulator/auth";
-import { nowIso, type EmulatorResponse, type Json } from "@/lib/emulator/wire";
+import { type EmulatorResponse, type Json } from "@/lib/emulator/wire";
+import { nowIso } from "@/lib/now";
 
 /**
  * The offline-only `expires_in` knob (see issueToken): a token that expires

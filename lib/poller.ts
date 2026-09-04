@@ -69,6 +69,7 @@ import {
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
+import { nowIso } from "@/lib/now";
 
 export interface PollerState {
   active: boolean;
@@ -298,7 +299,7 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
       // events exactly like pushed ones. Headers are stored on the event so
       // UI-driven retries re-forward the identical signed delivery.
       const transmissionId = `${POLL_TRANSMISSION_PREFIX}${envelope.id}`;
-      const transmissionTime = new Date().toISOString();
+      const transmissionTime = nowIso();
       const deliveryHeaders: Record<string, string> = {
         "content-type": "application/json",
         "paypal-transmission-id": transmissionId,
@@ -325,7 +326,7 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
       const event: ReceivedEvent = {
         id: envelope.id,
         type: envelope.eventType,
-        receivedAt: new Date().toISOString(),
+        receivedAt: nowIso(),
         headers: deliveryHeaders,
         rawBody,
         forwarded: false,
@@ -386,13 +387,13 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
       // which dedup absorbs — never a delivery.
     }
 
-    g.state.lastPollAt = new Date().toISOString();
+    g.state.lastPollAt = nowIso();
     g.state.lastError = null;
     g.state.consecutiveFailures = 0;
     g.state.backoffMs = 0;
   } catch (err) {
     if (generation !== g.generation) return;
-    g.state.lastPollAt = new Date().toISOString();
+    g.state.lastPollAt = nowIso();
     g.state.lastError =
       err instanceof Error ? err.message : "Polling PayPal failed";
     // Keep polling, but slower every time: a sustained 429 or outage

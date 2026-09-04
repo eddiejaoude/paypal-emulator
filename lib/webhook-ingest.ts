@@ -38,6 +38,7 @@ import {
 } from "@/lib/emulator/signature";
 import { EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { jsonError } from "@/lib/api-error";
+import { nowIso } from "@/lib/now";
 
 /**
  * PayPal Studio webhook proxy.
@@ -538,7 +539,7 @@ export async function handleDelivery(
   const event: ReceivedEvent = {
     id: transmissionId,
     type: eventType,
-    receivedAt: new Date().toISOString(),
+    receivedAt: nowIso(),
     headers,
     rawBody,
     forwarded: false,

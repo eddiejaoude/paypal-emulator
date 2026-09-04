@@ -9,6 +9,7 @@ import type {
   InvoicePayment,
   InvoiceStatus,
 } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * Invoice store — offline-emulated Invoicing v2 records.
@@ -174,7 +175,7 @@ export async function setInvoiceStatus(
   const db = await getDb();
   await db.execute({
     sql: `UPDATE invoices SET status = ?, updated_at = ? WHERE id = ?`,
-    args: [status, new Date().toISOString(), id],
+    args: [status, nowIso(), id],
   });
 }
 
@@ -197,7 +198,7 @@ export async function recordInvoicePayment(
     Math.round(payments.reduce((sum, p) => sum + p.amount, 0) * 100) / 100;
   const status: InvoiceStatus =
     paidAmount >= invoice.amount ? "PAID" : "PARTIALLY_PAID";
-  const updatedAt = new Date().toISOString();
+  const updatedAt = nowIso();
 
   const db = await getDb();
   await db.execute({

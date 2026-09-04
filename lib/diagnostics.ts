@@ -36,6 +36,7 @@ import { getApiLogs, type ApiLogEntry } from "@/lib/api-log-store";
 import { getEvents, type ReceivedEventSummary } from "@/lib/webhook-store";
 import pkg from "@/package.json";
 import type { HealthCheck, HealthStatus } from "@/types";
+import { nowIso } from "@/lib/now";
 
 // ─── Retention limits ────────────────────────────────────────────────────────
 //
@@ -397,7 +398,7 @@ export async function collectDiagnostics(): Promise<DiagnosticBundle> {
     ]);
 
   return redactBundle({
-    generatedAt: new Date().toISOString(),
+    generatedAt: nowIso(),
     version: pkg.version,
     mode,
     environment: getRawEnvironmentSetting(),

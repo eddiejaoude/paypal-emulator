@@ -26,13 +26,13 @@ import {
   buildPlan,
   buildProduct,
   notFound,
-  nowIso,
   randomId,
   unprocessable,
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
 import type { BillingPlan, Product } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /** A stored plan in Subscriptions v1's wire shape, cycles included. */
 function planWire(plan: BillingPlan): Record<string, unknown> {

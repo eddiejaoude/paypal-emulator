@@ -9,6 +9,7 @@ import type {
   PayoutItem,
   PayoutItemStatus,
 } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * Payout store — offline-emulated Payouts v1 batches and their items.
@@ -276,7 +277,7 @@ export async function updatePayoutBatch(
       changes.status,
       changes.fees ?? null,
       changes.completedAt ?? null,
-      new Date().toISOString(),
+      nowIso(),
       id,
     ],
   });
@@ -303,7 +304,7 @@ export async function updatePayoutItem(
       changes.status,
       changes.transactionId ?? null,
       changes.errorName ?? null,
-      new Date().toISOString(),
+      nowIso(),
       id,
     ],
   });

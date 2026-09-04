@@ -11,9 +11,10 @@
 
 import { insertDispute } from "@/lib/dispute-store";
 import { emitWebhook } from "@/lib/emulator/events";
-import { captureIdFor, nowIso, randomId } from "@/lib/emulator/wire";
+import { captureIdFor, randomId } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Dispute, DisputeReason, Order } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /** Open a simulated dispute against a captured order and fire the webhook. */
 export async function openDisputeForOrder(

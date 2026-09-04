@@ -20,7 +20,8 @@
  */
 
 import { getPaymentAggregates } from "@/lib/sync-store";
-import { money, nowIso, type EmulatorResponse } from "@/lib/emulator/wire";
+import { money, type EmulatorResponse } from "@/lib/emulator/wire";
+import { nowIso } from "@/lib/now";
 
 /**
  * The currency a Studio with no payments at all reports a zero balance in.

@@ -63,10 +63,6 @@ export function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-export function nowIso(): string {
-  return new Date().toISOString();
-}
-
 const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 export function randomId(length: number): string {
