@@ -14,10 +14,10 @@ import type { Page } from "@playwright/test";
  * for why masking a timestamp cell cannot achieve that (a masked cell still
  * resizes its column, and everything to its right moves with it).
  *
- * Baselines are Linux PNGs, generated in the same
- * `mcr.microsoft.com/playwright` image CI uses — a screenshot compared across
- * platforms is comparing font rasterisers. CONTRIBUTING.md has the one-liner
- * that regenerates them.
+ * Baselines are macOS PNGs: GitHub Actions is disabled for this repository,
+ * so the suite runs on the maintainer's machine, and a screenshot compared
+ * across platforms is comparing font rasterisers. CONTRIBUTING.md has the
+ * command that regenerates them.
  *
  * What is deliberately NOT here: anything mid-animation or mid-fetch. Each
  * shot waits for the content it is about, and the toast host is empty on a
@@ -111,6 +111,14 @@ test.describe("Visual regression", () => {
     ).toHaveText("Test Lab");
     await settled(page);
 
-    await expect(page).toHaveScreenshot("test-lab.png", { fullPage: true });
+    // The target card prints the emulator's own URL, port included, and the
+    // port is E2E_PORT-derived — so a baseline taken on one port fails on
+    // another by exactly the digits that differ. Mask that one <code>: it is
+    // monospace, so the mask covers the same box whatever the digits are and
+    // nothing to its right moves.
+    await expect(page).toHaveScreenshot("test-lab.png", {
+      fullPage: true,
+      mask: [page.locator("code", { hasText: "/api/mock" })],
+    });
   });
 });
