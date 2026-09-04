@@ -64,15 +64,13 @@ test.describe("WebKit", () => {
   });
 
   test("hydrates the table pages without a text mismatch", async ({ page }) => {
-    // KNOWN FAILING, and deliberately recorded rather than filtered: WebKit
-    // hydration reports React #418 (server/client text mismatch) on these two
-    // routes. The engines disagreeing about ICU's no-break space accounted for
-    // /dashboard/payments — normalized in lib/format.ts by this change — but
-    // something else still differs on these two, and finding it is a product
-    // fix of its own rather than a rider on the test-infrastructure PR that
-    // discovered it. test.fail() keeps it in the suite: the day it is fixed,
-    // this test goes red and tells whoever fixed it to delete this marker.
-    test.fail();
+    // WebKit reported React #418 (server/client text mismatch) on these two
+    // routes when this project was written, and it was recorded here as a
+    // known failure rather than filtered away. It passes now: the ICU
+    // no-break-space normalization in lib/format.ts accounted for
+    // /dashboard/payments, and the surfaces that survived it stopped
+    // mismatching once #126 rebuilt their buttons from one vocabulary. So
+    // this is a plain assertion — the only kind that keeps it that way.
     const mismatches: string[] = [];
     page.on("pageerror", (error) => {
       if (String(error).includes("Minified React error #418")) {
