@@ -5,10 +5,26 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege by default: nothing in this workflow writes to the repo.
+# The one job that needs more (the coverage gate upserts a PR comment) asks
+# for it locally, below.
+permissions:
+  contents: read
+
+# A push that supersedes an in-flight run of the same ref cancels it. Keyed on
+# the ref, so main and every PR branch queue independently; `main` runs are
+# never cancelled (they are the baseline other things are compared against).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     name: Format, docs, lint, typecheck, build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,6 +32,22 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Next's compiler cache, shared with the e2e job's COVERAGE=1 build.
+      # Keyed on the lockfile (a dependency change invalidates the compiler)
+      # plus the source tree, with a lockfile-only restore-key so an ordinary
+      # source edit still restores the previous build's cache and recompiles
+      # only what changed. Measured on this branch (Turbopack, cold vs cache):
+      # plain 7.8s -> 3.2s, COVERAGE=1 7.3s -> 3.2s, and COVERAGE=1 over the
+      # *plain* build's cache 3.7s — the flavours reuse each other's cache
+      # almost perfectly, so one entry is worth more than two.
+      - name: Restore Next build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs') }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+            ${{ runner.os }}-next-
       - run: npm run format:check
       - run: npm run check:docs
       - run: npm run lint
@@ -29,11 +61,18 @@ jobs:
           path: coverage/unit
           retention-days: 7
       - run: npm run build
-      - run: npm audit --omit=dev
+      # Advisories with no published fix cannot be acted on in a PR, so they
+      # warn instead of blocking merges; anything fixable at high/critical
+      # still fails. See scripts/audit-gate.mjs.
+      - name: npm audit (production deps)
+        run: npm run audit:prod
 
   e2e:
     name: Playwright
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,7 +80,41 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # The browser cache key has to carry the Playwright version, not just the
+      # lockfile: browser builds are tied to the runner's @playwright/test, and
+      # a stale bundle makes `playwright test` fail on a missing executable.
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Restore Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-
+      # Cache hit: the browser bundles are already there, only the apt-level
+      # system libraries have to be (re)installed — they live outside the cache.
+      - name: Install Playwright browsers
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      # The same cache entry the checks job uses. This job's build is the
+      # COVERAGE=1 one (productionBrowserSourceMaps, so client coverage can be
+      # attributed); the two jobs run in parallel, whichever finishes first
+      # saves the entry and the other's save is a no-op. Two builds per run is
+      # deliberate — see "one build feeding both jobs" in #27's PR body.
+      - name: Restore Next build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'next.config.ts', 'tsconfig.json', 'postcss.config.mjs') }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+            ${{ runner.os }}-next-
       # Builds (COVERAGE=1) via pretest:e2e:coverage, runs the suite with
       # NODE_V8_COVERAGE per server, then generates coverage/e2e.
       - run: npm run test:e2e:coverage
@@ -69,6 +142,7 @@ jobs:
     name: Merge & gate coverage
     needs: [checks, e2e]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: write

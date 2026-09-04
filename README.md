@@ -266,6 +266,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 | `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`             |
 | `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                    |
 | `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs` |
+| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for |
 
 ---
 

@@ -1,0 +1,51 @@
+# Dependency updates. Weekly, grouped, and few: a wall of single-package PRs
+# gets ignored, and every one of these runs the full CI suite.
+#
+# The version-range policy the groups below encode lives in package.json under
+# the "//version-policy" key — `react`/`react-dom` are pinned exact and move in
+# lockstep, everything else floats on a caret with the lockfile as the pin.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # React and react-dom are exact-pinned and must never resolve to
+      # different versions: one PR bumps both or neither.
+      react:
+        patterns:
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+      # Next and its eslint config share a version line.
+      next:
+        patterns:
+          - next
+          - "@next/*"
+          - eslint-config-next
+      # Everything the product does not ship: one PR a week.
+      dev-dependencies:
+        dependency-type: development
+      # And one for the rest of the runtime dependencies.
+      production-dependencies:
+        dependency-type: production
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
+        patterns:
+          - "*"
