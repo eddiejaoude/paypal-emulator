@@ -75,6 +75,12 @@ const IDEMPOTENCY_TTL_MS = 6 * 60 * 60 * 1000;
 interface CachedResponse {
   status: number;
   body: unknown;
+  /**
+   * The headers the handler declared, which decide how the body goes out:
+   * a replayed QR code has to come back as the same `image/png` bytes, not
+   * as a JSON serialisation of a Uint8Array.
+   */
+  headers?: Record<string, string>;
   /** When the original response was cached, for the six-hour window. */
   storedAt: number;
 }
@@ -343,6 +349,45 @@ async function readMultipartBody(req: Request): Promise<ParsedRequest> {
   return { body, documents };
 }
 
+/**
+ * One handler answer as an HTTP response.
+ *
+ * Four shapes reach this, and the handler's own `content-type` is what tells
+ * them apart:
+ *
+ *   • no body at all — the 204s of the subscription lifecycle, and the
+ *     redirect of the browser approve flow
+ *   • BYTES with a content-type — the invoice QR code's `image/png`, written
+ *     through untouched so `await res.arrayBuffer()` yields a real PNG
+ *   • TEXT with a content-type — the webhook signing certificate, which is
+ *     PEM that `await res.text()` has to yield verbatim for OpenSSL
+ *   • anything else — JSON, which is every other PayPal response
+ *
+ * Shared with the idempotent replay path, so a replay answers in the same
+ * shape as the original rather than in JSON.
+ */
+function respond(
+  status: number,
+  payload: unknown,
+  headers?: Record<string, string>,
+): Response {
+  if (status === 204 || (status >= 300 && status < 400)) {
+    return new NextResponse(null, { status, headers });
+  }
+  if (headers?.["content-type"]) {
+    if (payload instanceof Uint8Array) {
+      // Narrowing from `unknown` widens the buffer type to ArrayBufferLike;
+      // BodyInit wants a view over an ArrayBuffer, which these bytes are.
+      const bytes = payload as Uint8Array<ArrayBuffer>;
+      return new NextResponse(bytes, { status, headers });
+    }
+    if (typeof payload === "string") {
+      return new NextResponse(payload, { status, headers });
+    }
+  }
+  return NextResponse.json(payload, { status, headers });
+}
+
 async function handle(req: Request): Promise<Response> {
   // Before anything else, and before any body is read: refuse a drive-by.
   const crossOrigin = forbiddenOrigin(req, "emulator");
@@ -386,17 +431,13 @@ async function handle(req: Request): Promise<Response> {
   if (idempotent && !unauthenticated) {
     const cached = cachedReplay(idempotencyKey(req.method, path, requestId));
     if (cached) {
-      const replayHeaders = { "x-studio-idempotent-replay": "1" };
-      // 204s carry no body — NextResponse.json would make them invalid.
-      if (cached.status === 204) {
-        return new NextResponse(null, { status: 204, headers: replayHeaders });
-      }
-      return NextResponse.json(cached.body, {
+      return respond(
         // A replayed create is a 200, not the original 201: nothing was
         // created this time. Every other status replays as itself.
-        status: cached.status === 201 ? 200 : cached.status,
-        headers: replayHeaders,
-      });
+        cached.status === 201 ? 200 : cached.status,
+        cached.body,
+        { ...cached.headers, "x-studio-idempotent-replay": "1" },
+      );
     }
   }
 
@@ -446,6 +487,7 @@ async function handle(req: Request): Promise<Response> {
     cache.set(idempotencyKey(req.method, path, requestId), {
       status,
       body: payload,
+      ...(headers ? { headers } : {}),
       storedAt: Date.now(),
     });
     // Bounded: evict oldest entries (Map preserves insertion order).
@@ -456,18 +498,7 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
-  // Real PayPal's subscription lifecycle actions return 204 No Content;
-  // redirects (the browser approve flow) carry no JSON body either.
-  if (status === 204 || (status >= 300 && status < 400)) {
-    return new NextResponse(null, { status, headers });
-  }
-  // A handler that declared its own content-type is not answering JSON: the
-  // webhook signing certificate is PEM text, which `await res.text()` has to
-  // yield verbatim for OpenSSL to parse. Written through as-is.
-  if (headers?.["content-type"] && typeof payload === "string") {
-    return new NextResponse(payload, { status, headers });
-  }
-  return NextResponse.json(payload, { status, headers });
+  return respond(status, payload, headers);
 }
 
 export async function GET(req: Request): Promise<Response> {

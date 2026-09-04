@@ -46,7 +46,7 @@ not offer.
 | POST   | `/v2/invoicing/invoices/{id}/send`             | `200` with a **link**, not the invoice — PayPal's documented body        |
 | POST   | `/v2/invoicing/invoices/{id}/payments`         | `200` with `{ payment_id }`; fires `INVOICING.INVOICE.PAID`              |
 | POST   | `/v2/invoicing/invoices/{id}/cancel`           | `204`, no body; fires `INVOICING.INVOICE.CANCELLED`                      |
-| POST   | `/v2/invoicing/invoices/{id}/generate-qr-code` | Validates the documented `qr_config`, then refuses — see below           |
+| POST   | `/v2/invoicing/invoices/{id}/generate-qr-code` | `200` with `image/png` bytes of a real QR code — see below               |
 
 Two response shapes are worth reading twice, because they are the ones an
 integration built against a friendlier mock gets wrong against sandbox:
@@ -116,12 +116,29 @@ sandbox.
 
 ## The QR code
 
-`generate-qr-code` returns **PNG bytes** at PayPal. Studio's emulator answers
-JSON only and ships no QR encoder, so rather than return an image that is not
-a scannable code it validates your `qr_config` (the documented 150–500 pixel
-bounds and the `pay` / `details` action) and then answers `501` with a
-`STUDIO_BINARY_RESPONSE_UNSUPPORTED` body and a link to the invoice. Your
-request shape is still checked; the image is not simulated.
+`generate-qr-code` answers **PNG bytes** with `content-type: image/png`, as
+PayPal does — a genuine, scannable QR code, encoded by Studio's own
+`lib/qr.ts` (byte mode, error correction level M, no dependency) and decoded
+back to its payload by the test suite, so the image is never a lookalike.
+
+Your `qr_config` is validated first, exactly as production validates it: a
+`width` or `height` outside the documented 150–500 pixels is a `400`
+`INVALID_PARAMETER_VALUE`, and so is an `action` other than `pay` or
+`details`. Omit them and you get PayPal's defaults — 500 × 500, `pay`.
+
+**What the code contains.** PayPal points its `pay` code at the hosted payer
+checkout and its `details` code at the invoice's hosted view. Studio hosts
+neither page, so the codes carry the invoice's own two links instead:
+`details` encodes its `self` URL — the one `send` hands back — and `pay`
+encodes `…/payments`, the endpoint that settles the invoice offline. Two
+actions, two URLs, both served by this emulator.
+
+```bash
+curl -s -X POST $BASE/v2/invoicing/invoices/$INVOICE/generate-qr-code \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "width": 300, "height": 300, "action": "details" }' \
+  --output invoice-qr.png
+```
 
 ## In the dashboard
 

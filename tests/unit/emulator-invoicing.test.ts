@@ -333,7 +333,7 @@ describe("GET /v2/invoicing/invoices", () => {
 });
 
 describe("POST /v2/invoicing/invoices/{id}/generate-qr-code", () => {
-  it("validates the documented config, then refuses to fake a PNG", async () => {
+  it("validates the documented config, then answers PNG bytes", async () => {
     const id = await draft();
 
     const badWidth = await call(
@@ -346,15 +346,16 @@ describe("POST /v2/invoicing/invoices/{id}/generate-qr-code", () => {
       (badWidth.body as { details: Array<{ field: string }> }).details[0].field,
     ).toBe("/width");
 
-    const refused = await call(
+    const code = await call(
       "POST",
       ["v2", "invoicing", "invoices", id, "generate-qr-code"],
       { width: 300, height: 300, action: "pay" },
     );
-    // Honest 501 rather than an image that is not a scannable code.
-    expect(refused.status).toBe(501);
-    expect(body(refused).name).toBe("STUDIO_BINARY_RESPONSE_UNSUPPORTED");
-    expect(rels(refused)).toEqual(["self"]);
+    // A real image, as production answers. What the code CONTAINS, and that
+    // a decoder can read it back, is pinned in tests/unit/invoice-qr.test.ts.
+    expect(code.status).toBe(200);
+    expect(code.headers?.["content-type"]).toBe("image/png");
+    expect(code.body).toBeInstanceOf(Uint8Array);
   });
 
   it("404s every endpoint for an invoice that does not exist", async () => {
