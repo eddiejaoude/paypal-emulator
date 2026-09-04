@@ -24,6 +24,7 @@ import {
   type Json,
 } from "@/lib/emulator/wire";
 import { specValidationFailure } from "@/lib/emulator/openapi";
+import { mockResponseFailure } from "@/lib/emulator/failures";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
   handleAuthorizeOrder,
@@ -188,6 +189,15 @@ export async function handleEmulatorRequest(
   // (the token exchange, the approve leg) pass through untouched.
   const invalid = specValidationFailure(method, segments, body, query);
   if (invalid) return invalid;
+
+  // Negative-testing gate — PayPal's own `PayPal-Mock-Response` header, which
+  // names the error to simulate. It sits AFTER the spec gate so a malformed
+  // request still earns its real 400 (mocking an error is not a licence to
+  // send nonsense) and BEFORE dispatch, which is what makes the header beat a
+  // magic amount when a request carries both.
+  // https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/
+  const mocked = mockResponseFailure(method, segments, options.headers);
+  if (mocked) return mocked;
 
   // OAuth
   if (method === "POST" && path === "v1/oauth2/token") {

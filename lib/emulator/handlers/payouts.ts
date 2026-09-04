@@ -33,6 +33,7 @@ import {
 import { fireWebhook } from "@/lib/emulator/events";
 import {
   failureScenarioFor,
+  scenarioFailure,
   shouldFailOnce,
   sleep,
   SLOW_RESPONSE_MS,
@@ -61,9 +62,7 @@ import {
   payoutFee,
   payoutItemWireInput,
   randomId,
-  rateLimited,
   selfLink,
-  serverError,
   unprocessable,
   type EmulatorResponse,
   type Json,
@@ -311,13 +310,13 @@ export async function handleCreatePayout(
     scenario === "rate_limit" &&
     shouldFailOnce(`payout-429:${senderBatchId}`)
   ) {
-    return rateLimited();
+    return scenarioFailure(scenario);
   }
   if (
     scenario === "server_error" &&
     shouldFailOnce(`payout-500:${senderBatchId}`)
   ) {
-    return serverError();
+    return scenarioFailure(scenario);
   }
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 

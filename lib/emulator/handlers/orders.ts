@@ -24,6 +24,7 @@ import { getTrackersForOrder } from "@/lib/tracking-store";
 import { fireWebhook } from "@/lib/emulator/events";
 import {
   failureScenarioFor,
+  scenarioFailure,
   shouldFailOnce,
   sleep,
   SLOW_RESPONSE_MS,
@@ -63,8 +64,6 @@ import {
   notFound,
   nowIso,
   randomId,
-  rateLimited,
-  serverError,
   unprocessable,
   unprocessableAll,
   type EmulatorResponse,
@@ -941,29 +940,29 @@ export async function handleCaptureOrder(
     );
   }
 
-  // ── Failure simulation (magic amounts — see lib/emulator/failures.ts) ────
+  // ── Failure simulation ───────────────────────────────────────────────────
+  //
+  // The magic amount picks a scenario; lib/emulator/failures.ts turns the
+  // ones that are ERRORS into the response — the same table the
+  // PayPal-Mock-Response hook in the router reads, so the two triggers
+  // cannot drift. The scenarios below this line are the ones that answer 2xx
+  // and differ in what they do to the order.
   const scenario = failureScenarioFor(order.amount);
 
   if (scenario === "instrument_declined") {
     // Deterministic: this amount ALWAYS declines, like Stripe's decline card.
     // The recovery a real integration must implement is restarting the
     // approval flow so the buyer picks another funding source.
-    return unprocessable(
-      "INSTRUMENT_DECLINED",
-      `The buyer's funding instrument declined the transaction. (Simulated: ` +
-        `amounts ending .19 always decline.) Restart the approval flow — ` +
-        `send the buyer back to approve with a different funding source — ` +
-        `or create a new order with a different amount.`,
-    );
+    return scenarioFailure(scenario);
   }
   if (scenario === "rate_limit" && shouldFailOnce(`capture-429:${order.id}`)) {
-    return rateLimited();
+    return scenarioFailure(scenario);
   }
   if (
     scenario === "server_error" &&
     shouldFailOnce(`capture-500:${order.id}`)
   ) {
-    return serverError();
+    return scenarioFailure(scenario);
   }
   if (scenario === "slow") {
     // Succeeds — eventually. Lets client timeout/abort handling be exercised.
@@ -1074,21 +1073,15 @@ export async function handleAuthorizeOrder(
     );
   }
 
-  // Failure simulation applies at the money-reserving step for this intent.
+  // Failure simulation applies at the money-reserving step for this intent —
+  // through the same table the capture path and the mock header read.
   const scenario = failureScenarioFor(order.amount);
-  if (scenario === "instrument_declined") {
-    return unprocessable(
-      "INSTRUMENT_DECLINED",
-      `The buyer's funding instrument declined the authorization. ` +
-        `(Simulated: amounts ending .19 always decline.) Restart the ` +
-        `approval flow or create a new order with a different amount.`,
-    );
-  }
+  if (scenario === "instrument_declined") return scenarioFailure(scenario);
   if (scenario === "rate_limit" && shouldFailOnce(`auth-429:${order.id}`)) {
-    return rateLimited();
+    return scenarioFailure(scenario);
   }
   if (scenario === "server_error" && shouldFailOnce(`auth-500:${order.id}`)) {
-    return serverError();
+    return scenarioFailure(scenario);
   }
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 

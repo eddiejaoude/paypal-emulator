@@ -16,6 +16,7 @@ import {
 import { fireWebhook } from "@/lib/emulator/events";
 import {
   failureScenarioFor,
+  scenarioFailure,
   shouldFailOnce,
   sleep,
   SLOW_RESPONSE_MS,
@@ -36,9 +37,7 @@ import {
   orderIdForAuthorization,
   orderIdForCapture,
   parseRefundId,
-  rateLimited,
   refundIdFor,
-  serverError,
   unprocessable,
   type EmulatorResponse,
   type Json,
@@ -84,13 +83,13 @@ export async function handleCaptureAuthorization(
 
   const scenario = failureScenarioFor(order.amount);
   if (scenario === "rate_limit" && shouldFailOnce(`authcap-429:${order.id}`)) {
-    return rateLimited();
+    return scenarioFailure(scenario);
   }
   if (
     scenario === "server_error" &&
     shouldFailOnce(`authcap-500:${order.id}`)
   ) {
-    return serverError();
+    return scenarioFailure(scenario);
   }
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 

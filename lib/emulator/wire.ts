@@ -179,30 +179,51 @@ export function unprocessable(
   return unprocessableAll([{ ...attribution, issue, description }]);
 }
 
-/** PayPal-shaped 429, including the Retry-After header real PayPal sends. */
-export function rateLimited(): EmulatorResponse {
+/**
+ * Why a simulated failure happened, appended to PayPal's own wording. Three
+ * things produce these two responses — a magic amount, PayPal's
+ * `PayPal-Mock-Response` header, and the global chaos settings — and a
+ * developer staring at a 429 needs to know which one it was.
+ */
+const SIMULATED_RATE_LIMIT =
+  "(Simulated: an amount ending .29, or PayPal-Mock-Response " +
+  "RATE_LIMIT_REACHED — retry with backoff; the retry will succeed.)";
+
+const SIMULATED_SERVER_ERROR =
+  "(Simulated: an amount ending .59, or PayPal-Mock-Response " +
+  "INTERNAL_SERVER_ERROR — retry; the retry will succeed.)";
+
+/**
+ * PayPal-shaped 429, including the Retry-After header real PayPal sends.
+ * Chaos passes its own `retryAfter` and `reason`; the magic amount and the
+ * mock header share the defaults, which is what makes those two triggers
+ * byte-identical.
+ */
+export function rateLimited(
+  options: { retryAfter?: number; reason?: string } = {},
+): EmulatorResponse {
   return {
     status: 429,
-    headers: { "Retry-After": "1" },
+    headers: { "Retry-After": String(options.retryAfter ?? 1) },
     body: {
       name: "RATE_LIMIT_REACHED",
-      message:
-        "Too many requests. Blocked due to rate limiting. (Simulated by the " +
-        "magic amount ending .29 — retry with backoff; the retry will succeed.)",
+      message: `Too many requests. Blocked due to rate limiting. ${
+        options.reason ?? SIMULATED_RATE_LIMIT
+      }`,
       debug_id: debugId(),
     },
   };
 }
 
 /** PayPal-shaped 500. */
-export function serverError(): EmulatorResponse {
+export function serverError(reason?: string): EmulatorResponse {
   return {
     status: 500,
     body: {
       name: "INTERNAL_SERVER_ERROR",
-      message:
-        "An internal server error has occurred. (Simulated by the magic " +
-        "amount ending .59 — retry; the retry will succeed.)",
+      message: `An internal server error has occurred. ${
+        reason ?? SIMULATED_SERVER_ERROR
+      }`,
       debug_id: debugId(),
     },
   };
