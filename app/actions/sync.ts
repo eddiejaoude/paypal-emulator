@@ -391,6 +391,27 @@ export async function updateSyncDays(days: number): Promise<void> {
 export async function updateTransactionFilters(
   filters: TransactionSearchFilters,
 ): Promise<ActionResult<{ filters: TransactionSearchFilters }>> {
+  // `parseTransactionFilters` trims and upper-cases each field, so a value
+  // that is not a string reaches `.trim()` and throws — a Server Action that
+  // answers a bad POST with a Next.js digest instead of a reason. Each field
+  // is optional; only its type is decided here, because which VALUES PayPal
+  // will accept is lib/transaction-filters.ts's to know.
+  const wellShaped =
+    typeof filters === "object" &&
+    filters !== null &&
+    [filters.status, filters.type, filters.currency].every(
+      (field) =>
+        field === undefined || field === null || typeof field === "string",
+    );
+  if (!wellShaped) {
+    return {
+      ...fail("Filters must be text: a status, a type and a currency."),
+      // The stored filters, so a refused save leaves the form showing what
+      // the next sync will actually send.
+      filters: await getTransactionFilters(),
+    };
+  }
+
   const stored = await setTransactionFilters(filters);
   refreshDashboard({ paths: ["/dashboard/payments", "/dashboard/settings"] });
   return { success: true, filters: stored };

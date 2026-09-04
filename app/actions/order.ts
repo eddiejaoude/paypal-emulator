@@ -21,6 +21,7 @@ import {
   refreshDashboard,
 } from "@/app/actions/result";
 import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
+import { isPayPalId, parseMoney } from "@/lib/action-input";
 import {
   getPayPalToken,
   capturePayPalOrder,
@@ -66,6 +67,10 @@ const OFFLINE_ONLY =
   "capture and authorization ids are derived from the order id and mean " +
   "nothing to real PayPal. Manage real payments from your PayPal account.";
 
+const NOT_AN_ID =
+  "That is not a payment id — ids are letters, digits, hyphens and " +
+  "underscores. Open the payment from the Payments table and try again.";
+
 /**
  * The single gate every action in this file passes through. Two things are
  * enforced here, server-side, because the UI only hides buttons and hiding is
@@ -85,6 +90,9 @@ async function requireOrder(
   id: string,
 ): Promise<{ order: Order; error?: never } | { order?: never; error: string }> {
   if (!(await isOffline())) return { error: OFFLINE_ONLY };
+  // Before the lookup, because every action here goes on to interpolate this
+  // id (or one derived from it) into a request path.
+  if (!isPayPalId(id)) return { error: NOT_AN_ID };
   const payment = await getPaymentById(id);
   if (!payment) return { error: `Payment ${id} not found` };
   if (!isOrder(payment)) {
@@ -144,18 +152,39 @@ export async function refundOrderAction(
     return fail(guard.error);
   }
   const order = guard.order;
+
+  // A partial refund's amount is parsed HERE rather than handed to
+  // `toFixed(2)`, which turns NaN into the string "NaN" and a negative into a
+  // negative refund body — neither of which this action should ever send.
+  let refund: { value: string; currencyCode: string } | undefined;
+  if (amount != null) {
+    const value = parseMoney(amount);
+    if (value === null) {
+      return fail(
+        "Enter a refund amount greater than zero with at most two decimal places.",
+      );
+    }
+    // The stored row already says how much of this capture is still
+    // refundable, so an over-refund is refused before it is sent. The
+    // emulator refuses it too (REFUND_AMOUNT_EXCEEDED) — this is what keeps
+    // the request off the wire, and it is the only place the ceiling can be
+    // named in the developer's own currency.
+    const remaining =
+      Math.round((order.amount - (order.refundedAmount ?? 0)) * 100) / 100;
+    if (Number(value) > remaining) {
+      return fail(
+        `A refund of ${value} exceeds the ${remaining.toFixed(2)} ${order.currency} still refundable on ${orderId}.`,
+      );
+    }
+    refund = { value, currencyCode: order.currency };
+  }
+
   try {
     const token = await getPayPalToken();
     // `captureIdFor` synthesises the id from the order id. Safe: requireOrder
     // has established offline mode, so this can only reach the emulator,
     // which mints capture ids the same way.
-    await refundCaptureById(
-      token,
-      captureIdFor(orderId),
-      amount != null
-        ? { value: amount.toFixed(2), currencyCode: order.currency }
-        : undefined,
-    );
+    await refundCaptureById(token, captureIdFor(orderId), refund);
 
     refreshDashboard();
     return {
@@ -181,6 +210,11 @@ export async function settleCaptureAction(
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
     return fail(guard.error);
+  }
+  // Two outcomes, and the difference between them is whether the money
+  // arrived: anything else must not fall through to the denial.
+  if (outcome !== "complete" && outcome !== "deny") {
+    return fail("Settlement outcome must be complete or deny.");
   }
   const order = guard.order;
   try {
