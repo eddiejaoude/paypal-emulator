@@ -1,4 +1,11 @@
-import { createHash, createHmac } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  createSign,
+  X509Certificate,
+} from "node:crypto";
+import { readFileSync } from "node:fs";
+import crc32 from "buffer-crc32";
 import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
@@ -119,6 +126,64 @@ async function deliver(
   });
 }
 
+/** This project's Studio server writes here (see playwright.config.ts). */
+const DATA_DIR = ".studio-forward";
+
+/** The id the emulator signs a delivery as with no endpoint registered. */
+const EMULATOR_WEBHOOK_ID = "WH-MOCK-EP-EMULATOR";
+
+/**
+ * POST a delivery signed the way PayPal signs — `SHA256withRSA` over
+ * `transmission_id|transmission_time|webhook_id|crc32(body)` — with the
+ * keypair this install generated into its data dir. Written from PayPal's
+ * docs rather than through Studio's signer, so the route's verification is
+ * what is under test.
+ *
+ * `tamper` modifies the body AFTER it is signed (an in-transit change);
+ * `claimedWebhookId` states an id in the header that is not the one signed.
+ */
+async function deliverCertSigned(
+  request: APIRequestContext,
+  opts: {
+    transmissionId: string;
+    tamper?: (rawBody: string) => string;
+    claimedWebhookId?: string;
+  },
+) {
+  const bundle = readFileSync(`${DATA_DIR}/webhook-signing.pem`, "utf8");
+  const privateKey =
+    /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/.exec(
+      bundle,
+    )![0];
+  const certificate =
+    /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/.exec(
+      bundle,
+    )![0];
+  const print = createHash("sha256")
+    .update(new X509Certificate(certificate).raw)
+    .digest("hex");
+
+  const rawBody = JSON.stringify(envelope(opts.transmissionId));
+  const time = new Date().toISOString();
+  const signer = createSign("SHA256");
+  signer.update(
+    `${opts.transmissionId}|${time}|${EMULATOR_WEBHOOK_ID}|${parseInt("0x" + crc32(rawBody).toString("hex"))}`,
+  );
+
+  return request.post(ROUTE, {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": opts.transmissionId,
+      "paypal-transmission-time": time,
+      "paypal-transmission-sig": signer.sign(privateKey, "base64"),
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-cert-url": `http://localhost:2999/api/mock/v1/notifications/certs/CERT-${print.slice(0, 8)}-${print.slice(8, 16)}-${print.slice(16, 24)}`,
+      "x-studio-webhook-id": opts.claimedWebhookId ?? EMULATOR_WEBHOOK_ID,
+    },
+    data: opts.tamper ? opts.tamper(rawBody) : rawBody,
+  });
+}
+
 interface DeliveryResult {
   received: boolean;
   verification: string;
@@ -142,6 +207,14 @@ interface DeliveryResult {
 test.beforeAll(async ({ request }) => {
   const res = await request.get("/dashboard");
   expect(res.ok()).toBe(true);
+
+  // The emulator generates its signing keypair on first use; asking the cert
+  // route for anything makes it exist on disk, which deliverCertSigned reads.
+  // (404 — no install could ever issue that id; the point is the side effect.)
+  const warmup = await request.get(
+    "/api/mock/v1/notifications/certs/CERT-warmup",
+  );
+  expect(warmup.status()).toBe(404);
 });
 
 test.describe("Fail-closed webhook forwarding", () => {
@@ -228,6 +301,68 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(body.detail).toMatch(/forged or was modified/i);
 
     // The claim that matters: the app never saw it.
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  // ── The certificate scheme ────────────────────────────────────────────────
+  //
+  // Emulator deliveries carry PayPal's own signature now (SHA256withRSA over
+  // `transmission_id|transmission_time|webhook_id|crc32(body)`), so the
+  // fail-closed promise has to hold for that scheme too — and the sink is
+  // the only place "never reached your app" can be proven.
+
+  test("a certificate-signed delivery verifies and is forwarded", async ({
+    request,
+  }) => {
+    const id = `WH-MOCK-cert-ok-${Date.now()}`;
+    const res = await deliverCertSigned(request, { transmissionId: id });
+    expect(res.status()).toBe(200);
+
+    const body = (await res.json()) as DeliveryResult;
+    expect(body.verification).toBe("studio-signed");
+    expect(body.forwarding).toBe(true);
+    expect(body.blocked).toBe(undefined);
+
+    await expectSinkDeliveries(request, id).toBe(1);
+    const [delivered] = await sinkDeliveries(request, id);
+    // The webhook id the signature covers travels with the forward, so the
+    // handler at the far end can verify what it was signed against.
+    expect(delivered!.headers["x-studio-webhook-id"]).toBe(EMULATOR_WEBHOOK_ID);
+    expect(delivered!.headers["paypal-auth-algo"]).toBe("SHA256withRSA");
+  });
+
+  test("a tampered certificate-signed delivery is marked failed and NEVER forwarded", async ({
+    request,
+  }) => {
+    const id = `WH-MOCK-cert-tampered-${Date.now()}`;
+    const res = await deliverCertSigned(request, {
+      transmissionId: id,
+      // Signed over the original, sent modified: an in-transit change.
+      tamper: (rawBody) => rawBody.replace("COMPLETED", "DENIED"),
+    });
+    expect(res.status()).toBe(200);
+
+    const body = (await res.json()) as DeliveryResult;
+    expect(body.verification).toBe("failed");
+    expect(body.forwarding).toBe(false);
+    expect(body.blockReason).toBe("signature-failed");
+    expect(await sinkDeliveries(request, id)).toHaveLength(0);
+  });
+
+  test("a delivery claiming another endpoint's webhook id is failed, not forwarded", async ({
+    request,
+  }) => {
+    // The webhook id is inside the signed string, so restating it in the
+    // header cannot launder a delivery signed for a different endpoint.
+    const id = `WH-MOCK-cert-wrongid-${Date.now()}`;
+    const res = await deliverCertSigned(request, {
+      transmissionId: id,
+      claimedWebhookId: "WH-MOCK-EP-SOMEONEELSE",
+    });
+    expect(res.status()).toBe(200);
+
+    const body = (await res.json()) as DeliveryResult;
+    expect(body.verification).toBe("failed");
     expect(await sinkDeliveries(request, id)).toHaveLength(0);
   });
 

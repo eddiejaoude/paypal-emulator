@@ -17,6 +17,7 @@ import {
   bearerToken,
   tokenIsValid,
 } from "@/lib/emulator/auth";
+import { CERT_PATH } from "@/lib/emulator/cert";
 import {
   notFound,
   type EmulatorResponse,
@@ -64,6 +65,7 @@ import {
 import {
   handleCreateWebhookEndpoint,
   handleDeleteWebhookEndpoint,
+  handleGetWebhookCert,
   handleGetWebhookEvent,
   handleListWebhookEndpoints,
   handleResendWebhookEvent,
@@ -81,6 +83,14 @@ const UNAUTHENTICATED_PATHS: Record<string, true> = {
 };
 
 /**
+ * The webhook signing certificates, which carry an id in the path and so
+ * cannot be listed above. Unauthenticated for the same reason PayPal's
+ * certificate CDN is: a handler fetches the cert URL in the middle of
+ * verifying a delivery, holding no merchant credentials.
+ */
+const UNAUTHENTICATED_PREFIX = `${CERT_PATH}/`;
+
+/**
  * The 401 an HTTP request to `path` earns, or null when it may proceed.
  *
  * Exported because the route has to know the answer BEFORE it replays a
@@ -92,6 +102,7 @@ export function emulatorAuthFailure(
   headers: Headers,
 ): EmulatorResponse | null {
   if (UNAUTHENTICATED_PATHS[path]) return null;
+  if (path.startsWith(UNAUTHENTICATED_PREFIX)) return null;
   const token = bearerToken(headers);
   return token && tokenIsValid(token) ? null : authenticationFailure();
 }
@@ -406,6 +417,17 @@ export async function handleEmulatorRequest(
     segments[4] === "resend"
   ) {
     return handleResendWebhookEvent(segments[3]);
+  }
+
+  // The signing certificate a delivery's PAYPAL-CERT-URL points at
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "certs" &&
+    segments.length === 4
+  ) {
+    return handleGetWebhookCert(segments[3]);
   }
 
   // Webhook signature verification

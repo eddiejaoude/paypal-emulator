@@ -1,27 +1,44 @@
 /**
- * The offline signing scheme (lib/emulator/signature.ts) — the thing that
- * makes the emulator's verify-webhook-signature endpoint answer FAILURE, not
+ * The offline signing schemes (lib/emulator/signature.ts) — the things that
+ * make the emulator's verify-webhook-signature endpoint answer FAILURE, not
  * just SUCCESS.
  *
  * Every verifier here is a security gate, so every gate is exercised from
  * both sides: an untampered delivery verifies, and each single-field change —
  * one byte of the body, the transmission id, the timestamp, the signature, a
  * different key — makes it fail. `isStudioTransmissionId` decides whether the
- * scheme applies at all; a real PayPal id must never be judged by it.
+ * HMAC scheme applies at all; a real PayPal id must never be judged by it.
+ *
+ * The certificate scheme's own end-to-end proof (PayPal's official Node
+ * snippet, verbatim) lives in tests/unit/emulator-cert.test.ts; what is
+ * pinned here is that the two schemes cannot be substituted for each other.
  */
 import { describe, expect, it } from "vitest";
 import { createHash, createHmac } from "node:crypto";
 
+import { tempDataDir } from "../support/temp-data-dir";
 import {
+  crc32,
   isStudioTransmissionId,
+  paypalSignedString,
   POLL_TRANSMISSION_PREFIX,
+  signCertDelivery,
   signWebhookDelivery,
   STUDIO_SIGNING_KEY,
+  verifyCertDelivery,
   verifyRawDelivery,
   verifyWebhookDelivery,
 } from "@/lib/emulator/signature";
 import { MOCK_DELIVERY_ID_PREFIX } from "@/lib/webhook-store";
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
+
+// The certificate scheme signs with a per-install key; keep it in a throwaway
+// data dir rather than the developer's own (lib/emulator/cert.ts).
+tempDataDir("emulator-signature", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 
 const event = {
   id: "WH-MOCK-EVT-1",
@@ -306,6 +323,75 @@ describe("isStudioTransmissionId", () => {
     expect(isStudioTransmissionId(`x${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(false);
     expect(
       isStudioTransmissionId(MOCK_DELIVERY_ID_PREFIX.toLowerCase() + "1"),
+    ).toBe(false);
+  });
+});
+
+describe("the two schemes are not interchangeable", () => {
+  const webhookId = "WH-MOCK-EP-EMULATOR";
+
+  it("pins PayPal's signed string, field order and separators included", () => {
+    // `transmission_id|transmission_time|webhook_id|crc32(body)`, the
+    // certificate scheme's message. A handler may build this itself, so its
+    // shape is a contract — the crc32 is the decimal, unsigned checksum of
+    // the raw body.
+    expect(
+      paypalSignedString({
+        transmissionId,
+        transmissionTime,
+        webhookId,
+        rawBody,
+      }),
+    ).toBe(
+      `${transmissionId}|${transmissionTime}|${webhookId}|${crc32(rawBody)}`,
+    );
+  });
+
+  it("changes when the body changes by one byte", () => {
+    const before = paypalSignedString({
+      transmissionId,
+      transmissionTime,
+      webhookId,
+      rawBody,
+    });
+    const after = paypalSignedString({
+      transmissionId,
+      transmissionTime,
+      webhookId,
+      rawBody: flipOneByte(rawBody),
+    });
+    expect(after).not.toBe(before);
+  });
+
+  it("never lets an HMAC stand in for a certificate signature", () => {
+    // The HMAC is public — anyone can compute it — so it must not satisfy the
+    // certificate scheme, which is the one a handler trusts a KEY for.
+    expect(
+      verifyCertDelivery({
+        transmissionId,
+        transmissionTime,
+        transmissionSig: sig,
+        webhookId,
+        rawBody,
+      }),
+    ).toBe(false);
+  });
+
+  it("never lets a certificate signature stand in for an HMAC", () => {
+    const certSig = signCertDelivery({
+      transmissionId,
+      transmissionTime,
+      webhookId,
+      rawBody,
+    });
+    expect(certSig).not.toBe(sig);
+    expect(
+      verifyRawDelivery({
+        transmissionId,
+        transmissionTime,
+        transmissionSig: certSig,
+        rawBody,
+      }),
     ).toBe(false);
   });
 });

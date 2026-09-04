@@ -67,7 +67,9 @@ The **Disputes** page shows buyer disputes against captured payments, modelled o
 
 ### Webhook signature verification — real, even offline
 
-Every mock delivery Studio emits is **signed** with a deterministic HMAC over the exact body (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))` with the documented key `paypal-studio-offline-signing-key`), and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Your handler's verification code — including its rejection path — works offline: verify an untampered delivery and get `SUCCESS`; tamper with the payload, transmission id, or timestamp and get `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified (`webhook_id` is accepted but not checked offline).
+Every emulator delivery is **signed the way PayPal signs**: `SHA256withRSA` over PayPal's documented string (`transmission_id|transmission_time|webhook_id|crc32(rawBody)`) with a per-install RSA key Studio generates once into its data dir, and `PAYPAL-CERT-URL` points at the emulator's own certificate route, served unauthenticated as PEM. So **PayPal's official Node verification snippet verifies a local delivery with nothing changed** — and returns `false` the moment the body, transmission id, timestamp or webhook id is tampered with. Offline `WEBHOOK_ID` is `WH-MOCK-EP-EMULATOR` unless you registered an endpoint of your own.
+
+Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes the signature instead of blindly answering SUCCESS**, for the certificate scheme and for the offline HMAC that poll-mode forwards and replayed samples carry (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))`, documented key `paypal-studio-offline-signing-key`). Either way your handler's rejection path is testable offline: untampered verifies `SUCCESS`, anything modified verifies `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified. See [docs/webhooks](app/docs/webhooks/page.mdx).
 
 ### Recording API proxy
 

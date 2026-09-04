@@ -17,7 +17,7 @@ No tunnel allowed on your network? The chevron next to **Enable tunnel** opens t
 
 **Never twice — one row per PayPal event id.** Every delivery, pushed or polled, is stored under the event id inside its body: a `UNIQUE` index, written with `ON CONFLICT DO NOTHING`, so the check and the insert are one atomic statement rather than a look-then-write two concurrent redeliveries could both pass. That is the identity PayPal documents for deduplication and the only one stable across attempts — the `PayPal-Transmission-Id` header names one _attempt_, and PayPal re-signs each one — so a redelivery under a fresh transmission id, or after PayPal rotates its signing certificate, is recognised as the same event and acknowledged without a second forward. The transmission id stays the row's primary key underneath, so a replay cannot overwrite a stored delivery either. Studio forwards and processes only when the insert reports that it stored the row, so "one row" and "one forward" are the same guarantee — across polls, across tunnel/poll switches, and across restarts. Each poll re-requests a 60-second overlap window (clock-skew safety) that the id dedup absorbs.
 
-**Verification works — through Studio.** A polled event was never _delivered_, so no PayPal signature exists for it. Studio therefore **signs each forward itself** with the same documented offline HMAC scheme the emulator uses (transmission ids prefixed `STUDIO-POLL-`), and the recording proxy recognises that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check — so a handler that verifies through Studio's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-studio-verified-by: studio-poll-signature`; all other verification calls pass through to the real target untouched.
+**Verification works — through Studio.** A polled event was never _delivered_, so no PayPal signature exists for it. Studio therefore **signs each forward itself** with the documented offline HMAC scheme (transmission ids prefixed `STUDIO-POLL-`), and the recording proxy recognises that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check — so a handler that verifies through Studio's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-studio-verified-by: studio-poll-signature`; all other verification calls pass through to the real target untouched. A polled forward carries no certificate, so the postback is the path for it — self-verification (below) is for the emulator's own deliveries, which are signed with a real key.
 
 The one caveat: a handler that calls PayPal's sandbox hostname _directly_ for verification (bypassing Studio's base URL) can't verify polled events — PayPal never delivered them. For that setup, branch on the `x-studio-signature-verification: polled` forward header in dev. Events created while polling was **off** are history, not deliveries: enabling poll mode relays from that moment on, like starting a tunnel.
 
@@ -47,14 +47,14 @@ or were not applied.
 
 ### The verification states
 
-| Verification             | How it is established                                                                                          | Forwarded by default                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| **verified**             | PayPal's `verify-webhook-signature` returned `SUCCESS`                                                         | ✅ yes                                |
-| **studio-signed**        | Studio's own offline HMAC checked out — an emulator, simulator, or poll-mode delivery that arrived on loopback | ✅ yes                                |
-| **polled**               | Studio fetched the event from PayPal's webhook-events API itself, over authenticated TLS                       | ✅ yes                                |
-| **failed**               | A signature was presented and did **not** verify — forged, or modified in transit                              | ❌ **never**                          |
-| **verification-pending** | Studio could not REACH PayPal to ask: network error, token failure, timeout, outage, unreadable answer         | ❌ not yet — see below                |
-| **unverified**           | Nothing could be checked, and nothing will change that: no credentials, offline, or no signature at all        | ❌ from the tunnel · ✅ from loopback |
+| Verification             | How it is established                                                                                                                          | Forwarded by default                  |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| **verified**             | PayPal's `verify-webhook-signature` returned `SUCCESS`                                                                                         | ✅ yes                                |
+| **studio-signed**        | A signature Studio itself made checked out — the emulator's certificate signature, or its offline HMAC, on a delivery that arrived on loopback | ✅ yes                                |
+| **polled**               | Studio fetched the event from PayPal's webhook-events API itself, over authenticated TLS                                                       | ✅ yes                                |
+| **failed**               | A signature was presented and did **not** verify — forged, or modified in transit                                                              | ❌ **never**                          |
+| **verification-pending** | Studio could not REACH PayPal to ask: network error, token failure, timeout, outage, unreadable answer                                         | ❌ not yet — see below                |
+| **unverified**           | Nothing could be checked, and nothing will change that: no credentials, offline, or no signature at all                                        | ❌ from the tunnel · ✅ from loopback |
 
 A blocked delivery is **not** a lost delivery: it appears in the event feed
 with a **BLOCKED** status, an "invalid signature" tag, and the exact reason it
@@ -65,10 +65,11 @@ signature said.
 
 Two rules are worth stating outright, because they look similar and are not:
 
-- **A Studio signature never vouches for a tunnel delivery.** The offline
-  signing key below is published — anyone can compute it — so Studio only ever
-  checks it for deliveries that arrived on loopback. Off the internet, PayPal's
-  verification is the only thing that counts.
+- **A Studio signature never vouches for a tunnel delivery.** Both local
+  schemes are public by design — the HMAC key below is published, and the
+  emulator's signing certificate is served to anyone who asks — so Studio only
+  ever checks them for deliveries that arrived on loopback. Off the internet,
+  PayPal's verification is the only thing that counts.
 - **A local delivery with no signature is still forwarded.** Reaching loopback
   already implies access to your machine, so `curl`-ing a captured payload into
   Studio to re-drive your handler works exactly as before. Only a delivery that
@@ -168,7 +169,45 @@ the exactly-once promotion. Re-verify instead.
 
 ## Signature verification — real, even offline
 
-Every mock delivery Studio emits is signed with a deterministic HMAC over the exact wire body:
+PayPal documents **two** ways to authenticate a delivery, and Studio answers for both offline. Which one you use is a decision about your handler, not about Studio:
+
+| Path                                      | Use it when                                                                          | Offline                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| **Self-verification** (certificate)       | You want the fast path PayPal recommends: no API call, no token, no extra latency    | ✅ works for emulator/simulator deliveries — the emulator signs with a real RSA key and serves the cert        |
+| **Postback** (`verify-webhook-signature`) | You'd rather have PayPal (or Studio) answer, or you are verifying a **polled** event | ✅ works for every locally-signed delivery, and does real work — it recomputes rather than answering `SUCCESS` |
+
+### Self-verification — PayPal's own code, unchanged
+
+A delivery from the emulator carries the header set PayPal sends, and the signature is genuine: `SHA256withRSA` over PayPal's documented string, made with a **per-install RSA-2048 key** Studio generates once into its data dir (`.studio/webhook-signing.pem`, mode `0600`, gitignored — never committed, never shared, and it only ever signs fake events).
+
+```text
+PAYPAL-AUTH-ALGO:        SHA256withRSA
+PAYPAL-CERT-URL:         http://localhost:2999/api/mock/v1/notifications/certs/CERT-…
+PAYPAL-TRANSMISSION-ID:  WH-MOCK-…
+PAYPAL-TRANSMISSION-TIME: 2026-09-04T09:15:00Z
+PAYPAL-TRANSMISSION-SIG: <base64 RSA signature over the string below>
+x-studio-webhook-id:     WH-MOCK-EP-EMULATOR      # not a PayPal header — see below
+
+signed string = `${transmission_id}|${transmission_time}|${webhook_id}|${crc32(rawBody)}`
+```
+
+`PAYPAL-CERT-URL` points at the emulator's own certificate route, which serves a self-signed X.509 certificate as PEM, **unauthenticated** — a handler fetching it mid-verification has no bearer token, exactly as with PayPal's certificate CDN. The id in the URL is the certificate's own fingerprint, so it changes only if the certificate does, and a cached copy stays valid; a request for any other id 404s rather than quietly handing back a different key.
+
+That means **PayPal's official Node listener sample verifies an emulator delivery with nothing changed** — same `buffer-crc32`, same `crypto.createVerify('SHA256')`, same cert download-and-cache. Tamper with the body, the transmission id, the timestamp or the webhook id and it returns `false`. (Studio's own test suite runs that snippet verbatim; that is the contract, not a paraphrase of it.)
+
+**The one thing to configure: `WEBHOOK_ID`.** PayPal's signed string includes the id of the endpoint the delivery was sent to, and no header carries it — a listener reads it from its own config. Offline it is:
+
+- `WH-MOCK-EP-EMULATOR` by default, or
+- the id returned by `POST /v1/notifications/webhooks` if you registered an endpoint whose `url` is your `STUDIO_FORWARD_URL` — deliveries to it are signed as that endpoint, like production.
+
+Studio also states it on every delivery in `x-studio-webhook-id`, which is convenient but not magic: the id is **inside** the signature, so changing that header can only make verification fail.
+
+### Postback — `verify-webhook-signature`
+
+The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes the signature instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified, and the seven fields PayPal requires. It reads whichever scheme the delivery wears:
+
+- `cert_url` pointing at the emulator's certificate route → the certificate scheme, and `webhook_id` **is** checked, because it is part of what was signed.
+- anything else → Studio's offline HMAC over the exact wire body, which is what poll-mode forwards (`STUDIO-POLL-…`) and replayed sample deliveries carry:
 
 ```text
 sig = HMAC-SHA256(
@@ -177,7 +216,11 @@ sig = HMAC-SHA256(
 )
 ```
 
-…and the emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes it instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (`webhook_id` is accepted but unchecked offline — no registrations exist.)
+Either way: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, webhook id or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (For the HMAC scheme `webhook_id` is still accepted but unchecked — a polled event belongs to no local registration.)
+
+### Studio's own receive route accepts both
+
+`POST /api/webhooks/paypal` — the route the tunnel and your own `curl` replays reach — checks a **loopback** delivery against the certificate scheme first, then the HMAC, so nothing you can legitimately send it is reported as "unverified". A tunnel delivery is never judged by either: both local schemes are public by design (the key is published, the certificate is served to anyone who asks), so off the internet only PayPal's answer counts.
 
 Emulator deliveries reach your handler through the **same forward headers as the other two paths** — `x-studio-forwarded: 1` and `x-studio-signature-verification: studio-signed` alongside every `paypal-*` header — plus `x-studio-mock: 1`, the one marker that says this event came from the emulator rather than PayPal. So a handler that branches on those headers behaves the same whether the event arrived through the tunnel, through poll mode, or from the emulator.
 

@@ -1,13 +1,17 @@
 /**
- * Webhooks v1 — endpoint management, the stored deliveries, and signature
- * verification. https://developer.paypal.com/docs/api/webhooks/v1/
+ * Webhooks v1 — endpoint management, the stored deliveries, the signing
+ * certificate, and signature verification.
+ * https://developer.paypal.com/docs/api/webhooks/v1/
  *
- * Three surfaces an integration touches offline:
+ * Four surfaces an integration touches offline:
  *   • endpoints — register, list and delete them programmatically. Offline
  *     DELIVERY still goes to STUDIO_FORWARD_URL; registered endpoints are
  *     stored and listable, matching how Studio's own UI manages them.
  *   • events — read a delivery back and ask for it again (`self` and
  *     `resend`, the two links every delivery carries).
+ *   • certs — the certificate `PAYPAL-CERT-URL` points at, so a handler can
+ *     verify a delivery ITSELF, with no API call, exactly as PayPal's own
+ *     Node sample does.
  *   • verify-webhook-signature — real work, not a stub: Studio signs every
  *     delivery, so an untampered one verifies and any modification fails.
  */
@@ -19,7 +23,13 @@ import {
 } from "@/lib/sync-store";
 import { resendWebhookDelivery } from "@/lib/emulator/events";
 import { getEvent } from "@/lib/webhook-store";
-import { verifyWebhookDelivery } from "@/lib/emulator/signature";
+import {
+  isEmulatorCertUrl,
+  PAYPAL_AUTH_ALGO,
+  verifyCertDelivery,
+  verifyWebhookDelivery,
+} from "@/lib/emulator/signature";
+import { signingMaterial } from "@/lib/emulator/cert";
 import {
   conforms,
   required,
@@ -27,6 +37,7 @@ import {
   validate,
 } from "@/lib/emulator/validate";
 import {
+  asString,
   buildWebhookEndpoint,
   notFound,
   nowIso,
@@ -162,6 +173,37 @@ export async function handleResendWebhookEvent(
   return { status: 202, body: null };
 }
 
+// ─── The signing certificate ────────────────────────────────────────────────
+
+/**
+ * `GET /v1/notifications/certs/{id}` — the PEM certificate every emulator
+ * delivery's `PAYPAL-CERT-URL` points at.
+ *
+ * Unauthenticated, like PayPal's certificate CDN: the handler fetching it is
+ * in the middle of verifying a delivery and has no bearer token to offer (the
+ * official Node sample fetches the URL and caches it to disk, nothing more).
+ * Served as `application/x-pem-file` text, not JSON — `await res.text()` has
+ * to yield something OpenSSL can parse.
+ *
+ * A request for any other id 404s rather than serving the current
+ * certificate: a handler holding a certificate from a previous install has to
+ * learn that it is stale, not silently verify against a new key.
+ */
+export function handleGetWebhookCert(id: string): EmulatorResponse {
+  const { certId, certPem } = signingMaterial();
+  if (id !== certId) return notFound(`Certificate ${id} not found`);
+  return {
+    status: 200,
+    body: certPem,
+    headers: {
+      "content-type": "application/x-pem-file",
+      // Immutable: the id is the certificate's own fingerprint, so this body
+      // can never change. Encourages the caching PayPal asks handlers to do.
+      "cache-control": "public, max-age=31536000, immutable",
+    },
+  };
+}
+
 // ─── Webhook signature verification ─────────────────────────────────────────────
 
 export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
@@ -207,21 +249,41 @@ export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
   ]);
   if (invalid) return invalid;
 
-  // Studio signs every delivery with a deterministic HMAC, so this endpoint
-  // does real work: an untampered delivery verifies SUCCESS, and ANY
-  // modification — payload, transmission id, timestamp, signature — returns
-  // FAILURE, exactly like production. (webhook_id and cert_url are required
-  // but not checked: offline has no webhook registration and no certificate.)
-  // Pass the parsed body you received as webhook_event, unmodified.
-  const ok = verifyWebhookDelivery({
-    transmissionId:
-      typeof body.transmission_id === "string" ? body.transmission_id : "",
-    transmissionTime:
-      typeof body.transmission_time === "string" ? body.transmission_time : "",
-    transmissionSig:
-      typeof body.transmission_sig === "string" ? body.transmission_sig : "",
-    webhookEvent: body.webhook_event,
-  });
+  const transmissionId = asString(body.transmission_id);
+  const transmissionTime = asString(body.transmission_time);
+  const transmissionSig = asString(body.transmission_sig);
+
+  // Two schemes, and the delivery itself says which one it wears. A cert_url
+  // pointing at the emulator's certificate route means the certificate
+  // scheme: SHA256withRSA over
+  // `transmission_id|transmission_time|webhook_id|crc32(body)`, the string
+  // the delivery was really signed with — so webhook_id is CHECKED here, not
+  // merely required. Anything else (a poll-mode forward, a replayed sample)
+  // is judged against Studio's offline HMAC, which does not cover the
+  // webhook id: those forwards belong to no registered endpoint.
+  //
+  // Either way this endpoint does real work: an untampered delivery verifies
+  // SUCCESS and ANY modification — payload, transmission id, timestamp,
+  // webhook id, signature — returns FAILURE, exactly like production. Pass
+  // the parsed body you received as webhook_event, unmodified.
+  // The algorithm has to say SHA256withRSA as well: a delivery claiming some
+  // other algorithm was not signed the way this scheme verifies.
+  const ok =
+    isEmulatorCertUrl(asString(body.cert_url)) &&
+    asString(body.auth_algo) === PAYPAL_AUTH_ALGO
+      ? verifyCertDelivery({
+          transmissionId,
+          transmissionTime,
+          transmissionSig,
+          webhookId: asString(body.webhook_id),
+          rawBody: JSON.stringify(body.webhook_event),
+        })
+      : verifyWebhookDelivery({
+          transmissionId,
+          transmissionTime,
+          transmissionSig,
+          webhookEvent: body.webhook_event,
+        });
   return {
     status: 200,
     body: { verification_status: ok ? "SUCCESS" : "FAILURE" },

@@ -1,17 +1,33 @@
-import { createHash, createHmac } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  createVerify,
+  X509Certificate,
+} from "node:crypto";
+import crc32 from "buffer-crc32";
+import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { MOCK, authed } from "./support/api";
+import { MOCK, authed, capturedOrder } from "./support/api";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
- * Offline webhook signature verification — the emulator's
- * verify-webhook-signature endpoint does real work now. This spec pins the
- * documented signing contract (lib/emulator/signature.ts) by reimplementing
- * it the way a curious integrator could, then proves tampering is caught.
+ * Offline webhook signature verification — both schemes, over HTTP, against a
+ * running Studio.
+ *
+ * The emulator's verify-webhook-signature endpoint does real work, and
+ * emulator deliveries now carry PayPal's own certificate signature. This spec
+ * pins both documented contracts by reimplementing them the way a curious
+ * integrator would — the HMAC from lib/emulator/signature.ts, and PayPal's
+ * `SHA256withRSA` over
+ * `transmission_id|transmission_time|webhook_id|crc32(body)` — then proves
+ * tampering is caught either way.
  */
 
 const SIGNING_KEY = "paypal-studio-offline-signing-key";
+
+/** This project's Studio server writes here (see playwright.config.ts). */
+const DATA_DIR = ".studio-e2e";
 
 function sign(
   transmissionId: string,
@@ -140,5 +156,183 @@ test.describe("Offline webhook signature verification", () => {
     await expect(
       dialog.getByText(/signed with Studio.s offline key/),
     ).toBeVisible();
+  });
+});
+
+// ─── PayPal's certificate scheme ────────────────────────────────────────────
+
+interface StoredDelivery {
+  id: string;
+  headers: Record<string, string>;
+  rawBody: string;
+}
+
+/**
+ * The emulator delivery whose body mentions `needle`, read from the server's
+ * own database — the only place the delivered BYTES and the headers signed
+ * over them survive together. (webhook-forward-policy.spec.ts reads the same
+ * file for the same reason.) `WH-MOCK-` keeps seeded fixtures out of it: they
+ * carry the HMAC, not a certificate signature.
+ *
+ * Emission is fire-and-forget, so this polls.
+ */
+async function emulatorDelivery(needle: string): Promise<StoredDelivery> {
+  const db = createClient({ url: `file:${DATA_DIR}/offline.db` });
+  let found: StoredDelivery | null = null;
+  await expect
+    .poll(
+      async () => {
+        const rows = await db.execute({
+          sql: `SELECT id, headers, raw_body FROM webhook_events
+                 WHERE id LIKE 'WH-MOCK-%' AND raw_body LIKE ?
+                 ORDER BY received_at DESC LIMIT 1`,
+          args: [`%${needle}%`],
+        });
+        const row = rows.rows[0];
+        if (!row) return false;
+        const headers = JSON.parse(String(row.headers)) as Record<
+          string,
+          string
+        >;
+        found = {
+          id: String(row.id),
+          headers,
+          rawBody: String(row.raw_body),
+        };
+        return true;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+  return found!;
+}
+
+/**
+ * PayPal's self-verification method, written from the docs: fetch the
+ * certificate the delivery names, rebuild the signed string, check the
+ * signature. No Studio code involved — `crc32` is PayPal's own dependency and
+ * the certificate arrives over HTTP.
+ */
+async function verifyLikePayPal(
+  request: APIRequestContext,
+  delivery: { headers: Record<string, string>; rawBody: string },
+  webhookId: string,
+): Promise<boolean> {
+  const certRes = await request.get(delivery.headers["paypal-cert-url"]!);
+  expect(certRes.ok()).toBe(true);
+  const certPem = await certRes.text();
+
+  const crc = parseInt("0x" + crc32(delivery.rawBody).toString("hex"));
+  const message = `${delivery.headers["paypal-transmission-id"]}|${delivery.headers["paypal-transmission-time"]}|${webhookId}|${crc}`;
+  const verifier = createVerify("SHA256");
+  verifier.update(message);
+  return verifier.verify(
+    certPem,
+    Buffer.from(delivery.headers["paypal-transmission-sig"]!, "base64"),
+  );
+}
+
+/** `CERT-8hex-8hex-8hex`, the id a certificate is served under. */
+function certIdOf(certPem: string): string {
+  const print = createHash("sha256")
+    .update(new X509Certificate(certPem).raw)
+    .digest("hex");
+  return `CERT-${print.slice(0, 8)}-${print.slice(8, 16)}-${print.slice(16, 24)}`;
+}
+
+test.describe("Certificate-based verification — PayPal's own method", () => {
+  test.beforeAll(async ({ request }) => {
+    // Offline Studio seeds on the first dashboard render, and that seed
+    // resets the event store — so get it over with before firing anything.
+    expect((await request.get("/dashboard")).ok()).toBe(true);
+  });
+
+  test("serves the signing certificate at the delivery's cert url, with no token", async ({
+    request,
+  }) => {
+    const orderId = await capturedOrder(request);
+    const delivery = await emulatorDelivery(orderId);
+
+    const certUrl = delivery.headers["paypal-cert-url"]!;
+    expect(certUrl).toContain(`${MOCK}/v1/notifications/certs/CERT-`);
+
+    // Deliberately NO Authorization header: a handler fetches this mid-verify
+    // holding no merchant credentials, exactly as with PayPal's cert CDN.
+    const res = await request.get(certUrl);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toContain("x-pem-file");
+
+    const pem = await res.text();
+    expect(new X509Certificate(pem).subject).toContain("PayPal Studio");
+    // The id in the URL is this certificate's own fingerprint.
+    expect(certUrl.endsWith(certIdOf(pem))).toBe(true);
+  });
+
+  test("404s a certificate id it never issued", async ({ request }) => {
+    const res = await request.get(
+      `${MOCK}/v1/notifications/certs/CERT-deadbeef-deadbeef-deadbeef`,
+    );
+    expect(res.status()).toBe(404);
+    const body = (await res.json()) as {
+      name: string;
+      details: Array<{ issue: string }>;
+    };
+    expect(body.name).toBe("RESOURCE_NOT_FOUND");
+    expect(body.details[0]?.issue).toBe("INVALID_RESOURCE_ID");
+  });
+
+  test("a real emulator delivery verifies by PayPal's method, and a tampered one does not", async ({
+    request,
+  }) => {
+    const orderId = await capturedOrder(request);
+    const delivery = await emulatorDelivery(orderId);
+    const webhookId = delivery.headers["x-studio-webhook-id"]!;
+    expect(delivery.headers["paypal-auth-algo"]).toBe("SHA256withRSA");
+
+    expect(await verifyLikePayPal(request, delivery, webhookId)).toBe(true);
+
+    // One byte of the body, and the same signature no longer checks out.
+    expect(
+      await verifyLikePayPal(
+        request,
+        {
+          ...delivery,
+          rawBody: delivery.rawBody.replace("COMPLETED", "DENIED"),
+        },
+        webhookId,
+      ),
+    ).toBe(false);
+
+    // Another endpoint's id: the signed string covers it.
+    expect(
+      await verifyLikePayPal(request, delivery, "WH-MOCK-EP-SOMEONEELSE"),
+    ).toBe(false);
+  });
+
+  test("the postback endpoint answers for a cert-signed delivery too", async ({
+    request,
+  }) => {
+    const orderId = await capturedOrder(request);
+    const delivery = await emulatorDelivery(orderId);
+    const fields = {
+      auth_algo: delivery.headers["paypal-auth-algo"],
+      cert_url: delivery.headers["paypal-cert-url"],
+      transmission_id: delivery.headers["paypal-transmission-id"],
+      transmission_sig: delivery.headers["paypal-transmission-sig"],
+      transmission_time: delivery.headers["paypal-transmission-time"],
+      webhook_id: delivery.headers["x-studio-webhook-id"],
+      webhook_event: JSON.parse(delivery.rawBody) as unknown,
+    };
+
+    expect(await verify(request, fields)).toBe("SUCCESS");
+    expect(
+      await verify(request, { ...fields, webhook_id: "WH-MOCK-EP-OTHER" }),
+    ).toBe("FAILURE");
+    expect(
+      await verify(request, {
+        ...fields,
+        transmission_time: "2020-01-01T00:00:00Z",
+      }),
+    ).toBe("FAILURE");
   });
 });

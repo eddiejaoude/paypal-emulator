@@ -21,6 +21,7 @@ import {
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
 import {
   getOrderById,
+  getSyncedWebhookEndpoints,
   setPaymentStatus,
   getSubscriberById,
   upsertSubscriber,
@@ -28,7 +29,8 @@ import {
   updateSubscriberPlan,
 } from "@/lib/sync-store";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
-import { signWebhookDelivery } from "@/lib/emulator/signature";
+import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
+import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
@@ -277,30 +279,67 @@ export function buildResourcePayload(
 }
 
 /**
- * Standard PayPal-style transmission headers for a simulated delivery.
- * The signature is a real (deterministic) HMAC over the exact rawBody —
- * the emulator's verify-webhook-signature endpoint recomputes it, so a
- * handler's verification code, including its rejection path, works offline.
+ * The header set PayPal puts on a delivery, with a REAL `SHA256withRSA`
+ * signature over PayPal's documented string — `transmission_id|
+ * transmission_time|webhook_id|crc32(rawBody)` — made with the emulator's
+ * per-install key (lib/emulator/cert.ts) and checkable against the
+ * certificate `paypal-cert-url` points at.
+ *
+ * That is the whole point: a handler written from PayPal's docs verifies an
+ * emulator delivery offline, with no API call and no dev-only branch, and
+ * rejects a tampered one. `rawBody` must be the exact string that is POSTed
+ * — the checksum is over delivered bytes, not over a re-serialisation.
+ *
+ * `webhookId` is the endpoint the delivery is signed as. A listener supplies
+ * it from its own configuration, so `x-studio-webhook-id` states it too:
+ * Studio's non-PayPal marker headers are how the emulator says things PayPal
+ * has no header for, and it saves the developer looking the id up. Reading it
+ * back is safe — the id is inside the signature, so changing the header only
+ * makes verification fail.
  */
 export function buildWebhookHeaders(
   transmissionId: string,
   time: string,
   rawBody: string,
+  webhookId: string = EMULATOR_WEBHOOK_ID,
 ): Record<string, string> {
   return {
     "content-type": "application/json",
     "paypal-transmission-id": transmissionId,
-    "paypal-auth-algo": "SHA256withRSA",
-    "paypal-cert-url":
-      "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
-    "paypal-transmission-sig": signWebhookDelivery(
+    "paypal-auth-algo": PAYPAL_AUTH_ALGO,
+    "paypal-cert-url": certificateUrl(),
+    "paypal-transmission-sig": signCertDelivery({
       transmissionId,
-      time,
+      transmissionTime: time,
+      webhookId,
       rawBody,
-    ),
+    }),
     "paypal-transmission-time": time,
+    "x-studio-webhook-id": webhookId,
     "x-studio-mock": "1",
   };
+}
+
+/**
+ * The webhook id a delivery to `forwardUrl` is signed as: the id of the
+ * endpoint registered for that URL when there is one, so a developer who
+ * registers through `POST /v1/notifications/webhooks` verifies against the id
+ * that endpoint returned — exactly like production. Otherwise the emulator's
+ * documented default.
+ *
+ * Best-effort by design: the store being unreadable must not stop a delivery,
+ * and the default still verifies.
+ */
+async function webhookIdFor(forwardUrl: string): Promise<string> {
+  try {
+    const endpoints = await getSyncedWebhookEndpoints();
+    return (
+      endpoints.find((endpoint) => endpoint.url === forwardUrl)?.id ??
+      EMULATOR_WEBHOOK_ID
+    );
+  } catch {
+    return EMULATOR_WEBHOOK_ID;
+  }
 }
 
 /** Build a complete PayPal webhook event envelope ready to POST to the app. */
@@ -453,15 +492,16 @@ export interface DeliveryOutcome {
 }
 
 /**
- * Sign a body as Studio's offline key and POST it to the developer's app.
+ * Sign a body with the emulator's certificate key and POST it to the
+ * developer's app.
  *
  * Shared client and shared header builder: same 5s ceiling as the tunnel
  * proxy — a hung handler must never stall the caller (the Sandbox action, or
  * an emulator API response) — and the same Studio markers, so a handler can
  * branch on x-studio-forwarded / x-studio-signature-verification identically
  * whichever of the three paths delivered the event. buildForwardHeaders
- * passes only content-type and the paypal-* headers through, so the
- * emulator's own marker is re-stated here.
+ * passes content-type, the paypal-* headers and the webhook id through, so
+ * the emulator's own marker is re-stated here.
  */
 async function postSignedDelivery(
   forwardUrl: string,
@@ -469,7 +509,12 @@ async function postSignedDelivery(
   rawBody: string,
   sentAt: string,
 ) {
-  const headers = buildWebhookHeaders(eventId, sentAt, rawBody);
+  const headers = buildWebhookHeaders(
+    eventId,
+    sentAt,
+    rawBody,
+    await webhookIdFor(forwardUrl),
+  );
   const result = await forwardToApp(
     forwardUrl,
     buildForwardHeaders(headers, {

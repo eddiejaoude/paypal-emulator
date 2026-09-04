@@ -38,6 +38,16 @@ export function asObject(value: unknown): Json {
   return value && typeof value === "object" ? (value as Json) : {};
 }
 
+/**
+ * A request field as the string it is supposed to be, or `""` when it is
+ * anything else. Every handler reads a caller-supplied string this way: a
+ * number or an object where a signature header belongs is not a value to
+ * branch on, and `""` fails every check it is fed to.
+ */
+export function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

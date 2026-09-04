@@ -1,11 +1,72 @@
+import {
+  createHash,
+  createHmac,
+  createSign,
+  X509Certificate,
+} from "node:crypto";
+import { readFileSync } from "node:fs";
+import crc32 from "buffer-crc32";
 import { test, expect } from "./support/coverage-fixture";
 
 /**
  * The tunnel-facing webhook route: storage, dedupe by PayPal event id,
- * body-size cap, and the UI-driven retry endpoint's validation.
+ * body-size cap, the UI-driven retry endpoint's validation — and which of the
+ * two local signing schemes it accepts.
  */
 
 const ROUTE = "/api/webhooks/paypal";
+
+/** This project's Studio server writes here (see playwright.config.ts). */
+const DATA_DIR = ".studio-e2e";
+
+/** Studio's documented offline HMAC, as a poll-mode forward carries it. */
+function hmacSign(
+  transmissionId: string,
+  transmissionTime: string,
+  rawBody: string,
+): string {
+  return createHmac("sha256", "paypal-studio-offline-signing-key")
+    .update(
+      `${transmissionId}|${transmissionTime}|${createHash("sha256").update(rawBody).digest("hex")}`,
+    )
+    .digest("hex");
+}
+
+/**
+ * PayPal's certificate scheme, signed with THIS install's key — the emulator
+ * generated it into the data dir, and the cert route serves its public half.
+ * Written from the docs rather than through Studio's own signer, so what is
+ * exercised is the receive path's verification, not a round trip.
+ */
+function certSign(fields: {
+  transmissionId: string;
+  transmissionTime: string;
+  webhookId: string;
+  rawBody: string;
+}): { sig: string; certUrl: string } {
+  const bundle = readFileSync(`${DATA_DIR}/webhook-signing.pem`, "utf8");
+  const privateKey =
+    /-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/.exec(
+      bundle,
+    )![0];
+  const certificate =
+    /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/.exec(
+      bundle,
+    )![0];
+  const print = createHash("sha256")
+    .update(new X509Certificate(certificate).raw)
+    .digest("hex");
+
+  const crc = parseInt("0x" + crc32(fields.rawBody).toString("hex"));
+  const signer = createSign("SHA256");
+  signer.update(
+    `${fields.transmissionId}|${fields.transmissionTime}|${fields.webhookId}|${crc}`,
+  );
+  return {
+    sig: signer.sign(privateKey, "base64"),
+    certUrl: `http://localhost:2999/api/mock/v1/notifications/certs/CERT-${print.slice(0, 8)}-${print.slice(8, 16)}-${print.slice(16, 24)}`,
+  };
+}
 
 function eventBody(id: string, eventType = "PAYMENT.CAPTURE.COMPLETED") {
   return {
@@ -21,6 +82,17 @@ function eventBody(id: string, eventType = "PAYMENT.CAPTURE.COMPLETED") {
 }
 
 test.describe("Webhook receive route", () => {
+  // The emulator generates its signing keypair on first use. Asking the cert
+  // route for anything is enough to make it exist on disk, which the
+  // certificate-scheme tests below sign with. (404 — the id is not one it
+  // could ever issue; the point is the side effect.)
+  test.beforeAll(async ({ request }) => {
+    const warmup = await request.get(
+      "/api/mock/v1/notifications/certs/CERT-warmup",
+    );
+    expect(warmup.status()).toBe(404);
+  });
+
   test("stores a local delivery and acknowledges it", async ({ request }) => {
     const transmissionId = `e2e-tx-${Date.now()}`;
     const res = await request.post(ROUTE, {
@@ -148,5 +220,76 @@ test.describe("Webhook receive route", () => {
       data: { eventId: "does-not-exist" },
     });
     expect(unknown.status()).toBe(404);
+  });
+
+  // ── Both local signing schemes ────────────────────────────────────────────
+  //
+  // A local delivery may wear either: PayPal's certificate signature (what
+  // the emulator emits now) or Studio's offline HMAC (poll-mode forwards,
+  // replayed samples). The route has to check the right one for each.
+  //
+  // The REJECTION side of both — tampered body, another endpoint's webhook
+  // id — lives in webhook-forward-policy.spec.ts, where the sink can also
+  // prove that a blocked delivery reached no handler.
+
+  test("a certificate-signed local delivery verifies", async ({ request }) => {
+    const transmissionId = `WH-MOCK-cert-${Date.now()}`;
+    const transmissionTime = new Date().toISOString();
+    const webhookId = "WH-MOCK-EP-EMULATOR";
+    const rawBody = JSON.stringify(eventBody(`cert-${Date.now()}`));
+    const { sig, certUrl } = certSign({
+      transmissionId,
+      transmissionTime,
+      webhookId,
+      rawBody,
+    });
+
+    const accepted = await request.post(ROUTE, {
+      headers: {
+        "content-type": "application/json",
+        "paypal-transmission-id": transmissionId,
+        "paypal-transmission-time": transmissionTime,
+        "paypal-transmission-sig": sig,
+        "paypal-auth-algo": "SHA256withRSA",
+        "paypal-cert-url": certUrl,
+        "x-studio-webhook-id": webhookId,
+      },
+      data: rawBody,
+    });
+    expect(accepted.status()).toBe(200);
+    expect(
+      ((await accepted.json()) as { verification: string }).verification,
+    ).toBe("studio-signed");
+  });
+
+  test("the offline HMAC is still accepted — poll-mode forwards keep working", async ({
+    request,
+  }) => {
+    const transmissionId = `STUDIO-POLL-${Date.now()}`;
+    const transmissionTime = new Date().toISOString();
+    const rawBody = JSON.stringify(eventBody(`hmac-${Date.now()}`));
+
+    const res = await request.post(ROUTE, {
+      headers: {
+        "content-type": "application/json",
+        "paypal-transmission-id": transmissionId,
+        "paypal-transmission-time": transmissionTime,
+        "paypal-transmission-sig": hmacSign(
+          transmissionId,
+          transmissionTime,
+          rawBody,
+        ),
+        "paypal-auth-algo": "SHA256withRSA",
+        // A real PayPal cert URL: same path, PayPal's host — so the route
+        // must NOT read it as the emulator's certificate scheme.
+        "paypal-cert-url":
+          "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
+      },
+      data: rawBody,
+    });
+    expect(res.status()).toBe(200);
+    expect(((await res.json()) as { verification: string }).verification).toBe(
+      "studio-signed",
+    );
   });
 });
