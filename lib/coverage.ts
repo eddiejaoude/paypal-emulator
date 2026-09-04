@@ -301,6 +301,23 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
     critical: false,
     simulatable: true,
   },
+  {
+    type: WEBHOOK_EVENTS.VAULT_PAYMENT_TOKEN_CREATED,
+    description:
+      "A payment method was saved — store the token id against the customer",
+    critical: true,
+    simulatable: true,
+  },
+  {
+    // The event a subscription business cannot ignore: the buyer removed the
+    // instrument, so the next off-session charge will fail. A handler that
+    // only reads its own database keeps charging a token PayPal has already
+    // forgotten.
+    type: WEBHOOK_EVENTS.VAULT_PAYMENT_TOKEN_DELETED,
+    description: "Saved method gone — stop charging that token and ask again",
+    critical: true,
+    simulatable: true,
+  },
 ];
 
 /**

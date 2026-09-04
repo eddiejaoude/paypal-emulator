@@ -1538,8 +1538,8 @@ export async function getSyncRunTotals(): Promise<{
  * Reset the CURRENT environment's data — one transaction wiping every table its
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
- * disputes, and recorded API requests. Backs the Settings "Reset all data"
- * button.
+ * disputes, shipment trackers, saved payment methods, and recorded API
+ * requests. Backs the Settings "Reset all data" button.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
@@ -1562,6 +1562,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM disputes`,
       `DELETE FROM dispute_activity`,
       `DELETE FROM order_trackers`,
+      `DELETE FROM vault_tokens`,
       `DELETE FROM api_logs`,
     ],
     "write",

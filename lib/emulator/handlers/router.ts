@@ -103,6 +103,14 @@ import {
   handleGetPayout,
   handleGetPayoutItem,
 } from "@/lib/emulator/handlers/payouts";
+import {
+  handleCreatePaymentToken,
+  handleCreateSetupToken,
+  handleDeletePaymentToken,
+  handleGetPaymentToken,
+  handleGetSetupToken,
+  handleListPaymentTokens,
+} from "@/lib/emulator/handlers/vault";
 import type { DisputeDocument } from "@/types";
 
 /**
@@ -654,6 +662,34 @@ export async function handleEmulatorRequest(
     segments[4] === "cancel"
   ) {
     return handleCancelPayoutItem(segments[3]);
+  }
+
+  // Payment Method Tokens v3 — the vault (handlers/vault.ts)
+  if (
+    segments[0] === "v3" &&
+    segments[1] === "vault" &&
+    segments[2] === "setup-tokens"
+  ) {
+    if (method === "POST" && segments.length === 3) {
+      return handleCreateSetupToken(body);
+    }
+    if (method === "GET" && segments.length === 4) {
+      return handleGetSetupToken(segments[3]);
+    }
+  }
+  if (
+    segments[0] === "v3" &&
+    segments[1] === "vault" &&
+    segments[2] === "payment-tokens"
+  ) {
+    if (segments.length === 3) {
+      if (method === "POST") return handleCreatePaymentToken(body);
+      if (method === "GET") return handleListPaymentTokens(query);
+    }
+    if (segments.length === 4) {
+      if (method === "GET") return handleGetPaymentToken(segments[3]);
+      if (method === "DELETE") return handleDeletePaymentToken(segments[3]);
+    }
   }
 
   // Buyer approval — visiting the approve link approves the order

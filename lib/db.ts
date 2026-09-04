@@ -620,6 +620,37 @@ export async function ensureSchema(db: Client): Promise<void> {
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )`,
+
+      // Vaulted payment methods — Payment Method Tokens v3, both resources
+      // (`kind`): a temporary SETUP token and the PAYMENT token it is
+      // exchanged for. One table because they are one instrument at two
+      // points in its life, and the payment token is minted from the setup
+      // token's own stored source (lib/vault-store.ts).
+      //
+      // No column holds a card number or a security code: PayPal returns the
+      // brand, the last four digits and the expiry, and a vault that stored
+      // more than it hands back would be a worse thing than no vault.
+      `CREATE TABLE IF NOT EXISTS vault_tokens (
+        id                   TEXT PRIMARY KEY,
+        kind                 TEXT NOT NULL DEFAULT 'PAYMENT',
+        status               TEXT NOT NULL DEFAULT 'VAULTED',
+        source_type          TEXT NOT NULL DEFAULT 'CARD',
+        customer_id          TEXT NOT NULL,
+        merchant_customer_id TEXT,
+        email                TEXT,
+        card_brand           TEXT,
+        card_last_digits     TEXT,
+        card_expiry          TEXT,
+        card_name            TEXT,
+        usage_type           TEXT,
+        usage_pattern        TEXT,
+        description          TEXT,
+        order_id             TEXT,
+        created_at           TEXT NOT NULL,
+        updated_at           TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_vt_customer ON vault_tokens (customer_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_vt_email    ON vault_tokens (email)`,
     ],
     "write",
   );

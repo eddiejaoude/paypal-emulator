@@ -54,6 +54,7 @@ import {
   buildSale,
   buildSaleRefund,
   buildSubscription,
+  buildVaultPaymentToken,
   captureIdFor,
   invoiceWireInput,
   payoutBatchHeaderWireInput,
@@ -61,6 +62,8 @@ import {
   refundIdFor,
   saleIdFor,
   saleRefundIdFor,
+  vaultCustomerIdFor,
+  vaultTokenWireInput,
   type WebhookEnvelope,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -70,6 +73,7 @@ import type {
   PayoutItem,
   Subscriber,
   SubscriptionOverrides,
+  VaultToken,
 } from "@/types";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
@@ -81,7 +85,13 @@ import type {
  */
 export interface EmulatorResource {
   id: string;
-  type: "order" | "subscription" | "invoice" | "payout-batch" | "payout-item";
+  type:
+    | "order"
+    | "subscription"
+    | "invoice"
+    | "payout-batch"
+    | "payout-item"
+    | "vault-token";
   /**
    * The order's real intent, when the resource IS an Orders v2 order. Absent
    * for reporting transactions — they have none — so payload builders must
@@ -158,6 +168,13 @@ export interface EmulatorResource {
   payoutBatch?: PayoutBatch;
   /** The item a PAYMENT.PAYOUTS-ITEM.* event reports, whole (same reason). */
   payoutItem?: PayoutItem;
+  /**
+   * The saved payment method a VAULT.PAYMENT-TOKEN.* event reports, whole.
+   * Same reason as the invoice and the payout: the token IS the resource, and
+   * re-deriving its brand, last digits and customer here would be a second
+   * description of the row the vault handler already wrote.
+   */
+  vaultToken?: VaultToken;
 }
 
 // ─── Payload builders ───────────────────────────────────────────────────────────
@@ -369,6 +386,32 @@ export function buildResourcePayload(
     return {
       resourceType: "payouts_item",
       payload: buildPayoutItem(payoutItemWireInput(item)),
+    };
+  }
+
+  // ── Payment Method Tokens v3: a saved method appeared or went away ───────
+  //
+  // The resource is the PAYMENT TOKEN itself, which is what makes these two
+  // events actionable: DELETED names the token a handler must stop charging,
+  // and CREATED names the one it may start charging. PayPal's own
+  // resource_type for the pair is `payment-token`.
+  if (eventType.startsWith("VAULT.PAYMENT-TOKEN.")) {
+    const token: VaultToken = resource?.vaultToken ?? {
+      id,
+      kind: "PAYMENT",
+      status: "VAULTED",
+      sourceType: "CARD",
+      customerId: vaultCustomerIdFor(customer),
+      email: customer,
+      cardBrand: "VISA",
+      cardLastDigits: "1881",
+      cardExpiry: "2030-01",
+      createdAt: now,
+      updatedAt: now,
+    };
+    return {
+      resourceType: "payment-token",
+      payload: buildVaultPaymentToken(vaultTokenWireInput(token)),
     };
   }
 

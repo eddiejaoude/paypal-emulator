@@ -24,6 +24,7 @@
  *   handlers/webhooks.ts      Webhooks v1 (endpoints, events, verification)
  *   handlers/invoicing.ts     Invoicing v2
  *   handlers/payouts.ts       Payouts v1 (batches and items)
+ *   handlers/vault.ts         Payment Method Tokens v3 (the vault)
  *   handlers/approve.ts       the buyer-approval leg
  *
  * plus two leaves those share: handlers/payment-objects.ts (the capture and
