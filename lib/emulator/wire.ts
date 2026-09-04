@@ -6,7 +6,7 @@
  *
  * Everything the emulator puts on the wire is shaped here, so a resource has
  * exactly one definition no matter which side emits it: the REST handlers
- * (lib/emulator/handlers.ts), the webhook engine (lib/emulator/events.ts) and
+ * (lib/emulator/handlers/*), the webhook engine (lib/emulator/events.ts) and
  * the seeded fixtures (lib/sample-events.ts) all call these.
  *
  * The shapes are copied from real PayPal responses on purpose. An integration
@@ -169,7 +169,7 @@ export function serverError(): EmulatorResponse {
 // ─── Resource builders ───────────────────────────────────────────────────────
 //
 // One builder per PayPal object, shared by the API handlers
-// (lib/emulator/handlers.ts), the webhook engine (lib/emulator/events.ts) and
+// (lib/emulator/handlers/*), the webhook engine (lib/emulator/events.ts) and
 // the seeded fixtures (lib/sample-events.ts). A shape written down twice is a
 // shape that drifts: the emulator used to send a capture WITH a fee breakdown
 // in the webhook and WITHOUT one in the 201 that created it, and a

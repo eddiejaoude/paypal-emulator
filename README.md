@@ -339,7 +339,8 @@ studio/
 │   └── ui/                  # Badge, StatCard, empty states, shared primitives
 ├── lib/
 │   ├── emulator/
-│   │   ├── handlers.ts      # Emulator request routing (orders, subscriptions, OAuth)
+│   │   ├── handlers.ts      # Public entry — re-exports the router
+│   │   ├── handlers/        # One module per PayPal API (orders, payments, …) + router.ts
 │   │   ├── events.ts        # Webhook envelopes, delivery, lifecycle transitions
 │   │   └── seed.ts          # Sample dataset seeding for offline mode
 │   ├── db.ts                # LibSQL (SQLite) singleton + schema
