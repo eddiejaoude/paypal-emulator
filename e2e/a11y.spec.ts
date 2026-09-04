@@ -116,7 +116,7 @@ test.describe("Accessibility", () => {
   }) => {
     // The one route with no navigation to it: a buyer arrives from PayPal's
     // approve link, which needs an order to exist.
-    const order = await createOrder(request, "55.00");
+    const order = await createOrder(request, { amount: "55.00" });
     await page.goto(`/approve?token=${order.id}`);
 
     await expect(

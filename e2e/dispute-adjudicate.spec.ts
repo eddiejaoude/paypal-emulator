@@ -1,6 +1,6 @@
 import { type APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed, MOCK } from "./support/api";
+import { authed, capturedOrder, MOCK } from "./support/api";
 
 /**
  * The two adjudication buttons on the Disputes page — `adjudicateDispute`,
@@ -17,20 +17,7 @@ async function disputedCapture(
   request: APIRequestContext,
   amount: string,
 ): Promise<{ orderId: string; captureId: string; disputeId: string }> {
-  const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  const { id: orderId } = (await create.json()) as { id: string };
-  await request.get(`${MOCK}/approve?token=${orderId}`);
-  const capture = await request.post(
-    `${MOCK}/v2/checkout/orders/${orderId}/capture`,
-    { headers: await authed(request) },
-  );
-  expect(capture.status()).toBe(201);
+  const orderId = await capturedOrder(request, { amount });
   const captureId = orderId.replace(/^ORD-/, "CAP-");
 
   let disputeId = "";

@@ -1,13 +1,11 @@
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, authed } from "./support/api";
 
 /**
  * The seeded dataset must let a first-run user SEE every feature: every
  * interactive order state, magic amounts, currency/display-name variety,
  * every dispute outcome, and a webhook feed that explains the data.
  */
-
-const MOCK = "/api/mock";
 
 test.describe("Seeded showcase data", () => {
   test("every interactive order state is one click away", async ({ page }) => {

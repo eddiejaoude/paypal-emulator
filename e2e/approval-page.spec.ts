@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, authed, createOrder, createSubscription } from "./support/api";
 
 /**
  * The buyer approval interstitial: browsers opening an order's approve link
@@ -9,8 +9,6 @@ import { authed } from "./support/api";
  *
  * @action approveOrderAction
  */
-
-const MOCK = "/api/mock";
 
 /**
  * Click a button and wait for its effect, re-clicking if the first click
@@ -30,26 +28,18 @@ async function clickUntil(
   }).toPass({ timeout: 10_000 });
 }
 
-async function createOrder(
+/** The suite's approval fixture: a $55 order plus its buyer-facing link. */
+async function pendingOrder(
   request: APIRequestContext,
   applicationContext?: Record<string, string>,
 ): Promise<{ id: string; approveUrl: string }> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: "55.00" } }],
-      ...(applicationContext && { application_context: applicationContext }),
-    },
+  const order = await createOrder(request, {
+    amount: "55.00",
+    applicationContext,
   });
-  expect(res.status()).toBe(201);
-  const body = (await res.json()) as {
-    id: string;
-    links: Array<{ rel: string; href: string }>;
-  };
-  const approveUrl = body.links.find((l) => l.rel === "approve")?.href ?? "";
+  const approveUrl = order.links?.find((l) => l.rel === "approve")?.href ?? "";
   expect(approveUrl).toContain("/approve?token=");
-  return { id: body.id, approveUrl };
+  return { id: order.id, approveUrl };
 }
 
 test.describe("Buyer approval page", () => {
@@ -58,7 +48,7 @@ test.describe("Buyer approval page", () => {
     request,
     baseURL,
   }) => {
-    const { id, approveUrl } = await createOrder(request, {
+    const { id, approveUrl } = await pendingOrder(request, {
       return_url: `${baseURL}/dashboard/payments?e2e=return`,
       cancel_url: `${baseURL}/dashboard/payments?e2e=cancel`,
     });
@@ -89,7 +79,7 @@ test.describe("Buyer approval page", () => {
     request,
     baseURL,
   }) => {
-    const { id, approveUrl } = await createOrder(request, {
+    const { id, approveUrl } = await pendingOrder(request, {
       cancel_url: `${baseURL}/dashboard/payments?e2e=cancel`,
     });
 
@@ -115,7 +105,7 @@ test.describe("Buyer approval page", () => {
     page,
     request,
   }) => {
-    const { id, approveUrl } = await createOrder(request);
+    const { id, approveUrl } = await pendingOrder(request);
 
     await page.goto(approveUrl);
     await clickUntil(page, "Approve payment", async () => {
@@ -139,7 +129,7 @@ test.describe("Buyer approval page", () => {
   test("scripts fetching the approve link still approve instantly", async ({
     request,
   }) => {
-    const { id, approveUrl } = await createOrder(request);
+    const { id, approveUrl } = await pendingOrder(request);
 
     // APIRequestContext sends Accept: */* — no HTML negotiation
     const res = await request.get(approveUrl);
@@ -158,17 +148,9 @@ test.describe("Buyer approval page", () => {
     page,
     request,
   }) => {
-    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      headers: await authed(request),
-      data: {
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "approval-page@test.example.com" },
-      },
+    const { id, status } = await createSubscription(request, {
+      email: "approval-page@test.example.com",
     });
-    const { id, status } = (await res.json()) as {
-      id: string;
-      status: string;
-    };
     expect(status).toBe("APPROVAL_PENDING");
 
     await page.goto(`/approve?token=${id}`);

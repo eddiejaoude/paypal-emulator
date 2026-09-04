@@ -1,6 +1,5 @@
-import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed, mintToken } from "./support/api";
+import { PROXY, authed, createOrder, mintToken } from "./support/api";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -11,28 +10,11 @@ import { authed, mintToken } from "./support/api";
  * mint a real token and send it, exactly as an SDK pointed at the proxy would.
  */
 
-const PROXY = "/api/paypal";
-
 /** A well-formed Basic header for the token exchange — offline the pair is not
  *  checked, only that both halves are present, like a real exchange. */
 const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
   "base64",
 );
-
-async function createOrderViaProxy(
-  request: APIRequestContext,
-  amount: string,
-): Promise<string> {
-  const res = await request.post(`${PROXY}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(res.status()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
@@ -49,7 +31,10 @@ test.describe("Recording API proxy", () => {
     );
 
     // Full create → approve → capture flow through the proxy
-    const id = await createOrderViaProxy(request, "26.00");
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "26.00",
+    });
     const approve = await request.get(`${PROXY}/approve?token=${id}`);
     expect(approve.status()).toBe(200);
     const capture = await request.post(
@@ -89,7 +74,10 @@ test.describe("Recording API proxy", () => {
     const token = await mintToken(request);
 
     // A failing call so a debug_id gets recorded (capture before approval)
-    const id = await createOrderViaProxy(request, "28.00");
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "28.00",
+    });
     const failed = await request.post(
       `${PROXY}/v2/checkout/orders/${id}/capture`,
       { headers: { Authorization: `Bearer ${token}` } },
@@ -177,7 +165,10 @@ test.describe("Recording API proxy", () => {
     request,
   }) => {
     // Capture an unapproved order → PayPal's real 422 ORDER_NOT_APPROVED
-    const id = await createOrderViaProxy(request, "31.00");
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "31.00",
+    });
     const capture = await request.post(
       `${PROXY}/v2/checkout/orders/${id}/capture`,
       { headers: await authed(request) },

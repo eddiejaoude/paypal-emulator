@@ -148,9 +148,8 @@ test.describe("PayPal API emulator — OAuth", () => {
   test("the buyer approval link needs no token — the buyer has no credentials", async ({
     request,
   }) => {
-    const order = await createOrder(request, "12.00");
-    const approve = await request.get(`${MOCK}/approve?token=${order.id}`);
-    expect(approve.status()).toBe(200);
+    const order = await createOrder(request, { amount: "12.00" });
+    await approveOrder(request, order.id);
   });
 });
 
@@ -182,7 +181,7 @@ test.describe("PayPal API emulator", () => {
   test("approve → capture completes and issues a deterministic capture id", async ({
     request,
   }) => {
-    const order = await createOrder(request, "42.00");
+    const order = await createOrder(request, { amount: "42.00" });
     await approveOrder(request, order.id);
 
     const res = await capture(request, order.id);
@@ -283,16 +282,14 @@ test.describe("PayPal API emulator", () => {
   test("creating a subscription returns APPROVAL_PENDING; approval activates it", async ({
     request,
   }) => {
-    const created = await createSubscription(
-      request,
-      "P-7K23456789",
-      "e2e-subscriber@test.example.com",
-    );
+    const created = await createSubscription(request, {
+      planId: "P-7K23456789",
+      email: "e2e-subscriber@test.example.com",
+    });
     expect(created.id).toMatch(/^I-/);
     expect(created.status).toBe("APPROVAL_PENDING");
 
-    const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
-    expect(approve.status()).toBe(200);
+    await approveOrder(request, created.id);
 
     const get = await request.get(
       `${MOCK}/v1/billing/subscriptions/${created.id}`,
@@ -384,7 +381,7 @@ test.describe("PayPal API emulator", () => {
     // and a full refund take none — Studio's own API client sends no
     // Content-Type for either — so demanding the header would break every
     // legitimate caller.
-    const order = await createOrder(request, "31.00");
+    const order = await createOrder(request, { amount: "31.00" });
     await approveOrder(request, order.id);
 
     const captured = await capture(request, order.id);
@@ -499,12 +496,11 @@ test.describe("PayPal API emulator — request validation", () => {
   test("suspend and cancel require a reason; activate does not", async ({
     request,
   }) => {
-    const created = await createSubscription(
-      request,
-      "P-7K23456789",
-      "reason-required@test.example.com",
-    );
-    await request.get(`${MOCK}/approve?token=${created.id}`);
+    const created = await createSubscription(request, {
+      planId: "P-7K23456789",
+      email: "reason-required@test.example.com",
+    });
+    await approveOrder(request, created.id);
 
     const noReason = await request.post(
       `${MOCK}/v1/billing/subscriptions/${created.id}/suspend`,
@@ -580,7 +576,10 @@ test.describe("PayPal API emulator — request validation", () => {
   test("capturing an AUTHORIZE order reports ACTION_DOES_NOT_MATCH_INTENT", async ({
     request,
   }) => {
-    const order = await createOrder(request, "19.00", "AUTHORIZE");
+    const order = await createOrder(request, {
+      amount: "19.00",
+      intent: "AUTHORIZE",
+    });
     await approveOrder(request, order.id);
 
     const res = await capture(request, order.id);

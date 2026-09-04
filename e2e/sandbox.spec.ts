@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { approveOrder } from "./support/api";
 
 /**
  * The Test Lab's API tester driven through the UI — create, fail an unapproved
@@ -198,7 +199,7 @@ test.describe("Test Lab", () => {
     ).toBeVisible();
 
     // Approve (offline approval is instant) and capture again
-    await request.get(`/api/mock/approve?token=${orderId}`);
+    await approveOrder(request, orderId);
     await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
     await expect(page.getByText("201 Created").first()).toBeVisible();
     // Scope to the response viewer — the capture id also appears in the

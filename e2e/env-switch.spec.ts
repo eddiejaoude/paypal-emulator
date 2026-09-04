@@ -1,6 +1,6 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { approvedSubscription } from "./support/api";
 
 /**
  * The headline guarantee of per-environment database files: switching modes is
@@ -18,8 +18,6 @@ import { authed } from "./support/api";
  * events firing, so a regression that silently drops the row is caught.
  */
 
-const MOCK = "/api/mock";
-
 const badge = (page: Page) => page.getByTestId("env-badge");
 
 /** Click the sidebar environment toggle and wait for the badge to settle. */
@@ -29,22 +27,6 @@ async function switchTo(
 ): Promise<void> {
   await page.getByTestId("env-toggle").click();
   await expect(badge(page)).toHaveText(target);
-}
-
-/** Create AND buyer-approve a subscription in the current (offline) mode. */
-async function createSubscriber(
-  request: APIRequestContext,
-  email: string,
-): Promise<string> {
-  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-    headers: await authed(request),
-    data: { plan_id: "P-7K23456789", subscriber: { email_address: email } },
-  });
-  expect(res.status()).toBe(201);
-  const { id } = (await res.json()) as { id: string };
-  const approve = await request.get(`${MOCK}/approve?token=${id}`);
-  expect(approve.status()).toBe(200);
-  return id;
 }
 
 /**
@@ -94,7 +76,7 @@ test.describe("Non-destructive environment switching", () => {
 
     // 2) Create a uniquely-identifiable subscriber. It lands in offline.db
     //    because that's the active environment.
-    await createSubscriber(request, email);
+    await approvedSubscription(request, { email });
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(email)).toBeVisible();
 

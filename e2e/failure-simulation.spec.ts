@@ -1,43 +1,22 @@
-import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import {
+  MOCK,
+  approvedOrder,
+  authed,
+  capture,
+  createOrder,
+} from "./support/api";
 
 /**
  * Magic-amount failure simulation and PayPal-Request-Id idempotency — the
  * emulator's unhappy paths and the retry semantics that go with them.
  */
 
-const MOCK = "/api/mock";
-
-async function createApprovedOrder(
-  request: APIRequestContext,
-  amount: string,
-): Promise<string> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(res.status()).toBe(201);
-  const { id } = (await res.json()) as { id: string };
-  const approve = await request.get(`${MOCK}/approve?token=${id}`);
-  expect(approve.status()).toBe(200);
-  return id;
-}
-
-async function capture(request: APIRequestContext, orderId: string) {
-  return request.post(`${MOCK}/v2/checkout/orders/${orderId}/capture`, {
-    headers: await authed(request),
-  });
-}
-
 test.describe("Failure simulation — magic amounts", () => {
   test(".19 always fails capture with 422 INSTRUMENT_DECLINED", async ({
     request,
   }) => {
-    const orderId = await createApprovedOrder(request, "10.19");
+    const orderId = await approvedOrder(request, { amount: "10.19" });
 
     const first = await capture(request, orderId);
     expect(first.status()).toBe(422);
@@ -57,7 +36,7 @@ test.describe("Failure simulation — magic amounts", () => {
   test(".09 accepts the capture but declines the payment and fires DENIED", async ({
     request,
   }) => {
-    const orderId = await createApprovedOrder(request, "10.09");
+    const orderId = await approvedOrder(request, { amount: "10.09" });
 
     const res = await capture(request, orderId);
     expect(res.status()).toBe(201);
@@ -72,7 +51,7 @@ test.describe("Failure simulation — magic amounts", () => {
   test(".29 rate-limits the first capture attempt, then the retry succeeds", async ({
     request,
   }) => {
-    const orderId = await createApprovedOrder(request, "10.29");
+    const orderId = await approvedOrder(request, { amount: "10.29" });
 
     const first = await capture(request, orderId);
     expect(first.status()).toBe(429);
@@ -89,7 +68,7 @@ test.describe("Failure simulation — magic amounts", () => {
   test(".59 returns 500 on the first capture attempt, then the retry succeeds", async ({
     request,
   }) => {
-    const orderId = await createApprovedOrder(request, "10.59");
+    const orderId = await approvedOrder(request, { amount: "10.59" });
 
     const first = await capture(request, orderId);
     expect(first.status()).toBe(500);
@@ -103,7 +82,7 @@ test.describe("Failure simulation — magic amounts", () => {
   test(".99 succeeds slowly — at least the advertised delay", async ({
     request,
   }) => {
-    const orderId = await createApprovedOrder(request, "10.99");
+    const orderId = await approvedOrder(request, { amount: "10.99" });
 
     const start = Date.now();
     const res = await capture(request, orderId);
@@ -114,7 +93,7 @@ test.describe("Failure simulation — magic amounts", () => {
   });
 
   test("normal cents values are unaffected", async ({ request }) => {
-    const orderId = await createApprovedOrder(request, "10.42");
+    const orderId = await approvedOrder(request, { amount: "10.42" });
     const res = await capture(request, orderId);
     expect(res.status()).toBe(201);
   });
@@ -162,25 +141,15 @@ test.describe("PayPal-Request-Id idempotency", () => {
   });
 
   test("replaying a capture does not re-execute it", async ({ request }) => {
-    const orderId = await createApprovedOrder(request, "32.00");
+    const orderId = await approvedOrder(request, { amount: "32.00" });
     const requestId = `e2e-idem-cap-${Date.now()}`;
 
-    const first = await request.post(
-      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
-      {
-        headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
-      },
-    );
+    const first = await capture(request, orderId, { requestId });
     expect(first.status()).toBe(201);
 
     // Without idempotency this would 422 ORDER_ALREADY_CAPTURED — the replay
     // returns the original body with a 200 instead of re-executing.
-    const replay = await request.post(
-      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
-      {
-        headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
-      },
-    );
+    const replay = await capture(request, orderId, { requestId });
     expect(replay.status()).toBe(200);
     expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
   });
@@ -189,50 +158,29 @@ test.describe("PayPal-Request-Id idempotency", () => {
     request,
   }) => {
     // 422 (business validation) IS cached: replaying returns the same error.
-    const unapproved = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: await authed(request),
-      data: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "33.00" } }],
-      },
+    const { id: unapprovedId } = await createOrder(request, {
+      amount: "33.00",
     });
-    const { id: unapprovedId } = (await unapproved.json()) as { id: string };
     const errId = `e2e-idem-422-${Date.now()}`;
-    const err = await request.post(
-      `${MOCK}/v2/checkout/orders/${unapprovedId}/capture`,
-      { headers: { ...(await authed(request)), "PayPal-Request-Id": errId } },
-    );
+    const err = await capture(request, unapprovedId, { requestId: errId });
     expect(err.status()).toBe(422);
-    const errReplay = await request.post(
-      `${MOCK}/v2/checkout/orders/${unapprovedId}/capture`,
-      { headers: { ...(await authed(request)), "PayPal-Request-Id": errId } },
-    );
+    const errReplay = await capture(request, unapprovedId, {
+      requestId: errId,
+    });
     expect(errReplay.status()).toBe(422);
     expect(errReplay.headers()["x-studio-idempotent-replay"]).toBe("1");
 
     // 429 is NOT cached: the same request id re-executes and succeeds —
     // the retry loop production expects from rate-limited calls.
-    const rateLimitedId = await createApprovedOrder(request, "11.29");
+    const rateLimitedId = await approvedOrder(request, { amount: "11.29" });
     const rlRequestId = `e2e-idem-429-${Date.now()}`;
-    const rl = await request.post(
-      `${MOCK}/v2/checkout/orders/${rateLimitedId}/capture`,
-      {
-        headers: {
-          ...(await authed(request)),
-          "PayPal-Request-Id": rlRequestId,
-        },
-      },
-    );
+    const rl = await capture(request, rateLimitedId, {
+      requestId: rlRequestId,
+    });
     expect(rl.status()).toBe(429);
-    const rlRetry = await request.post(
-      `${MOCK}/v2/checkout/orders/${rateLimitedId}/capture`,
-      {
-        headers: {
-          ...(await authed(request)),
-          "PayPal-Request-Id": rlRequestId,
-        },
-      },
-    );
+    const rlRetry = await capture(request, rateLimitedId, {
+      requestId: rlRequestId,
+    });
     expect(rlRetry.status()).toBe(201);
     expect(rlRetry.headers()["x-studio-idempotent-replay"]).toBeUndefined();
   });

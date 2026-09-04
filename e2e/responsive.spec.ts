@@ -294,7 +294,7 @@ test.describe("Dashboard on a phone", () => {
   });
 
   test("the approval overlay is usable", async ({ page, request }) => {
-    const order = await createOrder(request, "39.00");
+    const order = await createOrder(request, { amount: "39.00" });
 
     await page.goto("/dashboard/payments");
     const dialog = page.getByRole("dialog", {

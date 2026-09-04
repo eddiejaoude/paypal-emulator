@@ -1,6 +1,12 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import {
+  MOCK,
+  approveOrder,
+  approvedOrder,
+  authed,
+  createOrder,
+} from "./support/api";
 
 /**
  * The AUTHORIZE intent flow: create → approve → authorize → capture or void,
@@ -9,29 +15,6 @@ import { authed } from "./support/api";
  * @action sandboxAuthorizeOrder
  * @action sandboxCaptureAuthorization
  */
-
-const MOCK = "/api/mock";
-
-async function createOrder(
-  request: APIRequestContext,
-  intent: "CAPTURE" | "AUTHORIZE",
-  amount = "40.00",
-): Promise<string> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent,
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(res.status()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-async function approve(request: APIRequestContext, id: string): Promise<void> {
-  const res = await request.get(`${MOCK}/approve?token=${id}`);
-  expect(res.status()).toBe(200);
-}
 
 async function authorize(request: APIRequestContext, id: string) {
   return request.post(`${MOCK}/v2/checkout/orders/${id}/authorize`, {
@@ -43,8 +26,10 @@ test.describe("Authorize → capture → void", () => {
   test("intent gates: capture refuses AUTHORIZE orders and vice versa", async ({
     request,
   }) => {
-    const authOrder = await createOrder(request, "AUTHORIZE");
-    await approve(request, authOrder);
+    const authOrder = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "40.00",
+    });
     const wrongCapture = await request.post(
       `${MOCK}/v2/checkout/orders/${authOrder}/capture`,
       { headers: await authed(request) },
@@ -55,8 +40,10 @@ test.describe("Authorize → capture → void", () => {
     };
     expect(capBody.details[0].issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
 
-    const captureOrder = await createOrder(request, "CAPTURE");
-    await approve(request, captureOrder);
+    const captureOrder = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "40.00",
+    });
     const wrongAuthorize = await authorize(request, captureOrder);
     expect(wrongAuthorize.status()).toBe(422);
     const authBody = (await wrongAuthorize.json()) as {
@@ -68,7 +55,10 @@ test.describe("Authorize → capture → void", () => {
   test("authorize requires buyer approval and is not repeatable", async ({
     request,
   }) => {
-    const id = await createOrder(request, "AUTHORIZE");
+    const { id } = await createOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "40.00",
+    });
 
     const unapproved = await authorize(request, id);
     expect(unapproved.status()).toBe(422);
@@ -77,7 +67,7 @@ test.describe("Authorize → capture → void", () => {
     };
     expect(body.details[0].issue).toBe("ORDER_NOT_APPROVED");
 
-    await approve(request, id);
+    await approveOrder(request, id);
     const first = await authorize(request, id);
     expect(first.status()).toBe(201);
     const auth = (await first.json()) as {
@@ -104,8 +94,10 @@ test.describe("Authorize → capture → void", () => {
   test("captured authorization moves funds and stays refundable", async ({
     request,
   }) => {
-    const id = await createOrder(request, "AUTHORIZE", "41.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "41.00",
+    });
     await authorize(request, id);
     const authId = id.replace(/^ORD-/, "AUTH-");
 
@@ -138,8 +130,10 @@ test.describe("Authorize → capture → void", () => {
   });
 
   test("void releases the funds and is terminal", async ({ request }) => {
-    const id = await createOrder(request, "AUTHORIZE", "42.50");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "42.50",
+    });
     await authorize(request, id);
     const authId = id.replace(/^ORD-/, "AUTH-");
 
@@ -176,8 +170,10 @@ test.describe("Authorize → capture → void", () => {
   test("voiding a captured authorization fails with PREVIOUSLY_CAPTURED", async ({
     request,
   }) => {
-    const id = await createOrder(request, "AUTHORIZE", "43.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "43.00",
+    });
     await authorize(request, id);
     const authId = id.replace(/^ORD-/, "AUTH-");
     await request.post(`${MOCK}/v2/payments/authorizations/${authId}/capture`, {
@@ -206,8 +202,10 @@ test.describe("Authorize → capture → void", () => {
   test("magic .19 declines the authorization like a capture", async ({
     request,
   }) => {
-    const id = await createOrder(request, "AUTHORIZE", "10.19");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "10.19",
+    });
     const res = await authorize(request, id);
     expect(res.status()).toBe(422);
     const body = (await res.json()) as { details: Array<{ issue: string }> };
@@ -229,7 +227,7 @@ test.describe("Authorize → capture → void", () => {
 
     const orderId = await page.getByLabel("Order ID").inputValue();
     expect(orderId).toMatch(/^ORD-/);
-    await request.get(`${MOCK}/approve?token=${orderId}`);
+    await approveOrder(request, orderId);
 
     // Step 2 switched to authorize for this intent
     await page

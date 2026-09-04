@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { authed, MOCK } from "./support/api";
+import { capturedOrder } from "./support/api";
 
 /**
  * The internal endpoints the dashboard chrome lives on (#73 §2.5). Every one
@@ -39,20 +39,7 @@ test.describe("/api/studio/activity", () => {
 
     // Make something happen, then insist the feed knows about it. A feed that
     // only ever returns the seed would pass a "shape" assertion.
-    const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: await authed(request),
-      data: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "77.11" } }],
-      },
-    });
-    const { id: orderId } = (await create.json()) as { id: string };
-    await request.get(`${MOCK}/approve?token=${orderId}`);
-    const capture = await request.post(
-      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
-      { headers: await authed(request) },
-    );
-    expect(capture.status()).toBe(201);
+    const orderId = await capturedOrder(request, { amount: "77.11" });
 
     await expect
       .poll(

@@ -1,29 +1,12 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { approvedSubscription, createOrder } from "./support/api";
 
 /**
  * The approval overlay: reaching /approve from inside the dashboard is
  * intercepted into a dialog over the current page, while hard navigation
  * still renders the standalone interstitial. Same consent, two framings.
  */
-
-const MOCK = "/api/mock";
-
-async function createOrder(
-  request: APIRequestContext,
-  amount: string,
-): Promise<string> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(res.status()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
 
 function orderRow(page: Page, orderId: string): Locator {
   return page.locator("tbody tr").filter({ hasText: orderId }).first();
@@ -56,7 +39,7 @@ test.describe("Approval overlay", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "81.00");
+    const { id } = await createOrder(request, { amount: "81.00" });
 
     await page.goto("/dashboard/payments");
     await openOverlay(page, id, "Approve →");
@@ -79,7 +62,7 @@ test.describe("Approval overlay", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "82.00");
+    const { id } = await createOrder(request, { amount: "82.00" });
 
     await page.goto("/dashboard/payments");
     await openOverlay(page, id, "Approve →");
@@ -105,15 +88,9 @@ test.describe("Approval overlay", () => {
     page,
     request,
   }) => {
-    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      headers: await authed(request),
-      data: {
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "overlay-revise@test.example.com" },
-      },
+    const id = await approvedSubscription(request, {
+      email: "overlay-revise@test.example.com",
     });
-    const { id } = (await res.json()) as { id: string };
-    await request.get(`${MOCK}/approve?token=${id}`);
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
@@ -149,7 +126,7 @@ test.describe("Approval overlay", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "83.00");
+    const { id } = await createOrder(request, { amount: "83.00" });
 
     await page.goto(`/approve?token=${id}`);
     await expect(page.getByText("$83.00")).toBeVisible();

@@ -1,6 +1,6 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { approvedOrder, createOrder } from "./support/api";
 
 /**
  * Money actions on the Orders page: capture, refund (with confirm),
@@ -12,29 +12,6 @@ import { authed } from "./support/api";
  * @action captureAuthorizationAction
  * @action voidAuthorizationAction
  */
-
-const MOCK = "/api/mock";
-
-async function createOrder(
-  request: APIRequestContext,
-  intent: "CAPTURE" | "AUTHORIZE",
-  amount: string,
-): Promise<string> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent,
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(res.status()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-async function approve(request: APIRequestContext, id: string): Promise<void> {
-  const res = await request.get(`${MOCK}/approve?token=${id}`);
-  expect(res.status()).toBe(200);
-}
 
 function orderRow(page: Page, orderId: string): Locator {
   return page.locator("tbody tr").filter({ hasText: orderId }).first();
@@ -59,8 +36,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "CAPTURE", "61.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "61.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
@@ -95,8 +74,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "CAPTURE", "65.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "65.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
@@ -139,7 +120,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "CAPTURE", "62.00");
+    const { id } = await createOrder(request, {
+      intent: "CAPTURE",
+      amount: "62.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
@@ -170,8 +154,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "AUTHORIZE", "63.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "63.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
@@ -193,8 +179,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "AUTHORIZE", "64.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "AUTHORIZE",
+      amount: "64.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
@@ -222,8 +210,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "CAPTURE", "69.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "69.00",
+    });
 
     await page.goto(`/dashboard/payments/${id}`);
 
@@ -254,8 +244,10 @@ test.describe("Payments page actions", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "CAPTURE", "67.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "67.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);
@@ -300,8 +292,10 @@ test.describe("Payments page actions", () => {
     // Refund reports its own row, so the suppression above is a decision
     // about WHERE the toast was raised, not a missing href: from the table,
     // the same action links to the payment it refunded.
-    const other = await createOrder(request, "CAPTURE", "68.00");
-    await approve(request, other);
+    const other = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "68.00",
+    });
     await page.goto("/dashboard/payments");
     const otherRow = orderRow(page, other);
     await clickRowAction(otherRow, "Capture", async () => {
@@ -326,8 +320,10 @@ test.describe("Action feedback under reduced motion", () => {
     page,
     request,
   }) => {
-    const id = await createOrder(request, "CAPTURE", "66.00");
-    await approve(request, id);
+    const id = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "66.00",
+    });
 
     await page.goto("/dashboard/payments");
     const row = orderRow(page, id);

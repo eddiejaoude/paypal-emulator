@@ -1,6 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, approveOrder, authed, createSubscription } from "./support/api";
 
 /**
  * Catalog-as-code, offline end to end: plan → apply → the plans and product
@@ -14,7 +14,6 @@ import { authed } from "./support/api";
  * they're asserted as literals — that also guards the id scheme.
  */
 
-const MOCK = "/api/mock";
 const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";
 const ANNUAL_USD = "P-OFFLINE-PRO_ANNUAL-USD";
 
@@ -108,24 +107,14 @@ test.describe("catalog-as-code (offline)", () => {
   test("a subscription can be created against a resolved plan id", async ({
     request,
   }) => {
-    const createRes = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      headers: await authed(request),
-      data: {
-        plan_id: MONTHLY_USD,
-        subscriber: { email_address: "catalog-e2e@test.example.com" },
-      },
+    const created = await createSubscription(request, {
+      planId: MONTHLY_USD,
+      email: "catalog-e2e@test.example.com",
     });
-    const create = {
-      status: createRes.status(),
-      body: await createRes.json().catch(() => ({})),
-    };
-    expect(create.status).toBe(201);
-    const created = create.body as { id: string; status: string };
     expect(created.id).toMatch(/^I-/);
     expect(created.status).toBe("APPROVAL_PENDING");
 
-    const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
-    expect(approve.status()).toBe(200);
+    await approveOrder(request, created.id);
 
     const got = (await (
       await request.get(`${MOCK}/v1/billing/subscriptions/${created.id}`, {

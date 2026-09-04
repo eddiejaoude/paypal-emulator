@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, authed } from "./support/api";
 
 /**
  * Webhook endpoint management — the emulator's Webhooks v1 CRUD surface and
@@ -8,8 +8,6 @@ import { authed } from "./support/api";
  * @action createWebhookEndpoint
  * @action deleteWebhookEndpoint
  */
-
-const MOCK = "/api/mock";
 
 test.describe("Webhook endpoint management", () => {
   test("emulator serves create / list / delete like the real API", async ({

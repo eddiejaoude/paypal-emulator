@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, authed } from "./support/api";
 
 /**
  * Offline webhook signature verification — the emulator's
@@ -10,7 +10,6 @@ import { authed } from "./support/api";
  * it the way a curious integrator could, then proves tampering is caught.
  */
 
-const MOCK = "/api/mock";
 const SIGNING_KEY = "paypal-studio-offline-signing-key";
 
 function sign(

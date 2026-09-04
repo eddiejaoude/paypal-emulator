@@ -1,7 +1,13 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { openSimulateMenu, simulate } from "./support/simulate";
-import { authed } from "./support/api";
+import {
+  MOCK,
+  approveOrder,
+  approvedSubscription,
+  authed,
+  createSubscription,
+} from "./support/api";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -20,50 +26,19 @@ import { authed } from "./support/api";
  * @action expireSubscription
  */
 
-const MOCK = "/api/mock";
-
-/** Create AND buyer-approve a subscription, returning its id (ACTIVE). */
-async function createSubscription(request: APIRequestContext): Promise<string> {
-  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-    headers: await authed(request),
-    data: {
-      plan_id: "P-7K23456789",
-      subscriber: { email_address: "lifecycle@test.example.com" },
-    },
-  });
-  expect(res.status()).toBe(201);
-  const { id } = (await res.json()) as { id: string };
-
-  const approve = await request.get(`${MOCK}/approve?token=${id}`);
-  expect(approve.status()).toBe(200);
-  return id;
-}
-
 /**
  * Create AND buyer-approve a subscription whose `start_time` is a year out,
  * returning its id. Approval does not start billing, so it lands APPROVED —
  * the same thing real PayPal does with a future-dated subscription.
  */
-async function createApprovedSubscription(
+async function futureDatedSubscription(
   request: APIRequestContext,
   email = "approved@test.example.com",
 ): Promise<string> {
-  const startTime = new Date(Date.now() + 365 * 86_400_000).toISOString();
-  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-    headers: await authed(request),
-    data: {
-      plan_id: "P-7K23456789",
-      start_time: startTime,
-      subscriber: { email_address: email },
-    },
+  return approvedSubscription(request, {
+    email,
+    startTime: new Date(Date.now() + 365 * 86_400_000).toISOString(),
   });
-  expect(res.status()).toBe(201);
-  const created = (await res.json()) as { id: string; status: string };
-  expect(created.status).toBe("APPROVAL_PENDING");
-
-  const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
-  expect(approve.status()).toBe(200);
-  return created.id;
 }
 
 async function subscriptionStatus(
@@ -84,21 +59,11 @@ test.describe("Emulator subscription lifecycle API", () => {
     // Regression: the emulator used to return ACTIVE straight from create and
     // fire the ACTIVATED webhook without any buyer approval — real PayPal
     // returns APPROVAL_PENDING and only activates after approval.
-    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      headers: await authed(request),
-      data: {
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "approval@test.example.com" },
-      },
+    const created = await createSubscription(request, {
+      email: "approval@test.example.com",
     });
-    expect(res.status()).toBe(201);
-    const created = (await res.json()) as {
-      id: string;
-      status: string;
-      links: Array<{ rel: string; href: string }>;
-    };
     expect(created.status).toBe("APPROVAL_PENDING");
-    expect(created.links.some((l) => l.rel === "approve")).toBe(true);
+    expect(created.links?.some((l) => l.rel === "approve")).toBe(true);
     expect(await subscriptionStatus(request, created.id)).toBe(
       "APPROVAL_PENDING",
     );
@@ -113,15 +78,16 @@ test.describe("Emulator subscription lifecycle API", () => {
     );
     expect(earlySuspend.status()).toBe(422);
 
-    const approve = await request.get(`${MOCK}/approve?token=${created.id}`);
-    expect(approve.status()).toBe(200);
+    await approveOrder(request, created.id);
     expect(await subscriptionStatus(request, created.id)).toBe("ACTIVE");
   });
 
   test("suspend → activate → cancel walks the real lifecycle with 204s", async ({
     request,
   }) => {
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
     expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
 
     const suspend = await request.post(
@@ -150,7 +116,9 @@ test.describe("Emulator subscription lifecycle API", () => {
   });
 
   test("status guards match real PayPal", async ({ request }) => {
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
 
     // Activating an ACTIVE subscription fails business validation
     const activateActive = await request.post(
@@ -191,7 +159,9 @@ test.describe("Emulator subscription lifecycle API", () => {
 
     // A replayed suspend returns the original 204 instead of 422ing on the
     // already-SUSPENDED guard.
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
     const requestId = `e2e-sub-idem-${Date.now()}`;
     const first = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/suspend`,
@@ -216,7 +186,9 @@ test.describe("Emulator subscription lifecycle API", () => {
     request,
     page,
   }) => {
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
     await request.post(`${MOCK}/v1/billing/subscriptions/${id}/suspend`, {
       headers: await authed(request),
       data: { reason: "Customer paused" },
@@ -239,7 +211,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     // Studio used to have no way to represent it (#5): approval always went
     // straight to ACTIVE, so the status the buyer's consent really produces
     // was unreachable.
-    const id = await createApprovedSubscription(request);
+    const id = await futureDatedSubscription(request);
     expect(await subscriptionStatus(request, id)).toBe("APPROVED");
 
     // Suspend and activate are ACTIVE-only / SUSPENDED-only respectively, so
@@ -268,7 +240,9 @@ test.describe("Emulator subscription lifecycle API", () => {
     request,
     page,
   }) => {
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
     // The term running out is PayPal's clock, so it is a time-travel
     // simulation — driven here from the row's Simulate menu.
     await page.goto("/dashboard/subscriptions");
@@ -406,7 +380,9 @@ test.describe("Subscriptions page actions", () => {
     page,
     request,
   }) => {
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
@@ -446,15 +422,10 @@ test.describe("Subscriptions page actions", () => {
     request,
   }) => {
     // A WEEKLY subscriber makes the arithmetic exact: 3 cycles = 21 days.
-    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      headers: await authed(request),
-      data: {
-        plan_id: "P-9W11223344",
-        subscriber: { email_address: "renew-x3@test.example.com" },
-      },
+    const id = await approvedSubscription(request, {
+      planId: "P-9W11223344",
+      email: "renew-x3@test.example.com",
     });
-    const { id } = (await res.json()) as { id: string };
-    await request.get(`${MOCK}/approve?token=${id}`);
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
@@ -510,15 +481,9 @@ test.describe("Subscriptions page actions", () => {
     // Created but NOT approved: the row's Approve button stands in for the
     // buyer, which is the only way to activate a subscription offline
     // without opening the interstitial.
-    const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-      headers: await authed(request),
-      data: {
-        plan_id: "P-7K23456789",
-        subscriber: { email_address: "row-approve@test.example.com" },
-      },
+    const { id } = await createSubscription(request, {
+      email: "row-approve@test.example.com",
     });
-    expect(res.status()).toBe(201);
-    const { id } = (await res.json()) as { id: string };
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
@@ -542,7 +507,7 @@ test.describe("Subscriptions page actions", () => {
     page,
     request,
   }) => {
-    const id = await createApprovedSubscription(
+    const id = await futureDatedSubscription(
       request,
       "row-approved@test.example.com",
     );
@@ -580,7 +545,9 @@ test.describe("Subscriptions page actions", () => {
     page,
     request,
   }) => {
-    const id = await createSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "lifecycle@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
