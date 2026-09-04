@@ -155,6 +155,131 @@ test.describe("Webhook simulator", () => {
   });
 });
 
+/**
+ * Unhappy delivery (#40). PayPal is at-least-once and unordered, so a handler
+ * has to survive a duplicate and a reordering — and until now nothing in
+ * Studio could produce either, which made "my handler is idempotent" an
+ * untested claim.
+ *
+ * Asserted at the SINK, because the whole point is what the developer's app
+ * receives; the Webhooks feed is then checked for the attempts, because that
+ * is where the developer looks afterwards.
+ *
+ * This spec, not webhooks.spec.ts: the chromium project's Studio runs with no
+ * STUDIO_FORWARD_URL, so there is nowhere for a delivery to go — the
+ * simulator refuses before it starts. Only the "forward" server has a target.
+ */
+test.describe("Unhappy delivery", () => {
+  interface Delivered {
+    event_type: string;
+    id: string;
+  }
+
+  /**
+   * Every webhook body the sink holds, parsed. Guarded, because the sink's
+   * inbox is shared and never reset: a forward-target health probe and other
+   * specs leave rows whose body is not a webhook envelope, and an unguarded
+   * `JSON.parse` on those would throw here rather than in the code under
+   * test.
+   */
+  async function delivered(request: APIRequestContext): Promise<Delivered[]> {
+    const bodies: Delivered[] = [];
+    for (const row of await inbox(request)) {
+      try {
+        const parsed = JSON.parse(row.body) as Partial<Delivered>;
+        if (typeof parsed.event_type === "string" && typeof parsed.id === "string") {
+          bodies.push({ event_type: parsed.event_type, id: parsed.id });
+        }
+      } catch {
+        // Not a webhook envelope — another spec's row. Skip it.
+      }
+    }
+    return bodies;
+  }
+
+  /** Just the deliveries of one event type, oldest first. */
+  async function bodiesFor(
+    request: APIRequestContext,
+    eventType: string,
+  ): Promise<Delivered[]> {
+    return (await delivered(request)).filter((b) => b.event_type === eventType);
+  }
+
+  test("duplicate mode delivers the same event id twice and records both attempts", async ({
+    page,
+    request,
+  }) => {
+    const EVENT = "PAYMENT.CAPTURE.REFUNDED";
+    const before = (await bodiesFor(request, EVENT)).length;
+
+    await page.goto("/dashboard/sandbox");
+    await page.getByLabel("Event type").selectOption(EVENT);
+    await page.getByLabel("Delivery").selectOption("duplicate");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+
+    await expect(
+      page.getByText(/Delivered to forward URL 2 times/),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await expect
+      .poll(async () => (await bodiesFor(request, EVENT)).length, {
+        timeout: 10_000,
+      })
+      .toBe(before + 2);
+
+    // The SAME id twice — that is what makes it a duplicate rather than two
+    // events, and what a handler's de-duplication has to key on.
+    const pair = (await bodiesFor(request, EVENT)).slice(-2);
+    expect(pair[0].id).toBe(pair[1].id);
+
+    // And the feed shows ONE event carrying two attempts, not two events.
+    await page.goto(
+      `/dashboard/webhooks?event=${encodeURIComponent(pair[0].id)}`,
+    );
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Delivery attempts (2)")).toBeVisible();
+  });
+
+  test("out-of-order mode delivers the second event first", async ({
+    page,
+    request,
+  }) => {
+    const FIRST = "PAYMENT.CAPTURE.PENDING";
+    const SECOND = "PAYMENT.CAPTURE.COMPLETED";
+    // Count each type independently — the sink is shared, so anchoring on the
+    // raw inbox length would trip over an unrelated row.
+    const beforeFirst = (await bodiesFor(request, FIRST)).length;
+    const beforeSecond = (await bodiesFor(request, SECOND)).length;
+
+    await page.goto("/dashboard/sandbox");
+    await page.getByLabel("Event type").selectOption(FIRST);
+    await page.getByLabel("Delivery").selectOption("out-of-order");
+    await page.getByLabel("Second event").selectOption(SECOND);
+    await page.getByRole("button", { name: "Send mock event" }).click();
+
+    await expect(page.getByText(/in REVERSE order/)).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Both events arrive — one of each type.
+    await expect
+      .poll(async () => (await bodiesFor(request, FIRST)).length, {
+        timeout: 10_000,
+      })
+      .toBe(beforeFirst + 1);
+    await expect(await bodiesFor(request, SECOND)).toHaveLength(beforeSecond + 1);
+
+    // ...and the SECOND event was delivered FIRST: among the two this run
+    // added, the reverse-order one leads. Tests run sequentially (workers: 1),
+    // so nothing else delivered these types in between.
+    const mine = (await delivered(request)).filter(
+      (b) => b.event_type === FIRST || b.event_type === SECOND,
+    );
+    expect(mine.slice(-2).map((b) => b.event_type)).toEqual([SECOND, FIRST]);
+  });
+});
+
 test.describe("/api/health/forward-target", () => {
   test("reports the configured target as reachable, with no bypass", async ({
     request,

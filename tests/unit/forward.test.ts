@@ -15,9 +15,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildForwardHeaders,
+  deliveryOrder,
   FORWARD_TIMEOUT_MS,
   forwardToApp,
+  type DeliveryMode,
 } from "@/lib/forward";
+
+const MODES: DeliveryMode[] = [
+  "normal",
+  "duplicate",
+  "out-of-order",
+  "delayed",
+];
 
 const TARGET = "http://localhost:3000/api/paypal/webhook";
 const BODY = JSON.stringify({ id: "WH-1", event_type: "X" });
@@ -263,5 +272,41 @@ describe("forwardToApp", () => {
     const result = await forwardToApp(TARGET, {}, BODY);
     expect(result.ok).toBe(false);
     expect(result.attempt.error).toBe("Network error");
+  });
+});
+
+/**
+ * The unhappy-delivery sequencer. PayPal is at-least-once and unordered, and
+ * Studio's simulator was neither — so this is what makes an idempotency bug
+ * reproducible offline instead of visible only in production (#40).
+ */
+describe("deliveryOrder", () => {
+  const EVENTS = ["A", "B"] as const;
+
+  it("sends each item once, in order, for a normal delivery", () => {
+    expect(deliveryOrder(EVENTS, "normal")).toEqual(["A", "B"]);
+  });
+
+  it("treats a delayed delivery as a normal one — the delay is the change", () => {
+    expect(deliveryOrder(EVENTS, "delayed")).toEqual(["A", "B"]);
+  });
+
+  it("sends every item twice, back to back, for a duplicate delivery", () => {
+    expect(deliveryOrder(EVENTS, "duplicate")).toEqual(["A", "A", "B", "B"]);
+    expect(deliveryOrder(["A"], "duplicate")).toEqual(["A", "A"]);
+  });
+
+  it("sends the LAST event first when delivery is out of order", () => {
+    expect(deliveryOrder(EVENTS, "out-of-order")).toEqual(["B", "A"]);
+  });
+
+  it("never mutates what it was handed", () => {
+    const input = ["A", "B"];
+    deliveryOrder(input, "out-of-order");
+    expect(input).toEqual(["A", "B"]);
+  });
+
+  it("has nothing to send when there is nothing to send", () => {
+    for (const mode of MODES) expect(deliveryOrder([], mode)).toEqual([]);
   });
 });

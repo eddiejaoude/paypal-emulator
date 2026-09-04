@@ -15,10 +15,11 @@ import {
 } from "@/lib/paypal-api";
 import {
   buildWebhookEnvelope,
-  deliverWebhookToApp,
+  deliverWebhookBatch,
   applyLifecycleTransition,
   type EmulatorResource,
 } from "@/lib/emulator/events";
+import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -262,6 +263,27 @@ export async function sandboxSimulateWebhook(
 }
 
 /**
+ * How the caller wants the event(s) delivered. Absent means once, in order,
+ * immediately — the behaviour every existing caller gets.
+ */
+export interface MockDelivery {
+  mode: DeliveryMode;
+  /** `out-of-order` needs a second event to be out of order WITH. */
+  secondEventType?: string;
+  /** `delayed` holds the delivery back this long. */
+  delaySeconds?: number;
+}
+
+/** The events a delivery covers, in the order they HAPPENED. */
+function eventSequence(
+  eventType: string,
+  delivery: MockDelivery | undefined,
+): string[] {
+  if (delivery?.mode !== "out-of-order") return [eventType];
+  return [eventType, delivery.secondEventType ?? eventType];
+}
+
+/**
  * Fire a webhook straight at STUDIO_FORWARD_URL with no tunnel and no account.
  *
  * When a `resource` is supplied the payload is seeded with that record's real
@@ -269,10 +291,16 @@ export async function sandboxSimulateWebhook(
  * to match the event (a capture completes the order, an activation creates a
  * subscriber). That keeps the developer's lookups consistent with the events
  * they receive.
+ *
+ * `delivery` makes it arrive the way PayPal sometimes does — twice, in the
+ * wrong order, or late (lib/forward.ts). The lifecycle transitions are
+ * ALWAYS applied in the order the events happened; only the delivery is
+ * disordered, which is precisely the bug an ordered emulator hides.
  */
 export async function sandboxFireMockWebhook(
   eventType: string,
   resource?: SandboxResource,
+  delivery?: MockDelivery,
 ): Promise<SandboxResult> {
   const forwardUrl = getForwardUrl();
   if (!forwardUrl) {
@@ -285,50 +313,114 @@ export async function sandboxFireMockWebhook(
     };
   }
 
-  // Keep stored data consistent with the event before delivering it.
-  await applyLifecycleTransition(eventType, resource);
+  const sequence = eventSequence(eventType, delivery);
+  const envelopes = [];
+  for (const type of sequence) {
+    // Keep stored data consistent with the event before delivering it.
+    await applyLifecycleTransition(type, resource);
+    envelopes.push(buildWebhookEnvelope(type, resource));
+  }
 
-  const envelope = buildWebhookEnvelope(eventType, resource);
-  const outcome = await deliverWebhookToApp(forwardUrl, envelope);
+  const mode = delivery?.mode ?? "normal";
+  const requestBody = envelopes.length === 1 ? envelopes[0] : envelopes;
+
+  // A delayed delivery is the one mode that must not be awaited: the whole
+  // point is that the developer's app carries on without it, and a Server
+  // Action that sat there for a minute would model the opposite.
+  if (mode === "delayed") {
+    const seconds = Math.min(
+      MAX_DELIVERY_DELAY_SECONDS,
+      Math.max(1, Math.round(delivery?.delaySeconds ?? 5)),
+    );
+    void deliverWebhookBatch(forwardUrl, envelopes, {
+      mode,
+      delaySeconds: seconds,
+    }).catch(() => undefined);
+    refreshDashboard();
+    return {
+      success: true,
+      endpoint: forwardUrl,
+      method: "POST",
+      requestBody,
+      responseBody: {
+        message: `Queued — delivering in ${seconds}s. Studio's stored data already moved.`,
+      },
+      meta: { delivery: `delayed ${seconds}s`, ...resourceMeta(resource) },
+    };
+  }
+
+  const outcomes = await deliverWebhookBatch(forwardUrl, envelopes, { mode });
 
   // A lifecycle transition may have changed order/subscriber state.
   refreshDashboard();
 
-  if (outcome.status === null) {
+  const failed = outcomes.find((outcome) => outcome.status === null);
+  if (failed) {
     return {
       success: false,
       endpoint: forwardUrl,
       method: "POST",
-      requestBody: envelope,
-      error: outcome.error ?? "Delivery failed",
+      requestBody,
+      error: failed.error ?? "Delivery failed",
     };
   }
 
+  const last = outcomes[outcomes.length - 1];
+  const ok = outcomes.every((outcome) => outcome.ok);
+  const rejected = outcomes.find((outcome) => !outcome.ok);
+
   return {
-    success: outcome.ok,
+    success: ok,
     endpoint: forwardUrl,
     method: "POST",
-    requestBody: envelope,
-    statusCode: outcome.status,
+    requestBody,
+    statusCode: last.status ?? undefined,
     // On failure, also set `error` — programmatic callers (the MCP tool's
     // unwrap) surface that field, and without it a 500 from the handler
     // degrades to a generic "Action failed" with the status detail lost.
-    ...(outcome.ok ? {} : { error: `Endpoint returned ${outcome.status}.` }),
+    ...(ok ? {} : { error: `Endpoint returned ${rejected?.status}.` }),
     responseBody: {
-      message: outcome.ok
-        ? "Delivered to forward URL."
-        : `Endpoint returned ${outcome.status}.`,
+      message: ok
+        ? deliveredMessage(mode, outcomes.length)
+        : `Endpoint returned ${rejected?.status}.`,
     },
-    ...(resource && {
-      meta: {
-        resourceId: resource.id,
-        ...(resource.type === "order" && resource.customer
-          ? { customer: resource.customer }
-          : {}),
-        ...(resource.type === "subscription" && resource.planName
-          ? { plan: resource.planName }
-          : {}),
-      },
-    }),
+    meta: {
+      ...(mode === "normal" ? {} : { delivery: mode }),
+      ...(outcomes.length > 1 || mode === "duplicate"
+        ? {
+            deliveryOrder: outcomes
+              .map((outcome) => outcome.eventId)
+              .join(" → "),
+          }
+        : {}),
+      ...resourceMeta(resource),
+    },
+  };
+}
+
+/** What the response console says about a delivery that succeeded. */
+function deliveredMessage(mode: DeliveryMode, count: number): string {
+  if (mode === "duplicate") {
+    return `Delivered to forward URL ${count} times — same event id, so a handler without de-duplication will process it twice.`;
+  }
+  if (mode === "out-of-order") {
+    return `Delivered ${count} events to forward URL in REVERSE order — the later event arrived first.`;
+  }
+  return "Delivered to forward URL.";
+}
+
+/** The resource chips the response console highlights, when there is one. */
+function resourceMeta(
+  resource: SandboxResource | undefined,
+): Record<string, string> {
+  if (!resource) return {};
+  return {
+    resourceId: resource.id,
+    ...(resource.type === "order" && resource.customer
+      ? { customer: resource.customer }
+      : {}),
+    ...(resource.type === "subscription" && resource.planName
+      ? { plan: resource.planName }
+      : {}),
   };
 }

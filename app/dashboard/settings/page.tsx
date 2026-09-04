@@ -15,6 +15,9 @@ import {
 import { CopyButton } from "@/components/ui/copy-button";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
+import { ChaosSettingsForm } from "@/components/dashboard/settings-chaos";
+import { CHAOS_OFF } from "@/lib/chaos";
+import { getChaosSettings } from "@/lib/emulator/chaos";
 import { getEventCount } from "@/lib/webhook-store";
 import { getConfig, getAllSyncMeta } from "@/lib/sync-store";
 import {
@@ -177,17 +180,19 @@ function environmentNote(
 
 export default async function SettingsPage() {
   // Safe to call even before npm install — all catch(() => ...) below
-  const [eventCount, syncDaysStr, syncMeta, cassette] = await Promise.all([
-    getEventCount().catch(() => 0),
-    getConfig("sync_days", "7").catch(() => "7"),
-    getAllSyncMeta().catch(() => []),
-    cassetteSettings().catch(() => ({
-      mode: "off" as const,
-      strict: false,
-      session: null,
-      cassettes: [],
-    })),
-  ]);
+  const [eventCount, syncDaysStr, syncMeta, cassette, chaos] =
+    await Promise.all([
+      getEventCount().catch(() => 0),
+      getConfig("sync_days", "7").catch(() => "7"),
+      getAllSyncMeta().catch(() => []),
+      cassetteSettings().catch(() => ({
+        mode: "off" as const,
+        strict: false,
+        session: null,
+        cassettes: [],
+      })),
+      getChaosSettings().catch(() => CHAOS_OFF),
+    ]);
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const credentialsOk = hasCredentials();
@@ -601,6 +606,16 @@ export default async function SettingsPage() {
               cassettes={cassette.cassettes}
               offline={mode === "offline"}
             />
+          </section>
+
+          {/* Failure simulation — global chaos */}
+          {/* id: the header's chaos chip links straight here. */}
+          <section id="chaos" className="scroll-mt-6">
+            <SectionLabel
+              title="Chaos"
+              description="Latency, errors and throttling applied to every emulated call, so a whole flow can be tested against a PayPal that is having a bad day."
+            />
+            <ChaosSettingsForm initial={chaos} />
           </section>
 
           {/* Danger zone */}
