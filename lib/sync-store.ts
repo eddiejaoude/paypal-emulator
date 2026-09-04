@@ -846,26 +846,24 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
           FROM synced_plans ORDER BY created_at DESC LIMIT ?`,
     args: [limit ?? -1],
   });
-  return result.rows.map(
-    (row): BillingPlan => ({
-      id: String(row.id),
-      name: String(row.name),
-      description: String(row.description),
-      price: Number(row.price),
-      currency: String(row.currency),
-      interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
-      intervalCount: Number(row.interval_count),
-      subscribers: Number(row.subscribers),
-      status: parseEnum(row.status, PLAN_STATUSES, "INACTIVE"),
-      createdAt: String(row.created_at),
-      ...(row.trial_days != null && {
-        trial: {
-          price: Number(row.trial_price ?? 0),
-          days: Number(row.trial_days),
-        },
-      }),
+  return result.rows.map((row): BillingPlan => ({
+    id: String(row.id),
+    name: String(row.name),
+    description: String(row.description),
+    price: Number(row.price),
+    currency: String(row.currency),
+    interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
+    intervalCount: Number(row.interval_count),
+    subscribers: Number(row.subscribers),
+    status: parseEnum(row.status, PLAN_STATUSES, "INACTIVE"),
+    createdAt: String(row.created_at),
+    ...(row.trial_days != null && {
+      trial: {
+        price: Number(row.trial_price ?? 0),
+        days: Number(row.trial_days),
+      },
     }),
-  );
+  }));
 }
 
 /** Insert a single plan (emulator plan-create endpoint). */
@@ -955,16 +953,14 @@ export async function getSyncedProducts(): Promise<Product[]> {
     `SELECT id, name, description, type, category, created_at
      FROM synced_products ORDER BY created_at DESC`,
   );
-  return result.rows.map(
-    (row): Product => ({
-      id: String(row.id),
-      name: String(row.name),
-      description: String(row.description),
-      type: String(row.type),
-      category: String(row.category),
-      createdAt: String(row.created_at),
-    }),
-  );
+  return result.rows.map((row): Product => ({
+    id: String(row.id),
+    name: String(row.name),
+    description: String(row.description),
+    type: String(row.type),
+    category: String(row.category),
+    createdAt: String(row.created_at),
+  }));
 }
 
 /** Look up a single product by id, or null. */
@@ -1048,14 +1044,12 @@ export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
     `SELECT id, url, events, created_at
      FROM synced_webhook_endpoints ORDER BY created_at DESC`,
   );
-  return result.rows.map(
-    (row): WebhookEndpoint => ({
-      id: String(row.id),
-      url: String(row.url),
-      events: parseJson<string[]>(row.events, []),
-      createdAt: String(row.created_at),
-    }),
-  );
+  return result.rows.map((row): WebhookEndpoint => ({
+    id: String(row.id),
+    url: String(row.url),
+    events: parseJson<string[]>(row.events, []),
+    createdAt: String(row.created_at),
+  }));
 }
 
 /** Insert a single endpoint (created from Studio or via the emulator). */
@@ -1549,17 +1543,15 @@ export async function getSyncRuns(limit = 50): Promise<SyncRun[]> {
     sql: `SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?`,
     args: [limit],
   });
-  return result.rows.map(
-    (row): SyncRun => ({
-      id: String(row.id),
-      startedAt: String(row.started_at),
-      finishedAt: row.finished_at ? String(row.finished_at) : null,
-      success: Number(row.success) === 1,
-      error: row.error ? String(row.error) : null,
-      counts: parseJson<SyncRunCounts>(row.counts, {}),
-      kind: parseEnum(row.kind, ["sync", "mock_load"] as const, "sync"),
-    }),
-  );
+  return result.rows.map((row): SyncRun => ({
+    id: String(row.id),
+    startedAt: String(row.started_at),
+    finishedAt: row.finished_at ? String(row.finished_at) : null,
+    success: Number(row.success) === 1,
+    error: row.error ? String(row.error) : null,
+    counts: parseJson<SyncRunCounts>(row.counts, {}),
+    kind: parseEnum(row.kind, ["sync", "mock_load"] as const, "sync"),
+  }));
 }
 
 /**

@@ -7,13 +7,7 @@
  */
 
 export type TokenType =
-  | "comment"
-  | "string"
-  | "number"
-  | "keyword"
-  | "fn"
-  | "punct"
-  | "plain";
+  "comment" | "string" | "number" | "keyword" | "fn" | "punct" | "plain";
 
 export interface Token {
   text: string;

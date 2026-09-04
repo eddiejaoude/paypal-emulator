@@ -418,11 +418,7 @@ export function sellerProtection(hasShipment: boolean): {
  * https://developer.paypal.com/docs/api/payments/v2/#definition-capture_status
  */
 export type CaptureStatus =
-  | "COMPLETED"
-  | "DECLINED"
-  | "PENDING"
-  | "PARTIALLY_REFUNDED"
-  | "REFUNDED";
+  "COMPLETED" | "DECLINED" | "PENDING" | "PARTIALLY_REFUNDED" | "REFUNDED";
 
 export interface CaptureInput {
   captureId: string;
@@ -677,11 +673,7 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
  * https://developer.paypal.com/docs/api/orders/v2/#definition-order_status
  */
 export type OrderWireStatus =
-  | "CREATED"
-  | "APPROVED"
-  | "COMPLETED"
-  | "VOIDED"
-  | "PAYER_ACTION_REQUIRED";
+  "CREATED" | "APPROVED" | "COMPLETED" | "VOIDED" | "PAYER_ACTION_REQUIRED";
 
 /**
  * The 3D Secure outcome an order read reports, in PayPal's own field names.
@@ -1290,9 +1282,7 @@ export function buildSubscription(
 
 /** PayPal's transaction `status` for one subscription payment. */
 export type SubscriptionTransactionStatus =
-  | "COMPLETED"
-  | "PARTIALLY_REFUNDED"
-  | "REFUNDED";
+  "COMPLETED" | "PARTIALLY_REFUNDED" | "REFUNDED";
 
 export interface SubscriptionTransactionInput {
   /** The sale's id — what a refund of it names in `sale_id`. */

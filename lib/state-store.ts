@@ -60,8 +60,7 @@ function readState(): StudioState {
     const mtimeMs = statSync(STATE_FILE).mtimeMs;
     if (cache && cache.mtimeMs === mtimeMs) return copyOf(cache.state);
     const parsed = JSON.parse(readFileSync(STATE_FILE, "utf8")) as
-      | Partial<StudioState>
-      | undefined;
+      Partial<StudioState> | undefined;
     const ds = parsed?.dataSource;
     const state: StudioState = {
       dataSource: ds === "mock" || ds === "real" ? ds : null,

@@ -32,14 +32,7 @@ import { cn } from "@/lib/cn";
  * that navigates is a `<ButtonLink>`, below, with the same styles.
  */
 export type ButtonVariant =
-  | "default"
-  | "primary"
-  | "danger"
-  | "ghost"
-  | "link"
-  | "ok"
-  | "warn"
-  | "info";
+  "default" | "primary" | "danger" | "ghost" | "link" | "ok" | "warn" | "info";
 
 /**
  * `sm` is the table-row size (the 31 row-action buttons), `md` the toolbar and

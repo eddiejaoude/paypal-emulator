@@ -53,41 +53,37 @@ function buildResourceOptions(
   subscribers: Subscriber[],
 ): ResourceOption[] {
   if (category === "order") {
-    return payments.map(
-      (p): ResourceOption => ({
-        value: p.id,
-        label: `…${p.id.slice(-10)}  ·  ${p.customer.length > 28 ? p.customer.slice(0, 28) + "…" : p.customer}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
-        data: {
-          id: p.id,
-          type: "order",
-          // Only an Orders v2 order carries an intent — a reporting row
-          // leaves it unset rather than claiming CAPTURE.
-          intent: orderIntent(p),
-          amount: p.amount,
-          currency: p.currency,
-          customer: p.customer,
-          status: p.status,
-        },
-      }),
-    );
+    return payments.map((p): ResourceOption => ({
+      value: p.id,
+      label: `…${p.id.slice(-10)}  ·  ${p.customer.length > 28 ? p.customer.slice(0, 28) + "…" : p.customer}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
+      data: {
+        id: p.id,
+        type: "order",
+        // Only an Orders v2 order carries an intent — a reporting row
+        // leaves it unset rather than claiming CAPTURE.
+        intent: orderIntent(p),
+        amount: p.amount,
+        currency: p.currency,
+        customer: p.customer,
+        status: p.status,
+      },
+    }));
   }
 
-  return subscribers.map(
-    (s): ResourceOption => ({
-      value: s.id,
-      label: `…${s.id.slice(-10)}  ·  ${s.email.length > 28 ? s.email.slice(0, 28) + "…" : s.email}  ·  ${s.planName}`,
-      data: {
-        id: s.id,
-        type: "subscription",
-        amount: s.amount,
-        currency: s.currency,
-        customer: s.email,
-        planId: s.planId,
-        planName: s.planName,
-        status: s.status,
-      },
-    }),
-  );
+  return subscribers.map((s): ResourceOption => ({
+    value: s.id,
+    label: `…${s.id.slice(-10)}  ·  ${s.email.length > 28 ? s.email.slice(0, 28) + "…" : s.email}  ·  ${s.planName}`,
+    data: {
+      id: s.id,
+      type: "subscription",
+      amount: s.amount,
+      currency: s.currency,
+      customer: s.email,
+      planId: s.planId,
+      planName: s.planName,
+      status: s.status,
+    },
+  }));
 }
 
 // ─── Delivery mode ────────────────────────────────────────────────────────────

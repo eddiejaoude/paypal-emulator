@@ -241,30 +241,26 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
   },
 
   // ── Fire a simulated event, one entry per simulatable type ─────────────────
-  ...SIMULATABLE_EVENT_TYPES.map(
-    (eventType): CommandActionDef => ({
-      id: `fire-${eventType}`,
-      label: `Fire event: ${eventType}`,
-      sub: "Deliver a Studio-signed webhook to your handler",
-      keywords: "simulate webhook event fire send",
-      action: "sandboxFireMockWebhook",
-      modes: ALL_MODES,
-      params: { kind: "fireEvent", eventType },
-    }),
-  ),
+  ...SIMULATABLE_EVENT_TYPES.map((eventType): CommandActionDef => ({
+    id: `fire-${eventType}`,
+    label: `Fire event: ${eventType}`,
+    sub: "Deliver a Studio-signed webhook to your handler",
+    keywords: "simulate webhook event fire send",
+    action: "sandboxFireMockWebhook",
+    modes: ALL_MODES,
+    params: { kind: "fireEvent", eventType },
+  })),
 
   // ── Run a scripted journey, one entry per catalogued story (offline only) ──
-  ...JOURNEY_CATALOG.map(
-    (journey): CommandActionDef => ({
-      id: `journey-${journey.id}`,
-      label: `Run journey: ${journey.name}`,
-      sub: journey.description,
-      keywords: "scenario story sequence",
-      action: "runJourneyAction",
-      modes: ["offline"],
-      params: { kind: "journey", journeyId: journey.id },
-    }),
-  ),
+  ...JOURNEY_CATALOG.map((journey): CommandActionDef => ({
+    id: `journey-${journey.id}`,
+    label: `Run journey: ${journey.name}`,
+    sub: journey.description,
+    keywords: "scenario story sequence",
+    action: "runJourneyAction",
+    modes: ["offline"],
+    params: { kind: "journey", journeyId: journey.id },
+  })),
 ];
 
 /** The verbs offered in `mode`. */

@@ -29,8 +29,7 @@ export function extractRelatedOrderId(
   resource: Record<string, unknown> | undefined,
 ): string | undefined {
   const supp = resource?.supplementary_data as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const related = supp?.related_ids as Record<string, unknown> | undefined;
   if (related?.order_id) return String(related.order_id);
 

@@ -6,10 +6,7 @@ import type {
 } from "@/types";
 
 type BadgeVariant =
-  | PaymentStatus
-  | SubscriptionStatus
-  | WebhookDeliveryStatus
-  | PlanStatus;
+  PaymentStatus | SubscriptionStatus | WebhookDeliveryStatus | PlanStatus;
 
 /**
  * Hue carries the OUTCOME, never the individual status — four blues for four

@@ -69,9 +69,7 @@ import { invalid, validationFailure } from "@/lib/emulator/validate";
  * them gets a response back, not a maybe.
  */
 export type ErrorScenario =
-  | "instrument_declined"
-  | "rate_limit"
-  | "server_error";
+  "instrument_declined" | "rate_limit" | "server_error";
 
 /**
  * Every scenario. The four that are not an `ErrorScenario` answer 2xx and
@@ -80,11 +78,7 @@ export type ErrorScenario =
  * only the handler that owns the record can carry them out.
  */
 export type FailureScenario =
-  | ErrorScenario
-  | "capture_denied"
-  | "slow"
-  | "dispute"
-  | "echeck";
+  ErrorScenario | "capture_denied" | "slow" | "dispute" | "echeck";
 
 const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
   19: "instrument_declined",

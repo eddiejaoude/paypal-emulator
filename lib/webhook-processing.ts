@@ -52,14 +52,12 @@ export async function processWebhookEvent(
 
     // Extract subscriber email
     const subscriber = resource.subscriber as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const email = String(subscriber?.email_address ?? "");
 
     // Extract next billing date
     const billingInfo = resource.billing_info as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const nextBillingDate = String(billingInfo?.next_billing_time ?? "—");
 
     // Extract plan details from the plan link or id
@@ -70,11 +68,9 @@ export async function processWebhookEvent(
 
     // Extract amount from billing_info.last_payment or plan override
     const lastPayment = billingInfo?.last_payment as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const amountObj = lastPayment?.amount as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const amount = parseFloat(String(amountObj?.value ?? "0"));
     const currency = String(amountObj?.currency_code ?? "USD");
 

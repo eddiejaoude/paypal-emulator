@@ -73,35 +73,29 @@ export async function GET(): Promise<NextResponse<SearchItem[]>> {
       // `id` is Studio's row key (what the href addresses), `label` is
       // PayPal's id (what the developer types). The overlay matches on both,
       // so pasting a transaction_id finds every row reported under it.
-      ...payments.map(
-        (p): SearchItem => ({
-          type: p.kind,
-          id: p.id,
-          label: paypalIdFor(p),
-          sub: `${p.customerName ?? p.customer} · ${fmtCurrency(p.amount, p.currency)} · ${p.status}`,
-          href: `/dashboard/payments/${encodeURIComponent(p.id)}`,
-        }),
-      ),
-      ...events.map(
-        (e): SearchItem => ({
-          type: "event",
-          id: e.id,
-          label: e.type,
-          sub: `${e.resourceId} · ${e.status}`,
-          // Opens the Webhooks page with this event preselected in the drawer
-          href: `/dashboard/webhooks?event=${encodeURIComponent(e.id)}`,
-        }),
-      ),
-      ...subscribers.map(
-        (s): SearchItem => ({
-          type: "subscriber",
-          id: s.id,
-          label: s.email,
-          sub: `${s.planName} · ${s.status}`,
-          // Subscriber rows carry id anchors (scroll-mt) for deep links
-          href: `/dashboard/subscriptions#${encodeURIComponent(s.id)}`,
-        }),
-      ),
+      ...payments.map((p): SearchItem => ({
+        type: p.kind,
+        id: p.id,
+        label: paypalIdFor(p),
+        sub: `${p.customerName ?? p.customer} · ${fmtCurrency(p.amount, p.currency)} · ${p.status}`,
+        href: `/dashboard/payments/${encodeURIComponent(p.id)}`,
+      })),
+      ...events.map((e): SearchItem => ({
+        type: "event",
+        id: e.id,
+        label: e.type,
+        sub: `${e.resourceId} · ${e.status}`,
+        // Opens the Webhooks page with this event preselected in the drawer
+        href: `/dashboard/webhooks?event=${encodeURIComponent(e.id)}`,
+      })),
+      ...subscribers.map((s): SearchItem => ({
+        type: "subscriber",
+        id: s.id,
+        label: s.email,
+        sub: `${s.planName} · ${s.status}`,
+        // Subscriber rows carry id anchors (scroll-mt) for deep links
+        href: `/dashboard/subscriptions#${encodeURIComponent(s.id)}`,
+      })),
     ];
 
     return NextResponse.json(items);

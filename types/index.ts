@@ -335,10 +335,7 @@ export interface SubscriptionOverrides {
 //   BLOCKED   — Studio refused to forward it (see blockReason)
 //   PENDING   — never forwarded (no STUDIO_FORWARD_URL configured)
 export type WebhookDeliveryStatus =
-  | "DELIVERED"
-  | "FAILED"
-  | "BLOCKED"
-  | "PENDING";
+  "DELIVERED" | "FAILED" | "BLOCKED" | "PENDING";
 
 export interface WebhookEndpoint {
   id: string;
@@ -525,11 +522,7 @@ export type ActivityKind = "payment" | "webhook" | "subscriber";
  * wrong — a voided authorization, a cancelled subscription.
  */
 export type ActivityStatus =
-  | "ok"
-  | "pending"
-  | "failed"
-  | "blocked"
-  | "neutral";
+  "ok" | "pending" | "failed" | "blocked" | "neutral";
 
 /**
  * One row of the activity feed — the sidebar panel and the Activity page,
@@ -756,9 +749,7 @@ export interface DisputeOfferEntry {
 }
 
 export type DisputeActivity =
-  | DisputeMessageEntry
-  | DisputeEvidenceEntry
-  | DisputeOfferEntry;
+  DisputeMessageEntry | DisputeEvidenceEntry | DisputeOfferEntry;
 
 // ─── Orders v2 shipment tracking ─────────────────────────────────────────────
 
@@ -793,11 +784,7 @@ export interface OrderTracker {
 // https://developer.paypal.com/docs/api/invoicing/v2/#definition-invoice_status
 
 export type InvoiceStatus =
-  | "DRAFT"
-  | "SENT"
-  | "PARTIALLY_PAID"
-  | "PAID"
-  | "CANCELLED";
+  "DRAFT" | "SENT" | "PARTIALLY_PAID" | "PAID" | "CANCELLED";
 
 /** One invoice line item — `items[]` in the Invoicing v2 invoice. */
 export interface InvoiceItem {
@@ -860,12 +847,7 @@ export interface Invoice {
 export type PayoutBatchStatus = "PENDING" | "PROCESSING" | "SUCCESS" | "DENIED";
 
 export type PayoutItemStatus =
-  | "PENDING"
-  | "SUCCESS"
-  | "FAILED"
-  | "BLOCKED"
-  | "UNCLAIMED"
-  | "RETURNED";
+  "PENDING" | "SUCCESS" | "FAILED" | "BLOCKED" | "UNCLAIMED" | "RETURNED";
 
 export interface PayoutItem {
   /** PayPal-generated item id (`payout_item_id`). */
