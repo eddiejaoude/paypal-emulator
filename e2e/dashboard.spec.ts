@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 
 /**
@@ -149,21 +150,20 @@ test.describe("Dashboard shell & offline mode", () => {
     // #96: three labelled sections, each holding its pages in nav order, with
     // Overview the only row above them. The labels come from the list's
     // accessible name, so the grouping is real for a screen reader too.
-    const groups: Array<[string, string[]]> = [
-      ["Build", ["Connect", "Test Lab", "Catalog"]],
-      [
-        "Inspect",
-        [
-          "Payments",
-          "Subscriptions",
-          "Customers",
-          "Disputes",
-          "Webhooks",
-          "API Requests",
-        ],
-      ],
-      ["System", ["Health", "Sync History", "Accounts"]],
-    ];
+    //
+    // DERIVED from the shared nav list rather than repeated as a literal:
+    // this test is about the rail RENDERING what nav-items.ts declares, and a
+    // second hand-written copy only breaks every time a page is added (it
+    // already went stale twice). The list's own invariants — the grouping
+    // #96 asked for, one group per item, unique keys — are asserted against
+    // literals in tests/unit/nav-items.test.ts, which is where a claim about
+    // the data belongs.
+    const groups: Array<[string, string[]]> = navGroups.map((group) => [
+      group,
+      navItems.filter((item) => item.group === group).map((item) => item.label),
+    ]);
+    // A rail that rendered nothing would satisfy every assertion below.
+    expect(groups.flatMap(([, links]) => links).length).toBeGreaterThan(10);
     for (const [group, links] of groups) {
       await expect(rail.getByText(group, { exact: true })).toBeVisible();
       await expect(
