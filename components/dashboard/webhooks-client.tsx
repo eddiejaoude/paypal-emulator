@@ -667,7 +667,18 @@ function EventDrawer({
                 </Button>
               </div>
             </div>
-            <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300">
+            {/* The payload is wider than the drawer, so this block scrolls —
+                which makes it a scrollable region, and a scrollable region
+                that cannot be focused cannot be scrolled from the keyboard at
+                all (axe: scrollable-region-focusable). tabIndex 0 puts it in
+                the tab order; the group role plus the name say what the
+                keyboard has landed on. */}
+            <pre
+              tabIndex={0}
+              role="group"
+              aria-label="Event payload JSON"
+              className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+            >
               {payloadJson}
             </pre>
           </section>
