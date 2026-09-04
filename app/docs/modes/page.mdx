@@ -23,7 +23,7 @@ Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service b
 And in **every** mode:
 
 - **The database is local.** One SQLite file per environment in the data dir — no external database, no cloud sync. **One database file per environment**, below, covers how switching modes moves between them.
-- **Credentials stay in `.env.local`.** They are read server-side only, never rendered to the browser unmasked, and never sent anywhere except to PayPal's API to mint a token.
+- **Credentials stay on your machine — `.env.local`, or Studio's data dir for saved profiles.** They are read server-side only, never rendered to the browser unmasked, and never sent anywhere except to PayPal's API to mint a token. Studio never writes to your `.env.local`; a credential profile you add in Settings keeps its client id and secret in `.studio/state.json` instead (gitignored, mode 0600), and deleting the profile removes them.
 - **Nothing is deployed.** Studio is the process you started. The only surface ever reachable from the internet is a single webhook route, and only while a tunnel is running — the [tunnel host gate](/docs/webhooks) rejects everything else with an empty 404.
 
 The threat model behind these statements is [SECURITY.md](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/SECURITY.md) in the repository.
@@ -55,7 +55,7 @@ Because switching is non-destructive, the environment toggle is a single click w
 
 Webhook deliveries are filed by what they **are**, not by what's on screen: a real delivery arriving through the tunnel is written to `sandbox.db` (or `live.db`) even if the UI happens to be in offline mode, so it's never misfiled.
 
-What's shared across environments lives outside the database, in `.studio/state.json`: the active mode flag and settings such as the sync window.
+What's shared across environments lives outside the database, in `.studio/state.json`: the active mode flag, shared settings such as the sync window, and the credential profiles added in Settings — client id and secret in plain text, which is why the file is written with mode 0600 and gitignored.
 
 > Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost.
 

@@ -164,9 +164,19 @@ test.describe("Landing page locality claims", () => {
       "Poll mode calls PayPal on an interval",
       "Webhook traffic reaches you through a Cloudflare tunnel",
       "The database is a local SQLite file",
+      // Issue #171: saved credential profiles put a client id and secret in
+      // .studio/state.json, so ".env.local" alone was a false claim.
+      "credentials stay on your machine",
+      "Studio's data dir for saved profiles",
     ]) {
       await expect(page.getByText(claim, { exact: false })).toBeVisible();
     }
+
+    // The superseded wording, asserted absent: the drift this test guards
+    // against is someone restoring the shorter, wrong sentence.
+    expect(await page.locator("body").innerText()).not.toContain(
+      "stay in your .env.local",
+    );
 
     // The detail lives with the mode documentation, one click away.
     await page.getByRole("link", { name: "Modes, in detail →" }).click();

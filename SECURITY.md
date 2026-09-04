@@ -31,10 +31,14 @@ machine, by mode" below. Understanding both helps you judge what matters:
   Cloudflare's GitHub releases via the `cloudflared` npm package, which
   performs no checksum verification — opt in only if that provenance is
   acceptable to you.
-- **Credentials stay in `.env.local`.** They are read server-side only
-  (`server-only` guards enforce this), never written to disk elsewhere, never
-  sent to the browser (only masked values render), and never leave your
-  machine except in requests to PayPal's API.
+- **Credentials stay on your machine.** The pair in `.env.local` is read
+  server-side only (`server-only` guards enforce this), never sent to the
+  browser (only masked values render), and never leaves your machine except in
+  requests to PayPal's API — Studio never rewrites your env file. Credential
+  profiles added in Settings are the one thing stored elsewhere: their client
+  id and secret are written in plain text to Studio's data directory
+  (`.studio/state.json`), which is gitignored and created with mode 0600, so
+  only your account can read it. Deleting the profile removes them.
 - **Recorded traffic is redacted before it is stored.** Everything the
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
   `redactForStorage()` (`lib/redact.ts`) first: Authorization values,
