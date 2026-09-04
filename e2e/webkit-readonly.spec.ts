@@ -40,17 +40,14 @@ test.describe("WebKit", () => {
     const failures: string[] = [];
     page.on("pageerror", (error) => {
       const message = String(error);
-      // Two classes of noise this walk creates itself, not defects:
-      //   • "… cannot load … due to access control checks" — WebKit's
-      //     wording for a request it CANCELLED, which is every RSC prefetch
-      //     the Next router had in flight, and the /api/studio/stream
-      //     EventSource the header holds open, when the next goto() happened;
-      //   • React #418, the hydration text mismatch this project found on
-      //     /dashboard/webhooks and /dashboard/requests. It is a real,
-      //     pre-existing bug and it has its own test below rather than a
-      //     filter that quietly forgets it.
+      // The one class of noise this walk creates itself, not a defect:
+      // "… cannot load … due to access control checks" is WebKit's wording
+      // for a request it CANCELLED, which is every RSC prefetch the Next
+      // router had in flight, and the /api/studio/stream EventSource the
+      // header holds open, when the next goto() happened. React #418 used to
+      // be exempted here too; it is fixed (#133), so every route in the walk
+      // now has to hydrate cleanly.
       if (message.includes("due to access control checks")) return;
-      if (message.includes("Minified React error #418")) return;
       failures.push(`${page.url()}: ${message}`);
     });
 
@@ -67,10 +64,12 @@ test.describe("WebKit", () => {
   test("hydrates the table pages without a text mismatch", async ({ page }) => {
     // WebKit reported React #418 (server/client text mismatch) on these two
     // routes when this project was written, and it was recorded here as a
-    // known failure rather than filtered away. It passes now: the ICU
-    // no-break-space normalization in lib/format.ts accounted for
-    // /dashboard/payments, and the surfaces that survived it stopped
-    // mismatching once #126 rebuilt their buttons from one vocabulary. So
+    // known failure rather than filtered away. Both causes are fixed at the
+    // formatter in lib/format.ts: the ICU no-break-space normalization
+    // (#127) accounted for /dashboard/payments, and these two rows carried
+    // the second one — a date+time formatted in a single Intl call, whose
+    // CLDR glue macOS WebKit spells " at " and Node spells ", " (#133).
+    // lib/format.ts now formats the halves apart and joins them itself, so
     // this is a plain assertion — the only kind that keeps it that way.
     const mismatches: string[] = [];
     page.on("pageerror", (error) => {
@@ -85,6 +84,31 @@ test.describe("WebKit", () => {
     }
 
     expect(mismatches).toEqual([]);
+  });
+
+  test("the timestamp column reads the same in WebKit as on the server", async ({
+    page,
+  }) => {
+    // The specific string that mismatched, asserted directly rather than
+    // through the #418 that it caused: WebKit rendered
+    // "Sep 4 at 02:05:38 PM" where the server had sent
+    // "Sep 4, 02:05:38 PM". Both feeds render fmtTimeWithSeconds in their
+    // last data column, so this fails in exactly the engine that diverged,
+    // even on a React build whose hydration warning is not minified.
+    for (const route of ["/dashboard/webhooks", "/dashboard/requests"]) {
+      await page.goto(route);
+
+      const cell = page
+        .locator("tbody tr")
+        .first()
+        .locator("td")
+        .filter({ hasText: /(AM|PM)$/ })
+        .first();
+
+      await expect(cell).toHaveText(
+        /^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}:\d{2} (AM|PM)$/,
+      );
+    }
   });
 
   test("the seeded data reaches the tables", async ({ page }) => {

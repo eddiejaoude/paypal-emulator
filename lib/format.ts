@@ -21,76 +21,88 @@
  * One ASCII space wherever ICU used a non-breaking one.
  *
  * ICU 72 changed the separator before AM/PM to U+202F (narrow no-break
- * space), and engines disagree about when they picked it up: Node 24 and
- * Chromium emit U+202F, WebKit still emits U+0020 for the same pattern. The
- * dashboard formats the same timestamp on the server and again during
- * hydration, so that one invisible character is a text mismatch — React
- * error #418 on /dashboard/payments, /webhooks and /requests in Safari,
- * found by the WebKit project (#80). Normalizing here makes every engine
- * print the same string, which is also what the visual baselines depend on.
+ * space), and engines disagree about when they picked it up. The dashboard
+ * formats the same timestamp on the server and again during hydration, so
+ * that one invisible character is a text mismatch — React error #418 on
+ * /dashboard/payments in Safari, found by the WebKit project (#80).
+ * Normalizing here makes every engine print the same string, which is also
+ * what the visual baselines depend on.
  */
 const normalizeSpaces = (formatted: string): string =>
   formatted.replace(/[\u202f\u00a0]/g, " ");
 
+/**
+ * The four halves every timestamp below is built from, constructed once: a
+ * table of 50 rows would otherwise build 50 Intl instances, and resolving a
+ * pattern is the expensive part of formatting.
+ */
+const DATE = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+});
+const DATE_WITH_YEAR = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const TIME = new Intl.DateTimeFormat("en-US", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const TIME_WITH_SECONDS = new Intl.DateTimeFormat("en-US", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+/**
+ * "<date>, <time>" — the two halves formatted apart and joined here.
+ *
+ * Asking one Intl.DateTimeFormat for both a date and a time delegates the
+ * join to CLDR's dateTimeFormat pattern, and engines disagree about which
+ * variant of it en-US gets: Node and Chromium print "Sep 4, 01:05:38 PM",
+ * macOS WebKit (Safari 26) prints "Sep 4 at 01:05:38 PM" — the `atTime`
+ * variant CLDR 42 added and LDML now recommends for a single date with a
+ * single time (https://www.unicode.org/reports/tr35/tr35-dates.html, "Date
+ * and Time Combination"). Every row of /dashboard/webhooks and
+ * /dashboard/requests is formatted on the server and again during hydration,
+ * so that separator was a text mismatch: React error #418 in Safari (#133).
+ * Date-only and time-only skeletons carry no glue pattern and agree
+ * byte-for-byte across engines, so owning the ", " ourselves is what makes
+ * the two renders identical.
+ */
+function dateAndTime(
+  date: Intl.DateTimeFormat,
+  time: Intl.DateTimeFormat,
+  iso: string,
+): string {
+  const at = new Date(iso);
+  return normalizeSpaces(`${date.format(at)}, ${time.format(at)}`);
+}
+
 /** "Jan 5, 2025" — date only, no time. */
 export function fmtDate(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(iso));
+  return normalizeSpaces(DATE_WITH_YEAR.format(new Date(iso)));
 }
 
 /** "Jan 5, 2:30 PM" — no year, no seconds. Used on the overview dashboard. */
 export function fmtDateTimeShort(iso: string): string {
-  return normalizeSpaces(
-    new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso)),
-  );
+  return dateAndTime(DATE, TIME, iso);
 }
 
 /** "Jan 5, 2025, 2:30 PM" — year included, no seconds. Used in orders table. */
 export function fmtDateTimeMedium(iso: string): string {
-  return normalizeSpaces(
-    new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso)),
-  );
+  return dateAndTime(DATE_WITH_YEAR, TIME, iso);
 }
 
 /** "Jan 5, 2:30:00 PM" — seconds included, no year. Used in event/webhook feeds. */
 export function fmtTimeWithSeconds(iso: string): string {
-  return normalizeSpaces(
-    new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    }).format(new Date(iso)),
-  );
+  return dateAndTime(DATE, TIME_WITH_SECONDS, iso);
 }
 
 /** "Jan 5, 2025, 2:30:00 PM" — full timestamp with year and seconds. Used in sync history. */
 export function fmtDateTimeFull(iso: string): string {
-  return normalizeSpaces(
-    new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    }).format(new Date(iso)),
-  );
+  return dateAndTime(DATE_WITH_YEAR, TIME_WITH_SECONDS, iso);
 }
 
 /** "$1,234.56" — localized currency. */
