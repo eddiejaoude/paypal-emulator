@@ -6,8 +6,9 @@
  * grows over the rows the developer is acting on, or the Undo they were
  * reaching for vanishes mid-Tab. The e2e suite drives it through real
  * actions; these tests pin the host's own rules directly — the two named
- * live regions, the three-card cap, the self-clearing success window that
- * PAUSES while focus is inside a card, the link and the one-shot follow-up
+ * live regions inside their named landmark, the three-card cap, the
+ * self-clearing success window that PAUSES while focus is inside a card,
+ * the link and the one-shot follow-up
  * (#114), and the composition of the message itself.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   ERROR_REGION,
+  NOTIFICATIONS_LANDMARK,
   SUCCESS_REGION,
   ToastProvider,
   actionLink,
@@ -77,6 +79,24 @@ describe("ToastProvider", () => {
     expect(successes.getAttribute("aria-label")).toBe(SUCCESS_REGION);
     expect(successes.getAttribute("aria-live")).toBe("polite");
     expect(successes.textContent).toBe("");
+  });
+
+  it("keeps both regions inside one named landmark", () => {
+    // The host renders last in the document, so without a landmark of its
+    // own the toasts were the one part of every dashboard page a
+    // screen-reader user could only reach by walking to the end of it —
+    // axe's `region` rule, moderate, on all fourteen routes (#134).
+    render(
+      <ToastProvider>
+        <p>page</p>
+      </ToastProvider>,
+    );
+
+    const landmark = screen.getByRole("region", {
+      name: NOTIFICATIONS_LANDMARK,
+    });
+    expect(landmark.contains(region(ERROR_REGION))).toBe(true);
+    expect(landmark.contains(region(SUCCESS_REGION))).toBe(true);
   });
 
   it("announces a success politely and clears it without being asked", async () => {
