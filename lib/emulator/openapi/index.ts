@@ -48,6 +48,7 @@ import productsV1 from "@/lib/emulator/openapi/specs/catalogs_products_v1.json";
 import disputesV1 from "@/lib/emulator/openapi/specs/customer_disputes_v1.json";
 import webhooksV1 from "@/lib/emulator/openapi/specs/notifications_webhooks_v1.json";
 import vaultV3 from "@/lib/emulator/openapi/specs/vault_payment_tokens_v3.json";
+import reportingV1 from "@/lib/emulator/openapi/specs/reporting_transactions_v1.json";
 
 interface VendoredParameter {
   name: string;
@@ -86,6 +87,7 @@ export const VENDORED_SPECS = [
   disputesV1,
   webhooksV1,
   vaultV3,
+  reportingV1,
 ] as unknown as VendoredSpec[];
 
 export interface Operation {

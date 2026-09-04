@@ -150,6 +150,33 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
   return result.rows.map(rowToEntry);
 }
 
+/** The path every OAuth token exchange is recorded under. */
+export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
+
+/**
+ * The recorded token exchanges, newest first — what the Settings token
+ * inspector reads (lib/token-inspector.ts). Selected in SQL rather than by
+ * pulling the whole log and filtering in JS: the exchange happens once every
+ * nine hours while ordinary calls happen constantly, so the rows wanted here
+ * are a sliver of a 500-row table.
+ *
+ * `likeStartsWith`, not equality: the proxy stores the path with its query
+ * string, and PayPal's own examples append none — but a client that does
+ * must still show up in its own inspector.
+ */
+export async function getTokenExchangeLogs(
+  limit: number,
+): Promise<ApiLogEntry[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT * FROM api_logs
+           WHERE method = 'POST' AND path LIKE ? ${LIKE_ESCAPE}
+           ORDER BY created_at DESC LIMIT ?`,
+    args: [likeStartsWith(TOKEN_EXCHANGE_PATH), limit],
+  });
+  return result.rows.map(rowToEntry);
+}
+
 export async function countApiLogs(): Promise<number> {
   const db = await getDb();
   const result = await db.execute(`SELECT COUNT(*) AS count FROM api_logs`);

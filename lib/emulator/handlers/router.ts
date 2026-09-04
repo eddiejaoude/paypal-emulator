@@ -83,6 +83,7 @@ import {
   handleGetWebhookCert,
   handleGetWebhookEvent,
   handleListWebhookEndpoints,
+  handlePatchWebhookEndpoint,
   handleResendWebhookEvent,
   handleVerifyWebhookSignature,
 } from "@/lib/emulator/handlers/webhooks";
@@ -111,6 +112,7 @@ import {
   handleGetSetupToken,
   handleListPaymentTokens,
 } from "@/lib/emulator/handlers/vault";
+import { handleGetBalances } from "@/lib/emulator/handlers/reporting";
 import type { DisputeDocument } from "@/types";
 
 /**
@@ -541,6 +543,17 @@ export async function handleEmulatorRequest(
     return handleListWebhookEndpoints();
   }
   if (
+    method === "PATCH" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks" &&
+    segments.length === 4
+  ) {
+    // A JSON-patch array arrives as the body, exactly as
+    // PATCH /v1/billing/plans does — handlePatchWebhookEndpoint narrows it.
+    return handlePatchWebhookEndpoint(segments[3], body);
+  }
+  if (
     method === "DELETE" &&
     segments[0] === "v1" &&
     segments[1] === "notifications" &&
@@ -690,6 +703,11 @@ export async function handleEmulatorRequest(
       if (method === "GET") return handleGetPaymentToken(segments[3]);
       if (method === "DELETE") return handleDeletePaymentToken(segments[3]);
     }
+  }
+
+  // Transaction Search v1 — balances (handlers/reporting.ts)
+  if (method === "GET" && path === "v1/reporting/balances") {
+    return handleGetBalances(query);
   }
 
   // Buyer approval — visiting the approve link approves the order

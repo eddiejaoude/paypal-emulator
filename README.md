@@ -212,6 +212,22 @@ rm -rf .studio
 
 Then click **Sync** again.
 
+Two settings shape what that fetch asks for. The **sync window** (Settings) is how many days back Transaction Search covers, and the **transaction filters** on the Payments page — status, event type, currency — are PayPal's own `transaction_status` / `transaction_type` / `transaction_currency` parameters. They narrow what PayPal RETURNS, so a row they exclude is never fetched and never stored; the line under the controls always names what the next sync will ask for. They are saved as settings rather than put in the URL, precisely because they act on the next fetch and not on the table you are looking at.
+
+The **Overview** also shows your account balance per currency, from `GET /v1/reporting/balances` — the one figure on that page that comes from PayPal rather than from the rows Studio synced. PayPal states that balances can lag up to three hours, so the card prints the `last_refresh_time` it was given. Offline the emulator answers it from the payments Studio holds, and the card says `emulator` so the number is never mistaken for a real account.
+
+### Credentials: the inspector, the test, and profiles
+
+Settings carries three tools for the commonest failure in a PayPal integration — a 401 you cannot explain:
+
+- **Token inspector** — every `POST /v1/oauth2/token` the recording proxy saw, with its `app_id`, its granted scopes and a live countdown to expiry. The access token itself is never stored: the proxy redacts the OAuth response by allow-list on the way in, so what you see is what survives that (`token_type`, `expires_in`, `scope`, `app_id`, `nonce`, and the OAuth error fields).
+- **Test credentials** — runs an exchange right now, with no cache, against whichever API base the current mode resolves to, and explains a refusal in plain words. A 401 here is almost always credentials from the wrong tab of the developer dashboard, and the explainer says so.
+- **Credential profiles** — several sandbox apps, switchable in a click. **Their secrets live in Studio's data directory (`.studio/state.json`), not in `.env.local`**: Studio never rewrites your env file. `.env.local` stays the default profile, and it alone decides whether Studio can go online at all — a profile chooses WHICH app Studio authenticates as, not whether it has an account. Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose. Profiles are shared across environments and survive **Reset all data** (which clears one environment's database, not your settings); delete a profile from the same card to remove its secret.
+
+### Editing a webhook endpoint
+
+The **Webhooks** page can change which events a registered endpoint receives, in place, via `PATCH /v1/notifications/webhooks/{id}`. That keeps the webhook id — the id every stored delivery, every `verify-webhook-signature` call and PayPal's own simulator refer to — which deleting and re-registering does not.
+
 ### Testing webhooks end-to-end
 
 This is where Studio shines. The full flow:
@@ -415,6 +431,7 @@ No external database. No auth service. No hosted service behind Studio. Credenti
 | ------------------- | ------------------------------------------------------------------------------------- |
 | One-off payments    | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/)                         |
 | Transaction history | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/) |
+| Account balances    | [Balances](https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get) |
 | Recurring billing   | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/)           |
 | Webhook management  | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                     |
 | Webhook simulation  | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)   |

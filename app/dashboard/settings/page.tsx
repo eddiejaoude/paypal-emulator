@@ -28,6 +28,9 @@ import {
 import { DiagnosticBundleSection } from "@/components/dashboard/diagnostic-bundle";
 import { CassetteSettings } from "@/components/dashboard/settings-cassette";
 import { cassetteSettings } from "@/lib/cassette-store";
+import { CredentialsSection } from "@/components/dashboard/settings-credentials";
+import { listProfileSummaries } from "@/lib/credential-profiles";
+import { recentTokenExchanges } from "@/lib/token-inspector";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
 import type { Metadata } from "next";
@@ -180,19 +183,28 @@ function environmentNote(
 
 export default async function SettingsPage() {
   // Safe to call even before npm install — all catch(() => ...) below
-  const [eventCount, syncDaysStr, syncMeta, cassette, chaos] =
-    await Promise.all([
-      getEventCount().catch(() => 0),
-      getConfig("sync_days", "7").catch(() => "7"),
-      getAllSyncMeta().catch(() => []),
-      cassetteSettings().catch(() => ({
-        mode: "off" as const,
-        strict: false,
-        session: null,
-        cassettes: [],
-      })),
-      getChaosSettings().catch(() => CHAOS_OFF),
-    ]);
+  const [
+    eventCount,
+    syncDaysStr,
+    syncMeta,
+    cassette,
+    chaos,
+    profiles,
+    tokenExchanges,
+  ] = await Promise.all([
+    getEventCount().catch(() => 0),
+    getConfig("sync_days", "7").catch(() => "7"),
+    getAllSyncMeta().catch(() => []),
+    cassetteSettings().catch(() => ({
+      mode: "off" as const,
+      strict: false,
+      session: null,
+      cassettes: [],
+    })),
+    getChaosSettings().catch(() => CHAOS_OFF),
+    listProfileSummaries().catch(() => []),
+    recentTokenExchanges().catch(() => []),
+  ]);
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const credentialsOk = hasCredentials();
@@ -616,6 +628,20 @@ export default async function SettingsPage() {
               description="Latency, errors and throttling applied to every emulated call, so a whole flow can be tested against a PayPal that is having a bad day."
             />
             <ChaosSettingsForm initial={chaos} />
+          </section>
+
+          {/* Credentials: token inspector, credential test, profiles */}
+          <section>
+            <SectionLabel
+              title="Credentials & profiles"
+              description="What the last token exchanges granted, a test that runs one now, and the sandbox apps Studio can switch between."
+            />
+            <CredentialsSection
+              profiles={profiles}
+              exchanges={tokenExchanges}
+              envConfigured={credentialsOk}
+              mode={mode}
+            />
           </section>
 
           {/* Danger zone */}

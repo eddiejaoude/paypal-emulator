@@ -15,8 +15,9 @@ request against, sliced out of PayPal's published OpenAPI documents.
 | `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         13 |  31,871 | `ef9d5dd5d81fba9d…` |
 | `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          3 |  19,072 | `32a729f6373cf2f2…` |
 | `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,122 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          6 |   7,256 | `4702a4c2601a087c…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          7 |   8,486 | `4702a4c2601a087c…` |
 | `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,812 | `acac6fb026868e36…` |
+| `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     931 | `40f2af0c02c204dd…` |
 
 Refresh with `node scripts/vendor-openapi.mjs` after bumping `SPEC_COMMIT`
 in that script, then read the diff: a newly `required` field becomes a 400

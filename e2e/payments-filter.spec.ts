@@ -3,7 +3,10 @@ import { SAMPLE_ORDERS } from "@/lib/sample-ids";
 
 /**
  * Orders search + date-range filters: URL-driven, composed with pagination,
- * honest empty states.
+ * honest empty states — and the three Transaction Search filters the next
+ * sync sends to PayPal (#49), which are settings rather than URL state.
+ *
+ * @action updateTransactionFilters
  */
 
 test.describe("Payments filters", () => {
@@ -69,5 +72,50 @@ test.describe("Payments filters", () => {
       // assert the filtered count line instead.
       await expect(nav.getByText(/matching payments/)).toBeVisible();
     }
+  });
+
+  test("the Transaction Search filters are saved for the next sync", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payments");
+    const filters = page.getByTestId("sync-filters");
+
+    // They start unset, and the line under them says exactly that — a control
+    // that claimed to be filtering when it was not would be worse than none.
+    await expect(filters.getByText("no PayPal-side filters")).toBeVisible();
+
+    await filters.getByLabel("Transaction status").selectOption("S");
+    await filters.getByLabel("Transaction type").selectOption("T0006");
+    await filters.getByRole("button", { name: "Save sync filters" }).click();
+
+    await expect(filters.getByText("status S · type T0006")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Persisted as settings, not in the URL: a reload keeps them, and the
+    // address bar never carried them.
+    await page.reload();
+    expect(page.url()).not.toContain("transaction_status");
+    await expect(
+      page.getByTestId("sync-filters").getByText("status S · type T0006"),
+    ).toBeVisible();
+
+    // Reset, so the sandbox project's sync assertions are not narrowed by a
+    // filter this spec left behind (different server, same habit).
+    await page
+      .getByTestId("sync-filters")
+      .getByLabel("Transaction status")
+      .selectOption("");
+    await page
+      .getByTestId("sync-filters")
+      .getByLabel("Transaction type")
+      .selectOption("");
+    await page
+      .getByTestId("sync-filters")
+      .getByRole("button", { name: "Save sync filters" })
+      .click();
+    await expect(
+      page.getByTestId("sync-filters").getByText("no PayPal-side filters"),
+    ).toBeVisible({ timeout: 15_000 });
   });
 });

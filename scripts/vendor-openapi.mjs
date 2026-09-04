@@ -179,6 +179,7 @@ const SLICES = [
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
+      ["patch", "/v1/notifications/webhooks/{webhook_id}"],
       ["delete", "/v1/notifications/webhooks/{webhook_id}"],
       ["get", "/v1/notifications/webhooks-events/{event_id}"],
       ["post", "/v1/notifications/webhooks-events/{event_id}/resend"],
@@ -202,6 +203,15 @@ const SLICES = [
       ["get", "/v3/vault/payment-tokens/{id}"],
       ["delete", "/v3/vault/payment-tokens/{id}"],
     ],
+  },
+  {
+    file: "reporting_transactions_v1.json",
+    out: "reporting_transactions_v1",
+    // Balances only. The transaction SEARCH is not emulated — offline there
+    // is no reporting pipeline behind it, and Studio's payments come from the
+    // emulator's own Orders v2 captures rather than from a report about them
+    // (lib/emulator/handlers/reporting.ts says so at greater length).
+    operations: [["get", "/v1/reporting/balances"]],
   },
 ];
 

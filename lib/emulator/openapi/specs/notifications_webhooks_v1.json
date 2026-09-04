@@ -33,6 +33,23 @@
       }
     },
     "/v1/notifications/webhooks/{webhook_id}": {
+      "patch": {
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/patch_request"
+          }
+        }
+      },
       "delete": {
         "parameters": [
           {
@@ -198,6 +215,39 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/link_description"
+        }
+      },
+      "patch": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["add", "remove", "replace", "move", "copy", "test"]
+          },
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "integer",
+              "string",
+              "boolean",
+              "null",
+              "array",
+              "object"
+            ]
+          },
+          "from": {
+            "type": "string"
+          }
+        },
+        "required": ["op"]
+      },
+      "patch_request": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/patch"
         }
       },
       "resource": {
