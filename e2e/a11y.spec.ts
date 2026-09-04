@@ -56,11 +56,15 @@ test.describe("Accessibility", () => {
   }) => {
     for (const route of ["/", "/setup"]) {
       await page.goto(route);
-      // The first heading, whatever its level: the setup wizard's own top
-      // heading is an h2 and the page has no <main>, which axe reports as
-      // MODERATE (page-has-heading-one, landmark-one-main) — advisory here,
-      // and app/setup/** belongs to another change in flight.
-      await expect(page.getByRole("heading").first()).toBeVisible();
+      // Both pages carry the structure every other route has: one <main>
+      // and one <h1>. The setup wizard used to have neither, which axe
+      // reported as moderate (landmark-one-main, page-has-heading-one,
+      // region) — asserted here, not merely printed, so it cannot regress
+      // silently (#134). The landing page's own heading is level 1 too.
+      await expect(page.locator("main")).toBeVisible();
+      await expect(
+        page.getByRole("heading", { level: 1 }).first(),
+      ).toBeVisible();
       await expectNoSeriousA11yViolations(page, route);
     }
   });
