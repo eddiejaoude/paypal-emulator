@@ -17,17 +17,7 @@
  * Real SQLite in a temp dir for the round-trip — the claim is about what
  * survives a write and a read, so nothing is mocked.
  */
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canSubscriptionAction,
   isDocumentedSubscriptionStatus,
@@ -40,15 +30,12 @@ import { SUBSCRIPTION_STATUSES } from "@/types";
 import type * as DbModule from "@/lib/db";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { Subscriber, SubscriptionStatus } from "@/types";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-sub-status-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
-// Deferred imports: lib/db resolves its file path at module load, so the env
-// above has to be set first — a static import would bind the wrong database.
+tempDataDir("sub-status", {
+  environment: "offline",
+  credentials: false,
+});
 let store: typeof SyncStoreModule;
 let dbModule: typeof DbModule;
 
@@ -59,10 +46,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await store.resetAllStudioData();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 function subscriber(id: string, status: SubscriptionStatus): Subscriber {

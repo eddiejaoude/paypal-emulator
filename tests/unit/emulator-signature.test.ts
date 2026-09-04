@@ -21,7 +21,7 @@ import {
   verifyWebhookDelivery,
 } from "@/lib/emulator/signature";
 import { MOCK_DELIVERY_ID_PREFIX } from "@/lib/webhook-store";
-import { MOCK_EVENT_ID_PREFIX } from "@/lib/webhook-health";
+import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
 
 const event = {
   id: "WH-MOCK-EVT-1",

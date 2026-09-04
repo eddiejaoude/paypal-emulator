@@ -6,6 +6,7 @@
  * No server, no database: this is all pure functions.
  */
 import { describe, expect, it } from "vitest";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
 import {
   defineCatalog,
   normalizeCatalog,
@@ -66,7 +67,7 @@ describe("ids", () => {
       "P-OFFLINE-PRO_MONTHLY-USD",
     );
     expect(isOfflinePlanId(offlinePlanId("pro-monthly", "EUR"))).toBe(true);
-    expect(isOfflinePlanId("P-7K23456789")).toBe(false);
+    expect(isOfflinePlanId(SAMPLE_PLANS.proMonthly)).toBe(false);
   });
 });
 
@@ -482,7 +483,7 @@ describe("diffCatalog", () => {
         livePlanFor("pro-annual", "USD"),
         // A seeded/hand-made plan not minted by the catalog:
         {
-          id: "P-7K23456789",
+          id: SAMPLE_PLANS.proMonthly,
           name: "Legacy",
           status: "ACTIVE",
           price: 9,

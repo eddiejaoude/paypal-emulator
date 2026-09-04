@@ -1,0 +1,282 @@
+/**
+ * lib/sample-ids.ts is the only place a sample identifier may be spelled.
+ *
+ * The sample dataset is one story told by five modules and asserted on by both
+ * test suites, and it only holds together while they agree on the ids: a
+ * dispute names a capture, a webhook references an order, a subscriber carries
+ * a plan, and the buyer on the dispute is the buyer who owns the payment. When
+ * every module spelled those strings itself the agreement was invisible, and
+ * #25 measured the result — the same ids in four lib modules and ten specs.
+ *
+ * So this file is a fence, not an example: it walks the source tree and fails
+ * with a printed offender list if any sample id or email appears as a literal
+ * anywhere but in lib/sample-ids.ts. Renaming a sample order then means
+ * editing one constant, and the seeder, the fallback, the specs and the unit
+ * tests move with it.
+ *
+ * Comments are stripped before the scan. Prose that says "the seeded MOCK-RCV-*
+ * rows" is documentation, not a coupling — the fence is about the values the
+ * code compiles.
+ *
+ * The second half checks the fence guards something true: it seeds a real
+ * SQLite database and reads back what landed, so the constants are the ids the
+ * store actually holds rather than a list that agrees only with itself.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  MOCK_REQUEST_ID_PREFIX,
+  SAMPLE_AUTHORIZATIONS,
+  SAMPLE_CAPTURES,
+  SAMPLE_DISPUTES,
+  SAMPLE_DISPUTE_ID_PREFIX,
+  SAMPLE_EMAILS,
+  SAMPLE_EVENTS,
+  SAMPLE_ORDERS,
+  SAMPLE_PLANS,
+  SAMPLE_SALES,
+  SAMPLE_STALE_SUBSCRIPTION_ID,
+  SAMPLE_SUBSCRIBERS,
+  SAMPLE_TRANSACTIONS,
+  SAMPLE_WEBHOOK_ENDPOINTS,
+} from "@/lib/sample-ids";
+import { tempDataDir } from "../support/temp-data-dir";
+
+tempDataDir("sample-ids", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+/** Repo root: this file is `<root>/tests/unit/sample-ids.test.ts`. */
+const ROOT = join(import.meta.dirname, "..", "..");
+
+/** Where product code and tests live — everything that could hardcode one. */
+const SCANNED_DIRS = ["lib", "app", "components", "e2e", "tests"];
+
+/** The one file allowed to spell a sample identifier. */
+const HOME = join("lib", "sample-ids.ts");
+
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".cjs"];
+
+/**
+ * Every guarded value: ids and email addresses.
+ *
+ * Display names (`SAMPLE_NAMES`, `SAMPLE_PLAN_NAMES`) are deliberately NOT
+ * guarded. "Pro Monthly" is a plausible plan name, and four unit tests use it
+ * for plans of their own with their own ids; flagging those would invent a
+ * coupling to the sample dataset that does not exist. An id or an email is
+ * specific enough that a second occurrence really is the same fixture.
+ */
+const GUARDED: string[] = [
+  ...Object.values(SAMPLE_ORDERS),
+  ...Object.values(SAMPLE_CAPTURES),
+  ...Object.values(SAMPLE_AUTHORIZATIONS),
+  ...Object.values(SAMPLE_SALES),
+  ...Object.values(SAMPLE_TRANSACTIONS),
+  ...Object.values(SAMPLE_PLANS),
+  ...Object.values(SAMPLE_SUBSCRIBERS),
+  ...Object.values(SAMPLE_WEBHOOK_ENDPOINTS),
+  ...Object.values(SAMPLE_EVENTS),
+  ...Object.values(SAMPLE_DISPUTES),
+  ...Object.values(SAMPLE_EMAILS),
+  SAMPLE_STALE_SUBSCRIPTION_ID,
+  MOCK_EVENT_ID_PREFIX,
+  MOCK_REQUEST_ID_PREFIX,
+  SAMPLE_DISPUTE_ID_PREFIX,
+];
+
+/** Source files under the scanned directories, repo-relative. */
+function sourceFiles(): string[] {
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir)) {
+      if (entry === "node_modules" || entry.startsWith(".")) continue;
+      const path = join(dir, entry);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (SOURCE_EXTENSIONS.some((ext) => entry.endsWith(ext))) {
+        found.push(relative(ROOT, path));
+      }
+    }
+  };
+  for (const dir of SCANNED_DIRS) walk(join(ROOT, dir));
+  return found;
+}
+
+/**
+ * The source with `//` and block comments removed, so prose about the sample
+ * data reads freely while the code stays fenced. String contents are kept —
+ * an id inside a string is exactly what this looks for.
+ */
+function withoutComments(source: string): string {
+  const kept: string[] = [];
+  let index = 0;
+  let quote: string | null = null;
+  while (index < source.length) {
+    const char = source[index];
+    if (quote) {
+      if (char === "\\") {
+        kept.push(source.slice(index, index + 2));
+        index += 2;
+        continue;
+      }
+      if (char === quote) quote = null;
+      kept.push(char);
+      index += 1;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      kept.push(char);
+      index += 1;
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "/") {
+      const end = source.indexOf("\n", index);
+      index = end === -1 ? source.length : end;
+      continue;
+    }
+    if (char === "/" && source[index + 1] === "*") {
+      const end = source.indexOf("*/", index + 2);
+      index = end === -1 ? source.length : end + 2;
+      continue;
+    }
+    kept.push(char);
+    index += 1;
+  }
+  return kept.join("");
+}
+
+describe("sample identifiers live in lib/sample-ids.ts", () => {
+  it("spells no sample id or email as a literal anywhere else", () => {
+    const offenders: string[] = [];
+    for (const file of sourceFiles()) {
+      if (file === HOME) continue;
+      const code = withoutComments(readFileSync(join(ROOT, file), "utf8"));
+      for (const value of GUARDED) {
+        const count = code.split(value).length - 1;
+        if (count > 0) {
+          offenders.push(`${file}: ${count}× ${value}`);
+        }
+      }
+    }
+    // Printed, not just counted: the fix is per occurrence, so the failure
+    // has to name every one of them.
+    expect(
+      offenders,
+      `import them from @/lib/sample-ids instead:\n${offenders.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("guards the whole fixture set, so a new sample id cannot slip the fence", () => {
+    // A regression guard on the guard: if a fixture group stops being read
+    // here, its ids go unfenced silently.
+    expect(GUARDED.length).toBe(
+      Object.keys(SAMPLE_ORDERS).length +
+        Object.keys(SAMPLE_CAPTURES).length +
+        Object.keys(SAMPLE_AUTHORIZATIONS).length +
+        Object.keys(SAMPLE_SALES).length +
+        Object.keys(SAMPLE_TRANSACTIONS).length +
+        Object.keys(SAMPLE_PLANS).length +
+        Object.keys(SAMPLE_SUBSCRIBERS).length +
+        Object.keys(SAMPLE_WEBHOOK_ENDPOINTS).length +
+        Object.keys(SAMPLE_EVENTS).length +
+        Object.keys(SAMPLE_DISPUTES).length +
+        Object.keys(SAMPLE_EMAILS).length +
+        4,
+    );
+    expect([...new Set(GUARDED)]).toHaveLength(GUARDED.length);
+  });
+});
+
+/** The same values, sorted, so a mismatch prints as a readable diff. */
+function sorted(values: Iterable<string>): string[] {
+  return [...values].sort();
+}
+
+describe("the seeder writes exactly these ids", () => {
+  beforeAll(async () => {
+    // Deferred: tempDataDir() above must set STUDIO_DATA_DIR before lib/db
+    // resolves its file path at module load, so the seeder cannot be a
+    // static import here.
+    const { seedOfflineData } = await import("@/lib/emulator/seed");
+    await seedOfflineData();
+  });
+
+  it("seeds every sample order, plan and subscriber under its constant", async () => {
+    // Deferred for the same reason as the seeder above.
+    const store = await import("@/lib/sync-store");
+    const { isOrder } = await import("@/types");
+
+    const payments = await store.getSyncedPayments();
+    expect(sorted(payments.filter(isOrder).map((p) => p.id))).toEqual(
+      sorted(Object.values(SAMPLE_ORDERS)),
+    );
+
+    const transactions = payments
+      .filter((p) => !isOrder(p))
+      .map((p) => p.transactionId);
+    expect(sorted(transactions)).toEqual(
+      sorted([SAMPLE_TRANSACTIONS.completed, SAMPLE_TRANSACTIONS.pending]),
+    );
+
+    expect(sorted((await store.getSyncedPlans()).map((p) => p.id))).toEqual(
+      sorted(Object.values(SAMPLE_PLANS)),
+    );
+
+    expect(sorted((await store.getSubscribers()).map((s) => s.id))).toEqual(
+      sorted(Object.values(SAMPLE_SUBSCRIBERS)),
+    );
+
+    expect(
+      sorted((await store.getSyncedWebhookEndpoints()).map((e) => e.id)),
+    ).toEqual(sorted(Object.values(SAMPLE_WEBHOOK_ENDPOINTS)));
+  });
+
+  it("seeds every sample delivery and API-request row under its prefix", async () => {
+    // Deferred for the same reason as the seeder above.
+    const { getEvents } = await import("@/lib/webhook-store");
+    const { getApiLogs } = await import("@/lib/api-log-store");
+
+    expect(sorted((await getEvents()).map((e) => e.id))).toEqual(
+      sorted(Object.values(SAMPLE_EVENTS)),
+    );
+
+    const requestIds = (await getApiLogs()).map((entry) => entry.id);
+    expect(requestIds.length).toBeGreaterThan(0);
+    for (const id of requestIds) {
+      expect(id.startsWith(MOCK_REQUEST_ID_PREFIX)).toBe(true);
+    }
+  });
+
+  it("raises each sample dispute against the capture and buyer it names", async () => {
+    // Deferred for the same reason as the seeder above.
+    const { getDisputes } = await import("@/lib/dispute-store");
+    const disputes = await getDisputes();
+
+    expect(sorted(disputes.map((d) => d.id))).toEqual(
+      sorted(Object.values(SAMPLE_DISPUTES)),
+    );
+
+    const dispute = (id: string) => disputes.find((d) => d.id === id);
+    // The coupling the seeder used to carry as a comment: a dispute's buyer
+    // must be the buyer who owns the disputed order.
+    expect(dispute(SAMPLE_DISPUTES.needsResponse)).toMatchObject({
+      transactionId: SAMPLE_CAPTURES.chenCaptured,
+      orderId: SAMPLE_ORDERS.chenCaptured,
+      customer: SAMPLE_EMAILS.chen,
+    });
+    expect(dispute(SAMPLE_DISPUTES.buyerWon)).toMatchObject({
+      transactionId: SAMPLE_CAPTURES.parkRefunded,
+      orderId: SAMPLE_ORDERS.parkRefunded,
+      customer: SAMPLE_EMAILS.park,
+    });
+    expect(dispute(SAMPLE_DISPUTES.sellerWon)).toMatchObject({
+      transactionId: SAMPLE_CAPTURES.bianchiCaptured,
+      orderId: SAMPLE_ORDERS.bianchiCaptured,
+      customer: SAMPLE_EMAILS.bianchi,
+    });
+  });
+});

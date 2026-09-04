@@ -8,7 +8,8 @@ import {
   type EventVerification,
   type ForwardBlockReason,
 } from "./webhook-policy";
-import { isMockEvent, MOCK_EVENT_ID_PREFIX } from "./webhook-health";
+import { isMockEvent } from "./webhook-health";
+import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
 import { extractEventRefs } from "./event-mapping";
@@ -118,10 +119,11 @@ export function blockReasonText(reason: ForwardBlockReason): string {
 }
 
 /**
- * The seeded-sample id prefix, and the predicate over it, live in
- * lib/webhook-health.ts — pure, so the same rule the UI counts on is the one
- * this file filters on in SQL. Re-exported here because the store is where
- * most callers meet it, exactly as with the forward-policy vocabulary above.
+ * The seeded-sample id prefix lives in lib/sample-ids.ts with every other
+ * sample identifier, and the predicate over it in the pure
+ * lib/webhook-health.ts — so the rule the UI counts on is the one this file
+ * filters on in SQL. Re-exported here because the store is where most callers
+ * meet it, exactly as with the forward-policy vocabulary above.
  */
 export { MOCK_EVENT_ID_PREFIX, isMockEvent };
 

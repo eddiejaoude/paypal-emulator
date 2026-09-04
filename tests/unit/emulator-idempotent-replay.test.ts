@@ -19,22 +19,16 @@
  * Driven through the real route with real Requests: the cache is the route's,
  * not the handler's, so testing it anywhere else would prove nothing.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 import type * as SyncStoreModule from "@/lib/sync-store";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-idem-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: the route pulls in lib/db transitively, and lib/db
-// resolves its file path at module load — so it must not be evaluated until
-// STUDIO_DATA_DIR above is in place.
+tempDataDir("idem", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let route: typeof RouteModule;
 let store: typeof SyncStoreModule;
 let token: string;
@@ -53,10 +47,6 @@ beforeAll(async () => {
 
 beforeEach(() => {
   globals.__studioIdempotencyCache?.clear();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 interface RequestOptions {

@@ -9,19 +9,20 @@
  * page can fetch a real resource without ever mistaking an emulator id for one.
  */
 import { describe, expect, it } from "vitest";
+import { SAMPLE_SUBSCRIBERS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { classifyApprovalReturn } from "@/lib/approval-return";
 
 describe("classifyApprovalReturn", () => {
   it("reads a real subscription approval from subscription_id + ba_token", () => {
     expect(
       classifyApprovalReturn({
-        subscription_id: "I-BW452GLLEP1G",
+        subscription_id: SAMPLE_SUBSCRIBERS.chen,
         ba_token: "BA-1234",
         token: "EC-9876",
       }),
     ).toEqual({
       kind: "real-subscription",
-      id: "I-BW452GLLEP1G",
+      id: SAMPLE_SUBSCRIBERS.chen,
       cancelled: false,
     });
   });
@@ -30,22 +31,25 @@ describe("classifyApprovalReturn", () => {
     expect(
       classifyApprovalReturn({
         cancelled: "1",
-        subscription_id: "I-BW452GLLEP1G",
+        subscription_id: SAMPLE_SUBSCRIBERS.chen,
         ba_token: "BA-1234",
       }),
     ).toEqual({
       kind: "real-subscription",
-      id: "I-BW452GLLEP1G",
+      id: SAMPLE_SUBSCRIBERS.chen,
       cancelled: true,
     });
   });
 
   it("reads a real order approval from token + PayerID", () => {
     expect(
-      classifyApprovalReturn({ token: "5O190127TN364715T", PayerID: "QYR59" }),
+      classifyApprovalReturn({
+        token: SAMPLE_TRANSACTIONS.referencedOrder,
+        PayerID: "QYR59",
+      }),
     ).toEqual({
       kind: "real-order",
-      id: "5O190127TN364715T",
+      id: SAMPLE_TRANSACTIONS.referencedOrder,
       cancelled: false,
     });
   });
@@ -53,8 +57,15 @@ describe("classifyApprovalReturn", () => {
   it("reads a cancelled order return (cancelled=1 + token, no PayerID)", () => {
     // PayPal omits PayerID on a cancel, so cancelled=1 is what marks the order.
     expect(
-      classifyApprovalReturn({ cancelled: "1", token: "5O190127TN364715T" }),
-    ).toEqual({ kind: "real-order", id: "5O190127TN364715T", cancelled: true });
+      classifyApprovalReturn({
+        cancelled: "1",
+        token: SAMPLE_TRANSACTIONS.referencedOrder,
+      }),
+    ).toEqual({
+      kind: "real-order",
+      id: SAMPLE_TRANSACTIONS.referencedOrder,
+      cancelled: true,
+    });
   });
 
   it("leaves a plain emulator token (order or subscription) on the emulator path", () => {

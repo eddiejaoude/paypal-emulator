@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { createOrder } from "./support/api";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -274,10 +275,12 @@ test.describe("Dashboard on a phone", () => {
   test("the webhook payload drawer fits the screen and closes with Escape", async ({
     page,
   }) => {
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("MOCK-RCV-001");
+    await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
 
     const box = (await dialog.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
@@ -294,7 +297,7 @@ test.describe("Dashboard on a phone", () => {
   });
 
   test("the approval overlay is usable", async ({ page, request }) => {
-    const order = await createOrder(request, "39.00");
+    const order = await createOrder(request, { amount: "39.00" });
 
     await page.goto("/dashboard/payments");
     const dialog = page.getByRole("dialog", {

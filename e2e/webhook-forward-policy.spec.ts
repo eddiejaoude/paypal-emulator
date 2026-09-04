@@ -3,7 +3,8 @@ import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
-import { authed } from "./support/api";
+import { authed, capturedOrder } from "./support/api";
+import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * The fail-closed forward policy — Studio's promise that a delivery it could
@@ -274,27 +275,9 @@ test.describe("Fail-closed webhook forwarding", () => {
     // handler that branches on them treated offline events as un-Studio
     // traffic. Capturing an emulator order is the shortest route to a real
     // emulator delivery.
-    const order = await request.post("/api/mock/v2/checkout/orders", {
-      headers: await authed(request),
-      data: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
-      },
-    });
-    expect(order.status()).toBe(201);
     // Studio's own emulator, answering this test's own request — the shape is
     // fixed by e2e/emulator-api.spec.ts, not by anything external.
-    const created = (await order.json()) as { id: string };
-    const orderId = created.id;
-
-    const approve = await request.get(`/api/mock/approve?token=${orderId}`);
-    expect(approve.status()).toBe(200);
-
-    const capture = await request.post(
-      `/api/mock/v2/checkout/orders/${orderId}/capture`,
-      { headers: await authed(request) },
-    );
-    expect(capture.status()).toBe(201);
+    const orderId = await capturedOrder(request, { amount: "31.00" });
 
     // The emulator fires the webhook alongside its response, not inside it.
     let delivery: SinkDelivery | undefined;
@@ -506,8 +489,12 @@ test.describe("Fail-closed webhook forwarding", () => {
     await page.keyboard.press("Escape");
 
     // The seeded samples are back too — a refresh, not a purge.
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
-    await expect(page.getByRole("dialog")).toContainText("CAP-8F3K2P");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
+    await expect(page.getByRole("dialog")).toContainText(
+      SAMPLE_CAPTURES.chenCaptured,
+    );
   });
 
   test("a delivery migrated from an older Studio cannot be retried into the app", async ({

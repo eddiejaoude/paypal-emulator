@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, authed, capturedOrder } from "./support/api";
+import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
 
 /**
  * Disputes: the .79 self-disputing capture, the Customer Disputes v1
@@ -10,29 +11,6 @@ import { authed } from "./support/api";
  * @action simulateDispute
  * @action acceptClaim
  */
-
-const MOCK = "/api/mock";
-
-async function capturedOrder(
-  request: APIRequestContext,
-  amount: string,
-): Promise<string> {
-  const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  const { id } = (await create.json()) as { id: string };
-  await request.get(`${MOCK}/approve?token=${id}`);
-  const capture = await request.post(
-    `${MOCK}/v2/checkout/orders/${id}/capture`,
-    { headers: await authed(request) },
-  );
-  expect(capture.status()).toBe(201);
-  return id;
-}
 
 interface WireDispute {
   dispute_id: string;
@@ -62,7 +40,7 @@ test.describe("Disputes API", () => {
   test(".79 captures succeed and then dispute themselves", async ({
     request,
   }) => {
-    const orderId = await capturedOrder(request, "20.79");
+    const orderId = await capturedOrder(request, { amount: "20.79" });
 
     await expect(async () => {
       const dispute = await disputeForOrder(request, orderId);
@@ -75,7 +53,7 @@ test.describe("Disputes API", () => {
   test("accept-claim resolves buyer-favour and refunds the capture", async ({
     request,
   }) => {
-    const orderId = await capturedOrder(request, "21.79");
+    const orderId = await capturedOrder(request, { amount: "21.79" });
     let disputeId = "";
     await expect(async () => {
       const dispute = await disputeForOrder(request, orderId);
@@ -117,7 +95,7 @@ test.describe("Disputes API", () => {
   test("adjudicate settles seller-favour without refunding", async ({
     request,
   }) => {
-    const orderId = await capturedOrder(request, "22.79");
+    const orderId = await capturedOrder(request, { amount: "22.79" });
     let disputeId = "";
     await expect(async () => {
       const dispute = await disputeForOrder(request, orderId);
@@ -178,9 +156,9 @@ test.describe("Disputes API", () => {
 test.describe("Disputes page", () => {
   test("lists seeded disputes with honest status chips", async ({ page }) => {
     await page.goto("/dashboard/disputes");
-    const openRow = page.locator('tr[id="PP-D-SAMPLE-01"]');
+    const openRow = page.locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`);
     await expect(openRow.getByText("Needs response")).toBeVisible();
-    const resolvedRow = page.locator('tr[id="PP-D-SAMPLE-02"]');
+    const resolvedRow = page.locator(`tr[id="${SAMPLE_DISPUTES.buyerWon}"]`);
     await expect(resolvedRow.getByText("Buyer won")).toBeVisible();
   });
 
@@ -188,7 +166,7 @@ test.describe("Disputes page", () => {
     page,
     request,
   }) => {
-    const orderId = await capturedOrder(request, "23.00");
+    const orderId = await capturedOrder(request, { amount: "23.00" });
 
     await page.goto("/dashboard/disputes");
     const row = page

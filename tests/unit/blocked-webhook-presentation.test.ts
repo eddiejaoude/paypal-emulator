@@ -11,17 +11,11 @@
  * Runs against a real SQLite file so the assertion covers the whole path:
  * stored row → toWebhookEvent → the presentation each consumer builds.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { Customer, PaymentRecord } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-blocked-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+tempDataDir("blocked", { environment: "offline", credentials: false });
 const ORDER_ID = "ORD-BLOCKED-1";
 // "Now", because the activity feed shows only the six most recent items and
 // the sample dataset it falls back to is dated relative to today.
@@ -68,10 +62,6 @@ beforeAll(async () => {
     forwardBlockReason: "signature-failed",
     processed: false,
   });
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("a blocked delivery in the customer timeline", () => {

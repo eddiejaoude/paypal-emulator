@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import type { Page } from "@playwright/test";
 
 /**
@@ -84,10 +85,12 @@ test.describe("Visual regression", () => {
   });
 
   test("the webhook payload drawer", async ({ page }) => {
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
     const drawer = page.getByRole("dialog", { name: /Webhook event/ });
     await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText("MOCK-RCV-001");
+    await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await settled(page);
 
     await expect(drawer).toHaveScreenshot("webhook-drawer.png");

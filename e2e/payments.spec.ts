@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { authed } from "./support/api";
+import { SAMPLE_ORDERS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 
 test.describe("Payments", () => {
   test("the old /dashboard/orders URL permanently redirects here", async ({
@@ -7,10 +8,12 @@ test.describe("Payments", () => {
   }) => {
     // The route was renamed Orders → Payments; old links and bookmarks must
     // keep working, filters included (redirects pass the query through).
-    await page.goto("/dashboard/orders?q=ORD-8F3K2P");
-    await expect(page).toHaveURL(/\/dashboard\/payments\?q=ORD-8F3K2P/);
+    await page.goto(`/dashboard/orders?q=${SAMPLE_ORDERS.chenCaptured}`);
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/payments\\?q=${SAMPLE_ORDERS.chenCaptured}`),
+    );
     await expect(
-      page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
+      page.getByRole("link", { name: SAMPLE_ORDERS.chenCaptured, exact: true }),
     ).toBeVisible();
   });
 
@@ -19,19 +22,19 @@ test.describe("Payments", () => {
     await expect(page.getByText(/\d+ payments/)).toBeVisible();
     // The seeded order may sit on any page as tests create newer orders —
     // find it through the search filter (position-independent).
-    await page.goto("/dashboard/payments?q=ORD-8F3K2P");
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.chenCaptured}`);
     await expect(
-      page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
+      page.getByRole("link", { name: SAMPLE_ORDERS.chenCaptured, exact: true }),
     ).toBeVisible();
   });
 
   test("expanding a row shows the payment timeline (keyboard-accessible)", async ({
     page,
   }) => {
-    await page.goto("/dashboard/payments?q=ORD-8F3K2P");
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.chenCaptured}`);
     // The accessible name flips Expand→Collapse on toggle, so match both.
     const expander = page.getByRole("button", {
-      name: /timeline for payment ORD-8F3K2P/,
+      name: new RegExp(`timeline for payment ${SAMPLE_ORDERS.chenCaptured}`),
     });
     await expect(expander).toBeVisible();
     await expect(expander).toHaveAttribute("aria-expanded", "false");
@@ -43,10 +46,16 @@ test.describe("Payments", () => {
   });
 
   test("order id links to the detail page", async ({ page }) => {
-    await page.goto("/dashboard/payments?q=ORD-8F3K2P");
-    await page.getByRole("link", { name: "ORD-8F3K2P", exact: true }).click();
-    await expect(page).toHaveURL(/\/dashboard\/payments\/ORD-8F3K2P/);
-    await expect(page.getByText("ORD-8F3K2P").first()).toBeVisible();
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.chenCaptured}`);
+    await page
+      .getByRole("link", { name: SAMPLE_ORDERS.chenCaptured, exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}`),
+    );
+    await expect(
+      page.getByText(SAMPLE_ORDERS.chenCaptured).first(),
+    ).toBeVisible();
     // Order detail keeps "Captured" — an order's capture is a real event.
     await expect(page.getByText("Captured", { exact: true })).toBeVisible();
   });
@@ -84,15 +93,20 @@ test.describe("Payments", () => {
   }) => {
     // The sample dataset seeds a Transaction Search reporting record — the
     // same shape a real sync writes — so this branch is testable offline.
-    await page.goto("/dashboard/payments?q=7AB12345CD6789012");
+    await page.goto(`/dashboard/payments?q=${SAMPLE_TRANSACTIONS.completed}`);
     const row = page.locator("tr", {
-      has: page.getByRole("link", { name: "7AB12345CD6789012", exact: true }),
+      has: page.getByRole("link", {
+        name: SAMPLE_TRANSACTIONS.completed,
+        exact: true,
+      }),
     });
     // Labelled by what it is; no invented CAPTURE/AUTHORIZE anywhere.
     await expect(row.getByText("Transaction", { exact: true })).toBeVisible();
     await expect(row.getByText(/CAPTURE|AUTHORIZE/)).toHaveCount(0);
     // The reference pair renders as what PayPal said it is (ODR → order).
-    await expect(row.getByText("order 5O190127TN364715T")).toBeVisible();
+    await expect(
+      row.getByText(`order ${SAMPLE_TRANSACTIONS.referencedOrder}`),
+    ).toBeVisible();
     // No lifecycle buttons: a transaction_id is not necessarily a capture id.
     await expect(
       row.getByRole("button", { name: /Refund|Capture|Authorize|Void|Settle/ }),
@@ -101,7 +115,11 @@ test.describe("Payments", () => {
     // The expanded timeline speaks reporting language: status S means the
     // transaction completed successfully, not that it was a capture.
     await row
-      .getByRole("button", { name: /timeline for payment 7AB12345CD6789012/ })
+      .getByRole("button", {
+        name: new RegExp(
+          `timeline for payment ${SAMPLE_TRANSACTIONS.completed}`,
+        ),
+      })
       .click();
     await expect(page.getByText("Transaction completed")).toBeVisible();
     await expect(page.getByText("Reported successful by PayPal")).toBeVisible();
@@ -109,11 +127,13 @@ test.describe("Payments", () => {
 
     // Detail page: a Type card instead of an Intent card, reference intact,
     // and the same neutral wording — never "Captured".
-    await page.goto("/dashboard/payments/7AB12345CD6789012");
+    await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
     await expect(page.getByText("Type", { exact: true })).toBeVisible();
     await expect(page.getByText("Intent", { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Intent:/)).toHaveCount(0);
-    await expect(page.getByText("order 5O190127TN364715T")).toBeVisible();
+    await expect(
+      page.getByText(`order ${SAMPLE_TRANSACTIONS.referencedOrder}`),
+    ).toBeVisible();
     await expect(page.getByText("Transaction completed")).toBeVisible();
     await expect(page.getByText(/captured/i)).toHaveCount(0);
   });
@@ -124,13 +144,16 @@ test.describe("Payments", () => {
     // PayPal documents that a transaction ID is not unique in the reporting
     // system, so it cannot address one row. Studio keys rows itself; the UI
     // must never blur the two together.
-    await page.goto("/dashboard/payments?q=7AB12345CD6789012");
+    await page.goto(`/dashboard/payments?q=${SAMPLE_TRANSACTIONS.completed}`);
 
     // The list shows PayPal's id — the one a developer recognises — under a
     // column that says whose id it is, plus the event code that tells rows
     // sharing a transaction_id apart.
     const row = page.locator("tr", {
-      has: page.getByRole("link", { name: "7AB12345CD6789012", exact: true }),
+      has: page.getByRole("link", {
+        name: SAMPLE_TRANSACTIONS.completed,
+        exact: true,
+      }),
     });
     await expect(
       page.getByRole("columnheader", { name: "PayPal ID" }),
@@ -139,13 +162,15 @@ test.describe("Payments", () => {
 
     // Following the link lands on a URL keyed by the ROW, not by the
     // transaction id — and the two are visibly different values.
-    await row.getByRole("link", { name: "7AB12345CD6789012" }).click();
+    await row
+      .getByRole("link", { name: SAMPLE_TRANSACTIONS.completed })
+      .click();
     await page.waitForURL(/\/dashboard\/payments\/.+/);
     const rowKey = decodeURIComponent(
       new URL(page.url()).pathname.split("/").pop() ?? "",
     );
-    expect(rowKey).not.toBe("7AB12345CD6789012");
-    expect(rowKey).toContain("7AB12345CD6789012");
+    expect(rowKey).not.toBe(SAMPLE_TRANSACTIONS.completed);
+    expect(rowKey).toContain(SAMPLE_TRANSACTIONS.completed);
 
     // Both ids are on the page, each behind a label naming whose it is.
     await expect(page.getByText("PayPal transaction ID")).toBeVisible();
@@ -157,7 +182,7 @@ test.describe("Payments", () => {
 
     // A pre-row-key link — the bare transaction_id — still resolves while it
     // identifies exactly one row.
-    await page.goto("/dashboard/payments/7AB12345CD6789012");
+    await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
     await expect(
       page.getByText("Studio row key", { exact: true }),
     ).toBeVisible();
@@ -217,12 +242,16 @@ test.describe("Payments", () => {
   test("an out-of-range page keeps its filters on the way back", async ({
     page,
   }) => {
-    await page.goto("/dashboard/payments?q=ORD-8F3K2P&page=42");
+    await page.goto(
+      `/dashboard/payments?q=${SAMPLE_ORDERS.chenCaptured}&page=42`,
+    );
     await expect(page.getByText(/Page 42 doesn't exist/)).toBeVisible();
     await page.getByRole("link", { name: "Go to page 1" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/payments\?q=ORD-8F3K2P$/);
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/payments\\?q=${SAMPLE_ORDERS.chenCaptured}$`),
+    );
     await expect(
-      page.getByRole("link", { name: "ORD-8F3K2P", exact: true }),
+      page.getByRole("link", { name: SAMPLE_ORDERS.chenCaptured, exact: true }),
     ).toBeVisible();
   });
 

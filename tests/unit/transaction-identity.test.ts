@@ -33,17 +33,15 @@
  * T0107 "Payment fee", T1107 "Payment refund" — developer.paypal.com/reports/
  * reference/t-codes/).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { createClient } from "@libsql/client";
-import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 import { transactionRowKey, withRowKey, withRowKeys } from "@/lib/payment-key";
 import type { PaymentTransaction } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-txn-identity-`);
-process.env.STUDIO_DATA_DIR = dir;
-
+const dir = tempDataDir("txn-identity");
 const SANDBOX_DB = join(dir, "sandbox.db");
 
 // Import AFTER the env var is set — lib/db resolves its path at module load.
@@ -96,10 +94,6 @@ const OTHER = withRowKey({
 
 const DATASET: PaymentTransaction[] = [PAID, FEE, OTHER];
 
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
-
 describe("row key derivation", () => {
   it("is deterministic — the same identity always yields the same key", () => {
     const identity = {
@@ -121,7 +115,7 @@ describe("row key derivation", () => {
       eventCode: "T0006",
       initiationDate: "2026-08-01T10:00:00Z",
       referenceType: "ODR",
-      referenceId: "5O190127TN364715T",
+      referenceId: SAMPLE_TRANSACTIONS.referencedOrder,
     };
     const variants = [
       { ...base, transactionId: "9ZZ44556ZZ7788990" },
@@ -487,7 +481,8 @@ describe("upgrading a post-split, pre-row-key database", () => {
            (id, kind, status, amount, currency, fee, paypal_reference_id,
             paypal_reference_id_type, customer, created_at, intent, raw)
          VALUES ('4PP11223QQ4455667', 'transaction', 'COMPLETED', 88.50, 'USD',
-                 -3.02, '5O190127TN364715T', 'ODR', 'legacy@example.com',
+                 -3.02, '${SAMPLE_TRANSACTIONS.referencedOrder}', 'ODR',
+                 'legacy@example.com',
                  '2026-07-01T08:00:00Z', NULL, '{}')`,
         `INSERT INTO synced_transactions
            (id, kind, status, amount, currency, customer, created_at, intent, raw)
@@ -519,7 +514,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
       status: "COMPLETED",
       amount: 88.5,
       fee: -3.02,
-      paypal_reference_id: "5O190127TN364715T",
+      paypal_reference_id: SAMPLE_TRANSACTIONS.referencedOrder,
       paypal_reference_id_type: "ODR",
       intent: null,
     });

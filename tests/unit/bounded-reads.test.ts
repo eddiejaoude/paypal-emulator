@@ -12,20 +12,14 @@
  * returned — a `.slice(0, 5)` over a full-table read would satisfy the row
  * counts while re-introducing the bug.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
 import type { PaymentTransaction, Subscriber } from "@/types";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-bounded-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+tempDataDir("bounded", { environment: "offline", credentials: false });
 /** Every statement the store ran, newest last. */
 let executed: { sql: string; args: unknown }[] = [];
 
@@ -120,10 +114,6 @@ beforeAll(async () => {
     await store.upsertSubscriber(subscriber(n));
   }
   await store.setSyncMeta("webhook_events", ROWS);
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 /** Statements matching a table, recorded since the last reset. */

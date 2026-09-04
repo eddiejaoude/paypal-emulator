@@ -19,19 +19,15 @@
  * offline-seed-preserves-events.test.ts) — the guarantee is a UNIQUE index
  * and a DELETE, so it is tested in SQL rather than against a stub.
  */
-import { afterAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-dedupe-`);
-process.env.STUDIO_DATA_DIR = dir;
-// Force offline: no credentials, explicit environment → offline.db.
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+tempDataDir("dedupe", {
+  environment: "offline",
+  credentials: false,
+});
 /**
  * A delivery of PayPal event `eventId`, arriving as attempt
  * `transmissionId`. Everything a redelivery is allowed to change is a
@@ -78,10 +74,6 @@ function delivery(opts: {
 // developer's real database) — the same pattern as the sibling harnesses.
 const openStore = () => import("@/lib/webhook-store");
 const openDb = async () => (await import("@/lib/db")).getDb();
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 
 describe("addEventIfNew — event-id dedupe", () => {
   it("stores one row and reports one winner for concurrent redeliveries", async () => {

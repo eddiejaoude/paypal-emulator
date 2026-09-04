@@ -33,9 +33,8 @@
  * Event codes are used as documented labels only (T0006 "Express Checkout
  * payment", T0107 "Payment fee").
  */
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import { toUtcIso, transactionRowKey } from "@/lib/payment-key";
 
 const hoisted = vi.hoisted(() => ({
@@ -53,10 +52,7 @@ vi.mock("@/lib/paypal-http", () => ({
   },
 }));
 
-const dir = mkdtempSync(`${tmpdir()}/studio-txn-search-`);
-process.env.STUDIO_DATA_DIR = dir;
-
-// Imported AFTER the env var is set — lib/db resolves its path at load.
+tempDataDir("txn-search");
 const apiPromise = import("@/lib/paypal-api");
 const storePromise = import("@/lib/sync-store");
 const dbPromise = import("@/lib/db");
@@ -119,10 +115,6 @@ function sentParams(): URLSearchParams {
 
 beforeEach(() => {
   hoisted.paypalRequest.mockReset();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("Transaction Search request parameters", () => {

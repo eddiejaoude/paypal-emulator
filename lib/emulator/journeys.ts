@@ -24,6 +24,7 @@ import {
 } from "@/lib/sync-store";
 import { emitWebhook } from "@/lib/emulator/events";
 import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
+import { SAMPLE_PLANS, SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 import {
   handleEmulatorRequest,
   openDisputeForOrder,
@@ -144,8 +145,8 @@ async function subscriberLifecycle(log: StepLogger): Promise<void> {
   const plan = active.find((p) => p.interval === "MONTH") ?? active[0];
   const sub: Subscriber = {
     id: `I-JRNY${randomSuffix()}`,
-    planId: plan?.id ?? "P-7K23456789",
-    planName: plan?.name ?? "Pro Monthly",
+    planId: plan?.id ?? SAMPLE_PLANS.proMonthly,
+    planName: plan?.name ?? SAMPLE_PLAN_NAMES.proMonthly,
     email: "journey.subscriber@email.com",
     status: "ACTIVE",
     nextBillingDate: new Date(Date.now() + 30 * 86_400_000)

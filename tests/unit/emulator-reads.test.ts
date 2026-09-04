@@ -10,9 +10,8 @@
  * Driven through `handleEmulatorRequest` exactly as an HTTP client reaches it,
  * against a real SQLite file in a temp dir with the real stores underneath.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as AuthModule from "@/lib/emulator/auth";
 import type * as DisputeStoreModule from "@/lib/dispute-store";
 import type * as HandlersModule from "@/lib/emulator/handlers";
@@ -21,15 +20,11 @@ import type * as WebhookStoreModule from "@/lib/webhook-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import type { Dispute, Order } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-reads-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: lib/db resolves its file path at module load, so the
-// stores must not be evaluated until STUDIO_DATA_DIR above is in place.
+tempDataDir("reads", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
 let disputes: typeof DisputeStoreModule;
@@ -43,10 +38,6 @@ beforeAll(async () => {
   webhooks = await import("@/lib/webhook-store");
   const auth: typeof AuthModule = await import("@/lib/emulator/auth");
   token = auth.issueToken().accessToken;
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 function call(

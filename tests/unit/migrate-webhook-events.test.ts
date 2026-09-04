@@ -18,18 +18,15 @@
  * delivery has a NULL block reason, so anything that trusted that column
  * instead of recomputing would forward a forged payload.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createClient, type Client } from "@libsql/client";
-import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-we-migrate-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
+const dir = tempDataDir("we-migrate", {
+  environment: "offline",
+  credentials: false,
+});
 /** The released pre-item-#3 table, copied verbatim from the shipped schema. */
 const RELEASED_SCHEMA = `CREATE TABLE webhook_events (
         id           TEXT PRIMARY KEY,
@@ -143,10 +140,6 @@ beforeAll(async () => {
   // test file can exercise both upgrade paths against the real open path.
   await seedLegacyFile(join(dir, "offline.db"), RELEASED_SCHEMA);
   await seedLegacyFile(join(dir, "sandbox.db"), DRAFT_SCHEMA);
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 /** Open through the real code path (which runs ensureSchema), twice. */

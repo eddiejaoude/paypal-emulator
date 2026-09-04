@@ -6,12 +6,29 @@
  * header. `authed()` mints a token (once per request context) and hands back
  * the headers; the small helpers below wrap the three or four flows the suite
  * sets up over and over.
+ *
+ * Every helper takes an options object rather than positional arguments: the
+ * flows differ by one field at a time (amount, intent, plan, base path), and
+ * a spec reading `createOrder(request, { intent: "AUTHORIZE" })` needs no
+ * lookup to know what the second argument means.
  */
 
-import { expect, type APIRequestContext } from "@playwright/test";
+import {
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+} from "@playwright/test";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
 
 /** The emulator's base path, relative to the Studio under test. */
 export const MOCK = "/api/mock";
+
+/**
+ * The recording proxy's base path. Same PayPal surface, but forwarded to the
+ * current target and logged on the API Requests page — pass it as `base` to
+ * exercise a flow through the proxy instead of straight at the emulator.
+ */
+export const PROXY = "/api/paypal";
 
 /** Offline the pair is not checked — only that the exchange happened. */
 const BASIC_AUTH = Buffer.from("e2e-client:e2e-secret").toString("base64");
@@ -59,31 +76,52 @@ export async function authed(
   return { Authorization: `Bearer ${await mintToken(request)}` };
 }
 
-export interface OrderResponse {
+/**
+ * What the emulator answers a create with — orders and subscriptions share
+ * the id / status / links triple, and both approve through the same link.
+ */
+export interface CreatedResource {
   id: string;
   status: string;
   links?: Array<{ rel: string; href: string }>;
 }
 
+export interface CreateOrderOptions {
+  /** Purchase-unit amount; magic cents (`.19`, `.79`, …) drive simulation. */
+  amount?: string;
+  intent?: "CAPTURE" | "AUTHORIZE";
+  /** `application_context` (return_url / cancel_url) for buyer-facing flows. */
+  applicationContext?: Record<string, string>;
+  /** Base path to create through: the emulator (default) or `PROXY`. */
+  base?: string;
+}
+
 export async function createOrder(
   request: APIRequestContext,
-  amount = "25.00",
-  intent: "CAPTURE" | "AUTHORIZE" = "CAPTURE",
-): Promise<OrderResponse> {
-  const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+  options: CreateOrderOptions = {},
+): Promise<CreatedResource> {
+  const {
+    amount = "25.00",
+    intent = "CAPTURE",
+    applicationContext,
+    base = MOCK,
+  } = options;
+  const res = await request.post(`${base}/v2/checkout/orders`, {
     headers: await authed(request),
     data: {
       intent,
       purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
+      ...(applicationContext && { application_context: applicationContext }),
     },
   });
   expect(res.status()).toBe(201);
-  return (await res.json()) as OrderResponse;
+  return (await res.json()) as CreatedResource;
 }
 
 /**
  * Simulate the buyer approving. The approve link is deliberately NOT
  * authenticated — at real PayPal the buyer, not the merchant, follows it.
+ * Subscriptions consent through the same endpoint.
  */
 export async function approveOrder(
   request: APIRequestContext,
@@ -94,22 +132,81 @@ export async function approveOrder(
 }
 
 /** Capture an approved order; the caller asserts the outcome. */
-export async function capture(request: APIRequestContext, orderId: string) {
+export async function capture(
+  request: APIRequestContext,
+  orderId: string,
+  options: { requestId?: string } = {},
+): Promise<APIResponse> {
   return request.post(`${MOCK}/v2/checkout/orders/${orderId}/capture`, {
-    headers: await authed(request),
+    headers: {
+      ...(await authed(request)),
+      ...(options.requestId && { "PayPal-Request-Id": options.requestId }),
+    },
   });
+}
+
+/** Create AND buyer-approve an order; returns its id. */
+export async function approvedOrder(
+  request: APIRequestContext,
+  options: CreateOrderOptions = {},
+): Promise<string> {
+  const { id } = await createOrder(request, options);
+  await approveOrder(request, id);
+  return id;
+}
+
+/** Create, approve, and capture an order; returns its id. */
+export async function capturedOrder(
+  request: APIRequestContext,
+  options: CreateOrderOptions = {},
+): Promise<string> {
+  const id = await approvedOrder(request, options);
+  const captured = await capture(request, id);
+  expect(captured.status()).toBe(201);
+  return id;
+}
+
+export interface CreateSubscriptionOptions {
+  planId?: string;
+  email?: string;
+  /** ISO start time; a future one lands APPROVED instead of ACTIVE. */
+  startTime?: string;
 }
 
 /** Create a subscription (APPROVAL_PENDING until the buyer approves). */
 export async function createSubscription(
   request: APIRequestContext,
-  planId = "P-7K23456789",
-  email = "e2e-subscriber@test.example.com",
-): Promise<{ id: string; status: string }> {
+  options: CreateSubscriptionOptions = {},
+): Promise<CreatedResource> {
+  const {
+    planId = SAMPLE_PLANS.proMonthly,
+    email = "e2e-subscriber@test.example.com",
+    startTime,
+  } = options;
   const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
     headers: await authed(request),
-    data: { plan_id: planId, subscriber: { email_address: email } },
+    data: {
+      plan_id: planId,
+      subscriber: { email_address: email },
+      ...(startTime && { start_time: startTime }),
+    },
   });
   expect(res.status()).toBe(201);
-  return (await res.json()) as { id: string; status: string };
+  return (await res.json()) as CreatedResource;
+}
+
+/**
+ * Create AND buyer-approve a subscription, returning its id. Create always
+ * answers APPROVAL_PENDING — asserted here, because the emulator used to
+ * activate straight from create — and approval then activates it (or leaves
+ * it APPROVED when `startTime` is in the future, exactly like real PayPal).
+ */
+export async function approvedSubscription(
+  request: APIRequestContext,
+  options: CreateSubscriptionOptions = {},
+): Promise<string> {
+  const created = await createSubscription(request, options);
+  expect(created.status).toBe("APPROVAL_PENDING");
+  await approveOrder(request, created.id);
+  return created.id;
 }

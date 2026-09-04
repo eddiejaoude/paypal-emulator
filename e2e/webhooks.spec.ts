@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 test.describe("Webhooks page", () => {
   test("shows seeded events and endpoints", async ({ page }) => {
@@ -130,12 +131,14 @@ test.describe("Webhooks page", () => {
   test("?event= deep link opens the drawer with its payload", async ({
     page,
   }) => {
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("MOCK-RCV-001");
+    await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
     // Payload is fetched on demand and rendered as JSON
-    await expect(dialog).toContainText("CAP-8F3K2P");
+    await expect(dialog).toContainText(SAMPLE_CAPTURES.chenCaptured);
   });
 
   test("endpoint delete asks for confirmation and can be cancelled", async ({

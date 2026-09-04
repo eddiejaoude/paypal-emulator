@@ -18,15 +18,17 @@
  * The row-key change from the OTHER direction — a table that already has
  * `kind` — is covered in transaction-identity.test.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+  SAMPLE_TRANSACTIONS,
+} from "@/lib/sample-ids";
 import { createClient } from "@libsql/client";
-import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-payments-migrate-`);
-process.env.STUDIO_DATA_DIR = dir;
-
+const dir = tempDataDir("payments-migrate");
 const OFFLINE_DB = join(dir, "offline.db");
 
 // Build a pre-refactor offline.db by hand, before lib/db loads, so the real
@@ -55,15 +57,15 @@ beforeAll(async () => {
       `INSERT INTO synced_transactions
          (id, status, amount, currency, fee, paypal_order_id, customer, created_at, intent, raw)
        VALUES ('5TY05013RG002845M', 'COMPLETED', 149.99, 'USD', -4.65,
-               '5O190127TN364715T', 'sarah.chen@email.com',
+               '${SAMPLE_TRANSACTIONS.referencedOrder}', '${SAMPLE_EMAILS.chen}',
                '2026-06-14T14:23:01Z', 'CAPTURE',
-               '{"id":"5TY05013RG002845M","status":"COMPLETED","amount":149.99,"currency":"USD","fee":-4.65,"paypalOrderId":"5O190127TN364715T","customer":"sarah.chen@email.com","createdAt":"2026-06-14T14:23:01Z","intent":"CAPTURE"}')`,
+               '{"id":"5TY05013RG002845M","status":"COMPLETED","amount":149.99,"currency":"USD","fee":-4.65,"paypalOrderId":"${SAMPLE_TRANSACTIONS.referencedOrder}","customer":"${SAMPLE_EMAILS.chen}","createdAt":"2026-06-14T14:23:01Z","intent":"CAPTURE"}')`,
       // A synced reporting row with no related order at all.
       `INSERT INTO synced_transactions
          (id, status, amount, currency, customer, created_at, intent, raw)
        VALUES ('9JU83741FF2938471', 'REFUNDED', 25.00, 'USD',
-               'marcus.obi@email.com', '2026-06-13T09:12:44Z', 'CAPTURE',
-               '{"id":"9JU83741FF2938471","status":"REFUNDED","amount":25,"currency":"USD","customer":"marcus.obi@email.com","createdAt":"2026-06-13T09:12:44Z","intent":"CAPTURE"}')`,
+               '${SAMPLE_EMAILS.obi}', '2026-06-13T09:12:44Z', 'CAPTURE',
+               '{"id":"9JU83741FF2938471","status":"REFUNDED","amount":25,"currency":"USD","customer":"${SAMPLE_EMAILS.obi}","createdAt":"2026-06-13T09:12:44Z","intent":"CAPTURE"}')`,
       // A reporting row whose raw archive is corrupt — the migration must
       // carry it through untouched rather than fail on it.
       `INSERT INTO synced_transactions
@@ -74,17 +76,13 @@ beforeAll(async () => {
       // An emulator Orders v2 order whose AUTHORIZE intent is genuine.
       `INSERT INTO synced_transactions
          (id, status, amount, currency, customer, created_at, intent, raw)
-       VALUES ('ORD-AUTHZ1', 'AUTHORIZED', 520.00, 'USD',
-               'acme-corp@enterprise.com', '2026-06-12T09:00:00Z', 'AUTHORIZE',
-               '{"id":"ORD-AUTHZ1","status":"AUTHORIZED","amount":520,"currency":"USD","customer":"acme-corp@enterprise.com","createdAt":"2026-06-12T09:00:00Z","intent":"AUTHORIZE"}')`,
+       VALUES ('${SAMPLE_ORDERS.authorized}', 'AUTHORIZED', 520.00, 'USD',
+               '${SAMPLE_EMAILS.acme}', '2026-06-12T09:00:00Z', 'AUTHORIZE',
+               '{"id":"${SAMPLE_ORDERS.authorized}","status":"AUTHORIZED","amount":520,"currency":"USD","customer":"${SAMPLE_EMAILS.acme}","createdAt":"2026-06-12T09:00:00Z","intent":"AUTHORIZE"}')`,
     ],
     "write",
   );
   legacy.close();
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("synced_transactions migration — Order / PaymentTransaction split", () => {
@@ -108,7 +106,8 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     const db = await getDbForEnv("offline");
 
     const res = await db.execute(
-      `SELECT kind, intent, status FROM synced_transactions WHERE row_key = 'ORD-AUTHZ1'`,
+      `SELECT kind, intent, status FROM synced_transactions
+       WHERE row_key = '${SAMPLE_ORDERS.authorized}'`,
     );
     expect(res.rows[0]).toMatchObject({
       kind: "order",
@@ -126,7 +125,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
        FROM synced_transactions WHERE row_key = '5TY05013RG002845M'`,
     );
     expect(res.rows[0]).toMatchObject({
-      paypal_reference_id: "5O190127TN364715T",
+      paypal_reference_id: SAMPLE_TRANSACTIONS.referencedOrder,
       paypal_reference_id_type: "ODR",
     });
 
@@ -145,7 +144,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
 
     const res = await db.execute(
       `SELECT row_key, raw FROM synced_transactions
-       WHERE row_key IN ('5TY05013RG002845M', '9JU83741FF2938471', 'ORD-AUTHZ1')
+       WHERE row_key IN ('5TY05013RG002845M', '9JU83741FF2938471', '${SAMPLE_ORDERS.authorized}')
        ORDER BY row_key`,
     );
     const [reported, other, order] = res.rows.map((r) => ({
@@ -160,12 +159,15 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
       id: "5TY05013RG002845M",
       amount: 149.99,
       fee: -4.65,
-      paypalOrderId: "5O190127TN364715T",
+      paypalOrderId: SAMPLE_TRANSACTIONS.referencedOrder,
     });
     expect(other.raw).not.toHaveProperty("intent");
 
     // The order's archived intent is genuine and stays.
-    expect(order.raw).toMatchObject({ id: "ORD-AUTHZ1", intent: "AUTHORIZE" });
+    expect(order.raw).toMatchObject({
+      id: SAMPLE_ORDERS.authorized,
+      intent: "AUTHORIZE",
+    });
   });
 
   it("carries malformed raw through untouched instead of failing", async () => {
@@ -207,7 +209,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
       ["5TY05013RG002845M", "5TY05013RG002845M", "transaction"],
       ["9JU83741FF2938471", "9JU83741FF2938471", "transaction"],
       // An order has no transaction_id at all — claiming one would invent it.
-      ["ORD-AUTHZ1", null, "order"],
+      [SAMPLE_ORDERS.authorized, null, "order"],
     ]);
   });
 
@@ -251,13 +253,13 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
     const [reported, ordered] = await withDbEnv("offline", () =>
       Promise.all([
         store.getPaymentById("5TY05013RG002845M"),
-        store.getPaymentById("ORD-AUTHZ1"),
+        store.getPaymentById(SAMPLE_ORDERS.authorized),
       ]),
     );
 
     expect(reported).toMatchObject({
       kind: "transaction",
-      paypalReferenceId: "5O190127TN364715T",
+      paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
       paypalReferenceType: "ODR",
     });
     expect(reported).not.toHaveProperty("intent");
@@ -280,7 +282,7 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
       ["2KL55555MN0000001", "transaction", null],
       ["5TY05013RG002845M", "transaction", null],
       ["9JU83741FF2938471", "transaction", null],
-      ["ORD-AUTHZ1", "order", "AUTHORIZE"],
+      [SAMPLE_ORDERS.authorized, "order", "AUTHORIZE"],
     ]);
   });
 });

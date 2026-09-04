@@ -1,5 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { capturedOrder } from "./support/api";
 
 /**
  * Handler coverage report — per-event-type verdicts on what the developer's
@@ -14,8 +14,6 @@ import { authed } from "./support/api";
  * and a sink that answers 200.
  */
 
-const MOCK = "/api/mock";
-
 test.describe("Handler coverage", () => {
   test("reports the missing forward target once, instead of a wall of gaps", async ({
     page,
@@ -24,18 +22,7 @@ test.describe("Handler coverage", () => {
     // Guarantee at least one PAYMENT.CAPTURE.COMPLETED event exists,
     // independent of which other specs ran first — the zero-state must hold
     // even when Studio HAS events, because it still has nowhere to send them.
-    const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: await authed(request),
-      data: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "21.00" } }],
-      },
-    });
-    const { id } = (await create.json()) as { id: string };
-    await request.get(`${MOCK}/approve?token=${id}`);
-    await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`, {
-      headers: await authed(request),
-    });
+    await capturedOrder(request, { amount: "21.00" });
 
     await page.goto("/dashboard/webhooks");
     const section = page.locator("section", {

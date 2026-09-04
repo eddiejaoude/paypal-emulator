@@ -13,8 +13,7 @@
  * names exactly which source got through.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { DiagnosticBundle, DiagnosticSources } from "@/lib/diagnostics";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import type { ReceivedEvent } from "@/lib/webhook-store";
@@ -22,12 +21,7 @@ import type { SyncRun } from "@/lib/sync-store";
 import type { HealthCheck } from "@/types";
 import type { PaymentTransaction, Subscriber } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-diagnostics-`);
-process.env.STUDIO_DATA_DIR = dir;
-process.env.PAYPAL_ENVIRONMENT = "offline";
-
-// ─── The planted secrets ─────────────────────────────────────────────────────
-
+tempDataDir("diagnostics", { environment: "offline" });
 const CLIENT_SECRET = "EOssrtBQ7SUPERSECRETclientsecretvalue0001xyz";
 const BEARER = "A21AAJ00SUPERSECRETaccesstoken00000000000000000000000000000000";
 const COOKIE = "studio_session=SUPERSECRETcookievalue0001";
@@ -167,7 +161,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   delete process.env.STUDIO_FORWARD_URL;
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("the bundle built from planted sources", () => {

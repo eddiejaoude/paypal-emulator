@@ -13,21 +13,13 @@
  *     which is not guaranteed to identify a capture.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 
 // revalidatePath needs a Next request context; the guard must reject long
 // before it runs, so stub it rather than boot a server.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const dir = mkdtempSync(`${tmpdir()}/studio-guards-`);
-process.env.STUDIO_DATA_DIR = dir;
-// No credentials → offline.db, which is the only mode these actions serve.
-process.env.PAYPAL_ENVIRONMENT = "offline";
-delete process.env.PAYPAL_CLIENT_ID;
-delete process.env.PAYPAL_CLIENT_SECRET;
-
-// Import AFTER the env var is set — lib/db resolves its path at module load.
+tempDataDir("guards", { environment: "offline", credentials: false });
 const storePromise = import("@/lib/sync-store");
 const actionsPromise = import("@/app/actions/order");
 
@@ -84,7 +76,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   vi.unstubAllGlobals();
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("order actions refuse a reporting transaction", () => {

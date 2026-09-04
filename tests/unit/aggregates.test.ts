@@ -7,15 +7,12 @@
  *   - the total labeled with whatever currency the newest row happened to be
  *   - any COMPLETED reporting row counted as revenue regardless of sign
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { SAMPLE_SUBSCRIBERS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import { tempDataDir } from "../support/temp-data-dir";
 import type { Order, PaymentTransaction } from "@/types";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-unit-`);
-process.env.STUDIO_DATA_DIR = dir;
-
-// Import AFTER the env var is set — lib/db resolves its path at module load.
+tempDataDir("unit");
 const storePromise = import("@/lib/sync-store");
 
 /**
@@ -86,10 +83,6 @@ beforeAll(async () => {
     // prove both kinds round-trip through the same table.
     order({ id: "ORD-AUTH1", amount: 500 }),
   ]);
-});
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("getPaymentAggregates", () => {
@@ -175,7 +168,7 @@ describe("payment kinds", () => {
       tx({
         id: "TXN-REF1",
         amount: 12,
-        paypalReferenceId: "5O190127TN364715T",
+        paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
         paypalReferenceType: "ODR",
       }),
     );
@@ -184,7 +177,7 @@ describe("payment kinds", () => {
         id: "TXN-REF2",
         amount: 12,
         // A non-order reference must NOT be presented as an order id.
-        paypalReferenceId: "I-BW452GLLEP1G",
+        paypalReferenceId: SAMPLE_SUBSCRIBERS.chen,
         paypalReferenceType: "SUB",
       }),
     );
@@ -193,12 +186,12 @@ describe("payment kinds", () => {
     const sub = await store.getPaymentById("TXN-REF2");
     expect(ordr).toMatchObject({
       kind: "transaction",
-      paypalReferenceId: "5O190127TN364715T",
+      paypalReferenceId: SAMPLE_TRANSACTIONS.referencedOrder,
       paypalReferenceType: "ODR",
     });
     expect(sub).toMatchObject({
       kind: "transaction",
-      paypalReferenceId: "I-BW452GLLEP1G",
+      paypalReferenceId: SAMPLE_SUBSCRIBERS.chen,
       paypalReferenceType: "SUB",
     });
   });

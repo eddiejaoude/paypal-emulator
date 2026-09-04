@@ -9,9 +9,8 @@
  * boundaries (including PayPal's 31-day maximum), mixed currencies, and
  * refunds.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import {
   DEFAULT_SYNC_DAYS,
   METRIC_DEFINITIONS,
@@ -33,10 +32,7 @@ import { MAX_TRANSACTION_SEARCH_DAYS } from "@/lib/paypal-api";
 import type { CurrencyBreakdown, PaymentTransaction } from "@/types";
 import type { SyncRun } from "@/lib/sync-store";
 
-const dir = mkdtempSync(`${tmpdir()}/studio-metrics-`);
-process.env.STUDIO_DATA_DIR = dir;
-
-// Import AFTER the env var is set — lib/db resolves its path at module load.
+tempDataDir("metrics");
 const storePromise = import("@/lib/sync-store");
 
 const NOW = Date.parse("2026-09-03T12:00:00Z");
@@ -55,10 +51,6 @@ function scope(over: Partial<PaymentDataScope> = {}): PaymentDataScope {
 function breakdown(over: Partial<CurrencyBreakdown> = {}): CurrencyBreakdown {
   return { currency: "USD", gross: 0, refunded: 0, fees: 0, net: 0, ...over };
 }
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 
 // ─── The window itself ───────────────────────────────────────────────────────
 

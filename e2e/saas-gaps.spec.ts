@@ -1,7 +1,15 @@
-import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { openSimulateMenu, simulate } from "./support/simulate";
-import { authed } from "./support/api";
+import {
+  MOCK,
+  approveOrder,
+  approvedOrder,
+  approvedSubscription,
+  authed,
+  capture,
+  capturedOrder,
+} from "./support/api";
+import { SAMPLE_PLANS } from "@/lib/sample-ids";
 
 /**
  * The SaaS-shaped emulator features: partial refunds, eCheck-style pending
@@ -13,56 +21,16 @@ import { authed } from "./support/api";
  * @action endTrialNow
  */
 
-const MOCK = "/api/mock";
-
-/** Create, approve, and capture an order; returns its id. */
-async function capturedOrder(
-  request: APIRequestContext,
-  amount: string,
-): Promise<string> {
-  const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
-    data: {
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
-    },
-  });
-  expect(create.status()).toBe(201);
-  const { id } = (await create.json()) as { id: string };
-  await request.get(`${MOCK}/approve?token=${id}`);
-  const capture = await request.post(
-    `${MOCK}/v2/checkout/orders/${id}/capture`,
-    { headers: await authed(request) },
-  );
-  expect(capture.status()).toBe(201);
-  return id;
-}
-
-/** Create + approve a subscription on the given plan; returns its id. */
-async function activeSubscription(
-  request: APIRequestContext,
-  planId = "P-7K23456789",
-): Promise<string> {
-  const res = await request.post(`${MOCK}/v1/billing/subscriptions`, {
-    headers: await authed(request),
-    data: {
-      plan_id: planId,
-      subscriber: { email_address: "saas-gaps@test.example.com" },
-    },
-  });
-  expect(res.status()).toBe(201);
-  const { id } = (await res.json()) as { id: string };
-  await request.get(`${MOCK}/approve?token=${id}`);
-  return id;
-}
-
 test.describe("Trial cycles", () => {
   test("a trial subscription activates without a payment and converts via End trial", async ({
     page,
     request,
   }) => {
     // Subscribe to the seeded 14-day trial plan
-    const id = await activeSubscription(request, "P-TRIAL14PRO");
+    const id = await approvedSubscription(request, {
+      planId: SAMPLE_PLANS.proMonthlyTrial,
+      email: "saas-gaps@test.example.com",
+    });
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
@@ -205,7 +173,9 @@ test.describe("Subscription revise (plan change)", () => {
   test("revise returns an approve link; only approval applies the plan change", async ({
     request,
   }) => {
-    const id = await activeSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "saas-gaps@test.example.com",
+    });
 
     // Find a different plan to move to
     const plansRes = await request.get(`${MOCK}/v1/billing/plans`, {
@@ -214,7 +184,7 @@ test.describe("Subscription revise (plan change)", () => {
     const { plans } = (await plansRes.json()) as {
       plans: Array<{ id: string; name: string }>;
     };
-    const target = plans.find((p) => p.id !== "P-7K23456789");
+    const target = plans.find((p) => p.id !== SAMPLE_PLANS.proMonthly);
     expect(target).toBeTruthy();
 
     // Revise: 200 + approve link, but the plan has NOT changed yet
@@ -234,11 +204,11 @@ test.describe("Subscription revise (plan change)", () => {
       headers: await authed(request),
     });
     expect(((await before.json()) as { plan_id: string }).plan_id).toBe(
-      "P-7K23456789",
+      SAMPLE_PLANS.proMonthly,
     );
 
     // Buyer approves → plan applies
-    await request.get(`${MOCK}/approve?token=${id}`);
+    await approveOrder(request, id);
     const after = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
       headers: await authed(request),
     });
@@ -250,7 +220,9 @@ test.describe("Subscription revise (plan change)", () => {
   test("revise guards: unknown plan and non-ACTIVE subscriptions are refused", async ({
     request,
   }) => {
-    const id = await activeSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "saas-gaps@test.example.com",
+    });
 
     const badPlan = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/revise`,
@@ -264,7 +236,10 @@ test.describe("Subscription revise (plan change)", () => {
     });
     const suspended = await request.post(
       `${MOCK}/v1/billing/subscriptions/${id}/revise`,
-      { headers: await authed(request), data: { plan_id: "P-7K23456789" } },
+      {
+        headers: await authed(request),
+        data: { plan_id: SAMPLE_PLANS.proMonthly },
+      },
     );
     expect(suspended.status()).toBe(422);
     expect(
@@ -277,7 +252,9 @@ test.describe("Subscription revise (plan change)", () => {
     page,
     request,
   }) => {
-    const id = await activeSubscription(request);
+    const id = await approvedSubscription(request, {
+      email: "saas-gaps@test.example.com",
+    });
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
@@ -311,22 +288,11 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     request,
   }) => {
     // .49 = eCheck: 201 but not settled
-    const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: await authed(request),
-      data: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "60.49" } }],
-      },
-    });
-    const { id } = (await create.json()) as { id: string };
-    await request.get(`${MOCK}/approve?token=${id}`);
+    const id = await approvedOrder(request, { amount: "60.49" });
 
-    const capture = await request.post(
-      `${MOCK}/v2/checkout/orders/${id}/capture`,
-      { headers: await authed(request) },
-    );
-    expect(capture.status()).toBe(201);
-    const captureBody = (await capture.json()) as {
+    const captured = await capture(request, id);
+    expect(captured.status()).toBe(201);
+    const captureBody = (await captured.json()) as {
       purchase_units: Array<{
         payments: {
           captures: Array<{
@@ -374,18 +340,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     page,
     request,
   }) => {
-    const create = await request.post(`${MOCK}/v2/checkout/orders`, {
-      headers: await authed(request),
-      data: {
-        intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "USD", value: "31.49" } }],
-      },
-    });
-    const { id } = (await create.json()) as { id: string };
-    await request.get(`${MOCK}/approve?token=${id}`);
-    await request.post(`${MOCK}/v2/checkout/orders/${id}/capture`, {
-      headers: await authed(request),
-    });
+    const id = await capturedOrder(request, { amount: "31.49" });
 
     await page.goto(`/dashboard/payments?q=${id}`);
     const row = page.locator("tbody tr").filter({ hasText: id }).first();
@@ -398,7 +353,7 @@ test.describe("Partial refunds", () => {
   test("partial → partial → over-limit 422 → final full refund", async ({
     request,
   }) => {
-    const id = await capturedOrder(request, "100.00");
+    const id = await capturedOrder(request, { amount: "100.00" });
     const captureId = `CAP-${id.slice(4)}`;
 
     // First partial: 30.00
@@ -465,7 +420,7 @@ test.describe("Partial refunds", () => {
     page,
     request,
   }) => {
-    const id = await capturedOrder(request, "50.00");
+    const id = await capturedOrder(request, { amount: "50.00" });
     await request.post(
       `${MOCK}/v2/payments/captures/CAP-${id.slice(4)}/refund`,
       {

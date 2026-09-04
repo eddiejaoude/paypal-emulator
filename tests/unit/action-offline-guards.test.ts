@@ -22,8 +22,7 @@
  * envForDataSource resolves to "sandbox".
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempDataDir } from "../support/temp-data-dir";
 import type * as ApprovalActions from "@/app/actions/approval";
 import type * as DisputeActions from "@/app/actions/dispute";
 import type * as SubscriptionActions from "@/app/actions/subscription";
@@ -34,17 +33,11 @@ import { WEBHOOK_EVENTS } from "@/types";
 // before the refresh runs, so stub it rather than boot a server.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-const dir = mkdtempSync(`${tmpdir()}/studio-offline-guards-`);
-process.env.STUDIO_DATA_DIR = dir;
-// Credentials + a non-offline environment IS sandbox mode, so isOffline() is
-// false for the whole file and every guard below is on its refusing path.
-process.env.PAYPAL_ENVIRONMENT = "sandbox";
-process.env.PAYPAL_CLIENT_ID = "test-client-id";
-process.env.PAYPAL_CLIENT_SECRET = "test-secret";
-delete process.env.STUDIO_FORWARD_URL;
-
-// Deferred imports: lib/db resolves its file path at module load, and these
-// action modules pull it in transitively, so they must load after the env vars.
+tempDataDir("offline-guards", {
+  environment: "sandbox",
+  credentials: true,
+  noForwardUrl: true,
+});
 let dispute: typeof DisputeActions;
 let approval: typeof ApprovalActions;
 let subscription: typeof SubscriptionActions;
@@ -67,7 +60,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   vi.unstubAllGlobals();
-  rmSync(dir, { recursive: true, force: true });
 });
 
 /**

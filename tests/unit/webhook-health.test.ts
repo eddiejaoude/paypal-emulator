@@ -10,6 +10,7 @@
  * measure there is no percentage at all.
  */
 import { describe, expect, it } from "vitest";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import {
   outcomeOfStored,
   outcomeOfWebhookEvent,
@@ -48,9 +49,9 @@ describe("webhookHealth", () => {
     // make the Overview claim a success rate for a handler that had never
     // been called.
     const health = webhookHealth([
-      accepted("MOCK-RCV-001"),
-      accepted("MOCK-RCV-002"),
-      rejected("MOCK-RCV-003"),
+      accepted(SAMPLE_EVENTS.captureCompleted),
+      accepted(SAMPLE_EVENTS.subscriptionActivated),
+      rejected(SAMPLE_EVENTS.captureDenied),
     ]);
 
     expect(health.rate).toBeNull();
@@ -60,10 +61,10 @@ describe("webhookHealth", () => {
 
   it("measures only the real deliveries in a mixed set", () => {
     const health = webhookHealth([
-      accepted("MOCK-RCV-001"),
+      accepted(SAMPLE_EVENTS.captureCompleted),
       accepted("WH-MOCK-1700000000-abc"),
       accepted("WH-TUNNEL-2"),
-      rejected("MOCK-RCV-004"),
+      rejected(SAMPLE_EVENTS.saleCompleted),
     ]);
 
     // Emulator/simulator deliveries (WH-MOCK-*) are real POSTs and count;
@@ -116,8 +117,8 @@ describe("webhookHealth", () => {
     // would be eaten by fixtures and undercount the real deliveries.
     const health = webhookHealth(
       [
-        accepted("MOCK-RCV-001"),
-        accepted("MOCK-RCV-002"),
+        accepted(SAMPLE_EVENTS.captureCompleted),
+        accepted(SAMPLE_EVENTS.subscriptionActivated),
         rejected("WH-1"),
         accepted("WH-2"),
         accepted("WH-3"),

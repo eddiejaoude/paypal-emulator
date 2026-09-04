@@ -1,7 +1,8 @@
 import { createHash, createHmac } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { MOCK, authed } from "./support/api";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * Offline webhook signature verification — the emulator's
@@ -10,7 +11,6 @@ import { authed } from "./support/api";
  * it the way a curious integrator could, then proves tampering is caught.
  */
 
-const MOCK = "/api/mock";
 const SIGNING_KEY = "paypal-studio-offline-signing-key";
 
 function sign(
@@ -132,7 +132,9 @@ test.describe("Offline webhook signature verification", () => {
     // The drawer surfaces the verification state; a seeded event replayed
     // against the emulator would verify — its headers are signed over its
     // exact stored body. Spot-check via the UI copy for synthetic events.
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(

@@ -2,8 +2,11 @@ import "server-only";
 
 import { getDb } from "./db";
 import { LIKE_ESCAPE, likeStartsWith } from "./sql-like";
-import { MOCK_EVENT_ID_PREFIX } from "./webhook-health";
-import { MOCK_REQUEST_ID_PREFIX } from "./sample-requests";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  MOCK_REQUEST_ID_PREFIX,
+  SAMPLE_DISPUTE_ID_PREFIX,
+} from "./sample-ids";
 import {
   mockPayments,
   mockPlans,
@@ -65,14 +68,6 @@ import type { InValue } from "@libsql/client";
  * is what they are, and a shift on every page load would be churn.
  */
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
-
-/**
- * The id prefix every seeded sample dispute carries — the marker that tells
- * them apart from nothing else today (disputes are offline-only) but that
- * keeps this file's rule uniform across tables. Consumed by seedOfflineData(),
- * which authors the ids, and by the marker below, which matches them.
- */
-export const SAMPLE_DISPUTE_ID_PREFIX = "PP-D-SAMPLE-";
 
 /** A `?, ?, …` list of the right length for an IN clause. */
 function placeholders(count: number): string {

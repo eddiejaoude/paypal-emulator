@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { createOrder } from "./support/api";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import type { Page } from "@playwright/test";
 
 /**
@@ -116,7 +117,7 @@ test.describe("Accessibility", () => {
   }) => {
     // The one route with no navigation to it: a buyer arrives from PayPal's
     // approve link, which needs an order to exist.
-    const order = await createOrder(request, "55.00");
+    const order = await createOrder(request, { amount: "55.00" });
     await page.goto(`/approve?token=${order.id}`);
 
     await expect(
@@ -130,11 +131,13 @@ test.describe("Accessibility", () => {
   }) => {
     // The ?event= deep link, not a row click: it opens the same drawer on a
     // named seeded delivery, so the audit is of one known payload.
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
 
     const drawer = page.getByRole("dialog", { name: /Webhook event/ });
     await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText("MOCK-RCV-001");
+    await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/webhooks with the payload drawer open",

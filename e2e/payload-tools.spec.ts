@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { mintToken } from "./support/api";
+import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * Payload tooling: "Copy TS type" and "Download fixture" in the webhook
@@ -15,7 +16,9 @@ test.describe("Webhook payload tools", () => {
     page,
   }) => {
     // The seeded capture event — a stable, known payload shape
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
@@ -33,7 +36,9 @@ test.describe("Webhook payload tools", () => {
   test("Download fixture saves the exact delivery body as JSON", async ({
     page,
   }) => {
-    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+    await page.goto(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
@@ -42,7 +47,7 @@ test.describe("Webhook payload tools", () => {
     const download = await downloadPromise;
 
     expect(download.suggestedFilename()).toBe(
-      "PAYMENT.CAPTURE.COMPLETED-MOCK-RCV-001.json",
+      `PAYMENT.CAPTURE.COMPLETED-${SAMPLE_EVENTS.captureCompleted}.json`,
     );
 
     const path = await download.path();
@@ -51,7 +56,7 @@ test.describe("Webhook payload tools", () => {
       resource: { id: string };
     };
     expect(body.event_type).toBe("PAYMENT.CAPTURE.COMPLETED");
-    expect(body.resource.id).toBe("CAP-8F3K2P");
+    expect(body.resource.id).toBe(SAMPLE_CAPTURES.chenCaptured);
   });
 });
 

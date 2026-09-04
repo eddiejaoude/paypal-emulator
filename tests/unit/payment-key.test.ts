@@ -16,6 +16,7 @@
  * them are two rows, never one.
  */
 import { describe, expect, it } from "vitest";
+import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 
 import {
   orderRowKey,
@@ -33,23 +34,26 @@ describe("transactionRowKey — golden values", () => {
   it("a fully-identified reporting row", () => {
     expect(
       transactionRowKey({
-        transactionId: "7AB12345CD6789012",
+        transactionId: SAMPLE_TRANSACTIONS.completed,
         eventCode: "T0006",
         initiationDate: "2026-08-01T10:00:00+05:30",
         referenceType: "ODR",
-        referenceId: "5O190127TN364715T",
+        referenceId: SAMPLE_TRANSACTIONS.referencedOrder,
       }),
-    ).toBe("7AB12345CD6789012~T0006~a8177c9d833ce1aa");
+    ).toBe(`${SAMPLE_TRANSACTIONS.completed}~T0006~a8177c9d833ce1aa`);
   });
 
   it("a row with only a transaction id — NA stands in for the event code", () => {
-    expect(transactionRowKey({ transactionId: "7AB12345CD6789012" })).toBe(
-      "7AB12345CD6789012~NA~fa48ec7da016d4c6",
-    );
+    expect(
+      transactionRowKey({ transactionId: SAMPLE_TRANSACTIONS.completed }),
+    ).toBe(`${SAMPLE_TRANSACTIONS.completed}~NA~fa48ec7da016d4c6`);
     // An empty event code is the same absence.
     expect(
-      transactionRowKey({ transactionId: "7AB12345CD6789012", eventCode: "" }),
-    ).toBe("7AB12345CD6789012~NA~fa48ec7da016d4c6");
+      transactionRowKey({
+        transactionId: SAMPLE_TRANSACTIONS.completed,
+        eventCode: "",
+      }),
+    ).toBe(`${SAMPLE_TRANSACTIONS.completed}~NA~fa48ec7da016d4c6`);
   });
 
   it("a row with no transaction id — UNKNOWN stands in", () => {
@@ -98,12 +102,12 @@ describe("transactionRowKey — golden values", () => {
   });
 
   it("appends the occurrence only above 1", () => {
-    expect(transactionRowKey({ transactionId: "7AB12345CD6789012" }, 1)).toBe(
-      "7AB12345CD6789012~NA~fa48ec7da016d4c6",
-    );
-    expect(transactionRowKey({ transactionId: "7AB12345CD6789012" }, 3)).toBe(
-      "7AB12345CD6789012~NA~fa48ec7da016d4c6~3",
-    );
+    expect(
+      transactionRowKey({ transactionId: SAMPLE_TRANSACTIONS.completed }, 1),
+    ).toBe(`${SAMPLE_TRANSACTIONS.completed}~NA~fa48ec7da016d4c6`);
+    expect(
+      transactionRowKey({ transactionId: SAMPLE_TRANSACTIONS.completed }, 3),
+    ).toBe(`${SAMPLE_TRANSACTIONS.completed}~NA~fa48ec7da016d4c6~3`);
   });
 
   it("keeps the tuple's field boundaries — a value cannot leak into its neighbour", () => {
@@ -143,7 +147,9 @@ describe("transactionRowKey — golden values", () => {
 
 describe("orderRowKey / toUtcIso", () => {
   it("an order's key is its id, untouched", () => {
-    expect(orderRowKey("5O190127TN364715T")).toBe("5O190127TN364715T");
+    expect(orderRowKey(SAMPLE_TRANSACTIONS.referencedOrder)).toBe(
+      SAMPLE_TRANSACTIONS.referencedOrder,
+    );
   });
 
   it("normalises any parseable timestamp to fixed-width UTC", () => {
