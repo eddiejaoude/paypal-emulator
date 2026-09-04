@@ -160,7 +160,10 @@ const dedicatedProjects = [
   {
     name: "sandbox",
     port: SANDBOX_PORT,
-    testMatch: /sandbox-mode\.spec\.ts/,
+    // approval-real-return rides this server for the same reason the sync spec
+    // does: it is the only one that is NOT offline, so /approve can classify a
+    // real PayPal return and fetch the resource from the fake (#68).
+    testMatch: /(sandbox-mode|approval-real-return)\.spec\.ts/,
   },
   {
     name: "destructive",

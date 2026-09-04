@@ -234,6 +234,29 @@ export function orderIdForAuthorization(
     : null;
 }
 
+/**
+ * True when an id was minted by the emulator, recognised by its deterministic
+ * prefix (see the derivations above). Real PayPal mints opaque ids that carry
+ * none of these prefixes, so this cleanly separates an emulator resource from
+ * a genuine one — the buyer-approval page uses it to tell an offline return
+ * (which the emulator answers) from a real PayPal return (which it must not).
+ *
+ * Note the one shape it cannot claim: a plain subscription id (`I-` + 12
+ * characters) is minted the same way by both sides, so it is deliberately
+ * absent here. The approval classifier separates those by query shape instead
+ * — only real PayPal returns a subscription via `subscription_id` — while
+ * journey subscriptions (`I-JRNY…`) keep a prefix this can still recognise.
+ */
+export function isEmulatorResourceId(id: string): boolean {
+  return (
+    id.startsWith("ORD-") ||
+    id.startsWith("CAP-") ||
+    id.startsWith("AUTH-") ||
+    id.startsWith("REF-") ||
+    id.startsWith("I-JRNY")
+  );
+}
+
 const REFUND_ID = /^REF-([A-Z0-9]+)-(\d+)-(\d+)$/;
 
 /**

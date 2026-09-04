@@ -166,6 +166,47 @@ function webhooksList() {
 }
 
 /**
+ * A GET /v2/checkout/orders/{id} answer for the buyer-approval real-return
+ * flow (#68): an APPROVED, CAPTURE-intent order ready for the merchant to
+ * capture. The id is echoed from the path so the page shows the real id.
+ */
+function approvedOrder(id) {
+  return {
+    id,
+    status: "APPROVED",
+    intent: "CAPTURE",
+    purchase_units: [{ amount: { currency_code: "USD", value: "42.00" } }],
+    payer: {
+      email_address: "real.buyer@example.com",
+      name: { given_name: "Real", surname: "Buyer" },
+    },
+    create_time: new Date().toISOString(),
+  };
+}
+
+/**
+ * A GET /v1/billing/subscriptions/{id} answer for the real-return flow (#68):
+ * an ACTIVE subscription, as PayPal reports one the buyer just approved.
+ */
+function activeSubscription(id) {
+  return {
+    id,
+    status: "ACTIVE",
+    plan_id: "P-REAL-PLAN",
+    plan: { name: "Real Pro Monthly" },
+    subscriber: {
+      email_address: "real.subscriber@example.com",
+      name: { given_name: "Real", surname: "Subscriber" },
+    },
+    billing_info: {
+      next_billing_time: "2099-01-01T00:00:00Z",
+      last_payment: { amount: { currency_code: "USD", value: "29.00" } },
+    },
+    create_time: new Date().toISOString(),
+  };
+}
+
+/**
  * One page of webhooks-events. PayPal paginates this list by HATEOAS only —
  * no page/total_pages — so the next page is reachable solely through an
  * ABSOLUTE links[rel="next"] href carrying move_to/index_id, exactly as
@@ -257,6 +298,20 @@ createServer((req, res) => {
       );
     }
     return json(res, 200, webhookEventsPage(query));
+  }
+  // ── Single-resource reads (the buyer-approval real-return flow, #68) ───────
+  if (req.method === "GET" && /^\/v2\/checkout\/orders\/[^/]+$/.test(url)) {
+    return json(res, 200, approvedOrder(decodeURIComponent(url.split("/")[4])));
+  }
+  if (
+    req.method === "GET" &&
+    /^\/v1\/billing\/subscriptions\/[^/]+$/.test(url)
+  ) {
+    return json(
+      res,
+      200,
+      activeSubscription(decodeURIComponent(url.split("/")[4])),
+    );
   }
 
   void readBody(req).then((raw) => {
