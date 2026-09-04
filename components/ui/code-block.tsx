@@ -38,8 +38,12 @@ interface Props {
   className?: string;
 }
 
+// tabIndex 0 on the container (below): the block scrolls in both axes, and a
+// scroll container that cannot take focus cannot be scrolled from the
+// keyboard at all — the catalog page's committed-file view is exactly that
+// (axe: scrollable-region-focusable, serious).
 const CONTAINER =
-  "overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 text-xs leading-relaxed";
+  "overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 text-xs leading-relaxed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
 
 /**
  * Syntax-highlighted code block. Pass `prev` to show unsaved edits as a diff.
@@ -51,7 +55,7 @@ export function CodeBlock({ code, prev, className = "" }: Props) {
   if (!isDiff) {
     const tokens = tokenizeTs(code);
     return (
-      <pre className={`${CONTAINER} p-4 ${className}`}>
+      <pre tabIndex={0} className={`${CONTAINER} p-4 ${className}`}>
         <code className="font-mono">
           {tokens.map((t, i) => (
             <span key={i} className={TOKEN_CLASS[t.type]}>
@@ -65,7 +69,7 @@ export function CodeBlock({ code, prev, className = "" }: Props) {
 
   const lines = diffLines(prev, code);
   return (
-    <div className={`${CONTAINER} p-2 font-mono ${className}`}>
+    <div tabIndex={0} className={`${CONTAINER} p-2 font-mono ${className}`}>
       {lines.map((line, i) => {
         const bg =
           line.type === "add"

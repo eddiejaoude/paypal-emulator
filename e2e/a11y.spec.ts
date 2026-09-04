@@ -78,18 +78,23 @@ test.describe("Accessibility", () => {
   test("the payment and customer detail routes have no serious violations", async ({
     page,
   }) => {
+    // Both are reached the way a user reaches them — by following a row —
+    // which is a SOFT navigation: the new document title arrives with the
+    // route's metadata, a moment after the heading paints. Auditing in that
+    // gap reports `document-title` (serious) against a page that is simply
+    // mid-navigation, so wait for the URL and the title first.
     await page.goto("/dashboard/payments");
-    const paymentRow = page.locator('a[href^="/dashboard/payments/"]').first();
-    await paymentRow.click();
+    await page.locator('a[href^="/dashboard/payments/"]').first().click();
+    await page.waitForURL(/\/dashboard\/payments\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page).toHaveTitle(/\S/);
     await expectNoSeriousA11yViolations(page, page.url());
 
     await page.goto("/dashboard/customers");
-    const customerRow = page
-      .locator('a[href^="/dashboard/customers/"]')
-      .first();
-    await customerRow.click();
+    await page.locator('a[href^="/dashboard/customers/"]').first().click();
+    await page.waitForURL(/\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page).toHaveTitle(/\S/);
     await expectNoSeriousA11yViolations(page, page.url());
   });
 

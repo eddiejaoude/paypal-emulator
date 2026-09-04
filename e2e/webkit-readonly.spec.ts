@@ -40,14 +40,15 @@ test.describe("WebKit", () => {
     page.on("pageerror", (error) => {
       const message = String(error);
       // Two classes of noise this walk creates itself, not defects:
-      //   • "Fetch API cannot load … due to access control checks" — WebKit's
+      //   • "… cannot load … due to access control checks" — WebKit's
       //     wording for a request it CANCELLED, which is every RSC prefetch
-      //     the Next router had in flight when the next goto() happened;
+      //     the Next router had in flight, and the /api/studio/stream
+      //     EventSource the header holds open, when the next goto() happened;
       //   • React #418, the hydration text mismatch this project found on
       //     /dashboard/webhooks and /dashboard/requests. It is a real,
       //     pre-existing bug and it has its own test below rather than a
       //     filter that quietly forgets it.
-      if (message.includes("Fetch API cannot load")) return;
+      if (message.includes("due to access control checks")) return;
       if (message.includes("Minified React error #418")) return;
       failures.push(`${page.url()}: ${message}`);
     });
