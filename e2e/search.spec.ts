@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { bin } from "cloudflared";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
 
 /**
  * The ⌘K command palette (#95): one test per result kind, plus its headline
@@ -59,6 +60,38 @@ test.describe("Command palette", () => {
     await openPalette(page);
     await runCommand(page, "webhooks");
     await expect(page).toHaveURL(/\/dashboard\/webhooks$/);
+  });
+
+  test("Tab stays inside the open palette instead of reaching the page", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const dialog = await openPalette(page);
+    // A query with results, so the trap runs over a rendered result list and
+    // not over an empty panel.
+    await page.getByRole("combobox", { name: /Search pages/ }).fill("webhooks");
+    await expect(page.getByRole("option").first()).toBeVisible();
+
+    // The panel's own cycle, read through the same selector the trap uses —
+    // so a control the palette grows later (a result link, a filter select)
+    // is covered by this test the day it appears.
+    const focusables = dialog.locator(FOCUSABLE_SELECTOR);
+    const count = await focusables.count();
+    expect(count).toBeGreaterThan(0);
+    const first = focusables.first();
+    const last = focusables.nth(count - 1);
+
+    // Tab off the last wraps to the first — never to the page behind the
+    // backdrop, which is where an unguarded Tab lands.
+    await last.focus();
+    await page.keyboard.press("Tab");
+    await expect(first).toBeFocused();
+
+    // And the other half of the cycle: Shift+Tab off the first reaches the
+    // last, still inside the dialog.
+    await first.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(last).toBeFocused();
   });
 
   test("a record result navigates to its detail", async ({ page, request }) => {

@@ -23,6 +23,11 @@ import {
 } from "@/app/actions/sandbox";
 import { runJourneyAction } from "@/app/actions/journey";
 import { applyCatalogAction } from "@/app/actions/catalog";
+import {
+  FOCUSABLE_SELECTOR,
+  lockScroll,
+  nextTrapFocus,
+} from "@/lib/focus-trap";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -376,11 +381,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     [runAction, go],
   );
 
-  // Focus the input on open; restore focus to the trigger on close.
+  // Focus the input on open; restore focus to the trigger on close. The page
+  // behind the backdrop is pinned for as long as the palette is mounted —
+  // scrolling it would move a page the palette is about to navigate away from.
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     inputRef.current?.focus();
-    return () => previouslyFocused?.focus();
+    const unlockScroll = lockScroll(document.body);
+    return () => {
+      unlockScroll();
+      previouslyFocused?.focus();
+    };
   }, []);
 
   useEffect(() => {
@@ -390,23 +401,23 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         return;
       }
       // Keep Tab inside the dialog — without this it escapes into the page
-      // behind the backdrop.
+      // behind the backdrop. The cycle comes from lib/focus-trap so a result
+      // row that grows a link or a select stays inside it.
       if (e.key === "Tab" && panelRef.current) {
-        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-          'button, input, [tabindex]:not([tabindex="-1"])',
+        const next = nextTrapFocus(
+          [
+            ...panelRef.current.querySelectorAll<HTMLElement>(
+              FOCUSABLE_SELECTOR,
+            ),
+          ],
+          document.activeElement as HTMLElement | null,
+          e.shiftKey,
         );
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        // Both ends present IS "the panel has something focusable".
-        if (first && last) {
-          if (e.shiftKey && document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          } else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
+        if (next) {
+          e.preventDefault();
+          next.focus();
         }
+        return;
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();

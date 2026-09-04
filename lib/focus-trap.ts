@@ -2,10 +2,13 @@
  * The two primitives every modal surface in Studio needs: keeping Tab inside
  * the dialog, and pinning the page behind it.
  *
- * Both were hand-copied into each dialog (the approval overlay's RouteModal,
- * the webhook payload drawer, and now the navigation drawer), which is three
- * copies of a contract that a screen-reader user notices immediately when one
- * of them drifts. They live here as plain functions over plain values so the
+ * Both were hand-copied into each dialog, and the copies drifted: the payload
+ * drawer's cycle had lost `select`, the command palette's had lost `select`
+ * and `a[href]`, so Tab escaped those two dialogs into the page behind the
+ * backdrop — the failure a screen-reader user meets first (#172). All five
+ * dialogs now share these: the approval overlay's RouteModal, the webhook
+ * payload drawer, the navigation drawer, the shortcut cheat sheet and the
+ * command palette. They live here as plain functions over plain values so the
  * behaviour is unit-testable — the browser half of a `useEffect` is not.
  */
 

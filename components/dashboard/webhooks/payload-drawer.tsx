@@ -19,6 +19,11 @@ import { Button } from "@/components/ui/button";
 import { IconRefresh, IconShield } from "@/components/dashboard/webhooks/icons";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
+import {
+  FOCUSABLE_SELECTOR,
+  lockScroll,
+  nextTrapFocus,
+} from "@/lib/focus-trap";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
@@ -76,36 +81,33 @@ export function EventDrawer({
   }, [load]);
 
   // Focus management: move focus into the dialog on open, trap Tab inside it,
-  // and restore focus to the previously-focused element on close.
+  // pin the page behind it, and restore focus to the previously-focused
+  // element on close — the shared contract of lib/focus-trap, so this dialog
+  // cannot drift from the other four.
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     closeButtonRef.current?.focus();
+    const unlockScroll = lockScroll(document.body);
 
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         onClose();
         return;
       }
-      if (e.key === "Tab" && panelRef.current) {
-        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-          'button, a[href], input, [tabindex]:not([tabindex="-1"])',
-        );
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        // Both ends present IS "the panel has something focusable".
-        if (!first || !last) return;
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const next = nextTrapFocus(
+        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
+        document.activeElement as HTMLElement | null,
+        e.shiftKey,
+      );
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
     }
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
+      unlockScroll();
       previouslyFocused?.focus();
     };
   }, [onClose]);

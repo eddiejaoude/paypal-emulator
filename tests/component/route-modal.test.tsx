@@ -4,9 +4,11 @@
  *
  * `lib/focus-trap` is unit-tested as pure functions; what those tests cannot
  * see is the browser half: does focus actually move into the dialog, does Tab
- * off the last control wrap to the first, does Escape close, does focus
- * return to whatever the developer was on before it opened. A screen-reader
- * user notices all four immediately (#73 §2.7).
+ * off the last control wrap to the first — a link or a `<select>` included,
+ * the two the hand-rolled copies had dropped (#172) — does the page behind
+ * stop scrolling, does Escape close, does focus return to whatever the
+ * developer was on before it opened. A screen-reader user notices every one
+ * of them immediately (#73 §2.7).
  *
  * `next/navigation` is mocked because it is the seam under test: closing IS
  * `router.back()`, and unmounting IS `router.refresh()` — asserting the calls
@@ -31,6 +33,23 @@ function Panel() {
       <div>
         <button type="button">Approve</button>
         <button type="button">Cancel</button>
+      </div>
+    </RouteModal>
+  );
+}
+
+/**
+ * A panel whose cycle ends on the two controls the drifted copies missed: a
+ * link, and a `<select>` last so the wrap has to recognise it.
+ */
+function PanelWithLinkAndSelect() {
+  return (
+    <RouteModal label="Approve payment">
+      <div>
+        <a href="/dashboard">Docs</a>
+        <select aria-label="Reason">
+          <option>Duplicate</option>
+        </select>
       </div>
     </RouteModal>
   );
@@ -125,5 +144,33 @@ describe("RouteModal", () => {
     // Whatever the modal mutated shows up in the page beneath it.
     expect(router.refresh).toHaveBeenCalledOnce();
     opener.remove();
+  });
+
+  it("counts a link and a select as part of the cycle", async () => {
+    const user = userEvent.setup();
+    render(<PanelWithLinkAndSelect />);
+    const reason = screen.getByRole("combobox", { name: "Reason" });
+    reason.focus();
+
+    // The select is the last focusable, so Tab off it must wrap — a selector
+    // that omits `select` would treat the link as the end and let Tab out.
+    await user.tab();
+    expect(document.activeElement).toBe(closeButton());
+
+    // And Shift+Tab off the first comes back to it, not to the link.
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(reason);
+  });
+
+  it("pins the page behind it and restores the previous overflow on close", () => {
+    // Not "" — restoring to empty would drop an overflow set by something
+    // else, which is the case lockScroll exists to keep.
+    document.body.style.overflow = "auto";
+
+    const view = render(<Panel />);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    view.unmount();
+    expect(document.body.style.overflow).toBe("auto");
   });
 });
