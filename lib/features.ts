@@ -129,6 +129,13 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Chaos and PayPal's mock-response header",
+    summary:
+      "Two failure triggers beyond magic amounts: Settings adds latency, a 500 rate, and a 429 rate carrying Retry-After to every emulated call bar the token exchange — reads included, which no magic amount reaches — and the emulator honours PayPal's own PayPal-Mock-Response header on the Orders v2 and Payments v2 operations PayPal documents it for.",
+    href: "/docs/failure-simulation",
+    area: "The offline emulator",
+  },
+  {
     title: "Disputes",
     summary:
       "The whole Customer Disputes v1 response surface: list with its filters and paging, evidence (multipart), messages, offers and their acceptance, escalation from INQUIRY to CHARGEBACK, accept-claim and the sandbox-only adjudicate — each transition firing CUSTOMER.DISPUTE.UPDATED with the documented resource.",
@@ -328,6 +335,13 @@ export const FEATURES: Feature[] = [
     area: "Webhooks",
   },
   {
+    title: "Fixture library export",
+    summary:
+      "One click saves a zip holding every event type in the tracked catalogue as a signed fixture — the envelope and delivery headers a handler receives — plus a generated fixtures/index.ts and a README, which is the whole set rather than the drawer's one payload.",
+    href: "/docs/webhooks",
+    area: "Webhooks",
+  },
+  {
     title: "Event resend",
     summary:
       "Replay a stored event to the endpoints registered with your PayPal app, to re-run a delivery your handler mishandled.",
@@ -410,6 +424,20 @@ export const FEATURES: Feature[] = [
     area: "Your integration, observed",
   },
   {
+    title: "Edit and resend a recorded request",
+    summary:
+      "Replay opens a recorded call's method, path, headers, and body for editing and sends the result back through the proxy — Studio mints the bearer token the log never stored, and the replay is recorded as its own row beside the original.",
+    href: "/docs/api-proxy",
+    area: "Your integration, observed",
+  },
+  {
+    title: "HAR and Postman export",
+    summary:
+      "The recorded calls on screen — or only the ticked ones — export as a HAR 1.2 log for a support ticket, or as a runnable Postman Collection v2.1 whose bearer token and origin are collection variables; both are built in the browser, with every body re-redacted and the Authorization header rewritten on the way out.",
+    href: "/docs/api-proxy",
+    area: "Your integration, observed",
+  },
+  {
     title: "Global search",
     summary:
       "Cmd+K searches payments, webhook events, and subscribers from any page.",
@@ -458,6 +486,20 @@ export const FEATURES: Feature[] = [
     summary:
       "The test card numbers and sandbox account reference you would otherwise keep in a browser tab.",
     href: "/dashboard/accounts",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Keyboard shortcuts",
+    summary:
+      "Every one of the sixteen dashboard pages has a g-then-letter shortcut, the seven record tables carry a j/k row cursor with Enter to open and Esc to close, and ? shows the list — all suspended while you are typing in a field or a dialog is open.",
+    href: "/docs/keyboard",
+    area: "Tooling & automation",
+  },
+  {
+    title: "Command palette actions",
+    summary:
+      "Cmd+K also runs Studio rather than only searching it — the relay and poll verbs, sync, mode switch, sample data, create order, fire a simulated event, run a journey, apply the catalog — each through the same Server Action the matching MCP tool calls, and offered only in the modes it works in.",
+    href: "/docs/command-palette",
     area: "Tooling & automation",
   },
   {
