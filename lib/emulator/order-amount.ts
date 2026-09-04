@@ -47,8 +47,11 @@ export const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
 /** PayPal's item quantity: a whole number, no leading zero. */
 const ITEM_QUANTITY = /^[1-9][0-9]{0,9}$/;
 
-/** The item categories PayPal documents. */
-const ITEM_CATEGORIES = ["DIGITAL_GOODS", "PHYSICAL_GOODS", "DONATION"];
+// `items[].category` is not checked here: the pre-dispatch OpenAPI gate
+// (lib/emulator/openapi) validates it against the enum in PayPal's own
+// document and reports INVALID_PARAMETER_VALUE, which is what PayPal answers
+// an enum violation with. A second hand rule would only add a weaker issue
+// name for the same field.
 
 /** Every `amount.breakdown` component, in the order PayPal documents them. */
 const BREAKDOWN_FIELDS = [
@@ -171,16 +174,6 @@ export function amountSyntaxDetails(
       ...moneySyntax(`${field}/unit_amount`, item.unit_amount),
       ...moneySyntax(`${field}/tax`, item.tax),
     );
-    if (item.category !== undefined && item.category !== null) {
-      details.push(
-        matches(
-          `${field}/category`,
-          item.category,
-          new RegExp(`^(${ITEM_CATEGORIES.join("|")})$`),
-          `The item category must be one of ${ITEM_CATEGORIES.join(", ")}.`,
-        ),
-      );
-    }
   });
 
   return details;

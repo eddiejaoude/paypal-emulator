@@ -1168,6 +1168,8 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     );
   });
 
+  // The pre-dispatch OpenAPI gate (#41) owns the enum, and reports
+  // INVALID_PARAMETER_VALUE — PayPal's own issue for an enum violation.
   it("refuses an item category outside PayPal's three", async () => {
     const res = await create(
       orderWith({
@@ -1185,7 +1187,7 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     expect(res.status).toBe(400);
     expect(details(res)[0]).toMatchObject({
       field: "/purchase_units/@reference_id=='default'/items/0/category",
-      issue: "INVALID_PARAMETER_SYNTAX",
+      issue: "INVALID_PARAMETER_VALUE",
     });
   });
 });
