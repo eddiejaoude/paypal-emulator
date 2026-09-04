@@ -94,9 +94,12 @@ function Step0() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+        {/* The step's title is the page's title: one step is on screen at a
+            time, so this is the wizard's <h1> (#134). Same classes, same
+            pixels — Tailwind's preflight resets heading sizes. */}
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
           Welcome to PayPal Studio
-        </h2>
+        </h1>
         <p className="mt-2 text-sm text-zinc-400">
           A local developer dashboard for managing your PayPal integration —
           orders, subscriptions, webhooks, and sandbox tooling, all in one
@@ -170,9 +173,9 @@ function Step1() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
           Create a PayPal app
-        </h2>
+        </h1>
         <p className="mt-2 text-sm text-zinc-400">
           PayPal Studio needs an app to authenticate API requests. You&apos;ll
           create one (or use an existing one) in the PayPal Developer Dashboard.
@@ -243,9 +246,9 @@ function Step2({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
           Copy your credentials
-        </h2>
+        </h1>
         <p className="mt-2 text-sm text-zinc-400">
           From your app page in the Developer Dashboard, copy the Client ID and
           Client Secret. Paste them here — we&apos;ll build your{" "}
@@ -445,9 +448,9 @@ function Step3({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
           Add to your .env file
-        </h2>
+        </h1>
         <p className="mt-2 text-sm text-zinc-400">
           Create a <code className="font-mono text-zinc-300">.env.local</code>{" "}
           file in the root of this project and paste the following. Then restart
@@ -527,7 +530,10 @@ export default function SetupPage() {
   }
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center px-4 py-16">
+    // The wizard IS the page, so the page's one landmark is this column
+    // (#134) — the same element as before, named rather than added, so the
+    // layout is untouched.
+    <main className="flex min-h-full flex-col items-center justify-center px-4 py-16">
       {/* Card */}
       <div className="w-full max-w-lg">
         {/* Header bar */}
@@ -614,6 +620,6 @@ export default function SetupPage() {
           — it runs offline with sample data until you add credentials.
         </p>
       </div>
-    </div>
+    </main>
   );
 }

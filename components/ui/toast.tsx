@@ -41,6 +41,10 @@ import { fmtDate } from "@/lib/format";
  * the announced paragraph, and focus inside a card holds its dismiss
  * window — a control that disappears while it is being reached for is not a
  * control.
+ *
+ * The pair sits inside one named landmark, so the stack is reachable by
+ * landmark navigation instead of being content adrift at the end of the
+ * document (#134).
  */
 
 export type ToastTone = "success" | "error";
@@ -105,6 +109,13 @@ const SUCCESS_DISMISS_MS = 4_000;
  */
 const MAX_STACKED = 3;
 
+/**
+ * Accessible name of the landmark holding both live regions. `role="region"`
+ * on the positioning element rather than an `<aside>`: the e2e suite
+ * addresses the dashboard rail as `page.locator("aside")`, so a second
+ * `<aside>` in the shell would make those locators ambiguous.
+ */
+export const NOTIFICATIONS_LANDMARK = "Notifications";
 /** Accessible name of the polite region successes are announced in. */
 export const SUCCESS_REGION = "Action updates";
 /** Accessible name of the assertive region failures are announced in. */
@@ -271,8 +282,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       {/* pointer-events-none on the stack, auto on each card: an empty
-          region never steals clicks from the table underneath it. */}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+          region never steals clicks from the table underneath it.
+
+          The stack is also the landmark the two live regions live in
+          (#134): the toasts are the last thing in the document, and content
+          outside every landmark is content a screen-reader user has to
+          reach by walking the page instead of jumping to it. */}
+      <div
+        role="region"
+        aria-label={NOTIFICATIONS_LANDMARK}
+        className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
+      >
         {/* Both regions are named: Next.js ships its own unnamed
             role="alert" route announcer, so a name is the only thing that
             tells a screen-reader user — or a test — which is which. */}
