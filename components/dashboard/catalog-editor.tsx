@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Button } from "@/components/ui/button";
+import { useServerAction } from "@/components/ui/use-server-action";
 import { CodeBlock } from "@/components/ui/code-block";
 import { catalogToCode } from "@/lib/catalog/codegen";
 import { productIdForKey, PRODUCT_TYPES } from "@/lib/catalog/ids";
@@ -37,10 +37,13 @@ interface Props {
  * it yourself. Apply reads the file.
  */
 export function CatalogEditor({ catalog }: Props) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const {
+    run,
+    isPending,
+    error: saveErr,
+    setError: setSaveErr,
+  } = useServerAction({ refresh: "success", fallbackError: "Save failed" });
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
-  const [saveErr, setSaveErr] = useState<string | null>(null);
   const [state, setState] = useState<CatalogInput>(
     () => JSON.parse(JSON.stringify(catalog)) as CatalogInput,
   );
@@ -110,17 +113,11 @@ export function CatalogEditor({ catalog }: Props) {
 
   function save() {
     setSaveMsg(null);
-    setSaveErr(null);
-    startTransition(async () => {
-      const res = await saveCatalogAction(state);
-      if (!res.success) {
-        setSaveErr(res.error ?? "Save failed");
-      } else {
+    run(() => saveCatalogAction(state), {
+      onSuccess: () =>
         setSaveMsg(
           "Saved to paypal.catalog.ts — Apply to push it to the emulator.",
-        );
-        router.refresh();
-      }
+        ),
     });
   }
 

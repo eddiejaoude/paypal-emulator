@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import {
   acceptClaim,
   adjudicateDispute,
@@ -9,6 +8,7 @@ import {
 } from "@/app/actions/dispute";
 import { Button } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
+import { useServerAction } from "@/components/ui/use-server-action";
 
 interface Props {
   disputeId: string;
@@ -21,9 +21,8 @@ interface Props {
  * sandbox-only adjudicate endpoint.
  */
 export function DisputeActions({ disputeId, resolved }: Props) {
-  const router = useRouter();
   const toast = useToast();
-  const [isPending, startTransition] = useTransition();
+  const { run: runAction, isPending } = useServerAction();
   const [confirmingAccept, setConfirmingAccept] = useState(false);
 
   /**
@@ -34,16 +33,12 @@ export function DisputeActions({ disputeId, resolved }: Props) {
    */
   function run(headline: string, action: () => Promise<DisputeActionResult>) {
     setConfirmingAccept(false);
-    startTransition(async () => {
-      const result = await action();
-      if (result.success) {
+    runAction(action, {
+      onSuccess: (result) =>
         toast.success(actionMessage(headline, result), {
           link: actionLink(result),
-        });
-      } else {
-        toast.error(result.error ?? "Action failed");
-      }
-      router.refresh();
+        }),
+      onError: (message) => toast.error(message),
     });
   }
 

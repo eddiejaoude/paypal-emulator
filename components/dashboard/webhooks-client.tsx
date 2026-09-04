@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-  useRef,
-  useTransition,
-} from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton, copyLabel, useCopied } from "@/components/ui/copy-button";
@@ -32,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
+import { useServerAction } from "@/components/ui/use-server-action";
 
 /**
  * Synthetic events — seeded samples and emulator/simulator deliveries — are
@@ -779,24 +773,20 @@ function StatusCell({ status }: { status: WebhookDeliveryStatus }) {
 // ─── Add endpoint form ────────────────────────────────────────────────────────
 
 function AddEndpointForm() {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const { run, isPending, error, setError } = useServerAction({
+    refresh: "success",
+    fallbackError: "Create failed",
+  });
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const result = await createWebhookEndpoint(url.trim());
-      if (!result.success) {
-        setError(result.error ?? "Create failed");
-        return;
-      }
-      setUrl("");
-      setOpen(false);
-      router.refresh();
+    run(() => createWebhookEndpoint(url.trim()), {
+      onSuccess: () => {
+        setUrl("");
+        setOpen(false);
+      },
     });
   }
 
@@ -857,8 +847,10 @@ interface EndpointCardProps {
 }
 
 function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const { run, isPending, error } = useServerAction({
+    refresh: false,
+    fallbackError: "Delete failed",
+  });
   const [deleted, setDeleted] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
@@ -866,15 +858,7 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
 
   function handleDelete() {
     setConfirming(false);
-    setError(null);
-    startTransition(async () => {
-      const result = await onDelete(endpoint.id);
-      if (result.success) {
-        setDeleted(true);
-      } else {
-        setError(result.error ?? "Delete failed");
-      }
-    });
+    run(() => onDelete(endpoint.id), { onSuccess: () => setDeleted(true) });
   }
 
   return (
