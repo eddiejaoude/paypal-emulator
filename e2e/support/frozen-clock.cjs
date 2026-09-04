@@ -32,17 +32,28 @@ if (Number.isNaN(FROZEN_AT)) {
 
 const RealDate = Date;
 
-class FrozenDate extends RealDate {
-  constructor(...args) {
+/**
+ * A Proxy, not a subclass. A `class FrozenDate extends Date` inherits
+ * `Date.parse` / `Date.UTC` through the constructor's prototype chain, which
+ * is fine in plain Node — and NOT fine inside a Turbopack server chunk,
+ * where `Date.parse is not a function` took out every page that parses a
+ * date (Test Lab, catalog). The proxy forwards property reads to the real
+ * `Date` object, so every static survives however the module context reaches
+ * for it, and only the two clock reads are answered from here.
+ */
+globalThis.Date = new Proxy(RealDate, {
+  construct(target, args, newTarget) {
     // `new Date()` is the only form that reads the clock; every other
     // signature is parsing or arithmetic the caller supplied and must be
     // left exactly as it is.
-    super(...(args.length === 0 ? [FROZEN_AT] : args));
-  }
-
-  static now() {
-    return FROZEN_AT;
-  }
-}
-
-globalThis.Date = FrozenDate;
+    return Reflect.construct(
+      target,
+      args.length === 0 ? [FROZEN_AT] : args,
+      newTarget === globalThis.Date ? target : newTarget,
+    );
+  },
+  get(target, property, receiver) {
+    if (property === "now") return () => FROZEN_AT;
+    return Reflect.get(target, property, receiver);
+  },
+});

@@ -47,7 +47,17 @@ test.describe("Visual regression", () => {
     ).toBeVisible();
     await settled(page);
 
-    await expect(page).toHaveScreenshot("landing.png", { fullPage: true });
+    // The viewport, not the whole page. Below the fold this page mounts the
+    // mode flow diagram — a client-only React Flow canvas (`ssr: false`)
+    // that lays itself out after hydration, re-fits its viewport and, with
+    // autoplay, cycles modes. Measured over three runs, a full-page shot of
+    // it never produced two identical screenshots even with the canvas
+    // masked, because its arrival also changes the page's height. So this
+    // shot is the hero: the nav, the headline, the CTAs and the quick-start
+    // block, which is the part of the landing page that is supposed to hold
+    // still. The diagram's own behaviour is covered functionally by
+    // e2e/landing.spec.ts, where an assertion can wait for it.
+    await expect(page).toHaveScreenshot("landing.png");
   });
 
   test("the dashboard overview", async ({ page }) => {
