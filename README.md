@@ -276,7 +276,7 @@ The complete inventory lives in one place: [`lib/features.ts`](lib/features.ts),
 
 By area:
 
-- **The offline emulator** — Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it
+- **The offline emulator** — Orders v2 end-to-end with production's guards, authorize → capture → void, partial refunds, buyer approval page, OAuth token exchange, `PayPal-Request-Id` idempotency, failure simulation via magic amounts, pending eCheck captures, disputes, and a seeded dataset that demonstrates all of it. Every request is validated against **PayPal's own published OpenAPI documents** (vendored at a pinned commit in `lib/emulator/openapi/specs`) before it is served, so a request that would 400 in sandbox 400s here first — with PayPal's `INVALID_REQUEST` envelope and its documented `details[].issue` names
 - **Subscriptions & billing** — the Subscriptions v1 lifecycle, time-travel (renewals, failed payments, trials), plan changes, the plan/subscriber list, and catalog-as-code
 - **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
 - **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
@@ -345,6 +345,7 @@ studio/
 │   │   ├── handlers.ts      # Public entry — re-exports the router
 │   │   ├── handlers/        # One module per PayPal API (orders, payments, …) + router.ts
 │   │   ├── events.ts        # Webhook envelopes, delivery, lifecycle transitions
+│   │   ├── openapi/         # PayPal's published request contracts (pinned) + the validator
 │   │   └── seed.ts          # Sample dataset seeding for offline mode
 │   ├── db.ts                # LibSQL (SQLite) singleton + schema
 │   ├── env.ts               # Mode resolution (offline/sandbox/live) + config helpers

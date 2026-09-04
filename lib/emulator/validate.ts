@@ -18,18 +18,44 @@ import {
   type EmulatorResponse,
 } from "@/lib/emulator/wire";
 
-/** The three schema-level issues PayPal reports on a 400. */
+/**
+ * The schema-level issues PayPal reports on a 400. Every name here is one
+ * PayPal documents and returns; nothing is invented.
+ *
+ * The first three are the hand rules' vocabulary. The rest are what
+ * validating against PayPal's published OpenAPI documents produces
+ * (lib/emulator/openapi) — a length, an array bound, or a field the spec
+ * refuses outright.
+ *
+ * Sources: the 400 examples in PayPal's own specs (`create_400_bad_request`
+ * in openapi/checkout_orders_v2.json, `capture_refund_400_invalid_request` in
+ * openapi/payments_payment_v2.json) and the per-operation INVALID_REQUEST
+ * tables at https://developer.paypal.com/api/rest/reference/orders/v2/errors/
+ */
 export type ValidationIssue =
   | "MISSING_REQUIRED_PARAMETER"
   | "INVALID_PARAMETER_SYNTAX"
-  | "INVALID_PARAMETER_VALUE";
+  | "INVALID_PARAMETER_VALUE"
+  | "INVALID_STRING_LENGTH"
+  | "INVALID_ARRAY_MIN_ITEMS"
+  | "INVALID_ARRAY_MAX_ITEMS"
+  | "NOT_SUPPORTED";
 
 export interface ValidationDetail {
-  /** JSON-pointer-style path, as PayPal writes it: `/purchase_units`. */
-  field: string;
+  /**
+   * JSON-pointer-style path, as PayPal writes it: `/purchase_units`, or
+   * `/purchase_units/@reference_id=='default'/amount` for an array member
+   * PayPal addresses by identity. A parameter is named without the slash
+   * (`page_size`), which is how PayPal reports one.
+   *
+   * Optional because a refusal can be about the request rather than a field
+   * in it — PayPal's own `MALFORMED_REQUEST_JSON` example carries no `field`.
+   */
+  field?: string;
   /** The offending value, echoed back for everything but a missing field. */
   value?: string;
-  location: "body";
+  /** Where the offending value came from. PayPal names all three. */
+  location: "body" | "query" | "path";
   issue: ValidationIssue;
   description: string;
 }
@@ -121,14 +147,30 @@ export function matches(
 }
 
 /**
- * Collect the failing rules into PayPal's 400, or return null when the
- * request is well-formed and the handler may run.
+ * PayPal's `400 INVALID_REQUEST` for a list of details, or null when the list
+ * is empty and the request may proceed.
+ *
+ * De-duplicated on (field, issue), first mention winning. Two rule sets now
+ * look at the same request — the published OpenAPI schema
+ * (lib/emulator/openapi) and the hand rules below, which stay for everything
+ * the schema is looser about — and a request can break both with the same
+ * field. Production names a field once; so does this.
+ *
+ * The same (field, issue) with a different description is still one problem;
+ * a different issue on the same field is not (a value can be both the wrong
+ * length and the wrong shape, and PayPal reports each).
  */
-export function validate(
-  details: Array<ValidationDetail | null>,
+export function validationError(
+  details: ValidationDetail[],
 ): EmulatorResponse | null {
-  const failures = details.filter((d): d is ValidationDetail => d !== null);
-  if (failures.length === 0) return null;
+  const seen: Record<string, true> = {};
+  const unique = details.filter((d) => {
+    const key = `${d.field ?? ""} ${d.issue}`;
+    if (seen[key]) return false;
+    seen[key] = true;
+    return true;
+  });
+  if (unique.length === 0) return null;
 
   return {
     status: 400,
@@ -137,10 +179,22 @@ export function validate(
       message:
         "Request is not well-formed, syntactically incorrect, or violates schema.",
       debug_id: debugId(),
-      details: failures,
+      details: unique,
       links: [informationLink("INVALID_REQUEST")],
     },
   };
+}
+
+/**
+ * Collect the failing rules into PayPal's 400, or return null when the
+ * request is well-formed and the handler may run.
+ */
+export function validate(
+  details: Array<ValidationDetail | null>,
+): EmulatorResponse | null {
+  return validationError(
+    details.filter((d): d is ValidationDetail => d !== null),
+  );
 }
 
 /** PayPal's money pattern: a string of digits with at most two decimals. */
