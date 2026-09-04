@@ -23,6 +23,8 @@ import {
   WEBHOOK_DELIVERY_LIMIT,
 } from "@/lib/diagnostics";
 import { DiagnosticBundleSection } from "@/components/dashboard/diagnostic-bundle";
+import { CassetteSettings } from "@/components/dashboard/settings-cassette";
+import { cassetteSettings } from "@/lib/cassette-store";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 
 import type { Metadata } from "next";
@@ -175,10 +177,16 @@ function environmentNote(
 
 export default async function SettingsPage() {
   // Safe to call even before npm install — all catch(() => ...) below
-  const [eventCount, syncDaysStr, syncMeta] = await Promise.all([
+  const [eventCount, syncDaysStr, syncMeta, cassette] = await Promise.all([
     getEventCount().catch(() => 0),
     getConfig("sync_days", "7").catch(() => "7"),
     getAllSyncMeta().catch(() => []),
+    cassetteSettings().catch(() => ({
+      mode: "off" as const,
+      strict: false,
+      session: null,
+      cassettes: [],
+    })),
   ]);
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
@@ -578,6 +586,21 @@ export default async function SettingsPage() {
               }
             />
             <DiagnosticBundleSection />
+          </section>
+
+          {/* Cassettes — record & replay */}
+          <section>
+            <SectionLabel
+              title="Cassette record & replay"
+              description="Record a sandbox session through the API proxy, then replay it offline for deterministic tests."
+            />
+            <CassetteSettings
+              mode={cassette.mode}
+              strict={cassette.strict}
+              session={cassette.session}
+              cassettes={cassette.cassettes}
+              offline={mode === "offline"}
+            />
           </section>
 
           {/* Danger zone */}

@@ -32,6 +32,10 @@
  *   BASE-12    Studio for the VISUAL snapshots, alone on an untouched seed
  *              and with a FROZEN clock (see playwright.config.ts) so every
  *              rendered timestamp is the same pixel on every run.
+ *   BASE-13    Studio in SANDBOX mode that RECORDS cassettes, pointed at the
+ *              BASE-9 fake — the only mode recording is allowed in.
+ *   BASE-14    the offline Studio that REPLAYS them, with its own data dir so
+ *              a cassette copied into it is the only thing it can answer from.
  *
  * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
  * WHATWG blocked-port list is enforced by undici and by Chromium, so a
@@ -71,8 +75,10 @@ const [
   destructivePort,
   surfacesPort,
   visualPort,
+  cassetteRecordPort,
+  cassetteReplayPort,
   deadForwardPort,
-] = descendingUsablePorts(BASE_PORT, 14);
+] = descendingUsablePorts(BASE_PORT, 16);
 
 export const SWITCH_PORT = switchPort;
 export const FORWARD_PORT = forwardPort;
@@ -86,6 +92,8 @@ export const SANDBOX_FAKE_PAYPAL_PORT = sandboxFakePayPalPort;
 export const DESTRUCTIVE_PORT = destructivePort;
 export const SURFACES_PORT = surfacesPort;
 export const VISUAL_PORT = visualPort;
+export const CASSETTE_RECORD_PORT = cassetteRecordPort;
+export const CASSETTE_REPLAY_PORT = cassetteReplayPort;
 
 /** Base URL of the sink; its inbox is readable at `${SINK_URL}/_received`. */
 export const SINK_URL = `http://127.0.0.1:${SINK_PORT}`;

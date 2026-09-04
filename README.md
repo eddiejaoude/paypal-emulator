@@ -75,6 +75,10 @@ Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-
 
 Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to real PayPal (sandbox or live) with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Credentials are forwarded but never stored: Authorization header values are masked, and so is anything credential-bearing in a body — a minted `access_token`, a `client_secret`, a raw card number. Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
 
+### Cassettes — record a sandbox session, replay it offline
+
+Settings has a three-state **Cassette** control: **Off**, **Record** (sandbox only) and **Replay** (offline only). Recording writes one file per session to `<data dir>/cassettes/<timestamp>.json` through the proxy's own masking, so a token, `client_secret` or card number never reaches disk; replaying serves the recorded status, headers and body back byte-for-byte, matched on method + path + normalised body (object key and query order normalised, the clock fields normalised, ids and amounts kept). A cassette miss falls through to the emulator, or — with **Strict replay** on, which is what CI wants — is refused with `599 STUDIO_CASSETTE_MISS`. Replayed calls carry `x-studio-cassette: replay` and show a `cassette` chip on the API Requests page. See [docs/cassettes](app/docs/cassettes/page.mdx).
+
 ### Journeys — one-click stories
 
 The Test Lab's **Journeys** cards generate coherent multi-step histories with correctly-ordered webhooks fired at your handler: a subscriber's first quarter (activation → renewals → failed payment → suspension → recovery), purchase-then-refund, a chargeback the buyer wins, both authorization outcomes, and a decline/retry/recovery gauntlet. One click turns your handler's happy-path test into an integration test against a realistic month of payment life. Offline-only, and every run shows a step-by-step log of what was fired.
@@ -374,7 +378,7 @@ studio/
 
 ## Documentation
 
-Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, the recording proxy, and the MCP server. The Docs link lives in the dashboard sidebar footer.
+Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, the recording proxy, cassette record & replay, and the MCP server. The Docs link lives in the dashboard sidebar footer.
 
 ---
 

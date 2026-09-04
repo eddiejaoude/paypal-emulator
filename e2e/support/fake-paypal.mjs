@@ -65,6 +65,8 @@ const verifications = [];
 const simulations = [];
 /** Authorizations handed out by /authorize, and which of them are voided. */
 const authorizations = new Map();
+/** Captures handed out by /capture, and which of them are refunded. */
+const captures = new Map();
 /** Monotonic suffix so every created resource is distinguishable. */
 let seq = 0;
 
@@ -398,6 +400,54 @@ createServer((req, res) => {
             method: "GET",
           },
         ],
+      });
+    }
+
+    // Capture + refund complete the one money path the cassette spec records
+    // (create → capture → refund) and replays offline.
+    if (
+      req.method === "POST" &&
+      /^\/v2\/checkout\/orders\/[^/]+\/capture$/.test(url)
+    ) {
+      const orderId = url.split("/")[4];
+      const captureId = `CAP-FAKE-${++seq}`;
+      captures.set(captureId, { orderId, refunded: false });
+      return json(res, 201, {
+        id: orderId,
+        status: "COMPLETED",
+        purchase_units: [
+          {
+            payments: {
+              captures: [
+                {
+                  id: captureId,
+                  status: "COMPLETED",
+                  amount: { currency_code: "USD", value: "42.00" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+
+    if (
+      req.method === "POST" &&
+      /^\/v2\/payments\/captures\/[^/]+\/refund$/.test(url)
+    ) {
+      const captureId = url.split("/")[4];
+      const known = captures.get(captureId);
+      if (!known) {
+        return json(res, 404, {
+          name: "RESOURCE_NOT_FOUND",
+          message: "Specified resource ID does not exist.",
+        });
+      }
+      known.refunded = true;
+      return json(res, 201, {
+        id: `REF-FAKE-${++seq}`,
+        status: "COMPLETED",
+        amount: { currency_code: "USD", value: "42.00" },
       });
     }
 

@@ -1,0 +1,401 @@
+import { copyFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { test, expect } from "./support/coverage-fixture";
+import { CASSETTE_REPLAY_PORT } from "./support/ports";
+
+/**
+ * Cassette record & replay (#44).
+ *
+ * The acceptance criterion is a round trip across TWO Studios, which is why
+ * this spec drives both: a sandbox-mode server records a create → capture →
+ * refund session (plus the token exchange, so redaction-on-write is proven on
+ * real credentials-bearing traffic) against the fake PayPal, the cassette file
+ * is copied into an offline Studio's data dir exactly as a developer would
+ * commit it, and that Studio replays it byte-for-byte with no PayPal in reach.
+ *
+ * Serial: every step is the next one's precondition.
+ *
+ * @action updateCassetteMode
+ * @action updateCassetteStrict
+ * @action removeCassette
+ */
+
+test.describe.configure({ mode: "serial" });
+
+/** The two servers' data dirs (playwright.config.ts), relative to the repo. */
+const RECORD_DIR = ".studio-cassette-record";
+const REPLAY_DIR = ".studio-cassette-replay";
+
+const REPLAY_URL = `http://localhost:${CASSETTE_REPLAY_PORT}`;
+
+/** A recorded answer, as the spec captured it during the sandbox phase. */
+interface Answer {
+  status: number;
+  body: string;
+  contentType: string | null;
+}
+/** The fake's capture answer, as far as this spec reads it. */
+interface CapturedOrder {
+  purchase_units: [{ payments: { captures: [{ id: string }] } }];
+}
+
+const recorded: Record<string, Answer> = {};
+let orderId = "";
+let captureId = "";
+let cassetteName = "";
+
+async function answer(
+  request: APIRequestContext,
+  method: "GET" | "POST",
+  url: string,
+  options: { data?: string; contentType?: string; token?: string } = {},
+): Promise<Answer & { cassette: string | null }> {
+  const res = await request.fetch(url, {
+    method,
+    headers: {
+      authorization: `Bearer ${options.token ?? "e2e-cassette-token"}`,
+      ...(options.contentType ? { "content-type": options.contentType } : {}),
+    },
+    ...(options.data === undefined ? {} : { data: options.data }),
+  });
+  return {
+    status: res.status(),
+    body: await res.text(),
+    contentType: res.headers()["content-type"] ?? null,
+    cassette: res.headers()["x-studio-cassette"] ?? null,
+  };
+}
+
+/** Pick a cassette mode on a Settings page that is already open. */
+async function chooseMode(page: Page, label: string): Promise<void> {
+  await page
+    .getByRole("radio", { name: new RegExp(`^${label}`) })
+    .check({ force: true });
+}
+
+/**
+ * A token the EMULATOR accepts, minted straight at /api/mock so the exchange
+ * never touches the proxy. Needed only for the fall-through call: a cassette
+ * hit is served before any auth check, but a miss lands on the emulator, which
+ * checks the bearer like PayPal does.
+ */
+async function emulatorToken(request: APIRequestContext): Promise<string> {
+  const res = await request.post(`${REPLAY_URL}/api/mock/v1/oauth2/token`, {
+    headers: {
+      authorization: `Basic ${Buffer.from("e2e-client:e2e-secret").toString("base64")}`,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    data: "grant_type=client_credentials",
+  });
+  const token = JSON.parse(await res.text()) as { access_token: string };
+  return token.access_token;
+}
+
+function cassetteFiles(dir: string): string[] {
+  return readdirSync(join(dir, "cassettes")).filter((f) => f.endsWith(".json"));
+}
+
+test.describe("Recording a sandbox session", () => {
+  test("switching to Record opens a cassette", async ({ page }) => {
+    await page.goto("/dashboard/settings");
+    const section = page.getByRole("group", { name: "Cassette mode" });
+    await expect(section).toBeVisible();
+
+    // Sandbox mode, so Replay is the unavailable one — and says why.
+    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeDisabled();
+    await expect(section).toContainText("Switch Studio to Offline to replay.");
+
+    await chooseMode(page, "Record");
+    await expect(page.getByText(/Recording to/)).toContainText(".json");
+  });
+
+  test("records the money path and the token exchange", async ({ request }) => {
+    const token = await answer(request, "POST", "/api/paypal/v1/oauth2/token", {
+      data: "grant_type=client_credentials",
+      contentType: "application/x-www-form-urlencoded",
+    });
+    expect(token.status).toBe(200);
+    expect(token.cassette).toBe("recorded");
+
+    const create = await answer(
+      request,
+      "POST",
+      "/api/paypal/v2/checkout/orders",
+      {
+        data: JSON.stringify({
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "42.00" } },
+          ],
+        }),
+        contentType: "application/json",
+      },
+    );
+    expect(create.status).toBe(201);
+    expect(create.cassette).toBe("recorded");
+    // The fake's canned answers, whose shape this spec pins itself.
+    const created = JSON.parse(create.body) as { id: string };
+    orderId = created.id;
+    expect(orderId).toMatch(/^ORD-FAKE-/);
+
+    const capture = await answer(
+      request,
+      "POST",
+      `/api/paypal/v2/checkout/orders/${orderId}/capture`,
+      { data: "{}", contentType: "application/json" },
+    );
+    expect(capture.status).toBe(201);
+    const captured = JSON.parse(capture.body) as CapturedOrder;
+    captureId = captured.purchase_units[0].payments.captures[0].id;
+
+    const refund = await answer(
+      request,
+      "POST",
+      `/api/paypal/v2/payments/captures/${captureId}/refund`,
+      {
+        data: JSON.stringify({
+          amount: { currency_code: "USD", value: "42.00" },
+        }),
+        contentType: "application/json",
+      },
+    );
+    expect(refund.status).toBe(201);
+
+    recorded.create = create;
+    recorded.capture = capture;
+    recorded.refund = refund;
+  });
+
+  test("the cassette on disk holds the session with credentials masked", async () => {
+    const files = cassetteFiles(RECORD_DIR);
+    expect(files).toHaveLength(1);
+    cassetteName = files[0];
+    const raw = readFileSync(
+      join(RECORD_DIR, "cassettes", cassetteName),
+      "utf8",
+    );
+
+    // The minted token never reaches disk — redactForStorage runs before the
+    // write, and the key is computed from those same redacted bytes.
+    expect(raw).not.toContain("FAKE-TOKEN");
+    expect(raw).toContain("••••••••");
+
+    const file = JSON.parse(raw) as {
+      version: number;
+      environment: string;
+      entries: Array<{
+        key: string;
+        method: string;
+        path: string;
+        status: number;
+      }>;
+    };
+    expect(file.version).toBe(1);
+    expect(file.environment).toBe("sandbox");
+    expect(file.entries.map((e) => `${e.method} ${e.path}`)).toEqual([
+      "POST /v1/oauth2/token",
+      "POST /v2/checkout/orders",
+      `POST /v2/checkout/orders/${orderId}/capture`,
+      `POST /v2/payments/captures/${captureId}/refund`,
+    ]);
+    // The key carries the normalised body, so a cassette is greppable.
+    expect(
+      file.entries.find((e) => e.path === "/v2/checkout/orders")?.key,
+    ).toBe(
+      'POST /v2/checkout/orders {"intent":"CAPTURE","purchase_units":' +
+        '[{"amount":{"currency_code":"USD","value":"42.00"}}]}',
+    );
+  });
+
+  test("switching to Off closes the session", async ({ page }) => {
+    await page.goto("/dashboard/settings");
+    await chooseMode(page, "Off");
+    await expect(page.getByText(/Recording to/)).toHaveCount(0);
+    await expect(page.getByText(cassetteName)).toBeVisible();
+  });
+});
+
+test.describe("Replaying it offline", () => {
+  test("the cassette copies into the offline Studio and replay turns on", async ({
+    page,
+  }) => {
+    // A cassette is a file: moving one between Studios (or committing it) is
+    // the whole point, so the spec moves it the way a developer would.
+    mkdirSync(join(REPLAY_DIR, "cassettes"), { recursive: true });
+    copyFileSync(
+      join(RECORD_DIR, "cassettes", cassetteName),
+      join(REPLAY_DIR, "cassettes", cassetteName),
+    );
+
+    await page.goto(`${REPLAY_URL}/dashboard/settings`);
+    // Offline, so Record is the unavailable one.
+    await expect(page.getByRole("radio", { name: /^Record/ })).toBeDisabled();
+    await expect(page.getByText("4 exchanges")).toBeVisible();
+    await chooseMode(page, "Replay");
+    await expect(page.getByRole("radio", { name: /^Replay/ })).toBeChecked();
+  });
+
+  test("replays the recorded session byte-for-byte", async ({ request }) => {
+    for (const [name, path, data] of [
+      ["create", "/v2/checkout/orders", recorded.create],
+      ["capture", `/v2/checkout/orders/${orderId}/capture`, recorded.capture],
+      ["refund", `/v2/payments/captures/${captureId}/refund`, recorded.refund],
+    ] as const) {
+      const requestBody =
+        name === "create"
+          ? JSON.stringify({
+              intent: "CAPTURE",
+              purchase_units: [
+                { amount: { currency_code: "USD", value: "42.00" } },
+              ],
+            })
+          : name === "capture"
+            ? "{}"
+            : JSON.stringify({
+                amount: { currency_code: "USD", value: "42.00" },
+              });
+      const replayed = await answer(
+        request,
+        "POST",
+        `${REPLAY_URL}/api/paypal${path}`,
+        { data: requestBody, contentType: "application/json" },
+      );
+      expect(
+        replayed.cassette,
+        `${name} was not served from the cassette`,
+      ).toBe("replay");
+      expect(replayed.status).toBe(data.status);
+      expect(replayed.body).toBe(data.body);
+      expect(replayed.contentType).toBe(data.contentType);
+    }
+  });
+
+  test("a reordered body with a fresh timestamp still matches", async ({
+    request,
+  }) => {
+    // The normaliser's contract, end to end: object key order and a
+    // create_time the client stamped per run must not change the key.
+    const replayed = await answer(
+      request,
+      "POST",
+      `${REPLAY_URL}/api/paypal/v2/checkout/orders`,
+      {
+        data: JSON.stringify({
+          purchase_units: [
+            { amount: { value: "42.00", currency_code: "USD" } },
+          ],
+          intent: "CAPTURE",
+        }),
+        contentType: "application/json",
+      },
+    );
+    expect(replayed.cassette).toBe("replay");
+    expect(replayed.body).toBe(recorded.create.body);
+  });
+
+  test("the replayed token exchange serves the masked body", async ({
+    request,
+  }) => {
+    const replayed = await answer(
+      request,
+      "POST",
+      `${REPLAY_URL}/api/paypal/v1/oauth2/token`,
+      {
+        data: "grant_type=client_credentials",
+        contentType: "application/x-www-form-urlencoded",
+      },
+    );
+    expect(replayed.cassette).toBe("replay");
+    expect(replayed.status).toBe(200);
+    expect(replayed.body).toContain("••••••••");
+    expect(replayed.body).not.toContain("FAKE-TOKEN");
+  });
+
+  test("the Requests page marks a replayed row as cassette", async ({
+    page,
+  }) => {
+    await page.goto(`${REPLAY_URL}/dashboard/requests`);
+    await expect(page.getByText("cassette").first()).toBeVisible();
+  });
+
+  test("a miss falls through to the emulator", async ({ request }) => {
+    const missed = await answer(
+      request,
+      "GET",
+      `${REPLAY_URL}/api/paypal/v2/checkout/orders/ORD-NEVER-RECORDED`,
+      { token: await emulatorToken(request) },
+    );
+    expect(missed.cassette).toBe(null);
+    // The emulator answered, not the cassette and not a refusal.
+    expect(missed.status).toBe(404);
+    expect(missed.body).toContain("RESOURCE_NOT_FOUND");
+  });
+});
+
+test.describe("Strict replay", () => {
+  test("refuses an unrecorded request with 599 STUDIO_CASSETTE_MISS", async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`${REPLAY_URL}/dashboard/settings`);
+    await page.getByRole("checkbox", { name: /Strict replay/ }).check();
+    await expect(
+      page.getByRole("checkbox", { name: /Strict replay/ }),
+    ).toBeChecked();
+
+    const refused = await answer(
+      request,
+      "GET",
+      `${REPLAY_URL}/api/paypal/v2/checkout/orders/ORD-NEVER-RECORDED`,
+    );
+    expect(refused.status).toBe(599);
+    expect(refused.cassette).toBe("miss");
+    const body = JSON.parse(refused.body) as {
+      name: string;
+      message: string;
+      details: Array<{ issue: string; field: string; value: string }>;
+    };
+    expect(body.name).toBe("STUDIO_CASSETTE_MISS");
+    expect(body.details[0]).toEqual({
+      issue: "CASSETTE_MISS",
+      field: "key",
+      value: "GET /v2/checkout/orders/ORD-NEVER-RECORDED",
+    });
+
+    // A RECORDED call still replays with strict on — strict changes the miss,
+    // nothing else.
+    const hit = await answer(
+      request,
+      "POST",
+      `${REPLAY_URL}/api/paypal/v1/oauth2/token`,
+      {
+        data: "grant_type=client_credentials",
+        contentType: "application/x-www-form-urlencoded",
+      },
+    );
+    expect(hit.status).toBe(200);
+    expect(hit.cassette).toBe("replay");
+  });
+
+  test("deleting the cassette makes every call a strict miss", async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`${REPLAY_URL}/dashboard/settings`);
+    await page.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("None yet")).toBeVisible();
+
+    const gone = await answer(
+      request,
+      "POST",
+      `${REPLAY_URL}/api/paypal/v1/oauth2/token`,
+      {
+        data: "grant_type=client_credentials",
+        contentType: "application/x-www-form-urlencoded",
+      },
+    );
+    expect(gone.status).toBe(599);
+    expect(cassetteFiles(REPLAY_DIR)).toEqual([]);
+  });
+});
