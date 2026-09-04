@@ -20,7 +20,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getApiBase, isOffline, getApprovalReturnUrls } from "@/lib/env";
-import { paypalClientId, paypalClientSecret } from "@/lib/env-flags";
+import { ENV_PROFILE_ID, resolveCredentials } from "@/lib/credential-profiles";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -28,6 +28,7 @@ import {
   withRowKeys,
   type UnkeyedTransaction,
 } from "@/lib/payment-key";
+import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { WEBHOOK_EVENTS } from "@/types";
 import type {
   PaymentTransaction,
@@ -75,10 +76,12 @@ export function clearPayPalToken(): void {
 /**
  * Placeholder credentials for the offline emulator, which has no PayPal
  * account behind it and accepts any non-empty pair — the exchange itself is
- * what it insists on, exactly like PayPal.
+ * what it insists on, exactly like PayPal. Exported for the Settings
+ * credential test, which performs its own exchange and must send the same
+ * pair offline rather than a second invented one.
  */
-const OFFLINE_CLIENT_ID = "studio-offline-client";
-const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
+export const OFFLINE_CLIENT_ID = "studio-offline-client";
+export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
 
 /**
  * Exchange client credentials for a bearer token, caching it until shortly
@@ -91,16 +94,25 @@ const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
  * the exchange rot. The cache keys on the API base, so the offline token and
  * a sandbox one never stand in for each other.
  *
+ * Online, the credentials come from the ACTIVE profile
+ * (lib/credential-profiles.ts), which is `.env.local` unless the developer
+ * switched to another sandbox app in Settings. The cache key already carries
+ * the client id and a hash of the secret, so a profile switch invalidates it
+ * for free.
+ *
  * Throws if credentials are missing in a non-offline mode, or the request
  * fails.
  */
 export async function getPayPalToken(): Promise<string> {
   const offline = await isOffline();
-  const clientId = offline ? OFFLINE_CLIENT_ID : paypalClientId();
-  const secret = offline ? OFFLINE_CLIENT_SECRET : paypalClientSecret();
+  const active = offline ? null : await resolveCredentials();
+  const clientId = active ? active.clientId : OFFLINE_CLIENT_ID;
+  const secret = active ? active.secret : OFFLINE_CLIENT_SECRET;
   if (!clientId || !secret) {
     throw new Error(
-      "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required to sync",
+      active && active.profileId !== ENV_PROFILE_ID
+        ? `Credential profile "${active.label}" is missing a client ID or secret`
+        : "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required to sync",
     );
   }
 
@@ -232,6 +244,12 @@ export const MAX_TRANSACTION_SEARCH_DAYS = 31;
  * from PayPal, and a stale config value asking for one must not turn every
  * sync into an error.
  *
+ * `filters` are PayPal's own three narrowing parameters — transaction_status,
+ * transaction_type and transaction_currency (lib/transaction-filters.ts).
+ * They are applied by PayPal, not by Studio: a row they exclude is never
+ * fetched, never stored, and never counted. Each one is omitted when unset,
+ * because PayPal treats an EMPTY parameter as a value and answers 400.
+ *
  * Paginated: 500 per page (the API maximum), following total_pages up to a
  * safety cap of 20 pages (10k transactions) — plenty for a 31-day window in
  * a dev tool, and a guard against runaway loops on a misbehaving response.
@@ -239,6 +257,7 @@ export const MAX_TRANSACTION_SEARCH_DAYS = 31;
 export async function fetchPayPalTransactions(
   token: string,
   days: number,
+  filters: TransactionSearchFilters = {},
 ): Promise<PaymentTransaction[]> {
   const clampedDays = Math.min(
     Math.max(1, Math.floor(days) || 1),
@@ -267,6 +286,13 @@ export async function fetchPayPalTransactions(
       page_size: "500",
       page: String(page),
     });
+    // Only the filters that are set: PayPal reads `transaction_status=` as a
+    // status code of zero characters, not as "unfiltered".
+    if (filters.status) params.set("transaction_status", filters.status);
+    if (filters.type) params.set("transaction_type", filters.type);
+    if (filters.currency) {
+      params.set("transaction_currency", filters.currency);
+    }
 
     let data: {
       transaction_details?: PayPalTransactionDetail[];
@@ -354,6 +380,99 @@ export async function fetchPayPalTransactions(
   // whole response, and a row split across a paging overlap has to be
   // reconciled against its twin on the other page.
   return withRowKeys(all);
+}
+
+// ─── Reporting — balances ────────────────────────────────────────────────────
+
+/** One `balances[]` entry, typed as far as the Overview card reads it. */
+interface PayPalBalanceDetail {
+  currency: string;
+  primary?: boolean;
+  total_balance: { value: string; currency_code: string };
+  available_balance?: { value: string; currency_code: string };
+  withheld_balance?: { value: string; currency_code: string };
+}
+
+/**
+ * The balances Studio shows, one entry per currency the account holds.
+ * Amounts stay STRINGS all the way to the screen: PayPal reports money as a
+ * decimal string, and parsing "1234.56" into a float to print it again is how
+ * a dashboard invents a rounding error the account does not have.
+ */
+export interface AccountBalance {
+  currency: string;
+  primary: boolean;
+  total: string;
+  available: string | null;
+  withheld: string | null;
+}
+
+export interface AccountBalances {
+  balances: AccountBalance[];
+  /** The instant the figures describe, per PayPal's `as_of_time`. */
+  asOfTime: string | null;
+  /** When PayPal last refreshed them — up to three hours behind real time. */
+  lastRefreshTime: string | null;
+}
+
+/**
+ * Fetch the account balances (GET /v1/reporting/balances).
+ * https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get
+ *
+ * PayPal's own note matters for how this is presented: "It takes a maximum of
+ * three hours for balances to appear", so the card prints `last_refresh_time`
+ * rather than implying the figure is live.
+ *
+ * The endpoint needs the Transaction Search feature enabled on the app —
+ * the same 403 the transaction fetch above explains, translated the same way,
+ * because a developer who has not enabled it meets this one FIRST (the
+ * Overview renders before anyone presses Sync).
+ *
+ * Offline this resolves to the emulator, which answers from the payments
+ * Studio has stored (lib/emulator/handlers/reporting.ts).
+ */
+export async function fetchPayPalBalances(
+  token: string,
+  opts: { currency?: string; timeoutMs?: number } = {},
+): Promise<AccountBalances> {
+  const params = new URLSearchParams();
+  if (opts.currency) params.set("currency_code", opts.currency);
+  const query = params.toString();
+
+  let data: {
+    balances?: PayPalBalanceDetail[];
+    as_of_time?: string;
+    last_refresh_time?: string;
+  };
+  try {
+    const res = await paypalRequest<typeof data>(
+      `/v1/reporting/balances${query ? `?${query}` : ""}`,
+      { token, timeoutMs: opts.timeoutMs },
+    );
+    data = res.data;
+  } catch (err) {
+    if (err instanceof PayPalApiError && err.status === 403) {
+      throw new Error(
+        "Balances are not enabled for this app (403). Enable the " +
+          '"Transaction Search" feature on your app at developer.paypal.com → ' +
+          "Apps & Credentials, wait a few minutes, then reload. " +
+          `PayPal response: ${err.rawBody()}`,
+      );
+    }
+    throw err;
+  }
+
+  return {
+    balances: (data.balances ?? []).map((entry) => ({
+      currency: entry.currency,
+      primary: entry.primary === true,
+      total: entry.total_balance.value,
+      available: entry.available_balance?.value ?? null,
+      withheld: entry.withheld_balance?.value ?? null,
+    })),
+    asOfTime: data.as_of_time ?? null,
+    lastRefreshTime: data.last_refresh_time ?? null,
+  };
 }
 
 // ─── Paginated lists ─────────────────────────────────────────────────────────
@@ -845,6 +964,61 @@ export async function createPayPalWebhookEndpoint(
     url: data.url,
     events: data.event_types?.map((e) => e.name) ?? events,
     createdAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Update a registered endpoint in place
+ * (PATCH /v1/notifications/webhooks/{id}).
+ * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_update
+ *
+ * PayPal takes a JSON Patch array here and, in its own words, "supports only
+ * the `replace` operation" against `/url` and `/event_types` — so this sends
+ * exactly those. Editing an endpoint rather than deleting and re-creating it
+ * keeps the webhook ID, which is what every stored delivery, every
+ * verify-webhook-signature call and PayPal's own simulator refer to.
+ *
+ * Returns the endpoint as PayPal restated it, so the caller stores what the
+ * account now holds rather than what it asked for.
+ */
+export async function updatePayPalWebhookEndpoint(
+  token: string,
+  webhookId: string,
+  changes: { url?: string; events?: string[] },
+): Promise<WebhookEndpoint> {
+  const patch: Array<{ op: "replace"; path: string; value: unknown }> = [];
+  if (changes.url !== undefined) {
+    patch.push({ op: "replace", path: "/url", value: changes.url });
+  }
+  if (changes.events !== undefined) {
+    patch.push({
+      op: "replace",
+      path: "/event_types",
+      value: changes.events.map((name) => ({ name })),
+    });
+  }
+  if (patch.length === 0) {
+    throw new Error("Nothing to update: pass a url, event types, or both.");
+  }
+
+  const { data } = await paypalRequest<PayPalWebhook>(
+    `/v1/notifications/webhooks/${encodeURIComponent(webhookId)}`,
+    {
+      method: "PATCH",
+      token,
+      jsonBody: patch,
+      validate: (d) =>
+        d && typeof d === "object" && "id" in d && typeof d.id === "string"
+          ? null
+          : "missing id",
+    },
+  );
+
+  return {
+    id: data.id,
+    url: data.url,
+    events: data.event_types?.map((e) => e.name) ?? [],
+    createdAt: data.create_time ?? new Date().toISOString(),
   };
 }
 

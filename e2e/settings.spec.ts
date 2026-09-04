@@ -13,9 +13,14 @@ const SAMPLE_ORDER = SAMPLE_ORDERS.chenCaptured;
 
 /**
  * The Settings page: how it frames missing credentials, the reset confirm,
- * the copy buttons, and the redacted diagnostic bundle.
+ * the copy buttons, the redacted diagnostic bundle, and the credentials card
+ * (#49) — token inspector, credential test, profiles.
  *
  * @action getDiagnosticBundle
+ * @action testCredentials
+ * @action saveCredentialProfile
+ * @action switchCredentialProfile
+ * @action removeCredentialProfile
  */
 test.describe("Settings & subscriptions pages", () => {
   test("settings frames missing credentials as offline mode, not an error", async ({
@@ -32,6 +37,86 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(
       page.getByText("offline", { exact: true }).first(),
     ).toBeVisible();
+  });
+
+  test("the credential test exchanges a token and the inspector shows it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+
+    // Offline, the test targets the emulator's own token endpoint — Studio
+    // lives under the rule it hands the developer, so the exchange is real.
+    const inspector = page.getByTestId("token-inspector");
+    await expect(inspector).toBeVisible();
+
+    await page
+      .getByTestId("test-credentials")
+      .getByRole("button", { name: "Test credentials" })
+      .click();
+
+    await expect(
+      page.getByText(/\.env\.local works against offline/),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // The exchange is recorded like any other request, which is what puts it
+    // in the inspector — with its scopes and expiry, never the token.
+    await expect(inspector.getByText("200 · emulator").first()).toBeVisible();
+    await expect(inspector.getByText(/left$/).first()).toBeVisible();
+    await expect(inspector.getByText(/expires_in/).first()).toBeVisible();
+    await expect(inspector).not.toContainText("access_token");
+  });
+
+  test("a credential profile can be added, activated and removed", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    const profiles = page.getByTestId("credential-profiles");
+
+    // .env.local is the default profile, and it is active until told
+    // otherwise. Addressed by its row rather than by the words ".env.local",
+    // which the card's prose above the list uses too.
+    const envRow = profiles.locator('[data-profile-id="env"]');
+    await expect(envRow).toContainText(".env.local");
+    await expect(envRow.getByText("active")).toBeVisible();
+
+    await profiles.getByRole("button", { name: "Add profile" }).click();
+    await profiles.getByLabel("Profile name").fill("E2E sandbox app");
+    await profiles
+      .getByLabel("Profile client ID")
+      .fill("e2e-profile-client-id-4242");
+    await profiles.getByLabel("Profile secret").fill("e2e-profile-secret");
+    await profiles.getByRole("button", { name: "Save profile" }).click();
+
+    // Stored in the data dir, masked on screen, and never echoed back.
+    const added = profiles
+      .locator("[data-profile-id]")
+      .filter({ hasText: "E2E sandbox app" });
+    await expect(added).toHaveCount(1, { timeout: 15_000 });
+    await expect(added.getByText("e2e-pr••••••••4242")).toBeVisible();
+    await expect(profiles).not.toContainText("e2e-profile-secret");
+
+    await profiles
+      .getByRole("button", { name: "Use credential profile E2E sandbox app" })
+      .click();
+    await expect(
+      profiles.getByRole("button", {
+        name: "Use credential profile .env.local",
+      }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await profiles
+      .getByRole("button", {
+        name: "Delete credential profile E2E sandbox app",
+      })
+      .click();
+    await expect(added).toHaveCount(0, { timeout: 15_000 });
+    // Deleting the ACTIVE profile falls back to .env.local rather than
+    // leaving Studio pointed at a profile that no longer exists.
+    await expect(
+      profiles.getByRole("button", {
+        name: "Use credential profile .env.local",
+      }),
+    ).toHaveCount(0);
   });
 
   // The suite's Studio runs with PAYPAL_ENVIRONMENT=offline, which is exactly
