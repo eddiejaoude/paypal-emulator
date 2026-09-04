@@ -10,6 +10,7 @@ import React, { useState } from "react";
 import type { WebhookEndpoint } from "@/types";
 import {
   createWebhookEndpoint,
+  updateWebhookEndpointEvents,
   type DeleteWebhookResult,
 } from "@/app/actions/webhook";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -26,10 +27,13 @@ export function EndpointsSection({
   endpoints,
   activeTunnelWebhookId,
   onDeleteEndpoint,
+  trackedEventTypes,
 }: {
   endpoints: WebhookEndpoint[];
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
+  /** Studio's tracked catalogue — what the event-type editor offers. */
+  trackedEventTypes: readonly string[];
 }) {
   return (
     <section>
@@ -59,6 +63,7 @@ export function EndpointsSection({
               endpoint={ep}
               isActive={ep.id === activeTunnelWebhookId}
               onDelete={onDeleteEndpoint}
+              trackedEventTypes={trackedEventTypes}
             />
           ))}
         </div>
@@ -140,14 +145,21 @@ interface EndpointCardProps {
   endpoint: WebhookEndpoint;
   isActive: boolean;
   onDelete: (id: string) => Promise<DeleteWebhookResult>;
+  trackedEventTypes: readonly string[];
 }
 
-function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
+function EndpointCard({
+  endpoint,
+  isActive,
+  onDelete,
+  trackedEventTypes,
+}: EndpointCardProps) {
   const { run, isPending, error } = useServerAction({
     fallbackError: "Delete failed",
   });
   const [deleted, setDeleted] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   if (deleted) return null;
 
@@ -158,6 +170,10 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
 
   return (
     <div
+      // The card is addressable by the endpoint it shows: the event-type
+      // editor's whole claim is that PATCH keeps this id, which a test can
+      // only check by finding the same card before and after the edit.
+      data-endpoint-id={endpoint.id}
       className={`rounded-lg border bg-zinc-900 p-5 transition-opacity ${
         isPending ? "opacity-50" : ""
       } ${isActive ? "border-green-800" : "border-zinc-800"}`}
@@ -218,17 +234,34 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
         </div>
       )}
 
-      {/* Event type chips */}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {endpoint.events.map((evt) => (
-          <span
-            key={evt}
-            className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
+      {/* Event type chips, or the editor that replaces them */}
+      {editing ? (
+        <EventTypeEditor
+          endpoint={endpoint}
+          trackedEventTypes={trackedEventTypes}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          {endpoint.events.map((evt) => (
+            <span
+              key={evt}
+              className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400"
+            >
+              {evt}
+            </span>
+          ))}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setEditing(true)}
+            aria-label={`Edit event types for ${endpoint.url}`}
+            className="border border-zinc-800"
           >
-            {evt}
-          </span>
-        ))}
-      </div>
+            Edit events
+          </Button>
+        </div>
+      )}
 
       {/* Footer */}
       <div className="mt-3 flex items-center justify-between">
@@ -246,6 +279,96 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
           {error}
         </p>
       )}
+    </div>
+  );
+}
+
+// ─── Event type editor ────────────────────────────────────────────────────────
+
+/**
+ * Edit which events an endpoint is subscribed to, in place.
+ *
+ * PATCH keeps the webhook id — which is what every stored delivery and every
+ * verify-webhook-signature call refers to — so this is the control that
+ * replaces "delete it and register it again", the only way to change a
+ * subscription before #49.
+ *
+ * The list offered is Studio's tracked catalogue plus whatever the endpoint
+ * already carries: an endpoint registered elsewhere may be subscribed to
+ * events Studio does not track (or to PayPal's `*`), and an editor that
+ * silently dropped them would turn a save into an unannounced unsubscribe.
+ */
+function EventTypeEditor({
+  endpoint,
+  trackedEventTypes,
+  onDone,
+}: {
+  endpoint: WebhookEndpoint;
+  trackedEventTypes: readonly string[];
+  onDone: () => void;
+}) {
+  const [selected, setSelected] = useState<string[]>(endpoint.events);
+  const { run, isPending, error } = useServerAction({
+    fallbackError: "Update failed",
+  });
+
+  const offered = [...new Set([...endpoint.events, ...trackedEventTypes])];
+
+  function toggle(type: string) {
+    setSelected((current) =>
+      current.includes(type)
+        ? current.filter((t) => t !== type)
+        : [...current, type],
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-md border border-zinc-800 bg-zinc-950/60 px-4 py-3">
+      <p className="text-xs text-zinc-400">
+        PATCH /v1/notifications/webhooks/{endpoint.id} — replaces the
+        subscription list at PayPal, keeping this endpoint&apos;s id.
+      </p>
+      <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+        {offered.map((type) => (
+          <li key={type}>
+            <label className="flex items-center gap-2 font-mono text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                checked={selected.includes(type)}
+                onChange={() => toggle(type)}
+                className="accent-blue-500"
+              />
+              {type}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p className="mt-2 text-[11px] text-red-400" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        <Button
+          variant="primary"
+          disabled={isPending || selected.length === 0}
+          onClick={() =>
+            run(() => updateWebhookEndpointEvents(endpoint.id, selected), {
+              onSuccess: onDone,
+            })
+          }
+          className="font-medium"
+        >
+          {isPending ? "Saving…" : `Save ${selected.length} events`}
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={onDone}
+          className="border border-zinc-800"
+        >
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { deleteWebhookEndpoint } from "@/app/actions/webhook";
 import { getCoverageReport } from "@/lib/coverage";
 import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
 import { WebhooksClient } from "@/components/dashboard/webhooks";
+import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import {
   outcomeOfWebhookEvent,
   webhookHealth,
@@ -74,6 +75,7 @@ export default async function WebhooksPage({
       page={page}
       pageSize={PAGE_SIZE}
       endpoints={endpoints}
+      trackedEventTypes={TRACKED_EVENT_TYPES}
       stats={{
         delivered,
         failed,

@@ -95,6 +95,12 @@ interface Props {
   pageSize: number;
   endpoints: WebhookEndpoint[];
   /**
+   * Studio's tracked event catalogue, for the endpoint event-type editor.
+   * Passed in rather than imported: the catalogue lives behind
+   * lib/webhook-subscriptions, which is server-only.
+   */
+  trackedEventTypes: readonly string[];
+  /**
    * Delivery stats computed server-side over the recent (≤200) events.
    * `blocked` counts deliveries Studio refused to forward — never mixed into
    * `failed`, which means "your handler didn't accept it".
@@ -134,6 +140,7 @@ export function WebhooksClient({
   page,
   pageSize,
   endpoints,
+  trackedEventTypes,
   stats,
   forwardPolicy,
   activeTunnelWebhookId,
@@ -191,6 +198,7 @@ export function WebhooksClient({
             endpoints={endpoints}
             activeTunnelWebhookId={activeTunnelWebhookId}
             onDeleteEndpoint={onDeleteEndpoint}
+            trackedEventTypes={trackedEventTypes}
           />
 
           <EventFeed
