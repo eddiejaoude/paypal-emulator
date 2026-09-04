@@ -62,6 +62,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "4.1.11",
+    "buffer-crc32": "1.0.0",
     "eslint": "^9",
     "eslint-config-next": "^16.3.1",
     "husky": "^9.1.7",

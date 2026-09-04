@@ -1638,7 +1638,12 @@ describe("webhook endpoint management", () => {
 // ─── verify-webhook-signature ────────────────────────────────────────────────
 
 describe("POST /v1/notifications/verify-webhook-signature", () => {
-  /** A Studio-signed delivery, exactly as the emulator produces one. */
+  /**
+   * A delivery signed exactly as the emulator produces one: PayPal's
+   * certificate scheme, so `webhook_id` is part of the signed string and the
+   * caller has to present the id the delivery was signed as (the emulator
+   * states it in `x-studio-webhook-id`).
+   */
   function signedDelivery(payload: Record<string, unknown>) {
     const rawBody = JSON.stringify(payload);
     const transmissionId = "STUDIO-VERIFY-1";
@@ -1654,7 +1659,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
       transmission_id: transmissionId,
       transmission_sig: headers["paypal-transmission-sig"],
       transmission_time: transmissionTime,
-      webhook_id: "WH-STUDIO",
+      webhook_id: headers["x-studio-webhook-id"],
       webhook_event: payload,
     };
   }
@@ -1671,7 +1676,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
     expect(body(res).verification_status).toBe("SUCCESS");
   });
 
-  it("FAILUREs a tampered payload, id, timestamp or signature", async () => {
+  it("FAILUREs a tampered payload, id, timestamp, webhook id or signature", async () => {
     const base = signedDelivery(event);
     const tampered = [
       {
@@ -1681,6 +1686,9 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
       { ...base, transmission_id: "STUDIO-VERIFY-2" },
       { ...base, transmission_time: new Date(0).toISOString() },
       { ...base, transmission_sig: "AAAA" },
+      // The certificate scheme signs the webhook id, so a delivery meant for
+      // another endpoint does not verify at this one.
+      { ...base, webhook_id: "WH-MOCK-EP-OTHER" },
     ];
     for (const payload of tampered) {
       const res = await call(

@@ -71,11 +71,18 @@ export async function forwardToApp(
 /**
  * Build the forward headers: content-type, PayPal's signature headers passed
  * through so the app can verify the delivery itself, plus Studio's markers.
+ *
+ * `x-studio-webhook-id` rides along ONLY when the source delivery carried one
+ * (an emulator delivery does; a real PayPal one has no such header). PayPal's
+ * certificate scheme signs the webhook id, so a handler needs to know which
+ * id to check against — and a re-forward of a stored delivery has to state
+ * the same one, or the signature it re-presents would look forged.
  */
 export function buildForwardHeaders(
   source: Record<string, string>,
   extra: Record<string, string> = {},
 ): Record<string, string> {
+  const webhookId = source["x-studio-webhook-id"];
   return {
     "content-type": source["content-type"] ?? "application/json",
     "paypal-transmission-id": source["paypal-transmission-id"] ?? "",
@@ -83,6 +90,7 @@ export function buildForwardHeaders(
     "paypal-transmission-time": source["paypal-transmission-time"] ?? "",
     "paypal-cert-url": source["paypal-cert-url"] ?? "",
     "paypal-auth-algo": source["paypal-auth-algo"] ?? "",
+    ...(webhookId ? { "x-studio-webhook-id": webhookId } : {}),
     "x-studio-forwarded": "1",
     ...extra,
   };

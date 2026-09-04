@@ -137,12 +137,24 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   **ignored outright in live mode**, every relayed reject is logged and
   carries `x-studio-forward-override`, and while it is on the header chip, the
   Webhooks page and the health check all say so.
-- **Studio's offline signing key is published, and never trusted off the
-  internet.** The documented HMAC (`lib/emulator/signature.ts`) gives
-  tamper-detection mechanics for local testing — anyone can compute it — so
-  Studio checks it only for deliveries that arrived on loopback (the
-  emulator, the simulator, poll-mode forwards). A tunnel delivery signed with
-  it proves nothing and is treated as unverified.
+- **Studio's local signing material is public by design, and never trusted
+  off the internet.** Two schemes sign local deliveries, and neither is a
+  secret: the documented HMAC key (`lib/emulator/signature.ts`) is published,
+  and the emulator's webhook signing certificate
+  (`lib/emulator/cert.ts`) is served to anyone who asks — that is what makes a
+  handler's own verification code testable offline. Both give
+  tamper-detection mechanics for local testing and nothing more, so Studio
+  checks them ONLY for deliveries that arrived on loopback (the emulator, the
+  simulator, poll-mode forwards). A tunnel delivery signed with either proves
+  nothing and is treated as unverified.
+- **The emulator's signing key stays on the machine that made it.** It is an
+  RSA-2048 keypair generated on first use into the data dir
+  (`.studio/webhook-signing.pem`, created mode `0600` by a write-then-rename,
+  and `.studio/` is gitignored — as is every `*.pem`), one per install, never
+  transmitted and never in the repository. It signs fake events for one
+  developer, so its compromise means nothing beyond that machine; what it
+  must be is STABLE, since a handler caches the certificate. Only the public
+  half ever leaves, as the PEM certificate `PAYPAL-CERT-URL` names.
 - **A web page you visit cannot drive Studio.** CORS is not the mechanism —
   it decides whether a page may READ a response, never whether it may SEND
   the request, so a cross-origin `fetch(url, { method: "POST", mode:

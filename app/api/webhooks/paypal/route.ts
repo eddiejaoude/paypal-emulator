@@ -32,9 +32,13 @@ import { getPayPalToken, verifyPayPalWebhookSignature } from "@/lib/paypal-api";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { processWebhookEvent } from "@/lib/webhook-processing";
 import {
+  isEmulatorCertUrl,
   isStudioTransmissionId,
+  PAYPAL_AUTH_ALGO,
+  verifyCertDelivery,
   verifyRawDelivery,
 } from "@/lib/emulator/signature";
+import { EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
 
 /**
@@ -172,16 +176,21 @@ export async function POST(req: NextRequest): Promise<Response> {
  * the two paths must never be swapped:
  *
  *   tunnel — internet-reachable, so ONLY PayPal's verify-webhook-signature
- *            counts. Studio's offline signing key is published (SECURITY.md),
- *            so a Studio-signed tunnel delivery proves nothing: anyone could
- *            have signed it. Never checked against the offline scheme.
+ *            counts. Studio's offline signing key is published (SECURITY.md)
+ *            and the emulator's certificate is served to anyone who asks, so
+ *            a locally-signed tunnel delivery proves nothing: anyone could
+ *            have signed it. Never checked against either local scheme.
  *   local  — reached loopback, which already implies access to this machine.
- *            Deliveries carrying a transmission id Studio itself issues
- *            (emulator, simulator, poll-mode forwards) are checked against the
- *            documented offline HMAC, so tampering with one is caught and the
- *            untampered ones stop being reported as "unverified". Anything
- *            else local — a replayed real PayPal delivery, a hand-rolled curl
- *            — carries no signature Studio can check and stays "unverified".
+ *            Two local schemes, tried in that order:
+ *              • the CERTIFICATE scheme, when PAYPAL-CERT-URL names the
+ *                emulator's cert route — what every emulator and simulator
+ *                delivery now carries, verified exactly as a handler would;
+ *              • the offline HMAC, for the deliveries Studio signs without a
+ *                certificate (poll-mode forwards, replayed samples).
+ *            So tampering with either is caught, and the untampered ones stop
+ *            being reported as "unverified". Anything else local — a replayed
+ *            real PayPal delivery, a hand-rolled curl — carries no signature
+ *            Studio can check and stays "unverified".
  */
 async function resolveVerification(opts: {
   origin: DeliveryOrigin;
@@ -234,6 +243,25 @@ async function resolveVerification(opts: {
     // No answer from PayPal. For a plausibly-signed delivery that is a
     // temporary condition, not a verdict: hold it and ask for a redelivery.
     return opts.recoverable ? "verification-pending" : "unverified";
+  }
+
+  // The certificate scheme signs the webhook id, which PayPal sends no header
+  // for: an emulator delivery states it in x-studio-webhook-id. Reading it
+  // back is safe precisely BECAUSE it is signed — an altered id cannot verify
+  // against the delivery's signature, it can only make the check fail.
+  if (
+    isEmulatorCertUrl(opts.headers["paypal-cert-url"] ?? "") &&
+    (opts.headers["paypal-auth-algo"] ?? "") === PAYPAL_AUTH_ALGO
+  ) {
+    return verifyCertDelivery({
+      transmissionId: opts.transmissionId,
+      transmissionTime: opts.headers["paypal-transmission-time"] ?? "",
+      transmissionSig: opts.headers["paypal-transmission-sig"] ?? "",
+      webhookId: opts.headers["x-studio-webhook-id"] ?? EMULATOR_WEBHOOK_ID,
+      rawBody: opts.rawBody,
+    })
+      ? "studio-signed"
+      : "failed";
   }
 
   if (!isStudioTransmissionId(opts.transmissionId)) return "unverified";

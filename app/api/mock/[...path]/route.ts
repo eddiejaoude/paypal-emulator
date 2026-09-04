@@ -320,6 +320,12 @@ async function handle(req: Request): Promise<Response> {
   if (status === 204 || (status >= 300 && status < 400)) {
     return new NextResponse(null, { status, headers });
   }
+  // A handler that declared its own content-type is not answering JSON: the
+  // webhook signing certificate is PEM text, which `await res.text()` has to
+  // yield verbatim for OpenSSL to parse. Written through as-is.
+  if (headers?.["content-type"] && typeof payload === "string") {
+    return new NextResponse(payload, { status, headers });
+  }
   return NextResponse.json(payload, { status, headers });
 }
 
