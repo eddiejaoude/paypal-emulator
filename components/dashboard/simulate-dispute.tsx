@@ -24,7 +24,7 @@ const REASONS = [
   { value: "DUPLICATE_TRANSACTION", label: "Duplicate transaction" },
   { value: "INCORRECT_AMOUNT", label: "Incorrect amount" },
   { value: "OTHER", label: "Other" },
-];
+] as const;
 
 /**
  * "The buyer disputes a payment" — pick a captured order and a reason;
@@ -33,7 +33,9 @@ const REASONS = [
  */
 export function SimulateDisputeForm({ orders }: Props) {
   const [orderId, setOrderId] = useState(orders[0]?.id ?? "");
-  const [reason, setReason] = useState(REASONS[0].value);
+  // `as const` above makes REASONS a tuple, so [0] is a known element; the
+  // state itself still holds any of the reasons the <select> can produce.
+  const [reason, setReason] = useState<string>(REASONS[0].value);
   const { run, isPending, error } = useServerAction({
     fallbackError: "Simulation failed",
   });
