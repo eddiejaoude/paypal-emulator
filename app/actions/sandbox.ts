@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
+import { type ActionResult, refreshDashboard } from "@/app/actions/result";
 import {
   getPayPalToken,
   createPayPalOrder,
@@ -12,7 +13,6 @@ import {
   simulatePayPalWebhook,
   simulateEventBody,
 } from "@/lib/paypal-api";
-import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
 import {
   buildWebhookEnvelope,
   deliverWebhookToApp,
@@ -22,17 +22,15 @@ import {
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
-export interface SandboxResult {
-  success: boolean;
+export type SandboxResult = ActionResult<{
   endpoint: string;
   method: "GET" | "POST" | "PATCH" | "DELETE";
   requestBody?: unknown;
   responseBody?: unknown;
   statusCode?: number;
-  error?: string;
   /** Extra key/value pairs surfaced as highlighted chips in the UI */
   meta?: Record<string, string>;
-}
+}>;
 
 /**
  * A real resource from Studio's data used to hydrate a webhook payload with
@@ -83,43 +81,60 @@ export async function sandboxCreateOrder(
   }
 }
 
-export async function sandboxCaptureOrder(
-  orderId: string,
+/** Recover an HTTP status from "X failed (nnn): ..." error strings. */
+function statusFromError(message: string): number | undefined {
+  const match = message.match(/\((\d{3})\)/);
+  return match ? Number(match[1]) : undefined;
+}
+
+/**
+ * The four order / authorization mutations differ only in endpoint, success
+ * status, and which API-client call they make (authorize also returns an id).
+ * Offline each one mutates the stored order and fires its webhook, so a
+ * success refreshes the dashboard; a failure recovers the HTTP status from the
+ * error string ("Capture failed (422): …") so the UI can tell a
+ * business-validation 422 apart from other failures.
+ */
+async function sandboxOrderMutation(
+  endpoint: string,
+  statusCode: number,
+  call: (
+    token: string,
+  ) => Promise<{ raw: unknown; authorizationId?: string | null }>,
 ): Promise<SandboxResult> {
-  const endpoint = `/v2/checkout/orders/${orderId}/capture`;
   try {
     const token = await getPayPalToken();
-    const { raw } = await capturePayPalOrder(token, orderId);
-    // Offline, capture mutates the stored order and fires the webhook, so
-    // refresh the dashboard to show the new COMPLETED state.
-    revalidatePath("/dashboard", "layout");
+    const { raw, authorizationId } = await call(token);
+    refreshDashboard();
     return {
       success: true,
       endpoint,
       method: "POST",
       requestBody: {},
       responseBody: raw,
-      statusCode: 201,
+      statusCode,
+      ...(authorizationId ? { meta: { authorizationId } } : {}),
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
-    // The API client throws "Capture failed (422): ..." — recover the status
-    // so the UI can distinguish a business-validation 422 from other failures.
-    const statusMatch = message.match(/\((\d{3})\)/);
     return {
       success: false,
       endpoint,
       method: "POST",
       error: message,
-      statusCode: statusMatch ? Number(statusMatch[1]) : undefined,
+      statusCode: statusFromError(message),
     };
   }
 }
 
-/** Recover an HTTP status from "X failed (nnn): ..." error strings. */
-function statusFromError(message: string): number | undefined {
-  const match = message.match(/\((\d{3})\)/);
-  return match ? Number(match[1]) : undefined;
+export async function sandboxCaptureOrder(
+  orderId: string,
+): Promise<SandboxResult> {
+  return sandboxOrderMutation(
+    `/v2/checkout/orders/${orderId}/capture`,
+    201,
+    (token) => capturePayPalOrder(token, orderId),
+  );
 }
 
 /**
@@ -129,88 +144,33 @@ function statusFromError(message: string): number | undefined {
 export async function sandboxAuthorizeOrder(
   orderId: string,
 ): Promise<SandboxResult> {
-  const endpoint = `/v2/checkout/orders/${orderId}/authorize`;
-  try {
-    const token = await getPayPalToken();
-    const { raw, authorizationId } = await authorizePayPalOrder(token, orderId);
-    revalidatePath("/dashboard", "layout");
-    return {
-      success: true,
-      endpoint,
-      method: "POST",
-      requestBody: {},
-      responseBody: raw,
-      statusCode: 201,
-      meta: authorizationId ? { authorizationId } : undefined,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return {
-      success: false,
-      endpoint,
-      method: "POST",
-      error: message,
-      statusCode: statusFromError(message),
-    };
-  }
+  return sandboxOrderMutation(
+    `/v2/checkout/orders/${orderId}/authorize`,
+    201,
+    (token) => authorizePayPalOrder(token, orderId),
+  );
 }
 
 /** Capture a previously-created authorization (moves the reserved funds). */
 export async function sandboxCaptureAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
-  const endpoint = `/v2/payments/authorizations/${authorizationId}/capture`;
-  try {
-    const token = await getPayPalToken();
-    const { raw } = await captureAuthorizationById(token, authorizationId);
-    revalidatePath("/dashboard", "layout");
-    return {
-      success: true,
-      endpoint,
-      method: "POST",
-      requestBody: {},
-      responseBody: raw,
-      statusCode: 201,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return {
-      success: false,
-      endpoint,
-      method: "POST",
-      error: message,
-      statusCode: statusFromError(message),
-    };
-  }
+  return sandboxOrderMutation(
+    `/v2/payments/authorizations/${authorizationId}/capture`,
+    201,
+    (token) => captureAuthorizationById(token, authorizationId),
+  );
 }
 
 /** Void an authorization (releases the reserved funds). */
 export async function sandboxVoidAuthorization(
   authorizationId: string,
 ): Promise<SandboxResult> {
-  const endpoint = `/v2/payments/authorizations/${authorizationId}/void`;
-  try {
-    const token = await getPayPalToken();
-    const { raw } = await voidAuthorizationById(token, authorizationId);
-    revalidatePath("/dashboard", "layout");
-    return {
-      success: true,
-      endpoint,
-      method: "POST",
-      requestBody: {},
-      responseBody: raw,
-      statusCode: 204,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return {
-      success: false,
-      endpoint,
-      method: "POST",
-      error: message,
-      statusCode: statusFromError(message),
-    };
-  }
+  return sandboxOrderMutation(
+    `/v2/payments/authorizations/${authorizationId}/void`,
+    204,
+    (token) => voidAuthorizationById(token, authorizationId),
+  );
 }
 
 // ─── Subscriptions ────────────────────────────────────────────────────────────
@@ -244,7 +204,7 @@ export async function sandboxCreateSubscription(
       givenName,
       surname,
     );
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       endpoint: "/v1/billing/subscriptions",
@@ -332,7 +292,7 @@ export async function sandboxFireMockWebhook(
   const outcome = await deliverWebhookToApp(forwardUrl, envelope);
 
   // A lifecycle transition may have changed order/subscriber state.
-  revalidatePath("/dashboard", "layout");
+  refreshDashboard();
 
   if (outcome.status === null) {
     return {

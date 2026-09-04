@@ -11,8 +11,11 @@
  *   lib/paypal.ts functions → check SQLite first → fall back to mock if empty
  */
 
-import { revalidatePath } from "next/cache";
-import { eventBus, REFRESH_UI } from "@/lib/event-bus";
+import {
+  type ActionResult,
+  fail,
+  refreshDashboard,
+} from "@/app/actions/result";
 import {
   getPayPalToken,
   fetchPayPalTransactions,
@@ -39,11 +42,7 @@ import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export interface SyncResult {
-  success: boolean;
-  error?: string;
-  counts?: SyncRunCounts;
-}
+export type SyncResult = ActionResult<{ counts?: SyncRunCounts }>;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -96,8 +95,7 @@ export async function syncAll(): Promise<SyncResult> {
   // deliveries Studio received are left alone (see seedOfflineData).
   if (forcedOfflineByEnv()) {
     await seedOfflineData();
-    revalidatePath("/dashboard", "layout");
-    eventBus.emit(REFRESH_UI);
+    refreshDashboard({ broadcast: true });
     return { success: true, counts: {} };
   }
 
@@ -107,7 +105,7 @@ export async function syncAll(): Promise<SyncResult> {
   // transient error doesn't strand the developer out of their working samples.
   const prevSource = await getDataSource();
   const escalation = liveEscalationBlocked(prevSource);
-  if (escalation) return { success: false, error: escalation };
+  if (escalation) return fail(escalation);
   await setDataSource("real");
 
   try {
@@ -155,8 +153,7 @@ export async function syncAll(): Promise<SyncResult> {
     });
 
     // Re-render all dashboard pages so they pick up the synced data
-    revalidatePath("/dashboard", "layout");
-    eventBus.emit(REFRESH_UI);
+    refreshDashboard({ broadcast: true });
 
     return { success: true, counts };
   } catch (err) {
@@ -192,8 +189,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   // No credentials → just refresh the offline samples.
   if (forcedOfflineByEnv()) {
     await seedOfflineData();
-    revalidatePath("/dashboard", "layout");
-    eventBus.emit(REFRESH_UI);
+    refreshDashboard({ broadcast: true });
     return { success: true, counts: { [type]: 0 } as SyncResult["counts"] };
   }
 
@@ -201,7 +197,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   // client resolves to PayPal, not the emulator; revert on failure.
   const prevSource = await getDataSource();
   const escalation = liveEscalationBlocked(prevSource);
-  if (escalation) return { success: false, error: escalation };
+  if (escalation) return fail(escalation);
   await setDataSource("real");
 
   try {
@@ -225,9 +221,10 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
           counts,
           kind: "sync",
         });
-        revalidatePath("/dashboard/payments");
-        revalidatePath("/dashboard");
-        eventBus.emit(REFRESH_UI);
+        refreshDashboard({
+          paths: ["/dashboard/payments", "/dashboard"],
+          broadcast: true,
+        });
         return { success: true, counts };
       }
       case "plans": {
@@ -243,9 +240,10 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
           counts: { plans: items.length },
           kind: "sync",
         });
-        revalidatePath("/dashboard/subscriptions");
-        revalidatePath("/dashboard");
-        eventBus.emit(REFRESH_UI);
+        refreshDashboard({
+          paths: ["/dashboard/subscriptions", "/dashboard"],
+          broadcast: true,
+        });
         return { success: true, counts: { plans: items.length } };
       }
       case "webhook_endpoints": {
@@ -261,8 +259,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
           counts: { webhook_endpoints: items.length },
           kind: "sync",
         });
-        revalidatePath("/dashboard/webhooks");
-        eventBus.emit(REFRESH_UI);
+        refreshDashboard({ paths: ["/dashboard/webhooks"], broadcast: true });
         return { success: true, counts: { webhook_endpoints: items.length } };
       }
       case "webhook_events": {
@@ -277,7 +274,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
           counts: { webhook_events: items.length },
           kind: "sync",
         });
-        eventBus.emit(REFRESH_UI);
+        refreshDashboard({ paths: [], broadcast: true });
         return { success: true, counts: { webhook_events: items.length } };
       }
       default:
@@ -316,8 +313,7 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
 export async function loadMockData(): Promise<void> {
   await setDataSource("mock");
   await ensureOfflineSeed();
-  revalidatePath("/dashboard", "layout");
-  eventBus.emit(REFRESH_UI);
+  refreshDashboard({ broadcast: true });
 }
 
 /**
@@ -349,8 +345,7 @@ export async function switchToSandbox(): Promise<SyncResult> {
     };
   }
   await setDataSource("real");
-  revalidatePath("/dashboard", "layout");
-  eventBus.emit(REFRESH_UI);
+  refreshDashboard({ broadcast: true });
   return { success: true };
 }
 
@@ -368,5 +363,5 @@ export async function switchToSandbox(): Promise<SyncResult> {
  */
 export async function updateSyncDays(days: number): Promise<void> {
   await setConfig("sync_days", String(parseSyncDays(days)));
-  revalidatePath("/dashboard", "layout");
+  refreshDashboard();
 }

@@ -4,11 +4,8 @@ import {
   useEffect,
   useRef,
   useState,
-  useTransition,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
   approveSubscriber,
   reviseSubscriber,
@@ -31,6 +28,7 @@ import type { SubscriptionStatus } from "@/types";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import { useOutsideClick } from "@/lib/use-outside-click";
+import { useServerAction } from "@/components/ui/use-server-action";
 
 interface PlanOption {
   id: string;
@@ -214,9 +212,8 @@ export function SubscriberActions({
   inTrial = false,
   offline,
 }: Props) {
-  const router = useRouter();
   const toast = useToast();
-  const [isPending, startTransition] = useTransition();
+  const { run: runAction, isPending } = useServerAction();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState("");
@@ -234,19 +231,16 @@ export function SubscriberActions({
 
   function requestPlanChange() {
     setChangingPlan(false);
-    startTransition(async () => {
-      const result = await reviseSubscriber(subscriptionId, selectedPlan);
-      if (!result.success) {
-        toast.error(result.error ?? "Plan change failed");
-      } else {
+    runAction(() => reviseSubscriber(subscriptionId, selectedPlan), {
+      onSuccess: (result) => {
         setApproveLink(result.approveUrl ?? null);
         // Deliberately no event name: nothing has changed yet. Revise only
         // produces BILLING.SUBSCRIPTION.UPDATED once the buyer approves.
         toast.success(
           "Plan change requested — the buyer must approve it before BILLING.SUBSCRIPTION.UPDATED fires",
         );
-      }
-      router.refresh();
+      },
+      onError: (message) => toast.error(message),
     });
   }
 
@@ -262,16 +256,12 @@ export function SubscriberActions({
     action: () => Promise<SubscriberActionResult>,
   ) {
     setConfirmingCancel(false);
-    startTransition(async () => {
-      const result = await action();
-      if (result.success) {
+    runAction(action, {
+      onSuccess: (result) =>
         toast.success(actionMessage(headline, result), {
           link: actionLink(result),
-        });
-      } else {
-        toast.error(result.error ?? "Action failed");
-      }
-      router.refresh();
+        }),
+      onError: (message) => toast.error(message),
     });
   }
 

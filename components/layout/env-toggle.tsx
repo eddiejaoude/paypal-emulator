@@ -191,7 +191,7 @@ export function EnvToggle({
             ? "Switch to Sandbox and pull your data (first sync)"
             : `Switch to ${LABEL[target]}`
         }
-        className="group w-full justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 hover:border-zinc-600 disabled:opacity-60!"
+        className="group w-full justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 hover:border-zinc-600 disabled:opacity-60"
       >
         <span className="text-xs text-zinc-400">
           {syncing

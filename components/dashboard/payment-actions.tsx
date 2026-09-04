@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   captureOrderAction,
@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/order";
 import { Button } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
+import { useServerAction } from "@/components/ui/use-server-action";
 import type { Order, PaymentStatus } from "@/types";
 
 interface Props {
@@ -52,7 +53,7 @@ export function PaymentActions({
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
-  const [isPending, startTransition] = useTransition();
+  const { run: runAction, isPending } = useServerAction();
   const [confirming, setConfirming] = useState<Confirming>(null);
   const remaining = Math.round((amount - refundedAmount) * 100) / 100;
   const [refundValue, setRefundValue] = useState("");
@@ -66,19 +67,16 @@ export function PaymentActions({
    */
   function run(headline: string, action: () => Promise<OrderActionResult>) {
     setConfirming(null);
-    startTransition(async () => {
-      const result = await action();
-      if (result.success) {
+    runAction(action, {
+      onSuccess: (result) => {
         const link = actionLink(result);
         toast.success(actionMessage(headline, result), {
           // These same buttons sit ON the payment's own page; a link back to
           // the page you are already looking at is noise.
           link: link && link.href !== pathname ? link : undefined,
         });
-      } else {
-        toast.error(result.error ?? "Action failed");
-      }
-      router.refresh();
+      },
+      onError: (message) => toast.error(message),
     });
   }
 

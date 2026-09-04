@@ -10,35 +10,30 @@
  * error is surfaced to the caller.
  */
 
-import { revalidatePath } from "next/cache";
+import { type ActionResult, refreshDashboard } from "@/app/actions/result";
 import { applyCatalog } from "@/lib/catalog/apply";
 import { saveCatalog } from "@/lib/catalog/save";
 import { catalogErrorMessage } from "@/lib/catalog/present";
 import type { AppliedChange } from "@/lib/catalog/apply";
 import type { CatalogInput } from "@/lib/catalog/schema";
 
-export interface CatalogApplyActionResult {
-  success: boolean;
+export type CatalogApplyActionResult = ActionResult<{
   applied?: AppliedChange[];
   /** True when an immutable change blocked the apply (nothing was written). */
   blocked?: boolean;
-  error?: string;
-}
+}>;
 
 export async function applyCatalogAction(): Promise<CatalogApplyActionResult> {
   try {
     const { applied, blocked } = await applyCatalog();
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true, applied, blocked };
   } catch (err) {
     return { success: false, error: catalogErrorMessage(err).message };
   }
 }
 
-export interface CatalogSaveActionResult {
-  success: boolean;
-  error?: string;
-}
+export type CatalogSaveActionResult = ActionResult;
 
 /**
  * Save edits from the dashboard form back to paypal.catalog.ts. Validates
@@ -49,7 +44,7 @@ export async function saveCatalogAction(
 ): Promise<CatalogSaveActionResult> {
   try {
     await saveCatalog(input);
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true };
   } catch (err) {
     return { success: false, error: catalogErrorMessage(err).message };

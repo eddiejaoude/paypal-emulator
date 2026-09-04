@@ -72,7 +72,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             ? "MCP endpoint is enabled — click for the connect command"
             : "Expose Studio's tools to an AI agent over MCP"
         }
-        className="font-medium disabled:opacity-70!"
+        className="font-medium disabled:opacity-70"
       >
         {enabled ? (
           <span className="relative flex h-1.5 w-1.5">
@@ -132,7 +132,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             variant="danger"
             onClick={() => flip(false)}
             disabled={isPending}
-            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50!"
+            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50"
           >
             Disable MCP endpoint
           </Button>

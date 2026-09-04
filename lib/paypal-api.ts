@@ -20,6 +20,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getApiBase, isOffline, getApprovalReturnUrls } from "@/lib/env";
+import { paypalClientId, paypalClientSecret } from "@/lib/env-flags";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -95,10 +96,8 @@ const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
  */
 export async function getPayPalToken(): Promise<string> {
   const offline = await isOffline();
-  const clientId = offline ? OFFLINE_CLIENT_ID : process.env.PAYPAL_CLIENT_ID;
-  const secret = offline
-    ? OFFLINE_CLIENT_SECRET
-    : process.env.PAYPAL_CLIENT_SECRET;
+  const clientId = offline ? OFFLINE_CLIENT_ID : paypalClientId();
+  const secret = offline ? OFFLINE_CLIENT_SECRET : paypalClientSecret();
   if (!clientId || !secret) {
     throw new Error(
       "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required to sync",

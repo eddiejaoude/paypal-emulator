@@ -5,7 +5,7 @@
  * and fire simulated webhooks, which must never mix into real data.
  */
 
-import { revalidatePath } from "next/cache";
+import { refreshDashboard } from "@/app/actions/result";
 import { isOffline } from "@/lib/env";
 import { runJourney, type JourneyRunResult } from "@/lib/emulator/journeys";
 
@@ -24,6 +24,6 @@ export async function runJourneyAction(
   }
 
   const result = await runJourney(journeyId);
-  revalidatePath("/dashboard", "layout");
+  refreshDashboard();
   return result;
 }

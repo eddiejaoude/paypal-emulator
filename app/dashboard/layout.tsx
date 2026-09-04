@@ -13,6 +13,7 @@ import {
   isOffline,
   forcedOfflineByEnv,
 } from "@/lib/env";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
@@ -266,7 +267,7 @@ export default async function DashboardLayout({
   // mode isn't pinned. Switchability is derived from forcedOfflineByEnv() —
   // the SAME rule the database-file resolver uses — so the toggle can never
   // disagree with where reads and writes actually go.
-  const forcedOfflineEnv = process.env.PAYPAL_ENVIRONMENT === "offline";
+  const forcedOfflineEnv = pinnedOfflineByEnv();
   const isLiveEnv = environment === "live";
   const envSwitchable = !forcedOfflineByEnv() && !isLiveEnv;
   const envLockReason = envSwitchable

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { simulateDispute } from "@/app/actions/dispute";
 import { Button } from "@/components/ui/button";
+import { useServerAction } from "@/components/ui/use-server-action";
 
 interface Props {
   /** COMPLETED orders eligible for a dispute. */
@@ -32,23 +32,16 @@ const REASONS = [
  * handler, exactly like the .79 magic amount does automatically.
  */
 export function SimulateDisputeForm({ orders }: Props) {
-  const router = useRouter();
   const [orderId, setOrderId] = useState(orders[0]?.id ?? "");
   const [reason, setReason] = useState(REASONS[0].value);
-  const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const { run, isPending, error } = useServerAction({
+    refresh: "success",
+    fallbackError: "Simulation failed",
+  });
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const result = await simulateDispute(orderId, reason);
-      if (!result.success) {
-        setError(result.error ?? "Simulation failed");
-        return;
-      }
-      router.refresh();
-    });
+    run(() => simulateDispute(orderId, reason));
   }
 
   if (orders.length === 0) {
