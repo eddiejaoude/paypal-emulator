@@ -16,26 +16,11 @@
  * client-side blob (components/dashboard/diagnostic-bundle.tsx).
  */
 
-import { headers } from "next/headers";
-import { isLocalHostHeader, isLocalOrigin } from "@/lib/request-origin";
+import { assertLocalRequest } from "@/app/actions/result";
 import { collectDiagnostics, type DiagnosticBundle } from "@/lib/diagnostics";
 
 export async function getDiagnosticBundle(): Promise<DiagnosticBundle> {
-  const h = await headers();
-
-  const host = h.get("host");
-  if (!host || !isLocalHostHeader(host)) {
-    throw new Error(
-      "The diagnostic bundle is only served to requests addressed to localhost.",
-    );
-  }
-
-  // Absent Origin is normal for a same-origin form POST; present-and-remote is
-  // a page on the internet trying to read this machine's diagnostics.
-  const origin = h.get("origin");
-  if (origin && !isLocalOrigin(origin)) {
-    throw new Error("The diagnostic bundle refuses cross-origin requests.");
-  }
+  await assertLocalRequest("diagnostic bundle");
 
   return collectDiagnostics();
 }
