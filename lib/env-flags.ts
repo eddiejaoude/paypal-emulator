@@ -9,10 +9,14 @@
  * a cycle. No `import "server-only"` for the same reason: state-store already
  * carries the fence, and pulling it in twice from a plain leaf buys nothing.
  *
- * This is also where Studio's `process.env` reads gather: check:docs audits the
- * README Configuration table against every `process.env.<NAME>` under lib/, so
- * keeping them here (rather than scattered across the store/client modules)
- * keeps the audit pointed at one file.
+ * NOT where every `process.env` read gathers — this file holds the flags the
+ * two "must agree" modules share, and nothing more. Direct reads also live in
+ * lib/env.ts, poller.ts:133, tunnel.ts:94, catalog/lockfile.ts:40,
+ * catalog/save.ts:26, e2e-only.ts:26 and db.ts:77, each next to the one
+ * module that cares. Nothing is lost by that: check:docs audits the README
+ * Configuration table against every `process.env.<NAME>` under lib/, app/,
+ * scripts/ and proxy.ts (scripts/check-docs.mjs), so a variable read
+ * anywhere in the app is still audited.
  */
 
 import { resolve } from "node:path";
