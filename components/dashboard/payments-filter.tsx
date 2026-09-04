@@ -54,6 +54,21 @@ export function PaymentsFilter({
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
 
+  // These three live in the URL, so the URL wins: Clear, a deep link, the
+  // browser Back button and a revalidation all arrive as new props, and the
+  // inputs have to show them or the filter chips disagree with the rows on
+  // screen. Reconciled during render — React's way of resetting state from a
+  // changed prop, without a setState-in-effect cascade. A NUL joiner because
+  // none of the three values can contain one.
+  const nextSeeded = `${initialQ}\0${initialFrom}\0${initialTo}`;
+  const [seeded, setSeeded] = useState(nextSeeded);
+  if (nextSeeded !== seeded) {
+    setSeeded(nextSeeded);
+    setQ(initialQ);
+    setFrom(initialFrom);
+    setTo(initialTo);
+  }
+
   const hasActiveFilters = !!(initialQ || initialFrom || initialTo);
 
   function apply(e: React.FormEvent) {
@@ -164,6 +179,19 @@ function SyncFilters({
   const { run, isPending, error } = useServerAction({
     fallbackError: "Saving the sync filters failed.",
   });
+
+  // Same reconciliation as the URL-backed inputs above, for the same reason:
+  // these three mirror stored settings, and a reset (or a save from another
+  // tab) revalidates the page with new ones. `saved` is left alone — it is
+  // this form's own acknowledgement of a save, not server state.
+  const nextSeeded = `${initial.status ?? ""}\0${initial.type ?? ""}\0${initial.currency ?? ""}`;
+  const [seeded, setSeeded] = useState(nextSeeded);
+  if (nextSeeded !== seeded) {
+    setSeeded(nextSeeded);
+    setStatus(initial.status ?? "");
+    setType(initial.type ?? "");
+    setCurrency(initial.currency ?? "");
+  }
 
   // Currencies PayPal could return but Studio has never stored yet — a
   // filter must be selectable BEFORE the first row in it arrives, or it can

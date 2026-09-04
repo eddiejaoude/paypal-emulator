@@ -67,6 +67,19 @@ export function CassetteSettings({
   const [deleted, setDeleted] = useState<string[]>([]);
   const { run, isPending, error } = useServerAction();
 
+  // Every one of these three is a server setting the radio group and switch
+  // only mirror: a reset, or a mode change made on another tab, revalidates
+  // this page and the controls must show what the proxy will actually do.
+  // Reconciled during render, not in an effect (`sidebar.tsx` does the same).
+  const nextSeeded = `${mode}\0${strict}\0${session ?? ""}`;
+  const [seeded, setSeeded] = useState(nextSeeded);
+  if (nextSeeded !== seeded) {
+    setSeeded(nextSeeded);
+    setCurrent(mode);
+    setStrictOn(strict);
+    setOpenSession(session);
+  }
+
   const unavailable = (candidate: CassetteMode): string | null => {
     if (candidate === "record" && offline) {
       return "Switch Studio to Sandbox to record.";

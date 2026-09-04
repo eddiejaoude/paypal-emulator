@@ -73,6 +73,18 @@ export function ChaosSettingsForm({ initial }: { initial: ChaosSettings }) {
   const [saved, setSaved] = useState<ChaosSettings>(initial);
   const { run, isPending, error } = useServerAction();
 
+  // `initial` is the stored chaos config. A reset zeroes it server-side and
+  // revalidates this page, so both the editable values and the saved baseline
+  // (which is what "Apply" being enabled is derived from) have to follow the
+  // new prop. Reconciled during render rather than in an effect.
+  const nextSeeded = `${initial.latencyMs}\0${initial.errorRate}\0${initial.rateLimitRate}\0${initial.retryAfterSeconds}`;
+  const [seeded, setSeeded] = useState(nextSeeded);
+  if (nextSeeded !== seeded) {
+    setSeeded(nextSeeded);
+    setSettings(initial);
+    setSaved(initial);
+  }
+
   const dirty =
     settings.latencyMs !== saved.latencyMs ||
     settings.errorRate !== saved.errorRate ||
