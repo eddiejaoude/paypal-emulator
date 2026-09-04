@@ -27,6 +27,9 @@ import { getActivityItems } from "@/lib/activity";
 
 type MockState = "offline" | "no-credentials" | "never-synced" | "synced";
 
+/** Accessible name of the strip's landmark, whatever state it is in. */
+const STRIP_LANDMARK = "Data source";
+
 /**
  * Thin alert strip shown on every dashboard page while the developer is
  * looking at sample/mock data.
@@ -35,6 +38,13 @@ type MockState = "offline" | "no-credentials" | "never-synced" | "synced";
  *   no-credentials — prompt to add Client ID + Secret in Settings
  *   never-synced   — credentials set, prompt to click Sync in the header
  *   synced         — real data loaded, nothing shown
+ *
+ * Each state's strip is a named landmark (#134). It sits between the header
+ * and `<main>` — deliberately, so it stays pinned above the scrolling
+ * content — which left it as the one piece of every dashboard page outside
+ * every landmark: the `region` finding axe reported on all fourteen routes.
+ * `role="region"` rather than an `<aside>`, because the e2e suite addresses
+ * the rail as `page.locator("aside")`.
  */
 function MockDataAlert({
   state,
@@ -47,7 +57,11 @@ function MockDataAlert({
 
   if (state === "offline") {
     return (
-      <div className="flex items-center gap-3 border-b border-violet-900/30 bg-violet-950/20 px-5 py-2.5">
+      <div
+        role="region"
+        aria-label={STRIP_LANDMARK}
+        className="flex items-center gap-3 border-b border-violet-900/30 bg-violet-950/20 px-5 py-2.5"
+      >
         {/* Plug icon */}
         <svg
           width="13"
@@ -101,7 +115,11 @@ function MockDataAlert({
 
   if (state === "no-credentials") {
     return (
-      <div className="flex items-center gap-3 border-b border-amber-900/30 bg-amber-950/20 px-5 py-2.5">
+      <div
+        role="region"
+        aria-label={STRIP_LANDMARK}
+        className="flex items-center gap-3 border-b border-amber-900/30 bg-amber-950/20 px-5 py-2.5"
+      >
         {/* Warning icon */}
         <svg
           width="13"
@@ -142,7 +160,11 @@ function MockDataAlert({
 
   // state === 'never-synced'
   return (
-    <div className="flex items-center gap-3 border-b border-blue-900/30 bg-blue-950/20 px-5 py-2.5">
+    <div
+      role="region"
+      aria-label={STRIP_LANDMARK}
+      className="flex items-center gap-3 border-b border-blue-900/30 bg-blue-950/20 px-5 py-2.5"
+    >
       {/* Sync icon */}
       <svg
         width="13"
