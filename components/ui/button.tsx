@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cn } from "@/lib/cn";
 
 /**
  * The button vocabulary — one class string per weight, so a developer scanning
@@ -102,10 +103,10 @@ export function buttonClass({
     variant === "link"
       ? ""
       : `${pill ? "rounded-full" : "rounded"} ${SIZES[size]}`;
-  return [BASE, box, VARIANTS[variant], className]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
+  // cn() (tailwind-merge) lets `className` override any BASE/variant utility it
+  // conflicts with — the caller's `disabled:opacity-40` beats BASE's
+  // `disabled:opacity-50` — so overrides no longer need Tailwind's `!`.
+  return cn(BASE, box, VARIANTS[variant], className);
 }
 
 export type ButtonProps = React.ComponentProps<"button"> & ButtonStyleProps;

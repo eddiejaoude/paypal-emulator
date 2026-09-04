@@ -598,7 +598,7 @@ function TunnelToggle({
             variant="danger"
             onClick={handleStop}
             disabled={isPending}
-            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50!"
+            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50"
           >
             Stop tunnel + remove webhook
           </Button>

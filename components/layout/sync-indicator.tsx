@@ -241,7 +241,7 @@ export function SyncIndicator({
                 ? "Some data types not synced or stale — click to manage"
                 : `All data synced recently · click to manage`
         }
-        className="font-medium disabled:opacity-70!"
+        className="font-medium disabled:opacity-70"
       >
         <IconRefresh
           className={syncing === "all" ? "animate-spin" : undefined}
@@ -340,7 +340,7 @@ export function SyncIndicator({
                         ? "Per-type sync is disabled in offline mode"
                         : TYPE_SUB[m.dataType]
                     }
-                    className="ml-3 flex-shrink-0 font-medium disabled:cursor-not-allowed! disabled:opacity-40!"
+                    className="ml-3 flex-shrink-0 font-medium disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {isSyncingThis ? "…" : "Sync"}
                   </Button>

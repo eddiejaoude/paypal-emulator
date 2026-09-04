@@ -93,7 +93,7 @@ export function CatalogApply({ status, mode }: Props) {
             ? "Resolve the immutable change first — a revision flow arrives in a later phase"
             : `Create/update products and plans in ${target}`
         }
-        className="font-medium disabled:cursor-not-allowed!"
+        className="font-medium disabled:cursor-not-allowed"
       >
         {isPending ? "Applying…" : catalogApplyLabel(mode)}
       </Button>

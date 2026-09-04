@@ -173,7 +173,7 @@ export function CatalogEditor({ catalog }: Props) {
                       : "Remove this product"
                   }
                   onClick={() => removeProduct(productKey)}
-                  className="disabled:cursor-not-allowed!"
+                  className="disabled:cursor-not-allowed"
                 >
                   Remove
                 </Button>
@@ -434,7 +434,7 @@ export function CatalogEditor({ catalog }: Props) {
                         delete prices[cur];
                         setPlan(planKey, { ...plan, prices });
                       }}
-                      className="disabled:cursor-not-allowed!"
+                      className="disabled:cursor-not-allowed"
                     >
                       ×
                     </Button>
@@ -540,7 +540,7 @@ export function CatalogEditor({ catalog }: Props) {
               size="sm"
               onClick={save}
               disabled={!dirty || isPending}
-              className="font-medium disabled:cursor-not-allowed!"
+              className="font-medium disabled:cursor-not-allowed"
             >
               {isPending ? "Saving…" : "Save"}
             </Button>
@@ -610,7 +610,7 @@ function AddEntry({
           disabled={disabled || !key.trim()}
           title={disabled ? disabledReason : undefined}
           onClick={add}
-          className="disabled:cursor-not-allowed!"
+          className="disabled:cursor-not-allowed"
         >
           {buttonLabel}
         </Button>
@@ -651,7 +651,7 @@ function AddCurrency({
           if (sel) onAdd(sel);
           setSel("");
         }}
-        className="disabled:cursor-not-allowed!"
+        className="disabled:cursor-not-allowed"
       >
         Add
       </Button>

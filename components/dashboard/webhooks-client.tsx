@@ -911,7 +911,7 @@ function EndpointCard({ endpoint, isActive, onDelete }: EndpointCardProps) {
             aria-label={`Delete webhook endpoint ${endpoint.url} from PayPal`}
             // Quiet until hover, then unmistakably destructive: `!` because
             // this hover colour must beat the ghost variant's own.
-            className="shrink-0 rounded p-1.5 hover:bg-red-950 hover:text-red-400!"
+            className="shrink-0 rounded p-1.5 hover:bg-red-950 hover:text-red-400"
           >
             <IconTrash />
           </Button>
