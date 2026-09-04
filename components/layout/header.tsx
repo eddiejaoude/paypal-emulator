@@ -13,6 +13,7 @@ import { SyncIndicator } from "@/components/layout/sync-indicator";
 import { McpToggle } from "@/components/layout/mcp-toggle";
 import { NavDrawerTrigger } from "@/components/layout/nav-drawer";
 import { useOutsideClick } from "@/lib/use-outside-click";
+import { useCommandShortcut } from "@/lib/use-command-shortcut";
 import type { TunnelState } from "@/types";
 import { getTunnelStatus, startTunnel, stopTunnel } from "@/app/actions/tunnel";
 import {
@@ -853,6 +854,12 @@ export function Header({
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const toggleSearch = useCallback(() => setSearchOpen((o) => !o), []);
+
+  // ⌘K / Ctrl+K. The hook owns the listener and reports it live, and the
+  // trigger below publishes that as `data-hydrated` — the point from which
+  // both ways in actually work (#135).
+  const shortcutLive = useCommandShortcut(toggleSearch);
 
   // SSE — re-render server components whenever a webhook or UI refresh signal
   // arrives. Debounced: one PayPal action often delivers several events in a
@@ -875,18 +882,6 @@ export function Header({
       es.close();
     };
   }, [router]);
-
-  // Cmd+K / Ctrl+K
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        setSearchOpen((o) => !o);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   return (
     <>
@@ -916,6 +911,7 @@ export function Header({
           <Button
             variant="ghost"
             size="none"
+            data-hydrated={shortcutLive ? "true" : "false"}
             onClick={openSearch}
             className="h-11 gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs hover:border-zinc-700 md:h-auto md:py-1.5"
           >
