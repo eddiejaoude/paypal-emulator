@@ -1,4 +1,10 @@
-npm run format:check
-npm run lint
+# prettier + eslint --fix on the staged files only, and re-staged by
+# lint-staged (config in package.json). Whole-tree format:check/lint on every
+# commit cost seconds and reported files the commit never touched.
+npx lint-staged
+
+# These two cannot be narrowed to staged files: tsc type-checks the program,
+# not a file list (a staged edit breaks its *importers*), and the unit suite is
+# a couple of seconds. CI runs both again over the tree.
 npm run typecheck
 npm run test:unit

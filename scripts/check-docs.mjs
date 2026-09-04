@@ -103,6 +103,8 @@ const ALLOWLIST = {
     NO_COLOR:
       "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
+    GITHUB_ACTIONS:
+      "GitHub Actions runner variable (audit gate — switches warnings to ::warning:: annotations).",
     GITHUB_BASE_REF: "GitHub Actions runner variable (coverage patch gate).",
     GITHUB_EVENT_NAME: "GitHub Actions runner variable (coverage gate).",
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
