@@ -178,6 +178,27 @@ export const FEATURES: Feature[] = [
     area: "Subscriptions & billing",
   },
   {
+    title: "Dunning: outstanding balance and capture",
+    summary:
+      "A failed cycle leaves an outstanding balance on the subscription, and POST /v1/billing/subscriptions/{id}/capture collects it — fully or partially — answering 202 and delivering the money as PAYMENT.SALE.COMPLETED, with PayPal's own refusals for nothing owed, the wrong currency, or too much.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
+    title: "Subscription transactions, with fees",
+    summary:
+      "GET /v1/billing/subscriptions/{id}/transactions lists every recorded renewal with its amount_with_breakdown — gross, PayPal's fee and the net that landed — and reports a refunded cycle as REFUNDED; start_time and end_time are required, exactly like production.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
+    title: "Refunded and reversed renewals",
+    summary:
+      "PAYMENT.SALE.REFUNDED and PAYMENT.SALE.REVERSED fire from the subscriber row, each carrying the v1 refund of the sale whose only id is sale_id — so a handler must resolve the sale, as production forces it to.",
+    href: "/docs/subscriptions",
+    area: "Subscriptions & billing",
+  },
+  {
     title: "Trial cycles",
     summary:
       "Plans with a no-payment trial activate without a sale, and End trial converts them onto the paid cycle so the first real charge is testable.",

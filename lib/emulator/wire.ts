@@ -702,6 +702,89 @@ export function buildSale(input: SaleInput): Record<string, unknown> {
   };
 }
 
+/**
+ * The id of one subscription payment: the subscription's suffix plus which
+ * cycle it paid for (I-ABC → SALE-ABC-1, SALE-ABC-2, …).
+ *
+ * Derived, like every other emulator id, so the sale in a renewal's webhook,
+ * the sale listed by `GET …/transactions`, and the `sale_id` a refund of it
+ * names are the same string — and so the subscription behind a sale is
+ * recoverable from the id alone. Real PayPal mints a fresh opaque id per
+ * sale; what matters for an integration is that each cycle has its OWN id,
+ * which this gives.
+ */
+export function saleIdFor(subscriptionId: string, sequence: number): string {
+  const suffix = subscriptionId.startsWith("I-")
+    ? subscriptionId.slice(2)
+    : subscriptionId;
+  return `SALE-${suffix}-${sequence}`;
+}
+
+/** The subscription a derived sale id belongs to, or null. */
+export function subscriptionIdForSale(saleId: string): string | null {
+  const match = /^SALE-([A-Z0-9]+)-\d+$/.exec(saleId);
+  return match ? `I-${match[1]}` : null;
+}
+
+export interface SaleRefundInput {
+  refundId: string;
+  /** The sale being reversed. */
+  saleId: string;
+  amount: number;
+  currency: string;
+  /** PayPal's free-text reason; omitted when there is none. */
+  reason?: string;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * A Payments v1 refund — the `resource` of PAYMENT.SALE.REFUNDED and of
+ * PAYMENT.SALE.REVERSED, the two ways money goes back out of a subscription.
+ *
+ * Field set: the response of `POST /v1/payments/sale/{sale_id}/refund`
+ * (https://developer.paypal.com/api/deprecated/payments/v1/sale-refund/),
+ * which PayPal's own webhook reference names as the resource for both events
+ * (https://developer.paypal.com/api/rest/webhooks/event-names/). v1 money
+ * again: `total` + `currency`. The only tie back to the subscription is
+ * `sale_id` — exactly like production, so a handler has to resolve the sale,
+ * and cannot get away with reading a subscription id that real PayPal never
+ * sends. No `links`, for the same reason buildSale has none.
+ */
+export function buildSaleRefund(
+  input: SaleRefundInput,
+): Record<string, unknown> {
+  const {
+    refundId,
+    saleId,
+    amount,
+    currency,
+    reason,
+    createTime,
+    updateTime = createTime,
+  } = input;
+
+  return {
+    id: refundId,
+    state: "completed",
+    amount: { total: amount.toFixed(2), currency },
+    ...(reason ? { reason } : {}),
+    sale_id: saleId,
+    create_time: createTime,
+    update_time: updateTime,
+  };
+}
+
+/**
+ * The id of one refund of a subscription payment: the sale's id plus the
+ * running total refunded from it, in minor units (SALE-ABC-1 → REF-ABC-1-2900).
+ * Same rule as refundIdFor for captures — two partial refunds of one sale get
+ * two ids, so a handler de-duplicating on `resource.id` sees two events.
+ */
+export function saleRefundIdFor(saleId: string, refundedAfter: number): string {
+  return `REF-${saleId.replace(/^SALE-/, "")}-${Math.round(refundedAfter * 100)}`;
+}
+
 // ─── Subscriptions v1 ────────────────────────────────────────────────────────
 
 /** PayPal's three lifecycle endpoints, in the order a subscription meets them. */
@@ -745,6 +828,24 @@ export interface SubscriptionInput {
   nextBillingTime?: string;
   /** Retries PayPal has already burned on this subscription. */
   failedPaymentsCount?: number;
+  /**
+   * Why the subscription is in this status — PayPal's `status_change_note`,
+   * the `reason` the suspend or cancel carried.
+   */
+  statusChangeNote?: string;
+  /** Unpaid balance a failed cycle left behind; 0 when paid up. */
+  outstandingBalance?: number;
+  /**
+   * The values a PATCH overrode. Each is echoed exactly where PayPal reports
+   * it: `quantity` and `shipping_amount` and `custom_id` on the subscription,
+   * `shipping_address` inside `subscriber`.
+   */
+  overrides?: {
+    quantity?: string;
+    shippingAmount?: number;
+    customId?: string;
+    shippingAddress?: Record<string, unknown>;
+  };
 }
 
 /**
@@ -776,6 +877,9 @@ export function buildSubscription(
     startTime = createTime,
     nextBillingTime,
     failedPaymentsCount = 0,
+    statusChangeNote,
+    outstandingBalance = 0,
+    overrides = {},
   } = input;
   const statusUpdateTime = input.statusUpdateTime ?? updateTime;
   const href = `${getMockPublicUrl()}/v1/billing/subscriptions/${id}`;
@@ -798,16 +902,29 @@ export function buildSubscription(
     // The emulator never overrides plan pricing per subscription.
     plan_overridden: false,
     status,
+    // Only present when something explained the status: PayPal omits the
+    // note rather than sending an empty one.
+    ...(statusChangeNote ? { status_change_note: statusChangeNote } : {}),
     status_update_time: statusUpdateTime,
     start_time: startTime,
-    quantity: "1",
+    // A patched quantity replaces the default of one unit.
+    quantity: overrides.quantity ?? "1",
+    ...(overrides.shippingAmount === undefined
+      ? {}
+      : { shipping_amount: money(overrides.shippingAmount, currency) }),
+    ...(overrides.customId ? { custom_id: overrides.customId } : {}),
     subscriber: {
       email_address: email,
       name: { given_name: "Test", surname: "Subscriber" },
       payer_id: payerIdFor(email),
+      // Stored exactly as the patch delivered it — PayPal's shipping_detail
+      // object, which the emulator echoes and never reads inside.
+      ...(overrides.shippingAddress
+        ? { shipping_address: overrides.shippingAddress }
+        : {}),
     },
     billing_info: {
-      outstanding_balance: money(0, currency),
+      outstanding_balance: money(outstandingBalance, currency),
       failed_payments_count: failedPaymentsCount,
       ...(nextBillingTime ? { next_billing_time: nextBillingTime } : {}),
       last_payment: { amount: money(amount, currency), time: statusUpdateTime },
@@ -815,6 +932,84 @@ export function buildSubscription(
     create_time: createTime,
     update_time: updateTime,
     links,
+  };
+}
+
+/** PayPal's transaction `status` for one subscription payment. */
+export type SubscriptionTransactionStatus =
+  | "COMPLETED"
+  | "PARTIALLY_REFUNDED"
+  | "REFUNDED";
+
+export interface SubscriptionTransactionInput {
+  /** The sale's id — what a refund of it names in `sale_id`. */
+  saleId: string;
+  status: SubscriptionTransactionStatus;
+  amount: number;
+  currency: string;
+  payerEmail: string;
+  time: string;
+}
+
+/**
+ * One entry of `GET /v1/billing/subscriptions/{id}/transactions`.
+ *
+ * Field set: the `transaction` schema of Subscriptions v1
+ * (https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_transactions).
+ * `amount_with_breakdown` is the documented home of the money — gross, the
+ * PayPal fee, and the net the merchant keeps — and it is the reason this
+ * endpoint is worth having offline: it is where a reconciliation job reads
+ * fees from. The fee comes from the ONE fee function the captures use
+ * (paypalFee), so a subscription's fee and an order's cannot disagree.
+ */
+export function buildSubscriptionTransaction(
+  input: SubscriptionTransactionInput,
+): Record<string, unknown> {
+  const { saleId, status, amount, currency, payerEmail, time } = input;
+  const fee = paypalFee(amount);
+
+  return {
+    status,
+    id: saleId,
+    amount_with_breakdown: {
+      gross_amount: money(amount, currency),
+      fee_amount: money(fee, currency),
+      net_amount: money(Math.round((amount - fee) * 100) / 100, currency),
+    },
+    payer_name: { given_name: "Test", surname: "Subscriber" },
+    payer_email: payerEmail,
+    time,
+  };
+}
+
+/**
+ * The `transactions_list` body of `GET …/transactions`: the page, its totals
+ * and the self link that reproduces it. One page always — the emulator's
+ * subscription histories are cycles long, not pages long, and PayPal's own
+ * response reports `total_pages: 1` in exactly that case.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_transactions
+ */
+export function buildSubscriptionTransactions(input: {
+  subscriptionId: string;
+  transactions: Array<Record<string, unknown>>;
+  startTime: string;
+  endTime: string;
+}): Record<string, unknown> {
+  const { subscriptionId, transactions, startTime, endTime } = input;
+  const query = new URLSearchParams({
+    start_time: startTime,
+    end_time: endTime,
+  });
+
+  return {
+    transactions,
+    total_items: transactions.length,
+    total_pages: transactions.length === 0 ? 0 : 1,
+    links: [
+      selfLink(
+        `${getMockPublicUrl()}/v1/billing/subscriptions/${subscriptionId}/transactions?${query}`,
+      ),
+    ],
   };
 }
 
@@ -1077,8 +1272,17 @@ export interface WebhookEnvelope {
  * components.callbacks — every example there). Nothing documents a version for
  * the v1 resources (subscription, sale, dispute) or for checkout-order, so the
  * emulator omits the field there rather than inventing one.
+ *
+ * The event type is part of the answer, not decoration: "refund" names TWO
+ * resources. PAYMENT.CAPTURE.REFUNDED carries the Payments v2 refund (2.0);
+ * PAYMENT.SALE.REFUNDED and PAYMENT.SALE.REVERSED carry the v1 refund of a
+ * sale, which PayPal versions no more than it versions the sale itself.
  */
-export function resourceVersionFor(resourceType: string): string | undefined {
+export function resourceVersionFor(
+  resourceType: string,
+  eventType: string,
+): string | undefined {
+  if (eventType.startsWith("PAYMENT.SALE.")) return undefined;
   return resourceType === "capture" ||
     resourceType === "refund" ||
     resourceType === "authorization"
@@ -1108,7 +1312,7 @@ export function buildEventEnvelope(input: EventEnvelopeInput): WebhookEnvelope {
   const { eventId, eventType, resourceType, resource, createTime, summary } =
     input;
   const href = `${getMockPublicUrl()}/v1/notifications/webhooks-events/${eventId}`;
-  const resourceVersion = resourceVersionFor(resourceType);
+  const resourceVersion = resourceVersionFor(resourceType, eventType);
 
   return {
     id: eventId,

@@ -15,9 +15,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as EventsModule from "@/lib/emulator/events";
 import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as SalesModule from "@/lib/emulator/sales";
 import type * as SignatureModule from "@/lib/emulator/signature";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import type * as WireModule from "@/lib/emulator/wire";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { WEBHOOK_EVENTS } from "@/types";
 
 tempDataDir("subs", {
   environment: "offline",
@@ -28,6 +31,8 @@ let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
 let events: typeof EventsModule;
 let signature: typeof SignatureModule;
+let sales: typeof SalesModule;
+let wire: typeof WireModule;
 let token: string;
 
 beforeAll(async () => {
@@ -35,6 +40,8 @@ beforeAll(async () => {
   store = await import("@/lib/sync-store");
   events = await import("@/lib/emulator/events");
   signature = await import("@/lib/emulator/signature");
+  sales = await import("@/lib/emulator/sales");
+  wire = await import("@/lib/emulator/wire");
   const { issueToken } = await import("@/lib/emulator/auth");
   token = issueToken().accessToken;
 });
@@ -114,6 +121,22 @@ function lifecycleAction(
   payload: Record<string, unknown> = { reason: "test" },
 ): Promise<EmulatorResponse> {
   return call("POST", ["v1", "billing", "subscriptions", id, action], payload);
+}
+
+/**
+ * The transaction list over a window wide enough to hold anything a test
+ * just created — both parameters are required, so every call passes them.
+ */
+function transactions(id: string): Promise<EmulatorResponse> {
+  return call(
+    "GET",
+    ["v1", "billing", "subscriptions", id, "transactions"],
+    {},
+    new URLSearchParams({
+      start_time: "2020-01-01T00:00:00Z",
+      end_time: "2099-12-31T23:59:59Z",
+    }),
+  );
 }
 
 // ─── Subscriptions ───────────────────────────────────────────────────────────
@@ -369,6 +392,482 @@ describe("subscription lifecycle actions", () => {
   it("404s a lifecycle action on an unknown subscription", async () => {
     const res = await lifecycleAction("I-GHOST", "cancel");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("the reason a lifecycle action carried", () => {
+  it("is stored, reported as status_change_note, and cleared by activate", async () => {
+    const planId = await createPlan();
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    expect(
+      (await lifecycleAction(id, "suspend", { reason: "Card expired" })).status,
+    ).toBe(204);
+    expect((await store.getSubscriberById(id))?.statusReason).toBe(
+      "Card expired",
+    );
+    // The GET reports it where PayPal does — a status alone never says why.
+    const suspended = body(
+      await call("GET", ["v1", "billing", "subscriptions", id]),
+    );
+    expect(suspended.status_change_note).toBe("Card expired");
+
+    // Activate takes no reason, so the note that explained the suspension
+    // must not survive it.
+    expect(
+      (await call("POST", ["v1", "billing", "subscriptions", id, "activate"]))
+        .status,
+    ).toBe(204);
+    expect((await store.getSubscriberById(id))?.statusReason).toBeUndefined();
+    expect(
+      body(await call("GET", ["v1", "billing", "subscriptions", id]))
+        .status_change_note,
+    ).toBeUndefined();
+  });
+
+  it("travels in the webhook, not just the row", async () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
+      {
+        id: "I-REASON",
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+        statusReason: "Customer asked to stop",
+      },
+    );
+    expect(payload.status).toBe("CANCELLED");
+    expect(payload.status_change_note).toBe("Customer asked to stop");
+  });
+});
+
+describe("POST /v1/billing/subscriptions/{id}/capture", () => {
+  /** An ACTIVE subscription whose last cycle failed, so it owes money. */
+  async function subscriptionOwing(amount: number): Promise<string> {
+    const planId = await createPlan({}, amount.toFixed(2));
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+    await store.setSubscriberOutstandingBalance(id, amount);
+    return id;
+  }
+
+  function capture(
+    id: string,
+    payload: Record<string, unknown>,
+  ): Promise<EmulatorResponse> {
+    return call(
+      "POST",
+      ["v1", "billing", "subscriptions", id, "capture"],
+      payload,
+    );
+  }
+
+  const CHARGE = {
+    note: "Charging the balance the failed cycle left",
+    capture_type: "OUTSTANDING_BALANCE",
+    amount: { currency_code: "USD", value: "29.00" },
+  };
+
+  it("charges the outstanding balance: 202, balance reduced, sale delivered", async () => {
+    const id = await subscriptionOwing(29);
+    const res = await capture(id, CHARGE);
+    expect(res.status).toBe(202);
+    // 202 Accepted with no body, exactly like production.
+    expect(res.body).toBeNull();
+    // Nothing owed any more, so the row carries no balance at all.
+    expect(
+      (await store.getSubscriberById(id))?.outstandingBalance,
+    ).toBeUndefined();
+
+    // The money arrives the way every subscription payment does: a v1 sale
+    // naming the subscription in billing_agreement_id.
+    const recorded = await sales.recordedSales(id);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].amount).toBe(29);
+
+    // …and it is what the transaction list now reports.
+    const listed = body(await transactions(id));
+    expect(listed.total_items).toBe(1);
+  });
+
+  it("takes a partial payment of the balance", async () => {
+    const id = await subscriptionOwing(29);
+    const res = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: "9.00" },
+    });
+    expect(res.status).toBe(202);
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(20);
+    // The GET reports what is still owed.
+    expect(
+      (
+        body(await call("GET", ["v1", "billing", "subscriptions", id]))
+          .billing_info as Record<string, unknown>
+      ).outstanding_balance,
+    ).toEqual({ currency_code: "USD", value: "20.00" });
+  });
+
+  it("requires note, capture_type and amount", async () => {
+    const id = await subscriptionOwing(29);
+    const missing = await capture(id, {});
+    expect(missing.status).toBe(400);
+    // Every missing field, not just the first — PayPal reports them together
+    // so one round trip tells the caller everything to fix.
+    expect(details(missing).map((d) => d.field)).toEqual([
+      "/note",
+      "/capture_type",
+      "/amount",
+      "/amount/currency_code",
+      "/amount/value",
+    ]);
+    expect(issue(missing)).toBe("MISSING_REQUIRED_PARAMETER");
+
+    // OUTSTANDING_BALANCE is the only capture type PayPal defines.
+    const wrongType = await capture(id, {
+      ...CHARGE,
+      capture_type: "EVERYTHING",
+    });
+    expect(wrongType.status).toBe(400);
+    expect(details(wrongType)[0]).toMatchObject({
+      field: "/capture_type",
+      issue: "INVALID_PARAMETER_VALUE",
+    });
+
+    const badValue = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: "29.000" },
+    });
+    expect(badValue.status).toBe(400);
+    expect(details(badValue)[0]).toMatchObject({
+      field: "/amount/value",
+      issue: "INVALID_PARAMETER_SYNTAX",
+    });
+  });
+
+  it("refuses a capture with nothing owed, the wrong currency, or too much", async () => {
+    const paidUp = await createSubscription(await createPlan());
+    expect((await approve(paidUp)).status).toBe(200);
+    const zero = await capture(paidUp, CHARGE);
+    expect(zero.status).toBe(422);
+    expect(issue(zero)).toBe("ZERO_OUTSTANDING_BALANCE");
+
+    const owing = await subscriptionOwing(29);
+    const mismatch = await capture(owing, {
+      ...CHARGE,
+      amount: { currency_code: "EUR", value: "29.00" },
+    });
+    expect(mismatch.status).toBe(422);
+    expect(issue(mismatch)).toBe("CURRENCY_MISMATCH");
+
+    const tooMuch = await capture(owing, {
+      ...CHARGE,
+      amount: { currency_code: "USD", value: "50.00" },
+    });
+    expect(tooMuch.status).toBe(422);
+    expect(issue(tooMuch)).toBe("AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE");
+    // Nothing was charged.
+    expect((await store.getSubscriberById(owing))?.outstandingBalance).toBe(29);
+  });
+
+  it("collects from a subscription that has ended, but not one awaiting approval", async () => {
+    // PayPal's own rule: active, suspended or expired. An outstanding balance
+    // outlives the subscription — that is the whole point of it.
+    const expired = await subscriptionOwing(29);
+    await store.updateSubscriberStatus(expired, "EXPIRED");
+    expect((await capture(expired, CHARGE)).status).toBe(202);
+
+    const pending = await createSubscription(await createPlan());
+    const res = await capture(pending, CHARGE);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
+    expect(details(res)[0].description).toContain("APPROVAL_PENDING");
+  });
+
+  it("404s an unknown subscription", async () => {
+    expect((await capture("I-GHOST", CHARGE)).status).toBe(404);
+  });
+});
+
+describe("GET /v1/billing/subscriptions/{id}/transactions", () => {
+  it("lists every recorded sale with its fee breakdown", async () => {
+    const planId = await createPlan({}, "29.00");
+    const id = await createSubscription(planId);
+    expect((await approve(id)).status).toBe(200);
+
+    // Two renewals, each its own sale — the stream a handler accumulates.
+    for (const sequence of [1, 2]) {
+      await events.emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+        id,
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+        saleSequence: sequence,
+      });
+    }
+
+    const listed = body(await transactions(id));
+    expect(listed.total_items).toBe(2);
+    expect(listed.total_pages).toBe(1);
+    const rows = listed.transactions as Array<Record<string, unknown>>;
+    expect(rows.map((r) => r.id)).toEqual([
+      wire.saleIdFor(id, 1),
+      wire.saleIdFor(id, 2),
+    ]);
+    expect(rows[0]).toMatchObject({
+      status: "COMPLETED",
+      payer_email: "subscriber@example.com",
+    });
+    // Gross, PayPal's fee, and the net that lands — what reconciliation reads.
+    expect(rows[0].amount_with_breakdown).toEqual({
+      gross_amount: { currency_code: "USD", value: "29.00" },
+      fee_amount: {
+        currency_code: "USD",
+        value: wire.paypalFee(29).toFixed(2),
+      },
+      net_amount: {
+        currency_code: "USD",
+        value: (29 - wire.paypalFee(29)).toFixed(2),
+      },
+    });
+  });
+
+  it("reports a refunded sale as REFUNDED and a part-refunded one as PARTIALLY_REFUNDED", async () => {
+    const id = await createSubscription(await createPlan({}, "29.00"));
+    expect((await approve(id)).status).toBe(200);
+    for (const sequence of [1, 2]) {
+      await events.emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+        id,
+        type: "subscription",
+        amount: 29,
+        currency: "USD",
+        saleSequence: sequence,
+      });
+    }
+
+    await events.emitWebhook(WEBHOOK_EVENTS.SALE_REFUNDED, {
+      id,
+      type: "subscription",
+      amount: 29,
+      currency: "USD",
+      saleId: wire.saleIdFor(id, 1),
+    });
+    await events.emitWebhook(WEBHOOK_EVENTS.SALE_REVERSED, {
+      id,
+      type: "subscription",
+      amount: 29,
+      currency: "USD",
+      saleId: wire.saleIdFor(id, 2),
+      refundAmount: 9,
+      refundedTotal: 9,
+    });
+
+    const rows = (body(await transactions(id)).transactions ?? []) as Array<
+      Record<string, unknown>
+    >;
+    expect(rows.map((r) => [r.id, r.status])).toEqual([
+      [wire.saleIdFor(id, 1), "REFUNDED"],
+      [wire.saleIdFor(id, 2), "PARTIALLY_REFUNDED"],
+    ]);
+  });
+
+  it("requires start_time and end_time, both RFC-3339", async () => {
+    const id = await createSubscription(await createPlan());
+    const missing = await call("GET", [
+      "v1",
+      "billing",
+      "subscriptions",
+      id,
+      "transactions",
+    ]);
+    expect(missing.status).toBe(400);
+    expect(details(missing).map((d) => d.field)).toEqual([
+      "start_time",
+      "end_time",
+    ]);
+
+    // A bare date is the commonest way to 400 this endpoint.
+    const bareDate = await call(
+      "GET",
+      ["v1", "billing", "subscriptions", id, "transactions"],
+      {},
+      new URLSearchParams({
+        start_time: "2026-01-01",
+        end_time: "2026-12-31T00:00:00Z",
+      }),
+    );
+    expect(bareDate.status).toBe(400);
+    expect(details(bareDate)[0]).toMatchObject({
+      field: "start_time",
+      issue: "INVALID_PARAMETER_SYNTAX",
+    });
+  });
+
+  it("honours the window and 404s an unknown subscription", async () => {
+    const id = await createSubscription(await createPlan({}, "29.00"));
+    expect((await approve(id)).status).toBe(200);
+    await events.emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+      id,
+      type: "subscription",
+      amount: 29,
+      currency: "USD",
+      saleSequence: 1,
+    });
+
+    const before = body(
+      await call(
+        "GET",
+        ["v1", "billing", "subscriptions", id, "transactions"],
+        {},
+        new URLSearchParams({
+          start_time: "2020-01-01T00:00:00Z",
+          end_time: "2020-12-31T23:59:59Z",
+        }),
+      ),
+    );
+    expect(before.total_items).toBe(0);
+    expect(before.total_pages).toBe(0);
+
+    expect((await transactions("I-GHOST")).status).toBe(404);
+  });
+});
+
+describe("PATCH /v1/billing/subscriptions/{id}", () => {
+  function patch(id: string, operations: unknown): Promise<EmulatorResponse> {
+    return call(
+      "PATCH",
+      ["v1", "billing", "subscriptions", id],
+      operations as Record<string, unknown>,
+    );
+  }
+
+  const ADDRESS = {
+    name: { full_name: "Test Subscriber" },
+    address: {
+      address_line_1: "1 Studio Way",
+      admin_area_2: "London",
+      postal_code: "EC1A 1AA",
+      country_code: "GB",
+    },
+  };
+
+  async function activeSubscription(): Promise<string> {
+    const id = await createSubscription(await createPlan({}, "29.00"));
+    expect((await approve(id)).status).toBe(200);
+    return id;
+  }
+
+  it("overrides quantity, shipping, custom_id and the shipping address", async () => {
+    const id = await activeSubscription();
+    const res = await patch(id, [
+      { op: "replace", path: "/quantity", value: "3" },
+      {
+        op: "add",
+        path: "/shipping_amount",
+        value: { currency_code: "USD", value: "4.50" },
+      },
+      { op: "add", path: "/custom_id", value: "TEAM-42" },
+      { op: "add", path: "/subscriber/shipping_address", value: ADDRESS },
+    ]);
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+
+    // Every patched value is what the GET now reports.
+    const patched = body(
+      await call("GET", ["v1", "billing", "subscriptions", id]),
+    );
+    expect(patched.quantity).toBe("3");
+    expect(patched.shipping_amount).toEqual({
+      currency_code: "USD",
+      value: "4.50",
+    });
+    expect(patched.custom_id).toBe("TEAM-42");
+    expect(
+      (patched.subscriber as Record<string, unknown>).shipping_address,
+    ).toEqual(ADDRESS);
+
+    // A second patch changes one field and leaves the rest alone.
+    expect(
+      (await patch(id, [{ op: "replace", path: "/quantity", value: "1" }]))
+        .status,
+    ).toBe(204);
+    const again = body(
+      await call("GET", ["v1", "billing", "subscriptions", id]),
+    );
+    expect(again.quantity).toBe("1");
+    expect(again.custom_id).toBe("TEAM-42");
+  });
+
+  it("refuses an empty patch, an unpatchable path and a disallowed op", async () => {
+    const id = await activeSubscription();
+    expect((await patch(id, [])).status).toBe(422);
+
+    const badPath = await patch(id, [
+      { op: "replace", path: "/plan_id", value: "P-OTHER" },
+    ]);
+    expect(badPath.status).toBe(422);
+    expect(issue(badPath)).toBe("INVALID_PATCH_PATH");
+
+    // PayPal documents replace only on /quantity — a subscription always has
+    // one.
+    const badOp = await patch(id, [
+      { op: "add", path: "/quantity", value: "2" },
+    ]);
+    expect(badOp.status).toBe(422);
+    expect(issue(badOp)).toBe("INVALID_PARAMETER_VALUE");
+  });
+
+  it("validates each patched value", async () => {
+    const id = await activeSubscription();
+    for (const [operation, expected] of [
+      [
+        { op: "replace", path: "/quantity", value: "0" },
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        {
+          op: "add",
+          path: "/shipping_amount",
+          value: { currency_code: "EUR", value: "4.50" },
+        },
+        "CURRENCY_MISMATCH",
+      ],
+      [{ op: "add", path: "/custom_id", value: "" }, "INVALID_PARAMETER_VALUE"],
+      [
+        {
+          op: "add",
+          path: "/subscriber/shipping_address",
+          value: { address: { address_line_1: "1 Studio Way" } },
+        },
+        "INVALID_PARAMETER_VALUE",
+      ],
+    ] as const) {
+      const res = await patch(id, [operation]);
+      expect(res.status, JSON.stringify(operation)).toBe(422);
+      expect(issue(res), JSON.stringify(operation)).toBe(expected);
+    }
+    // Nothing was stored by any of the refusals.
+    expect((await store.getSubscriberById(id))?.overrides).toBeUndefined();
+  });
+
+  it("patches an ACTIVE or SUSPENDED subscription only", async () => {
+    const id = await activeSubscription();
+    expect((await lifecycleAction(id, "suspend")).status).toBe(204);
+    expect(
+      (await patch(id, [{ op: "add", path: "/custom_id", value: "X" }])).status,
+    ).toBe(204);
+
+    expect((await lifecycleAction(id, "cancel")).status).toBe(204);
+    const cancelled = await patch(id, [
+      { op: "add", path: "/custom_id", value: "Y" },
+    ]);
+    expect(cancelled.status).toBe(422);
+    expect(issue(cancelled)).toBe("SUBSCRIPTION_STATUS_INVALID");
+
+    expect(
+      (await patch("I-GHOST", [{ op: "add", path: "/custom_id", value: "Z" }]))
+        .status,
+    ).toBe(404);
   });
 });
 
