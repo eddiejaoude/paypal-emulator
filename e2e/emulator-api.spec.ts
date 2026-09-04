@@ -696,3 +696,183 @@ test.describe("PayPal API emulator — request validation", () => {
     expect(body.links?.[0].rel).toBe("information_link");
   });
 });
+
+/**
+ * `amount.breakdown` / `items[]` validation and `PATCH` — the two halves of
+ * issue #43, driven over real HTTP because the patch body is a JSON array and
+ * the answer is a bodyless 204, neither of which the in-process handler tests
+ * exercise through the route.
+ * https://developer.paypal.com/api/orders/v2/error-messages
+ */
+test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
+  /** The unit's address in every patch path, as PayPal writes it. */
+  const AT = "/purchase_units/@reference_id=='default'";
+
+  const usd = (value: string) => ({ currency_code: "USD", value });
+
+  test("a breakdown that does not sum is 422 AMOUNT_MISMATCH", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            amount: {
+              ...usd("100.00"),
+              breakdown: {
+                item_total: usd("80.00"),
+                shipping: usd("5.00"),
+              },
+            },
+          },
+        ],
+      },
+    });
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as ErrorBody;
+    expect(body.name).toBe("UNPROCESSABLE_ENTITY");
+    expect(body.details?.[0]).toMatchObject({
+      field: `${AT}/amount/value`,
+      location: "body",
+      issue: "AMOUNT_MISMATCH",
+      description:
+        "Should equal item_total + tax_total + shipping + handling + " +
+        "insurance - shipping_discount - discount.",
+    });
+    expect(body.links?.[0].rel).toBe("information_link");
+  });
+
+  test("items whose lines do not add up are 422 ITEM_TOTAL_MISMATCH", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            amount: {
+              ...usd("30.00"),
+              breakdown: { item_total: usd("30.00") },
+            },
+            // 2 × 10.00 = 20.00, not 30.00.
+            items: [{ name: "Mug", unit_amount: usd("10.00"), quantity: "2" }],
+          },
+        ],
+      },
+    });
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as ErrorBody;
+    expect(body.details?.map((d) => d.issue)).toEqual(["ITEM_TOTAL_MISMATCH"]);
+  });
+
+  test("create offers the edit link, and PATCH answers 204 with no body", async ({
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "25.00" });
+    const edit = (order.links ?? []).find((l) => l.rel === "edit");
+    expect(edit?.href).toContain(`/v2/checkout/orders/${order.id}`);
+
+    const res = await request.patch(`${MOCK}/v2/checkout/orders/${order.id}`, {
+      headers: await authed(request),
+      data: [{ op: "replace", path: `${AT}/amount`, value: usd("30.00") }],
+    });
+    expect(res.status()).toBe(204);
+    expect(await res.text()).toBe("");
+  });
+
+  test("a PATCHed amount is what a read reports and what a capture moves", async ({
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "25.00" });
+    const patched = await request.patch(
+      `${MOCK}/v2/checkout/orders/${order.id}`,
+      {
+        headers: await authed(request),
+        data: [
+          {
+            op: "replace",
+            path: `${AT}/amount`,
+            value: {
+              ...usd("205.00"),
+              breakdown: {
+                item_total: usd("180.00"),
+                tax_total: usd("20.00"),
+                shipping: usd("5.00"),
+              },
+            },
+          },
+          { op: "add", path: `${AT}/invoice_id`, value: "INV-E2E-43" },
+        ],
+      },
+    );
+    expect(patched.status()).toBe(204);
+
+    const read = await request.get(`${MOCK}/v2/checkout/orders/${order.id}`, {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+    const readBody = (await read.json()) as {
+      purchase_units: Array<{
+        amount: { value: string; breakdown?: Record<string, unknown> };
+        invoice_id?: string;
+      }>;
+    };
+    expect(readBody.purchase_units[0].amount.value).toBe("205.00");
+    expect(readBody.purchase_units[0].amount.breakdown).toMatchObject({
+      item_total: usd("180.00"),
+    });
+    expect(readBody.purchase_units[0].invoice_id).toBe("INV-E2E-43");
+
+    await approveOrder(request, order.id);
+    const captured = await capture(request, order.id);
+    expect(captured.status()).toBe(201);
+    const capturedBody = (await captured.json()) as {
+      purchase_units: Array<{
+        payments: { captures: Array<{ amount: { value: string } }> };
+      }>;
+    };
+    expect(
+      capturedBody.purchase_units[0].payments.captures[0].amount.value,
+    ).toBe("205.00");
+  });
+
+  test("patching a captured order is 422 ORDER_ALREADY_COMPLETED", async ({
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "26.00" });
+    await approveOrder(request, order.id);
+    expect((await capture(request, order.id)).status()).toBe(201);
+
+    const res = await request.patch(`${MOCK}/v2/checkout/orders/${order.id}`, {
+      headers: await authed(request),
+      data: [{ op: "replace", path: `${AT}/amount`, value: usd("27.00") }],
+    });
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as ErrorBody;
+    expect(body.details?.[0].issue).toBe("ORDER_ALREADY_COMPLETED");
+  });
+
+  test("a body that is not JSON at all is 400 MALFORMED_REQUEST_JSON", async ({
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "28.00" });
+    const res = await request.patch(`${MOCK}/v2/checkout/orders/${order.id}`, {
+      headers: {
+        ...(await authed(request)),
+        "content-type": "application/json",
+      },
+      data: '[{"op":"replace",',
+    });
+    expect(res.status()).toBe(400);
+    const body = (await res.json()) as ErrorBody;
+    expect(body.name).toBe("INVALID_REQUEST");
+    expect(body.details?.[0]).toMatchObject({
+      issue: "MALFORMED_REQUEST_JSON",
+      location: "body",
+    });
+    expect(body.details?.[0].field).toBeUndefined();
+  });
+});

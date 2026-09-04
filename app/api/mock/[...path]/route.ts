@@ -16,6 +16,7 @@ import {
   handleEmulatorRequest,
 } from "@/lib/emulator/handlers";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
+import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
 
@@ -171,10 +172,16 @@ function isFormContentType(value: string | null): boolean {
   );
 }
 
+/**
+ * The parsed request body, or null when the request DECLARED JSON and sent
+ * something that is not: unparseable text, or a scalar where PayPal's schema
+ * has an object or an array. A JSON Patch body is an array, and an array is
+ * handed through as it arrived.
+ */
 async function readBody(
   req: Request,
   path: string,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | null> {
   if (req.method === "GET" || req.method === "HEAD") return {};
 
   // PayPal's OAuth endpoint is form-encoded — that's how every server SDK
@@ -194,9 +201,9 @@ async function readBody(
     const parsed: unknown = JSON.parse(text);
     return parsed && typeof parsed === "object"
       ? (parsed as Record<string, unknown>)
-      : {};
+      : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -255,6 +262,22 @@ async function handle(req: Request): Promise<Response> {
   }
 
   const body = await readBody(req, path);
+  // PayPal answers a body it cannot parse with 400 INVALID_REQUEST /
+  // MALFORMED_REQUEST_JSON. The emulator used to read one as `{}` and then
+  // report every required field as missing, which turns a one-character
+  // client bug into a schema hunt.
+  if (body === null) {
+    return NextResponse.json(
+      validationFailure(
+        invalid(
+          "MALFORMED_REQUEST_JSON",
+          undefined,
+          "The request JSON is not well formed.",
+        ),
+      ).body,
+      { status: 400 },
+    );
+  }
   const {
     status,
     body: payload,

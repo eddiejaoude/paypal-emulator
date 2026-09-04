@@ -313,7 +313,10 @@ describe("buildRefund", () => {
 // ─── Order ───────────────────────────────────────────────────────────────────
 
 describe("buildOrder", () => {
-  it("offers approve then the call the order's intent allows", () => {
+  // The PATCH link's rel is `edit`, not `update`: that is what PayPal's own
+  // `orders_create_simple` / `orders_get` examples carry, so an integration
+  // that follows links.find(rel === "edit") offline finds it in sandbox too.
+  it("offers approve, the edit link, then the call the order's intent allows", () => {
     const created = pin(
       "order-created",
       buildOrder({
@@ -325,7 +328,12 @@ describe("buildOrder", () => {
         createTime: NOW,
       }),
     );
-    expect(rels(created)).toEqual(["self", "approve", "capture"]);
+    expect(rels(created)).toEqual(["self", "approve", "edit", "capture"]);
+    expect(links(created)[2]).toEqual({
+      href: `${BASE}/v2/checkout/orders/ORD-ORD001`,
+      rel: "edit",
+      method: "PATCH",
+    });
     expect(created.purchase_units).toEqual([
       {
         reference_id: "default",
@@ -344,7 +352,8 @@ describe("buildOrder", () => {
         createTime: NOW,
       }),
     );
-    expect(rels(authorizeIntent)).toEqual(["self", "authorize"]);
+    // Still patchable after approval — PayPal patches CREATED or APPROVED.
+    expect(rels(authorizeIntent)).toEqual(["self", "edit", "authorize"]);
 
     const completed = pin(
       "order-completed",

@@ -29,6 +29,7 @@ import {
   handleCaptureOrder,
   handleCreateOrder,
   handleGetOrder,
+  handlePatchOrder,
 } from "@/lib/emulator/handlers/orders";
 import {
   handleCaptureAuthorization,
@@ -179,6 +180,16 @@ export async function handleEmulatorRequest(
     segments.length === 4
   ) {
     return handleGetOrder(segments[3]);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments.length === 4
+  ) {
+    // The one endpoint whose body is a JSON Patch ARRAY, not an object.
+    return handlePatchOrder(segments[3], body);
   }
 
   // Refunds

@@ -22,15 +22,20 @@ import {
  * The schema-level issues PayPal reports on a 400. Every name here is one
  * PayPal documents and returns; nothing is invented.
  *
- * The first three are the hand rules' vocabulary. The rest are what
+ * The first three are the hand rules' vocabulary. Then come the ones
  * validating against PayPal's published OpenAPI documents produces
  * (lib/emulator/openapi) — a length, an array bound, or a field the spec
- * refuses outright.
+ * refuses outright. The last three belong to `PATCH /v2/checkout/orders/{id}`,
+ * whose request IS a document edit, so "you cannot patch that field" and
+ * "that operation cannot be honored" are schema failures there rather than
+ * business ones.
  *
  * Sources: the 400 examples in PayPal's own specs (`create_400_bad_request`
  * in openapi/checkout_orders_v2.json, `capture_refund_400_invalid_request` in
- * openapi/payments_payment_v2.json) and the per-operation INVALID_REQUEST
+ * openapi/payments_payment_v2.json), the per-operation INVALID_REQUEST
  * tables at https://developer.paypal.com/api/rest/reference/orders/v2/errors/
+ * and the "Patch order" table at
+ * https://developer.paypal.com/api/orders/v2/error-messages
  */
 export type ValidationIssue =
   | "MISSING_REQUIRED_PARAMETER"
@@ -39,7 +44,10 @@ export type ValidationIssue =
   | "INVALID_STRING_LENGTH"
   | "INVALID_ARRAY_MIN_ITEMS"
   | "INVALID_ARRAY_MAX_ITEMS"
-  | "NOT_SUPPORTED";
+  | "NOT_SUPPORTED"
+  | "FIELD_NOT_PATCHABLE"
+  | "INVALID_PATCH_OPERATION"
+  | "MALFORMED_REQUEST_JSON";
 
 export interface ValidationDetail {
   /**
@@ -66,14 +74,20 @@ function isBlank(value: unknown): boolean {
   return typeof value === "string" && value.trim() === "";
 }
 
-function detail(
+/**
+ * One failing rule, in PayPal's `details[]` shape. Exported because the
+ * patch-shaped 400s are decided by the caller rather than by a rule builder
+ * below: whether an `add` targets a field that is already set is a fact about
+ * the order, not about the request's syntax.
+ */
+export function invalid(
   issue: ValidationIssue,
-  field: string,
+  field: string | undefined,
   description: string,
   value?: unknown,
 ): ValidationDetail {
   return {
-    field,
+    ...(field === undefined ? {} : { field }),
     ...(value === undefined ? {} : { value: String(value) }),
     location: "body",
     issue,
@@ -88,7 +102,7 @@ export function required(
   description: string,
 ): ValidationDetail | null {
   return isBlank(value)
-    ? detail("MISSING_REQUIRED_PARAMETER", field, description)
+    ? invalid("MISSING_REQUIRED_PARAMETER", field, description)
     : null;
 }
 
@@ -100,7 +114,7 @@ export function requiredList(
 ): ValidationDetail | null {
   return Array.isArray(value) && value.length > 0
     ? null
-    : detail("MISSING_REQUIRED_PARAMETER", field, description);
+    : invalid("MISSING_REQUIRED_PARAMETER", field, description);
 }
 
 /**
@@ -116,7 +130,7 @@ export function oneOf(
   if (isBlank(value)) return null;
   return allowed.includes(value as string)
     ? null
-    : detail("INVALID_PARAMETER_VALUE", field, description, value);
+    : invalid("INVALID_PARAMETER_VALUE", field, description, value);
 }
 
 /**
@@ -133,7 +147,7 @@ export function conforms(
   if (isBlank(value)) return null;
   return typeof value === "string" && isValid(value)
     ? null
-    : detail("INVALID_PARAMETER_SYNTAX", field, description, value);
+    : invalid("INVALID_PARAMETER_SYNTAX", field, description, value);
 }
 
 /** `conforms` for the common case: the value must match a pattern. */
@@ -172,6 +186,11 @@ export function validationError(
   });
   if (unique.length === 0) return null;
 
+  return invalidRequest(unique);
+}
+
+/** The envelope itself, around details that are already unique. */
+function invalidRequest(details: ValidationDetail[]): EmulatorResponse {
   return {
     status: 400,
     body: {
@@ -179,10 +198,23 @@ export function validationError(
       message:
         "Request is not well-formed, syntactically incorrect, or violates schema.",
       debug_id: debugId(),
-      details: unique,
+      details,
       links: [informationLink("INVALID_REQUEST")],
     },
   };
+}
+
+/**
+ * The 400 for ONE rule that has already failed — a refusal that is DECIDED
+ * rather than derived: a body that is not JSON at all, an operation a field
+ * does not accept, a field PayPal refuses to patch.
+ *
+ * `validationError` is nullable because an empty detail list means "nothing
+ * failed and the handler may run". A single detail can never de-duplicate
+ * away, so this is its non-null form, and a handler can return it directly.
+ */
+export function validationFailure(detail: ValidationDetail): EmulatorResponse {
+  return invalidRequest([detail]);
 }
 
 /**
