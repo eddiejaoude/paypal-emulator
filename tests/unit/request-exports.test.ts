@@ -26,6 +26,9 @@ const ORIGIN = "http://localhost:2999";
 const TOKEN = "A21AAJ-real-bearer-token-value";
 const SECRET = "EL1tVxAjhT7c-real-client-secret";
 const CARD = "4111111111111111";
+const ACCOUNT = "123456789";
+const ROUTING = "021000021";
+const IBAN = "DE89370400440532013000";
 
 function entry(over: Partial<ApiLogEntry> = {}): ApiLogEntry {
   return {
@@ -65,6 +68,21 @@ function leakyEntry(): ApiLogEntry {
       access_token: TOKEN,
       token_type: "Bearer",
       expires_in: 32400,
+    }),
+  });
+}
+
+/** An ACH/SEPA exchange: bank coordinates leave the machine in an export too. */
+function bankEntry(): ApiLogEntry {
+  return entry({
+    id: "req-bank",
+    requestBody: JSON.stringify({
+      payment_source: {
+        bank: {
+          ach_debit: { account_number: ACCOUNT, routing_number: ROUTING },
+          sepa_debit: { iban: IBAN },
+        },
+      },
     }),
   });
 }
@@ -236,7 +254,7 @@ describe("buildPostmanCollection — shape", () => {
 describe("exports never carry a credential", () => {
   const leaky = leakyEntry();
 
-  it("masks a bearer token, a client secret and a card number in the HAR", () => {
+  it("masks a bearer token, a client secret, a card number and bank coordinates in the HAR", () => {
     const json = JSON.stringify(
       buildHar(
         [
@@ -247,6 +265,7 @@ describe("exports never carry a credential", () => {
               payment_source: { card: { number: CARD, security_code: "123" } },
             }),
           }),
+          bankEntry(),
         ],
         { origin: ORIGIN, version: "0.1.0" },
       ),
@@ -255,6 +274,9 @@ describe("exports never carry a credential", () => {
     expect(json).not.toContain(TOKEN);
     expect(json).not.toContain(SECRET);
     expect(json).not.toContain(CARD);
+    expect(json).not.toContain(ACCOUNT);
+    expect(json).not.toContain(ROUTING);
+    expect(json).not.toContain(IBAN);
     expect(json).toContain(MASK);
     // What makes the exchange useful survives the masking.
     expect(json).toContain("expires_in");
@@ -272,6 +294,7 @@ describe("exports never carry a credential", () => {
               payment_source: { card: { number: CARD } },
             }),
           }),
+          bankEntry(),
         ],
         { origin: ORIGIN, name: "Session" },
       ),
@@ -280,6 +303,9 @@ describe("exports never carry a credential", () => {
     expect(json).not.toContain(TOKEN);
     expect(json).not.toContain(SECRET);
     expect(json).not.toContain(CARD);
+    expect(json).not.toContain(ACCOUNT);
+    expect(json).not.toContain(ROUTING);
+    expect(json).not.toContain(IBAN);
     // The Basic credential becomes the variable, scheme intact.
     expect(json).toContain(`Basic {{${TOKEN_VARIABLE}}}`);
   });

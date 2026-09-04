@@ -18,8 +18,15 @@ export const MASK = "••••••••";
 
 /**
  * Keys whose value is a credential wherever it turns up in a recorded body.
+ *
  * `number` is deliberately absent: it is only a secret inside a card object
  * (payment_source.card.number), and masking every `number` would gut the log.
+ * The bank keys need no such guard — an `account_number`, a `routing_number`
+ * or an `iban` in a PayPal body is always the payer's bank coordinates, and
+ * together they are enough to pull money. A bank's own public identifier
+ * (`bic` in payment_source.ideal — see lib/emulator/openapi/specs/
+ * checkout_orders_v2.json, components.schemas.ideal_request.properties.bic)
+ * stays visible: it names the institution the payer picked, not the account.
  */
 const SECRET_KEYS: Record<string, true> = {
   access_token: true,
@@ -29,6 +36,9 @@ const SECRET_KEYS: Record<string, true> = {
   password: true,
   security_code: true,
   authorization: true,
+  account_number: true,
+  routing_number: true,
+  iban: true,
 };
 
 /**
@@ -92,9 +102,13 @@ function maskFormBody(body: string): string {
     .join("&");
 }
 
-/** `"access_token": "abc"` in text no parser claimed (truncated, mixed). */
+/**
+ * `"access_token": "abc"` in text no parser claimed (truncated, mixed). Kept
+ * in step with SECRET_KEYS by hand — a key that only one of the two knows is
+ * a key that leaks out of the path the other does not cover.
+ */
 const SECRET_JSON_PAIR =
-  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code)"\s*:\s*)"[^"]*"/gi;
+  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban)"\s*:\s*)"[^"]*"/gi;
 
 /** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
 const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
@@ -150,7 +164,8 @@ function maskBody(body: string, tokenResponse: boolean): string {
  *
  * Masked in both bodies, on every path, JSON or form-encoded: access_token,
  * refresh_token, id_token, client_secret, password, security_code,
- * payment_source.card.number, and any Authorization value. The response to
+ * payment_source.card.number, the bank coordinates account_number,
+ * routing_number and iban, and any Authorization value. The response to
  * POST /v1/oauth2/token is masked by allow-list instead — only token_type,
  * expires_in, scope, app_id, nonce and the OAuth error fields survive it.
  */

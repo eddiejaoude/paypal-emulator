@@ -126,6 +126,41 @@ describe("recording", () => {
     expect(raw).toContain("expires_in");
   });
 
+  it("masks bank coordinates before they reach a committable cassette", async () => {
+    const exchange = {
+      method: "POST",
+      path: "/v2/checkout/orders",
+      requestBytes: bytes(
+        JSON.stringify({
+          payment_source: {
+            bank: {
+              ach_debit: {
+                account_number: "123456789",
+                routing_number: "021000021",
+              },
+            },
+          },
+        }),
+      ),
+      contentType: "application/json",
+    };
+    const outcome = await store.recordExchange({
+      exchange,
+      key: store.keyFor(exchange),
+      status: 201,
+      headers: { "content-type": "application/json" },
+      responseBytes: bytes(JSON.stringify({ id: "ORD-1", status: "CREATED" })),
+      responseContentType: "application/json",
+      environment: "sandbox",
+    });
+    expect(outcome).toBe("recorded");
+
+    const raw = onlyCassette();
+    expect(raw).not.toContain("123456789");
+    expect(raw).not.toContain("021000021");
+    expect(raw).toContain("••••••••");
+  });
+
   it("keys a request on its REDACTED body, so a replay matches", async () => {
     const withSecret = {
       method: "POST",
@@ -248,7 +283,13 @@ describe("recording", () => {
     };
     await record("/v1/a");
     await store.setCassetteMode("off");
+    // A session file is named for the millisecond it opened, and everything
+    // above it here is in-memory fast: without moving the clock the second
+    // session can be handed the first one's name and append to its file, so
+    // "two cassettes" would depend on how long the preceding test took.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
     await store.setCassetteMode("record");
+    vi.useRealTimers();
     await record("/v1/b");
 
     const summaries = await store.listCassettes();

@@ -39,7 +39,8 @@ machine, by mode" below. Understanding both helps you judge what matters:
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
   `redactForStorage()` (`lib/redact.ts`) first: Authorization values,
   a minted `access_token`/`refresh_token`/`id_token`, a `client_secret` or
-  `password`, and a raw card number or CVV are replaced with `••••••••` in
+  `password`, a raw card number or CVV, and the bank coordinates
+  `account_number`, `routing_number` and `iban` are replaced with `••••••••` in
   both bodies. What survives is what makes the log useful — status, latency,
   `expires_in`, `scope`, PayPal's `debug_id`. Copy-as-curl reproduces the
   masked body, so a pasted command can never carry a real secret.

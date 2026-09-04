@@ -48,7 +48,7 @@ A textual response is stored verbatim, so replay returns the same bytes; anythin
 
 ## Nothing credential-bearing is recorded
 
-Both bodies go through the same masking the [API Requests](/dashboard/requests) log uses, **before** anything is written: `access_token`, `refresh_token`, `id_token`, `client_secret`, `password`, `security_code`, `payment_source.card.number` and any `Authorization` value. A recorded `POST /v1/oauth2/token` keeps `token_type`, `expires_in` and `scope`; the token itself is `••••••••` on disk — and that is also what replay serves back, so a cassette can be committed to a public repository.
+Both bodies go through the same masking the [API Requests](/dashboard/requests) log uses, **before** anything is written: `access_token`, `refresh_token`, `id_token`, `client_secret`, `password`, `security_code`, `payment_source.card.number`, the bank coordinates `account_number`, `routing_number` and `iban`, and any `Authorization` value. A recorded `POST /v1/oauth2/token` keeps `token_type`, `expires_in` and `scope`; the token itself is `••••••••` on disk — and that is also what replay serves back, so a cassette can be committed to a public repository.
 
 Request headers are not recorded at all. They are not part of the match either (see below).
 

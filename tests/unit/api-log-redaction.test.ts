@@ -140,6 +140,83 @@ describe("redactForStorage — every other path", () => {
     expect(parsed.detail.number).toBe("INV-0007");
   });
 
+  it("masks the bank coordinates of an ACH debit, at any depth", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: JSON.stringify({
+        intent: "CAPTURE",
+        payment_source: {
+          bank: {
+            ach_debit: {
+              account_number: "123456789",
+              routing_number: "021000021",
+              account_type: "CHECKING",
+              name: "Dev Tester",
+            },
+          },
+        },
+      }),
+      responseBody: "",
+    });
+    expect(requestBody).not.toContain("123456789");
+    expect(requestBody).not.toContain("021000021");
+    const parsed = JSON.parse(requestBody) as {
+      payment_source: { bank: { ach_debit: Record<string, unknown> } };
+    };
+    const ach = parsed.payment_source.bank.ach_debit;
+    expect(ach.account_number).toBe(MASK);
+    expect(ach.routing_number).toBe(MASK);
+    // What makes the recording useful is untouched.
+    expect(ach.account_type).toBe("CHECKING");
+    expect(ach.name).toBe("Dev Tester");
+  });
+
+  it("masks a SEPA iban and leaves the bank's public identifier readable", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: JSON.stringify({
+        payment_source: {
+          bank: {
+            sepa_debit: { iban: "DE89370400440532013000", bic: "COBADEFFXXX" },
+          },
+        },
+      }),
+      responseBody: "",
+    });
+    expect(requestBody).not.toContain("DE89370400440532013000");
+    const parsed = JSON.parse(requestBody) as {
+      payment_source: { bank: { sepa_debit: Record<string, unknown> } };
+    };
+    expect(parsed.payment_source.bank.sepa_debit.iban).toBe(MASK);
+    // A BIC names the institution the payer chose, not the account, and it is
+    // published — masking it would cost the log a fact and buy nothing.
+    expect(parsed.payment_source.bank.sepa_debit.bic).toBe("COBADEFFXXX");
+  });
+
+  it("masks bank coordinates in a body too broken to parse", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody:
+        '{"payment_source":{"bank":{"account_number":"123456789","routing_number":"021000021","iban":"DE89370400440532013000","acco',
+      responseBody: "",
+    });
+    expect(requestBody).not.toContain("123456789");
+    expect(requestBody).not.toContain("021000021");
+    expect(requestBody).not.toContain("DE89370400440532013000");
+    expect(requestBody).toContain(MASK);
+  });
+
+  it("masks a bank account number in a form-encoded body", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/payments/payouts",
+      requestBody: "currency=EUR&account_number=123456789&iban=DE8937040044",
+      responseBody: "",
+    });
+    expect(requestBody).toBe(
+      `currency=EUR&account_number=${MASK}&iban=${MASK}`,
+    );
+  });
+
   it("masks an Authorization value carried inside a body", () => {
     const { requestBody, responseBody } = redactForStorage({
       path: "/v1/notifications/webhooks",
