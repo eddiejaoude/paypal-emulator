@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
 import { useToast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
 
 type Mode = "offline" | "sandbox" | "live";
 
@@ -179,8 +180,9 @@ export function EnvToggle({
   // error appears if the switch is rejected.
   return (
     <div>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="none"
         data-testid="env-toggle"
         onClick={() => switchTo(target, { undoable: true })}
         disabled={isPending}
@@ -189,7 +191,7 @@ export function EnvToggle({
             ? "Switch to Sandbox and pull your data (first sync)"
             : `Switch to ${LABEL[target]}`
         }
-        className="group flex w-full items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 transition-colors hover:border-zinc-600 disabled:cursor-wait disabled:opacity-60"
+        className="group w-full justify-between rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 hover:border-zinc-600 disabled:opacity-60!"
       >
         <span className="text-xs text-zinc-400">
           {syncing
@@ -209,7 +211,7 @@ export function EnvToggle({
             ⇄
           </span>
         </span>
-      </button>
+      </Button>
       {error && <p className="mt-1.5 text-[11px] text-red-400">{error}</p>}
     </div>
   );
