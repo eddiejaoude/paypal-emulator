@@ -220,6 +220,23 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * Whether flipping to Sandbox would land on a sandbox that has NEVER synced
+ * (empty dashboards) — the first-switch affordance, which runs that first
+ * sync as part of the switch.
+ *
+ * `offer` is false unless the toggle can actually offer that direction, and
+ * the file-existence short-circuit avoids creating sandbox.db just to look.
+ * A function rather than an inline await so it can join the layout's
+ * Promise.all below.
+ */
+async function sandboxNeedsFirstSync(offer: boolean): Promise<boolean> {
+  if (!offer) return false;
+  return (
+    !envDbExists("sandbox") || !(await withDbEnv("sandbox", () => hasSynced()))
+  );
+}
+
 export default async function DashboardLayout({
   children,
   modal,
@@ -242,9 +259,40 @@ export default async function DashboardLayout({
   const credSet = [!!getClientId(), hasSecret()].filter(Boolean).length;
   const credTotal = 2;
 
-  // The header's sync chip renders this, and the mock-data alert below reads
-  // the same meta — one DB read, not one per consumer.
-  const syncStatus = await buildSyncStatus();
+  // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when the
+  // mode isn't pinned. Switchability is derived from forcedOfflineByEnv() —
+  // the SAME rule the database-file resolver uses — so the toggle can never
+  // disagree with where reads and writes actually go. Pure env reads, so this
+  // stays above the awaits and decides whether the sandbox probe runs at all.
+  const forcedOfflineEnv = pinnedOfflineByEnv();
+  const isLiveEnv = environment === "live";
+  const envSwitchable = !forcedOfflineByEnv() && !isLiveEnv;
+  const envLockReason = envSwitchable
+    ? undefined
+    : isLiveEnv
+      ? "Studio is running in live via PAYPAL_ENVIRONMENT."
+      : forcedOfflineEnv
+        ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
+        : "Add sandbox credentials in Settings to enable Sandbox.";
+
+  // The header's sync chip renders the sync status, and the mock-data alert
+  // below reads the same meta — one DB read, not one per consumer. The
+  // activity feed is built server-side so the sidebar shows current data on
+  // first paint and after a revalidate; the client re-fetches the same
+  // builder via /api/studio/activity on every `paypal:synced` event.
+  //
+  // Four INDEPENDENT reads, so they run together (#24): sequenced, the
+  // layout paid the sum of them on every navigation and every refresh, and
+  // nothing here reads what another one writes. Only the offline/seed pair
+  // above has to come first — the seed is what the others then read.
+  const [syncStatus, activityItems, mcpEnabled, sandboxNeverSynced] =
+    await Promise.all([
+      buildSyncStatus(),
+      getActivityItems(),
+      isMcpEnabled(),
+      sandboxNeedsFirstSync(envSwitchable && offline),
+    ]);
+
   const neverSynced =
     offline || credentialsOk
       ? syncStatus.meta.every((m) => !m.lastSynced)
@@ -257,36 +305,6 @@ export default async function DashboardLayout({
       : neverSynced
         ? "never-synced"
         : "synced";
-
-  // Build the activity feed server-side so the sidebar shows current data on
-  // first paint and after router.refresh(). The client re-fetches the same
-  // builder via /api/studio/activity on every `paypal:synced` event.
-  const activityItems = await getActivityItems();
-
-  // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when the
-  // mode isn't pinned. Switchability is derived from forcedOfflineByEnv() —
-  // the SAME rule the database-file resolver uses — so the toggle can never
-  // disagree with where reads and writes actually go.
-  const forcedOfflineEnv = pinnedOfflineByEnv();
-  const isLiveEnv = environment === "live";
-  const envSwitchable = !forcedOfflineByEnv() && !isLiveEnv;
-  const envLockReason = envSwitchable
-    ? undefined
-    : isLiveEnv
-      ? "Studio is running in live via PAYPAL_ENVIRONMENT."
-      : forcedOfflineEnv
-        ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
-        : "Add sandbox credentials in Settings to enable Sandbox.";
-
-  // First-switch affordance: when the toggle would land on a sandbox that has
-  // NEVER synced (empty dashboards), it runs the first sync as part of the
-  // switch. Only probed when the toggle can actually offer that direction, and
-  // the file-existence short-circuit avoids creating sandbox.db just to look.
-  const sandboxNeverSynced =
-    envSwitchable && offline
-      ? !envDbExists("sandbox") ||
-        !(await withDbEnv("sandbox", () => hasSynced()))
-      : false;
 
   return (
     // One toast host for the whole dashboard: every row action below reports
@@ -323,13 +341,14 @@ export default async function DashboardLayout({
                 each chip on mount: four requests per navigation, every one of
                 them repainting a chip that had already guessed wrong (#94).
                 Free to read: the tunnel and poller snapshots are in-process,
-                and the sync status is the DB read above, which the mock-data
-                alert needs anyway. The forward target is env only — its
+                and the sync status and the MCP flag are two of the parallel
+                reads above — the sync status is the one the mock-data alert
+                needs anyway. The forward target is env only — its
                 reachability probe stays client-side, because dialling a dead
                 dev server here would hold this layout (and with it the whole
                 shell) for up to 2s on every navigation. */}
             <Header
-              initialMcpEnabled={await isMcpEnabled()}
+              initialMcpEnabled={mcpEnabled}
               initialTunnel={getTunnelState()}
               initialPolling={getPollerState()}
               initialSyncStatus={syncStatus}
