@@ -315,12 +315,14 @@ studio/
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to app
 │   │   ├── studio/sync-status/  # Polled by SyncIndicator
 │   │   ├── studio/search/       # Cmd+K search index
-│   │   ├── studio/activity/     # Sidebar activity feed
+│   │   ├── studio/activity/     # Activity feed + its unseen count
+│   │   ├── studio/activity/seen/ # Moves the "last looked at" watermark
 │   │   ├── studio/stream/       # SSE — pushes UI refreshes to open tabs
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── setup/               # Optional credential wizard (offline needs none)
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
+│       ├── activity/            # Full activity feed, paginated
 │       ├── connect/             # Point your app at the emulator; go-live guide
 │       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
@@ -333,7 +335,8 @@ studio/
 │       └── settings/            # Credentials, sync controls, data management
 ├── components/
 │   ├── layout/
-│   │   ├── sidebar.tsx      # Grouped nav + activity feed
+│   │   ├── sidebar.tsx      # Grouped nav + activity feed + unseen badge
+│   │   ├── activity-icon.tsx # One icon + colour map per feed item type
 │   │   ├── nav-items.ts     # The nav pages, labels and groups — one definition
 │   │   ├── header/          # The top bar: search, sync chip, relay + MCP toggles
 │   │   └── command-palette.tsx # Cmd+K search over pages, actions and records
@@ -356,7 +359,8 @@ studio/
 │   ├── sync-store.ts        # SQLite read/write + sync_meta tracking
 │   ├── webhook-store.ts     # Received-event persistence + forward attempts
 │   ├── tunnel.ts            # cloudflared process manager
-│   ├── activity.ts          # Sidebar activity feed builder
+│   ├── activity.ts          # Activity feed builder — sidebar panel and page
+│   ├── activity-store.ts    # Ingest-time unseen count + the seen watermark
 │   ├── event-bus.ts         # In-process events → SSE stream
 │   ├── format.ts            # Date, currency, duration formatters
 │   └── mock.ts              # Static fallback sample data (pre-sync only)

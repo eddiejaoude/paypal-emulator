@@ -396,6 +396,13 @@ export const FEATURES: Feature[] = [
     area: "Your integration, observed",
   },
   {
+    title: "Activity feed",
+    summary:
+      "Payments, webhook deliveries and subscribers in one newest-first feed — in the sidebar in miniature and in full on its own page, with an unseen count on that one nav row measured from when Studio ingested each row, not from PayPal's own timestamps.",
+    href: "/dashboard/activity",
+    area: "Your integration, observed",
+  },
+  {
     title: "Table pagination",
     summary:
       "Payments, webhooks, and customers page server-side, so a long history stays usable.",

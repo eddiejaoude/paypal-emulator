@@ -22,7 +22,7 @@ import { getPollerState } from "@/lib/poller";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
-import { getActivityItems } from "@/lib/activity";
+import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 
 // ─── Mock data alert ──────────────────────────────────────────────────────────
 
@@ -281,17 +281,26 @@ export default async function DashboardLayout({
   // first paint and after a revalidate; the client re-fetches the same
   // builder via /api/studio/activity on every `paypal:synced` event.
   //
-  // Four INDEPENDENT reads, so they run together (#24): sequenced, the
+  // Five INDEPENDENT reads, so they run together (#24): sequenced, the
   // layout paid the sum of them on every navigation and every refresh, and
   // nothing here reads what another one writes. Only the offline/seed pair
   // above has to come first — the seed is what the others then read.
-  const [syncStatus, activityItems, mcpEnabled, sandboxNeverSynced] =
-    await Promise.all([
-      buildSyncStatus(),
-      getActivityItems(),
-      isMcpEnabled(),
-      sandboxNeedsFirstSync(envSwitchable && offline),
-    ]);
+  const [
+    syncStatus,
+    activityItems,
+    activityUnseen,
+    mcpEnabled,
+    sandboxNeverSynced,
+  ] = await Promise.all([
+    buildSyncStatus(),
+    getActivityItems(),
+    // The rail's one badge. Read here with everything else rather than
+    // fetched by the sidebar on mount: a count that arrives after first
+    // paint is a number that pops in (#94), and it costs one COUNT query.
+    getUnseenActivityCount(),
+    isMcpEnabled(),
+    sandboxNeedsFirstSync(envSwitchable && offline),
+  ]);
 
   const neverSynced =
     offline || credentialsOk
@@ -330,6 +339,7 @@ export default async function DashboardLayout({
             credSet={credSet}
             credTotal={credTotal}
             activityItems={activityItems}
+            activityUnseen={activityUnseen}
             envSwitchable={envSwitchable}
             envLockReason={envLockReason}
             envTargetNeverSynced={sandboxNeverSynced}
