@@ -19,24 +19,25 @@
  * race by construction: npm builds dependencies first and runs the root
  * package's `postinstall` last, so `existsSync(bin)` is already true when this
  * file starts. That ordering is also the fix — being last means this script
- * gets the final say on what stays in node_modules/cloudflared/bin. Anything
- * that does not report PINNED_VERSION is deleted, and only the opt-in paths
- * above put a verified binary back. (Both npm 10 and npm 11 run upstream's
- * script — npm 11 warns about uncovered install scripts and then runs it
- * anyway — so this cannot be left to npm config. A targeted
- * `npm rebuild cloudflared` does skip root scripts and can re-plant an
- * unverified binary; the next install, or `npm run tunnel:install`, removes
- * it again.)
+ * gets the final say on what stays in node_modules/cloudflared/bin. A verified
+ * install records its provenance in `<bin>.verified.json` (the release, the
+ * asset, its digest, and the SHA-256 of the bytes written); on every later run
+ * anything without a matching marker is deleted. The binary is never executed
+ * to decide this: `--version` would run the suspect bytes and then believe
+ * what they print. (Both npm 10 and npm 11 run upstream's script — npm 11
+ * warns about uncovered install scripts and then runs it anyway — so this
+ * cannot be left to npm config. A targeted `npm rebuild cloudflared` does skip
+ * root scripts and can re-plant an unverified binary; the next install, or
+ * `npm run tunnel:install`, removes it again.)
  *
  * The version is pinned so every install gets the same release instead of
  * whatever is "latest" that day. Override with CLOUDFLARED_VERSION=<tag> — but
  * a different tag has different digests, so pair it with
  * CLOUDFLARED_SHA256=<hex> (the digest of the asset for YOUR platform) or the
- * install refuses to run. That tag is also what an existing binary is checked
- * against, so keep the variable exported: a plain `npm install` afterwards
- * compares against the pin again and removes the off-pin binary. Everything
- * except the tunnel (offline emulator, dashboard, sandbox) works without the
- * binary.
+ * install refuses to run. That tag is also what the marker is checked against,
+ * so keep the variable exported: a plain `npm install` afterwards compares
+ * against the pin again and removes the off-pin binary. Everything except the
+ * tunnel (offline emulator, dashboard, sandbox) works without the binary.
  *
  * Digests below are the `assets[].digest` values GitHub publishes for the
  * release (the release itself ships no checksums file):
@@ -51,6 +52,7 @@ const {
   chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -197,7 +199,12 @@ async function downloadAsset(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** Download, verify, then place the binary at `bin`. */
+/** Where the provenance marker for a binary at `binPath` lives. */
+function markerPathFor(binPath) {
+  return `${binPath}.verified.json`;
+}
+
+/** Download, verify, place the binary at `bin`, and record its provenance. */
 async function installVerified(version) {
   const asset = assetName();
   const expected = expectedDigest(
@@ -232,37 +239,25 @@ async function installVerified(version) {
   }
 
   if (process.platform !== "win32") chmodSync(bin, 0o755);
+
+  // Provenance for the next run. `binaryDigest` is the hash of what landed at
+  // `bin`, which for the macOS tarball is not the asset digest — so both are
+  // recorded: `assetDigest` says which download was verified, `binaryDigest`
+  // is what a later audit can re-check without trusting anything on disk.
+  writeFileSync(
+    markerPathFor(bin),
+    `${JSON.stringify(
+      {
+        version,
+        asset,
+        assetDigest: expected,
+        binaryDigest: sha256(readFileSync(bin)),
+      },
+      null,
+      2,
+    )}\n`,
+  );
   return bin;
-}
-
-/**
- * `cloudflared version 2026.8.2 (built 2026-08-19-08:57 UTC)` → `2026.8.2`.
- * Anything that is not that shape — a wrapper script, a truncated download,
- * an unrelated executable — yields null, which the caller treats as untrusted.
- */
-function parseBinaryVersion(output) {
-  const match = /^cloudflared version (\S+)/m.exec(String(output ?? ""));
-  return match ? match[1] : null;
-}
-
-/**
- * Ask the binary on disk what it is. Every failure mode — not executable,
- * wrong architecture, half-written, quarantined by Gatekeeper, hangs — is
- * reported as null rather than thrown: an unidentifiable binary is exactly as
- * untrustworthy as a wrong one, and the caller handles both the same way.
- */
-function readBinaryVersion(binPath = bin) {
-  try {
-    return parseBinaryVersion(
-      execFileSync(binPath, ["--version"], {
-        encoding: "utf8",
-        timeout: 10_000,
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    );
-  } catch {
-    return null;
-  }
 }
 
 /** The lines printed when nothing is on disk and nothing was asked for. */
@@ -275,43 +270,70 @@ function optInHint(version) {
 }
 
 /**
+ * Whether this binary is trustworthy, with the reason either way.
+ *
+ * Provenance, never self-report: asking the binary for its own `--version`
+ * would execute the very bytes under suspicion (a hostile release only has to
+ * do its work in that code path) and would believe whatever string it prints.
+ * So the only evidence accepted is the marker THIS script wrote after
+ * verifying a download, plus a re-hash of the file to prove those are still
+ * the bytes it wrote. Hashing 38 MB costs a few tens of milliseconds; the
+ * exec it replaces could hang an `npm install` outright.
+ */
+function trustReason(binPath, version) {
+  let marker;
+  try {
+    marker = JSON.parse(readFileSync(markerPathFor(binPath), "utf8"));
+  } catch {
+    return { trusted: false, reason: "Studio never verified it (no marker)" };
+  }
+  if (marker?.version !== version) {
+    return {
+      trusted: false,
+      reason: `it was verified as ${marker?.version ?? "an unrecorded version"}, not the pinned ${version}`,
+    };
+  }
+  const actual = sha256(readFileSync(binPath));
+  if (actual !== marker.binaryDigest) {
+    return {
+      trusted: false,
+      reason:
+        `its bytes changed after verification (sha256 ${actual}, ` +
+        `marker ${marker.binaryDigest})`,
+    };
+  }
+  return { trusted: true, reason: `sha256 ${actual}` };
+}
+
+/**
  * Decide the fate of a cloudflared that is already on disk, and act on it.
  *
  * `existsSync(bin)` used to be the whole check, which is how the dependency's
  * unverified `latest` download became the binary Studio spawns: it lands
  * before this script runs, so "already present" meant "never verified".
- * A binary is trusted only if it reports the version whose digest we would
- * have checked; anything else is removed, because nothing on disk
- * distinguishes a deliberate off-pin install from an unverified one.
+ * Trust now comes from `trustReason` — the marker this script wrote plus a
+ * re-hash — and everything else is removed, marker included, because nothing
+ * on disk distinguishes a deliberate off-pin install from an unverified one.
  *
  * @param   {string} version              the release this run trusts
  * @returns {"absent"|"kept"|"removed"}
  */
 function auditExistingBinary(
   version,
-  {
-    binPath = bin,
-    readVersion = readBinaryVersion,
-    log = console.log,
-    warn = console.warn,
-  } = {},
+  { binPath = bin, log = console.log, warn = console.warn } = {},
 ) {
   if (!existsSync(binPath)) return "absent";
 
-  const found = readVersion(binPath);
-  if (found === version) {
-    log(`  ✓ cloudflared ${version} already present (version verified)`);
+  const { trusted, reason } = trustReason(binPath, version);
+  if (trusted) {
+    log(`  ✓ cloudflared ${version} already present and verified (${reason})`);
     return "kept";
   }
 
+  warn(`  ⚠ Removing untrusted cloudflared at ${binPath}: ${reason}.`);
   warn(
-    `  ⚠ Removing untrusted cloudflared at ${binPath}: it reports ` +
-      `${found ? `version ${found}` : "no recognisable version"}, not the ` +
-      `pinned ${version}.`,
-  );
-  warn(
-    `  ⚠ Studio never verified those bytes — the cloudflared npm package's own` +
-      ` install script downloads the latest release with no checksum.`,
+    `  ⚠ The cloudflared npm package's own install script downloads the` +
+      ` latest release with no checksum — those bytes are never trusted here.`,
   );
   try {
     unlinkSync(binPath);
@@ -322,6 +344,12 @@ function auditExistingBinary(
       `Could not remove the untrusted cloudflared at ${binPath}: ${err.message}\n` +
         `  Delete that file, then run npm run tunnel:install.`,
     );
+  }
+  // A marker without its binary would vouch for whatever lands there next.
+  try {
+    unlinkSync(markerPathFor(binPath));
+  } catch {
+    // Nothing to clean up, which is the common case.
   }
   return "removed";
 }
@@ -381,10 +409,10 @@ module.exports = {
   assetName,
   auditExistingBinary,
   expectedDigest,
+  markerPathFor,
   optInHint,
-  parseBinaryVersion,
-  readBinaryVersion,
   sha256,
+  trustReason,
   verifyDigest,
 };
 
