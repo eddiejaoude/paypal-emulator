@@ -1,0 +1,418 @@
+/**
+ * The read a real buyer-approval return triggers (#183): lib/approval-sync.ts
+ * maps an Orders v2 order and a Subscriptions v1 subscription into the rows
+ * Studio stores.
+ *
+ * All of it is fallback chains, and only two canned happy paths ever ran
+ * (approval-real-return.spec.ts, sandbox only). The fallbacks are what matter,
+ * because PayPal genuinely omits these fields: an order created but not
+ * approved has no payer name, a subscription in its first cycle has no
+ * `last_payment`, and neither resource carries the plan's name or price — the
+ * synced plan does, when there is one.
+ *
+ * Two seams: the PayPal client (no account here) and the store (the mapping is
+ * the claim, not the SQL). Both are replaced, so what the store is ASKED to
+ * write is the assertion.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  PayPalOrderDetail,
+  PayPalSubscriptionDetail,
+} from "@/lib/paypal-api";
+import type { BillingPlan, Order, PaymentStatus, Subscriber } from "@/types";
+import {
+  syncApprovedOrder,
+  syncApprovedSubscription,
+} from "@/lib/approval-sync";
+import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
+
+tempDataDir("approval-sync", { environment: "sandbox", credentials: true });
+
+const h = vi.hoisted(() => ({
+  order: null as unknown,
+  subscription: null as unknown,
+  plans: [] as unknown[],
+  plansFail: { value: false },
+  inserted: [] as unknown[],
+  upserted: [] as unknown[],
+  plansCalls: { n: 0 },
+}));
+
+vi.mock("@/lib/paypal-api", () => ({
+  getPayPalToken: async () => "unit-test-token",
+  fetchPayPalOrderById: async () => h.order,
+  fetchPayPalSubscriptionById: async () => h.subscription,
+}));
+
+vi.mock("@/lib/sync-store", () => ({
+  insertPayment: async (row: unknown) => void h.inserted.push(row),
+  upsertSubscriber: async (row: unknown) => void h.upserted.push(row),
+  getSyncedPlans: async () => {
+    h.plansCalls.n++;
+    // What a machine with no synced plan data really does: the read fails,
+    // and the approval must still land.
+    if (h.plansFail.value) throw new Error("no such table: plans");
+    return h.plans;
+  },
+}));
+
+/** A plan as the sync store holds it — the only source of a recurring price. */
+function syncedPlan(overrides: Partial<BillingPlan> = {}): BillingPlan {
+  return {
+    id: "P-PLAN-1",
+    name: "Pro Monthly",
+    description: "Pro, billed monthly",
+    price: 20,
+    currency: "EUR",
+    interval: "MONTH",
+    intervalCount: 1,
+    subscribers: 0,
+    status: "ACTIVE",
+    createdAt: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  h.order = null;
+  h.subscription = null;
+  h.plans = [];
+  h.plansFail.value = false;
+  h.inserted = [];
+  h.upserted = [];
+  h.plansCalls.n = 0;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Run the order sync against `detail` and return the row it stored. */
+async function syncOrder(detail: PayPalOrderDetail): Promise<Order> {
+  h.order = detail;
+  const row = await syncApprovedOrder(detail.id);
+  expect(row).not.toBeNull();
+  // The row returned to the page and the row written to the store are the
+  // same object — the page must never show something that was not stored.
+  expect(at(h.inserted, 0)).toBe(row);
+  return row as Order;
+}
+
+/** Run the subscription sync against `detail` and return the row it stored. */
+async function syncSubscription(
+  detail: PayPalSubscriptionDetail,
+): Promise<Subscriber> {
+  h.subscription = detail;
+  const row = await syncApprovedSubscription(detail.id);
+  expect(row).not.toBeNull();
+  expect(at(h.upserted, 0)).toBe(row);
+  return row as Subscriber;
+}
+
+describe("syncApprovedOrder", () => {
+  it("maps a fully populated order", async () => {
+    const row = await syncOrder({
+      id: "O-APPROVED-FULL",
+      status: "COMPLETED",
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { value: "42.50", currency_code: "GBP" } }],
+      payer: {
+        email_address: "buyer@example.com",
+        name: { given_name: "Ada", surname: "Lovelace" },
+      },
+      create_time: "2026-02-01T09:00:00Z",
+    });
+
+    expect(row).toEqual({
+      kind: "order",
+      id: "O-APPROVED-FULL",
+      status: "COMPLETED",
+      amount: 42.5,
+      currency: "GBP",
+      customer: "buyer@example.com",
+      customerName: "Ada Lovelace",
+      createdAt: "2026-02-01T09:00:00Z",
+      intent: "CAPTURE",
+    });
+  });
+
+  it.each<[string, PaymentStatus]>([
+    // The three wire statuses that are already PaymentStatus values.
+    ["APPROVED", "APPROVED"],
+    ["COMPLETED", "COMPLETED"],
+    ["VOIDED", "VOIDED"],
+    // CREATED is a created-but-unapproved order, which Studio's payments model
+    // calls PENDING. So is anything else PayPal might add.
+    ["CREATED", "PENDING"],
+    ["SAVED", "PENDING"],
+    ["PAYER_ACTION_REQUIRED", "PENDING"],
+    ["completed", "PENDING"],
+    ["", "PENDING"],
+  ])("stores wire status %s as %s", async (wire, expected) => {
+    const row = await syncOrder({ id: "O-1", status: wire });
+    expect(row.status).toBe(expected);
+  });
+
+  it("keeps AUTHORIZE intent and treats anything else as a capture", async () => {
+    expect(
+      (await syncOrder({ id: "O-1", status: "APPROVED", intent: "AUTHORIZE" }))
+        .intent,
+    ).toBe("AUTHORIZE");
+    h.inserted = [];
+    expect(
+      (await syncOrder({ id: "O-2", status: "APPROVED", intent: "CAPTURE" }))
+        .intent,
+    ).toBe("CAPTURE");
+    h.inserted = [];
+    // No intent reported: assume the common case rather than inventing a
+    // status the dashboard would offer an Authorize button for.
+    expect((await syncOrder({ id: "O-3", status: "APPROVED" })).intent).toBe(
+      "CAPTURE",
+    );
+  });
+
+  it("falls back to a zero USD amount when no purchase unit reports one", async () => {
+    const row = await syncOrder({ id: "O-1", status: "CREATED" });
+    expect(row.amount).toBe(0);
+    expect(row.currency).toBe("USD");
+  });
+
+  it("stores a zero amount rather than NaN when the value is unparseable", async () => {
+    // `parseFloat("") || 0` is the guard: a NaN amount would render as an
+    // empty cell and poison every total on the dashboard.
+    const row = await syncOrder({
+      id: "O-1",
+      status: "CREATED",
+      purchase_units: [{ amount: { value: "not money" } }],
+    });
+    expect(row.amount).toBe(0);
+    expect(row.currency).toBe("USD");
+  });
+
+  it("reads the amount from the first purchase unit only", async () => {
+    const row = await syncOrder({
+      id: "O-1",
+      status: "COMPLETED",
+      purchase_units: [
+        { amount: { value: "10.00", currency_code: "USD" } },
+        { amount: { value: "99.00", currency_code: "EUR" } },
+      ],
+    });
+    expect(row.amount).toBe(10);
+    expect(row.currency).toBe("USD");
+  });
+
+  it("leaves the customer key empty when PayPal reports no payer email", async () => {
+    // `customer` is the join key for the Customers page, so it must be the
+    // email or nothing — never a display name.
+    const row = await syncOrder({
+      id: "O-1",
+      status: "APPROVED",
+      payer: { name: { given_name: "Ada" } },
+    });
+    expect(row.customer).toBe("");
+    expect(row.customerName).toBe("Ada");
+  });
+
+  it.each<
+    [
+      string,
+      { given_name?: string; surname?: string } | undefined,
+      string | undefined,
+    ]
+  >([
+    ["both names", { given_name: "Ada", surname: "Lovelace" }, "Ada Lovelace"],
+    ["a given name only", { given_name: "Ada" }, "Ada"],
+    ["a surname only", { surname: "Lovelace" }, "Lovelace"],
+    // Absent, not "": a display-only field that is present but empty would
+    // render as a blank name where the email should show through.
+    ["an empty name object", {}, undefined],
+    ["empty strings", { given_name: "", surname: "" }, undefined],
+    ["no name object", undefined, undefined],
+  ])("derives the display name from %s", async (_label, name, expected) => {
+    const row = await syncOrder({
+      id: "O-1",
+      status: "APPROVED",
+      payer: { email_address: "buyer@example.com", ...(name ? { name } : {}) },
+    });
+    expect(row.customerName).toBe(expected);
+  });
+
+  it("dates an order PayPal gave no create_time to now", async () => {
+    vi.useFakeTimers({ now: new Date("2026-03-01T12:00:00.000Z") });
+    try {
+      const row = await syncOrder({ id: "O-1", status: "CREATED" });
+      expect(row.createdAt).toBe("2026-03-01T12:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stores nothing when PayPal has no such order", async () => {
+    h.order = null;
+    await expect(syncApprovedOrder("O-missing")).resolves.toBeNull();
+    expect(h.inserted).toEqual([]);
+  });
+});
+
+describe("syncApprovedSubscription", () => {
+  it("maps a fully populated subscription", async () => {
+    const row = await syncSubscription({
+      id: "I-APPROVED-FULL",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+      plan: { name: "Pro Monthly (from PayPal)" },
+      subscriber: { email_address: "buyer@example.com" },
+      billing_info: {
+        next_billing_time: "2026-04-01T00:00:00Z",
+        last_payment: { amount: { value: "20.00", currency_code: "GBP" } },
+      },
+      create_time: "2026-03-01T00:00:00Z",
+    });
+
+    expect(row).toEqual({
+      id: "I-APPROVED-FULL",
+      planId: "P-PLAN-1",
+      planName: "Pro Monthly (from PayPal)",
+      email: "buyer@example.com",
+      status: "ACTIVE",
+      nextBillingDate: "2026-04-01T00:00:00Z",
+      amount: 20,
+      currency: "GBP",
+      createdAt: "2026-03-01T00:00:00Z",
+    });
+  });
+
+  it("falls back to the synced plan for the name and the recurring price", async () => {
+    // A subscription in its first cycle has no last_payment, and the
+    // subscription resource never carries the plan's price.
+    h.plans = [syncedPlan()];
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "APPROVAL_PENDING",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(row.planName).toBe("Pro Monthly");
+    expect(row.amount).toBe(20);
+    expect(row.currency).toBe("EUR");
+  });
+
+  it("prefers the last payment over the plan's price", async () => {
+    // What the buyer was actually charged beats what the plan says — a
+    // mid-cycle price change would otherwise rewrite history.
+    h.plans = [syncedPlan({ price: 20, currency: "EUR" })];
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+      billing_info: {
+        last_payment: { amount: { value: "15.00", currency_code: "USD" } },
+      },
+    });
+
+    expect(row.amount).toBe(15);
+    expect(row.currency).toBe("USD");
+  });
+
+  it("prefers PayPal's own plan name over the synced one", async () => {
+    h.plans = [syncedPlan({ name: "Stale Local Name" })];
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+      plan: { name: "Pro Monthly" },
+    });
+    expect(row.planName).toBe("Pro Monthly");
+  });
+
+  it("names the plan by its id when nothing else knows the name", async () => {
+    h.plans = [syncedPlan({ id: "P-OTHER" })];
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+    });
+
+    // The synced plan is a different plan, so neither its name nor its price
+    // applies: `plan?.price ?? 0`.
+    expect(row.planName).toBe("P-PLAN-1");
+    expect(row.amount).toBe(0);
+    expect(row.currency).toBe("USD");
+  });
+
+  it("stores the subscription even when the plan read fails", async () => {
+    // `.catch(() => [])`: an unreadable plans table must not lose the
+    // approval the buyer just completed.
+    h.plansFail.value = true;
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.plansCalls.n).toBe(1);
+    expect(row.planName).toBe("P-PLAN-1");
+    expect(row.amount).toBe(0);
+    expect(row.currency).toBe("USD");
+  });
+
+  it("does not read the plans table when the subscription names no plan", async () => {
+    h.plans = [syncedPlan()];
+    const row = await syncSubscription({ id: "I-1", status: "ACTIVE" });
+
+    expect(h.plansCalls.n).toBe(0);
+    expect(row.planId).toBe("");
+    expect(row.planName).toBe("");
+    expect(row.amount).toBe(0);
+  });
+
+  it("stores an unreadable status as UNKNOWN and says so once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "SOMETHING_PAYPAL_ADDED",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(row.status).toBe("UNKNOWN");
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("marks the next billing date as absent rather than empty", async () => {
+    // An em dash is what the table renders; "" would look like a missing cell.
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "APPROVAL_PENDING",
+    });
+    expect(row.nextBillingDate).toBe("—");
+    expect(row.email).toBe("");
+  });
+
+  it("stores a zero amount rather than NaN when the payment value is junk", async () => {
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      billing_info: { last_payment: { amount: { currency_code: "CAD" } } },
+    });
+    expect(row.amount).toBe(0);
+    expect(row.currency).toBe("CAD");
+  });
+
+  it("dates a subscription PayPal gave no create_time to now", async () => {
+    vi.useFakeTimers({ now: new Date("2026-03-01T12:00:00.000Z") });
+    try {
+      const row = await syncSubscription({ id: "I-1", status: "ACTIVE" });
+      expect(row.createdAt).toBe("2026-03-01T12:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stores nothing when PayPal has no such subscription", async () => {
+    h.subscription = null;
+    await expect(syncApprovedSubscription("I-missing")).resolves.toBeNull();
+    expect(h.upserted).toEqual([]);
+  });
+});
