@@ -601,13 +601,24 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(
       coverage.getByText(/Coverage needs somewhere to deliver/),
     ).toHaveCount(0);
-    await expect(coverage.getByText(/of 22 event types covered/)).toBeVisible();
-
     // Collapsed, the report is a chip strip: one chip per tracked type,
     // carrying the verdict and the same simulator preseed its card does
     // (#103). The cards stay behind the disclosure.
     const chips = coverage.getByTestId("coverage-chip");
-    await expect(chips).toHaveCount(22);
+    // The catalogue's SIZE is not the claim here — TRACKED_EVENTS grows with
+    // every API the emulator gains, and pinning the number only dated this
+    // test. What must hold is that the strip and the headline count the SAME
+    // catalogue: a headline reading "of 22" over 34 chips is the real bug.
+    // (lib/coverage is server-only, so the count is read off the page.)
+    //
+    // The numberless headline is awaited FIRST: `count()` takes one snapshot
+    // and does not retry, so counting before the panel has rendered reads 0.
+    await expect(coverage.getByText(/event types covered/)).toBeVisible();
+    const trackedCount = await chips.count();
+    expect(trackedCount).toBeGreaterThan(10);
+    await expect(
+      coverage.getByText(new RegExp(`of ${trackedCount} event types covered`)),
+    ).toBeVisible();
     const captureChip = coverage.locator(
       '[data-testid="coverage-chip"][data-type="PAYMENT.CAPTURE.COMPLETED"]',
     );
