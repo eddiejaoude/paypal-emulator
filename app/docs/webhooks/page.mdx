@@ -243,7 +243,55 @@ test("grants access on capture completed", async () => {
 });
 ```
 
-Fixtures are the raw webhook **body** only. If your test needs signed deliveries, the signature-verification section below documents exactly how Studio signs, so you can produce valid headers for any fixture.
+A single downloaded fixture is the raw webhook **body** only. For signed deliveries — and for the whole catalogue at once — use the library export below.
+
+## Export fixture library
+
+**Export fixture library**, in the Webhooks page header, saves a zip of **every event type in Studio's tracked catalogue** — one JSON file each — plus a generated `fixtures/index.ts` and a README. It is what the payload drawer's single download is not: the complete set, signed, in one click.
+
+Each file carries the delivery as a handler receives it:
+
+```json
+{
+  "type": "PAYMENT.CAPTURE.COMPLETED",
+  "headers": {
+    "paypal-transmission-id": "WH-FIXTURE-PAYMENT-CAPTURE-COMPLETED",
+    "paypal-auth-algo": "SHA256withRSA",
+    "paypal-cert-url": "http://localhost:2999/api/mock/v1/notifications/certs/CERT-…",
+    "paypal-transmission-sig": "…",
+    "paypal-transmission-time": "2026-03-17T14:23:45.000Z",
+    "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR"
+  },
+  "event": {
+    "id": "WH-FIXTURE-…",
+    "event_type": "PAYMENT.CAPTURE.COMPLETED",
+    "resource": {}
+  }
+}
+```
+
+The helper turns that into the request your framework's test client takes:
+
+```ts
+import { FIXTURE_TYPES, fixtureFor, deliveryOf } from "./fixtures";
+
+test.each(FIXTURE_TYPES)("handles %s", async (type) => {
+  const { headers, body } = deliveryOf(fixtureFor(type));
+  const res = await app.request("/api/webhooks/paypal", {
+    method: "POST",
+    headers,
+    body,
+  });
+  expect(res.status).toBe(200);
+});
+```
+
+Four things worth knowing:
+
+- **The payloads are the emulator's own.** They come from the same builders that answer its REST calls, so a fixture and a live emulator delivery of the same type are the same object — envelope fields, `links` and all.
+- **The resources are your seeded data.** A capture fixture names the seeded order, an invoice fixture the seeded invoice — so a handler's lookups resolve against rows the dashboard is showing.
+- **The signatures are real** `SHA256withRSA` signatures over PayPal's documented string, made with _this install's_ emulator key, so [verification](#signature-verification-real-even-offline) passes on an untouched fixture and fails on a tampered one. `rawBodyOf()` reproduces the exact signed bytes; that is why the helper re-stringifies the envelope instead of the archive shipping an escaped copy of it. Regenerate the folder after a factory reset — the key is recreated with it — rather than committing it for another machine to verify.
+- **The zip is written by Studio itself** (`lib/zip.ts`, ~80 lines, PKZIP's stored method): no compression and no dependency, in a tool you point at your payment credentials. Every `unzip` reads it.
 
 ## Handler coverage report
 
