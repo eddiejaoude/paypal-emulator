@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  chmodSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -81,9 +82,20 @@ function writeState(state: StudioState): void {
   mkdirSync(DATA_DIR, { recursive: true });
   // Write-then-rename so a crash mid-write can't leave a truncated state.json
   // (which would silently reset the mode on the next boot).
+  //
+  // 0600, set at CREATE time: this file holds credential-profile secrets in
+  // plain text (lib/credential-profiles.ts), and the umask default left it
+  // world-readable. Creating it narrow means there is never a window in which
+  // a freshly written secret is readable by other accounts on the machine —
+  // the same choice lib/emulator/cert.ts makes for the signing key.
   const tmp = `${STATE_FILE}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   renameSync(tmp, STATE_FILE);
+  // `mode` above only applies when writeFileSync CREATES the file, so it
+  // cannot fix a leftover .tmp from a crashed write, nor a state.json written
+  // by a Studio that predates this line (observed at 0644). Narrowing after
+  // the rename makes the first write of any install the one that fixes it.
+  chmodSync(STATE_FILE, 0o600);
   cache = { mtimeMs: statSync(STATE_FILE).mtimeMs, state: copyOf(state) };
 }
 
