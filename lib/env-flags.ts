@@ -9,10 +9,14 @@
  * a cycle. No `import "server-only"` for the same reason: state-store already
  * carries the fence, and pulling it in twice from a plain leaf buys nothing.
  *
- * This is also where Studio's `process.env` reads gather: check:docs audits the
- * README Configuration table against every `process.env.<NAME>` under lib/, so
- * keeping them here (rather than scattered across the store/client modules)
- * keeps the audit pointed at one file.
+ * NOT where every `process.env` read gathers — this file holds the flags the
+ * two "must agree" modules share, and nothing more. Direct reads also live in
+ * lib/env.ts, poller.ts:133, tunnel.ts:94, catalog/lockfile.ts:40,
+ * catalog/save.ts:26, e2e-only.ts:26 and db.ts:77, each next to the one
+ * module that cares. Nothing is lost by that: check:docs audits the README
+ * Configuration table against every `process.env.<NAME>` under lib/, app/,
+ * scripts/ and proxy.ts (scripts/check-docs.mjs), so a variable read
+ * anywhere in the app is still audited.
  */
 
 import { resolve } from "node:path";
@@ -26,9 +30,19 @@ import { resolve } from "node:path";
  * so an absolute override is honoured as given — `join(cwd, "/tmp/x")` yields
  * `<cwd>/tmp/x`, which silently wrote into the repo and forced every unit
  * test to pass its temp directory through `relative()` first.
+ *
+ * `turbopackIgnore` because the path is only ever read at RUNTIME, by the
+ * SQLite client and the state file. Without it Turbopack sees a
+ * `process.cwd()` it cannot fold to a constant, assumes the build output has
+ * to carry whatever might be under it, and traces the entire project into
+ * the server bundle — the warning `next build` prints, and its own suggested
+ * opt-out.
  */
 export function dataDir(): string {
-  return resolve(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
+  return resolve(
+    /*turbopackIgnore: true*/ process.cwd(),
+    process.env.STUDIO_DATA_DIR || ".studio",
+  );
 }
 
 /**

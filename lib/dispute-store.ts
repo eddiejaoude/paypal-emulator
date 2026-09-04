@@ -15,6 +15,7 @@ import type {
   DisputeStage,
   DisputeStatus,
 } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * Dispute store — offline-simulated Customer Disputes v1 records.
@@ -175,7 +176,7 @@ export async function updateDispute(
       changes.lifeCycleStage ?? null,
       changes.outcome ?? null,
       changes.refundedAmount ?? null,
-      new Date().toISOString(),
+      nowIso(),
       id,
     ],
   });

@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { ForwardAttempt } from "@/lib/webhook-store";
+import { nowIso } from "@/lib/now";
 
 /**
  * Shared webhook-forwarding client.
@@ -93,7 +94,7 @@ export async function forwardToApp(
       ok: res.ok,
       status: res.status,
       attempt: {
-        timestamp: new Date().toISOString(),
+        timestamp: nowIso(),
         targetUrl,
         status: res.status,
         latencyMs: Date.now() - start,
@@ -108,7 +109,7 @@ export async function forwardToApp(
       ok: false,
       status: null,
       attempt: {
-        timestamp: new Date().toISOString(),
+        timestamp: nowIso(),
         targetUrl,
         status: null,
         latencyMs: Date.now() - start,

@@ -18,6 +18,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
+import {
+  json,
+  recordFetch,
+  type RecordedCall,
+} from "../support/fetch-recorder";
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
@@ -50,14 +55,7 @@ import {
 } from "@/lib/paypal-api";
 import { PayPalApiError } from "@/lib/paypal-http";
 
-interface RecordedCall {
-  path: string;
-  method: string;
-  headers: Record<string, string>;
-  body: string | undefined;
-}
-
-let calls: RecordedCall[];
+let calls: RecordedCall[] = [];
 
 /** The one request the call under test made. */
 function only(): RecordedCall {
@@ -72,27 +70,12 @@ function sentJson(): unknown {
 }
 
 /**
- * Stand in for the network. `reply` sees each request in the order it was
- * made; every call is recorded for assertions.
+ * Stand in for the network, with the PayPal base stripped off every
+ * recorded path. `reply` sees each request in the order it was made;
+ * `calls` is the transcript the assertions read.
  */
 function stubFetch(reply: (call: RecordedCall) => Response): void {
-  vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
-    const call: RecordedCall = {
-      path: String(url).slice(env.API_BASE.length),
-      method: init.method ?? "GET",
-      headers: (init.headers ?? {}) as Record<string, string>,
-      body: init.body === undefined ? undefined : String(init.body),
-    };
-    calls.push(call);
-    return reply(call);
-  });
-}
-
-function json(status: number, payload: unknown): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+  calls = recordFetch(reply, { base: env.API_BASE });
 }
 
 /** A stub that answers every request with the same 200 payload. */

@@ -46,6 +46,7 @@ import {
 import { randomId } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { PayoutBatch, PayoutItemStatus } from "@/types";
+import { nowIso } from "@/lib/now";
 
 export type PayoutActionResult = ActionResult<{
   /** The last webhook this action fired — the one that closed the batch. */
@@ -100,7 +101,7 @@ export async function processPayoutBatchAction(
 
   try {
     const denied = batch.items.some((item) => deniesPayoutBatch(item.amount));
-    const now = new Date().toISOString();
+    const now = nowIso();
     if (denied) {
       await updatePayoutBatch(id, { status: "DENIED", completedAt: now });
       const firedEvent = WEBHOOK_EVENTS.PAYOUTSBATCH_DENIED;
@@ -153,7 +154,7 @@ export async function completePayoutBatchAction(
   const batch = guard.batch;
 
   try {
-    const now = new Date().toISOString();
+    const now = nowIso();
     for (const item of batch.items) {
       if (item.status !== "PENDING") continue;
       const outcome: PayoutItemStatus =

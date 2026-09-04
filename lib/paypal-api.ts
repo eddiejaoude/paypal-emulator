@@ -37,6 +37,7 @@ import type {
   WebhookEvent,
 } from "@/types";
 import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
+import { nowIso } from "@/lib/now";
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -929,7 +930,7 @@ export async function fetchPayPalWebhookEndpoints(
     id: w.id,
     url: w.url,
     events: w.event_types?.map((e) => e.name) ?? [],
-    createdAt: w.create_time ?? new Date().toISOString(),
+    createdAt: w.create_time ?? nowIso(),
   }));
 }
 
@@ -961,7 +962,7 @@ export async function createPayPalWebhookEndpoint(
     id: data.id,
     url: data.url,
     events: data.event_types?.map((e) => e.name) ?? events,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
   };
 }
 
@@ -1016,7 +1017,7 @@ export async function updatePayPalWebhookEndpoint(
     id: data.id,
     url: data.url,
     events: data.event_types?.map((e) => e.name) ?? [],
-    createdAt: data.create_time ?? new Date().toISOString(),
+    createdAt: data.create_time ?? nowIso(),
   };
 }
 

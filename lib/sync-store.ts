@@ -126,7 +126,7 @@ export async function setSyncMeta(
   await db.execute({
     sql: `INSERT OR REPLACE INTO sync_meta (data_type, last_synced, record_count)
           VALUES (?, ?, ?)`,
-    args: [dataType, new Date().toISOString(), recordCount],
+    args: [dataType, nowIso(), recordCount],
   });
 }
 
@@ -166,6 +166,7 @@ export {
 // …and imported for this module's own use: the transaction filters below are
 // stored through the same two functions.
 import { getConfig, setConfig } from "./state-store";
+import { nowIso } from "@/lib/now";
 
 /**
  * The state-store keys the three PayPal-side Transaction Search filters
@@ -249,7 +250,7 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  */
 function paymentInsert(
   payment: PaymentRecord,
-  firstSeenAt: string = new Date().toISOString(),
+  firstSeenAt: string = nowIso(),
 ): {
   sql: string;
   args: (string | number | null)[];
@@ -358,7 +359,7 @@ export async function replacePayments(
 
   // One batch = one transaction: readers never see a half-replaced table,
   // and a mid-sync failure rolls back to the previous dataset.
-  const now = new Date().toISOString();
+  const now = nowIso();
   await db.batch(
     [
       `DELETE FROM synced_transactions`,
@@ -1301,7 +1302,7 @@ function subscriberUpsert(sub: Subscriber) {
       sub.createdAt,
       JSON.stringify(sub),
       // Ingest time, written once — the SET list above never touches it.
-      new Date().toISOString(),
+      nowIso(),
     ],
   };
 }

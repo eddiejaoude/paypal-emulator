@@ -40,7 +40,6 @@ import {
   buildInvoice,
   invoiceWireInput,
   notFound,
-  nowIso,
   randomId,
   selfLink,
   unprocessable,
@@ -50,6 +49,7 @@ import {
 import { qrPng } from "@/lib/qr";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice, InvoiceItem } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * The invoice number format Studio mints and increments: PayPal's own default

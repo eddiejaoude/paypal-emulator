@@ -61,6 +61,7 @@ import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
+import { nowIso } from "@/lib/now";
 
 // ─── Seeding ─────────────────────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ import { isOffline } from "@/lib/env";
  * letting emulator-created records appear alongside the samples.
  */
 export async function seedOfflineData(): Promise<void> {
-  const startedAt = new Date().toISOString();
+  const startedAt = nowIso();
 
   await replacePayments(mockPayments);
   await setSyncMeta("transactions", mockPayments.length);
@@ -161,7 +162,7 @@ export async function seedOfflineData(): Promise<void> {
   await addSyncRun({
     id: `seed-${Date.now()}`,
     startedAt,
-    finishedAt: new Date().toISOString(),
+    finishedAt: nowIso(),
     success: true,
     error: null,
     counts: {

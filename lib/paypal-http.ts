@@ -20,6 +20,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { getApiBase, assertLiveMutationAllowed } from "@/lib/env";
+import { sleep } from "@/lib/sleep";
 
 export type PayPalHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -146,10 +147,6 @@ export const LIVE_GATE_EXEMPT_PATHS = [
   TOKEN_PATH,
   "/v1/notifications/verify-webhook-signature",
 ];
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** The response's Retry-After in ms, when it carried a usable one. */
 function retryAfterMs(res: Response | null): number | null {

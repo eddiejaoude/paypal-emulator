@@ -124,10 +124,8 @@ const STATUS_TEXT: Record<number, string> = {
   503: "Service Unavailable",
 };
 
-export function buildHarEntry(
-  entry: ApiLogEntry,
-  options: HarOptions,
-): HarEntry {
+/** One `log.entries[]` record; `buildHar` below is the only caller. */
+function buildHarEntry(entry: ApiLogEntry, options: HarOptions): HarEntry {
   const { url, queryString } = urlFor(entry, options.origin);
   const redacted = redactForStorage({
     path: entry.path,

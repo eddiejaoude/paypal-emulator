@@ -10,10 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   failureScenarioFor,
   shouldFailOnce,
-  sleep,
   SLOW_RESPONSE_MS,
   type FailureScenario,
 } from "@/lib/emulator/failures";
+import { sleep } from "@/lib/sleep";
 
 const MAGIC: Array<[cents: number, scenario: FailureScenario]> = [
   [19, "instrument_declined"],

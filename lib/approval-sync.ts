@@ -29,6 +29,7 @@ import {
 } from "@/lib/sync-store";
 import { parseSubscriptionStatus } from "@/lib/subscription-status";
 import type { Order, PaymentStatus, Subscriber } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * Map an Orders v2 wire status to the row status Studio stores. CREATED is a
@@ -72,7 +73,7 @@ function orderFromDetail(detail: PayPalOrderDetail): Order {
     currency: amount?.currency_code ?? "USD",
     customer: detail.payer?.email_address ?? "",
     customerName: payerName(detail.payer?.name),
-    createdAt: detail.create_time ?? new Date().toISOString(),
+    createdAt: detail.create_time ?? nowIso(),
     intent: detail.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE",
   };
 }
@@ -102,7 +103,7 @@ async function subscriberFromDetail(
       ? parseFloat(lastPayment.value ?? "0") || 0
       : (plan?.price ?? 0),
     currency: lastPayment?.currency_code ?? plan?.currency ?? "USD",
-    createdAt: detail.create_time ?? new Date().toISOString(),
+    createdAt: detail.create_time ?? nowIso(),
   };
 }
 

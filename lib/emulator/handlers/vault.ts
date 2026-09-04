@@ -58,7 +58,6 @@ import {
   buildVaultSetupToken,
   buildVaultTokenList,
   notFound,
-  nowIso,
   randomId,
   unprocessable,
   vaultCustomerIdFor,
@@ -68,6 +67,7 @@ import {
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { VaultToken } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /** The emulator's default buyer, the one every other offline flow uses. */
 const DEFAULT_BUYER = "buyer@personal.example.com";

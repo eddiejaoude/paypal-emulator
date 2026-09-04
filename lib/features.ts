@@ -14,7 +14,7 @@
  *     the matrix is a reference, and a claim here is a claim we must defend.
  *   • `href` points at a route that exists: an in-app docs page where one
  *     covers the feature, otherwise the dashboard page that hosts it.
- *   • `landing.blurb` is where the voice goes.
+ *   • `landing.desc` is where the voice goes.
  */
 
 /** Matrix sections, in the order the matrix renders them. */
@@ -39,7 +39,7 @@ export type LandingHighlight = {
    * not this list's reference order and has to be stated.
    */
   order: number;
-  /** Card target, for the two cards that stand for more than their own row. */
+  /** Card target, for a card that stands for more than its own row (`/docs`). */
   href?: string;
 };
 

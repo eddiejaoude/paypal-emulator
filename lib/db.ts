@@ -11,6 +11,7 @@ import {
   envForDataSource,
   resolveDbEnv,
 } from "./state-store";
+import { nowIso } from "@/lib/now";
 
 /**
  * LibSQL (SQLite) client for PayPal Studio — one database file PER environment.
@@ -801,7 +802,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // rows Studio has never held before are exactly what the badge is for.
   await db.execute({
     sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
-    args: [ACTIVITY_SEEN_KEY, new Date().toISOString()],
+    args: [ACTIVITY_SEEN_KEY, nowIso()],
   });
 
   await migratePaymentsTable(db);

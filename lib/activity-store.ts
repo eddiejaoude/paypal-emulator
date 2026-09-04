@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ACTIVITY_SEEN_KEY, getDb } from "./db";
+import { nowIso } from "@/lib/now";
 
 /**
  * The activity watermark and the unseen count — the storage half of the
@@ -56,9 +57,7 @@ export async function getActivitySeenAt(): Promise<string | null> {
  * left open in the background, cannot walk the watermark backwards and
  * re-announce items the other one has already shown.
  */
-export async function markActivitySeen(
-  at: string = new Date().toISOString(),
-): Promise<void> {
+export async function markActivitySeen(at: string = nowIso()): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)

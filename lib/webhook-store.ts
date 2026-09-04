@@ -14,6 +14,7 @@ import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
 import { extractEventRefs } from "./event-mapping";
 import { WEBHOOK_EVENTS } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -354,7 +355,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     // Ingest time: when Studio stored the delivery, not when the delivery
     // says it happened. `received_at` is rewritten wholesale by the sample
     // re-base; this is not (see PRESERVED_ON_UPSERT).
-    new Date().toISOString(),
+    nowIso(),
   ];
 }
 

@@ -65,18 +65,26 @@ test.describe("Header chrome", () => {
       await expect(
         page.getByRole("button", { name: IDLE_LABEL }),
       ).toBeEnabled();
-      await page.waitForTimeout(500);
+      // The observer records asynchronously, so wait for the resting label to
+      // BE in the history rather than for half a second and a hope. This is
+      // also what guards the guard: an empty history would satisfy the
+      // PENDING filter below for the wrong reason.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              (idle) => !!window.__chipLabels?.some((l) => l.includes(idle)),
+              IDLE_LABEL,
+            ),
+          { message: route },
+        )
+        .toBe(true);
 
       const labels = (await page.evaluate(() => window.__chipLabels)) ?? [];
       expect(
         labels.filter((l) => PENDING.test(l)),
         route,
       ).toEqual([]);
-      // Guards the guard: an empty history would pass the line above.
-      expect(
-        labels.some((l) => l.includes(IDLE_LABEL)),
-        route,
-      ).toBe(true);
     }
   });
 

@@ -18,7 +18,7 @@
  * the emulator did not mint. Anything else is left to the emulator path.
  */
 
-import { isEmulatorResourceId } from "@/lib/emulator/wire";
+import { isEmulatorApprovalId } from "@/lib/emulator/wire";
 
 /** The subset of /approve query params the classifier reads. */
 export interface ApprovalReturnParams {
@@ -56,14 +56,14 @@ export function classifyApprovalReturn(
   // A subscription is only ever returned via subscription_id, which the
   // emulator never sets — so its presence marks a real return outright.
   const subId = params.subscription_id;
-  if (subId && !isEmulatorResourceId(subId)) {
+  if (subId && !isEmulatorApprovalId(subId)) {
     return { kind: "real-subscription", id: subId, cancelled };
   }
 
   // An order returns via token; PayerID rides an approval, cancelled=1 a
   // cancel. Either way the id must be one the emulator did not mint.
   const token = params.token;
-  if (token && !isEmulatorResourceId(token) && (params.PayerID || cancelled)) {
+  if (token && !isEmulatorApprovalId(token) && (params.PayerID || cancelled)) {
     return { kind: "real-order", id: token, cancelled };
   }
 

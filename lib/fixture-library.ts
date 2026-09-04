@@ -31,6 +31,7 @@ import {
 } from "@/lib/emulator/events";
 import { buildEventEnvelope, type WebhookEnvelope } from "@/lib/emulator/wire";
 import { getInvoiceById } from "@/lib/invoice-store";
+import { nowIso } from "@/lib/now";
 import { getPayoutBatchById, getPayoutItemById } from "@/lib/payout-store";
 import {
   SAMPLE_DISPUTES,
@@ -287,7 +288,7 @@ export async function buildWebhookFixtures(): Promise<WebhookFixture[]> {
   // One timestamp for the whole library, so a set generated in one click
   // describes one moment rather than drifting by however long the loop took
   // — and two fixtures naming the same resource agree about when it happened.
-  const createTime = new Date().toISOString();
+  const createTime = nowIso();
 
   return TRACKED_EVENTS.map((tracked) => {
     const eventId = fixtureEventId(tracked.type);
@@ -508,7 +509,7 @@ export async function buildFixtureLibraryArchive(): Promise<FixtureLibraryArchiv
   const fixtures = await buildWebhookFixtures();
   const zip = zipStore(fixtureArchiveEntries(fixtures));
   return {
-    fileName: `paypal-studio-fixtures-${new Date().toISOString().replace(/[:.]/g, "-")}.zip`,
+    fileName: `paypal-studio-fixtures-${nowIso().replace(/[:.]/g, "-")}.zip`,
     base64: zip.toString("base64"),
     types: fixtures.map((fixture) => fixture.type),
   };

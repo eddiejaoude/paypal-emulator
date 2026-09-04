@@ -21,7 +21,7 @@ import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
 import { chaosFailure, getChaosSettings } from "@/lib/emulator/chaos";
 import { serverError, type EmulatorResponse } from "@/lib/emulator/wire";
-import { sleep } from "@/lib/emulator/failures";
+import { sleep } from "@/lib/sleep";
 import type { DisputeDocument } from "@/types";
 
 export const runtime = "nodejs";

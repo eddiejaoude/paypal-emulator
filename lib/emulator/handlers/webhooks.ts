@@ -43,12 +43,12 @@ import {
   asString,
   buildWebhookEndpoint,
   notFound,
-  nowIso,
   randomId,
   serverError,
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
+import { nowIso } from "@/lib/now";
 
 /** True only for an absolute http(s) URL — PayPal accepts nothing else. */
 function isDeliverableUrl(value: string): boolean {

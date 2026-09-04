@@ -12,7 +12,6 @@ import {
   buildAuthorization,
   buildCapture,
   captureIdFor,
-  nowIso,
   type CaptureStatus,
 } from "@/lib/emulator/wire";
 import { captureHasShipment } from "@/lib/tracking-store";
@@ -21,6 +20,7 @@ import {
   processorResponseFor,
 } from "@/lib/emulator/payment-source";
 import type { Order } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * The status the capture of this order reads, or null when nothing was

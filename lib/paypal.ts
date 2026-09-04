@@ -34,7 +34,6 @@ import type {
   HealthStatus,
   DashboardStats,
   Customer,
-  CurrencyTotal,
   CustomerSpend,
 } from "@/types";
 import {

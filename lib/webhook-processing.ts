@@ -25,6 +25,7 @@ import {
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
 import type { Subscriber } from "@/types";
+import { nowIso } from "@/lib/now";
 
 export async function processWebhookEvent(
   eventType: string,
@@ -74,7 +75,7 @@ export async function processWebhookEvent(
     const amount = parseFloat(String(amountObj?.value ?? "0"));
     const currency = String(amountObj?.currency_code ?? "USD");
 
-    const createdAt = String(resource.create_time ?? new Date().toISOString());
+    const createdAt = String(resource.create_time ?? nowIso());
 
     switch (eventType) {
       case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED: {

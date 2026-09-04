@@ -32,12 +32,12 @@ import {
   buildTracker,
   captureIdFor,
   notFound,
-  nowIso,
   unprocessable,
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
 import type { OrderTracker } from "@/types";
+import { nowIso } from "@/lib/now";
 
 /**
  * `tracking_number` may be any string PayPal's carriers accept; `carrier` is

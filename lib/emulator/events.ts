@@ -35,7 +35,7 @@ import {
   MAX_DELIVERY_DELAY_SECONDS,
   type DeliveryOptions,
 } from "@/lib/forward";
-import { sleep } from "@/lib/emulator/failures";
+
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { getForwardUrl } from "@/lib/env";
@@ -59,6 +59,7 @@ import {
   invoiceWireInput,
   payoutBatchHeaderWireInput,
   payoutItemWireInput,
+  randomId,
   refundIdFor,
   saleIdFor,
   saleRefundIdFor,
@@ -75,6 +76,8 @@ import type {
   SubscriptionOverrides,
   VaultToken,
 } from "@/types";
+import { nowIso } from "@/lib/now";
+import { sleep } from "@/lib/sleep";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
 
@@ -189,16 +192,21 @@ const DEFAULT_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
  * Every shape comes from lib/emulator/wire.ts — the same builders the REST
  * handlers answer with — so the webhook for a capture and the 201 that
  * created it are the same object.
+ *
+ * The stand-in ids below are minted with `randomId`, like every handler's:
+ * `Date.now()` gives two events fired inside the same millisecond — which is
+ * what "Fire event" twice, or a journey, does — the same id, and an
+ * at-least-once consumer cannot tell that apart from a redelivery.
  */
 export function buildResourcePayload(
   eventType: string,
   resource?: EmulatorResource,
 ): { resourceType: string; payload: Record<string, unknown> } {
-  const id = resource?.id ?? `MOCK-CAP-${Date.now()}`;
+  const id = resource?.id ?? `MOCK-CAP-${randomId(10)}`;
   const amount = resource?.amount ?? 10;
   const currency = resource?.currency ?? "USD";
   const customer = resource?.customer ?? "buyer@personal.example.com";
-  const now = new Date().toISOString();
+  const now = nowIso();
 
   // ── Subscription events ──────────────────────────────────────────────────
   if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
@@ -279,7 +287,7 @@ export function buildResourcePayload(
       payload:
         resource?.disputeSnapshot ??
         buildDispute({
-          id: resource?.disputeId ?? `PP-D-MOCK-${Date.now()}`,
+          id: resource?.disputeId ?? `PP-D-MOCK-${randomId(8)}`,
           transactionId: captureIdFor(id),
           reason:
             resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
@@ -351,7 +359,7 @@ export function buildResourcePayload(
     const batch: PayoutBatch = resource?.payoutBatch ?? {
       id,
       status: "PENDING",
-      senderBatchId: `BATCH-MOCK-${Date.now()}`,
+      senderBatchId: `BATCH-MOCK-${randomId(10)}`,
       amount,
       currency,
       fees: 0,
@@ -373,7 +381,7 @@ export function buildResourcePayload(
   if (eventType.startsWith("PAYMENT.PAYOUTS-ITEM.")) {
     const item: PayoutItem = resource?.payoutItem ?? {
       id,
-      batchId: `PAYOUT-MOCK-${Date.now()}`,
+      batchId: `PAYOUT-MOCK-${randomId(10)}`,
       status: "SUCCESS",
       amount,
       currency,
@@ -599,7 +607,7 @@ export function buildWebhookEnvelope(
     eventType,
     resourceType,
     resource: payload,
-    createTime: new Date().toISOString(),
+    createTime: nowIso(),
     summary: `${eventType} — mock event from PayPal Studio`,
   });
 }
@@ -671,7 +679,7 @@ export async function applyLifecycleTransition(
         nextBillingDate,
         amount: resource.amount ?? 0,
         currency: resource.currency ?? "USD",
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso(),
       };
       await upsertSubscriber(sub);
       return;
@@ -785,7 +793,7 @@ async function deliverOnce(
   envelope: WebhookEnvelope,
   stored: boolean,
 ): Promise<DeliveryOutcome> {
-  const now = new Date().toISOString();
+  const now = nowIso();
   // The signature covers the exact body string that goes over the wire.
   const rawBody = JSON.stringify(envelope);
   const { headers, result } = await postSignedDelivery(
@@ -890,7 +898,7 @@ export async function resendWebhookDelivery(
     forwardUrl,
     eventId,
     rawBody,
-    new Date().toISOString(),
+    nowIso(),
   );
   await addAttempt(eventId, result.attempt).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
@@ -922,7 +930,7 @@ export async function emitWebhook(
     return deliverWebhookToApp(forwardUrl, envelope);
   }
 
-  const now = new Date().toISOString();
+  const now = nowIso();
   const rawBody = JSON.stringify(envelope);
   const studioEvent: ReceivedEvent = {
     id: envelope.id,

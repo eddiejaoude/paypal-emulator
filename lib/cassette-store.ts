@@ -26,6 +26,7 @@ import {
 } from "@/lib/cassette";
 import { dataDir } from "@/lib/env-flags";
 import { getConfig, setConfig } from "@/lib/state-store";
+import { nowIso } from "@/lib/now";
 
 /**
  * Cassette files on disk, and the three config keys that drive them.
@@ -296,7 +297,7 @@ function appendEntry(name: string, entry: CassetteEntry, environment: string) {
   const existing = readCassette(name);
   const file: CassetteFile = existing ?? {
     version: CASSETTE_VERSION,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso(),
     environment,
     entries: [],
   };
@@ -350,7 +351,7 @@ export async function recordExchange(input: {
     headers: input.headers,
     body: stored.body,
     encoding: stored.encoding,
-    recordedAt: new Date().toISOString(),
+    recordedAt: nowIso(),
   };
   writes = writes.then(() => appendEntry(name, entry, input.environment));
   await writes;

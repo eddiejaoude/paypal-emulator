@@ -281,7 +281,18 @@ test.describe("Emulator subscription lifecycle API", () => {
   });
 });
 
+/**
+ * Serial, like cassette.spec.ts: these tests drive ONE seeded subscriber
+ * (Sarah's row) through suspend → reactivate and renew → fail-payment →
+ * reactivate, so each leaves the status the next one asserts on. That
+ * ordering used to rest on the global `workers: 1` alone, which orders tests
+ * but does not stop a broken one from handing the rest a SUSPENDED row and
+ * turning one failure into four. Serial mode skips the remainder instead,
+ * and retries the group from the top.
+ */
 test.describe("Subscriptions page actions", () => {
+  test.describe.configure({ mode: "serial" });
+
   const SARAH_ROW = `tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`;
 
   test("suspend and reactivate a seeded subscriber from the table", async ({
@@ -379,7 +390,8 @@ test.describe("Subscriptions page actions", () => {
       "BILLING.SUBSCRIPTION.PAYMENT.FAILED → BILLING.SUBSCRIPTION.SUSPENDED",
     );
 
-    // Restore for later tests
+    // Hand the row back ACTIVE — the state the rest of this serial group
+    // starts from, and the seed's own.
     await row.getByRole("button", { name: "Reactivate" }).click();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
   });

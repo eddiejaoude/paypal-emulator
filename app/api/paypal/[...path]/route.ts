@@ -23,6 +23,7 @@ import {
   keyFor,
   recordExchange,
 } from "@/lib/cassette-store";
+import { nowIso } from "@/lib/now";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -243,7 +244,7 @@ async function handle(req: Request): Promise<Response> {
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: truncate(redacted.responseBody, MAX_RESPONSE_BODY_STORED),
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso(),
     }).catch(() => undefined);
     eventBus.emit(REFRESH_UI);
   };

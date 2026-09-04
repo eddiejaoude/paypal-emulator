@@ -34,9 +34,18 @@ export function emptyLockfile(): Lockfile {
   return { version: 1, plans: {} };
 }
 
+/**
+ * Where the lockfile sits: beside the catalog in the repo root, unless
+ * STUDIO_CATALOG_LOCKFILE moves it (the e2e servers point it at their own
+ * data dir).
+ *
+ * `turbopackIgnore` for the same reason as lib/env-flags.ts's `dataDir()`:
+ * the path is read at runtime only, and a `process.cwd()` Turbopack cannot
+ * fold makes it trace the whole project into the server bundle.
+ */
 export function lockfilePath(): string {
   return join(
-    process.cwd(),
+    /*turbopackIgnore: true*/ process.cwd(),
     process.env.STUDIO_CATALOG_LOCKFILE ?? "paypal.catalog.lock.json",
   );
 }

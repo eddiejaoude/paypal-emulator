@@ -21,8 +21,10 @@ export async function GET(): Promise<Response> {
    * Release everything this connection holds. Idempotent, and called from
    * every path that ends the stream — cancel() when the tab goes away, and
    * both enqueue failures, which fire when the client is already gone but
-   * cancel() has not (or will never) run. Without it those two paths left
-   * the bus listeners attached, and the bus caps at 50.
+   * cancel() has not (or will never) run. Without it those two paths leaked
+   * a bus listener per connection: nothing caps them (`setMaxListeners(50)`
+   * in lib/event-bus.ts only raises the threshold Node warns at), so the
+   * leak is unbounded and its only symptom is one console warning at 51.
    */
   const close = (): void => {
     clearInterval(heartbeat);
