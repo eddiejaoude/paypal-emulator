@@ -45,8 +45,8 @@
     "cloudflared": "^0.7.1",
     "geist": "^1.7.2",
     "next": "^16.3.1",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1",
     "tailwind-merge": "^3.6.0"
