@@ -13,6 +13,15 @@ import {
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { LIVE_GATE_EXEMPT_PATHS } from "@/lib/paypal-http";
 import { forbiddenOrigin } from "@/lib/request-origin";
+import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
+import {
+  type Exchange,
+  findRecording,
+  getCassetteMode,
+  isStrictReplay,
+  keyFor,
+  recordExchange,
+} from "@/lib/cassette-store";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -34,6 +43,11 @@ import { forbiddenOrigin } from "@/lib/request-origin";
  * Authorization value, and both bodies go through redactForStorage() — so a
  * live token exchange through the proxy records `expires_in` and `scope`, not
  * the nine-hour bearer token it just minted.
+ *
+ * Cassette mode adds record/replay on top of that recording (lib/cassette.ts):
+ * recording a sandbox session writes every exchange to a file, and replaying it
+ * offline answers from that file — a miss falls through to the emulator, or is
+ * refused with a 599 STUDIO_CASSETTE_MISS when strict replay is on.
  *
  * Local-only like everything else: the tunnel host gate 404s this route, and
  * a request carrying a non-loopback `Origin` is refused — that Origin means a
@@ -332,6 +346,68 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
+  // ── Cassette: replay before the call, record after it ────────────────────
+  //
+  // Replay is offline-only and record is real-target-only, so the two never
+  // contend: offline serves what a sandbox session recorded, and a cassette
+  // miss simply falls through to the emulator below — unless strict replay is
+  // on, in which case an unrecorded call is refused rather than answered by a
+  // different implementation (that is the CI contract).
+  const cassetteMode = await getCassetteMode();
+  const exchange: Exchange = {
+    method: req.method,
+    path: pathWithQuery,
+    requestBytes: new Uint8Array(requestBytes),
+    contentType: req.headers.get("content-type"),
+  };
+  const cassetteKey = cassetteMode === "off" ? "" : keyFor(exchange);
+  if (cassetteMode === "replay" && target === "emulator") {
+    const hit = findRecording(cassetteKey);
+    if (hit) {
+      const bytes =
+        hit.encoding === "base64"
+          ? Buffer.from(hit.body, "base64")
+          : new TextEncoder().encode(hit.body);
+      const replayBody = bodyForLog(bytes, hit.headers["content-type"] ?? null);
+      await record({
+        status: hit.status,
+        durationMs: 0,
+        responseBody: replayBody,
+        debugId: hit.headers["paypal-debug-id"],
+        // Not the emulator: this answer came off a recording, and the
+        // Requests page must say so.
+        target: "cassette",
+      });
+      const headers = { ...hit.headers, "x-studio-cassette": "replay" };
+      if (hit.status === 204 || bytes.byteLength === 0) {
+        return new NextResponse(null, { status: hit.status, headers });
+      }
+      return new NextResponse(bytes, { status: hit.status, headers });
+    }
+    if (await isStrictReplay()) {
+      const responseBody = JSON.stringify(
+        cassetteMissBody({
+          method: req.method,
+          path: pathWithQuery,
+          key: cassetteKey,
+        }),
+      );
+      await record({
+        status: CASSETTE_MISS_STATUS,
+        durationMs: 0,
+        responseBody,
+        target: "cassette",
+      });
+      return new NextResponse(responseBody, {
+        status: CASSETTE_MISS_STATUS,
+        headers: {
+          "content-type": "application/json",
+          "x-studio-cassette": "miss",
+        },
+      });
+    }
+  }
+
   const start = Date.now();
   let res: Response;
   let responseBuffer: ArrayBuffer;
@@ -378,6 +454,21 @@ async function handle(req: Request): Promise<Response> {
   for (const name of PASSTHROUGH_RESPONSE_HEADERS) {
     const value = res.headers.get(name);
     if (value) responseHeaders[name] = value;
+  }
+
+  // Recording is only meaningful against a real account: what makes a cassette
+  // worth having is that it holds PayPal's own answers, not the emulator's.
+  if (cassetteMode === "record" && target !== "emulator") {
+    const outcome = await recordExchange({
+      exchange,
+      key: cassetteKey,
+      status: res.status,
+      headers: responseHeaders,
+      responseBytes: new Uint8Array(responseBuffer),
+      responseContentType: res.headers.get("content-type"),
+      environment: target,
+    }).catch(() => "skipped-too-large" as const);
+    responseHeaders["x-studio-cassette"] = outcome;
   }
 
   if (res.status === 204 || responseBuffer.byteLength === 0) {

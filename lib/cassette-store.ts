@@ -1,0 +1,376 @@
+import "server-only";
+
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { redactForStorage } from "@/lib/api-log-store";
+import {
+  CASSETTE_VERSION,
+  type CassetteEntry,
+  type CassetteFile,
+  type CassetteMode,
+  cassetteFileName,
+  cassetteKey,
+  indexEntries,
+  isCassetteFileName,
+  isCassetteMode,
+  mediaTypeOf,
+  normaliseBody,
+} from "@/lib/cassette";
+import { dataDir } from "@/lib/env-flags";
+import { getConfig, setConfig } from "@/lib/state-store";
+
+/**
+ * Cassette files on disk, and the three config keys that drive them.
+ *
+ * One file per recording SESSION — a session being the stretch between
+ * switching record on and switching it off, not one process lifetime: the file
+ * name is persisted, so restarting the dev server mid-recording keeps appending
+ * to the same cassette instead of orphaning it.
+ *
+ * Bodies are put through the proxy's own redactForStorage() BEFORE anything is
+ * written, and the match key is computed from those redacted bytes on both
+ * sides — so a cassette can never hold a token, and record and replay still
+ * agree on what a request is. Redaction is idempotent, so replaying an
+ * already-masked body keys identically.
+ */
+
+/** off | record | replay. */
+const MODE_KEY = "cassette_mode";
+/** "true" answers an unmatched request instead of falling through. */
+const STRICT_KEY = "cassette_strict";
+/** File name the current recording session appends to. */
+const SESSION_KEY = "cassette_session_file";
+
+/**
+ * Bodies above this are not recorded: a cassette exists to replay bytes
+ * exactly, and the proxy already refuses request bodies over the same ceiling
+ * (MAX_REQUEST_BODY_BYTES). A skipped exchange is reported to the caller, which
+ * surfaces it on the response as `x-studio-cassette: skipped-too-large`.
+ */
+export const MAX_CASSETTE_BODY_BYTES = 1_000_000;
+
+/** Where cassettes live — beside state.json and the SQLite files. */
+export function cassetteDir(): string {
+  return join(dataDir(), "cassettes");
+}
+
+export async function getCassetteMode(): Promise<CassetteMode> {
+  const raw = await getConfig(MODE_KEY, "off");
+  return isCassetteMode(raw) ? raw : "off";
+}
+
+export async function isStrictReplay(): Promise<boolean> {
+  return (await getConfig(STRICT_KEY, "false")) === "true";
+}
+
+export async function setStrictReplay(on: boolean): Promise<void> {
+  await setConfig(STRICT_KEY, String(on));
+}
+
+/**
+ * Switch mode. Entering `record` opens a new session file (nothing is written
+ * until the first exchange); leaving it closes the session, so the next
+ * recording starts a fresh cassette rather than growing the last one.
+ */
+export async function setCassetteMode(
+  mode: CassetteMode,
+): Promise<{ session: string | null }> {
+  const previous = await getCassetteMode();
+  await setConfig(MODE_KEY, mode);
+  if (mode === "record" && previous !== "record") {
+    const name = cassetteFileName();
+    await setConfig(SESSION_KEY, name);
+    return { session: name };
+  }
+  if (mode !== "record") {
+    await setConfig(SESSION_KEY, "");
+    return { session: null };
+  }
+  return { session: (await getConfig(SESSION_KEY, "")) || null };
+}
+
+/** The cassette the current session is appending to, if recording. */
+export async function currentSession(): Promise<string | null> {
+  return (await getConfig(SESSION_KEY, "")) || null;
+}
+
+// ─── Files ───────────────────────────────────────────────────────────────────
+
+/** What the Settings list shows for one cassette on disk. */
+export interface CassetteSummary {
+  name: string;
+  entries: number;
+  bytes: number;
+  createdAt: string;
+  environment: string;
+}
+
+/** Cassette file names, oldest first — the name is the recording instant. */
+function cassetteNames(): string[] {
+  try {
+    return readdirSync(cassetteDir()).filter(isCassetteFileName).sort();
+  } catch {
+    // No directory yet: nothing has ever been recorded.
+    return [];
+  }
+}
+
+function readCassette(name: string): CassetteFile | null {
+  try {
+    const parsed = JSON.parse(
+      readFileSync(join(cassetteDir(), name), "utf8"),
+    ) as CassetteFile;
+    if (parsed.version !== CASSETTE_VERSION || !Array.isArray(parsed.entries)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    // Half-written or hand-edited — a broken cassette must not take the
+    // dashboard down with it.
+    return null;
+  }
+}
+
+export async function listCassettes(): Promise<CassetteSummary[]> {
+  const dir = cassetteDir();
+  const summaries: CassetteSummary[] = [];
+  for (const name of cassetteNames()) {
+    const file = readCassette(name);
+    if (!file) continue;
+    summaries.push({
+      name,
+      entries: file.entries.length,
+      bytes: statSync(join(dir, name)).size,
+      createdAt: file.createdAt,
+      environment: file.environment,
+    });
+  }
+  return summaries.reverse();
+}
+
+/**
+ * Delete one cassette. The name must be one this module writes — a path is
+ * never trusted from the client, so `../../state.json` is refused rather than
+ * resolved.
+ */
+export async function deleteCassette(name: string): Promise<boolean> {
+  if (!isCassetteFileName(name)) return false;
+  if (!cassetteNames().includes(name)) return false;
+  rmSync(join(cassetteDir(), name), { force: true });
+  index = null;
+  return true;
+}
+
+// ─── Keys ────────────────────────────────────────────────────────────────────
+
+/** A request as the proxy has it in hand: bytes, method, path, content type. */
+export interface Exchange {
+  method: string;
+  /** Path + query string, e.g. "/v2/checkout/orders?page=1". */
+  path: string;
+  requestBytes: Uint8Array;
+  contentType: string | null;
+}
+
+/**
+ * A textual media type — decoded for the key and stored as text, so a replay
+ * is byte-identical. Everything else is hashed for the key and stored base64.
+ * Same list the proxy's own log decode uses.
+ */
+function isTextual(contentType: string | null): boolean {
+  const type = mediaTypeOf(contentType);
+  return (
+    type === "application/json" ||
+    type === "application/x-www-form-urlencoded" ||
+    type.endsWith("+json") ||
+    type.startsWith("text/")
+  );
+}
+
+/**
+ * The match key for a request. Textual bodies are redacted and normalised;
+ * anything else is keyed by digest, because two evidence uploads of the same
+ * length are not the same request.
+ */
+export function keyFor(exchange: Exchange): string {
+  const { method, path, requestBytes, contentType } = exchange;
+  if (requestBytes.byteLength === 0) return cassetteKey({ method, path });
+  if (!isTextual(contentType)) {
+    return cassetteKey({
+      method,
+      path,
+      bodyKey: `sha256:${createHash("sha256").update(requestBytes).digest("hex")}`,
+    });
+  }
+  const { requestBody } = redactForStorage({
+    path,
+    requestBody: new TextDecoder().decode(requestBytes),
+    responseBody: "",
+  });
+  return cassetteKey({
+    method,
+    path,
+    bodyKey: normaliseBody(requestBody, contentType),
+  });
+}
+
+// ─── Replay ──────────────────────────────────────────────────────────────────
+
+/**
+ * The loaded index, and the directory state it was built from. Replay runs on
+ * every proxied request, and re-reading and re-parsing every cassette each time
+ * would put the whole session's JSON through the parser per call. The signature
+ * is name + size + mtime of every file, so an edit, an added recording or a
+ * delete all invalidate it.
+ */
+let index: { signature: string; entries: Map<string, CassetteEntry> } | null =
+  null;
+
+function directorySignature(): string {
+  const dir = cassetteDir();
+  return cassetteNames()
+    .map((name) => {
+      const stat = statSync(join(dir, name));
+      return `${name}:${stat.size}:${stat.mtimeMs}`;
+    })
+    .join("|");
+}
+
+function loadIndex(): Map<string, CassetteEntry> {
+  const signature = directorySignature();
+  if (index?.signature === signature) return index.entries;
+  const files: CassetteFile[] = [];
+  for (const name of cassetteNames()) {
+    const file = readCassette(name);
+    if (file) files.push(file);
+  }
+  const entries = indexEntries(files);
+  index = { signature, entries };
+  return entries;
+}
+
+/** The recorded exchange for this request, or null when nothing matches. */
+export function findRecording(key: string): CassetteEntry | null {
+  return loadIndex().get(key) ?? null;
+}
+
+// ─── Record ──────────────────────────────────────────────────────────────────
+
+export type RecordOutcome = "recorded" | "skipped-too-large";
+
+/**
+ * Appends are serialised through this chain: two proxied requests finishing at
+ * once would otherwise read the same file, each add its own entry, and the
+ * second write would drop the first.
+ */
+let writes: Promise<unknown> = Promise.resolve();
+
+/** The response as the cassette stores it: text verbatim, anything else base64. */
+function responseForStorage(
+  path: string,
+  bytes: Uint8Array,
+  contentType: string | null,
+): { body: string; encoding: "utf8" | "base64" } {
+  if (!isTextual(contentType)) {
+    return { body: Buffer.from(bytes).toString("base64"), encoding: "base64" };
+  }
+  const { responseBody } = redactForStorage({
+    path,
+    requestBody: "",
+    responseBody: new TextDecoder().decode(bytes),
+  });
+  return { body: responseBody, encoding: "utf8" };
+}
+
+function appendEntry(name: string, entry: CassetteEntry, environment: string) {
+  const dir = cassetteDir();
+  mkdirSync(dir, { recursive: true });
+  const existing = readCassette(name);
+  const file: CassetteFile = existing ?? {
+    version: CASSETTE_VERSION,
+    createdAt: new Date().toISOString(),
+    environment,
+    entries: [],
+  };
+  // One entry per key: re-recording the same call supersedes the older take,
+  // which is what replay would serve anyway (indexEntries keeps the last).
+  const at = file.entries.findIndex((e) => e.key === entry.key);
+  if (at === -1) file.entries.push(entry);
+  else file.entries[at] = entry;
+  writeFileSync(join(dir, name), `${JSON.stringify(file, null, 2)}\n`);
+  index = null;
+}
+
+/**
+ * Append one exchange to the open session's cassette. Called after the target
+ * answered, so the caller has the real status, headers and bytes.
+ */
+export async function recordExchange(input: {
+  exchange: Exchange;
+  key: string;
+  status: number;
+  headers: Record<string, string>;
+  responseBytes: Uint8Array;
+  responseContentType: string | null;
+  /** Which account the session is recorded against: sandbox | live. */
+  environment: string;
+}): Promise<RecordOutcome> {
+  const name = await currentSession();
+  if (!name) {
+    // Record mode with no open session (a config edited by hand): open one
+    // rather than dropping the exchange.
+    const started = cassetteFileName();
+    await setConfig(SESSION_KEY, started);
+    return recordExchange(input);
+  }
+  if (
+    input.responseBytes.byteLength > MAX_CASSETTE_BODY_BYTES ||
+    input.exchange.requestBytes.byteLength > MAX_CASSETTE_BODY_BYTES
+  ) {
+    return "skipped-too-large";
+  }
+  const stored = responseForStorage(
+    input.exchange.path,
+    input.responseBytes,
+    input.responseContentType,
+  );
+  const entry: CassetteEntry = {
+    key: input.key,
+    method: input.exchange.method.toUpperCase(),
+    path: input.exchange.path,
+    status: input.status,
+    headers: input.headers,
+    body: stored.body,
+    encoding: stored.encoding,
+    recordedAt: new Date().toISOString(),
+  };
+  writes = writes.then(() => appendEntry(name, entry, input.environment));
+  await writes;
+  return "recorded";
+}
+
+// ─── Settings ────────────────────────────────────────────────────────────────
+
+/** Everything the Settings section renders, in one read. */
+export async function cassetteSettings(): Promise<{
+  mode: CassetteMode;
+  strict: boolean;
+  session: string | null;
+  cassettes: CassetteSummary[];
+}> {
+  const [mode, strict, session, cassettes] = await Promise.all([
+    getCassetteMode(),
+    isStrictReplay(),
+    currentSession(),
+    listCassettes(),
+  ]);
+  return { mode, strict, session, cassettes };
+}
