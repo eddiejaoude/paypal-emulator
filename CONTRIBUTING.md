@@ -118,17 +118,20 @@ Test Lab. Its Studio server runs with a **frozen clock**
 pixels on every run — masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
 
-The committed baselines are **Linux** PNGs, because CI is Linux and a
-screenshot compared across platforms is a comparison of font rasterisers.
-Regenerate them in the same image CI uses — never with a local `--update-snapshots`
-on macOS or Windows:
+The committed baselines are **macOS** PNGs (`*-darwin.png`): GitHub Actions is
+disabled for this repository, so the suite runs on the maintainer's machine,
+and a screenshot compared across platforms is a comparison of font
+rasterisers. Regenerate them locally, on macOS, after a deliberate visual
+change:
 
 ```bash
-docker run --rm -v "$PWD":/work -w /work -e HOME=/tmp \
-  --user "$(id -u):$(id -g)" \
-  mcr.microsoft.com/playwright:v1.62.1-noble \
-  bash -lc 'npm ci && npx next build && npx playwright test --project=visual --update-snapshots'
+npx next build && npx playwright test --project=visual --update-snapshots
 ```
+
+If CI ever comes back on Linux, take the baselines there instead (the
+`mcr.microsoft.com/playwright` image matching `@playwright/test`'s version)
+and commit `*-linux.png` alongside — Playwright picks the file for the platform
+it runs on.
 
 Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
