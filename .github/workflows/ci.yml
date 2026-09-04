@@ -88,13 +88,21 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The browser cache key has to carry the Playwright version, not just the
-      # lockfile: browser builds are tied to the runner's @playwright/test, and
-      # a stale bundle makes `playwright test` fail on a missing executable.
-      # The browser LIST is part of the key too — the suite has a WebKit
-      # project (#80), and a cache entry saved before webkit was added holds
-      # chromium only, which restores as a hit and then fails on a missing
-      # executable.
+      # The key is the Playwright version and the browser list — and nothing
+      # else. Browser bundles are tied to the runner's @playwright/test, and a
+      # stale bundle makes `playwright test` fail on a missing executable, so
+      # the version has to be in there. The browser LIST too: the suite has a
+      # WebKit project (#80), and an entry saved before webkit was added holds
+      # chromium only, which restores as a hit and then fails the same way.
+      # The lockfile hash used to be in the key as well, and it bought nothing
+      # — bundles depend on the version, not on which dev dependency moved —
+      # while minting a fresh 363 MB entry per lockfile bump. Eleven of them
+      # were live, ~4 GB of a 10 GB repo cap, evicting the npm cache that a
+      # cold `npm ci` costs 300s without. One entry per version instead.
+      #
+      # No restore-keys, deliberately: a prefix hit restores the bundles but
+      # reports cache-hit != 'true', so the step below re-downloads what is
+      # already on disk. Exact match or full install, nothing in between.
       - name: Resolve Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -103,9 +111,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-webkit-${{ steps.pw.outputs.version }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-chromium-webkit-${{ steps.pw.outputs.version }}-
+          key: ${{ runner.os }}-playwright-chromium-webkit-${{ steps.pw.outputs.version }}
       # Cache hit: the browser bundles are already there, only the apt-level
       # system libraries have to be (re)installed — they live outside the cache.
       - name: Install Playwright browsers
