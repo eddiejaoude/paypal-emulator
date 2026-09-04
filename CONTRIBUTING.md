@@ -181,8 +181,9 @@ throws in Safari.
 
 ## Coverage
 
-Both suites emit native V8 coverage; a single merged number is gated on every
-PR — there is no Codecov, every gate runs in this repo's CI.
+Both suites emit native V8 coverage; a single merged number is gated before a
+PR lands — there is no Codecov, and since GitHub Actions is disabled for this
+repository the gate is a command you run (below), not a runner step.
 
 ```bash
 npm run test:unit           # unit coverage  → coverage/unit  (raw + lcov + text-summary)
@@ -232,14 +233,15 @@ New lines this branch adds under `lib/`, `app/` or `components/` must be **≥80
 covered** by the merged report. The gate reads `git diff <base>...HEAD`,
 intersects the added lines with the lcov `DA:` records, and fails below 80%
 (files with no coverage record are skipped and named). It writes a markdown
-table to the CI step summary and upserts one PR comment.
+table to `GITHUB_STEP_SUMMARY` and upserts one PR comment when it runs on a
+GitHub runner; locally it prints the same table to the terminal.
 
 ## Documentation checks
 
 `npm run check:docs` (`scripts/check-docs.mjs`) is the documentation drift
-gate — no network, no crawler, no deployment, just the working tree. It runs
-in the `checks` CI job alongside prettier and eslint, and prints every problem
-as `file:line: message`:
+gate — no network, no crawler, no deployment, just the working tree. It is the
+`checks` job's third command, beside prettier and eslint, and prints every
+problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -291,7 +293,8 @@ the script says so as a `! stale allowlist` warning — delete the entry.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once CI (format, lint, typecheck, build, e2e) is green.
+tagging `main` once the gates above (format, lint, typecheck, check:docs, unit,
+build, e2e) are green on the commit being tagged.
 
 ## Code of Conduct
 
