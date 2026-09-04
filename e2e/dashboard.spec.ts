@@ -34,6 +34,29 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByRole("button", { name: /Mock data/ })).toBeVisible();
   });
 
+  test("the balance card answers from the emulator offline", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const card = page.getByTestId("balance-card");
+
+    // Offline the figure comes from the emulator's reporting handler, which
+    // derives it from the payments Studio holds — so the card is labelled as
+    // emulated rather than presented as an account balance from PayPal.
+    await expect(card).toBeVisible();
+    await expect(card.getByText("emulator")).toBeVisible();
+    await expect(card.getByText(/GET \/v1\/reporting\/balances/)).toBeVisible();
+    // A currency and a two-decimal amount, not an error and not a blank. The
+    // seeded dataset holds more than one currency and the card lists each of
+    // them, so the figures are matched as a set and exactly one carries
+    // PayPal's `primary` flag.
+    const figures = card.getByText(/^\d[\d,]*\.\d{2} [A-Z]{3}/);
+    await expect(figures.first()).toBeVisible();
+    await expect(card.getByText("primary")).toHaveCount(1);
+    await expect(card.getByText(/available/).first()).toBeVisible();
+    await expect(card.getByText(/three hours/)).toBeVisible();
+  });
+
   test("the first Tab is a skip link into main", async ({ page }) => {
     await page.goto("/dashboard");
     // 27 tab stops (sidebar nav, activity links, header controls) stand
