@@ -438,9 +438,13 @@ function timeAgo(iso: string): string {
 function useActivity(
   initialItems: ActivityItem[],
   initialUnseen: number,
-): { items: ActivityItem[]; unseen: number } {
+): { items: ActivityItem[]; unseen: number; unavailable: boolean } {
   const [items, setItems] = useState<ActivityItem[]>(initialItems);
   const [unseen, setUnseen] = useState(initialUnseen);
+  // The feed could not be read, as opposed to being empty — the route says so
+  // with a 500 `{ name: "STUDIO_STORE_UNAVAILABLE" }` since #182, and until
+  // then the rail drew "No recent activity." over a broken store.
+  const [unavailable, setUnavailable] = useState(false);
 
   // Adopt fresh server-rendered data when the layout re-renders with new items
   // (a Server Action's revalidation, or an SSE refresh). Done during render —
@@ -470,15 +474,20 @@ function useActivity(
     const refetch = async () => {
       try {
         const res = await fetch("/api/studio/activity", { cache: "no-store" });
-        if (!res.ok) return;
+        if (!res.ok) {
+          setUnavailable(true);
+          return;
+        }
         const feed = (await res.json()) as {
           items: ActivityItem[];
           unseen: number;
         };
+        setUnavailable(false);
         setItems(feed.items);
         setUnseen(feed.unseen);
       } catch {
-        // keep current items on transient error
+        // A transient network blip is not a broken store: keep the current
+        // items and say nothing rather than accuse the store of being down.
       }
     };
     window.addEventListener("paypal:synced", refetch);
@@ -489,14 +498,17 @@ function useActivity(
     };
   }, []);
 
-  return { items, unseen };
+  return { items, unseen, unavailable };
 }
 
 function ActivityFeed({
   items,
+  unavailable = false,
   touch = false,
 }: {
   items: ActivityItem[];
+  /** The feed could not be read — say so instead of showing it as empty. */
+  unavailable?: boolean;
   /** Larger rows for the drawer — see SidebarPanel. */
   touch?: boolean;
 }) {
@@ -519,7 +531,9 @@ function ActivityFeed({
           Activity
         </Link>
       </p>
-      {items.length === 0 ? (
+      {unavailable ? (
+        <p className="px-2 text-xs text-amber-400">Activity unavailable.</p>
+      ) : items.length === 0 ? (
         <p className="px-2 text-xs text-zinc-400">No recent activity.</p>
       ) : (
         <ul aria-label="Recent activity" className="space-y-0.5">
@@ -598,7 +612,10 @@ function SidebarPanel({
   const pathname = usePathname();
   // One subscription per panel, feeding both the badge below and the feed
   // further down — the two can never show different data.
-  const { items, unseen } = useActivity(activityItems, activityUnseen);
+  const { items, unseen, unavailable } = useActivity(
+    activityItems,
+    activityUnseen,
+  );
 
   return (
     <>
@@ -656,7 +673,7 @@ function SidebarPanel({
 
       {/* Activity feed */}
       <div className="flex-1 overflow-y-auto">
-        <ActivityFeed items={items} touch={touch} />
+        <ActivityFeed items={items} unavailable={unavailable} touch={touch} />
       </div>
 
       {/* Footer */}

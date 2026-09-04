@@ -4,6 +4,7 @@ import { withDbEnv } from "@/lib/db";
 import { type DeliveryOrigin } from "@/lib/webhook-policy";
 import { getRegisteredWebhookId } from "@/lib/tunnel";
 import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
+import { jsonError } from "@/lib/api-error";
 import {
   handleDelivery,
   retryForward,
@@ -33,9 +34,9 @@ import {
  * `"local"` is exactly what let an attacker's payload reach
  * STUDIO_FORWARD_URL, since the local branch forwards unverified deliveries.
  *
- * The refusal carries the shared `{ name, message }` body, not the `{ error }`
- * envelope this route's own 4xx answers use — see the note on
- * `forbiddenOrigin` for why the sibling gates win that tie.
+ * The refusal carries the shared `{ name, message }` body — the one envelope
+ * every endpoint under app/api answers with, this route's own 4xx answers
+ * included since #182.
  */
 export async function POST(req: NextRequest): Promise<Response> {
   const crossOrigin = forbiddenOrigin(req, "webhook route");
@@ -97,10 +98,18 @@ export async function PUT(req: NextRequest): Promise<Response> {
   try {
     body = (await req.json()) as { eventId?: string };
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return jsonError(
+      400,
+      "STUDIO_INVALID_BODY",
+      "The request body is not JSON.",
+    );
   }
   if (!body.eventId) {
-    return NextResponse.json({ error: "Missing eventId" }, { status: 400 });
+    return jsonError(
+      400,
+      "STUDIO_MISSING_EVENT_ID",
+      "A retry names the delivery to re-send: { eventId: string }.",
+    );
   }
 
   return retryForward(body.eventId);
@@ -125,10 +134,18 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   try {
     body = (await req.json()) as { eventId?: string };
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return jsonError(
+      400,
+      "STUDIO_INVALID_BODY",
+      "The request body is not JSON.",
+    );
   }
   if (!body.eventId) {
-    return NextResponse.json({ error: "Missing eventId" }, { status: 400 });
+    return jsonError(
+      400,
+      "STUDIO_MISSING_EVENT_ID",
+      "A re-verification names the delivery to check: { eventId: string }.",
+    );
   }
 
   return reverifyDelivery(body.eventId);

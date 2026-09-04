@@ -38,19 +38,15 @@ import { at } from "../support/at";
 // ── Server-action exports, scanned the same way action-coverage does ─────────
 
 const ACTION_DIRS = ["app/actions"];
-const ACTION_FILES = ["app/dashboard/settings/actions.ts"];
 const EXPORTED_FN = /^export\s+(?:async\s+)?function\s+(\w+)\s*[(<]/gm;
 
 function serverActionNames(): Set<string> {
   const names = new Set<string>();
-  const files = [
-    ...ACTION_DIRS.flatMap((dir) =>
-      readdirSync(dir)
-        .filter((f) => f.endsWith(".ts"))
-        .map((f) => join(dir, f)),
-    ),
-    ...ACTION_FILES,
-  ];
+  const files = ACTION_DIRS.flatMap((dir) =>
+    readdirSync(dir)
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => join(dir, f)),
+  );
   for (const file of files) {
     const source = readFileSync(file, "utf8");
     // Only "use server" modules: every export in one is a callable endpoint.

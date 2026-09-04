@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { resetAllData } from "@/app/dashboard/settings/actions";
+import { resetAllData } from "@/app/actions/reset";
 import { Button } from "@/components/ui/button";
 import { useTimeout } from "@/lib/use-timeout";
 

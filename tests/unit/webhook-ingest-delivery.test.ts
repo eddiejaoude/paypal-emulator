@@ -71,7 +71,9 @@ interface PipelineAnswer {
   overridden?: boolean;
   ok?: boolean;
   attempt?: { status: number | null; error?: string };
-  error?: string;
+  /** Refusals carry the shared `{ name, message }` envelope (#182). */
+  name?: string;
+  message?: string;
 }
 
 let router: FetchRouter;
@@ -734,9 +736,13 @@ describe("retryForward", () => {
     const { retryForward } = await openIngest();
     const res = await retryForward("tx-never-stored");
     expect(res.status).toBe(404);
-    expect(((await res.json()) as PipelineAnswer).error).toBe(
-      "Event not found",
-    );
+    // `{ name, message }` since #182 — one envelope for every refusal under
+    // app/api. `name` is the stable key; `message` is free to be reworded.
+    const body = (await res.json()) as PipelineAnswer;
+    expect(body.name).toBe("STUDIO_EVENT_NOT_FOUND");
+    // The message names the id, so a 404 tells a typo from a delivery Studio
+    // never stored.
+    expect(body.message).toContain("tx-never-stored");
   });
 
   it("answers 422 when no forward target is configured", async () => {
@@ -747,9 +753,9 @@ describe("retryForward", () => {
     const res = await retryForward(event.id);
 
     expect(res.status).toBe(422);
-    expect(((await res.json()) as PipelineAnswer).error).toContain(
-      "STUDIO_FORWARD_URL",
-    );
+    const body = (await res.json()) as PipelineAnswer;
+    expect(body.name).toBe("STUDIO_FORWARD_URL_MISSING");
+    expect(body.message).toContain("STUDIO_FORWARD_URL");
     expect(router.calls).toHaveLength(0);
   });
 });
@@ -886,7 +892,10 @@ describe("reverifyDelivery", () => {
 
     expect(res.status).toBe(409);
     expect(body.verification).toBe("failed");
-    expect(body.error).toContain("awaiting verification");
+    // Each 409 carries its OWN name: a caller has to be able to tell "already
+    // settled" from "nothing to ask PayPal with" without reading prose.
+    expect(body.name).toBe("STUDIO_NOT_AWAITING_VERIFICATION");
+    expect(body.message).toContain("awaiting verification");
   });
 
   it("refuses when Studio has no credentials to ask with", async () => {
@@ -917,9 +926,9 @@ describe("reverifyDelivery", () => {
     const res = await reverifyDelivery(transmissionId);
 
     expect(res.status).toBe(409);
-    expect(((await res.json()) as PipelineAnswer).error).toContain(
-      "credentials",
-    );
+    const body = (await res.json()) as PipelineAnswer;
+    expect(body.name).toBe("STUDIO_REVERIFY_NEEDS_PAYPAL");
+    expect(body.message).toContain("credentials");
     expect(router.calls).toHaveLength(0);
   });
 
@@ -947,9 +956,9 @@ describe("reverifyDelivery", () => {
     const res = await reverifyDelivery(transmissionId);
 
     expect(res.status).toBe(409);
-    expect(((await res.json()) as PipelineAnswer).error).toContain(
-      "webhook endpoint",
-    );
+    const body = (await res.json()) as PipelineAnswer;
+    expect(body.name).toBe("STUDIO_VERIFICATION_ENDPOINT_UNKNOWN");
+    expect(body.message).toContain("webhook endpoint");
     expect(router.calls).toHaveLength(0);
   });
 });

@@ -56,7 +56,6 @@ import {
  * call. Server-side clients send no Origin at all.
  */
 
-export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BODY_STORED = 10_000;

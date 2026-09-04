@@ -206,22 +206,80 @@ test.describe("Webhook receive route", () => {
       data: `{"event_type":"X","junk":"${"a".repeat(1_100_000)}"}`,
     });
     expect(res.status()).toBe(413);
+    expect(await res.json()).toMatchObject({
+      name: "STUDIO_PAYLOAD_TOO_LARGE",
+    });
   });
 
-  test("retry endpoint validates its input", async ({ request }) => {
+  // Every refusal under app/api answers `{ name, message }` since #182 — the
+  // same envelope the Origin gate returns. `name` is what a client keys on,
+  // so each distinct refusal has to carry its OWN name: a single
+  // STUDIO_BAD_REQUEST for all three would be no better than the `{ error }`
+  // free text it replaced.
+  test("retry endpoint validates its input and names each refusal", async ({
+    request,
+  }) => {
+    // A Buffer, not a string: Playwright JSON-SERIALISES a string `data`
+    // when the content type is application/json, so `data: "not json {"`
+    // arrives as the valid JSON document `"not json {"` and lands on the
+    // missing-eventId branch instead. Raw bytes are what makes req.json()
+    // throw, which is the branch under test.
     const badJson = await request.put(ROUTE, {
       headers: { "content-type": "application/json" },
-      data: "not json {",
+      data: Buffer.from("not json {"),
     });
     expect(badJson.status()).toBe(400);
+    expect(await badJson.json()).toMatchObject({
+      name: "STUDIO_INVALID_BODY",
+    });
+
+    // Valid JSON that is not an object with an eventId — the shape a
+    // hand-written client gets wrong — is a different refusal.
+    const notAnObject = await request.put(ROUTE, {
+      headers: { "content-type": "application/json" },
+      data: "just a string",
+    });
+    expect(notAnObject.status()).toBe(400);
+    expect(await notAnObject.json()).toMatchObject({
+      name: "STUDIO_MISSING_EVENT_ID",
+    });
 
     const missingId = await request.put(ROUTE, { data: {} });
     expect(missingId.status()).toBe(400);
+    expect(await missingId.json()).toMatchObject({
+      name: "STUDIO_MISSING_EVENT_ID",
+    });
 
     const unknown = await request.put(ROUTE, {
       data: { eventId: "does-not-exist" },
     });
     expect(unknown.status()).toBe(404);
+    const notFound = (await unknown.json()) as {
+      name: string;
+      message: string;
+    };
+    expect(notFound.name).toBe("STUDIO_EVENT_NOT_FOUND");
+    // The message names the id, which is the only way a developer staring at
+    // a 404 can tell a typo from a delivery Studio never stored.
+    expect(notFound.message).toContain("does-not-exist");
+  });
+
+  test("re-verify endpoint validates its input the same way", async ({
+    request,
+  }) => {
+    const missingId = await request.patch(ROUTE, { data: {} });
+    expect(missingId.status()).toBe(400);
+    expect(await missingId.json()).toMatchObject({
+      name: "STUDIO_MISSING_EVENT_ID",
+    });
+
+    const unknown = await request.patch(ROUTE, {
+      data: { eventId: "never-delivered" },
+    });
+    expect(unknown.status()).toBe(404);
+    expect(await unknown.json()).toMatchObject({
+      name: "STUDIO_EVENT_NOT_FOUND",
+    });
   });
 
   // ── Both local signing schemes ────────────────────────────────────────────

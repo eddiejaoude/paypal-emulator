@@ -1,17 +1,18 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { resetAllStudioData } from "@/lib/sync-store";
-import { assertLocalRequest } from "@/app/actions/result";
-import { eventBus, REFRESH_UI } from "@/lib/event-bus";
+import { assertLocalRequest, refreshDashboard } from "@/app/actions/result";
 
 /**
  * Server Action — factory-resets Studio's local store (synced data,
  * subscribers, webhook events, sync history, and saved settings) in one
  * transaction, matching the "delete everything" promise the Settings danger
- * zone makes. Revalidates the full dashboard layout so every page re-renders
- * immediately, and emits REFRESH_UI so all connected browser tabs pick up
- * the change via SSE without needing a manual reload.
+ * zone makes.
+ *
+ * `refreshDashboard({ broadcast: true })` revalidates the whole dashboard
+ * layout so every page re-renders immediately, and emits REFRESH_UI so all
+ * connected browser tabs pick up the change via SSE without a manual reload —
+ * the broadcast every global-state action uses (sync, mode switch, reset).
  *
  * The delete has no undo, so the request has to be this machine's own:
  * `assertLocalRequest` refuses a tunnelled or cross-origin invocation rather
@@ -20,6 +21,5 @@ import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 export async function resetAllData(): Promise<void> {
   await assertLocalRequest("data reset");
   await resetAllStudioData();
-  revalidatePath("/dashboard", "layout");
-  eventBus.emit(REFRESH_UI);
+  refreshDashboard({ broadcast: true });
 }
