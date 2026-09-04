@@ -511,16 +511,46 @@ export interface DashboardStats {
   webhookAcceptance: { rate: number | null; measured: number };
 }
 
-// Sidebar activity feed item
+// ─── Activity feed ───────────────────────────────────────────────────────────
+
+/** Which of the feed's three sources an item came from. */
+export type ActivityKind = "payment" | "webhook" | "subscriber";
+
+/**
+ * How the item went, as a value rather than a colour.
+ *
+ * `blocked` is its own state on purpose: a delivery Studio refused to forward
+ * is not "still on its way" (`pending`) and not a handler failure (`failed`).
+ * `neutral` is for the states where nothing is pending and nothing went
+ * wrong — a voided authorization, a cancelled subscription.
+ */
+export type ActivityStatus =
+  | "ok"
+  | "pending"
+  | "failed"
+  | "blocked"
+  | "neutral";
+
+/**
+ * One row of the activity feed — the sidebar panel and the Activity page,
+ * both built by lib/activity.ts.
+ *
+ * `kind` and `status` are DATA, not presentation: the feed is re-fetched as
+ * JSON from /api/studio/activity, so a Tailwind class name (the old `dot`) or
+ * a ReactNode icon could never be a field here. The client maps both to a
+ * glyph and a colour (components/layout/activity-icon.tsx), which is also
+ * what makes a missing case a type error instead of a blank square.
+ */
 export interface ActivityItem {
   id: string;
+  kind: ActivityKind;
   label: string;
   sub: string;
   /** Hover explanation — used where two words can't carry the whole story. */
   title?: string;
   href: string;
   timestamp: string;
-  dot: string; // tailwind bg colour class
+  status: ActivityStatus;
 }
 
 // ─── Webhook event types ─────────────────────────────────────────────────────

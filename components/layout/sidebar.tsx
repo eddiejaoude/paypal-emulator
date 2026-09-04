@@ -12,7 +12,13 @@ import {
   type NavItem,
   type NavKey,
 } from "@/components/layout/nav-items";
-import { IconStudioMark } from "@/components/ui/icons";
+import { ActivityIcon } from "@/components/layout/activity-icon";
+import {
+  IconPayments,
+  IconStudioMark,
+  IconSubscriptions,
+  IconWebhooks,
+} from "@/components/ui/icons";
 import { fmtDateTimeShort } from "@/lib/format";
 import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
@@ -62,54 +68,17 @@ function IconOverview() {
   );
 }
 
-function IconPayments() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect
-        x="1"
-        y="4"
-        width="14"
-        height="10"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M5 4V3a3 3 0 0 1 6 0v1"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M5 9h6M5 11.5h3"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconSubscriptions() {
+/**
+ * Activity: a stack of feed rows. Deliberately not a bell — nothing here
+ * notifies, and the page it opens is a list.
+ */
+function IconActivity() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
       <path
-        d="M14 8A6 6 0 1 1 8 2"
+        d="M2.5 4h11M2.5 8h11M2.5 12h7"
         stroke="currentColor"
         strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M8 2l2.5 2.5L8 7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8 8v.01"
-        stroke="currentColor"
-        strokeWidth="2"
         strokeLinecap="round"
       />
     </svg>
@@ -135,20 +104,6 @@ function IconCatalog() {
         strokeWidth="1.5"
         strokeLinecap="round"
       />
-    </svg>
-  );
-}
-
-function IconWebhooks() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M8 1v4M8 11v4M1 8h4M11 8h4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -371,6 +326,7 @@ function IconConnect() {
  */
 const NAV_ICONS: Record<NavKey, ReactNode> = {
   overview: <IconOverview />,
+  activity: <IconActivity />,
   connect: <IconConnect />,
   sandbox: <IconSandbox />,
   catalog: <IconCatalog />,
@@ -391,15 +347,25 @@ const NAV_ICONS: Record<NavKey, ReactNode> = {
  * One navigation row. Rendered from both the top-level list and every group,
  * so the active styling and the drawer's larger touch target can only be
  * defined once.
+ *
+ * `badge` is the unseen-activity count, and it is passed to exactly ONE row
+ * (see SidebarPanel). Per-page badges were considered and rejected in #146:
+ * thirteen of them would need thirteen watermarks and a write on every page
+ * render, and most would be counting rows the developer had just created
+ * themselves. One badge is one watermark and one meaning — "unread items in
+ * a feed" — which needs no explaining.
  */
 function NavRow({
   item,
   pathname,
   touch,
+  badge = 0,
 }: {
   item: NavItem;
   pathname: string;
   touch: boolean;
+  /** Unseen count; 0 renders nothing at all, never an empty chip. */
+  badge?: number;
 }) {
   const isActive = isNavItemActive(item.href, pathname);
 
@@ -420,6 +386,19 @@ function NavRow({
           {NAV_ICONS[item.key]}
         </span>
         {item.label}
+        {badge > 0 && (
+          <span
+            className="ml-auto rounded border border-blue-900 bg-blue-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-300"
+            title={`${badge} item${badge === 1 ? "" : "s"} since you last opened Activity`}
+          >
+            {/* Three digits would push the label out of a 14rem rail, and
+                "how many exactly" past a hundred is not the question. */}
+            {badge > 99 ? "99+" : badge}
+            {/* The number alone is not a sentence to a screen reader; this
+                makes the link's accessible name "Activity 3 unseen". */}
+            <span className="sr-only"> unseen</span>
+          </span>
+        )}
       </Link>
     </li>
   );
@@ -444,32 +423,37 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diffHrs / 24)}d ago`;
 }
 
-function ActivityFeed({
-  initialItems,
-  touch = false,
-}: {
-  initialItems: ActivityItem[];
-  /** Larger rows for the drawer — see SidebarPanel. */
-  touch?: boolean;
-}) {
+/**
+ * The live feed: the items to show and how many of them the developer has not
+ * seen, seeded by the server render and kept current from the client.
+ *
+ * Both numbers come back from ONE endpoint, because they are one answer about
+ * one feed: /api/studio/activity returns `{ items, unseen }`. Splitting them
+ * would mean the rail could show six rows and a badge that disagreed with
+ * them.
+ *
+ * Lifted out of the panel's feed component because the badge is drawn 100
+ * lines away, on the Activity nav row.
+ */
+function useActivity(
+  initialItems: ActivityItem[],
+  initialUnseen: number,
+): { items: ActivityItem[]; unseen: number } {
   const [items, setItems] = useState<ActivityItem[]>(initialItems);
-  // Relative time needs the reader's clock, which the server does not have —
-  // so the server renders the instant itself and the swap to "3m ago" happens
-  // in the render after hydration. `useHydrated` is what keeps the FIRST
-  // client render identical to the server's HTML.
-  const hydrated = useHydrated();
+  const [unseen, setUnseen] = useState(initialUnseen);
 
   // Adopt fresh server-rendered data when the layout re-renders with new items
   // (a Server Action's revalidation, or an SSE refresh). Done during render —
   // React's recommended way to reset state from a changed prop, without a
   // setState-in-effect cascade.
   const [serverKey, setServerKey] = useState(() =>
-    JSON.stringify(initialItems),
+    JSON.stringify([initialItems, initialUnseen]),
   );
-  const nextKey = JSON.stringify(initialItems);
+  const nextKey = JSON.stringify([initialItems, initialUnseen]);
   if (nextKey !== serverKey) {
     setServerKey(nextKey);
     setItems(initialItems);
+    setUnseen(initialUnseen);
   }
 
   // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
@@ -478,28 +462,67 @@ function ActivityFeed({
   // keeps the sidebar in step without a full page reload. Nothing is fetched
   // on MOUNT: the layout already rendered these items (#94), and this is the
   // same builder behind /api/studio/activity.
+  //
+  // `paypal:activity-seen` is the Activity page saying it has just moved the
+  // watermark (components/dashboard/activity-seen.tsx), which is what clears
+  // the badge without a navigation. No new polling either way.
   useEffect(() => {
     const refetch = async () => {
       try {
         const res = await fetch("/api/studio/activity", { cache: "no-store" });
-        if (res.ok) setItems((await res.json()) as ActivityItem[]);
+        if (!res.ok) return;
+        const feed = (await res.json()) as {
+          items: ActivityItem[];
+          unseen: number;
+        };
+        setItems(feed.items);
+        setUnseen(feed.unseen);
       } catch {
         // keep current items on transient error
       }
     };
     window.addEventListener("paypal:synced", refetch);
-    return () => window.removeEventListener("paypal:synced", refetch);
+    window.addEventListener("paypal:activity-seen", refetch);
+    return () => {
+      window.removeEventListener("paypal:synced", refetch);
+      window.removeEventListener("paypal:activity-seen", refetch);
+    };
   }, []);
+
+  return { items, unseen };
+}
+
+function ActivityFeed({
+  items,
+  touch = false,
+}: {
+  items: ActivityItem[];
+  /** Larger rows for the drawer — see SidebarPanel. */
+  touch?: boolean;
+}) {
+  // Relative time needs the reader's clock, which the server does not have —
+  // so the server renders the instant itself and the swap to "3m ago" happens
+  // in the render after hydration. `useHydrated` is what keeps the FIRST
+  // client render identical to the server's HTML.
+  const hydrated = useHydrated();
 
   return (
     <div className="border-t border-zinc-800 px-2 py-3">
+      {/* The heading names the panel, and the list points at the page that
+          holds all of it — the six rows here are a window on the same feed
+          (#146). */}
       <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-        Activity
+        <Link
+          href="/dashboard/activity"
+          className="transition-colors hover:text-zinc-200"
+        >
+          Activity
+        </Link>
       </p>
       {items.length === 0 ? (
         <p className="px-2 text-xs text-zinc-400">No recent activity.</p>
       ) : (
-        <ul className="space-y-0.5">
+        <ul aria-label="Recent activity" className="space-y-0.5">
           {items.map((item) => (
             <li key={item.id}>
               <Link
@@ -509,9 +532,7 @@ function ActivityFeed({
                   touch ? "py-2.5" : "py-1.5"
                 }`}
               >
-                <span
-                  className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${item.dot}`}
-                />
+                <ActivityIcon kind={item.kind} status={item.status} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
                     {item.label}
@@ -542,6 +563,11 @@ interface SidebarProps {
   credSet?: number;
   credTotal?: number;
   activityItems?: ActivityItem[];
+  /**
+   * Items ingested since the developer last opened the Activity page. Drawn
+   * on the Activity nav row and nowhere else (#146).
+   */
+  activityUnseen?: number;
   /** True when the environment may be toggled Offline ⇄ Sandbox from the UI. */
   envSwitchable?: boolean;
   /** Why the toggle is locked, when it isn't switchable. */
@@ -563,12 +589,16 @@ function SidebarPanel({
   credSet = 0,
   credTotal = 2,
   activityItems = [],
+  activityUnseen = 0,
   envSwitchable = false,
   envLockReason,
   envTargetNeverSynced = false,
   touch = false,
 }: SidebarProps & { touch?: boolean }) {
   const pathname = usePathname();
+  // One subscription per panel, feeding both the badge below and the feed
+  // further down — the two can never show different data.
+  const { items, unseen } = useActivity(activityItems, activityUnseen);
 
   return (
     <>
@@ -582,10 +612,10 @@ function SidebarPanel({
         </span>
       </div>
 
-      {/* Navigation — one <nav>, four lists: the top-level Overview row and
-          the three labelled sections (#96). Groups are announced by name
-          through each list's aria-label rather than an id the panel would
-          duplicate when it renders again inside the drawer. */}
+      {/* Navigation — one <nav>, four lists: the top-level Overview and
+          Activity rows and the three labelled sections (#96). Groups are
+          announced by name through each list's aria-label rather than an id
+          the panel would duplicate when it renders again inside the drawer. */}
       <nav className="px-2 py-2">
         <ul className="space-y-0.5">
           {navItems
@@ -596,6 +626,10 @@ function SidebarPanel({
                 item={item}
                 pathname={pathname}
                 touch={touch}
+                // The ONE badged row. Every other row gets nothing, here and
+                // in the grouped lists below — a number on Payments would be
+                // counting rows the developer had just created themselves.
+                badge={item.key === "activity" ? unseen : 0}
               />
             ))}
         </ul>
@@ -622,7 +656,7 @@ function SidebarPanel({
 
       {/* Activity feed */}
       <div className="flex-1 overflow-y-auto">
-        <ActivityFeed initialItems={activityItems} touch={touch} />
+        <ActivityFeed items={items} touch={touch} />
       </div>
 
       {/* Footer */}

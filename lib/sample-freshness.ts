@@ -205,6 +205,14 @@ export async function refreshSampleTimestamps(): Promise<number> {
   const offset = `+${(shiftMs / 1000).toFixed(3)} seconds`;
   const db = await getDb();
 
+  // Every column that moves is NAMED below, one list per table, and that is
+  // load-bearing for more than readability: `first_seen_at` (the ingest time
+  // the Activity badge counts, lib/activity-store.ts) is a column on
+  // synced_transactions, webhook_events and subscribers, and it must NOT
+  // move. It records when Studio learned about a row — which this re-base
+  // does not change — so shifting it would re-announce the whole seeded
+  // dataset as new activity on the first boot after a day away. Do not add
+  // it here, and do not replace these lists with "every TEXT column".
   const statements = [
     update(
       "synced_transactions",

@@ -21,6 +21,7 @@ export type NavGroup = "Build" | "Inspect" | "System";
  */
 export type NavKey =
   | "overview"
+  | "activity"
   | "connect"
   | "sandbox"
   | "catalog"
@@ -40,7 +41,7 @@ export interface NavItem {
   key: NavKey;
   label: string;
   href: string;
-  /** The section it sits under; `null` for the top-level Overview row. */
+  /** The section it sits under; `null` for the top-level rows. */
   group: NavGroup | null;
   /**
    * The letter that follows `g` to jump here (#102), and the hint the rail
@@ -56,7 +57,7 @@ export interface NavItem {
   shortcut: string;
 }
 
-/** Section order, top to bottom. Overview is above all three. */
+/** Section order, top to bottom. Overview and Activity sit above all three. */
 export const navGroups: readonly NavGroup[] = ["Build", "Inspect", "System"];
 
 /**
@@ -74,6 +75,21 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard",
     group: null,
     shortcut: "o",
+  },
+  {
+    key: "activity",
+    label: "Activity",
+    href: "/dashboard/activity",
+    // Ungrouped, beside Overview: the feed spans all three sections — a
+    // payment, its webhook and a new subscriber are Inspect, Inspect and
+    // Inspect only by accident — and it is the rail's own panel written
+    // large, which sits above the groups too. It is also the one row that
+    // carries a count, and a badge inside a group's list would read as a
+    // count for that group.
+    group: null,
+    // `a` is Catalog, `c` is Connect, `i` is Invoices, `y` is Payouts: the
+    // `t` of acTivity is what is left, and it is the letter of the word.
+    shortcut: "t",
   },
 
   {

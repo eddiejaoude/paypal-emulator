@@ -114,3 +114,18 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
     expect(await getEvent(`${MOCK_EVENT_ID_PREFIX}999`)).toBe(undefined);
   });
 });
+
+describe("seedOfflineData — the sample dataset is not unseen activity", () => {
+  it("leaves the Activity badge at zero, seeded rows and all", async () => {
+    const { seedOfflineData } = await import("@/lib/emulator/seed");
+    const { getUnseenActivityCount } = await import("@/lib/activity");
+
+    // Every seeded row is written NOW, so its ingest time is now — which is
+    // exactly what the unseen count measures (#146). Without the seeder
+    // marking itself seen, a fresh offline install would open on a badge
+    // announcing the dataset that shipped with it, and a "Reload samples"
+    // click would announce the rows the click had just rewritten.
+    await seedOfflineData();
+    expect(await getUnseenActivityCount()).toBe(0);
+  });
+});

@@ -80,15 +80,16 @@ describe("a blocked delivery in the customer timeline", () => {
 });
 
 describe("a blocked delivery in the activity feed", () => {
-  it("gets the warning dot and says it was blocked", async () => {
+  it("gets the warning status and says it was blocked", async () => {
     const { getActivityItems } = await import("@/lib/activity");
     const items = await getActivityItems();
 
     const item = items.find((i) => i.id === "webhook-WH-TUNNEL-BLOCKED-1");
     expect(item).toBeDefined();
-    // Amber is the feed's "pending" colour — a refusal must not borrow it.
-    expect(item?.dot).toBe("bg-orange-400");
-    expect(item?.dot).not.toBe("bg-amber-400");
+    // "pending" is the feed's still-on-its-way state — a refusal must not
+    // borrow it, and it must not read as a handler failure either.
+    expect(item?.status).toBe("blocked");
+    expect(item?.kind).toBe("webhook");
     expect(item?.sub).toMatch(/blocked/i);
     expect(item?.title).toMatch(/refused to forward/i);
   });

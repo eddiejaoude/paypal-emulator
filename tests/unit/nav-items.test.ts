@@ -19,9 +19,12 @@ import {
  */
 
 describe("the shared nav list", () => {
-  it("puts every item bar Overview in exactly one group", () => {
+  it("puts every item bar the top-level rows in exactly one group", () => {
+    // Overview and Activity are the two rows above the sections (#146): the
+    // feed spans all three groups, and it is the only row that carries a
+    // count, which inside a group's list would read as that group's count.
     const topLevel = navItems.filter((item) => item.group === null);
-    expect(topLevel.map((item) => item.key)).toEqual(["overview"]);
+    expect(topLevel.map((item) => item.key)).toEqual(["overview", "activity"]);
 
     for (const item of navItems) {
       if (item.group === null) continue;
@@ -100,6 +103,7 @@ describe("the shared nav list", () => {
     // the page's `metadata` would throw.
     const everyKey: Record<NavKey, true> = {
       overview: true,
+      activity: true,
       connect: true,
       sandbox: true,
       catalog: true,
