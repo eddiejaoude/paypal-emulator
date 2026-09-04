@@ -47,6 +47,15 @@ export function SubscriptionsSection({
 
   const confirm = useLiveConfirm(gate.confirmLive);
 
+  // `plans[0]` seeds the select once, so a reset (or a plan created from the
+  // Plans page) left this pointing at an id the server no longer has, and the
+  // form submitted it. Re-seed during render, but ONLY when the selection has
+  // actually gone: a deliberate choice outranks the server's first row.
+  const planFallback = plans[0]?.id ?? "";
+  if (planId !== planFallback && !plans.some((p) => p.id === planId)) {
+    setPlanId(planFallback);
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const plan = plans.find((p) => p.id === planId);

@@ -51,6 +51,18 @@ export function EndpointPingSection({
 
   const confirm = useLiveConfirm(gate.confirmLive);
 
+  // Same reconciliation as the plan select: `endpoints[0]` seeds this once, so
+  // deleting or re-registering an endpoint left the form holding an id PayPal
+  // no longer knows. Re-seed during render only when the selected endpoint is
+  // gone, so adding a second one does not move the user's choice.
+  const endpointFallback = endpoints[0]?.id ?? "";
+  if (
+    endpointId !== endpointFallback &&
+    !endpoints.some((ep) => ep.id === endpointId)
+  ) {
+    setEndpointId(endpointFallback);
+  }
+
   function handlePing(e: React.FormEvent) {
     e.preventDefault();
     const endpoint = endpoints.find((ep) => ep.id === endpointId);

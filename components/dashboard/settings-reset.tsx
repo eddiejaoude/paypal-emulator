@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { resetAllData } from "@/app/dashboard/settings/actions";
 import { Button } from "@/components/ui/button";
+import { useTimeout } from "@/lib/use-timeout";
 
 interface Props {
   eventCount: number;
@@ -16,6 +17,9 @@ export function ResetButton({ eventCount, mode }: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // The "Reset complete" panel reverts itself; navigating away mid-banner
+  // used to leave the timer running against an unmounted tree.
+  const scheduleIdle = useTimeout();
 
   // The confirm REPLACES the button that opened it, so focus would otherwise
   // fall to <body> — leaving a keyboard user tabbing from the top of the page
@@ -31,7 +35,7 @@ export function ResetButton({ eventCount, mode }: Props) {
     try {
       await resetAllData();
       setState("done");
-      setTimeout(() => setState("idle"), 3000);
+      scheduleIdle(() => setState("idle"), 3000);
     } catch (err) {
       // A silent snap back to idle left the user unable to tell whether
       // their data was actually deleted — say what happened.

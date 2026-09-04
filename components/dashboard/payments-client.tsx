@@ -10,6 +10,7 @@ import {
   fmtDateTimeMedium,
   fmtTimeWithSeconds,
 } from "@/lib/format";
+import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { IconChevron } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { EmptyRow } from "@/components/ui/empty-state";
@@ -63,8 +64,8 @@ function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
           Payment timeline
         </p>
         <div className="space-y-0">
-          {events.map((ev, i) => (
-            <div key={i} className="flex items-start gap-3">
+          {withKeys(events, paymentTimelineKey).map(({ key, row: ev }, i) => (
+            <div key={key} className="flex items-start gap-3">
               {/* Dot + connector */}
               <div className="flex flex-col items-center">
                 <div

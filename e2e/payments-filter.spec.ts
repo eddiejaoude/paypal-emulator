@@ -30,6 +30,27 @@ test.describe("Payments filters", () => {
     await expect(page.getByText(/\d+ payments/)).toBeVisible();
   });
 
+  test("the Back button restores the filter inputs, not just the rows", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/payments");
+
+    await page.getByLabel("Search").fill(SAMPLE_ORDERS.chenCaptured);
+    await page.getByRole("button", { name: "Apply" }).click();
+    await page.waitForURL(new RegExp(`q=${SAMPLE_ORDERS.chenCaptured}`));
+    await expect(page.getByLabel("Search")).toHaveValue(
+      SAMPLE_ORDERS.chenCaptured,
+    );
+
+    // Back drops `?q=` without remounting the filter, so the inputs only
+    // learn about it through their props. They used to keep showing the old
+    // query while the table below listed every payment (#187).
+    await page.goBack();
+    await page.waitForURL(/\/dashboard\/payments$/);
+    await expect(page.getByText(/\d+ payments/)).toBeVisible();
+    await expect(page.getByLabel("Search")).toHaveValue("");
+  });
+
   test("search matches customer emails too", async ({ page }) => {
     await page.goto("/dashboard/payments?q=sarah.chen");
     await expect(
