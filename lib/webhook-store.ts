@@ -264,14 +264,52 @@ export function payloadEventId(rawBody: string): string | null {
   }
 }
 
-/** Columns every insert below writes, in `eventInsertArgs` order. */
-const INSERT_COLUMNS = `(id, type, received_at, headers, raw_body, forwarded,
-             attempts, verification, delivery_origin, forward_block_reason,
-             processed_state, verification_webhook_id, payload_event_id,
-             resource_id, resource_type, related_order_id,
-             related_subscription_id)`;
+/**
+ * Columns every insert below writes, in `eventInsertArgs` order — as a list,
+ * so the placeholder row and the upsert's SET clause are DERIVED from it
+ * rather than hand-counted beside it.
+ */
+const INSERT_COLUMN_NAMES = [
+  "id",
+  "type",
+  "received_at",
+  "headers",
+  "raw_body",
+  "forwarded",
+  "attempts",
+  "verification",
+  "delivery_origin",
+  "forward_block_reason",
+  "processed_state",
+  "verification_webhook_id",
+  "payload_event_id",
+  "resource_id",
+  "resource_type",
+  "related_order_id",
+  "related_subscription_id",
+] as const;
 
-const INSERT_PLACEHOLDERS = `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
+
+const INSERT_PLACEHOLDERS = `(${INSERT_COLUMN_NAMES.map(() => "?").join(", ")})`;
+
+/**
+ * Columns a re-upsert must NOT overwrite. Both identify the row rather than
+ * describe it: `id` is the primary key the conflict matched on, and
+ * `payload_event_id` is the UNIQUE identity — assigning it from `excluded`
+ * would make the statement conflict with the very row it is updating.
+ */
+const PRESERVED_ON_UPSERT: Record<string, true> = {
+  id: true,
+  payload_event_id: true,
+};
+
+/** `type = excluded.type, received_at = excluded.received_at, …` */
+const UPSERT_ASSIGNMENTS = INSERT_COLUMN_NAMES.filter(
+  (column) => !PRESERVED_ON_UPSERT[column],
+)
+  .map((column) => `${column} = excluded.${column}`)
+  .join(", ");
 
 function eventInsertArgs(event: ReceivedEvent) {
   // The body is read for its ids HERE and nowhere else: every read takes them
@@ -306,12 +344,31 @@ function eventInsertArgs(event: ReceivedEvent) {
   ];
 }
 
-/** One INSERT OR REPLACE for a received event, shared by every writer. */
+/**
+ * One upsert for a received event, shared by every writer.
+ *
+ * `ON CONFLICT … DO UPDATE`, deliberately NOT `INSERT OR REPLACE`: replace is
+ * delete-and-reinsert, so every column absent from `INSERT_COLUMN_NAMES` is
+ * reset to its default on a re-upsert of an existing row — silently blanking
+ * data the write path knows nothing about. The sample re-base re-upserts the
+ * whole seeded set on a stale boot (lib/sample-freshness.ts) and the poller
+ * re-upserts a re-fetched event, so that reset is a live path, not a
+ * theoretical one. Updating in place keeps the row's identity and anything
+ * stored beside it.
+ *
+ * Two conflict targets, matching the two identities the table enforces (see
+ * addEventIfNew): the transmission-id primary key, and PayPal's own event id.
+ * Either way the STORED row is refreshed in place rather than a second copy
+ * appearing beside it — which is what INSERT OR REPLACE achieved by deleting
+ * whichever row got in the way.
+ */
 function eventUpsert(event: ReceivedEvent) {
   return {
-    sql: `INSERT OR REPLACE INTO webhook_events
+    sql: `INSERT INTO webhook_events
             ${INSERT_COLUMNS}
-          VALUES ${INSERT_PLACEHOLDERS}`,
+          VALUES ${INSERT_PLACEHOLDERS}
+          ON CONFLICT(id)               DO UPDATE SET ${UPSERT_ASSIGNMENTS}
+          ON CONFLICT(payload_event_id) DO UPDATE SET ${UPSERT_ASSIGNMENTS}`,
     args: eventInsertArgs(event),
   };
 }
@@ -332,8 +389,9 @@ export function eventUpserts(events: ReceivedEvent[]) {
 }
 
 /**
- * Insert or replace a received event. Used by the emulator and the sample-data
- * seeder, where re-running intentionally refreshes the fixed-id sample rows.
+ * Insert a received event, refreshing the stored row when it is already
+ * there. Used by the emulator and the sample-data seeder, where re-running
+ * intentionally refreshes the fixed-id sample rows.
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
@@ -341,9 +399,9 @@ export async function addEvent(event: ReceivedEvent): Promise<void> {
 }
 
 /**
- * Insert or replace many events in ONE transaction — the sample-data seeder,
- * which writes a dozen fixed-id rows on every offline reload and used to pay
- * a separate round trip for each.
+ * Insert (or refresh) many events in ONE transaction — the sample-data
+ * seeder, which writes a dozen fixed-id rows on every offline reload and used
+ * to pay a separate round trip for each.
  *
  * One transaction also means the sample set lands whole: a reader can no
  * longer catch the feed halfway through a reload.
