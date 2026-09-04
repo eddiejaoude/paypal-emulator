@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
@@ -87,6 +87,26 @@ describe("the shared feature list", () => {
       expect(card.desc).toBe(source!.landing!.desc);
       expect(card.href).toBe(source!.landing!.href ?? source!.href);
       expect(routeExists(card.href), card.href).toBe(true);
+    }
+  });
+
+  /**
+   * The two surfaces that describe the grid — the homepage and the matrix
+   * page — must COUNT the cards, never remember the number. "The landing page
+   * shows nine cards" was written when there were nine and would have stayed
+   * put through a tenth; `check:docs` reads links and routes, not numbers in
+   * prose. So the guard is on the sources themselves: a written-out count
+   * beside "card"/"cards" fails here, and the only way to satisfy it is
+   * `LANDING_CARDS.length` (#178).
+   */
+  it("counts the landing cards instead of naming a number", () => {
+    // Digits or the number words a sentence would spell out, immediately
+    // before "card"/"cards" — the shape of every claim of this kind.
+    const writtenCount =
+      /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:feature\s+)?cards?\b/i;
+    for (const file of ["app/page.tsx", "app/docs/features/page.mdx"]) {
+      const source = readFileSync(resolve(__dirname, "../..", file), "utf8");
+      expect(writtenCount.exec(source)?.[0], file).toBeUndefined();
     }
   });
 });

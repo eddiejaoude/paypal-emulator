@@ -4,7 +4,9 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import type { Locator, Page } from "@playwright/test";
 
 /**
- * The dashboard on narrow viewports (#3).
+ * The dashboard on narrow viewports (#3), plus the public landing page — the
+ * one route no navigation links to, and the one carrying the widest
+ * fixed-width content in the app (#178).
  *
  * Two widths, both real devices: a phone (390×844, iPhone 14) where the 14rem
  * sidebar is replaced by a drawer, and a small tablet (768×1024) where the
@@ -201,7 +203,9 @@ test.describe("Dashboard on a phone", () => {
     }
   });
 
-  test("no dashboard route scrolls the document sideways", async ({ page }) => {
+  test("no public or dashboard route scrolls the document sideways", async ({
+    page,
+  }) => {
     await page.goto("/dashboard");
     await expect(async () => {
       await trigger(page).click();
@@ -210,9 +214,18 @@ test.describe("Dashboard on a phone", () => {
     const routes = await navRoutes(drawer(page));
     await page.keyboard.press("Escape");
 
-    for (const route of routes) {
+    // The landing page carries the widest fixed-width content Studio has —
+    // 236px diagram cards inside a fixed-height canvas, and a <pre> of shell
+    // commands — and no nav links to it, so it is named here (#178).
+    for (const route of ["/", ...routes]) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
+      // On `/` the widest element arrives with hydration: the ReactFlow
+      // canvas mounts client-side, so a check that ran before it would be a
+      // check of the placeholder.
+      if (route === "/") {
+        await expect(page.locator(".react-flow")).toBeVisible();
+      }
       await expectNoDocumentOverflow(page);
     }
   });

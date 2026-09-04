@@ -4,6 +4,7 @@ import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
 import { IconStudioMark } from "@/components/ui/icons";
 import { LANDING_CARDS } from "@/lib/features";
+import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 
 export const metadata: Metadata = {
   title:
@@ -29,10 +30,26 @@ const repoUrl =
 
 // ─── Content ──────────────────────────────────────────────────────────────────
 
+/**
+ * Every number here is derived, because a hard-coded one is a claim that goes
+ * stale silently: the scenario count comes from the emulator's own cents
+ * table (`lib/emulator/scenario-cents.ts` — the leaf, so the static page
+ * stays clear of the server-only emulator), and e2e/landing.spec.ts asserts
+ * what the strip renders against the same source.
+ *
+ * The fourth stat used to read "1 env var from emulator to sandbox", which no
+ * setup supports: with the recording proxy the app changes NOTHING to reach
+ * real PayPal (/docs/api-proxy), and with the direct /api/mock wiring it
+ * changes three. What is true either way is the one thing it points at — a
+ * single base URL, which is also what the diagram says.
+ */
 const STATS: Array<{ value: string; label: string }> = [
   { value: "0", label: "credentials to start building" },
-  { value: "7", label: "failure scenarios on demand" },
-  { value: "1", label: "env var from emulator to sandbox" },
+  {
+    value: String(FAILURE_SCENARIO_COUNT),
+    label: "failure scenarios on demand",
+  },
+  { value: "1", label: "base URL, from emulator to real PayPal" },
   { value: "SQLite", label: "local database, in every mode" },
 ];
 
@@ -82,7 +99,10 @@ const RESULTS: Array<{ title: string; desc: string }> = [
   },
   {
     title: "A webhook handler you trust",
-    desc: "You've watched it verify signatures, reject tampered payloads, and survive a month of payment life fired in one click.",
+    // "a subscriber's first quarter" is the journey's own name
+    // (lib/journey-catalog.ts) — the page used to promise "a month", which
+    // is not a story Studio fires.
+    desc: "You've watched it verify signatures, reject tampered payloads, and survive a subscriber's first quarter fired in one click.",
   },
   {
     title: "Onboarding that's just git clone",
@@ -273,8 +293,11 @@ export default function Home() {
                 Studio is built around everything else.
               </p>
             </div>
-            {/* The grid is a curated nine; everything Studio ships is one
-                click away in the matrix, which renders from the same list. */}
+            {/* The grid is the curated subset — LANDING_CARDS, the features
+                marked as highlights — and everything Studio ships is one
+                click away in the matrix, which renders from the same list.
+                No count is written here or on /docs/features: both read
+                LANDING_CARDS.length. */}
             <Link
               href="/docs/features"
               className="text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100"

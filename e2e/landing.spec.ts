@@ -1,11 +1,18 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURES, LANDING_CARDS } from "@/lib/features";
+import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 
 /**
  * The public landing page at `/`: hero + CTAs render, the locality claims are
  * scoped to the mode they hold in, the ReactFlow architecture diagram mounts
  * client-side and its mode toggle re-lights the edges, every feature is one
  * click away in the matrix, and the trademark disclaimer is present.
+ *
+ * Every NUMBER the page prints is compared against the source it describes
+ * (#178) — the emulator's cents table and the shared feature list — because a
+ * homepage number is the one claim no reviewer re-derives. The imports are
+ * the real modules, so an eighth magic amount or a tenth highlighted feature
+ * fails here rather than shipping a wrong homepage.
  */
 
 test.describe("Landing page", () => {
@@ -38,6 +45,42 @@ test.describe("Landing page", () => {
     ).toBeVisible();
   });
 
+  test("the stats strip's numbers come from the source they describe", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    // The scenario count is rendered from the emulator's cents table, so this
+    // reads the same table rather than repeating the digit.
+    const scenarios = page
+      .getByText("failure scenarios on demand")
+      .locator("xpath=..");
+    await expect(scenarios).toContainText(String(FAILURE_SCENARIO_COUNT));
+
+    // The env-var stat was false in both supported setups: with the recording
+    // proxy nothing in the app changes, with direct /api/mock three things do.
+    // What holds is the single base URL the diagram already names.
+    await expect(
+      page.getByText("base URL, from emulator to real PayPal"),
+    ).toBeVisible();
+    const body = await page.locator("body").innerText();
+    expect(body).not.toContain("env var from emulator to sandbox");
+  });
+
+  test("the results list names the journey Studio actually fires", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    // "A subscriber's first quarter" is the journey's name in
+    // lib/journey-catalog.ts; "a month of payment life" was never a story.
+    await expect(
+      page.getByText("survive a subscriber's first quarter", { exact: false }),
+    ).toBeVisible();
+    expect(await page.locator("body").innerText()).not.toContain(
+      "a month of payment life",
+    );
+  });
+
   test("the architecture diagram renders and the mode toggle swaps the story", async ({
     page,
   }) => {
@@ -49,6 +92,11 @@ test.describe("Landing page", () => {
     await expect(flow.getByText("PayPal emulator")).toBeVisible();
     await expect(flow.getByText("Webhook relay")).toBeVisible();
     await expect(flow.getByText("Cloudflare tunnel")).toBeVisible();
+
+    // Both PayPal hosts, because the node's title names both environments.
+    await expect(
+      flow.getByText("api-m.sandbox.paypal.com · api-m.paypal.com"),
+    ).toBeVisible();
 
     // Offline is the default story — the caption says so, and the offline
     // edges are the animated ones.
@@ -90,6 +138,33 @@ test.describe("Landing page", () => {
       flow.getByText("polled every few seconds — no tunnel"),
     ).toBeVisible();
     await expect(flow.getByText("webhook deliveries")).toBeHidden();
+  });
+
+  test("the diagram is a labelled figure described by its caption", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    // The diagram is client-only: wait for it before asking for its label.
+    await expect(page.locator(".react-flow")).toBeVisible();
+
+    // The label used to sit on a role-less <div>, where assistive tech drops
+    // it and no axe rule notices — so the ROLE is what is asserted here, not
+    // the attribute. It is a figure rather than an img because React Flow
+    // renders a focusable attribution link inside the canvas (see the
+    // component for why role="img" is a serious axe violation there).
+    const diagram = page.getByRole("figure", {
+      name: "Diagram of how Studio sits between your app and PayPal",
+    });
+    await expect(diagram).toBeVisible();
+
+    // …and the per-mode caption is the diagram's description, not a loose
+    // paragraph after it. The id comes from useId, which is not a valid CSS
+    // identifier, hence the attribute selector.
+    const describedBy = await diagram.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const caption = page.locator(`[id="${describedBy}"]`);
+    expect(await caption.evaluate((el) => el.tagName)).toBe("FIGCAPTION");
+    await expect(caption).toContainText("No credentials: the emulator answers");
   });
 
   test("security headers are served, and the CSP leaves the diagram working", async ({
@@ -197,10 +272,11 @@ test.describe("Landing page locality claims", () => {
 });
 
 /**
- * Issue #8. The grid stays a curated nine; everything Studio ships is one
+ * Issue #8. The grid stays the curated subset; everything Studio ships is one
  * click away in the matrix. Both surfaces render from `lib/features.ts`, and
  * that is what makes the "one click" claim hold as features are added — so
- * the test asserts against the list rather than a copy of it.
+ * the test asserts against the list rather than a copy of it, and no number
+ * of cards is written down anywhere (#178).
  */
 test.describe("Landing page feature inventory", () => {
   test("the grid renders exactly the shared list's highlights", async ({
@@ -209,9 +285,13 @@ test.describe("Landing page feature inventory", () => {
     await page.goto("/");
     expect(LANDING_CARDS.length).toBeGreaterThan(0);
     for (const card of LANDING_CARDS) {
-      await expect(
-        page.getByRole("link", { name: new RegExp(escapeRe(card.title)) }),
-      ).toBeVisible();
+      const link = page.getByRole("link", {
+        name: new RegExp(escapeRe(card.title)),
+      });
+      await expect(link).toBeVisible();
+      // A card whose title is right and whose href is wrong used to pass:
+      // the loop only checked the title (#178).
+      await expect(link).toHaveAttribute("href", card.href);
     }
   });
 
@@ -221,6 +301,12 @@ test.describe("Landing page feature inventory", () => {
     await page.goto("/");
     await page.getByRole("link", { name: "View all features →" }).click();
     await expect(page).toHaveURL(/\/docs\/features$/);
+
+    // The page's own sentence counts the cards from the same list, so the
+    // prose cannot drift from the grid ("nine cards", once a tenth existed).
+    await expect(
+      page.getByText(`The landing page shows ${LANDING_CARDS.length} cards`),
+    ).toBeVisible();
 
     const article = page.locator("article");
     for (const feature of FEATURES) {
