@@ -1,15 +1,37 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { buildCurlCommand } from "@/lib/curl";
+import { buildHar, exportFileName } from "@/lib/har";
+import { buildPostmanCollection } from "@/lib/postman";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import {
+  formatHeaderLines,
+  isTokenExchange,
+  REPLAY_METHODS,
+} from "@/lib/replay";
+import { replayRecordedRequest } from "@/app/actions/requests";
 import { IconChevron } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
+import { Select } from "@/components/ui/select";
+import { useServerAction } from "@/components/ui/use-server-action";
+
+/**
+ * The origin the recorded paths hang off. `window` is absent during the
+ * server render pass, and every use of this is inside a click handler, so
+ * the dev-port fallback is never user-visible.
+ */
+function proxyOrigin(): string {
+  return typeof window !== "undefined"
+    ? window.location.origin
+    : "http://localhost:2999";
+}
 
 /**
  * Rebuild a recorded request as a runnable curl command against the proxy.
@@ -17,18 +39,22 @@ import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
  * $PAYPAL_ACCESS_TOKEN — safe to paste anywhere.
  */
 function curlFor(log: ApiLogEntry): string {
-  // window is absent during the server render pass; the value only feeds the
-  // clipboard on click, so a dev-port fallback is never user-visible.
-  const origin =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : "http://localhost:2999";
   return buildCurlCommand({
     method: log.method,
-    url: `${origin}/api/paypal${log.path}`,
+    url: `${proxyOrigin()}/api/paypal${log.path}`,
     headers: log.requestHeaders,
     body: log.requestBody || undefined,
   });
+}
+
+/** Save `text` as a file, the way the diagnostic bundle does (#84). */
+function download(fileName: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 const METHOD_STYLES: Record<string, string> = {
@@ -43,6 +69,10 @@ const TARGET_STYLES: Record<string, string> = {
   emulator: "border-violet-900/50 bg-violet-950/40 text-violet-400",
   sandbox: "border-green-900/50 bg-green-950/40 text-green-400",
   live: "border-red-900/50 bg-red-950/40 text-red-400",
+  // A request answered from a recorded cassette rather than a live target
+  // (#44). Teal, so a replayed exchange never reads as one that just
+  // happened against PayPal.
+  cassette: "border-teal-900/50 bg-teal-950/40 text-teal-300",
 };
 
 function pretty(text: string): string {
@@ -117,11 +147,249 @@ function Body({ title, text }: { title: string; text: string }) {
   );
 }
 
-export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
+/**
+ * Edit and resend a recorded request.
+ *
+ * The fields open on what was recorded — method, path with its query,
+ * forwarded headers, body — and everything is editable, because the point is
+ * to change one thing and see what that does. The Authorization header is
+ * absent on purpose: the log holds a mask, and the action mints a real token
+ * for the replay the same way Studio mints its own.
+ *
+ * The resend goes through the proxy, so it is recorded too: the answer shows
+ * here, and the replay itself appears as a new row above.
+ */
+function ReplayEditor({ log }: { log: ApiLogEntry }) {
+  const [method, setMethod] = useState(log.method.toUpperCase());
+  const [path, setPath] = useState(log.path);
+  const [headerLines, setHeaderLines] = useState(
+    formatHeaderLines(log.requestHeaders),
+  );
+  const [body, setBody] = useState(log.requestBody);
+  const [answer, setAnswer] = useState<{
+    status: number;
+    body: string;
+    debugId?: string;
+  } | null>(null);
+  const { run, isPending, error } = useServerAction();
+
+  function send() {
+    setAnswer(null);
+    run(() => replayRecordedRequest({ method, path, headerLines, body }), {
+      onSuccess: (result) =>
+        setAnswer({
+          status: result.status ?? 0,
+          body: result.responseBody ?? "",
+          ...(result.debugId ? { debugId: result.debugId } : {}),
+        }),
+    });
+  }
+
+  return (
+    <section
+      aria-label="Replay request"
+      className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-4"
+    >
+      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        Replay
+      </p>
+      <p className="mt-1 text-xs text-zinc-400">
+        Edit anything and resend through the proxy. Studio mints the bearer
+        token — the recorded one was never stored — and records the replay as a
+        new request.
+      </p>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-[8rem_1fr]">
+        <label className="block text-xs text-zinc-400">
+          Method
+          <Select
+            aria-label="Replay method"
+            value={method}
+            onChange={(e) => setMethod(e.target.value)}
+          >
+            {REPLAY_METHODS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="block text-xs text-zinc-400">
+          Path
+          <Input
+            aria-label="Replay path"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            spellCheck={false}
+          />
+        </label>
+      </div>
+
+      <label className="mt-3 block text-xs text-zinc-400">
+        Headers (one per line)
+        <textarea
+          aria-label="Replay headers"
+          value={headerLines}
+          onChange={(e) => setHeaderLines(e.target.value)}
+          rows={4}
+          spellCheck={false}
+          className={`${FIELD_CLASS} resize-y`}
+        />
+      </label>
+
+      <label className="mt-3 block text-xs text-zinc-400">
+        Body
+        <textarea
+          aria-label="Replay body"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={6}
+          spellCheck={false}
+          className={`${FIELD_CLASS} resize-y`}
+        />
+      </label>
+
+      <div className="mt-3 flex items-center gap-3">
+        <Button variant="primary" onClick={send} disabled={isPending}>
+          {isPending ? "Sending…" : "Send replay"}
+        </Button>
+        {answer && (
+          <span className="font-mono text-xs">
+            <span className={httpStatusClass(answer.status)}>
+              {answer.status}
+            </span>
+            {answer.debugId && (
+              <span className="ml-2 text-zinc-400">{answer.debugId}</span>
+            )}
+          </span>
+        )}
+      </div>
+
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-red-400">
+          {error}
+        </p>
+      )}
+      {answer && (
+        <pre className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
+          {pretty(answer.body) || "(empty response)"}
+        </pre>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The export toolbar: what a developer hands to support (HAR) and what they
+ * re-run themselves (a Postman collection).
+ *
+ * Both files are built here, in the browser, from rows the page already
+ * holds — no round trip, no endpoint, and the same client-side blob download
+ * the diagnostic bundle uses. Credentials cannot travel: the builders put
+ * every body back through Studio's redaction and rewrite the Authorization
+ * header (lib/har.ts, lib/postman.ts).
+ */
+function ExportToolbar({
+  logs,
+  selected,
+  onSelectNone,
+  version,
+}: {
+  logs: ApiLogEntry[];
+  selected: Set<string>;
+  onSelectNone: () => void;
+  version: string;
+}) {
+  // Nothing ticked exports the page: "all" is the common case, and a toolbar
+  // that refuses until you tick 100 checkboxes is a worse default.
+  const chosen = useMemo(
+    () => (selected.size === 0 ? logs : logs.filter((l) => selected.has(l.id))),
+    [logs, selected],
+  );
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 px-5 py-3">
+      <span className="text-xs text-zinc-400">
+        {selected.size === 0
+          ? `Export all ${logs.length} shown`
+          : `Export ${selected.size} selected`}
+      </span>
+      <Button
+        onClick={() =>
+          download(
+            exportFileName("har"),
+            `${JSON.stringify(
+              buildHar(chosen, { origin: proxyOrigin(), version }),
+              null,
+              2,
+            )}\n`,
+            "application/json",
+          )
+        }
+        disabled={chosen.length === 0}
+        title="HAR 1.2 — imports into browser devtools, Charles or a support ticket"
+      >
+        Export HAR
+      </Button>
+      <Button
+        onClick={() =>
+          download(
+            exportFileName("postman_collection.json"),
+            `${JSON.stringify(
+              buildPostmanCollection(chosen, {
+                origin: proxyOrigin(),
+                name: `PayPal Studio — ${chosen.length} recorded requests`,
+              }),
+              null,
+              2,
+            )}\n`,
+            "application/json",
+          )
+        }
+        disabled={chosen.length === 0}
+        title="Postman Collection v2.1 — runnable once you set PAYPAL_ACCESS_TOKEN"
+      >
+        Export Postman
+      </Button>
+      {selected.size > 0 && (
+        <Button variant="ghost" onClick={onSelectNone}>
+          Clear selection
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function RequestsClient({
+  logs,
+  version,
+}: {
+  logs: ApiLogEntry[];
+  /** Studio's version, stamped into the HAR's `creator` block. */
+  version: string;
+}) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  function toggleSelected(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  const allSelected = logs.length > 0 && selected.size === logs.length;
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+      <ExportToolbar
+        logs={logs}
+        selected={selected}
+        onSelectNone={() => setSelected(new Set())}
+        version={version}
+      />
       {/* @container: the expanded detail panel below sizes itself to this
           scroll port (100cqw) instead of the wide table, so it reads without
           horizontal scrolling. */}
@@ -129,6 +397,19 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
         <table className="w-full min-w-[48rem] text-sm">
           <thead>
             <tr className="border-b border-zinc-800">
+              <th className="w-8 px-3 py-3.5">
+                <input
+                  type="checkbox"
+                  aria-label="Select all requests"
+                  checked={allSelected}
+                  onChange={() =>
+                    setSelected(
+                      allSelected ? new Set() : new Set(logs.map((l) => l.id)),
+                    )
+                  }
+                  className="h-3.5 w-3.5 accent-blue-500"
+                />
+              </th>
               <th className="w-8 px-3 py-3.5" />
               <th className="px-4 py-3.5 text-left font-medium text-zinc-400">
                 Request
@@ -153,7 +434,7 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
           <tbody className="divide-y divide-zinc-800">
             {logs.length === 0 && (
               <EmptyRow
-                colSpan={7}
+                colSpan={8}
                 message="No requests recorded yet."
                 hint="Point your app's PAYPAL_API_BASE at /api/paypal and every call lands here."
               />
@@ -173,6 +454,16 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                         isOpen ? "bg-zinc-800/60" : "hover:bg-zinc-800/40"
                       }`}
                     >
+                      <td className="px-3 py-3.5">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select request ${log.method} ${log.path}`}
+                          checked={selected.has(log.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => toggleSelected(log.id)}
+                          className="h-3.5 w-3.5 accent-blue-500"
+                        />
+                      </td>
                       <td className="px-3 py-3.5">
                         <Button
                           variant="ghost"
@@ -226,7 +517,7 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                     </RovingRow>
                     {isOpen && (
                       <tr className="bg-zinc-900/80">
-                        <td colSpan={7} className="p-0">
+                        <td colSpan={8} className="p-0">
                           <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3">
                             <section>
                               <div className="mb-1.5 flex items-center justify-between">
@@ -236,10 +527,33 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                                     (credentials redacted)
                                   </span>
                                 </p>
-                                <CopyButton
-                                  text={curlFor(log)}
-                                  label="Copy as curl"
-                                />
+                                <div className="flex items-center gap-2">
+                                  <CopyButton
+                                    text={curlFor(log)}
+                                    label="Copy as curl"
+                                  />
+                                  {isTokenExchange(log.path) ? (
+                                    <span
+                                      className="text-xs text-zinc-400"
+                                      title="The token exchange authenticates with a Basic pair Studio never stores, so it cannot be replayed from the log."
+                                    >
+                                      Not replayable
+                                    </span>
+                                  ) : (
+                                    <Button
+                                      onClick={() =>
+                                        setReplayingId((prev) =>
+                                          prev === log.id ? null : log.id,
+                                        )
+                                      }
+                                      aria-expanded={replayingId === log.id}
+                                    >
+                                      {replayingId === log.id
+                                        ? "Hide replay"
+                                        : "Replay"}
+                                    </Button>
+                                  )}
+                                </div>
                               </div>
                               <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
                                 {Object.entries(log.requestHeaders)
@@ -247,6 +561,9 @@ export function RequestsClient({ logs }: { logs: ApiLogEntry[] }) {
                                   .join("\n") || "(none)"}
                               </pre>
                             </section>
+                            {replayingId === log.id && (
+                              <ReplayEditor log={log} />
+                            )}
                             <Body title="Request body" text={log.requestBody} />
                             <Body
                               title="Response body"
