@@ -4,15 +4,16 @@ A single webhook is easy. A **month of subscriber life** — activation, renewal
 
 On the **Test Lab** page (`/dashboard/sandbox`, offline mode only) the cards live under the collapsed **Scripted scenarios** row, below the API tester. Open it and each card lists its story beats, runs them against the emulator with consistent resources, and fires the matching webhooks at your `STUDIO_FORWARD_URL` — then shows a ✓-by-✓ log of exactly what happened.
 
-## The five stories
+## The six stories
 
-| Journey                             | The arc                                                                                                              | Events fired                                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **A subscriber's first quarter**    | Activate → two renewals → payment fails → suspended → recovers → renews again                                        | `ACTIVATED`, `SALE.COMPLETED` ×2, `PAYMENT.FAILED`, `SUSPENDED`, `ACTIVATED`, `SALE.COMPLETED` |
-| **Purchase, then a refund**         | Capture, then revoke                                                                                                 | `CAPTURE.COMPLETED`, `CAPTURE.REFUNDED`                                                        |
-| **Chargeback: buyer wins**          | Capture → dispute → claim accepted (real `accept-claim` endpoint)                                                    | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `CAPTURE.REFUNDED`, `DISPUTE.RESOLVED`                 |
-| **Reserve funds**                   | Two AUTHORIZE orders — one captured, one voided                                                                      | `AUTHORIZATION.CREATED` ×2, `CAPTURE.COMPLETED`, `AUTHORIZATION.VOIDED`                        |
-| **Declines, retries, and recovery** | An async denial, a hard 422 (deliberately _no_ webhook — a sync error), a 429 with successful retry, a clean capture | `CAPTURE.DENIED`, `CAPTURE.COMPLETED` ×2                                                       |
+| Journey                                     | The arc                                                                                                                             | Events fired                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **A subscriber's first quarter**            | Activate → two renewals → payment fails → suspended → recovers → renews again                                                       | `ACTIVATED`, `SALE.COMPLETED` ×2, `PAYMENT.FAILED`, `SUSPENDED`, `ACTIVATED`, `SALE.COMPLETED` |
+| **Purchase, then a refund**                 | Capture, then revoke                                                                                                                | `CAPTURE.COMPLETED`, `CAPTURE.REFUNDED`                                                        |
+| **Chargeback: buyer wins**                  | Capture → dispute → claim accepted (real `accept-claim` endpoint)                                                                   | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `CAPTURE.REFUNDED`, `DISPUTE.RESOLVED`                 |
+| **Dispute: inquiry, evidence, seller wins** | Capture → shipment tracked (seller protection `ELIGIBLE`) → inquiry → message → escalation → evidence → settled your way, no refund | `CAPTURE.COMPLETED`, `DISPUTE.CREATED`, `DISPUTE.UPDATED` ×3, `DISPUTE.RESOLVED`               |
+| **Reserve funds: capture one, release one** | Two AUTHORIZE orders — one captured, one voided                                                                                     | `AUTHORIZATION.CREATED` ×2, `CAPTURE.COMPLETED`, `AUTHORIZATION.VOIDED`                        |
+| **Declines, retries, and recovery**         | An async denial, a hard 422 (deliberately _no_ webhook — a sync error), a 429 with successful retry, a clean capture                | `CAPTURE.DENIED`, `CAPTURE.COMPLETED` ×2                                                       |
 
 ## Guarantees worth knowing
 
@@ -23,4 +24,4 @@ On the **Test Lab** page (`/dashboard/sandbox`, offline mode only) the cards liv
 
 ## Using journeys as an integration test
 
-Point `STUDIO_FORWARD_URL` at your handler, run all five journeys, then open the [handler coverage report](/docs/webhooks). If every type the journeys fire reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive — including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model. The few types only PayPal itself can fire — capture and approval reversals, a subscription expiring — stay **Never seen**; each row says so.
+Point `STUDIO_FORWARD_URL` at your handler, run all six journeys, then open the [handler coverage report](/docs/webhooks). If every type the journeys fire reads **Covered**, your handler has accepted the entire lifecycle a PayPal SaaS integration must survive — including the ordering quirks (renewals via `billing_agreement_id`, refunds arriving before dispute resolutions) that unit tests rarely model. The few types only PayPal itself can fire — capture and approval reversals, a subscription expiring — stay **Never seen**; each row says so.

@@ -32,4 +32,4 @@ The palette only offers what the current mode can do:
 
 - **Offline** hides sync and poll mode — there is no live PayPal to reach — but keeps the emulator's fire-event and journey verbs.
 - **Sandbox** and **live** hide the offline-only journeys.
-- In **live**, mutating actions are still offered but the Server Action refuses the write unless `STUDIO_ALLOW_LIVE=true` is set in the server's environment — a browser session can never grant it (see [Modes](/docs/modes)).
+- In **live**, the mutating actions that are offered — creating an order, firing an event, the relay verbs — reach a Server Action that refuses the write unless `STUDIO_ALLOW_LIVE=true` is set in the server's environment; a browser session can never grant it (see [Modes](/docs/modes)). **Apply catalog** is not offered at all: a live apply is deliberately disabled ([catalog-as-code](/docs/catalog)).

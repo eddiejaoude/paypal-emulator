@@ -59,11 +59,11 @@ Creating a subscription returns `APPROVAL_PENDING` with an `approve` link, exact
 
 ### Authorize → capture → void
 
-Both Orders v2 intents work end-to-end. `intent: AUTHORIZE` orders follow production's flow: approve, then `POST /v2/checkout/orders/{id}/authorize` reserves the funds (fires `PAYMENT.AUTHORIZATION.CREATED`, order shows **AUTHORIZED**), then either `POST /v2/payments/authorizations/{auth_id}/capture` moves them (fires `PAYMENT.CAPTURE.COMPLETED`; the capture is refundable as usual) or `.../void` releases them with a `204` (fires `PAYMENT.AUTHORIZATION.VOIDED`). Real guards throughout: capturing an AUTHORIZE order directly is `422 UNSUPPORTED_INTENT`, capturing a voided authorization is `422 AUTHORIZATION_VOIDED`, voiding a captured one is `422 PREVIOUSLY_CAPTURED`. The Sandbox page's order tester is intent-aware and walks all three steps.
+Both Orders v2 intents work end-to-end. `intent: AUTHORIZE` orders follow production's flow: approve, then `POST /v2/checkout/orders/{id}/authorize` reserves the funds (fires `PAYMENT.AUTHORIZATION.CREATED`, order shows **AUTHORIZED**), then either `POST /v2/payments/authorizations/{auth_id}/capture` moves them (fires `PAYMENT.CAPTURE.COMPLETED`; the capture is refundable as usual) or `.../void` releases them with a `204` (fires `PAYMENT.AUTHORIZATION.VOIDED`). Real guards throughout: capturing an AUTHORIZE order directly is `422 ACTION_DOES_NOT_MATCH_INTENT`, capturing a voided authorization is `422 AUTHORIZATION_VOIDED`, voiding a captured one is `422 PREVIOUSLY_CAPTURED`. The Test Lab's order tester is intent-aware and walks all three steps.
 
 ### Disputes
 
-The **Disputes** page shows buyer disputes against captured payments, modelled on the Customer Disputes v1 API. Offline, disputes come from the `.79` magic amount (a capture that disputes itself) or the "Simulate a dispute" form, firing `CUSTOMER.DISPUTE.CREATED` at your handler. The emulator serves the real read/act surface — `GET /v1/customer/disputes`, `GET /v1/customer/disputes/{id}`, `POST …/accept-claim` (buyer wins, capture refunded, `PAYMENT.CAPTURE.REFUNDED` + `CUSTOMER.DISPUTE.RESOLVED` fire) and the sandbox-only `POST …/adjudicate` for settling either way. Row actions on the page drive the same endpoints.
+The **Disputes** page shows buyer disputes against captured payments, modelled on the Customer Disputes v1 API. Offline, disputes come from the `.79` magic amount (a capture that disputes itself) or the "Simulate a dispute" form, firing `CUSTOMER.DISPUTE.CREATED` at your handler. The emulator serves the real read/act surface — `GET /v1/customer/disputes` with its filters, `GET /v1/customer/disputes/{id}`, the merchant's responses (`POST …/send-message`, `…/make-offer`, `…/provide-evidence` as multipart, `…/escalate`, and the buyer's `…/accept-offer`), `POST …/accept-claim` (buyer wins, capture refunded, `PAYMENT.CAPTURE.REFUNDED` + `CUSTOMER.DISPUTE.RESOLVED` fire) and the sandbox-only `POST …/adjudicate` for settling either way. Row actions on the page drive the same endpoints. Full lifecycle: [docs/disputes](app/docs/disputes/page.mdx).
 
 ### Webhook signature verification — real, even offline
 
@@ -346,13 +346,18 @@ studio/
 │       ├── connect/             # Point your app at the emulator; go-live guide
 │       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
-│       ├── customers/           # Customer profiles (payments + subs joined on email)
+│       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
+│       ├── disputes/            # Disputes list + the responses each one accepts
+│       ├── invoices/            # Invoicing v2 list (+ per-invoice pages)
+│       ├── payouts/             # Payout batches and their items (+ per-batch pages)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
+│       ├── requests/            # Recording proxy log + error explainer
 │       ├── sandbox/             # Test Lab: API tester + webhook simulator
-│       ├── accounts/            # Sandbox buyer/seller accounts
+│       ├── catalog/             # Catalog-as-code browser, editor and apply
+│       ├── accounts/            # Sandbox buyer/seller accounts, test cards
 │       ├── health/              # Integration health checks (mode-aware)
 │       ├── logs/                # Sync run history
-│       └── settings/            # Credentials, sync controls, data management
+│       └── settings/            # Credentials, sync controls, chaos, cassettes, data management
 ├── components/
 │   ├── layout/
 │   │   ├── sidebar.tsx      # Grouped nav + activity feed + unseen badge
@@ -401,14 +406,15 @@ Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) �
 ## Testing
 
 ```bash
-npm test          # full Playwright e2e suite
-npm run test:ui   # interactive Playwright UI mode
-npm run test:unit # vitest unit tests (status mappings, currency-safe aggregates)
+npm test           # full Playwright e2e suite
+npm run test:ui    # interactive Playwright UI mode
+npm run test:unit  # vitest unit + component projects (status mappings, currency-safe aggregates)
+npm run check:docs # documentation drift: env table, links, routes, anchors, placeholders
 ```
 
 The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
 
-CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite on every PR.
+The gates `.github/workflows/ci.yml` defines — formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite — are the ones to run before a PR. GitHub Actions is currently **disabled for this repository**, so they run locally (`CONTRIBUTING.md` lists the commands in order) rather than on a runner.
 
 ---
 
