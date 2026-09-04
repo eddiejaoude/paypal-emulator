@@ -1,0 +1,146 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import type { ForwardTargetHealth } from "@/lib/forward-target";
+
+// ─── App indicator ────────────────────────────────────────────────────────────
+
+/**
+ * Shows whether STUDIO_FORWARD_URL is configured and the target dev server is
+ * reachable.
+ *
+ * States:
+ *   • not configured → grey chip → links to settings to configure it
+ *   • configured, not probed yet → grey chip naming the target
+ *   • configured + reachable → green ping + host:port
+ *   • configured + unreachable → red dot + host:port + "offline" → links to settings
+ *
+ * The configuration comes from the server render, so the chip is right in the
+ * first paint. `reachable` is the one field a server render can't supply — the
+ * probe dials the dev server and waits up to 2s for a dead one, and the
+ * dashboard layout renders above the page's Suspense boundary, so probing
+ * there would stall every navigation. So it is fetched here, and ONLY when
+ * there is something to dial whose verdict this chip would show: with no
+ * target configured, or with the bypass warning outranking reachability, the
+ * server state is the whole answer and no request is made at all (#94).
+ */
+export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
+  const [health, setHealth] = useState<ForwardTargetHealth>(initial);
+  const needsProbe = initial.configured && !initial.unverifiedBypass;
+
+  const check = useCallback(async () => {
+    try {
+      const res = await fetch("/api/health/forward-target");
+      const data = (await res.json()) as ForwardTargetHealth;
+      setHealth(data);
+    } catch {
+      // keep previous state on transient network error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!needsProbe) return;
+    // `check` only calls setState after an `await`, so there is no synchronous
+    // state update / cascading render here — this is a standard poll-on-mount,
+    // not the anti-pattern the rule targets.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void check();
+    const id = setInterval(() => void check(), 30_000);
+    return () => clearInterval(id);
+  }, [check, needsProbe]);
+
+  // Forward glyph: an arrow delivering into your app (the vertical bar).
+  const glyph = (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden
+      className="flex-shrink-0"
+    >
+      <path
+        d="M2 8h7M6 4.5 9.5 8 6 11.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M13 3.5v9"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+
+  if (!health.configured) {
+    return (
+      <Link
+        href="/dashboard/settings"
+        title="Webhook forwarding is off. Set STUDIO_FORWARD_URL to deliver incoming PayPal webhook events to your app's handler. Click to configure."
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+      >
+        {glyph}
+        Webhooks: off
+      </Link>
+    );
+  }
+
+  // The fail-closed bypass outranks reachability: while it is on, Studio is
+  // relaying deliveries it judged forged, and that must be visible on every
+  // page rather than only on the Webhooks one.
+  if (health.unverifiedBypass) {
+    return (
+      <Link
+        href="/dashboard/webhooks"
+        title={`STUDIO_FORWARD_UNVERIFIED=true — deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
+        className="flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/60"
+      >
+        {glyph}
+        Forwarding unverified
+      </Link>
+    );
+  }
+
+  // Configured, nothing has dialled it yet: name the target in neutral zinc
+  // rather than guess. Same chip geometry as the two verdicts below, so the
+  // probe's answer recolours it without moving the row.
+  if (health.reachable === null) {
+    return (
+      <div
+        title={`Forwarding incoming PayPal webhook events to ${health.url} — checking whether your dev server is responding.`}
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400"
+      >
+        {glyph}
+        <span className="text-zinc-500">Webhooks →</span> {health.host}
+      </div>
+    );
+  }
+
+  if (health.reachable) {
+    return (
+      <div
+        title={`Forwarding incoming PayPal webhook events to ${health.url}. Your dev server is responding. Deliveries that fail signature verification are never forwarded.`}
+        className="flex items-center gap-1.5 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400"
+      >
+        {glyph}
+        <span className="text-green-500/90">Webhooks →</span> {health.host}
+      </div>
+    );
+  }
+
+  // Configured but not reachable — link to settings so they can check/fix it
+  return (
+    <Link
+      href="/dashboard/settings"
+      title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
+      className="flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/30"
+    >
+      {glyph}
+      {health.host} · unreachable
+    </Link>
+  );
+}
