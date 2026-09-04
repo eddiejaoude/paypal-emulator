@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, approveOrder, authed, createSubscription } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * Catalog-as-code, offline end to end: plan → apply → the plans and product
@@ -213,7 +214,7 @@ test.describe("catalog-as-code (offline)", () => {
       (c) => c.kind === "plan-update" && c.key === "pro-annual@USD",
     )!;
     expect(change.fields?.map((f) => f.field)).toEqual(["name", "description"]);
-    expect(change.fields?.[0].from).toBe("Pro — Yearly (renamed)");
+    expect(at(change.fields ?? [], 0).from).toBe("Pro — Yearly (renamed)");
     expect(plan.blocked).toBe(false);
 
     const applied = (
@@ -288,7 +289,7 @@ test.describe("catalog-as-code (offline)", () => {
     );
     expect(patch.status()).toBe(422);
     const body: { details?: Array<{ issue: string }> } = await patch.json();
-    expect(body.details?.[0].issue).toBe("INVALID_PATCH_PATH");
+    expect(at(body.details ?? [], 0).issue).toBe("INVALID_PATCH_PATH");
   });
 
   test("the control endpoint refuses a cross-origin browser page", async ({

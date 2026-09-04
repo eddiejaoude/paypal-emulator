@@ -39,6 +39,39 @@ npm test                  # Playwright e2e suite (offline, port 3999, throwaway 
 The pre-commit hook runs `format:check`, `lint`, `typecheck` and `test:unit`
 automatically (the unit suite is a couple of seconds).
 
+## Indexed reads (`noUncheckedIndexedAccess`)
+
+`tsconfig.json` runs `strict` plus `noUncheckedIndexedAccess`, so `array[i]`,
+`record[key]` and a destructured element are typed `T | undefined`. That is
+the truth — the index may be past the end — and it is the flag that finds the
+reads which really can miss.
+
+Fix such an error by making the read honest, never by hiding it:
+
+- a fallback that is the value the caller already meant: `?? 0`, `?? ""`,
+  `?? []`, or `charAt(i)` for a character;
+- a check on the VALUE instead of on the length: read the element first, then
+  `if (!first) return …` — that is the same test the `length === 0` was;
+- a type that says the index is known: `as const` tuples, a
+  `Record<Union, T>`, or a type predicate (see `hasSegments` in
+  `lib/emulator/handlers/router.ts`).
+
+In tests, read through the shared helpers instead of asserting:
+
+```ts
+import { at, key } from "../support/at"; // e2e: "@/tests/support/at"
+
+expect(at(body.details, 0).issue).toBe("ORDER_NOT_APPROVED");
+expect(key(headers, "paypal-transmission-sig")).toBe(signature);
+```
+
+`at()`/`key()` throw naming the index (and the length) or the key (and the
+keys there were), so a spec that reads one row too many fails saying so
+instead of `Cannot read properties of undefined`.
+
+`!` and `as` are not fixes: they assert what the flag asked you to check. If
+a value genuinely cannot be missing, say why in a comment next to the guard.
+
 ## Tests
 
 Three layers, three homes:
@@ -148,8 +181,9 @@ throws in Safari.
 
 ## Coverage
 
-Both suites emit native V8 coverage; a single merged number is gated on every
-PR — there is no Codecov, every gate runs in this repo's CI.
+Both suites emit native V8 coverage; a single merged number is gated before a
+PR lands — there is no Codecov, and since GitHub Actions is disabled for this
+repository the gate is a command you run (below), not a runner step.
 
 ```bash
 npm run test:unit           # unit coverage  → coverage/unit  (raw + lcov + text-summary)
@@ -199,14 +233,15 @@ New lines this branch adds under `lib/`, `app/` or `components/` must be **≥80
 covered** by the merged report. The gate reads `git diff <base>...HEAD`,
 intersects the added lines with the lcov `DA:` records, and fails below 80%
 (files with no coverage record are skipped and named). It writes a markdown
-table to the CI step summary and upserts one PR comment.
+table to `GITHUB_STEP_SUMMARY` and upserts one PR comment when it runs on a
+GitHub runner; locally it prints the same table to the terminal.
 
 ## Documentation checks
 
 `npm run check:docs` (`scripts/check-docs.mjs`) is the documentation drift
-gate — no network, no crawler, no deployment, just the working tree. It runs
-in the `checks` CI job alongside prettier and eslint, and prints every problem
-as `file:line: message`:
+gate — no network, no crawler, no deployment, just the working tree. It is the
+`checks` job's third command, beside prettier and eslint, and prints every
+problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -233,6 +268,30 @@ renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
 the script says so as a `! stale allowlist` warning — delete the entry.
 
+### The claims a path cannot express
+
+`check:docs` sees anything addressable — a link, a route, an anchor, an env
+var. What it cannot see is a claim written as prose about a **module** or a
+**binding**: a `lib/emulator/handlers.ts` that has been split, a
+`g s → Sandbox` row for a page now called Test Lab, a palette verb that was
+deleted. `tests/unit/docs-references.test.ts` covers those, off the same doc
+surface:
+
+- every file path a doc writes in backticks resolves in `git ls-files` —
+  extension-less module specifiers and `@/` aliases resolved as TypeScript
+  resolves them, a pattern by the directory it is rooted in;
+- every `g`-chord in `/docs/keyboard` resolves to the page it names, and
+  every page in `navItems` has a row (both directions, so a new page cannot
+  ship with a secret shortcut);
+- every global and in-table key the tables name is in `GLOBAL_SHORTCUTS` or
+  `ROW_SHORTCUTS`;
+- every Server Action the palette can invoke is described in
+  `/docs/command-palette` — the table is keyed by `CommandActionName`, so
+  adding or removing a verb without touching the page is a type error.
+
+It runs in `npm run test:unit`, needs no server, and reads the docs as text
+on purpose: the point is to catch the copy, not the code.
+
 ## Guidelines
 
 - **Emulator fidelity is the product.** If real PayPal returns
@@ -258,7 +317,8 @@ the script says so as a `! stale allowlist` warning — delete the entry.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once CI (format, lint, typecheck, build, e2e) is green.
+tagging `main` once the gates above (format, lint, typecheck, check:docs, unit,
+build, e2e) are green on the commit being tagged.
 
 ## Code of Conduct
 

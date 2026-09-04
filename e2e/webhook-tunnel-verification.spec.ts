@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL } from "./support/ports";
+import { at } from "@/tests/support/at";
 
 /**
  * The registered-tunnel path — where PayPal's verify-webhook-signature
@@ -119,10 +120,12 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(res.status()).toBe(200);
     await expectSinkDeliveriesFor(request, eventId).toBe(1);
     const delivered = await sinkDeliveriesFor(request, eventId);
-    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
       "verified",
     );
-    expect(delivered[0].headers["x-studio-forward-override"]).toBe(undefined);
+    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
+      undefined,
+    );
   });
 
   test("the delivered bytes are spliced into the verification request", async ({
@@ -156,11 +159,11 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(asked).toHaveLength(1);
 
     // The delivery appears in the verification request unchanged...
-    expect(asked[0].raw).toContain(rawBody);
+    expect(at(asked, 0).raw).toContain(rawBody);
     // ...and the request as a whole is still valid JSON PayPal can read, with
     // the endpoint id the signature covers.
-    expect(asked[0].eventId).toBe(eventId);
-    expect(asked[0].webhook_id).toBe("WH-E2E-TUNNEL");
+    expect(at(asked, 0).eventId).toBe(eventId);
+    expect(at(asked, 0).webhook_id).toBe("WH-E2E-TUNNEL");
   });
 
   test("PayPal FAILURE → stored, never forwarded, terminally failed", async ({
@@ -310,7 +313,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     // The app gets it — once.
     const delivered = await sinkDeliveriesFor(request, eventId);
     expect(delivered).toHaveLength(1);
-    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
       "verified",
     );
 
@@ -644,13 +647,13 @@ test.describe("Poll mode against the same server", () => {
       .toBe(1);
 
     const delivered = await sinkDeliveriesFor(request, eventId);
-    expect(delivered[0].headers["x-studio-signature-verification"]).toBe(
+    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
       "polled",
     );
-    expect(delivered[0].headers["x-studio-source"]).toBe("poll");
+    expect(at(delivered, 0).headers["x-studio-source"]).toBe("poll");
     // Studio signs its own forward, so a handler verifying through Studio's
     // API base still gets a real signature to check.
-    expect(delivered[0].headers["paypal-transmission-id"]).toContain(
+    expect(at(delivered, 0).headers["paypal-transmission-id"]).toContain(
       "STUDIO-POLL-",
     );
 

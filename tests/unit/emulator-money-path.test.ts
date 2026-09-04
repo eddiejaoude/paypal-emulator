@@ -21,6 +21,7 @@ import type * as DisputeStoreModule from "@/lib/dispute-store";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { at, key } from "../support/at";
 
 tempDataDir("money", {
   environment: "offline",
@@ -73,7 +74,7 @@ function firstCapture(res: EmulatorResponse): Record<string, unknown> {
   const units = body(res).purchase_units as Array<{
     payments: { captures: Array<Record<string, unknown>> };
   }>;
-  return units[0].payments.captures[0];
+  return at(at(units, 0).payments.captures, 0);
 }
 
 async function createOrder(
@@ -313,7 +314,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
     const res = await create({ intent: "CAPTURE", purchase_units: [{}] });
     expect(res.status).toBe(400);
     expect(details(res)).toHaveLength(1);
-    expect(details(res)[0].field).toBe(
+    expect(at(details(res), 0).field).toBe(
       "/purchase_units/@reference_id=='default'/amount",
     );
   });
@@ -363,7 +364,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
       intent: "CAPTURE",
       purchase_units: [{ reference_id: "seat-upgrade" }],
     });
-    expect(details(res)[0].field).toBe(
+    expect(at(details(res), 0).field).toBe(
       "/purchase_units/@reference_id=='seat-upgrade'/amount",
     );
   });
@@ -386,7 +387,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
       "edit",
       "capture",
     ]);
-    expect(links[1].href).toContain(`token=${order.id}`);
+    expect(at(links, 1).href).toContain(`token=${order.id}`);
 
     // The persisted row is PENDING — created, not yet approved.
     expect(await store.getOrderById(String(order.id))).toMatchObject({
@@ -451,7 +452,7 @@ describe("POST /v2/checkout/orders/{id}/capture", () => {
     const res = await capture(id);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("ORDER_NOT_APPROVED");
-    expect(details(res)[0].description).toContain(`/approve?token=${id}`);
+    expect(at(details(res), 0).description).toContain(`/approve?token=${id}`);
     expect((await store.getOrderById(id))?.status).toBe("PENDING");
   });
 
@@ -480,7 +481,7 @@ describe("POST /v2/checkout/orders/{id}/capture", () => {
     const res = await capture(id);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("ORDER_ALREADY_CAPTURED");
-    expect(details(res)[0].description).toContain("COMPLETED");
+    expect(at(details(res), 0).description).toContain("COMPLETED");
   });
 
   it("refuses to capture an AUTHORIZE-intent order, pointing at /authorize", async () => {
@@ -491,7 +492,7 @@ describe("POST /v2/checkout/orders/{id}/capture", () => {
       issue: "ACTION_DOES_NOT_MATCH_INTENT",
       location: "body",
     });
-    expect(details(res)[0].description).toContain(
+    expect(at(details(res), 0).description).toContain(
       `/v2/checkout/orders/${id}/authorize`,
     );
   });
@@ -500,7 +501,7 @@ describe("POST /v2/checkout/orders/{id}/capture", () => {
     const res = await capture("ORD-GHOST1");
     expect(res.status).toBe(404);
     expect(body(res).name).toBe("RESOURCE_NOT_FOUND");
-    expect(details(res)[0].issue).toBe("INVALID_RESOURCE_ID");
+    expect(at(details(res), 0).issue).toBe("INVALID_RESOURCE_ID");
   });
 });
 
@@ -648,7 +649,7 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     });
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("REFUND_AMOUNT_EXCEEDED");
-    expect(details(res)[0].description).toContain("5.00 USD");
+    expect(at(details(res), 0).description).toContain("5.00 USD");
   });
 
   it("refuses a refund once the capture is fully refunded", async () => {
@@ -716,7 +717,7 @@ describe("the AUTHORIZE flow", () => {
       issue: "ACTION_DOES_NOT_MATCH_INTENT",
       location: "body",
     });
-    expect(details(res)[0].description).toContain(
+    expect(at(details(res), 0).description).toContain(
       `/v2/checkout/orders/${id}/capture`,
     );
   });
@@ -736,7 +737,7 @@ describe("the AUTHORIZE flow", () => {
     const units = body(res).purchase_units as Array<{
       payments: { authorizations: Array<Record<string, unknown>> };
     }>;
-    const authorization = units[0].payments.authorizations[0];
+    const authorization = at(at(units, 0).payments.authorizations, 0);
     expect(authorization.id).toBe(`AUTH-${id.slice(4)}`);
     expect(authorization.status).toBe("CREATED");
     expect(authorization.amount).toEqual({
@@ -761,7 +762,7 @@ describe("the AUTHORIZE flow", () => {
     const units = body(res).purchase_units as Array<{
       payments?: { authorizations: Array<{ id: string; status: string }> };
     }>;
-    expect(units[0].payments?.authorizations[0]).toMatchObject({
+    expect(at(units, 0).payments?.authorizations[0]).toMatchObject({
       id: `AUTH-${id.slice(4)}`,
       status: "CREATED",
     });
@@ -908,7 +909,7 @@ describe("GET /v2/checkout/orders/{id}", () => {
 
 /** Every issue a 422 carries, in order. */
 function issues(res: EmulatorResponse): string[] {
-  return details(res).map((d) => d.issue);
+  return details(res).map((d) => key(d, "issue"));
 }
 
 /** A one-unit create body with whatever amount/items the case needs. */
@@ -961,9 +962,10 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     );
     expect(res.status).toBe(201);
 
-    const unit = (
-      body(res).purchase_units as Array<Record<string, unknown>>
-    )[0];
+    const unit = at(
+      body(res).purchase_units as Array<Record<string, unknown>>,
+      0,
+    );
     expect(unit.amount).toEqual({
       currency_code: "USD",
       value: "205.00",
@@ -984,9 +986,10 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
       "orders",
       String(body(res).id),
     ]);
-    const reread = (
-      body(read).purchase_units as Array<Record<string, unknown>>
-    )[0];
+    const reread = at(
+      body(read).purchase_units as Array<Record<string, unknown>>,
+      0,
+    );
     expect(reread.amount).toEqual(unit.amount);
   });
 
@@ -1053,7 +1056,7 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     );
     expect(res.status).toBe(422);
     expect(issues(res)).toEqual(["ITEM_TOTAL_MISMATCH", "TAX_TOTAL_MISMATCH"]);
-    expect(details(res)[0].field).toBe(
+    expect(at(details(res), 0).field).toBe(
       "/purchase_units/@reference_id=='default'/amount/breakdown/item_total",
     );
   });
@@ -1218,7 +1221,7 @@ function patch(
 /** `purchase_units[0]` of a read. */
 async function readUnit(id: string): Promise<Record<string, unknown>> {
   const res = await call("GET", ["v2", "checkout", "orders", id]);
-  return (body(res).purchase_units as Array<Record<string, unknown>>)[0];
+  return at(body(res).purchase_units as Array<Record<string, unknown>>, 0);
 }
 
 describe("PATCH /v2/checkout/orders/{id}", () => {
@@ -1517,7 +1520,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     const noValue = await patch(id, [{ op: "add", path: `${AT}/description` }]);
     expect(noValue.status).toBe(422);
     expect(issue(noValue)).toBe("PATCH_VALUE_REQUIRED");
-    expect(details(noValue)[0].field).toBe(`${AT}/description`);
+    expect(at(details(noValue), 0).field).toBe(`${AT}/description`);
   });
 
   it("refuses an operation the field does not accept", async () => {
@@ -1545,7 +1548,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
       { op: "replace", path: `${AT}/description`, value: "x" },
     ]);
     expect(replaceAbsent.status).toBe(400);
-    expect(details(replaceAbsent)[0].description).toContain("use add");
+    expect(at(details(replaceAbsent), 0).description).toContain("use add");
 
     expect(
       (await patch(id, [{ op: "add", path: `${AT}/description`, value: "x" }]))
@@ -1556,7 +1559,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
       { op: "add", path: `${AT}/description`, value: "y" },
     ]);
     expect(addPresent.status).toBe(400);
-    expect(details(addPresent)[0].description).toContain("use replace");
+    expect(at(details(addPresent), 0).description).toContain("use replace");
   });
 
   it("replaces the payee email, and refuses the intent outright", async () => {
@@ -1628,7 +1631,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     expect(res.status).toBe(400);
     expect(details(res)[0]).toMatchObject({ issue: "MALFORMED_REQUEST_JSON" });
     // No `field`: PayPal reports a malformed body against the body itself.
-    expect(details(res)[0].field).toBeUndefined();
+    expect(at(details(res), 0).field).toBeUndefined();
   });
 
   it("accepts an empty document as the no-op PayPal's schema allows", async () => {

@@ -1,0 +1,312 @@
+/**
+ * #49's emulator surfaces, driven through `handleEmulatorRequest` exactly as
+ * an HTTP client reaches them, against a real SQLite file in a temp dir:
+ *
+ *   • GET /v1/reporting/balances       — derived from stored payments, so it
+ *                                        never disagrees with the rows on the
+ *                                        Payments page
+ *   • PATCH /v1/notifications/webhooks/{id} — replace-only, id-preserving
+ *
+ * The token inspector's log query rides along here because it reads the same
+ * api_logs table the recording proxy writes.
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
+import type * as AuthModule from "@/lib/emulator/auth";
+import type * as HandlersModule from "@/lib/emulator/handlers";
+import type * as SyncStoreModule from "@/lib/sync-store";
+import type * as ApiLogModule from "@/lib/api-log-store";
+import type * as TokenInspectorModule from "@/lib/token-inspector";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
+import type { UnkeyedTransaction } from "@/lib/payment-key";
+import { withRowKey } from "@/lib/payment-key";
+import type { PaymentTransaction, WebhookEndpoint } from "@/types";
+import { at } from "../support/at";
+
+tempDataDir("online-tooling-emulator", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+let handlers: typeof HandlersModule;
+let store: typeof SyncStoreModule;
+let apiLog: typeof ApiLogModule;
+let inspector: typeof TokenInspectorModule;
+let token: string;
+
+beforeAll(async () => {
+  handlers = await import("@/lib/emulator/handlers");
+  store = await import("@/lib/sync-store");
+  apiLog = await import("@/lib/api-log-store");
+  inspector = await import("@/lib/token-inspector");
+  const auth: typeof AuthModule = await import("@/lib/emulator/auth");
+  token = auth.issueToken().accessToken;
+});
+
+function call(
+  method: string,
+  segments: string[],
+  payload: Record<string, unknown> = {},
+  query = new URLSearchParams(),
+): Promise<EmulatorResponse> {
+  return handlers.handleEmulatorRequest(method, segments, payload, query, {
+    headers: new Headers({ authorization: `Bearer ${token}` }),
+  });
+}
+
+let txnSeq = 0;
+
+/**
+ * A reporting row with a REAL row key — minted by lib/payment-key.ts, the
+ * only supported way to key one, so the store writes it exactly as a sync
+ * would. Each row gets its own transaction_id so the three balance rows stay
+ * three rows rather than collapsing into one key.
+ */
+function txn(overrides: Partial<UnkeyedTransaction> = {}): PaymentTransaction {
+  txnSeq += 1;
+  return withRowKey({
+    kind: "transaction",
+    transactionId: `TXN-${String(txnSeq).padStart(2, "0")}`,
+    eventCode: "T0006",
+    status: "COMPLETED",
+    amount: 100,
+    currency: "USD",
+    customer: "buyer@example.com",
+    createdAt: "2026-03-17T10:00:00.000Z",
+    ...overrides,
+  });
+}
+
+describe("GET /v1/reporting/balances", () => {
+  it("derives a per-currency balance from the stored payments", async () => {
+    await store.replacePayments([
+      txn({ amount: 100, currency: "USD" }),
+      txn({ amount: 50, currency: "USD" }),
+      txn({ amount: 40, currency: "EUR" }),
+    ]);
+
+    const res = await call("GET", ["v1", "reporting", "balances"]);
+    expect(res.status).toBe(200);
+    const balances = (res.body as { balances: Array<Record<string, unknown>> })
+      .balances;
+
+    const usd = balances.find((b) => b.currency === "USD");
+    const eur = balances.find((b) => b.currency === "EUR");
+    // net = gross (150) with no refunds or fees; a two-decimal string, as
+    // PayPal reports money.
+    expect((usd?.total_balance as { value: string }).value).toBe("150.00");
+    expect((eur?.total_balance as { value: string }).value).toBe("40.00");
+    // Exactly one currency is primary, and it is the busiest (ordered by gross).
+    expect(usd?.primary).toBe(true);
+    expect(eur?.primary).toBe(false);
+    // Nothing is withheld offline, so available equals total.
+    expect((usd?.available_balance as { value: string }).value).toBe("150.00");
+    expect((usd?.withheld_balance as { value: string }).value).toBe("0.00");
+  });
+
+  it("narrows to a requested currency, and reports none when it holds none", async () => {
+    await store.replacePayments([txn({ amount: 100, currency: "USD" })]);
+
+    const usd = await call(
+      "GET",
+      ["v1", "reporting", "balances"],
+      {},
+      new URLSearchParams({ currency_code: "USD" }),
+    );
+    expect((usd.body as { balances: unknown[] }).balances).toHaveLength(1);
+
+    const gbp = await call(
+      "GET",
+      ["v1", "reporting", "balances"],
+      {},
+      new URLSearchParams({ currency_code: "GBP" }),
+    );
+    // An account holding nothing in a currency gets an empty list, not a 404.
+    expect((gbp.body as { balances: unknown[] }).balances).toHaveLength(0);
+  });
+
+  it("reports a zero balance rather than an empty list when nothing is stored", async () => {
+    await store.replacePayments([]);
+    const res = await call("GET", ["v1", "reporting", "balances"]);
+    const balances = (res.body as { balances: Array<{ currency: string }> })
+      .balances;
+    expect(balances).toHaveLength(1);
+    expect(at(balances, 0).currency).toBe("USD");
+  });
+});
+
+describe("PATCH /v1/notifications/webhooks/{id}", () => {
+  async function endpoint(): Promise<WebhookEndpoint> {
+    const created = await call("POST", ["v1", "notifications", "webhooks"], {
+      url: "https://patch-me.example.com/hooks",
+      event_types: [
+        { name: "PAYMENT.CAPTURE.COMPLETED" },
+        { name: "CHECKOUT.ORDER.APPROVED" },
+      ],
+    });
+    return created.body as unknown as WebhookEndpoint & {
+      id: string;
+      event_types: Array<{ name: string }>;
+    };
+  }
+
+  it("replaces the event types in place, keeping the id", async () => {
+    const created = (await endpoint()) as unknown as { id: string };
+
+    const patched = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [
+        {
+          op: "replace",
+          path: "/event_types",
+          value: [{ name: "CHECKOUT.ORDER.APPROVED" }],
+        },
+      ] as unknown as Record<string, unknown>,
+    );
+    expect(patched.status).toBe(200);
+    const b = patched.body as {
+      id: string;
+      event_types: Array<{ name: string }>;
+    };
+    expect(b.id).toBe(created.id);
+    expect(b.event_types).toEqual([{ name: "CHECKOUT.ORDER.APPROVED" }]);
+
+    // The stored endpoint agrees — a caller's next list sees the new state.
+    const list = await store.getSyncedWebhookEndpoints();
+    const stored = list.find((e) => e.id === created.id);
+    expect(stored?.events).toEqual(["CHECKOUT.ORDER.APPROVED"]);
+  });
+
+  it("replaces the url", async () => {
+    const created = (await endpoint()) as unknown as { id: string };
+    const patched = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [
+        { op: "replace", path: "/url", value: "https://moved.example.com/x" },
+      ] as unknown as Record<string, unknown>,
+    );
+    expect((patched.body as { url: string }).url).toBe(
+      "https://moved.example.com/x",
+    );
+  });
+
+  it("refuses a non-replace op, an unpatchable field, and a bad url", async () => {
+    const created = (await endpoint()) as unknown as { id: string };
+
+    const wrongOp = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [{ op: "add", path: "/event_types", value: [] }] as unknown as Record<
+        string,
+        unknown
+      >,
+    );
+    expect(wrongOp.status).toBe(400);
+    expect(
+      at((wrongOp.body as { details: Array<{ issue: string }> }).details, 0)
+        .issue,
+    ).toBe("INVALID_PATCH_OPERATION");
+
+    const wrongField = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [{ op: "replace", path: "/id", value: "WH-X" }] as unknown as Record<
+        string,
+        unknown
+      >,
+    );
+    expect(wrongField.status).toBe(400);
+    expect(
+      at((wrongField.body as { details: Array<{ issue: string }> }).details, 0)
+        .issue,
+    ).toBe("FIELD_NOT_PATCHABLE");
+
+    const badUrl = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [
+        { op: "replace", path: "/url", value: "javascript:alert(1)" },
+      ] as unknown as Record<string, unknown>,
+    );
+    expect(badUrl.status).toBe(400);
+  });
+
+  it("empties are refused, and an unknown id is a 404", async () => {
+    const created = (await endpoint()) as unknown as { id: string };
+    const empty = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [] as unknown as Record<string, unknown>,
+    );
+    expect(empty.status).toBe(400);
+
+    const emptyEvents = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [{ op: "replace", path: "/event_types", value: [] }] as unknown as Record<
+        string,
+        unknown
+      >,
+    );
+    expect(emptyEvents.status).toBe(400);
+
+    const missing = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", "WH-NOT-A-THING"],
+      [
+        { op: "replace", path: "/url", value: "https://x.example.com" },
+      ] as unknown as Record<string, unknown>,
+    );
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe("the token-exchange log query", () => {
+  it("returns only the oauth exchanges, newest first, and the inspector reads them", async () => {
+    await apiLog.addApiLog({
+      id: "req-order",
+      method: "POST",
+      path: "/v2/checkout/orders",
+      status: 201,
+      durationMs: 10,
+      target: "sandbox",
+      requestHeaders: {},
+      requestBody: "{}",
+      responseBody: "{}",
+      createdAt: "2026-03-17T09:00:00.000Z",
+    });
+    await apiLog.addApiLog({
+      id: "req-token-old",
+      method: "POST",
+      path: "/v1/oauth2/token",
+      status: 200,
+      durationMs: 20,
+      target: "sandbox",
+      requestHeaders: {},
+      requestBody: "grant_type=client_credentials",
+      responseBody: JSON.stringify({ app_id: "APP-OLD", expires_in: 100 }),
+      createdAt: "2026-03-17T09:30:00.000Z",
+    });
+    await apiLog.addApiLog({
+      id: "req-token-new",
+      method: "POST",
+      path: "/v1/oauth2/token",
+      status: 200,
+      durationMs: 20,
+      target: "sandbox",
+      requestHeaders: {},
+      requestBody: "grant_type=client_credentials",
+      responseBody: JSON.stringify({ app_id: "APP-NEW", expires_in: 100 }),
+      createdAt: "2026-03-17T10:30:00.000Z",
+    });
+
+    const logs = await apiLog.getTokenExchangeLogs(10);
+    expect(logs.map((l) => l.id)).toEqual(["req-token-new", "req-token-old"]);
+
+    const exchanges = await inspector.recentTokenExchanges(10);
+    expect(exchanges.map((e) => e.appId)).toEqual(["APP-NEW", "APP-OLD"]);
+  });
+});

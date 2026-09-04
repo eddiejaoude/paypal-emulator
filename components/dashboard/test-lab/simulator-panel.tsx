@@ -13,8 +13,12 @@ import { Select } from "@/components/ui/select";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
 import {
   sandboxFireMockWebhook,
+  type MockDelivery,
   type SandboxResource,
 } from "@/app/actions/sandbox";
+// Type-only: lib/forward is server-only, and an erased import pulls in
+// nothing at runtime.
+import type { DeliveryMode } from "@/lib/forward";
 import {
   Label,
   SubmitButton,
@@ -86,6 +90,44 @@ function buildResourceOptions(
   );
 }
 
+// ─── Delivery mode ────────────────────────────────────────────────────────────
+
+const DELIVERY_MODES: ReadonlyArray<{ value: DeliveryMode; label: string }> = [
+  { value: "normal", label: "Once, immediately (normal)" },
+  { value: "duplicate", label: "Twice — duplicate delivery" },
+  { value: "out-of-order", label: "Two events, delivered in reverse" },
+  { value: "delayed", label: "Delayed by N seconds" },
+];
+
+/**
+ * The delays worth offering: long enough that the handler has certainly
+ * moved on, short enough to sit and watch. The server clamps anything past
+ * its own ceiling (lib/forward.ts).
+ */
+const DELAY_CHOICES = [5, 15, 30, 60] as const;
+
+const DELIVERY_HINTS: Record<DeliveryMode, string> = {
+  normal: "One delivery, straight away — what a healthy PayPal does.",
+  duplicate:
+    "The same event id, POSTed twice. A handler without de-duplication will process it twice; the Webhooks feed records both attempts on one event.",
+  "out-of-order":
+    "Both events are applied to Studio's data in order, then delivered in reverse — the second one arrives first, as PayPal's unordered delivery can.",
+  delayed:
+    "Fires in the background after the delay, so your handler sees it long after the API call that caused it returned.",
+};
+
+/** How the confirmation prompt describes a delivery that is not normal. */
+function deliveryNote(delivery: MockDelivery): string {
+  if (delivery.mode === "duplicate") return " TWICE (the same event id)";
+  if (delivery.mode === "out-of-order") {
+    return ` and ${delivery.secondEventType}, in REVERSE order`;
+  }
+  if (delivery.mode === "delayed") {
+    return ` after a ${delivery.delaySeconds}s delay`;
+  }
+  return "";
+}
+
 // ─── Webhook simulator section ────────────────────────────────────────────────
 
 export function WebhookSection({
@@ -138,6 +180,22 @@ export function WebhookSection({
 
   const confirm = useLiveConfirm(gate.confirmLive);
 
+  // ── Unhappy delivery ──────────────────────────────────────────────────────
+  //
+  // PayPal is at-least-once and unordered; Studio's simulator was neither, so
+  // a handler with no de-duplication looked exactly like a correct one (#40).
+  const [mode, setMode] = useState<DeliveryMode>("normal");
+  const [secondEventType, setSecondEventType] = useState<string>(
+    events[1]?.value ?? events[0]?.value ?? "",
+  );
+  const [delaySeconds, setDelaySeconds] = useState(5);
+
+  const delivery: MockDelivery = {
+    mode,
+    ...(mode === "out-of-order" ? { secondEventType } : {}),
+    ...(mode === "delayed" ? { delaySeconds } : {}),
+  };
+
   // Direct mock POST seeded with real resource data
   function handleMockSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -145,10 +203,10 @@ export function WebhookSection({
       (o) => o.value === selectedResourceId,
     )?.data;
     confirm.request(
-      `Deliver a fabricated ${eventType} for ${resource?.id ?? "a mock resource"} to ${forwardUrl}, and move Studio's stored copy of it to match?`,
+      `Deliver a fabricated ${eventType}${deliveryNote(delivery)} for ${resource?.id ?? "a mock resource"} to ${forwardUrl}, and move Studio's stored copy of it to match?`,
       () =>
         startMock(async () => {
-          report(await sandboxFireMockWebhook(eventType, resource));
+          report(await sandboxFireMockWebhook(eventType, resource, delivery));
         }),
     );
   }
@@ -212,6 +270,68 @@ export function WebhookSection({
               </p>
             </div>
           )}
+        </div>
+
+        {/* Delivery mode — PayPal is at-least-once and unordered (#40) */}
+        <div>
+          <Label htmlFor="sandbox-delivery-mode">
+            Delivery{" "}
+            <span className="text-zinc-400">
+              — PayPal is at-least-once and unordered
+            </span>
+          </Label>
+          <Select
+            id="sandbox-delivery-mode"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as DeliveryMode)}
+          >
+            {DELIVERY_MODES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+
+          {mode === "out-of-order" && (
+            <div className="mt-2">
+              <Label htmlFor="sandbox-second-event">
+                Second event{" "}
+                <span className="text-zinc-400">— delivered FIRST</span>
+              </Label>
+              <Select
+                id="sandbox-second-event"
+                value={secondEventType}
+                onChange={(e) => setSecondEventType(e.target.value)}
+              >
+                {events.map((ev) => (
+                  <option key={ev.value} value={ev.value}>
+                    {ev.value}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
+          {mode === "delayed" && (
+            <div className="mt-2">
+              <Label htmlFor="sandbox-delay">Delay</Label>
+              <Select
+                id="sandbox-delay"
+                value={String(delaySeconds)}
+                onChange={(e) => setDelaySeconds(Number(e.target.value))}
+              >
+                {DELAY_CHOICES.map((seconds) => (
+                  <option key={seconds} value={seconds}>
+                    {seconds} seconds
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
+          <p className="mt-1.5 text-[11px] text-zinc-400">
+            {DELIVERY_HINTS[mode]}
+          </p>
         </div>
 
         {/* Send button */}

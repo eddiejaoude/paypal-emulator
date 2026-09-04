@@ -31,6 +31,7 @@ import {
   SAMPLE_PLANS,
   SAMPLE_WEBHOOK_ENDPOINTS,
 } from "@/lib/sample-ids";
+import { at } from "../support/at";
 
 const NO_QUERY = new URLSearchParams();
 
@@ -48,7 +49,7 @@ const PINNED_COMMIT = "90e8041ffe02d80c452d2b476bedd59a8d219bdc";
 
 describe("the vendored slices", () => {
   it("all come from one pinned upstream commit", () => {
-    expect(VENDORED_SPECS).toHaveLength(6);
+    expect(VENDORED_SPECS).toHaveLength(8);
     for (const spec of VENDORED_SPECS) {
       expect(spec.commit, spec.source).toBe(PINNED_COMMIT);
     }
@@ -64,7 +65,7 @@ describe("the vendored slices", () => {
           "Request is not well-formed, syntactically incorrect, or violates schema.",
       });
     }
-    expect(GATED_SPECS).toHaveLength(5);
+    expect(GATED_SPECS).toHaveLength(7);
     expect(
       VENDORED_SPECS.filter((spec) => spec.invalidRequest === null).map(
         (spec) => spec.source,
@@ -171,10 +172,18 @@ describe("the vendored slices", () => {
       ["GET", ["v1", "catalogs", "products", "PROD-1"]],
       ["POST", ["v1", "notifications", "webhooks"]],
       ["GET", ["v1", "notifications", "webhooks"]],
+      ["PATCH", ["v1", "notifications", "webhooks", "WH-1"]],
       ["DELETE", ["v1", "notifications", "webhooks", "WH-1"]],
       ["GET", ["v1", "notifications", "webhooks-events", "EV-1"]],
       ["POST", ["v1", "notifications", "webhooks-events", "EV-1", "resend"]],
       ["POST", ["v1", "notifications", "verify-webhook-signature"]],
+      ["POST", ["v3", "vault", "setup-tokens"]],
+      ["GET", ["v3", "vault", "setup-tokens", "SETUP-1"]],
+      ["POST", ["v3", "vault", "payment-tokens"]],
+      ["GET", ["v3", "vault", "payment-tokens"]],
+      ["GET", ["v3", "vault", "payment-tokens", "VT-1"]],
+      ["DELETE", ["v3", "vault", "payment-tokens", "VT-1"]],
+      ["GET", ["v1", "reporting", "balances"]],
     ];
     for (const [method, segments] of routed) {
       expect(
@@ -227,7 +236,7 @@ describe("the 400 it answers with", () => {
       "Request is not well-formed, syntactically incorrect, or violates schema.",
     );
     expect(body.debug_id).toMatch(/^mock-/);
-    expect(body.links[0].rel).toBe("information_link");
+    expect(at(body.links, 0).rel).toBe("information_link");
     expect(body.details.map((d) => [d.field, d.issue])).toEqual([
       ["/intent", "MISSING_REQUIRED_PARAMETER"],
       ["/purchase_units", "MISSING_REQUIRED_PARAMETER"],

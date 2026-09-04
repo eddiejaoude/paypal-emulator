@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hueStyles, statusHues, type BadgeHue } from "@/components/ui/badge";
+import { key } from "../support/at";
 
 /**
  * Status badges must stay readable, and their hue must mean the outcome.
@@ -60,15 +61,15 @@ function oklchToSrgb([L, C, h]: [number, number, number]): [
 
 /** WCAG 2.1 relative luminance of an sRGB triple. */
 function luminance([r, g, b]: [number, number, number]): number {
-  const [lr, lg, lb] = [r, g, b].map((u) =>
+  const [lr = 0, lg = 0, lb = 0] = [r, g, b].map((u) =>
     u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4,
   );
   return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
 }
 
 function contrast(fg: string, bg: string): number {
-  const a = luminance(oklchToSrgb(PALETTE[fg]));
-  const b = luminance(oklchToSrgb(PALETTE[bg]));
+  const a = luminance(oklchToSrgb(key(PALETTE, fg)));
+  const b = luminance(oklchToSrgb(key(PALETTE, bg)));
   const [hi, lo] = a > b ? [a, b] : [b, a];
   return (hi + 0.05) / (lo + 0.05);
 }

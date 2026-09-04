@@ -32,11 +32,14 @@ import {
 import { signingMaterial } from "@/lib/emulator/cert";
 import {
   conforms,
+  invalid,
   required,
   requiredList,
   validate,
+  validationFailure,
 } from "@/lib/emulator/validate";
 import {
+  asObject,
   asString,
   buildWebhookEndpoint,
   notFound,
@@ -117,6 +120,118 @@ export async function handleListWebhookEndpoints(): Promise<EmulatorResponse> {
         }),
       ),
     },
+  };
+}
+
+/**
+ * `PATCH /v1/notifications/webhooks/{id}` — edit a registered endpoint in
+ * place, keeping its id.
+ * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_update
+ *
+ * PayPal's own description of this endpoint is the whole contract: it
+ * "supports only the `replace` operation", against `/url` (a string) or
+ * `/event_types` (a list of `{ name }`). Anything else is refused here for
+ * the reason every emulator refusal exists — an integration must not learn a
+ * patch offline that real PayPal answers 400 to.
+ *
+ * A 200 carrying the updated endpoint, exactly as PayPal answers it: the
+ * caller's next list must agree with what it was just handed.
+ */
+export async function handlePatchWebhookEndpoint(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const endpoints = await getSyncedWebhookEndpoints();
+  const endpoint = endpoints.find((e) => e.id === id);
+  if (!endpoint) return notFound(`Webhook ${id} not found`);
+
+  // The patch body is a JSON ARRAY, exactly as PATCH /v1/billing/plans is —
+  // readBody hands arrays through unchanged.
+  const operations: unknown[] = Array.isArray(body) ? body : [];
+  if (operations.length === 0) {
+    return validationFailure(
+      invalid(
+        "INVALID_PARAMETER_VALUE",
+        "/",
+        "A webhook patch is a non-empty array of JSON-patch operations.",
+      ),
+    );
+  }
+
+  let url = endpoint.url;
+  let events = endpoint.events;
+
+  for (const raw of operations) {
+    const op = asObject(raw);
+    if (op.op !== "replace") {
+      return validationFailure(
+        invalid(
+          "INVALID_PATCH_OPERATION",
+          "op",
+          `The operation cannot be honored: a webhook supports only "replace" (got "${asString(op.op) || String(op.op)}").`,
+          op.op,
+        ),
+      );
+    }
+
+    if (op.path === "/url") {
+      const next = asString(op.value);
+      if (!isDeliverableUrl(next)) {
+        return validationFailure(
+          invalid(
+            "INVALID_PARAMETER_SYNTAX",
+            "/url",
+            "The url must be an absolute http(s) URL.",
+            op.value,
+          ),
+        );
+      }
+      url = next;
+      continue;
+    }
+
+    if (op.path === "/event_types") {
+      const list = Array.isArray(op.value) ? op.value : null;
+      const names = (list ?? [])
+        .map((entry) => asString(asObject(entry).name))
+        .filter(Boolean);
+      if (!list || names.length === 0) {
+        return validationFailure(
+          invalid(
+            "INVALID_PARAMETER_VALUE",
+            "/event_types",
+            'event_types must be a non-empty list of { "name": "…" } objects. Use [{ "name": "*" }] for all of them.',
+            op.value,
+          ),
+        );
+      }
+      events = names;
+      continue;
+    }
+
+    return validationFailure(
+      invalid(
+        "FIELD_NOT_PATCHABLE",
+        asString(op.path) || "path",
+        `Field cannot be patched: a webhook accepts /url and /event_types (got "${asString(op.path) || String(op.path)}").`,
+        op.path,
+      ),
+    );
+  }
+
+  // Stored by upsert (insertWebhookEndpoint is INSERT OR REPLACE), so the id
+  // and create time survive the edit — which is the point of PATCH over
+  // delete-and-recreate.
+  await insertWebhookEndpoint({ ...endpoint, url, events });
+
+  return {
+    status: 200,
+    body: buildWebhookEndpoint({
+      id: endpoint.id,
+      url,
+      events,
+      createTime: endpoint.createdAt,
+    }),
   };
 }
 

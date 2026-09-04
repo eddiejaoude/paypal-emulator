@@ -24,6 +24,7 @@ import crc32 from "buffer-crc32";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { key } from "../support/at";
 
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as CertModule from "@/lib/emulator/cert";
@@ -88,10 +89,10 @@ async function verifySignature(event: string, headers: Record<string, string>) {
   const message = `${transmissionId}|${timeStamp}|${WEBHOOK_ID}|${crc}`
   console.log(`Original signed message ${message}`);
 
-  const certPem = await downloadAndCache(headers['paypal-cert-url']);
+  const certPem = await downloadAndCache(key(headers, 'paypal-cert-url'));
 
   // Create buffer from base64-encoded signature
-  const signatureBuffer = Buffer.from(headers['paypal-transmission-sig'], 'base64');
+  const signatureBuffer = Buffer.from(key(headers, 'paypal-transmission-sig'), 'base64');
 
   // Create a verification object
   const verifier = crypto.createVerify('SHA256');

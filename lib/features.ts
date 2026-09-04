@@ -157,6 +157,20 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Vault (Payment Method Tokens v3)",
+    summary:
+      "Setup tokens, payment tokens and a customer's whole vault, with PayPal's own two-step consent enforced — exchanging an unapproved setup token is the documented 422 INVALID_SETUP_TOKEN — plus store_in_vault on an order's capture and VAULT.PAYMENT-TOKEN.CREATED / DELETED.",
+    href: "/docs/vault",
+    area: "The offline emulator",
+  },
+  {
+    title: "Card payments and 3D Secure",
+    summary:
+      "payment_source.card is charged inside the create call like production's single-step flow; PayPal's 3D Secure test cards park the order in PAYER_ACTION_REQUIRED with a payer-action link and report authentication_result once the buyer authenticates, and its rejection triggers decline the capture with the documented processor_response code.",
+    href: "/docs/vault",
+    area: "The offline emulator",
+  },
+  {
     title: "Seeded sample dataset",
     summary:
       "First run fills every page with a coherent dataset built to demonstrate each feature — magic-amount orders, a suspended subscriber, all three dispute outcomes — resettable from Settings.",
@@ -323,7 +337,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Endpoint management",
     summary:
-      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio.",
+      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio — and edit which events one is subscribed to in place, which keeps the webhook id every stored delivery refers to.",
     href: "/dashboard/webhooks",
     area: "Webhooks",
   },
@@ -382,6 +396,13 @@ export const FEATURES: Feature[] = [
     },
   },
   {
+    title: "Cassette record & replay",
+    summary:
+      "Record a sandbox session through the proxy to a file, then replay it offline byte-for-byte — matched on method, path and normalised body, with credentials masked before the file is written and a strict mode that fails an unrecorded call instead of falling through.",
+    href: "/docs/cassettes",
+    area: "Your integration, observed",
+  },
+  {
     title: "API requests inspector",
     summary:
       "Every recorded call, with copy-as-curl replay and an inline explainer naming the cause and the fix for a failure — credential-bearing values masked before storage.",
@@ -393,6 +414,13 @@ export const FEATURES: Feature[] = [
     summary:
       "Cmd+K searches payments, webhook events, and subscribers from any page.",
     href: "/dashboard",
+    area: "Your integration, observed",
+  },
+  {
+    title: "Activity feed",
+    summary:
+      "Payments, webhook deliveries and subscribers in one newest-first feed — in the sidebar in miniature and in full on its own page, with an unseen count on that one nav row measured from when Studio ingested each row, not from PayPal's own timestamps.",
+    href: "/dashboard/activity",
     area: "Your integration, observed",
   },
   {
@@ -495,6 +523,27 @@ export const FEATURES: Feature[] = [
     summary:
       "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes — previewed in full before it is saved, and never uploaded.",
     href: "/dashboard/settings",
+    area: "Environments & operations",
+  },
+  {
+    title: "Credential profiles & token inspector",
+    summary:
+      "Settings lists what the last OAuth exchanges granted — app_id, scopes and a live expiry countdown, never the token — runs a fresh exchange on demand and explains the failure, and switches between several sandbox apps without editing .env.local.",
+    href: "/dashboard/settings",
+    area: "Environments & operations",
+  },
+  {
+    title: "Account balances",
+    summary:
+      "The Overview shows GET /v1/reporting/balances per currency, with the available and withheld figures PayPal reported; offline the emulator answers from the payments Studio holds.",
+    href: "/dashboard",
+    area: "Environments & operations",
+  },
+  {
+    title: "Transaction Search filters",
+    summary:
+      "Narrow what a sync fetches by PayPal's own transaction status, type and currency parameters, saved as settings and sent on the next sync.",
+    href: "/dashboard/payments",
     area: "Environments & operations",
   },
 ];

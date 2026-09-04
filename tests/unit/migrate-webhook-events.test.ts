@@ -22,6 +22,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createClient, type Client } from "@libsql/client";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
 
 const dir = tempDataDir("we-migrate", {
   environment: "offline",
@@ -166,8 +167,9 @@ describe.each([
     // Never rewrite whether an old event was actually delivered.
     expect(rows.get("old-failed-delivered")?.forwarded).toBe(true);
     expect(rows.get("old-failed-delivered")?.attempts).toHaveLength(1);
-    expect(rows.get("old-failed-delivered")?.attempts[0].status).toBe(200);
-    expect(rows.get("old-failed-delivered")?.attempts[0].latencyMs).toBe(31);
+    const delivered = rows.get("old-failed-delivered")?.attempts ?? [];
+    expect(at(delivered, 0).status).toBe(200);
+    expect(at(delivered, 0).latencyMs).toBe(31);
     expect(rows.get("old-failed")?.forwarded).toBe(false);
     expect(rows.get("old-failed")?.attempts).toEqual([]);
 
@@ -209,7 +211,7 @@ describe.each([
     const nulls = await db.execute(
       `SELECT COUNT(*) AS n FROM webhook_events WHERE payload_event_id IS NULL`,
     );
-    expect(Number(nulls.rows[0].n)).toBe(ROWS.length);
+    expect(Number(at(nulls.rows, 0).n)).toBe(ROWS.length);
 
     const indexes = await db.execute(
       `SELECT name FROM sqlite_master

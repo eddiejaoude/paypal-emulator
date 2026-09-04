@@ -13,6 +13,56 @@ import type { ForwardAttempt } from "@/lib/webhook-store";
 
 export const FORWARD_TIMEOUT_MS = 5_000;
 
+// ─── Unhappy delivery ────────────────────────────────────────────────────────
+//
+// PayPal's webhook delivery is at-least-once and unordered. Studio's was
+// neither: every simulated journey delivered each event exactly once, in the
+// order it happened, so a handler with no de-duplication and a handler with
+// perfect de-duplication behaved identically — and the difference only
+// surfaced in production, as a double-shipped order or a subscription
+// reactivated by a stale CANCELLED that arrived last.
+//
+// These modes make the three ways real delivery goes wrong reproducible:
+//
+//   duplicate      the same event, twice, with the SAME id — the redelivery
+//                  PayPal makes when it is unsure the first one landed.
+//   out-of-order   two events delivered in the reverse of the order they
+//                  happened in.
+//   delayed        one event held back, so it arrives after whatever the
+//                  handler did next.
+//
+// https://developer.paypal.com/api/rest/webhooks/
+
+export type DeliveryMode = "normal" | "duplicate" | "out-of-order" | "delayed";
+
+export interface DeliveryOptions {
+  mode?: DeliveryMode;
+  /** How long `delayed` holds the delivery back. */
+  delaySeconds?: number;
+}
+
+/**
+ * The longest a delayed delivery can be held. A minute is past every
+ * "surely the webhook arrived by now" assumption worth testing, and short
+ * enough that a forgotten delivery still lands within one sitting.
+ */
+export const MAX_DELIVERY_DELAY_SECONDS = 60;
+
+/**
+ * What actually goes over the wire, from what the caller asked to send.
+ *
+ * Pure, and separate from the POSTing, because the interesting part of an
+ * unhappy delivery is the SEQUENCE: `duplicate` sends each item twice,
+ * `out-of-order` sends them last-first, and the other two send them once in
+ * order. Everything downstream — signing, storing, the attempt rows the
+ * Webhooks feed shows — just walks the list this returns.
+ */
+export function deliveryOrder<T>(items: readonly T[], mode: DeliveryMode): T[] {
+  if (mode === "duplicate") return items.flatMap((item) => [item, item]);
+  if (mode === "out-of-order") return [...items].reverse();
+  return [...items];
+}
+
 export interface ForwardResult {
   /** True when the app ACCEPTED the event (2xx). */
   ok: boolean;

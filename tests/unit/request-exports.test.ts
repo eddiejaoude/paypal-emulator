@@ -1,0 +1,296 @@
+/**
+ * The HAR and Postman exports of recorded requests.
+ *
+ * Two contracts, and the second is the important one:
+ *
+ *   1. SHAPE — a HAR that devtools refuses to open, or a collection Postman
+ *      will not import, is a broken feature that no screenshot reveals. So
+ *      the required keys of HAR 1.2 (log.version/creator/entries, and per
+ *      entry request/response/cache/timings with `timings` summing to `time`)
+ *      and of Postman v2.1 (info.schema, item[].request.url) are asserted
+ *      here rather than eyeballed.
+ *   2. REDACTION — an export is a file that leaves the machine, often into a
+ *      support ticket. These tests plant a real-looking bearer token, a
+ *      client secret and a card number in the recorded exchange and assert
+ *      that NONE of them survive into either export, in any field.
+ */
+
+import { describe, expect, it } from "vitest";
+import type { ApiLogEntry } from "@/lib/api-log-store";
+import { buildHar, exportFileName } from "@/lib/har";
+import { buildPostmanCollection, TOKEN_VARIABLE } from "@/lib/postman";
+import { MASK } from "@/lib/redact";
+import { at } from "../support/at";
+
+const ORIGIN = "http://localhost:2999";
+const TOKEN = "A21AAJ-real-bearer-token-value";
+const SECRET = "EL1tVxAjhT7c-real-client-secret";
+const CARD = "4111111111111111";
+
+function entry(over: Partial<ApiLogEntry> = {}): ApiLogEntry {
+  return {
+    id: "req-1",
+    method: "POST",
+    path: "/v2/checkout/orders?page=2",
+    status: 201,
+    durationMs: 42,
+    target: "emulator",
+    debugId: "mock-abc123",
+    requestHeaders: {
+      authorization: `Bearer ${MASK}`,
+      "content-type": "application/json",
+      "paypal-request-id": "idem-1",
+    },
+    requestBody: JSON.stringify({
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "12.34" } }],
+    }),
+    responseBody: JSON.stringify({ id: "ORD-1", status: "CREATED" }),
+    createdAt: "2026-03-17T14:23:45.000Z",
+    ...over,
+  };
+}
+
+/** A row that (wrongly) still holds credentials — the export must catch it. */
+function leakyEntry(): ApiLogEntry {
+  return entry({
+    id: "req-leak",
+    path: "/v1/oauth2/token",
+    requestHeaders: {
+      authorization: `Basic ${Buffer.from(`id:${SECRET}`).toString("base64")}`,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    requestBody: `grant_type=client_credentials&client_secret=${SECRET}`,
+    responseBody: JSON.stringify({
+      access_token: TOKEN,
+      token_type: "Bearer",
+      expires_in: 32400,
+    }),
+  });
+}
+
+describe("buildHar — shape", () => {
+  it("is a HAR 1.2 log devtools can open", () => {
+    const har = buildHar([entry()], { origin: ORIGIN, version: "0.1.0" });
+
+    expect(har.log.version).toBe("1.2");
+    expect(har.log.creator).toEqual({
+      name: "PayPal Studio",
+      version: "0.1.0",
+    });
+    expect(har.log.entries).toHaveLength(1);
+
+    const first = at(har.log.entries, 0);
+    expect(first.startedDateTime).toBe("2026-03-17T14:23:45.000Z");
+    expect(first.request.method).toBe("POST");
+    expect(first.request.url).toBe(
+      "http://localhost:2999/api/paypal/v2/checkout/orders?page=2",
+    );
+    // The query string is broken out as well as kept in the URL.
+    expect(first.request.queryString).toEqual([{ name: "page", value: "2" }]);
+    expect(first.request.postData?.mimeType).toBe("application/json");
+    expect(first.response.status).toBe(201);
+    expect(first.response.statusText).toBe("Created");
+    expect(first.response.content.text).toContain("ORD-1");
+    expect(first.cache).toEqual({});
+    // HAR's own invariant: the timings must add up to `time`.
+    const { send, wait, receive } = first.timings;
+    expect(send + wait + receive).toBe(first.time);
+    expect(first.time).toBe(42);
+  });
+
+  it("carries Studio's own facts in a _-prefixed field, as the spec requires", () => {
+    const first = at(
+      buildHar([entry()], { origin: ORIGIN, version: "0.1.0" }).log.entries,
+      0,
+    );
+    expect(first._studio).toEqual({
+      target: "emulator",
+      debugId: "mock-abc123",
+      logId: "req-1",
+    });
+    expect(first.response.headers).toEqual([
+      { name: "paypal-debug-id", value: "mock-abc123" },
+    ]);
+  });
+
+  it("orders entries oldest first — a HAR reads as the session", () => {
+    const har = buildHar(
+      [
+        entry({ id: "b", createdAt: "2026-03-17T14:30:00.000Z" }),
+        entry({ id: "a", createdAt: "2026-03-17T14:00:00.000Z" }),
+      ],
+      { origin: ORIGIN, version: "0.1.0" },
+    );
+    expect(har.log.entries.map((e) => e._studio.logId)).toEqual(["a", "b"]);
+  });
+
+  it("records a network failure without inventing a status text", () => {
+    const first = at(
+      buildHar(
+        [
+          entry({
+            status: 0,
+            responseBody: "fetch failed",
+            debugId: undefined,
+          }),
+        ],
+        { origin: ORIGIN, version: "0.1.0" },
+      ).log.entries,
+      0,
+    );
+    expect(first.response.status).toBe(0);
+    expect(first.response.statusText).toBe("");
+    expect(first.response.headers).toEqual([]);
+    expect(first._studio.debugId).toBeUndefined();
+  });
+
+  it("omits postData for a GET with no recorded body", () => {
+    const first = at(
+      buildHar([entry({ method: "GET", requestBody: "" })], {
+        origin: ORIGIN,
+        version: "0.1.0",
+      }).log.entries,
+      0,
+    );
+    expect(first.request.postData).toBeUndefined();
+    expect(first.request.bodySize).toBe(0);
+  });
+});
+
+describe("buildPostmanCollection — shape", () => {
+  it("is a v2.1 collection with a runnable, variable-driven request", () => {
+    const collection = buildPostmanCollection([entry()], {
+      origin: ORIGIN,
+      name: "Session",
+    });
+
+    expect(collection.info.schema).toBe(
+      "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    );
+    expect(collection.info.name).toBe("Session");
+    expect(collection.variable).toEqual([
+      { key: "baseUrl", value: ORIGIN, type: "string" },
+      { key: TOKEN_VARIABLE, value: "", type: "string" },
+    ]);
+
+    const item = at(collection.item, 0);
+    expect(item.name).toBe("POST /v2/checkout/orders?page=2");
+    expect(item.request.method).toBe("POST");
+    expect(item.request.url.raw).toBe(
+      "{{baseUrl}}/api/paypal/v2/checkout/orders?page=2",
+    );
+    expect(item.request.url.path).toEqual([
+      "api",
+      "paypal",
+      "v2",
+      "checkout",
+      "orders",
+    ]);
+    expect(item.request.url.query).toEqual([{ key: "page", value: "2" }]);
+    expect(item.request.body?.mode).toBe("raw");
+    expect(item.request.body?.options.raw.language).toBe("json");
+    // The description is where the recorded outcome survives — Postman has no
+    // field for "what happened last time".
+    expect(item.request.description).toContain("201");
+    expect(item.request.description).toContain("mock-abc123");
+    expect(item.response).toEqual([]);
+  });
+
+  it("substitutes the token variable for the redacted Authorization", () => {
+    const item = at(
+      buildPostmanCollection([entry()], { origin: ORIGIN, name: "Session" })
+        .item,
+      0,
+    );
+    expect(item.request.header).toContainEqual({
+      key: "authorization",
+      value: `Bearer {{${TOKEN_VARIABLE}}}`,
+    });
+    // Everything else is passed through as recorded.
+    expect(item.request.header).toContainEqual({
+      key: "paypal-request-id",
+      value: "idem-1",
+    });
+  });
+
+  it("marks a form-encoded body as text, not JSON", () => {
+    const item = at(
+      buildPostmanCollection(
+        [
+          entry({
+            requestBody: "grant_type=client_credentials",
+            requestHeaders: {
+              "content-type": "application/x-www-form-urlencoded",
+            },
+          }),
+        ],
+        { origin: ORIGIN, name: "Session" },
+      ).item,
+      0,
+    );
+    expect(item.request.body?.options.raw.language).toBe("text");
+  });
+});
+
+describe("exports never carry a credential", () => {
+  const leaky = leakyEntry();
+
+  it("masks a bearer token, a client secret and a card number in the HAR", () => {
+    const json = JSON.stringify(
+      buildHar(
+        [
+          leaky,
+          entry({
+            id: "req-card",
+            requestBody: JSON.stringify({
+              payment_source: { card: { number: CARD, security_code: "123" } },
+            }),
+          }),
+        ],
+        { origin: ORIGIN, version: "0.1.0" },
+      ),
+    );
+
+    expect(json).not.toContain(TOKEN);
+    expect(json).not.toContain(SECRET);
+    expect(json).not.toContain(CARD);
+    expect(json).toContain(MASK);
+    // What makes the exchange useful survives the masking.
+    expect(json).toContain("expires_in");
+    expect(json).toContain("grant_type=client_credentials");
+  });
+
+  it("masks the same values in a Postman collection", () => {
+    const json = JSON.stringify(
+      buildPostmanCollection(
+        [
+          leaky,
+          entry({
+            id: "req-card",
+            requestBody: JSON.stringify({
+              payment_source: { card: { number: CARD } },
+            }),
+          }),
+        ],
+        { origin: ORIGIN, name: "Session" },
+      ),
+    );
+
+    expect(json).not.toContain(TOKEN);
+    expect(json).not.toContain(SECRET);
+    expect(json).not.toContain(CARD);
+    // The Basic credential becomes the variable, scheme intact.
+    expect(json).toContain(`Basic {{${TOKEN_VARIABLE}}}`);
+  });
+});
+
+describe("exportFileName", () => {
+  it("is filesystem-safe and sorts by time", () => {
+    const at = new Date("2026-03-17T14:23:45.678Z");
+    expect(exportFileName("har", at)).toBe(
+      "paypal-studio-requests-2026-03-17T14-23-45-678Z.har",
+    );
+    expect(exportFileName("postman_collection.json", at)).not.toContain(":");
+  });
+});

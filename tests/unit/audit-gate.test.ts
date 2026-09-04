@@ -12,6 +12,7 @@ import {
   classifyAdvisories,
   unavailableReason,
 } from "../../scripts/audit-gate.mjs";
+import { at } from "../support/at";
 
 /** A slice of `npm audit --json`, one entry per package. */
 const report = (
@@ -47,7 +48,7 @@ describe("audit gate classification", () => {
       fix: false,
       fixHint: "no fix published",
     });
-    expect(reported[0].why).toMatch(/no published fix for tar/);
+    expect(at(reported, 0).why).toMatch(/no published fix for tar/);
   });
 
   it("only reports advisories below the blocking severity, fixable or not", () => {
@@ -74,7 +75,7 @@ describe("audit gate classification", () => {
         },
       }),
     );
-    expect(blocking[0].fixHint).toBe("next@17.0.0 (semver-major)");
+    expect(at(blocking, 0).fixHint).toBe("next@17.0.0 (semver-major)");
   });
 
   it("treats an unknown severity as worse than the threshold", () => {

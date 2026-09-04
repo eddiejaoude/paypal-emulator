@@ -25,7 +25,7 @@ Every call lands on the **API Requests** page, newest first:
 
 Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix — with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognisable it explains the HTTP status class instead — a network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
-## Replaying a request — Copy as curl
+## Replaying a request — Copy as curl, or edit and resend
 
 Every expanded row has a **Copy as curl** button that rebuilds the recorded request as a runnable command — method, path (query included), forwarded headers, and body. Because the stored `Authorization` value is redacted, the command substitutes `$PAYPAL_ACCESS_TOKEN` instead, so it's safe to paste into a terminal, a bug report, or a script:
 
@@ -37,6 +37,30 @@ curl -X POST 'http://localhost:2999/api/paypal/v2/checkout/orders' \
 ```
 
 Replaying through the proxy records the replay too — handy for bisecting a failing call one header at a time.
+
+### Edit and resend, in Studio
+
+**Replay**, beside Copy as curl, opens the recorded request in an editor: method, path with its query, the forwarded headers one per line, and the body. Change anything — one header, one field, the amount — and **Send replay** sends it back through the proxy. The answer appears under the editor (status, `debug_id`, body) and the replay itself is recorded, so it lands on the page as a new row beside the original and the two can be compared.
+
+What the editor does about the credential is the whole trick: the recorded `Authorization` is a mask, so it is not shown and never sent. Studio mints a bearer token for the replay the same way it mints its own — through the emulator's token endpoint offline, through PayPal's with your credentials otherwise. A masked value you paste in yourself is dropped rather than forwarded, because `Bearer ••••••••` is not a credential and the 401 it earns would look like your request's fault.
+
+Two requests are refused rather than sent:
+
+- **`POST /v1/oauth2/token`** — its credential is a Basic pair Studio never stores, so there is nothing to replay it with. The row says **Not replayable**.
+- **Any mutation in live mode without `STUDIO_ALLOW_LIVE=true`** — the same gate the proxy applies to your app applies to a replay, and the refusal is reported in the editor instead of as a 403 body.
+
+## Exports — HAR and Postman
+
+The toolbar above the table exports what you are looking at. Tick rows to export a selection; tick nothing and it exports every row shown.
+
+- **Export HAR** writes a HAR 1.2 log (`paypal-studio-requests-….har`) — the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. Studio's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
+- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`) — the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`, both declared as collection variables with the token left **empty**: an imported request runs as soon as you supply your own token, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
+
+Both files are built in the browser from rows the page already has — no endpoint, no upload — and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
+
+## Recording a session for later — cassettes
+
+The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte, so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
 
 ## What never gets recorded
 

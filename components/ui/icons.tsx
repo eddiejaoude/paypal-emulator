@@ -3,6 +3,83 @@
 // Single source of truth for SVG icons used across multiple components.
 // Add a new icon here only when it's needed in 2+ places.
 
+// ─── IconPayments / IconSubscriptions / IconWebhooks ─────────────────────────
+// Consumers: layout/sidebar (the rail's nav rows, at 16),
+//            layout/activity-icon (a feed row's type, at 14)
+//
+// The three domain glyphs the activity feed reuses for its item types (#146).
+// `size` is a prop rather than a class because these are width/height
+// ATTRIBUTES: CSS can scale the box, but the stroke geometry is authored for
+// a 16-unit viewBox and looked wrong fighting it.
+
+export function IconPayments({ size = 16 }: { size?: number } = {}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+      <rect
+        x="1"
+        y="4"
+        width="14"
+        height="10"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M5 4V3a3 3 0 0 1 6 0v1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M5 9h6M5 11.5h3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function IconSubscriptions({ size = 16 }: { size?: number } = {}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M14 8A6 6 0 1 1 8 2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 2l2.5 2.5L8 7"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 8v.01"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function IconWebhooks({ size = 16 }: { size?: number } = {}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path
+        d="M8 1v4M8 11v4M1 8h4M11 8h4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 // ─── IconChevron ──────────────────────────────────────────────────────────────
 // Consumers: payments-client, logs-client, webhooks-client
 

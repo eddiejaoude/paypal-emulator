@@ -467,7 +467,10 @@ export function SubscriberActions({
       {status === "ACTIVE" && planOptions.length > 0 && !approveLink && (
         <Button
           onClick={() => {
-            setSelectedPlan(planOptions[0].id);
+            // Rendered only when there is a plan to switch to.
+            const [firstPlan] = planOptions;
+            if (!firstPlan) return;
+            setSelectedPlan(firstPlan.id);
             setChangingPlan(true);
           }}
           disabled={isPending}

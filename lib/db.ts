@@ -233,6 +233,13 @@ async function doMigrateLegacyDb(): Promise<{
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
 /**
+ * The `studio_config` key holding the instant the developer last looked at
+ * the Activity feed. Lives here, with the schema that creates the row, and
+ * is read and written through lib/activity-store.ts.
+ */
+export const ACTIVITY_SEEN_KEY = "activity_seen_at";
+
+/**
  * The `synced_transactions` column list, in one place.
  *
  * Two statements create this table — the CREATE TABLE below and the rebuild
@@ -258,7 +265,17 @@ const SYNCED_TRANSACTIONS_COLUMNS = `
         created_at               TEXT NOT NULL,
         updated_at               TEXT,
         intent                   TEXT,
-        raw                      TEXT NOT NULL DEFAULT '{}'`;
+        raw                      TEXT NOT NULL DEFAULT '{}',
+        -- When STUDIO first stored this row, as opposed to when PayPal says
+        -- the transaction began. created_at is PayPal's clock — a reporting
+        -- row's transaction_initiation_date — so a sync of a month of
+        -- history writes 300 rows all dated in the past, and the sample
+        -- re-base moves it forward wholesale (lib/sample-freshness.ts).
+        -- Neither answers the question the Activity badge asks, which is
+        -- "what has arrived since I last looked". NULL only on a row
+        -- migrated in from before this column existed, where reads fall
+        -- back to created_at.
+        first_seen_at            TEXT`;
 
 /**
  * Creates tables and indexes on a client. Called once per environment file the
@@ -320,7 +337,13 @@ export async function ensureSchema(db: Client): Promise<void> {
         resource_id TEXT,
         resource_type TEXT,
         related_order_id TEXT,
-        related_subscription_id TEXT
+        related_subscription_id TEXT,
+        -- When Studio first stored this delivery. received_at is the instant
+        -- the delivery claims, which the sample re-base rewrites for the
+        -- whole seeded set; this column is written once, at insert, and the
+        -- upsert's SET list excludes it. NULL only on a row migrated in from
+        -- before it existed, where reads fall back to received_at.
+        first_seen_at TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -428,7 +451,13 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- across them.
         overrides         TEXT NOT NULL DEFAULT '{}',
         created_at        TEXT NOT NULL,
-        raw               TEXT NOT NULL DEFAULT '{}'
+        raw               TEXT NOT NULL DEFAULT '{}',
+        -- When Studio first stored this subscriber. created_at comes off the
+        -- webhook resource — PayPal's clock again — and a status change
+        -- re-upserts the row, so neither is "when this arrived". The
+        -- upsert's SET list excludes this column, so it survives every later
+        -- update. NULL only on a row migrated in from before it existed.
+        first_seen_at     TEXT
       )`,
       `CREATE INDEX IF NOT EXISTS idx_sub_plan_id    ON subscribers (plan_id)`,
       `CREATE INDEX IF NOT EXISTS idx_sub_created_at ON subscribers (created_at DESC)`,
@@ -578,6 +607,50 @@ export async function ensureSchema(db: Client): Promise<void> {
         updated_at         TEXT NOT NULL
       )`,
       `CREATE INDEX IF NOT EXISTS idx_ot_order ON order_trackers (order_id)`,
+
+      // Per-database settings, as key/value rows. Deliberately NOT in the
+      // state file (lib/state-store.ts): that one is shared across
+      // environments by design, so a value stored there would measure
+      // offline data against a mark set in sandbox. A row here belongs to
+      // one environment's data because it lives in that environment's file.
+      // Today's only key is activity_seen_at — the instant the developer
+      // last looked at the Activity feed, which the unseen badge counts
+      // ingests after (lib/activity-store.ts).
+      `CREATE TABLE IF NOT EXISTS studio_config (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )`,
+
+      // Vaulted payment methods — Payment Method Tokens v3, both resources
+      // (`kind`): a temporary SETUP token and the PAYMENT token it is
+      // exchanged for. One table because they are one instrument at two
+      // points in its life, and the payment token is minted from the setup
+      // token's own stored source (lib/vault-store.ts).
+      //
+      // No column holds a card number or a security code: PayPal returns the
+      // brand, the last four digits and the expiry, and a vault that stored
+      // more than it hands back would be a worse thing than no vault.
+      `CREATE TABLE IF NOT EXISTS vault_tokens (
+        id                   TEXT PRIMARY KEY,
+        kind                 TEXT NOT NULL DEFAULT 'PAYMENT',
+        status               TEXT NOT NULL DEFAULT 'VAULTED',
+        source_type          TEXT NOT NULL DEFAULT 'CARD',
+        customer_id          TEXT NOT NULL,
+        merchant_customer_id TEXT,
+        email                TEXT,
+        card_brand           TEXT,
+        card_last_digits     TEXT,
+        card_expiry          TEXT,
+        card_name            TEXT,
+        usage_type           TEXT,
+        usage_pattern        TEXT,
+        description          TEXT,
+        order_id             TEXT,
+        created_at           TEXT NOT NULL,
+        updated_at           TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_vt_customer ON vault_tokens (customer_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_vt_email    ON vault_tokens (email)`,
     ],
     "write",
   );
@@ -662,6 +735,60 @@ export async function ensureSchema(db: Client): Promise<void> {
         WHERE json_valid(raw_body)`,
     );
   }
+
+  // Ingest time for the three tables the activity feed reads. Backfilled
+  // from each table's business-time column, and only when the ALTER just
+  // succeeded: a row that was already stored arrived at some unrecorded
+  // point in the past, and its own creation/receipt instant is the closest
+  // honest answer — never "now", which would announce a whole existing
+  // database as brand-new activity.
+  //
+  // Reads COALESCE to the same fallback anyway (lib/activity-store.ts), so a
+  // row that reaches here with first_seen_at still NULL — one written by a
+  // build between these two migrations — is counted as old rather than new.
+  const addedFirstSeen = {
+    payments: await addColumn(
+      `ALTER TABLE synced_transactions ADD COLUMN first_seen_at TEXT`,
+    ),
+    events: await addColumn(
+      `ALTER TABLE webhook_events ADD COLUMN first_seen_at TEXT`,
+    ),
+    subscribers: await addColumn(
+      `ALTER TABLE subscribers ADD COLUMN first_seen_at TEXT`,
+    ),
+  };
+  if (addedFirstSeen.payments) {
+    await db.execute(
+      `UPDATE synced_transactions SET first_seen_at = created_at
+        WHERE first_seen_at IS NULL`,
+    );
+  }
+  if (addedFirstSeen.events) {
+    await db.execute(
+      `UPDATE webhook_events SET first_seen_at = received_at
+        WHERE first_seen_at IS NULL`,
+    );
+  }
+  if (addedFirstSeen.subscribers) {
+    await db.execute(
+      `UPDATE subscribers SET first_seen_at = created_at
+        WHERE first_seen_at IS NULL`,
+    );
+  }
+
+  // The activity watermark starts at the moment this file first opens under
+  // a build that has the column, so nothing already stored counts as unseen:
+  // an adopted database has no news in it, only history. INSERT OR IGNORE,
+  // so every later open leaves the developer's own mark alone.
+  //
+  // A fresh offline install then seeds the sample dataset milliseconds after
+  // this, which WOULD count — so the seeder marks itself seen when it
+  // finishes (lib/emulator/seed.ts). A real sync deliberately does not: 300
+  // rows Studio has never held before are exactly what the badge is for.
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
+    args: [ACTIVITY_SEEN_KEY, new Date().toISOString()],
+  });
 
   await migratePaymentsTable(db);
 
@@ -791,7 +918,8 @@ async function migratePaymentsTable(db: Client): Promise<void> {
       `INSERT INTO synced_transactions_migrated
          (row_key, transaction_id, kind, event_code, status, amount, currency,
           fee, paypal_reference_id, paypal_reference_id_type, refunded_amount,
-          customer, customer_name, created_at, updated_at, intent, raw)
+          customer, customer_name, created_at, updated_at, intent, raw,
+          first_seen_at)
        SELECT
          ${keyCol},
          ${transactionIdExpr},
@@ -813,7 +941,12 @@ async function migratePaymentsTable(db: Client): Promise<void> {
          created_at,
          ${col("updated_at", "NULL")},
          ${intentExpr},
-         ${rawExpr}
+         ${rawExpr},
+         -- Ingest time survives the rebuild. A file old enough to land here
+         -- may not have the column yet (the ALTER in ensureSchema runs
+         -- first, so in practice it does), and created_at is the same
+         -- fallback that migration backfills with.
+         ${col("first_seen_at", "created_at")}
        FROM synced_transactions`,
       `DROP TABLE synced_transactions`,
       `ALTER TABLE synced_transactions_migrated RENAME TO synced_transactions`,

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import {
+  getBalanceCard,
   getDashboardStats,
   getPaymentDataScope,
   listPayments,
   listWebhookEvents,
+  type BalanceCard as BalanceCardData,
 } from "@/lib/paypal";
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
@@ -185,13 +187,79 @@ function MetricDefinitions({
  */
 const RECENT_ROWS = 5;
 
+/**
+ * The account's PayPal balance, per currency. Deliberately not a StatCard:
+ * the four above are computed from Studio's stored rows, and this one is an
+ * answer from PayPal — including when the answer is "I cannot tell you",
+ * which the card prints rather than swallowing into a zero.
+ */
+function BalanceCard({ balance }: { balance: BalanceCardData }) {
+  return (
+    <div
+      className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
+      data-testid="balance-card"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-xs text-zinc-400">
+          Account balance{" "}
+          <span className="font-mono">GET /v1/reporting/balances</span>
+        </p>
+        {balance.offline && (
+          <span className="rounded border border-violet-800/60 bg-violet-950/40 px-2 py-0.5 text-[10px] font-medium text-violet-300">
+            emulator
+          </span>
+        )}
+      </div>
+
+      {balance.error ? (
+        <p className="mt-2 text-xs text-amber-300">{balance.error}</p>
+      ) : balance.balances.length === 0 ? (
+        <p className="mt-2 text-xs text-zinc-400">
+          PayPal reported no balances for this account.
+        </p>
+      ) : (
+        <ul className="mt-2 flex flex-wrap gap-x-8 gap-y-3">
+          {balance.balances.map((entry) => (
+            <li key={entry.currency}>
+              <p className="font-mono text-lg font-semibold text-zinc-100">
+                {entry.total} {entry.currency}
+                {entry.primary && (
+                  <span className="ml-2 align-middle text-[10px] font-medium text-zinc-400">
+                    primary
+                  </span>
+                )}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {entry.available === null
+                  ? "available not reported"
+                  : `${entry.available} available`}
+                {entry.withheld && entry.withheld !== "0.00"
+                  ? ` · ${entry.withheld} withheld`
+                  : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="mt-2 text-xs text-zinc-400">
+        {balance.lastRefreshTime
+          ? `PayPal last refreshed these at ${fmtDateTimeShort(balance.lastRefreshTime)} — balances can lag up to three hours.`
+          : "Balances can lag up to three hours behind real time."}
+      </p>
+    </div>
+  );
+}
+
 export default async function OverviewPage() {
-  const [stats, scope, recentPayments, recentEvents] = await Promise.all([
-    getDashboardStats(),
-    getPaymentDataScope(),
-    listPayments(RECENT_ROWS),
-    listWebhookEvents(RECENT_ROWS),
-  ]);
+  const [stats, scope, recentPayments, recentEvents, balance] =
+    await Promise.all([
+      getDashboardStats(),
+      getPaymentDataScope(),
+      listPayments(RECENT_ROWS),
+      listWebhookEvents(RECENT_ROWS),
+      getBalanceCard(),
+    ]);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -219,13 +287,19 @@ export default async function OverviewPage() {
         <MetricDefinitions revenue={stats.revenue} scope={scope} />
       </div>
 
+      {/* Account balance — GET /v1/reporting/balances, which is the ONLY
+          figure on this page that comes from PayPal rather than from the
+          rows Studio stored: revenue is what Studio has synced, a balance is
+          what the account holds right now. */}
+      <BalanceCard balance={balance} />
+
       {/* Stats — revenue is per currency; different currencies are never
           summed into one number. */}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label={
             stats.revenue.length > 1
-              ? `Gross Revenue (${stats.revenue[0].currency})`
+              ? `Gross Revenue (${stats.revenue[0]?.currency ?? "USD"})`
               : "Gross Revenue"
           }
           value={fmtCurrency(

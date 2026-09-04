@@ -1,5 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
+import { readFileSync } from "node:fs";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -8,6 +10,8 @@ import { PROXY, authed, createOrder, mintToken } from "./support/api";
  * The proxy forwards the Authorization header untouched, so the emulator
  * behind it enforces the same bearer check every other call gets: these tests
  * mint a real token and send it, exactly as an SDK pointed at the proxy would.
+ *
+ * @action replayRecordedRequest
  */
 
 /** A well-formed Basic header for the token exchange — offline the pair is not
@@ -203,5 +207,191 @@ test.describe("Recording API proxy", () => {
       page.getByText("PAYPAL_API_BASE=http://localhost:2999/api/paypal"),
     ).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
+  });
+});
+
+test.describe("Edit and resend", () => {
+  test("an edited replay is sent through the proxy and recorded as a new request", async ({
+    page,
+    request,
+  }) => {
+    // A real recorded POST to edit. The replay changes the amount, so the new
+    // row is identifiable by its body alone.
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "51.00",
+    });
+    expect(id).toBeTruthy();
+
+    await page.goto("/dashboard/requests");
+    const original = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await original.getByRole("button", { name: /Expand request POST/ }).click();
+
+    await page.getByRole("button", { name: "Replay", exact: true }).click();
+    const editor = page.getByRole("region", { name: "Replay request" });
+
+    // The recorded Authorization never reaches the editor: the log holds a
+    // mask, and the action mints a real token for the replay.
+    await expect(editor.getByLabel("Replay headers")).not.toHaveValue(
+      /authorization/i,
+    );
+    await expect(editor.getByLabel("Replay path")).toHaveValue(
+      "/v2/checkout/orders",
+    );
+
+    await editor.getByLabel("Replay body").fill(
+      JSON.stringify({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "52.52" } }],
+      }),
+    );
+    await editor.getByRole("button", { name: "Send replay" }).click();
+
+    // The emulator answered the edited request, and the answer is shown here.
+    await expect(editor.getByText("201")).toBeVisible();
+    await expect(editor.getByText(/"status": "CREATED"/)).toBeVisible();
+
+    // …and the replay itself was recorded: the newest POST row carries the
+    // EDITED body, not the original amount. (The response body echoes the
+    // amount too, hence the request-body pane specifically.)
+    await page.reload();
+    const replayed = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .first();
+    await replayed.getByRole("button", { name: /Expand request POST/ }).click();
+    const requestPane = page
+      .locator("section", { hasText: "Request body" })
+      .locator("pre");
+    await expect(requestPane).toContainText('"value": "52.52"');
+  });
+
+  test("the token exchange is not replayable", async ({ page, request }) => {
+    await request.post(`${PROXY}/v1/oauth2/token?e2e-replay=1`, {
+      headers: { Authorization: `Basic ${BASIC}` },
+      form: { grant_type: "client_credentials" },
+    });
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v1/oauth2/token?e2e-replay=1" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+
+    // Its credential is a Basic pair Studio never stored, so there is nothing
+    // to replay it with — said on the row rather than failing on send.
+    await expect(page.getByText("Not replayable")).toBeVisible();
+  });
+});
+
+test.describe("Exports", () => {
+  test("Export HAR downloads a HAR 1.2 file that parses, with no credentials", async ({
+    page,
+    request,
+  }) => {
+    const token = await mintToken(request);
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "53.00",
+    });
+
+    await page.goto("/dashboard/requests");
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export HAR" }).click();
+    const download = await downloading;
+
+    expect(download.suggestedFilename()).toMatch(
+      /^paypal-studio-requests-[\d-]+T[\d-]+Z\.har$/,
+    );
+    const saved = readFileSync(await download.path(), "utf8");
+    const har = JSON.parse(saved) as {
+      log: {
+        version: string;
+        creator: { name: string };
+        entries: Array<{
+          request: {
+            method: string;
+            url: string;
+            postData?: { text: string };
+          };
+          response: { status: number };
+          timings: { send: number; wait: number; receive: number };
+          time: number;
+        }>;
+      };
+    };
+
+    expect(har.log.version).toBe("1.2");
+    expect(har.log.creator.name).toBe("PayPal Studio");
+    // The order created above, found by its own amount: other specs record
+    // POSTs to the same path (including a magic-cent 429), so the path alone
+    // does not identify an entry.
+    const created = har.log.entries.find(
+      (e) =>
+        e.request.method === "POST" &&
+        e.request.url.endsWith("/api/paypal/v2/checkout/orders") &&
+        e.request.postData?.text.includes('"53.00"'),
+    );
+    expect(created).toBeDefined();
+    expect(created!.response.status).toBe(201);
+    const { send, wait, receive } = created!.timings;
+    expect(send + wait + receive).toBe(created!.time);
+
+    // Every URL is absolute (devtools rejects a relative one) and the file
+    // carries no credential — not the bearer that created the order above.
+    for (const entry of har.log.entries) {
+      expect(entry.request.url).toMatch(/^http:\/\/localhost:\d+\/api\/paypal/);
+    }
+    expect(saved).not.toContain(token);
+    expect(saved).toContain(id);
+  });
+
+  test("Export Postman downloads a v2.1 collection with the token as a variable", async ({
+    page,
+    request,
+  }) => {
+    const token = await mintToken(request);
+    await createOrder(request, { base: PROXY, amount: "54.00" });
+
+    await page.goto("/dashboard/requests");
+    // One row ticked exports that row alone — the toolbar says which.
+    await page
+      .getByRole("checkbox", { name: /Select request POST/ })
+      .first()
+      .check();
+    await expect(page.getByText("Export 1 selected")).toBeVisible();
+
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export Postman" }).click();
+    const download = await downloading;
+
+    expect(download.suggestedFilename()).toMatch(
+      /^paypal-studio-requests-[\d-]+T[\d-]+Z\.postman_collection\.json$/,
+    );
+    const saved = readFileSync(await download.path(), "utf8");
+    const collection = JSON.parse(saved) as {
+      info: { schema: string };
+      item: Array<{
+        request: { header: Array<{ key: string; value: string }> };
+      }>;
+      variable: Array<{ key: string; value: string }>;
+    };
+
+    expect(collection.info.schema).toContain("v2.1.0/collection.json");
+    expect(collection.item).toHaveLength(1);
+    expect(at(collection.item, 0).request.header).toContainEqual({
+      key: "authorization",
+      value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
+    });
+    // The variable ships EMPTY: the collection is runnable once the developer
+    // supplies their own token, and never before.
+    expect(
+      collection.variable.find((v) => v.key === "PAYPAL_ACCESS_TOKEN")?.value,
+    ).toBe("");
+    expect(saved).not.toContain(token);
   });
 });

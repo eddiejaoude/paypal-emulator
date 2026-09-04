@@ -16,6 +16,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TunnelState } from "@/types";
 import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
 
 tempDataDir("destructive-gate", { environment: "offline" });
 
@@ -105,7 +106,7 @@ describe("assertLocalRequest", () => {
 
   it("refuses a tunnelled request, and names the surface", async () => {
     const { assertLocalRequest } = await import("@/app/actions/result");
-    requestHeaders = { host: REMOTE_HOSTS[0] };
+    requestHeaders = { host: at(REMOTE_HOSTS, 0) };
     await expect(assertLocalRequest("data reset")).rejects.toThrow(
       /data reset .*localhost/,
     );
@@ -189,7 +190,7 @@ describe("toggleMcp", () => {
 
   it("refuses a tunnelled request", async () => {
     const { toggleMcp } = await import("@/app/actions/mcp");
-    requestHeaders = { host: REMOTE_HOSTS[0] };
+    requestHeaders = { host: at(REMOTE_HOSTS, 0) };
     await expect(toggleMcp(true)).rejects.toThrow(/localhost/);
     expect(setMcpEnabled).not.toHaveBeenCalled();
   });

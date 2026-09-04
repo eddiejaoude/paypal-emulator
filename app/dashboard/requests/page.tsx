@@ -2,6 +2,7 @@ import { getApiLogs } from "@/lib/api-log-store";
 import { getMode } from "@/lib/env";
 import { CopyButton } from "@/components/ui/copy-button";
 import { RequestsClient } from "@/components/dashboard/requests-client";
+import pkg from "@/package.json";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -66,7 +67,7 @@ export default async function RequestsPage() {
         </div>
       </div>
 
-      <RequestsClient logs={logs} />
+      <RequestsClient logs={logs} version={pkg.version} />
     </div>
   );
 }

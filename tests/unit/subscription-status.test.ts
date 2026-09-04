@@ -31,6 +31,7 @@ import type * as DbModule from "@/lib/db";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
 
 tempDataDir("sub-status", {
   environment: "offline",
@@ -116,7 +117,7 @@ describe("parseSubscriptionStatus", () => {
       expect(mine).toHaveLength(1);
       // The raw value is in the message: the developer needs to know WHAT
       // PayPal sent, not just that something was unreadable.
-      expect(String(mine[0][0])).toContain("QUANTUM_SUPERPOSITION");
+      expect(String(at(mine, 0)[0])).toContain("QUANTUM_SUPERPOSITION");
     } finally {
       warn.mockRestore();
     }
@@ -240,6 +241,6 @@ describe("storage round-trip", () => {
       sql: `SELECT status FROM subscribers WHERE id = ?`,
       args: ["I-RT-FUTURE"],
     });
-    expect(String(row.rows[0].status)).toBe("PAUSED_BY_PAYPAL_2027");
+    expect(String(at(row.rows, 0).status)).toBe("PAUSED_BY_PAYPAL_2027");
   });
 });

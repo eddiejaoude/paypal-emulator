@@ -511,16 +511,46 @@ export interface DashboardStats {
   webhookAcceptance: { rate: number | null; measured: number };
 }
 
-// Sidebar activity feed item
+// ─── Activity feed ───────────────────────────────────────────────────────────
+
+/** Which of the feed's three sources an item came from. */
+export type ActivityKind = "payment" | "webhook" | "subscriber";
+
+/**
+ * How the item went, as a value rather than a colour.
+ *
+ * `blocked` is its own state on purpose: a delivery Studio refused to forward
+ * is not "still on its way" (`pending`) and not a handler failure (`failed`).
+ * `neutral` is for the states where nothing is pending and nothing went
+ * wrong — a voided authorization, a cancelled subscription.
+ */
+export type ActivityStatus =
+  | "ok"
+  | "pending"
+  | "failed"
+  | "blocked"
+  | "neutral";
+
+/**
+ * One row of the activity feed — the sidebar panel and the Activity page,
+ * both built by lib/activity.ts.
+ *
+ * `kind` and `status` are DATA, not presentation: the feed is re-fetched as
+ * JSON from /api/studio/activity, so a Tailwind class name (the old `dot`) or
+ * a ReactNode icon could never be a field here. The client maps both to a
+ * glyph and a colour (components/layout/activity-icon.tsx), which is also
+ * what makes a missing case a type error instead of a blank square.
+ */
 export interface ActivityItem {
   id: string;
+  kind: ActivityKind;
   label: string;
   sub: string;
   /** Hover explanation — used where two words can't carry the whole story. */
   title?: string;
   href: string;
   timestamp: string;
-  dot: string; // tailwind bg colour class
+  status: ActivityStatus;
 }
 
 // ─── Webhook event types ─────────────────────────────────────────────────────
@@ -579,6 +609,12 @@ export const WEBHOOK_EVENTS = {
   // One L, unlike INVOICING.INVOICE.CANCELLED — PayPal spells the two
   // differently and both spellings are in its own list.
   PAYOUTS_ITEM_CANCELED: "PAYMENT.PAYOUTS-ITEM.CANCELED",
+  // The vault's two events. PayPal also sends
+  // VAULT.PAYMENT-TOKEN.DELETION-INITIATED, for the asynchronous deletion a
+  // buyer starts from their own PayPal account; Studio's delete is the
+  // merchant's API call, which completes synchronously and sends DELETED.
+  VAULT_PAYMENT_TOKEN_CREATED: "VAULT.PAYMENT-TOKEN.CREATED",
+  VAULT_PAYMENT_TOKEN_DELETED: "VAULT.PAYMENT-TOKEN.DELETED",
 } as const;
 
 export type WebhookEventType =
@@ -869,4 +905,95 @@ export interface PayoutBatch {
   updatedAt: string;
   /** `time_completed` — set when the batch leaves PROCESSING. */
   completedAt?: string;
+}
+
+// ─── Payment Method Tokens v3 (the vault) ────────────────────────────────────
+//
+// A saved payment method, and the two-step flow that saves it: a SETUP token
+// holds the instrument temporarily (three days at PayPal) and, once approved,
+// is exchanged for a PAYMENT token that can be charged with no buyer present.
+// https://developer.paypal.com/docs/api/payment-tokens/v3/
+
+/**
+ * Which of the two resources a stored row is. One table, because they are
+ * one instrument at two points in its life: the payment token is minted FROM
+ * the setup token's own stored source, so describing the source twice would
+ * be describing it differently.
+ */
+export type VaultTokenKind = "SETUP" | "PAYMENT";
+
+/**
+ * PayPal's `payment_token_status`, restricted to the values this flow reaches.
+ * PayPal also documents TOKENIZED (network tokenization, which Studio does
+ * not emulate).
+ * https://developer.paypal.com/docs/api/payment-tokens/v3/#definition-payment_token_status
+ */
+export type VaultTokenStatus =
+  /** A setup token whose instrument still needs buyer approval. */
+  | "PAYER_ACTION_REQUIRED"
+  /** A setup token ready to be exchanged for a payment token. */
+  | "APPROVED"
+  /** A payment token: the instrument is saved. */
+  | "VAULTED";
+
+/** Which instrument a vaulted token holds. */
+export type VaultSourceType = "CARD" | "PAYPAL";
+
+/**
+ * A saved payment method, or the setup token on its way to becoming one.
+ *
+ * Studio stores what PayPal returns and nothing more: for a card that is the
+ * brand, the last four digits and the expiry — never the number, never the
+ * security code, which is exactly the point of a vault.
+ */
+export interface VaultToken {
+  /** The PayPal-generated token id (`id`), setup or payment. */
+  id: string;
+  kind: VaultTokenKind;
+  status: VaultTokenStatus;
+  sourceType: VaultSourceType;
+  /**
+   * PayPal's own customer id (`customer.id`) — minted on the first save for
+   * a buyer, echoed when the caller supplies it.
+   */
+  customerId: string;
+  /**
+   * The caller's own customer reference (`customer.merchant_customer_id`),
+   * when it sent one. PayPal's documented purpose for it is mapping its
+   * customer id onto the merchant's, so Studio keeps it verbatim.
+   */
+  merchantCustomerId?: string;
+  /**
+   * The buyer's email, when the flow knows it: a vaulted PayPal wallet
+   * carries one, and a card save may name it as the merchant customer
+   * reference. It is the join key the Customers page groups on, so a token
+   * without one simply does not appear on a customer profile.
+   */
+  email?: string;
+  /** CARD: the brand PayPal reports (`payment_source.card.brand`). */
+  cardBrand?: string;
+  /** CARD: `last_digits` — the only part of the number that is stored. */
+  cardLastDigits?: string;
+  /** CARD: `expiry`, in PayPal's `YYYY-MM` form. */
+  cardExpiry?: string;
+  /** CARD: the cardholder name the save carried. */
+  cardName?: string;
+  /**
+   * PAYPAL: the wallet's own `usage_type` (MERCHANT or PLATFORM) — the field
+   * PayPal requires on a wallet vault instruction.
+   */
+  usageType?: string;
+  /** PAYPAL: `usage_pattern`, the charge model the agreement expects. */
+  usagePattern?: string;
+  /** The description shown to the buyer on the approval flow. */
+  description?: string;
+  /**
+   * The order whose capture minted this token, when it came from
+   * `payment_source.paypal.attributes.vault` rather than from the vault
+   * endpoints. Purely provenance: it is what lets the dashboard say where a
+   * saved method came from.
+   */
+  orderId?: string;
+  createdAt: string;
+  updatedAt: string;
 }

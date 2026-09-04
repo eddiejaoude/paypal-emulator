@@ -27,6 +27,7 @@ import {
 import { createClient } from "@libsql/client";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
 
 const dir = tempDataDir("payments-migrate");
 const OFFLINE_DB = join(dir, "offline.db");
@@ -134,8 +135,8 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
       `SELECT paypal_reference_id, paypal_reference_id_type
        FROM synced_transactions WHERE row_key = '9JU83741FF2938471'`,
     );
-    expect(none.rows[0].paypal_reference_id).toBeNull();
-    expect(none.rows[0].paypal_reference_id_type).toBeNull();
+    expect(at(none.rows, 0).paypal_reference_id).toBeNull();
+    expect(at(none.rows, 0).paypal_reference_id_type).toBeNull();
   });
 
   it("strips the invented intent from reporting rows' raw JSON only", async () => {
@@ -147,10 +148,13 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
        WHERE row_key IN ('5TY05013RG002845M', '9JU83741FF2938471', '${SAMPLE_ORDERS.authorized}')
        ORDER BY row_key`,
     );
-    const [reported, other, order] = res.rows.map((r) => ({
+    const migrated = res.rows.map((r) => ({
       id: String(r.row_key),
       raw: JSON.parse(String(r.raw)) as Record<string, unknown>,
     }));
+    const reported = at(migrated, 0);
+    const other = at(migrated, 1);
+    const order = at(migrated, 2);
 
     // Reporting rows: the fabricated "CAPTURE" is gone from the archive too,
     // while everything PayPal-derived survives verbatim.
@@ -241,9 +245,9 @@ describe("synced_transactions migration — Order / PaymentTransaction split", (
       `SELECT COUNT(*) AS n, SUM(amount) AS total, SUM(fee) AS fees
        FROM synced_transactions`,
     );
-    expect(Number(res.rows[0].n)).toBe(4);
-    expect(Number(res.rows[0].total)).toBeCloseTo(704.99);
-    expect(Number(res.rows[0].fees)).toBeCloseTo(-4.65);
+    expect(Number(at(res.rows, 0).n)).toBe(4);
+    expect(Number(at(res.rows, 0).total)).toBeCloseTo(704.99);
+    expect(Number(at(res.rows, 0).fees)).toBeCloseTo(-4.65);
   });
 
   it("reads back through the store as the right union members", async () => {

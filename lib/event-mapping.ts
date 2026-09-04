@@ -41,7 +41,8 @@ export function extractRelatedOrderId(
   const capture = /\/v2\/payments\/captures\/(CAP-[A-Z0-9]+)$/.exec(
     String(up?.href ?? ""),
   );
-  return capture ? `ORD-${capture[1].slice(4)}` : undefined;
+  const capturedId = capture?.[1];
+  return capturedId ? `ORD-${capturedId.slice(4)}` : undefined;
 }
 
 /**

@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 import {
   BASE_PORT,
   BYPASS_PORT,
+  CASSETTE_RECORD_PORT,
+  CASSETTE_REPLAY_PORT,
   DEAD_FORWARD_URL,
   DESTRUCTIVE_PORT,
   FAKE_PAYPAL_PORT,
@@ -188,6 +190,15 @@ const dedicatedProjects = [
     name: "destructive",
     port: DESTRUCTIVE_PORT,
     testMatch: /destructive\.spec\.ts/,
+  },
+  {
+    name: "cassette",
+    port: CASSETTE_RECORD_PORT,
+    // Recording is sandbox-only and replay is offline-only, so this spec needs
+    // BOTH: it records against the fake through the sandbox-mode server below,
+    // copies the cassette file across, and replays it on its own offline
+    // Studio (CASSETTE_REPLAY_PORT, addressed absolutely from the spec).
+    testMatch: /cassette\.spec\.ts/,
   },
 ];
 
@@ -501,6 +512,43 @@ export default defineConfig({
         // masked table cell still resizes its column (e2e/support/frozen-clock.cjs).
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
         STUDIO_FROZEN_NOW: FROZEN_NOW,
+      },
+    }),
+    studioServer({
+      name: "cassette-record",
+      port: CASSETTE_RECORD_PORT,
+      dataDir: ".studio-cassette-record",
+      env: {
+        // Sandbox, on the BASE-9 fake: the only mode cassette recording is
+        // allowed in, and the fake is what makes a recorded create → capture →
+        // refund session reproducible.
+        PAYPAL_ENVIRONMENT: "sandbox",
+        PAYPAL_CLIENT_ID: "test-client-id",
+        PAYPAL_CLIENT_SECRET: "test-secret",
+        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
+        STUDIO_FORWARD_URL: "",
+        STUDIO_DATA_DIR: ".studio-cassette-record",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE:
+          ".studio-cassette-record/paypal.catalog.generated.ts",
+      },
+    }),
+    studioServer({
+      name: "cassette-replay",
+      port: CASSETTE_REPLAY_PORT,
+      dataDir: ".studio-cassette-replay",
+      env: {
+        // Offline, and alone on its data dir: the cassette the spec copies in
+        // is the only recording it can answer from, so a hit, a fall-through
+        // to the emulator and a strict miss are each unambiguous.
+        PAYPAL_ENVIRONMENT: "offline",
+        PAYPAL_CLIENT_ID: "",
+        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_FORWARD_URL: "",
+        STUDIO_DATA_DIR: ".studio-cassette-replay",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_REPLAY_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE:
+          ".studio-cassette-replay/paypal.catalog.generated.ts",
       },
     }),
   ],

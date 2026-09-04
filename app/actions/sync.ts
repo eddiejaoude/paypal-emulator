@@ -30,12 +30,15 @@ import {
   setSyncMeta,
   getConfig,
   setConfig,
+  getTransactionFilters,
+  setTransactionFilters,
   addSyncRun,
   getDataSource,
   setDataSource,
   type SyncDataType,
   type SyncRunCounts,
 } from "@/lib/sync-store";
+import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { forcedOfflineByEnv, getEnvironment } from "@/lib/env";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
@@ -109,10 +112,14 @@ export async function syncAll(): Promise<SyncResult> {
   await setDataSource("real");
 
   try {
-    const [token, days] = await Promise.all([getPayPalToken(), getSyncDays()]);
+    const [token, days, filters] = await Promise.all([
+      getPayPalToken(),
+      getSyncDays(),
+      getTransactionFilters(),
+    ]);
 
     const [transactions, plans, endpoints, events] = await Promise.all([
-      fetchPayPalTransactions(token, days),
+      fetchPayPalTransactions(token, days, filters),
       fetchPayPalPlans(token),
       fetchPayPalWebhookEndpoints(token),
       fetchPayPalWebhookEvents(token),
@@ -205,7 +212,11 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
 
     switch (type) {
       case "transactions": {
-        const items = await fetchPayPalTransactions(token, days);
+        const items = await fetchPayPalTransactions(
+          token,
+          days,
+          await getTransactionFilters(),
+        );
         const { removed } = await replacePayments(items);
         await setSyncMeta("transactions", items.length);
         const counts: SyncRunCounts = {
@@ -364,4 +375,23 @@ export async function switchToSandbox(): Promise<SyncResult> {
 export async function updateSyncDays(days: number): Promise<void> {
   await setConfig("sync_days", String(parseSyncDays(days)));
   refreshDashboard();
+}
+
+/**
+ * Update the PayPal-side transaction filters the next sync will send.
+ *
+ * These do NOT re-filter what is already stored: a sync fetches a slice of
+ * PayPal's report, and narrowing the slice only changes the NEXT fetch. The
+ * Payments filter says so on screen, because a control that looked like it
+ * hid rows and actually changed a fetch would be the worst of both.
+ *
+ * Returns the filters as they were stored — normalised, so a value PayPal
+ * would refuse comes back absent instead of silently kept.
+ */
+export async function updateTransactionFilters(
+  filters: TransactionSearchFilters,
+): Promise<ActionResult<{ filters: TransactionSearchFilters }>> {
+  const stored = await setTransactionFilters(filters);
+  refreshDashboard({ paths: ["/dashboard/payments", "/dashboard/settings"] });
+  return { success: true, filters: stored };
 }

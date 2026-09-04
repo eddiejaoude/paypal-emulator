@@ -93,7 +93,11 @@ function offerFrom(
   dispute: Dispute,
   offers: DisputeOfferEntry[],
 ): { offer?: Record<string, unknown>; offerPending: boolean } {
-  if (offers.length === 0) return { offerPending: false };
+  // `last` is the offer the projection reports on, so reading it here is the
+  // same "any offers at all?" test the length check was — and it is what lets
+  // the reads below stand without an assertion.
+  const last = offers[offers.length - 1];
+  if (!last) return { offerPending: false };
 
   const history: DisputeOfferHistoryInput[] = offers.map((entry) => ({
     offerTime: entry.at,
@@ -107,7 +111,6 @@ function offerFrom(
   }));
   const proposals = offers.filter((entry) => entry.eventType === "PROPOSED");
   const latest = proposals[proposals.length - 1];
-  const last = offers[offers.length - 1];
 
   return {
     offer: buildDisputeOffer({

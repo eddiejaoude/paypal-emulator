@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { at } from "@/tests/support/at";
 
 /**
  * Sandbox mode against a PayPal that answers (#73 §2.4, §2.6).
@@ -28,6 +29,9 @@ import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
  * @action switchToSandbox
  * @action refundOrderAction
  * @action updateSyncDays
+ * @action updateTransactionFilters
+ * @action testCredentials
+ * @action updateWebhookEndpointEvents
  */
 
 test.describe.configure({ mode: "serial" });
@@ -62,7 +66,7 @@ async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
 /** Point the fake at one behaviour for the next call. */
 async function fakeMode(
   request: APIRequestContext,
-  mode: "SUCCESS" | "TOKEN_ERROR",
+  mode: "SUCCESS" | "TOKEN_ERROR" | "BAD_CREDENTIALS",
 ): Promise<void> {
   const res = await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
     data: { mode },
@@ -430,7 +434,7 @@ test.describe("Sandbox mode", () => {
         result: { isError?: boolean; content: Array<{ text: string }> };
       };
       expect(body.result.isError).toBe(true);
-      expect(body.result.content[0].text).toMatch(/offline-only/);
+      expect(at(body.result.content, 0).text).toMatch(/offline-only/);
     } finally {
       await page.goto("/dashboard");
       const on = page.getByRole("button", {
@@ -444,6 +448,181 @@ test.describe("Sandbox mode", () => {
         page.getByRole("button", { name: "MCP endpoint", pressed: false }),
       ).toBeVisible();
     }
+  });
+
+  test("the Overview balance card shows what PayPal reported", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const card = page.getByTestId("balance-card");
+
+    // Both currencies the account holds, each with its own available figure —
+    // and no "emulator" label, because this one really came from the API.
+    await expect(card.getByText("1750.25 USD")).toBeVisible();
+    await expect(card.getByText("42.00 EUR")).toBeVisible();
+    await expect(card.getByText(/1600\.25 available/)).toBeVisible();
+    await expect(card.getByText(/150\.00 withheld/)).toBeVisible();
+    await expect(card.getByText("emulator")).toHaveCount(0);
+  });
+
+  test("the credential test reads the token, and names the Sandbox/Live mistake when PayPal refuses", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    await page.goto("/dashboard/settings");
+    const panel = page.getByTestId("test-credentials");
+
+    // A real exchange against the API base Studio is pointed at: what PayPal
+    // granted, not what the cache remembers.
+    await panel.getByRole("button", { name: "Test credentials" }).click();
+    await expect(
+      page.getByText(/\.env\.local works against sandbox/),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/for app APP-FAKE80W287665Y/)).toBeVisible();
+
+    // The same exchange, read back by the inspector: the app it was for and
+    // the scopes it granted, and never the token itself.
+    const inspector = page.getByTestId("token-inspector");
+    await expect(inspector.getByText("APP-FAKE80W287665Y").first()).toBeVisible(
+      { timeout: 15_000 },
+    );
+    await expect(inspector.getByText("2 scopes").first()).toBeVisible();
+    await expect(inspector).not.toContainText("FAKE-TOKEN");
+
+    // Now the failure the issue is about: PayPal answers 401 invalid_client,
+    // which is what a sandbox pair sent to live earns. The card must say so
+    // in words — that mistake is the commonest cause of this exact 401.
+    await fakeMode(request, "BAD_CREDENTIALS");
+    try {
+      await page.reload();
+      await page
+        .getByTestId("test-credentials")
+        .getByRole("button", { name: "Test credentials" })
+        .click();
+
+      const failure = page.getByTestId("test-credentials");
+      await expect(failure.getByText(/^401 — /)).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        failure.getByText(/rejected the client credentials/),
+      ).toBeVisible();
+      await expect(failure.getByText(/sandbox vs live/)).toBeVisible();
+      await expect(
+        failure.getByText(/environment tab matches PAYPAL_ENVIRONMENT/),
+      ).toBeVisible();
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+  });
+
+  test("a saved transaction filter is sent to PayPal on the next sync", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // Start a fresh recording of the queries the fake receives.
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`, { data: {} });
+
+    await page.goto("/dashboard/payments");
+    const filters = page.getByTestId("sync-filters");
+    await filters.getByLabel("Transaction status").selectOption("S");
+    await filters.getByLabel("Currency").selectOption("USD");
+    await filters.getByRole("button", { name: "Save sync filters" }).click();
+    await expect(filters.getByText("status S · currency USD")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await openSyncPanel(page);
+    await page.getByRole("button", { name: "Sync all" }).click();
+
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`);
+          return (await res.json()) as Array<{
+            status: string | null;
+            currency: string | null;
+            keys: string[];
+          }>;
+        },
+        { timeout: 60_000 },
+      )
+      .toContainEqual(
+        expect.objectContaining({ status: "S", currency: "USD" }),
+      );
+
+    // The filter nobody set is ABSENT, not sent empty: PayPal reads
+    // `transaction_type=` as a value and answers 400.
+    const searches = (await (
+      await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`)
+    ).json()) as Array<{ keys: string[] }>;
+    expect(at(searches, 0).keys).not.toContain("transaction_type");
+
+    // Leave the filters off for the tests that follow.
+    await page.goto("/dashboard/payments");
+    const reset = page.getByTestId("sync-filters");
+    await reset.getByLabel("Transaction status").selectOption("");
+    await reset.getByLabel("Currency").selectOption("");
+    await reset.getByRole("button", { name: "Save sync filters" }).click();
+    await expect(reset.getByText("no PayPal-side filters")).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+
+  test("editing an endpoint's events PATCHes PayPal and keeps the id", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/dashboard/webhooks");
+    const card = page.locator('[data-endpoint-id="WH-FAKE-ENDPOINT"]');
+    await expect(card).toBeVisible();
+    await expect(
+      card.getByText("BILLING.SUBSCRIPTION.ACTIVATED", { exact: true }),
+    ).toBeVisible();
+
+    await card.getByRole("button", { name: /Edit event types/ }).click();
+    await card
+      .getByRole("checkbox", { name: "BILLING.SUBSCRIPTION.ACTIVATED" })
+      .uncheck();
+    await card.getByRole("button", { name: /^Save \d+ events$/ }).click();
+
+    // What PayPal received is a JSON-patch `replace` on /event_types — the
+    // only operation this endpoint supports.
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(
+            `${SANDBOX_FAKE_PAYPAL_URL}/_webhook-patches`,
+          );
+          return (await res.json()) as Array<{
+            id: string;
+            patch: Array<{ op: string; path: string }>;
+          }>;
+        },
+        { timeout: 30_000 },
+      )
+      .toContainEqual(
+        expect.objectContaining({
+          id: "WH-FAKE-ENDPOINT",
+          patch: [
+            expect.objectContaining({ op: "replace", path: "/event_types" }),
+          ],
+        }),
+      );
+
+    // Same id, one fewer subscription — the whole point of PATCH over
+    // delete-and-recreate.
+    await page.reload();
+    const after = page.locator('[data-endpoint-id="WH-FAKE-ENDPOINT"]');
+    await expect(after).toBeVisible();
+    await expect(
+      after.getByText("BILLING.SUBSCRIPTION.ACTIVATED", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      after.getByText("PAYMENT.CAPTURE.COMPLETED", { exact: true }),
+    ).toBeVisible();
   });
 
   test("Settings can restore the samples, and Sandbox can be re-entered", async ({

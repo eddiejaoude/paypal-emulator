@@ -18,6 +18,7 @@ import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
 import type { PaymentTransaction, Subscriber } from "@/types";
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import { at } from "../support/at";
 
 tempDataDir("bounded", { environment: "offline", credentials: false });
 /** Every statement the store ran, newest last. */
@@ -131,15 +132,15 @@ describe("Overview reads only the rows it shows", () => {
 
     expect(rows).toHaveLength(5);
     // Newest first — the five it shows are the five most recent.
-    expect(rows[0].id).toBe("TXN-11");
+    expect(at(rows, 0).id).toBe("TXN-11");
 
     const reads = queriesAgainst("synced_transactions");
     expect(reads).toHaveLength(1);
-    expect(reads[0].sql).toContain("LIMIT ?");
-    expect(reads[0].args).toEqual([5]);
+    expect(at(reads, 0).sql).toContain("LIMIT ?");
+    expect(at(reads, 0).args).toEqual([5]);
     // The whole point: the archive column is never on a list read.
-    expect(reads[0].sql).not.toContain("SELECT *");
-    expect(reads[0].sql).not.toMatch(/\braw\b/);
+    expect(at(reads, 0).sql).not.toContain("SELECT *");
+    expect(at(reads, 0).sql).not.toMatch(/\braw\b/);
   });
 
   it("caps the event read and never selects a body or headers", async () => {
@@ -150,16 +151,16 @@ describe("Overview reads only the rows it shows", () => {
     expect(rows).toHaveLength(5);
     // The ids the feed matches on come back from their own columns, with no
     // body to parse.
-    expect(rows[0].resourceId).toBe("CAP-11");
-    expect(rows[0].resourceType).toBe("capture");
-    expect(rows[0].relatedOrderId).toBe("ORD-11");
+    expect(at(rows, 0).resourceId).toBe("CAP-11");
+    expect(at(rows, 0).resourceType).toBe("capture");
+    expect(at(rows, 0).relatedOrderId).toBe("ORD-11");
 
     const reads = queriesAgainst("webhook_events");
     expect(reads).toHaveLength(1);
-    expect(reads[0].sql).toContain("LIMIT ?");
-    expect(reads[0].sql).not.toContain("SELECT *");
-    expect(reads[0].sql).not.toContain("raw_body");
-    expect(reads[0].sql).not.toContain("headers");
+    expect(at(reads, 0).sql).toContain("LIMIT ?");
+    expect(at(reads, 0).sql).not.toContain("SELECT *");
+    expect(at(reads, 0).sql).not.toContain("raw_body");
+    expect(at(reads, 0).sql).not.toContain("headers");
   });
 });
 
@@ -200,7 +201,7 @@ describe("per-plan subscriber counts come from SQL", () => {
     expect(counts).toEqual({ "P-EVEN": 5, "P-ODD": 6 });
     const reads = queriesAgainst("subscribers");
     expect(reads).toHaveLength(1);
-    expect(reads[0].sql).toContain("GROUP BY plan_id");
-    expect(reads[0].sql).toContain("COUNT(*)");
+    expect(at(reads, 0).sql).toContain("GROUP BY plan_id");
+    expect(at(reads, 0).sql).toContain("COUNT(*)");
   });
 });

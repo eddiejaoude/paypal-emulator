@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
 import type * as LibSql from "@libsql/client";
+import { at } from "../support/at";
 
 const dir = tempDataDir("bootstrap", { environment: null, credentials: false });
 const OFFLINE_DB = join(dir, "offline.db");
@@ -119,9 +120,9 @@ describe("getDb — memoized bootstrap", () => {
       `SELECT row_key, kind, intent FROM synced_transactions`,
     );
     expect(rows.rows).toHaveLength(1);
-    expect(String(rows.rows[0].row_key)).toBe("5TY05013RG002845M");
-    expect(String(rows.rows[0].kind)).toBe("transaction");
-    expect(rows.rows[0].intent).toBeNull();
+    expect(String(at(rows.rows, 0).row_key)).toBe("5TY05013RG002845M");
+    expect(String(at(rows.rows, 0).kind)).toBe("transaction");
+    expect(at(rows.rows, 0).intent).toBeNull();
   });
 
   it("does not re-run the schema work on later opens", async () => {
@@ -136,8 +137,8 @@ describe("getDb — memoized bootstrap", () => {
     const { getDb } = await import("@/lib/db");
     const db = await getDb();
     const journal = await db.execute(`PRAGMA journal_mode`);
-    expect(String(journal.rows[0].journal_mode).toLowerCase()).toBe("wal");
+    expect(String(at(journal.rows, 0).journal_mode).toLowerCase()).toBe("wal");
     const busy = await db.execute(`PRAGMA busy_timeout`);
-    expect(Number(busy.rows[0].timeout)).toBe(5000);
+    expect(Number(at(busy.rows, 0).timeout)).toBe(5000);
   });
 });

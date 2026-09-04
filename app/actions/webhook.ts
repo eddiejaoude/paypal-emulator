@@ -12,6 +12,7 @@ import {
   getPayPalToken,
   deletePayPalWebhookEndpoint,
   createPayPalWebhookEndpoint,
+  updatePayPalWebhookEndpoint,
 } from "@/lib/paypal-api";
 import { insertWebhookEndpoint, removeWebhookEndpoint } from "@/lib/sync-store";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
@@ -57,6 +58,43 @@ export async function createWebhookEndpoint(
     return {
       success: false,
       error: err instanceof Error ? err.message : "Create failed",
+    };
+  }
+}
+
+/**
+ * Edit a registered endpoint's subscribed event types in place
+ * (PATCH /v1/notifications/webhooks/{id}).
+ *
+ * The alternative — delete and re-create — mints a NEW webhook id, and the id
+ * is what every stored delivery, every verify-webhook-signature call and
+ * PayPal's own event simulator refer to. Editing keeps it.
+ *
+ * The local cache is updated from what PayPal answered, not from what was
+ * asked for: PayPal is free to normalise the list (it expands `*`), and the
+ * page must show the account's state rather than the request's.
+ */
+export async function updateWebhookEndpointEvents(
+  id: string,
+  events: string[],
+): Promise<CreateWebhookResult> {
+  if (events.length === 0) {
+    return {
+      success: false,
+      error: "Select at least one event type to subscribe to.",
+    };
+  }
+
+  try {
+    const token = await getPayPalToken();
+    const endpoint = await updatePayPalWebhookEndpoint(token, id, { events });
+    await insertWebhookEndpoint(endpoint);
+    refreshDashboard({ paths: ["/dashboard/webhooks"] });
+    return { success: true, endpointId: endpoint.id };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Update failed",
     };
   }
 }

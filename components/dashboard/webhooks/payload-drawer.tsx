@@ -90,9 +90,10 @@ export function EventDrawer({
         const focusables = panelRef.current.querySelectorAll<HTMLElement>(
           'button, a[href], input, [tabindex]:not([tabindex="-1"])',
         );
-        if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
+        // Both ends present IS "the panel has something focusable".
+        if (!first || !last) return;
         if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();

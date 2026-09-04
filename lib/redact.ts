@@ -1,0 +1,181 @@
+/**
+ * Credential redaction for recorded API exchanges — the one home for that
+ * rule, so the proxy that stores a request, the Requests page that renders
+ * it, Copy-as-curl and the HAR / Postman exports all see the same masked
+ * bytes.
+ *
+ * Deliberately dependency-free and client-safe: it used to live inside
+ * lib/api-log-store.ts (server-only, it owns the SQLite table), which meant
+ * the export builders that run in the browser could not reach it — and a
+ * second masking implementation beside this one is exactly how a credential
+ * escapes. `redactForStorage` is idempotent, so running it again on the way
+ * OUT of Studio (an export leaving the machine) costs nothing and cannot
+ * disagree with what was stored.
+ */
+
+/** What a masked credential looks like — the same mark the headers use. */
+export const MASK = "••••••••";
+
+/**
+ * Keys whose value is a credential wherever it turns up in a recorded body.
+ * `number` is deliberately absent: it is only a secret inside a card object
+ * (payment_source.card.number), and masking every `number` would gut the log.
+ */
+const SECRET_KEYS: Record<string, true> = {
+  access_token: true,
+  refresh_token: true,
+  id_token: true,
+  client_secret: true,
+  password: true,
+  security_code: true,
+  authorization: true,
+};
+
+/**
+ * The OAuth token response is credentials by definition, so it gets an
+ * ALLOW-list instead: anything PayPal adds to it later is masked by default.
+ * These are the fields worth seeing — what kind of token, how long it lasts,
+ * what it can do, and why the exchange failed when it did.
+ */
+const TOKEN_RESPONSE_VISIBLE_KEYS: Record<string, true> = {
+  token_type: true,
+  expires_in: true,
+  scope: true,
+  app_id: true,
+  nonce: true,
+  error: true,
+  error_description: true,
+};
+
+/**
+ * A credential key, in context. The `card` guard is the whole reason this is
+ * a function and not a lookup: `number` is a secret under payment_source.card
+ * and ordinary data anywhere else.
+ */
+function isSecretKey(key: string, parentKey: string | null): boolean {
+  const name = key.toLowerCase();
+  if (SECRET_KEYS[name]) return true;
+  return name === "number" && parentKey?.toLowerCase() === "card";
+}
+
+/** Recursively replace credential-bearing values, leaving the shape intact. */
+function maskJsonValue(value: unknown, parentKey: string | null): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => maskJsonValue(item, parentKey));
+  }
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      out[key] = isSecretKey(key, parentKey) ? MASK : maskJsonValue(child, key);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * `a=1&client_secret=shh` → `a=1&client_secret=••••••••`. Split by hand
+ * rather than through URLSearchParams so every untouched pair keeps the exact
+ * bytes the caller sent — Copy-as-curl replays this body.
+ */
+function maskFormBody(body: string): string {
+  return body
+    .split("&")
+    .map((pair) => {
+      const eq = pair.indexOf("=");
+      if (eq === -1) return pair;
+      const key = pair.slice(0, eq);
+      return isSecretKey(key, null) ? `${key}=${MASK}` : pair;
+    })
+    .join("&");
+}
+
+/** `"access_token": "abc"` in text no parser claimed (truncated, mixed). */
+const SECRET_JSON_PAIR =
+  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code)"\s*:\s*)"[^"]*"/gi;
+
+/** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
+const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
+
+/**
+ * Last line of defence for bodies no parser claimed — a truncated JSON, one
+ * part of a multipart, a payload echoing headers back. Idempotent: run over
+ * an already-masked body it changes nothing.
+ */
+function maskLooseText(text: string): string {
+  return text
+    .replace(SECRET_JSON_PAIR, `$1"${MASK}"`)
+    .replace(
+      AUTH_CREDENTIAL,
+      (match: string, prefix: string, scheme?: string) =>
+        match.includes(MASK) ? match : `${prefix}${scheme ?? ""}${MASK}`,
+    );
+}
+
+function maskBody(body: string, tokenResponse: boolean): string {
+  if (!body) return body;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body) as unknown;
+  } catch {
+    // Not JSON — the form and free-text paths below handle it.
+  }
+  if (typeof parsed === "object" && parsed !== null) {
+    if (tokenResponse && !Array.isArray(parsed)) {
+      const out: Record<string, unknown> = {};
+      for (const [key, child] of Object.entries(
+        parsed as Record<string, unknown>,
+      )) {
+        out[key] = TOKEN_RESPONSE_VISIBLE_KEYS[key.toLowerCase()]
+          ? maskJsonValue(child, key)
+          : MASK;
+      }
+      return JSON.stringify(out);
+    }
+    return JSON.stringify(maskJsonValue(parsed, null));
+  }
+
+  // A placeholder the proxy wrote for a body it did not decode ("<binary …>")
+  // holds no credentials and must survive verbatim.
+  if (body.startsWith("<")) return body;
+  return maskLooseText(body.includes("=") ? maskFormBody(body) : body);
+}
+
+/**
+ * Strip credentials out of a recorded exchange BEFORE it is stored — and
+ * again before it is exported.
+ *
+ * Masked in both bodies, on every path, JSON or form-encoded: access_token,
+ * refresh_token, id_token, client_secret, password, security_code,
+ * payment_source.card.number, and any Authorization value. The response to
+ * POST /v1/oauth2/token is masked by allow-list instead — only token_type,
+ * expires_in, scope, app_id, nonce and the OAuth error fields survive it.
+ */
+export function redactForStorage(entry: {
+  /** Path as recorded, leading slash and query string optional. */
+  path: string;
+  requestBody: string;
+  responseBody: string;
+}): { requestBody: string; responseBody: string } {
+  const tokenExchange =
+    entry.path.replace(/^\//, "").split("?")[0] === "v1/oauth2/token";
+  return {
+    requestBody: maskBody(entry.requestBody, false),
+    responseBody: maskBody(entry.responseBody, tokenExchange),
+  };
+}
+
+/**
+ * A recorded header value that carries a credential — `Bearer ••••••••` as
+ * the proxy stored it, or an unmasked value that reached an export some other
+ * way. The scheme survives (a handler's auth branch reads it); the secret
+ * does not.
+ */
+export function maskHeaderValue(name: string, value: string): string {
+  if (name.toLowerCase() !== "authorization") return value;
+  const scheme = value.trim().split(/\s+/)[0] || "Bearer";
+  return `${scheme} ${MASK}`;
+}

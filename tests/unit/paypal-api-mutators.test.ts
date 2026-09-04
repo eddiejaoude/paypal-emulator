@@ -17,6 +17,7 @@
  * uses.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
@@ -61,7 +62,7 @@ let calls: RecordedCall[];
 /** The one request the call under test made. */
 function only(): RecordedCall {
   expect(calls).toHaveLength(1);
-  return calls[0];
+  return at(calls, 0);
 }
 
 /** The JSON body of the one request, or undefined when it sent none. */
@@ -123,8 +124,8 @@ describe("the bearer and idempotency headers every mutation carries", () => {
       expect(call.headers["PayPal-Request-Id"]).toBeTruthy();
     }
     // … and distinct, so two separate orders are never collapsed into one.
-    expect(calls[0].headers["PayPal-Request-Id"]).not.toBe(
-      calls[1].headers["PayPal-Request-Id"],
+    expect(at(calls, 0).headers["PayPal-Request-Id"]).not.toBe(
+      at(calls, 1).headers["PayPal-Request-Id"],
     );
   });
 
@@ -146,8 +147,8 @@ describe("the bearer and idempotency headers every mutation carries", () => {
     expect(orderId).toBe("ORD-RETRY");
     expect(calls).toHaveLength(2);
     // A second key here would create a SECOND order at PayPal.
-    expect(calls[0].headers["PayPal-Request-Id"]).toBe(
-      calls[1].headers["PayPal-Request-Id"],
+    expect(at(calls, 0).headers["PayPal-Request-Id"]).toBe(
+      at(calls, 1).headers["PayPal-Request-Id"],
     );
   });
 });

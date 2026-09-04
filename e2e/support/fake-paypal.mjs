@@ -36,15 +36,29 @@
  *   POST /v2/payments/authorizations/{id}/void       → 204, then 422 on a
  *                                                      second void
  *   POST /v1/billing/subscriptions                   → APPROVAL_PENDING
- *   POST /v1/notifications/simulate-event            → 202
- *   GET  /_simulations                               → the simulate-event
- *                                                      bodies received
+ *   POST /v1/notifications/simulate-event          → 202
+ *   GET  /v1/reporting/balances                    → two currencies, one of
+ *                                                    them with a withheld
+ *                                                    amount (#49)
+ *   PATCH /v1/notifications/webhooks/{id}          → replaces the endpoint's
+ *                                                    event types, keeping the
+ *                                                    id (#49)
+ *   GET  /_simulations                             → the simulate-event
+ *                                                    bodies received
+ *   GET  /_searches                                → the Transaction Search
+ *                                                    queries received, with
+ *                                                    their filter parameters
+ *   POST /_searches                                → start a fresh recording
+ *   GET  /_webhook-patches                         → the webhook PATCH bodies
  *
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
  *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
- *        exchange itself fails) · INVALID (HTTP 400 — the verification
- *        REQUEST is rejected) · HANG (never answers, so the caller's own
- *        timeout is the only thing that ends the call).
+ *        exchange itself fails) · BAD_CREDENTIALS (HTTP 401 invalid_client —
+ *        the wrong client id/secret, or a sandbox pair sent to live, which
+ *        is the mistake the credential test has to name, #49) ·
+ *        INVALID (HTTP 400 — the verification REQUEST is rejected) ·
+ *        HANG (never answers, so the caller's own timeout is the only thing
+ *        that ends the call).
  *
  * Studio only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
  * which is loopback-only and refused in live mode (see lib/env.ts).
@@ -63,8 +77,19 @@ let pollRequests = [];
 const verifications = [];
 /** Every simulate-event request, so specs can assert what Studio asked for. */
 const simulations = [];
+/** Every Transaction Search query, so specs can assert the filters sent (#49). */
+let searches = [];
+/** The registered endpoint's event types — PATCH replaces them (#49). */
+let webhookEvents = [
+  "PAYMENT.CAPTURE.COMPLETED",
+  "BILLING.SUBSCRIPTION.ACTIVATED",
+];
+/** Every webhook PATCH body received, so specs can assert the JSON patch (#49). */
+const webhookPatches = [];
 /** Authorizations handed out by /authorize, and which of them are voided. */
 const authorizations = new Map();
+/** Captures handed out by /capture, and which of them are refunded. */
+const captures = new Map();
 /** Monotonic suffix so every created resource is distinguishable. */
 let seq = 0;
 
@@ -148,20 +173,46 @@ function plansPage() {
   };
 }
 
-/** The canned registered-webhook list. */
+/** The canned registered-webhook list. Its event types are PATCH-able (#49). */
 function webhooksList() {
   return {
     webhooks: [
       {
         id: "WH-FAKE-ENDPOINT",
         url: "https://fake-app.example.com/api/webhooks/paypal",
-        event_types: [
-          { name: "PAYMENT.CAPTURE.COMPLETED" },
-          { name: "BILLING.SUBSCRIPTION.ACTIVATED" },
-        ],
+        event_types: webhookEvents.map((name) => ({ name })),
         create_time: new Date().toISOString(),
       },
     ],
+  };
+}
+
+/**
+ * The canned balances answer (GET /v1/reporting/balances, #49). Two
+ * currencies, so the Overview card is proven to render more than one, and
+ * with a withheld amount on the primary — the field a card that only read
+ * `total_balance` would silently drop.
+ */
+function balancesPage() {
+  return {
+    balances: [
+      {
+        currency: "USD",
+        primary: true,
+        total_balance: { currency_code: "USD", value: "1750.25" },
+        available_balance: { currency_code: "USD", value: "1600.25" },
+        withheld_balance: { currency_code: "USD", value: "150.00" },
+      },
+      {
+        currency: "EUR",
+        primary: false,
+        total_balance: { currency_code: "EUR", value: "42.00" },
+        available_balance: { currency_code: "EUR", value: "42.00" },
+        withheld_balance: { currency_code: "EUR", value: "0.00" },
+      },
+    ],
+    as_of_time: new Date().toISOString(),
+    last_refresh_time: new Date().toISOString(),
   };
 }
 
@@ -269,9 +320,29 @@ createServer((req, res) => {
   if (req.method === "GET" && url === "/_simulations") {
     return json(res, 200, simulations);
   }
+  // The Transaction Search queries received, newest last (#49).
+  if (req.method === "GET" && url === "/_searches") {
+    return json(res, 200, searches);
+  }
+  // The webhook PATCH bodies received (#49).
+  if (req.method === "GET" && url === "/_webhook-patches") {
+    return json(res, 200, webhookPatches);
+  }
   // ── Canned sync answers (the "sandbox" project) ──────────────────────────
   if (req.method === "GET" && url === "/v1/reporting/transactions") {
+    const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
+    searches.push({
+      status: query.get("transaction_status"),
+      type: query.get("transaction_type"),
+      currency: query.get("transaction_currency"),
+      // Recorded so a spec can prove an unset filter is ABSENT rather than
+      // sent as an empty value, which real PayPal answers 400 to.
+      keys: [...query.keys()],
+    });
     return json(res, 200, transactionsPage());
+  }
+  if (req.method === "GET" && url === "/v1/reporting/balances") {
+    return json(res, 200, balancesPage());
   }
   if (req.method === "GET" && url === "/v1/billing/plans") {
     return json(res, 200, plansPage());
@@ -322,6 +393,49 @@ createServer((req, res) => {
       return json(res, 200, { mode });
     }
 
+    // Start a fresh Transaction Search recording, so a spec reads only its
+    // own queries (#49).
+    if (req.method === "POST" && url === "/_searches") {
+      searches = [];
+      return json(res, 200, { searches: 0 });
+    }
+
+    // PATCH /v1/notifications/webhooks/{id} — PayPal supports only `replace`
+    // against /url and /event_types, and answers with the updated webhook
+    // (#49). Anything else earns the 400 real PayPal sends.
+    if (
+      req.method === "PATCH" &&
+      /^\/v1\/notifications\/webhooks\/[^/]+$/.test(url)
+    ) {
+      const id = decodeURIComponent(url.split("/")[4]);
+      let patch = [];
+      try {
+        patch = JSON.parse(raw || "[]");
+      } catch {
+        // recorded as-is below
+      }
+      webhookPatches.push({ id, patch, raw });
+      if (!Array.isArray(patch) || patch.some((op) => op?.op !== "replace")) {
+        return json(res, 400, {
+          name: "INVALID_REQUEST",
+          message:
+            "Request is not well-formed, syntactically incorrect, or violates schema.",
+          details: [{ issue: "INVALID_PATCH_OPERATION", field: "op" }],
+        });
+      }
+      for (const op of patch) {
+        if (op.path === "/event_types" && Array.isArray(op.value)) {
+          webhookEvents = op.value.map((entry) => String(entry?.name ?? ""));
+        }
+      }
+      return json(res, 200, {
+        id,
+        url: "https://fake-app.example.com/api/webhooks/paypal",
+        event_types: webhookEvents.map((name) => ({ name })),
+        create_time: new Date().toISOString(),
+      });
+    }
+
     if (req.method === "POST" && url === "/_events") {
       const next = JSON.parse(raw || "{}");
       pollEvents = Array.isArray(next.events) ? next.events : [];
@@ -336,9 +450,27 @@ createServer((req, res) => {
       if (mode === "TOKEN_ERROR") {
         return json(res, 500, { error: "server_error" });
       }
+      // PayPal's own answer to a wrong client id/secret — including the
+      // commonest version of "wrong", a sandbox pair sent to the live base.
+      if (mode === "BAD_CREDENTIALS") {
+        return json(res, 401, {
+          error: "invalid_client",
+          error_description: "Client Authentication failed",
+        });
+      }
       // Short-lived on purpose: Studio caches tokens per API base, and a long
       // TTL would let one spec's token outlive the mode it was minted under.
-      return json(res, 200, { access_token: "FAKE-TOKEN", expires_in: 60 });
+      // `scope` and `app_id` are what the token inspector reads, and real
+      // PayPal sends both on every exchange.
+      return json(res, 200, {
+        access_token: "FAKE-TOKEN",
+        token_type: "Bearer",
+        app_id: "APP-FAKE80W287665Y",
+        expires_in: 60,
+        scope:
+          "https://uri.paypal.com/services/reporting/search/read " +
+          "https://uri.paypal.com/services/payments/payment",
+      });
     }
 
     if (
@@ -398,6 +530,54 @@ createServer((req, res) => {
             method: "GET",
           },
         ],
+      });
+    }
+
+    // Capture + refund complete the one money path the cassette spec records
+    // (create → capture → refund) and replays offline.
+    if (
+      req.method === "POST" &&
+      /^\/v2\/checkout\/orders\/[^/]+\/capture$/.test(url)
+    ) {
+      const orderId = url.split("/")[4];
+      const captureId = `CAP-FAKE-${++seq}`;
+      captures.set(captureId, { orderId, refunded: false });
+      return json(res, 201, {
+        id: orderId,
+        status: "COMPLETED",
+        purchase_units: [
+          {
+            payments: {
+              captures: [
+                {
+                  id: captureId,
+                  status: "COMPLETED",
+                  amount: { currency_code: "USD", value: "42.00" },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+
+    if (
+      req.method === "POST" &&
+      /^\/v2\/payments\/captures\/[^/]+\/refund$/.test(url)
+    ) {
+      const captureId = url.split("/")[4];
+      const known = captures.get(captureId);
+      if (!known) {
+        return json(res, 404, {
+          name: "RESOURCE_NOT_FOUND",
+          message: "Specified resource ID does not exist.",
+        });
+      }
+      known.refunded = true;
+      return json(res, 201, {
+        id: `REF-FAKE-${++seq}`,
+        status: "COMPLETED",
+        amount: { currency_code: "USD", value: "42.00" },
       });
     }
 

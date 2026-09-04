@@ -52,6 +52,7 @@ import {
   sellerProtection,
   type Link,
 } from "@/lib/emulator/wire";
+import { at, key } from "../support/at";
 
 const BASE = "http://localhost:2999/api/mock";
 const NOW = "2026-06-01T10:00:00.000Z";
@@ -95,8 +96,9 @@ describe("paypalFee", () => {
       { value: string }
     >;
     expect(
-      Number(breakdown.gross_amount.value) - Number(breakdown.paypal_fee.value),
-    ).toBeCloseTo(Number(breakdown.net_amount.value), 2);
+      Number(key(breakdown, "gross_amount").value) -
+        Number(key(breakdown, "paypal_fee").value),
+    ).toBeCloseTo(Number(key(breakdown, "net_amount").value), 2);
   });
 });
 
@@ -309,7 +311,7 @@ describe("buildRefund", () => {
     });
     // `up` is the only place a refund names the capture it reversed.
     expect(rels(refund)).toEqual(["self", "up"]);
-    expect(links(refund)[1].href).toBe(
+    expect(at(links(refund), 1).href).toBe(
       `${BASE}/v2/payments/captures/CAP-REF001`,
     );
   });
@@ -384,12 +386,13 @@ describe("buildOrder", () => {
     // capture response.
     expect(rels(completed)).toEqual(["self"]);
     expect(completed.payer).toEqual({ email_address: "buyer@example.com" });
-    const unit = (
+    const unit = at(
       completed.purchase_units as Array<{
         amount?: unknown;
         payments?: { captures?: unknown[] };
-      }>
-    )[0];
+      }>,
+      0,
+    );
     // The capture response restates no amount; the capture carries it.
     expect(unit.amount).toBeUndefined();
     expect(unit.payments?.captures).toHaveLength(1);
@@ -550,7 +553,7 @@ describe("buildPlan / buildBillingCycles", () => {
       ["TRIAL", 1],
       ["REGULAR", 2],
     ]);
-    expect(cycles[1].pricing_scheme).toEqual({
+    expect(at(cycles, 1).pricing_scheme).toEqual({
       fixed_price: { currency_code: "USD", value: "29.00" },
     });
   });

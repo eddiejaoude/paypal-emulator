@@ -148,7 +148,14 @@ describe("the Studio mark", () => {
       `${consumer} must import ${MARK} from "${MARK_MODULE}" instead of ` +
         `inlining a mark — four inline copies is how the setup wizard drifted ` +
         `to a PayPal monogram unnoticed.`,
-    ).toContain(`import { ${MARK} } from "${MARK_MODULE}";`);
+      // Matched as a named import from that module, alone or grouped: the
+      // rail now takes three more icons from there (#146), and prettier
+      // wraps a four-name import across lines.
+    ).toMatch(
+      new RegExp(
+        `import\\s*\\{[^}]*\\b${MARK}\\b[^}]*\\}\\s*from\\s*"${MARK_MODULE}"`,
+      ),
+    );
 
     expect(source, `${consumer} imports ${MARK} but never renders it`).toMatch(
       new RegExp(`<${MARK}[\\s/>]`),

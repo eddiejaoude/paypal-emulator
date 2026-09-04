@@ -34,6 +34,29 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByRole("button", { name: /Mock data/ })).toBeVisible();
   });
 
+  test("the balance card answers from the emulator offline", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const card = page.getByTestId("balance-card");
+
+    // Offline the figure comes from the emulator's reporting handler, which
+    // derives it from the payments Studio holds — so the card is labelled as
+    // emulated rather than presented as an account balance from PayPal.
+    await expect(card).toBeVisible();
+    await expect(card.getByText("emulator")).toBeVisible();
+    await expect(card.getByText(/GET \/v1\/reporting\/balances/)).toBeVisible();
+    // A currency and a two-decimal amount, not an error and not a blank. The
+    // seeded dataset holds more than one currency and the card lists each of
+    // them, so the figures are matched as a set and exactly one carries
+    // PayPal's `primary` flag.
+    const figures = card.getByText(/^\d[\d,]*\.\d{2} [A-Z]{3}/);
+    await expect(figures.first()).toBeVisible();
+    await expect(card.getByText("primary")).toHaveCount(1);
+    await expect(card.getByText(/available/).first()).toBeVisible();
+    await expect(card.getByText(/three hours/)).toBeVisible();
+  });
+
   test("the first Tab is a skip link into main", async ({ page }) => {
     await page.goto("/dashboard");
     // 27 tab stops (sidebar nav, activity links, header controls) stand
@@ -471,7 +494,14 @@ test.describe("Dashboard shell & offline mode", () => {
         canvas.fillStyle = "rgba(0, 0, 0, 0)";
         canvas.fillStyle = css;
         canvas.fillRect(0, 0, 1, 1);
-        const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+        // A 1x1 read always carries its four bytes; the defaults are what
+        // says so without asserting.
+        const [r = 0, g = 0, b = 0, a = 0] = canvas.getImageData(
+          0,
+          0,
+          1,
+          1,
+        ).data;
         return [r / 255, g / 255, b / 255, a / 255];
       }
 
@@ -495,7 +525,7 @@ test.describe("Dashboard shell & offline mode", () => {
       }
 
       function luminance([r, g, b]: [number, number, number]): number {
-        const [lr, lg, lb] = [r, g, b].map((u) =>
+        const [lr = 0, lg = 0, lb = 0] = [r, g, b].map((u) =>
           u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4,
         );
         return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;

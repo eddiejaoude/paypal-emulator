@@ -205,6 +205,14 @@ export async function refreshSampleTimestamps(): Promise<number> {
   const offset = `+${(shiftMs / 1000).toFixed(3)} seconds`;
   const db = await getDb();
 
+  // Every column that moves is NAMED below, one list per table, and that is
+  // load-bearing for more than readability: `first_seen_at` (the ingest time
+  // the Activity badge counts, lib/activity-store.ts) is a column on
+  // synced_transactions, webhook_events and subscribers, and it must NOT
+  // move. It records when Studio learned about a row — which this re-base
+  // does not change — so shifting it would re-announce the whole seeded
+  // dataset as new activity on the first boot after a day away. Do not add
+  // it here, and do not replace these lists with "every TEXT column".
   const statements = [
     update(
       "synced_transactions",
@@ -374,7 +382,9 @@ function shiftIso(value: string, shiftMs: number): string {
   if (!match) return value;
   const shifted = Date.parse(value) + shiftMs;
   if (!Number.isFinite(shifted)) return value;
-  const [, , fraction = "", zone] = match;
+  // The zone group is not optional in ISO_INSTANT, so the default never
+  // fires; Z is the neutral value it would take if it ever did.
+  const [, , fraction = "", zone = "Z"] = match;
   // Rendered through UTC and then re-hung on the original zone: toISOString is
   // the one formatter that always agrees with what these writers store.
   const iso = new Date(
@@ -394,7 +404,7 @@ function fractionOf(iso: string, digits: number): string {
 /** `+02:00` / `-05:30` as milliseconds. */
 function zoneOffsetMs(zone: string): number {
   const sign = zone.startsWith("-") ? -1 : 1;
-  const [hours, minutes] = zone.slice(1).split(":").map(Number);
+  const [hours = 0, minutes = 0] = zone.slice(1).split(":").map(Number);
   return sign * (hours * 3_600_000 + minutes * 60_000);
 }
 

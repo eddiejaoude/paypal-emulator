@@ -100,7 +100,11 @@ import {
   parseSyncDays,
   type PaymentDataScope,
 } from "@/lib/dashboard-metrics";
-import { getPayPalToken } from "@/lib/paypal-api";
+import {
+  fetchPayPalBalances,
+  getPayPalToken,
+  type AccountBalance,
+} from "@/lib/paypal-api";
 import {
   hasCredentials,
   getEnvironment,
@@ -110,6 +114,7 @@ import {
   getMockPublicUrl,
   getUnverifiedForwardOverride,
   isOffline,
+  getApiBase,
   getMode,
 } from "@/lib/env";
 import { fmtCurrency } from "@/lib/format";
@@ -391,7 +396,10 @@ export async function getCustomer(email: string): Promise<Customer | null> {
     ...customerPayments.map((p) => p.createdAt),
     ...customerSubs.map((s) => s.createdAt),
   ];
-  const firstSeen = [...allDates].sort()[0];
+  // The guard above means at least one payment or subscription is here, so at
+  // least one date is too; no dates is the same "no such customer".
+  const [firstSeen] = allDates.sort();
+  if (firstSeen === undefined) return null;
 
   return {
     email,
@@ -751,6 +759,82 @@ export const getPaymentDataScope = cache(
     return { kind: mode === "offline" ? "samples" : "sync", days, at };
   },
 );
+
+// ─── Account balances ────────────────────────────────────────────────────────
+
+/**
+ * How long the Overview may reuse a balances answer. PayPal's own note is
+ * that "it takes a maximum of three hours for balances to appear", so a
+ * figure this endpoint returns is minutes old at best — while the dashboard
+ * re-renders on every webhook, every sync and every SSE nudge. A short cache
+ * turns that storm back into one call a minute per API base.
+ */
+const BALANCE_TTL_MS = 60_000;
+
+/** The Overview's balance card, or the reason it has nothing to show. */
+export interface BalanceCard {
+  balances: AccountBalance[];
+  /** When PayPal last refreshed the figures, per `last_refresh_time`. */
+  lastRefreshTime: string | null;
+  /** Set when the call failed — the card says so instead of showing zero. */
+  error: string | null;
+  /** True when the emulator answered, so the card can label it. */
+  offline: boolean;
+}
+
+const globalForBalances = globalThis as unknown as {
+  __studioBalanceCache?: { key: string; at: number; card: BalanceCard };
+};
+
+/**
+ * The account balances for the Overview (GET /v1/reporting/balances).
+ *
+ * Never throws: the Overview is the first page Studio shows, and an account
+ * whose app has no Transaction Search permission — or a sandbox that is
+ * simply down — must still get a dashboard. The failure becomes the card's
+ * message, which is where a 403 explains itself.
+ *
+ * `timeoutMs` is deliberately below the client's 15s default: this render
+ * blocks on it, and a balance nobody can fetch in four seconds is not worth
+ * the whole page waiting.
+ */
+export async function getBalanceCard(): Promise<BalanceCard> {
+  const [mode, apiBase] = await Promise.all([getMode(), getApiBase()]);
+  const cached = globalForBalances.__studioBalanceCache;
+  if (
+    cached &&
+    cached.key === apiBase &&
+    Date.now() - cached.at < BALANCE_TTL_MS
+  ) {
+    return cached.card;
+  }
+
+  let card: BalanceCard;
+  try {
+    const token = await getPayPalToken();
+    const answer = await fetchPayPalBalances(token, { timeoutMs: 4_000 });
+    card = {
+      balances: answer.balances,
+      lastRefreshTime: answer.lastRefreshTime,
+      error: null,
+      offline: mode === "offline",
+    };
+  } catch (err) {
+    card = {
+      balances: [],
+      lastRefreshTime: null,
+      error: err instanceof Error ? err.message : "Balances are unavailable.",
+      offline: mode === "offline",
+    };
+  }
+
+  globalForBalances.__studioBalanceCache = {
+    key: apiBase,
+    at: Date.now(),
+    card,
+  };
+  return card;
+}
 
 // ─── Payment timelines ───────────────────────────────────────────────────────
 

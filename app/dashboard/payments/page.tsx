@@ -1,6 +1,10 @@
 import { listPaymentsWithTimelinePage } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
-import { hasSyncedTransactions } from "@/lib/sync-store";
+import {
+  getPaymentAggregates,
+  getTransactionFilters,
+  hasSyncedTransactions,
+} from "@/lib/sync-store";
 import { PaymentsClient } from "@/components/dashboard/payments-client";
 
 import type { Metadata } from "next";
@@ -44,11 +48,17 @@ export default async function PaymentsPage({
     filters.from > filters.to
   );
 
-  const [{ payments, total }, offline, synced] = await Promise.all([
-    listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
-    isOffline(),
-    hasSyncedTransactions(),
-  ]);
+  const [{ payments, total }, offline, synced, syncFilters, aggregates] =
+    await Promise.all([
+      listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
+      isOffline(),
+      hasSyncedTransactions(),
+      getTransactionFilters(),
+      // The currency filter offers what the store has actually seen; the
+      // aggregate is already grouped by currency, so this is one read, not a
+      // second query invented for a dropdown.
+      getPaymentAggregates().catch(() => ({ revenue: [] })),
+    ]);
 
   // The upper clamp on ?page=. Only knowable after the count, so the page
   // above it is fetched (and comes back empty) rather than guessed at; what
@@ -71,6 +81,8 @@ export default async function PaymentsPage({
       // Static pre-sync sample rows (credentials set, never synced) aren't
       // real records anywhere — actions against them would just error.
       showActions={offline || synced}
+      syncFilters={syncFilters}
+      currencies={aggregates.revenue.map((entry) => entry.currency)}
     />
   );
 }

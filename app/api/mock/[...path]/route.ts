@@ -19,6 +19,8 @@ import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
+import { chaosFailure, getChaosSettings } from "@/lib/emulator/chaos";
+import { sleep } from "@/lib/emulator/failures";
 import type { DisputeDocument } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -151,9 +153,18 @@ const FORM_ENCODED_PATHS = new Set(["v1/oauth2/token"]);
 const MULTIPART_DISPUTE_ACTION =
   /^v1\/customer\/disputes\/[^/]+\/(provide-evidence|send-message|make-offer|accept-offer|escalate)$/;
 
+/**
+ * A Content-Type header's media type: parameters dropped, lower-cased. Split
+ * always yields a head for any input, and `?? ""` is the absent header the
+ * three predicates below already treat as "no type".
+ */
+function mediaType(value: string | null): string {
+  return (value ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
 /** True for `multipart/form-data` and PayPal's `multipart/related` alias. */
 function isMultipartContentType(value: string | null): boolean {
-  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  const type = mediaType(value);
   return (
     type === "multipart/form-data" ||
     type === "multipart/related" ||
@@ -163,7 +174,7 @@ function isMultipartContentType(value: string | null): boolean {
 
 /** True for `application/json` and its `+json` suffixes, parameters ignored. */
 function isJsonContentType(value: string | null): boolean {
-  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  const type = mediaType(value);
   return type === "application/json" || type.endsWith("+json");
 }
 
@@ -206,10 +217,7 @@ function refuseContentType(req: Request, path: string): NextResponse | null {
 
 /** True for `application/x-www-form-urlencoded`, parameters ignored. */
 function isFormContentType(value: string | null): boolean {
-  return (
-    (value ?? "").split(";")[0].trim().toLowerCase() ===
-    "application/x-www-form-urlencoded"
-  );
+  return mediaType(value) === "application/x-www-form-urlencoded";
 }
 
 /**
@@ -415,6 +423,28 @@ async function handle(req: Request): Promise<Response> {
 
   const segments = segmentsFrom(req);
   const path = segments.join("/");
+
+  // Global chaos — the developer's own "make PayPal awful" switch, applied to
+  // EVERY emulated API call before the router sees it, so a flow breaks
+  // wherever it is weakest rather than only where a magic amount was planted.
+  //
+  // The one exemption is the OAuth token exchange: it is auth infrastructure
+  // on a different host from the API (api-m vs the token endpoint), not the
+  // call under test, and throttling it would just stop the developer getting
+  // a token to make the call they actually wanted to watch fail.
+  //
+  // Deliberately after the offline gate (chaos must never shape a real
+  // PayPal answer) and before idempotency: a chaos 429 is transient, so a
+  // retry with the same PayPal-Request-Id has to re-execute, exactly like the
+  // .29 amount. See lib/chaos.ts.
+  if (path !== "v1/oauth2/token") {
+    const chaos = await getChaosSettings();
+    if (chaos.latencyMs > 0) await sleep(chaos.latencyMs);
+    const injected = chaosFailure(chaos);
+    if (injected) {
+      return respond(injected.status, injected.body, injected.headers);
+    }
+  }
 
   const mediaType = refuseContentType(req, path);
   if (mediaType) return mediaType;

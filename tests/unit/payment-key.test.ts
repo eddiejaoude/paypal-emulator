@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import { at } from "../support/at";
 
 import {
   orderRowKey,
@@ -222,8 +223,8 @@ describe("withRowKeys — the exact-duplicate pass sees every mapped field", () 
     (_label, first, second) => {
       const keyed = withRowKeys([row(first), row(second)]);
       expect(keyed).toHaveLength(2);
-      expect(keyed[0].id).toMatch(KEY_SHAPE);
-      expect(keyed[1].id).toBe(`${keyed[0].id}~2`);
+      expect(at(keyed, 0).id).toMatch(KEY_SHAPE);
+      expect(at(keyed, 1).id).toBe(`${at(keyed, 0).id}~2`);
     },
   );
 
@@ -249,9 +250,11 @@ describe("withRowKeys — the exact-duplicate pass sees every mapped field", () 
     (_label, first, second) => {
       const keyed = withRowKeys([row(first), row(second)]);
       expect(keyed).toHaveLength(2);
-      expect(keyed[0].id.split("~")[2]).not.toBe(keyed[1].id.split("~")[2]);
-      expect(keyed[0].id).not.toMatch(/~\d+$/);
-      expect(keyed[1].id).not.toMatch(/~\d+$/);
+      expect(at(keyed, 0).id.split("~")[2]).not.toBe(
+        at(keyed, 1).id.split("~")[2],
+      );
+      expect(at(keyed, 0).id).not.toMatch(/~\d+$/);
+      expect(at(keyed, 1).id).not.toMatch(/~\d+$/);
     },
   );
 

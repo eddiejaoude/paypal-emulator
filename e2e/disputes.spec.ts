@@ -2,6 +2,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, capturedOrder } from "./support/api";
 import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * Disputes: the .79 self-disputing capture, the Customer Disputes v1
@@ -115,8 +116,10 @@ test.describe("Disputes API", () => {
     // documents for adjudicate (the emulator used to answer 204).
     expect(adjudicate.status()).toBe(200);
     expect(
-      ((await adjudicate.json()) as { links: Array<{ rel: string }> }).links[0]
-        .rel,
+      at(
+        ((await adjudicate.json()) as { links: Array<{ rel: string }> }).links,
+        0,
+      ).rel,
     ).toBe("self");
 
     const detail = await request.get(

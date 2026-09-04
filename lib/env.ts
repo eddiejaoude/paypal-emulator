@@ -3,6 +3,7 @@ import "server-only";
 import type { PayPalEnvironment } from "@/types";
 import { resolveDbEnv } from "@/lib/state-store";
 import { isLiveEnv, rawEnvironment } from "@/lib/env-flags";
+import { maskClientId } from "@/lib/credential-profiles";
 export { forcedOfflineByEnv, hasCredentials } from "@/lib/env-flags";
 import { isLocalOrigin } from "@/lib/request-origin";
 import {
@@ -250,11 +251,13 @@ export async function assertLiveMutationAllowed(method: string): Promise<void> {
   );
 }
 
-/** Returns a masked version of the client ID for display. */
+/**
+ * Returns a masked version of the `.env.local` client ID for display. The
+ * masking itself lives in lib/credential-profiles.ts, so a profile's client
+ * id and the environment's are shown the same way on the same card.
+ */
 export function getMaskedClientId(): string {
-  const id = process.env.PAYPAL_CLIENT_ID ?? "";
-  if (id.length < 8) return "••••••••";
-  return `${id.slice(0, 6)}••••••••${id.slice(-4)}`;
+  return maskClientId(process.env.PAYPAL_CLIENT_ID ?? "");
 }
 
 /** Returns whether the secret is set — never exposes any characters. */

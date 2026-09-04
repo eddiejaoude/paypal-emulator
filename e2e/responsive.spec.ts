@@ -121,7 +121,8 @@ test.describe("Dashboard on a phone", () => {
     // Tab from the last focusable inside the panel cycles back to the first.
     await drawer(page).evaluate((panel, selector) => {
       const focusables = panel.querySelectorAll<HTMLElement>(selector);
-      focusables[focusables.length - 1].focus();
+      // Runs in the page, so no helper import is available here.
+      focusables[focusables.length - 1]?.focus();
     }, FOCUSABLES);
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
@@ -129,7 +130,7 @@ test.describe("Dashboard on a phone", () => {
     // …and Shift+Tab off the first wraps to the last.
     const lastLabel = await drawer(page).evaluate((panel, selector) => {
       const focusables = panel.querySelectorAll<HTMLElement>(selector);
-      return focusables[focusables.length - 1].textContent?.trim() ?? "";
+      return focusables[focusables.length - 1]?.textContent?.trim() ?? "";
     }, FOCUSABLES);
     await close.focus();
     await page.keyboard.press("Shift+Tab");

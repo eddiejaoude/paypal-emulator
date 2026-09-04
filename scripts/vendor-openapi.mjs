@@ -179,11 +179,39 @@ const SLICES = [
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
+      ["patch", "/v1/notifications/webhooks/{webhook_id}"],
       ["delete", "/v1/notifications/webhooks/{webhook_id}"],
       ["get", "/v1/notifications/webhooks-events/{event_id}"],
       ["post", "/v1/notifications/webhooks-events/{event_id}/resend"],
       ["post", "/v1/notifications/verify-webhook-signature"],
     ],
+  },
+  {
+    file: "vault_payment_tokens_v3.json",
+    out: "vault_payment_tokens_v3",
+    // Nothing relaxed. The vault's id rules describe ids PayPal minted
+    // (`customer_4029352051`, `5C991763VB2781612`) and, unlike the
+    // Subscriptions and Webhooks ones, they are wide enough for the readable
+    // ids the emulator mints: `^[0-9a-zA-Z_-]+$` allows the hyphen every
+    // Studio id carries, and the customer id's 22-character ceiling is
+    // exactly what lib/emulator/handlers/vault.ts mints within.
+    operations: [
+      ["post", "/v3/vault/setup-tokens"],
+      ["get", "/v3/vault/setup-tokens/{id}"],
+      ["post", "/v3/vault/payment-tokens"],
+      ["get", "/v3/vault/payment-tokens"],
+      ["get", "/v3/vault/payment-tokens/{id}"],
+      ["delete", "/v3/vault/payment-tokens/{id}"],
+    ],
+  },
+  {
+    file: "reporting_transactions_v1.json",
+    out: "reporting_transactions_v1",
+    // Balances only. The transaction SEARCH is not emulated — offline there
+    // is no reporting pipeline behind it, and Studio's payments come from the
+    // emulator's own Orders v2 captures rather than from a report about them
+    // (lib/emulator/handlers/reporting.ts says so at greater length).
+    operations: [["get", "/v1/reporting/balances"]],
   },
 ];
 

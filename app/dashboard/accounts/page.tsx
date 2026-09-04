@@ -1,5 +1,7 @@
 import { getEnvironment } from "@/lib/env";
 import { IconExternal } from "@/components/ui/icons";
+import Link from "next/link";
+import { REJECTION_TRIGGERS, TEST_CARDS } from "@/lib/test-cards";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -130,6 +132,119 @@ export default async function AccountsPage() {
             </div>
             <IconExternal />
           </a>
+        </div>
+      </section>
+
+      {/* Test cards — the numbers the emulator answers like sandbox does */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+          Test cards
+        </h2>
+        <p className="mb-3 text-xs text-zinc-400">
+          Studio&apos;s emulator answers these numbers the way sandbox does, so
+          a card integration is testable offline: pass one as{" "}
+          <code className="font-mono text-[10px]">payment_source.card</code> on{" "}
+          <Link href="/dashboard/sandbox">Test Lab</Link> &rarr; Orders, or in
+          your own create-order call. Use a future expiry and any 3-digit CVV.
+          The <Link href="/docs/vault">vault and card flows</Link> page walks
+          the whole path.
+        </p>
+        <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
+          <table className="w-full min-w-[36rem] text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  Number
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  Brand
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  Scenario
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  What the emulator answers
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800">
+              {TEST_CARDS.map((card) => (
+                <tr
+                  key={card.number}
+                  className="transition-colors hover:bg-zinc-800/40"
+                >
+                  <td className="px-5 py-3 font-mono text-xs text-zinc-300">
+                    {card.number}
+                  </td>
+                  <td className="px-5 py-3 text-xs text-zinc-400">
+                    {card.brand}
+                  </td>
+                  <td className="px-5 py-3 text-xs text-zinc-400">
+                    {card.scenario}
+                  </td>
+                  <td className="px-5 py-3 text-xs text-zinc-400">
+                    {card.threeDSecure
+                      ? `${card.threeDSecure.challenge ? "payer-action link, then " : ""}liability_shift ${card.threeDSecure.liabilityShift}` +
+                        (card.threeDSecure.authenticationStatus
+                          ? ` · authentication_status ${card.threeDSecure.authenticationStatus}`
+                          : "") +
+                        ` · enrollment_status ${card.threeDSecure.enrollmentStatus}`
+                      : "COMPLETED capture in the create call"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Rejection triggers */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+          Rejection triggers
+        </h2>
+        <p className="mb-3 text-xs text-zinc-400">
+          Put one of these in the card&apos;s{" "}
+          <code className="font-mono text-[10px]">name</code> (or its first
+          billing address line) and the processor refuses the payment: the order
+          still reads <span className="font-mono">COMPLETED</span> while the
+          capture reads <span className="font-mono">DECLINED</span> and carries
+          the response code below. Values are case-sensitive.
+        </p>
+        <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
+          <table className="w-full min-w-[30rem] text-sm">
+            <thead>
+              <tr className="border-b border-zinc-800">
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  Trigger
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  response_code
+                </th>
+                <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                  Meaning
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800">
+              {REJECTION_TRIGGERS.map((trigger) => (
+                <tr
+                  key={trigger.trigger}
+                  className="transition-colors hover:bg-zinc-800/40"
+                >
+                  <td className="px-5 py-3 font-mono text-xs text-zinc-300">
+                    {trigger.trigger}
+                  </td>
+                  <td className="px-5 py-3 font-mono text-xs text-zinc-400">
+                    {trigger.responseCode}
+                  </td>
+                  <td className="px-5 py-3 text-xs text-zinc-400">
+                    {trigger.description}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 

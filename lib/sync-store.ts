@@ -17,6 +17,8 @@ import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
 import { parseSubscriptionStatus } from "./subscription-status";
+import { parseTransactionFilters } from "./transaction-filters";
+import type { TransactionSearchFilters } from "./transaction-filters";
 import { isOrder, isPaymentTransaction, orderIntent } from "@/types";
 import type {
   Order,
@@ -159,6 +161,53 @@ export {
   type DataSource,
 } from "./state-store";
 
+// …and imported for this module's own use: the transaction filters below are
+// stored through the same two functions.
+import { getConfig, setConfig } from "./state-store";
+
+/**
+ * The state-store keys the three PayPal-side Transaction Search filters
+ * persist under. Shared, like the sync window: they describe what to ask
+ * PayPal for, not what any one environment's database holds.
+ */
+const TRANSACTION_FILTER_KEYS = {
+  status: "sync_txn_status",
+  type: "sync_txn_type",
+  currency: "sync_txn_currency",
+} as const;
+
+/**
+ * The filters the next transaction sync will send, normalised through the
+ * same parser the form uses (lib/transaction-filters.ts): a value stored
+ * before a rule tightened is dropped here rather than forwarded to PayPal to
+ * be answered with a 400.
+ */
+export async function getTransactionFilters(): Promise<TransactionSearchFilters> {
+  const [status, type, currency] = await Promise.all([
+    getConfig(TRANSACTION_FILTER_KEYS.status, ""),
+    getConfig(TRANSACTION_FILTER_KEYS.type, ""),
+    getConfig(TRANSACTION_FILTER_KEYS.currency, ""),
+  ]);
+  return parseTransactionFilters({ status, type, currency });
+}
+
+/**
+ * Persist the transaction filters. Normalised on the way in as well as on the
+ * way out, and an unset filter is stored as the empty string rather than
+ * deleted — `getConfig` has no delete, and "" is what "unfiltered" reads as.
+ */
+export async function setTransactionFilters(
+  filters: TransactionSearchFilters,
+): Promise<TransactionSearchFilters> {
+  const clean = parseTransactionFilters(filters);
+  await Promise.all([
+    setConfig(TRANSACTION_FILTER_KEYS.status, clean.status ?? ""),
+    setConfig(TRANSACTION_FILTER_KEYS.type, clean.type ?? ""),
+    setConfig(TRANSACTION_FILTER_KEYS.currency, clean.currency ?? ""),
+  ]);
+  return clean;
+}
+
 // ─── Payments (Orders v2 orders + Transaction Search rows) ───────────────────
 //
 // One table holds both models; `kind` says which (see types/index.ts). Reads
@@ -170,7 +219,8 @@ export async function hasSyncedTransactions(): Promise<boolean> {
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'transactions' LIMIT 1`,
   );
-  return result.rows.length > 0 && result.rows[0].last_synced !== null;
+  const [row] = result.rows;
+  return row !== undefined && row.last_synced !== null;
 }
 
 /**
@@ -183,25 +233,50 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  * what lets a row's status advance without moving it: a re-sync rewrites the
  * same row_key and updates the row in place.
  *
- * INSERT OR REPLACE is deliberate for both writers: insertPayment upserts by
- * design, and inside replacePayments a repeated row_key keeps the last copy
- * instead of aborting the whole sync on the UNIQUE constraint. withRowKeys()
- * has already reconciled a response before it gets here — exact repeats
- * dropped, rows that still share an identity numbered apart — so a repeat at
- * this level means the caller handed us the same row twice.
+ * Upserting is deliberate for both writers: insertPayment upserts by design,
+ * and inside replacePayments a repeated row_key keeps the last copy instead
+ * of aborting the whole sync on the UNIQUE constraint. withRowKeys() has
+ * already reconciled a response before it gets here — exact repeats dropped,
+ * rows that still share an identity numbered apart — so a repeat at this
+ * level means the caller handed us the same row twice.
+ *
+ * `firstSeenAt` is the row's INGEST time and is written once: the conflict
+ * clause leaves it alone, so a re-sync that advances a payment's status does
+ * not re-announce it as new activity. replacePayments empties the table
+ * first, so it reads the stored values and hands each row its own back.
  */
-function paymentInsert(payment: PaymentRecord): {
+function paymentInsert(
+  payment: PaymentRecord,
+  firstSeenAt: string = new Date().toISOString(),
+): {
   sql: string;
   args: (string | number | null)[];
 } {
   const transaction = isPaymentTransaction(payment) ? payment : null;
   return {
-    sql: `INSERT OR REPLACE INTO synced_transactions
+    sql: `INSERT INTO synced_transactions
             (row_key, transaction_id, kind, event_code, status, amount,
              currency, fee, paypal_reference_id, paypal_reference_id_type,
              refunded_amount, customer, customer_name, created_at, updated_at,
-             intent, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             intent, raw, first_seen_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(row_key) DO UPDATE SET
+            transaction_id           = excluded.transaction_id,
+            kind                     = excluded.kind,
+            event_code               = excluded.event_code,
+            status                   = excluded.status,
+            amount                   = excluded.amount,
+            currency                 = excluded.currency,
+            fee                      = excluded.fee,
+            paypal_reference_id      = excluded.paypal_reference_id,
+            paypal_reference_id_type = excluded.paypal_reference_id_type,
+            refunded_amount          = excluded.refunded_amount,
+            customer                 = excluded.customer,
+            customer_name            = excluded.customer_name,
+            created_at               = excluded.created_at,
+            updated_at               = excluded.updated_at,
+            intent                   = excluded.intent,
+            raw                      = excluded.raw`,
     args: [
       // An order's row key is its Orders v2 id; a reporting row's was minted
       // by withRowKey() at the mapping boundary and travels in `id`.
@@ -229,6 +304,7 @@ function paymentInsert(payment: PaymentRecord): {
       // NULL for reporting rows — Transaction Search reports no intent.
       orderIntent(payment) ?? null,
       JSON.stringify(payment),
+      firstSeenAt,
     ],
   };
 }
@@ -254,22 +330,40 @@ function paymentRowKey(payment: PaymentRecord): string {
  * what it had written. Read before the swap, keys only — the table is about
  * to be rewritten in full anyway, so this costs one index scan on a write
  * path and nothing at all on a read path.
+ *
+ * That same read carries `first_seen_at` forward. A row this call rewrites
+ * is a row Studio already had, and DELETE-then-INSERT would otherwise stamp
+ * the whole table as ingested now — which is exactly what the offline seed
+ * does on every "Reload samples", and what the Activity badge would then
+ * report as a dozen new items.
  */
 export async function replacePayments(
   payments: PaymentRecord[],
 ): Promise<{ removed: number }> {
   const db = await getDb();
-  const existing = await db.execute(`SELECT row_key FROM synced_transactions`);
+  const existing = await db.execute(
+    `SELECT row_key, first_seen_at FROM synced_transactions`,
+  );
   const incoming = new Set(payments.map(paymentRowKey));
+  // Dynamic keys, built per call from whatever is stored.
+  const firstSeenAt = new Map<string, string>();
   let removed = 0;
   for (const row of existing.rows) {
-    if (!incoming.has(String(row.row_key))) removed += 1;
+    const key = String(row.row_key);
+    if (!incoming.has(key)) removed += 1;
+    if (row.first_seen_at) firstSeenAt.set(key, String(row.first_seen_at));
   }
 
   // One batch = one transaction: readers never see a half-replaced table,
   // and a mid-sync failure rolls back to the previous dataset.
+  const now = new Date().toISOString();
   await db.batch(
-    [`DELETE FROM synced_transactions`, ...payments.map(paymentInsert)],
+    [
+      `DELETE FROM synced_transactions`,
+      ...payments.map((payment) =>
+        paymentInsert(payment, firstSeenAt.get(paymentRowKey(payment)) ?? now),
+      ),
+    ],
     "write",
   );
   return { removed };
@@ -598,8 +692,9 @@ export async function getPaymentById(
           WHERE transaction_id = ? LIMIT 2`,
     args: [id],
   });
-  return byTransactionId.rows.length === 1
-    ? rowToPayment(byTransactionId.rows[0])
+  const [unique] = byTransactionId.rows;
+  return byTransactionId.rows.length === 1 && unique
+    ? rowToPayment(unique)
     : null;
 }
 
@@ -704,7 +799,8 @@ export async function hasSyncedPlans(): Promise<boolean> {
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'plans' LIMIT 1`,
   );
-  return result.rows.length > 0 && result.rows[0].last_synced !== null;
+  const [row] = result.rows;
+  return row !== undefined && row.last_synced !== null;
 }
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
@@ -918,7 +1014,8 @@ export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'webhook_endpoints' LIMIT 1`,
   );
-  return result.rows.length > 0 && result.rows[0].last_synced !== null;
+  const [row] = result.rows;
+  return row !== undefined && row.last_synced !== null;
 }
 
 export async function replaceWebhookEndpoints(
@@ -1118,14 +1215,36 @@ export async function countActiveSubscribersByPlan(): Promise<
   return counts;
 }
 
-/** One INSERT OR REPLACE for a subscriber, shared by both writers. */
+/**
+ * One upsert for a subscriber, shared by both writers.
+ *
+ * `ON CONFLICT … DO UPDATE`, not INSERT OR REPLACE: this row is rewritten on
+ * every lifecycle change (a suspend, a cancel, a renewal), and replace is
+ * delete-and-reinsert — which would re-stamp `first_seen_at` and make a
+ * status change read as a brand-new subscriber in the activity feed's
+ * unseen count. Every column except the id and the ingest time is refreshed.
+ */
 function subscriberUpsert(sub: Subscriber) {
   return {
-    sql: `INSERT OR REPLACE INTO subscribers
+    sql: `INSERT INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
              amount, currency, trial_ends_at, status_reason,
-             outstanding_balance, overrides, created_at, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             outstanding_balance, overrides, created_at, raw, first_seen_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            plan_id             = excluded.plan_id,
+            plan_name           = excluded.plan_name,
+            email               = excluded.email,
+            status              = excluded.status,
+            next_billing_date   = excluded.next_billing_date,
+            amount              = excluded.amount,
+            currency            = excluded.currency,
+            trial_ends_at       = excluded.trial_ends_at,
+            status_reason       = excluded.status_reason,
+            outstanding_balance = excluded.outstanding_balance,
+            overrides           = excluded.overrides,
+            created_at          = excluded.created_at,
+            raw                 = excluded.raw`,
     args: [
       sub.id,
       sub.planId,
@@ -1141,6 +1260,8 @@ function subscriberUpsert(sub: Subscriber) {
       JSON.stringify(sub.overrides ?? {}),
       sub.createdAt,
       JSON.stringify(sub),
+      // Ingest time, written once — the SET list above never touches it.
+      new Date().toISOString(),
     ],
   };
 }
@@ -1470,8 +1591,8 @@ export async function getSyncRunTotals(): Promise<{
  * Reset the CURRENT environment's data — one transaction wiping every table its
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
- * disputes, and recorded API requests. Backs the Settings "Reset all data"
- * button.
+ * disputes, shipment trackers, saved payment methods, and recorded API
+ * requests. Backs the Settings "Reset all data" button.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
@@ -1494,6 +1615,7 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM disputes`,
       `DELETE FROM dispute_activity`,
       `DELETE FROM order_trackers`,
+      `DELETE FROM vault_tokens`,
       `DELETE FROM api_logs`,
     ],
     "write",

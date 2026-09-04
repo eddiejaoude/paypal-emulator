@@ -16,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { isOrder, paypalIdFor } from "@/types";
+import { getVaultTokensForEmail } from "@/lib/vault-store";
+import { DeleteSavedMethod } from "@/components/dashboard/saved-methods";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -50,9 +52,14 @@ const KIND_PILL: Record<CustomerTimelineEvent["kind"], string> = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function getInitials(email: string): string {
-  const name = email.split("@")[0];
+  const name = email.split("@")[0] ?? email;
   const parts = name.split(/[._-]/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  // Two parts is what "at least two" meant, and filter(Boolean) leaves
+  // only non-empty ones — so both heads are there to read.
+  const [first, second] = parts;
+  if (first && second) {
+    return (first.charAt(0) + second.charAt(0)).toUpperCase();
+  }
   return name.slice(0, 2).toUpperCase();
 }
 
@@ -92,6 +99,9 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   }
 
   const timeline = await getCustomerTimeline(customer);
+  // Saved payment methods are keyed by the buyer's email, like every other
+  // record this page groups (lib/vault-store.ts).
+  const savedMethods = await getVaultTokensForEmail(email);
 
   const activeSubscriptions = customer.subscriptions.filter(
     (s) => s.status === "ACTIVE",
@@ -422,6 +432,107 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                 </span>
               </p>
             )}
+          </div>
+        </div>
+      </section>
+
+      {/* Saved payment methods (Payment Method Tokens v3) */}
+      <section>
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+          Saved payment methods
+        </h2>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[36rem] text-sm">
+              <thead>
+                <tr className="border-b border-zinc-800">
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                    Token ID
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                    Method
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                    Saved
+                  </th>
+                  <th className="px-5 py-3.5 text-left font-medium text-zinc-400">
+                    Source
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-medium text-zinc-400">
+                    Action
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {savedMethods.length === 0 && (
+                  <EmptyRow
+                    colSpan={5}
+                    message="No saved payment methods for this customer yet."
+                  />
+                )}
+                {savedMethods.map((method) => (
+                  <tr
+                    key={method.id}
+                    className="transition-colors hover:bg-zinc-800/40"
+                  >
+                    <td className="px-5 py-4 font-mono text-xs text-zinc-300">
+                      {method.id}
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-300">
+                      {method.sourceType === "CARD"
+                        ? `${method.cardBrand ?? "Card"} ···· ${method.cardLastDigits ?? "????"}`
+                        : `PayPal wallet${method.usageType ? ` · ${method.usageType}` : ""}`}
+                      {method.cardExpiry && (
+                        <span className="ml-2 font-mono text-[10px] text-zinc-400">
+                          exp {method.cardExpiry}
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      className="px-5 py-4 text-xs text-zinc-400"
+                      title={fmtDateTimeMedium(method.createdAt)}
+                    >
+                      {fmtDate(method.createdAt)}
+                    </td>
+                    <td className="px-5 py-4 text-xs text-zinc-400">
+                      {method.orderId ? (
+                        <Link
+                          href={`/dashboard/payments/${encodeURIComponent(method.orderId)}`}
+                          className="font-mono text-xs hover:text-blue-400 transition-colors"
+                          title="Vaulted by this order's capture (store_in_vault: ON_SUCCESS)"
+                        >
+                          {method.orderId}
+                        </Link>
+                      ) : (
+                        <span title="Saved with the Payment Method Tokens API, without a purchase">
+                          Vault API
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <DeleteSavedMethod
+                        tokenId={method.id}
+                        label={
+                          method.sourceType === "CARD"
+                            ? `${method.cardBrand ?? "card"} ···· ${method.cardLastDigits ?? ""}`.trim()
+                            : "PayPal wallet"
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-zinc-800 px-5 py-3">
+            <p className="text-xs text-zinc-400">
+              {savedMethods.length} saved method
+              {savedMethods.length !== 1 ? "s" : ""} · charge one with{" "}
+              <code className="font-mono text-[10px] text-zinc-400">
+                payment_source.card.vault_id
+              </code>{" "}
+              — see <Link href="/docs/vault">the vault docs</Link>
+            </p>
           </div>
         </div>
       </section>

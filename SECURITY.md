@@ -37,12 +37,21 @@ machine, by mode" below. Understanding both helps you judge what matters:
   machine except in requests to PayPal's API.
 - **Recorded traffic is redacted before it is stored.** Everything the
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
-  `redactForStorage()` (`lib/api-log-store.ts`) first: Authorization values,
+  `redactForStorage()` (`lib/redact.ts`) first: Authorization values,
   a minted `access_token`/`refresh_token`/`id_token`, a `client_secret` or
   `password`, and a raw card number or CVV are replaced with `••••••••` in
   both bodies. What survives is what makes the log useful — status, latency,
   `expires_in`, `scope`, PayPal's `debug_id`. Copy-as-curl reproduces the
   masked body, so a pasted command can never carry a real secret.
+- **Exports run the same gate a second time.** The HAR (`lib/har.ts`) and
+  Postman (`lib/postman.ts`) downloads on the API Requests page are built
+  from the stored rows and put every body through `redactForStorage()`
+  again — it is idempotent, so re-running it cannot disagree with what was
+  stored — and rewrite every `Authorization` header to its scheme plus
+  `••••••••` (Postman substitutes the `{{PAYPAL_ACCESS_TOKEN}}` variable, so
+  an imported request is runnable once YOU supply the token). Unit tests
+  plant a real-looking bearer token and client secret in a recorded exchange
+  and assert neither survives into either export.
 - **The diagnostic bundle is allow-listed, and you approve it before it
   exists as a file.** Settings → **Diagnostic bundle** exports Studio's
   version and mode, a `true`/`false` presence flag per environment variable

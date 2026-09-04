@@ -1,3 +1,4 @@
+import type { APIResponse } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import {
   MOCK,
@@ -5,7 +6,9 @@ import {
   authed,
   capture,
   createOrder,
+  mockResponse,
 } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * Magic-amount failure simulation and PayPal-Request-Id idempotency — the
@@ -25,7 +28,7 @@ test.describe("Failure simulation — magic amounts", () => {
       details: Array<{ issue: string }>;
     };
     expect(body.name).toBe("UNPROCESSABLE_ENTITY");
-    expect(body.details[0].issue).toBe("INSTRUMENT_DECLINED");
+    expect(at(body.details, 0).issue).toBe("INSTRUMENT_DECLINED");
 
     // Deterministic: a blind retry declines again — the recovery is a
     // restarted approval flow / new order, not hammering capture.
@@ -45,7 +48,9 @@ test.describe("Failure simulation — magic amounts", () => {
         payments: { captures: Array<{ status: string }> };
       }>;
     };
-    expect(body.purchase_units[0].payments.captures[0].status).toBe("DECLINED");
+    expect(at(at(body.purchase_units, 0).payments.captures, 0).status).toBe(
+      "DECLINED",
+    );
   });
 
   test(".29 rate-limits the first capture attempt, then the retry succeeds", async ({
@@ -183,5 +188,129 @@ test.describe("PayPal-Request-Id idempotency", () => {
     });
     expect(rlRetry.status()).toBe(201);
     expect(rlRetry.headers()["x-studio-idempotent-replay"]).toBeUndefined();
+  });
+});
+
+/**
+ * PayPal's own negative-testing switch. The claim under test is PARITY: the
+ * header produces the identical response a magic amount produces, so the
+ * unhappy path proven offline is the one the sandbox will reproduce.
+ *
+ * https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/
+ */
+test.describe("PayPal-Mock-Response header", () => {
+  /** Everything but `debug_id`, which is minted per response. */
+  async function envelope(res: APIResponse) {
+    const { debug_id: _minted, ...body } = (await res.json()) as Record<
+      string,
+      unknown
+    >;
+    return { status: res.status(), body };
+  }
+
+  const PARITY: Array<[code: string, amount: string]> = [
+    ["INSTRUMENT_DECLINED", "10.19"],
+    ["RATE_LIMIT_REACHED", "10.29"],
+    ["INTERNAL_SERVER_ERROR", "10.59"],
+  ];
+
+  for (const [code, amount] of PARITY) {
+    test(`${code} answers exactly what an amount ending ${amount.slice(-3)} answers`, async ({
+      request,
+    }) => {
+      // The magic-amount path: a plain capture of an order priced to fail.
+      const magicId = await approvedOrder(request, { amount });
+      const viaAmount = await capture(request, magicId);
+
+      // The header path: an ordinary order, captured with PayPal's header.
+      const plainId = await approvedOrder(request, { amount: "10.42" });
+      const viaHeader = await capture(request, plainId, { mockCode: code });
+
+      expect(await envelope(viaHeader)).toEqual(await envelope(viaAmount));
+      expect(viaHeader.headers()["retry-after"]).toBe(
+        viaAmount.headers()["retry-after"],
+      );
+    });
+  }
+
+  test("returns a documented code the emulator has no scenario for", async ({
+    request,
+  }) => {
+    const orderId = await approvedOrder(request);
+    const res = await capture(request, orderId, {
+      mockCode: "DUPLICATE_INVOICE_ID",
+    });
+
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as {
+      name: string;
+      details: Array<{ issue: string; description: string }>;
+    };
+    expect(body.name).toBe("UNPROCESSABLE_ENTITY");
+    expect(at(body.details, 0).issue).toBe("DUPLICATE_INVOICE_ID");
+    expect(at(body.details, 0).description).toContain("Duplicate Invoice ID");
+
+    // An error response, not a state change: the order is still capturable.
+    expect((await capture(request, orderId)).status()).toBe(201);
+  });
+
+  test("wins over the magic amount when a request carries both", async ({
+    request,
+  }) => {
+    // .19 always declines; the header asks for a different failure entirely.
+    const orderId = await approvedOrder(request, { amount: "10.19" });
+    const res = await capture(request, orderId, {
+      mockCode: "PAYER_CANNOT_PAY",
+    });
+
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as { details: Array<{ issue: string }> };
+    expect(at(body.details, 0).issue).toBe("PAYER_CANNOT_PAY");
+  });
+
+  test("ignores a code PayPal does not document for the endpoint", async ({
+    request,
+  }) => {
+    // ORDER_ALREADY_AUTHORIZED is an authorize failure, not a capture one.
+    const orderId = await approvedOrder(request);
+    const res = await capture(request, orderId, {
+      mockCode: "ORDER_ALREADY_AUTHORIZED",
+    });
+    expect(res.status()).toBe(201);
+  });
+
+  test("simulates a create failure before any order exists", async ({
+    request,
+  }) => {
+    const res = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: {
+        ...(await authed(request)),
+        ...mockResponse("PAYEE_ACCOUNT_RESTRICTED"),
+      },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "12.00" } }],
+      },
+    });
+
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as { details: Array<{ issue: string }> };
+    expect(at(body.details, 0).issue).toBe("PAYEE_ACCOUNT_RESTRICTED");
+  });
+
+  test("is ignored when it is not the JSON object PayPal specifies", async ({
+    request,
+  }) => {
+    const orderId = await approvedOrder(request);
+    const res = await request.post(
+      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
+      {
+        headers: {
+          ...(await authed(request)),
+          "PayPal-Mock-Response": "INSTRUMENT_DECLINED",
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
   });
 });

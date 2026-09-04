@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buttonClass } from "@/components/ui/button";
+import { at } from "../support/at";
 
 const ROOT = join(__dirname, "..", "..");
 
@@ -9,7 +10,7 @@ const ROOT = join(__dirname, "..", "..");
 function variantsOf(file: string): string[] {
   const source = readFileSync(join(ROOT, file), "utf8");
   return [...source.matchAll(/<Button(?:Link)?[\s\S]*?variant="(\w+)"/g)].map(
-    (m) => m[1],
+    (m) => at(m, 1),
   );
 }
 

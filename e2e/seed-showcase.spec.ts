@@ -10,6 +10,7 @@ import {
   SAMPLE_PLAN_NAMES,
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * The seeded dataset must let a first-run user SEE every feature: every
@@ -84,7 +85,7 @@ test.describe("Seeded showcase data", () => {
     const body = (await capture.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(body.details[0].issue).toBe("INSTRUMENT_DECLINED");
+    expect(at(body.details, 0).issue).toBe("INSTRUMENT_DECLINED");
   });
 
   test("all three dispute outcomes are represented", async ({ page }) => {

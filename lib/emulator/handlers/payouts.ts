@@ -33,6 +33,7 @@ import {
 import { fireWebhook } from "@/lib/emulator/events";
 import {
   failureScenarioFor,
+  scenarioFailure,
   shouldFailOnce,
   sleep,
   SLOW_RESPONSE_MS,
@@ -61,9 +62,7 @@ import {
   payoutFee,
   payoutItemWireInput,
   randomId,
-  rateLimited,
   selfLink,
-  serverError,
   unprocessable,
   type EmulatorResponse,
   type Json,
@@ -75,11 +74,17 @@ import type { PayoutBatch, PayoutItem, PayoutItemStatus } from "@/types";
 const RECIPIENT_TYPES = ["EMAIL", "PHONE", "PAYPAL_ID"] as const;
 
 /**
+ * Every status an item can REACH — PENDING is where it starts, so it is not
+ * an outcome. Naming the set is what makes the tables below total.
+ */
+export type PayoutItemOutcome = Exclude<PayoutItemStatus, "PENDING">;
+
+/**
  * The item outcome an amount selects, or null for the plain success path.
  * Exported because the batch time-travel (app/actions/payout.ts) resolves the
  * items and has to reach the same verdict this module documents.
  */
-export function payoutItemOutcomeFor(amount: number): PayoutItemStatus | null {
+export function payoutItemOutcomeFor(amount: number): PayoutItemOutcome | null {
   switch (failureScenarioFor(amount)) {
     case "capture_denied":
       return "FAILED";
@@ -107,8 +112,8 @@ export const PAYOUT_ITEM_ERRORS: Record<string, string> = {
   UNCLAIMED: "RECEIVER_UNREGISTERED",
 };
 
-/** The event each item outcome announces. */
-export const PAYOUT_ITEM_EVENTS: Record<string, string> = {
+/** The event each item outcome announces — one for every outcome there is. */
+export const PAYOUT_ITEM_EVENTS: Record<PayoutItemOutcome, string> = {
   SUCCESS: WEBHOOK_EVENTS.PAYOUTS_ITEM_SUCCEEDED,
   FAILED: WEBHOOK_EVENTS.PAYOUTS_ITEM_FAILED,
   BLOCKED: WEBHOOK_EVENTS.PAYOUTS_ITEM_BLOCKED,
@@ -311,13 +316,13 @@ export async function handleCreatePayout(
     scenario === "rate_limit" &&
     shouldFailOnce(`payout-429:${senderBatchId}`)
   ) {
-    return rateLimited();
+    return scenarioFailure(scenario);
   }
   if (
     scenario === "server_error" &&
     shouldFailOnce(`payout-500:${senderBatchId}`)
   ) {
-    return serverError();
+    return scenarioFailure(scenario);
   }
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 

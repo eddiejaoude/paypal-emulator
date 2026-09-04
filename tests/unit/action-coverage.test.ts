@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { at } from "../support/at";
 
 /**
  * Every Server Action must be driven by at least one e2e spec.
@@ -45,7 +46,7 @@ function serverActionExports(): Map<string, string> {
     // Only "use server" modules: every export in one is a callable endpoint.
     if (!/^\s*["']use server["'];/m.test(source)) continue;
     for (const match of source.matchAll(EXPORTED_FN)) {
-      byName.set(match[1], file);
+      byName.set(at(match, 1), file);
     }
   }
   return byName;
@@ -58,9 +59,9 @@ function claimedActions(): Map<string, string[]> {
   )) {
     const source = readFileSync(join(E2E_DIR, file), "utf8");
     for (const match of source.matchAll(ACTION_TAG)) {
-      const specs = byName.get(match[1]) ?? [];
+      const specs = byName.get(at(match, 1)) ?? [];
       specs.push(file);
-      byName.set(match[1], specs);
+      byName.set(at(match, 1), specs);
     }
   }
   return byName;

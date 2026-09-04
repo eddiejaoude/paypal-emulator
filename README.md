@@ -59,11 +59,11 @@ Creating a subscription returns `APPROVAL_PENDING` with an `approve` link, exact
 
 ### Authorize → capture → void
 
-Both Orders v2 intents work end-to-end. `intent: AUTHORIZE` orders follow production's flow: approve, then `POST /v2/checkout/orders/{id}/authorize` reserves the funds (fires `PAYMENT.AUTHORIZATION.CREATED`, order shows **AUTHORIZED**), then either `POST /v2/payments/authorizations/{auth_id}/capture` moves them (fires `PAYMENT.CAPTURE.COMPLETED`; the capture is refundable as usual) or `.../void` releases them with a `204` (fires `PAYMENT.AUTHORIZATION.VOIDED`). Real guards throughout: capturing an AUTHORIZE order directly is `422 UNSUPPORTED_INTENT`, capturing a voided authorization is `422 AUTHORIZATION_VOIDED`, voiding a captured one is `422 PREVIOUSLY_CAPTURED`. The Sandbox page's order tester is intent-aware and walks all three steps.
+Both Orders v2 intents work end-to-end. `intent: AUTHORIZE` orders follow production's flow: approve, then `POST /v2/checkout/orders/{id}/authorize` reserves the funds (fires `PAYMENT.AUTHORIZATION.CREATED`, order shows **AUTHORIZED**), then either `POST /v2/payments/authorizations/{auth_id}/capture` moves them (fires `PAYMENT.CAPTURE.COMPLETED`; the capture is refundable as usual) or `.../void` releases them with a `204` (fires `PAYMENT.AUTHORIZATION.VOIDED`). Real guards throughout: capturing an AUTHORIZE order directly is `422 ACTION_DOES_NOT_MATCH_INTENT`, capturing a voided authorization is `422 AUTHORIZATION_VOIDED`, voiding a captured one is `422 PREVIOUSLY_CAPTURED`. The Test Lab's order tester is intent-aware and walks all three steps.
 
 ### Disputes
 
-The **Disputes** page shows buyer disputes against captured payments, modelled on the Customer Disputes v1 API. Offline, disputes come from the `.79` magic amount (a capture that disputes itself) or the "Simulate a dispute" form, firing `CUSTOMER.DISPUTE.CREATED` at your handler. The emulator serves the real read/act surface — `GET /v1/customer/disputes`, `GET /v1/customer/disputes/{id}`, `POST …/accept-claim` (buyer wins, capture refunded, `PAYMENT.CAPTURE.REFUNDED` + `CUSTOMER.DISPUTE.RESOLVED` fire) and the sandbox-only `POST …/adjudicate` for settling either way. Row actions on the page drive the same endpoints.
+The **Disputes** page shows buyer disputes against captured payments, modelled on the Customer Disputes v1 API. Offline, disputes come from the `.79` magic amount (a capture that disputes itself) or the "Simulate a dispute" form, firing `CUSTOMER.DISPUTE.CREATED` at your handler. The emulator serves the real read/act surface — `GET /v1/customer/disputes` with its filters, `GET /v1/customer/disputes/{id}`, the merchant's responses (`POST …/send-message`, `…/make-offer`, `…/provide-evidence` as multipart, `…/escalate`, and the buyer's `…/accept-offer`), `POST …/accept-claim` (buyer wins, capture refunded, `PAYMENT.CAPTURE.REFUNDED` + `CUSTOMER.DISPUTE.RESOLVED` fire) and the sandbox-only `POST …/adjudicate` for settling either way. Row actions on the page drive the same endpoints. Full lifecycle: [docs/disputes](app/docs/disputes/page.mdx).
 
 ### Webhook signature verification — real, even offline
 
@@ -74,6 +74,10 @@ Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-
 ### Recording API proxy
 
 Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to real PayPal (sandbox or live) with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Credentials are forwarded but never stored: Authorization header values are masked, and so is anything credential-bearing in a body — a minted `access_token`, a `client_secret`, a raw card number. Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
+
+### Cassettes — record a sandbox session, replay it offline
+
+Settings has a three-state **Cassette** control: **Off**, **Record** (sandbox only) and **Replay** (offline only). Recording writes one file per session to `<data dir>/cassettes/<timestamp>.json` through the proxy's own masking, so a token, `client_secret` or card number never reaches disk; replaying serves the recorded status, headers and body back byte-for-byte, matched on method + path + normalised body (object key and query order normalised, the clock fields normalised, ids and amounts kept). A cassette miss falls through to the emulator, or — with **Strict replay** on, which is what CI wants — is refused with `599 STUDIO_CASSETTE_MISS`. Replayed calls carry `x-studio-cassette: replay` and show a `cassette` chip on the API Requests page. See [docs/cassettes](app/docs/cassettes/page.mdx).
 
 ### Journeys — one-click stories
 
@@ -208,6 +212,22 @@ rm -rf .studio
 
 Then click **Sync** again.
 
+Two settings shape what that fetch asks for. The **sync window** (Settings) is how many days back Transaction Search covers, and the **transaction filters** on the Payments page — status, event type, currency — are PayPal's own `transaction_status` / `transaction_type` / `transaction_currency` parameters. They narrow what PayPal RETURNS, so a row they exclude is never fetched and never stored; the line under the controls always names what the next sync will ask for. They are saved as settings rather than put in the URL, precisely because they act on the next fetch and not on the table you are looking at.
+
+The **Overview** also shows your account balance per currency, from `GET /v1/reporting/balances` — the one figure on that page that comes from PayPal rather than from the rows Studio synced. PayPal states that balances can lag up to three hours, so the card prints the `last_refresh_time` it was given. Offline the emulator answers it from the payments Studio holds, and the card says `emulator` so the number is never mistaken for a real account.
+
+### Credentials: the inspector, the test, and profiles
+
+Settings carries three tools for the commonest failure in a PayPal integration — a 401 you cannot explain:
+
+- **Token inspector** — every `POST /v1/oauth2/token` the recording proxy saw, with its `app_id`, its granted scopes and a live countdown to expiry. The access token itself is never stored: the proxy redacts the OAuth response by allow-list on the way in, so what you see is what survives that (`token_type`, `expires_in`, `scope`, `app_id`, `nonce`, and the OAuth error fields).
+- **Test credentials** — runs an exchange right now, with no cache, against whichever API base the current mode resolves to, and explains a refusal in plain words. A 401 here is almost always credentials from the wrong tab of the developer dashboard, and the explainer says so.
+- **Credential profiles** — several sandbox apps, switchable in a click. **Their secrets live in Studio's data directory (`.studio/state.json`), not in `.env.local`**: Studio never rewrites your env file. `.env.local` stays the default profile, and it alone decides whether Studio can go online at all — a profile chooses WHICH app Studio authenticates as, not whether it has an account. Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose. Profiles are shared across environments and survive **Reset all data** (which clears one environment's database, not your settings); delete a profile from the same card to remove its secret.
+
+### Editing a webhook endpoint
+
+The **Webhooks** page can change which events a registered endpoint receives, in place, via `PATCH /v1/notifications/webhooks/{id}`. That keeps the webhook id — the id every stored delivery, every `verify-webhook-signature` call and PayPal's own simulator refer to — which deleting and re-registering does not.
+
 ### Testing webhooks end-to-end
 
 This is where Studio shines. The full flow:
@@ -315,25 +335,33 @@ studio/
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to app
 │   │   ├── studio/sync-status/  # Polled by SyncIndicator
 │   │   ├── studio/search/       # Cmd+K search index
-│   │   ├── studio/activity/     # Sidebar activity feed
+│   │   ├── studio/activity/     # Activity feed + its unseen count
+│   │   ├── studio/activity/seen/ # Moves the "last looked at" watermark
 │   │   ├── studio/stream/       # SSE — pushes UI refreshes to open tabs
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── setup/               # Optional credential wizard (offline needs none)
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
+│       ├── activity/            # Full activity feed, paginated
 │       ├── connect/             # Point your app at the emulator; go-live guide
 │       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
-│       ├── customers/           # Customer profiles (payments + subs joined on email)
+│       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
+│       ├── disputes/            # Disputes list + the responses each one accepts
+│       ├── invoices/            # Invoicing v2 list (+ per-invoice pages)
+│       ├── payouts/             # Payout batches and their items (+ per-batch pages)
 │       ├── webhooks/            # Event feed, payload inspector, endpoint manager
+│       ├── requests/            # Recording proxy log + error explainer
 │       ├── sandbox/             # Test Lab: API tester + webhook simulator
-│       ├── accounts/            # Sandbox buyer/seller accounts
+│       ├── catalog/             # Catalog-as-code browser, editor and apply
+│       ├── accounts/            # Sandbox buyer/seller accounts, test cards
 │       ├── health/              # Integration health checks (mode-aware)
 │       ├── logs/                # Sync run history
-│       └── settings/            # Credentials, sync controls, data management
+│       └── settings/            # Credentials, sync controls, chaos, cassettes, data management
 ├── components/
 │   ├── layout/
-│   │   ├── sidebar.tsx      # Grouped nav + activity feed
+│   │   ├── sidebar.tsx      # Grouped nav + activity feed + unseen badge
+│   │   ├── activity-icon.tsx # One icon + colour map per feed item type
 │   │   ├── nav-items.ts     # The nav pages, labels and groups — one definition
 │   │   ├── header/          # The top bar: search, sync chip, relay + MCP toggles
 │   │   └── command-palette.tsx # Cmd+K search over pages, actions and records
@@ -356,7 +384,8 @@ studio/
 │   ├── sync-store.ts        # SQLite read/write + sync_meta tracking
 │   ├── webhook-store.ts     # Received-event persistence + forward attempts
 │   ├── tunnel.ts            # cloudflared process manager
-│   ├── activity.ts          # Sidebar activity feed builder
+│   ├── activity.ts          # Activity feed builder — sidebar panel and page
+│   ├── activity-store.ts    # Ingest-time unseen count + the seen watermark
 │   ├── event-bus.ts         # In-process events → SSE stream
 │   ├── format.ts            # Date, currency, duration formatters
 │   └── mock.ts              # Static fallback sample data (pre-sync only)
@@ -370,21 +399,22 @@ studio/
 
 ## Documentation
 
-Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, the recording proxy, and the MCP server. The Docs link lives in the dashboard sidebar footer.
+Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) — MDX pages covering every feature: the emulator's API surface, magic amounts, idempotency, the webhook pipeline and signing contract, subscriptions, disputes, journeys, the recording proxy, cassette record & replay, and the MCP server. The Docs link lives in the dashboard sidebar footer.
 
 ---
 
 ## Testing
 
 ```bash
-npm test          # full Playwright e2e suite
-npm run test:ui   # interactive Playwright UI mode
-npm run test:unit # vitest unit tests (status mappings, currency-safe aggregates)
+npm test           # full Playwright e2e suite
+npm run test:ui    # interactive Playwright UI mode
+npm run test:unit  # vitest unit + component projects (status mappings, currency-safe aggregates)
+npm run check:docs # documentation drift: env table, links, routes, anchors, placeholders
 ```
 
 The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
 
-CI (`.github/workflows/ci.yml`) runs formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite on every PR.
+The gates `.github/workflows/ci.yml` defines — formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite — are the ones to run before a PR. GitHub Actions is currently **disabled for this repository**, so they run locally (`CONTRIBUTING.md` lists the commands in order) rather than on a runner.
 
 ---
 
@@ -407,6 +437,7 @@ No external database. No auth service. No hosted service behind Studio. Credenti
 | ------------------- | ------------------------------------------------------------------------------------- |
 | One-off payments    | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/)                         |
 | Transaction history | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/) |
+| Account balances    | [Balances](https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get) |
 | Recurring billing   | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/)           |
 | Webhook management  | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                     |
 | Webhook simulation  | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)   |

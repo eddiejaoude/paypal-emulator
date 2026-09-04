@@ -28,7 +28,14 @@ import {
   updateSubscriberStatus,
   updateSubscriberPlan,
 } from "@/lib/sync-store";
-import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
+import {
+  buildForwardHeaders,
+  deliveryOrder,
+  forwardToApp,
+  MAX_DELIVERY_DELAY_SECONDS,
+  type DeliveryOptions,
+} from "@/lib/forward";
+import { sleep } from "@/lib/emulator/failures";
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { getForwardUrl } from "@/lib/env";
@@ -47,6 +54,7 @@ import {
   buildSale,
   buildSaleRefund,
   buildSubscription,
+  buildVaultPaymentToken,
   captureIdFor,
   invoiceWireInput,
   payoutBatchHeaderWireInput,
@@ -54,6 +62,8 @@ import {
   refundIdFor,
   saleIdFor,
   saleRefundIdFor,
+  vaultCustomerIdFor,
+  vaultTokenWireInput,
   type WebhookEnvelope,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -63,6 +73,7 @@ import type {
   PayoutItem,
   Subscriber,
   SubscriptionOverrides,
+  VaultToken,
 } from "@/types";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
@@ -74,7 +85,13 @@ import type {
  */
 export interface EmulatorResource {
   id: string;
-  type: "order" | "subscription" | "invoice" | "payout-batch" | "payout-item";
+  type:
+    | "order"
+    | "subscription"
+    | "invoice"
+    | "payout-batch"
+    | "payout-item"
+    | "vault-token";
   /**
    * The order's real intent, when the resource IS an Orders v2 order. Absent
    * for reporting transactions — they have none — so payload builders must
@@ -151,6 +168,13 @@ export interface EmulatorResource {
   payoutBatch?: PayoutBatch;
   /** The item a PAYMENT.PAYOUTS-ITEM.* event reports, whole (same reason). */
   payoutItem?: PayoutItem;
+  /**
+   * The saved payment method a VAULT.PAYMENT-TOKEN.* event reports, whole.
+   * Same reason as the invoice and the payout: the token IS the resource, and
+   * re-deriving its brand, last digits and customer here would be a second
+   * description of the row the vault handler already wrote.
+   */
+  vaultToken?: VaultToken;
 }
 
 // ─── Payload builders ───────────────────────────────────────────────────────────
@@ -362,6 +386,32 @@ export function buildResourcePayload(
     return {
       resourceType: "payouts_item",
       payload: buildPayoutItem(payoutItemWireInput(item)),
+    };
+  }
+
+  // ── Payment Method Tokens v3: a saved method appeared or went away ───────
+  //
+  // The resource is the PAYMENT TOKEN itself, which is what makes these two
+  // events actionable: DELETED names the token a handler must stop charging,
+  // and CREATED names the one it may start charging. PayPal's own
+  // resource_type for the pair is `payment-token`.
+  if (eventType.startsWith("VAULT.PAYMENT-TOKEN.")) {
+    const token: VaultToken = resource?.vaultToken ?? {
+      id,
+      kind: "PAYMENT",
+      status: "VAULTED",
+      sourceType: "CARD",
+      customerId: vaultCustomerIdFor(customer),
+      email: customer,
+      cardBrand: "VISA",
+      cardLastDigits: "1881",
+      cardExpiry: "2030-01",
+      createdAt: now,
+      updatedAt: now,
+    };
+    return {
+      resourceType: "payment-token",
+      payload: buildVaultPaymentToken(vaultTokenWireInput(token)),
     };
   }
 
@@ -724,10 +774,16 @@ async function postSignedDelivery(
 /**
  * POST a webhook envelope to the developer's app, record it in Studio's event
  * feed (so it shows alongside real tunnel events), and notify connected tabs.
+ *
+ * `stored` says the feed already has this event id, which is what a duplicate
+ * delivery is: the second POST appends an ATTEMPT to the existing row rather
+ * than inserting a second event, exactly as a PayPal redelivery of the same
+ * `id` would. See lib/forward.ts for why the modes exist.
  */
-export async function deliverWebhookToApp(
+async function deliverOnce(
   forwardUrl: string,
   envelope: WebhookEnvelope,
+  stored: boolean,
 ): Promise<DeliveryOutcome> {
   const now = new Date().toISOString();
   // The signature covers the exact body string that goes over the wire.
@@ -739,24 +795,28 @@ export async function deliverWebhookToApp(
     now,
   );
 
-  const studioEvent: ReceivedEvent = {
-    id: envelope.id,
-    type: envelope.event_type,
-    receivedAt: now,
-    headers,
-    rawBody,
-    forwarded: result.ok,
-    attempts: [result.attempt],
-    // Studio built and signed this delivery with its own offline key, and
-    // it never left the machine — the forward policy allows it (a local,
-    // Studio-signed delivery). See lib/webhook-policy.ts.
-    verification: "studio-signed",
-    origin: "local",
-    // The action that fired this event applied the matching transition to
-    // Studio's tables before delivering it.
-    processed: true,
-  };
-  await addEvent(studioEvent).catch(() => undefined);
+  if (stored) {
+    await addAttempt(envelope.id, result.attempt).catch(() => undefined);
+  } else {
+    const studioEvent: ReceivedEvent = {
+      id: envelope.id,
+      type: envelope.event_type,
+      receivedAt: now,
+      headers,
+      rawBody,
+      forwarded: result.ok,
+      attempts: [result.attempt],
+      // Studio built and signed this delivery with its own offline key, and
+      // it never left the machine — the forward policy allows it (a local,
+      // Studio-signed delivery). See lib/webhook-policy.ts.
+      verification: "studio-signed",
+      origin: "local",
+      // The action that fired this event applied the matching transition to
+      // Studio's tables before delivering it.
+      processed: true,
+    };
+    await addEvent(studioEvent).catch(() => undefined);
+  }
   eventBus.emit(WEBHOOK_RECEIVED);
 
   return {
@@ -767,6 +827,46 @@ export async function deliverWebhookToApp(
     eventId: envelope.id,
     targetUrl: forwardUrl,
   };
+}
+
+/** One event, delivered once, the way every emulator-side change fires it. */
+export async function deliverWebhookToApp(
+  forwardUrl: string,
+  envelope: WebhookEnvelope,
+): Promise<DeliveryOutcome> {
+  return deliverOnce(forwardUrl, envelope, false);
+}
+
+/**
+ * Deliver one or more envelopes the way PayPal might: twice, backwards, late,
+ * or normally (lib/forward.ts).
+ *
+ * The outcomes come back in DELIVERY order, which is the point — for
+ * `out-of-order` that is the reverse of the order the events happened in, and
+ * the caller reports it so the developer can see which arrived first.
+ */
+export async function deliverWebhookBatch(
+  forwardUrl: string,
+  envelopes: readonly WebhookEnvelope[],
+  options: DeliveryOptions = {},
+): Promise<DeliveryOutcome[]> {
+  const mode = options.mode ?? "normal";
+  if (mode === "delayed" && options.delaySeconds) {
+    const seconds = Math.min(
+      MAX_DELIVERY_DELAY_SECONDS,
+      Math.max(1, Math.round(options.delaySeconds)),
+    );
+    await sleep(seconds * 1000);
+  }
+
+  const delivered: string[] = [];
+  const outcomes: DeliveryOutcome[] = [];
+  for (const envelope of deliveryOrder(envelopes, mode)) {
+    const stored = delivered.includes(envelope.id);
+    outcomes.push(await deliverOnce(forwardUrl, envelope, stored));
+    if (!stored) delivered.push(envelope.id);
+  }
+  return outcomes;
 }
 
 /**

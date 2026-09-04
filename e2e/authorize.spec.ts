@@ -7,6 +7,7 @@ import {
   authed,
   createOrder,
 } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * The AUTHORIZE intent flow: create → approve → authorize → capture or void,
@@ -38,7 +39,7 @@ test.describe("Authorize → capture → void", () => {
     const capBody = (await wrongCapture.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(capBody.details[0].issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
+    expect(at(capBody.details, 0).issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
 
     const captureOrder = await approvedOrder(request, {
       intent: "CAPTURE",
@@ -49,7 +50,7 @@ test.describe("Authorize → capture → void", () => {
     const authBody = (await wrongAuthorize.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(authBody.details[0].issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
+    expect(at(authBody.details, 0).issue).toBe("ACTION_DOES_NOT_MATCH_INTENT");
   });
 
   test("authorize requires buyer approval and is not repeatable", async ({
@@ -65,7 +66,7 @@ test.describe("Authorize → capture → void", () => {
     const body = (await unapproved.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(body.details[0].issue).toBe("ORDER_NOT_APPROVED");
+    expect(at(body.details, 0).issue).toBe("ORDER_NOT_APPROVED");
 
     await approveOrder(request, id);
     const first = await authorize(request, id);
@@ -79,7 +80,10 @@ test.describe("Authorize → capture → void", () => {
       }>;
     };
     expect(auth.status).toBe("COMPLETED");
-    const authorization = auth.purchase_units[0].payments.authorizations[0];
+    const authorization = at(
+      at(auth.purchase_units, 0).payments.authorizations,
+      0,
+    );
     expect(authorization.status).toBe("CREATED");
     expect(authorization.id).toBe(id.replace(/^ORD-/, "AUTH-"));
 
@@ -88,7 +92,7 @@ test.describe("Authorize → capture → void", () => {
     const againBody = (await again.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(againBody.details[0].issue).toBe("ORDER_ALREADY_AUTHORIZED");
+    expect(at(againBody.details, 0).issue).toBe("ORDER_ALREADY_AUTHORIZED");
   });
 
   test("captured authorization moves funds and stays refundable", async ({
@@ -158,7 +162,7 @@ test.describe("Authorize → capture → void", () => {
     const capBody = (await captureVoided.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(capBody.details[0].issue).toBe("AUTHORIZATION_VOIDED");
+    expect(at(capBody.details, 0).issue).toBe("AUTHORIZATION_VOIDED");
 
     const voidAgain = await request.post(
       `${MOCK}/v2/payments/authorizations/${authId}/void`,
@@ -188,7 +192,7 @@ test.describe("Authorize → capture → void", () => {
     const body = (await voided.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(body.details[0].issue).toBe("PREVIOUSLY_CAPTURED");
+    expect(at(body.details, 0).issue).toBe("PREVIOUSLY_CAPTURED");
   });
 
   test("unknown authorizations 404", async ({ request }) => {
@@ -209,7 +213,7 @@ test.describe("Authorize → capture → void", () => {
     const res = await authorize(request, id);
     expect(res.status()).toBe(422);
     const body = (await res.json()) as { details: Array<{ issue: string }> };
-    expect(body.details[0].issue).toBe("INSTRUMENT_DECLINED");
+    expect(at(body.details, 0).issue).toBe("INSTRUMENT_DECLINED");
   });
 
   test("Test Lab UI walks create → authorize → capture authorization", async ({

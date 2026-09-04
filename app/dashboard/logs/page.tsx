@@ -174,7 +174,9 @@ export default async function SyncHistoryPage() {
         />
         <StatCard
           label="Last synced"
-          value={lastSync ? fmtDateTimeFull(lastSync).split(",")[0] : "—"}
+          value={
+            lastSync ? (fmtDateTimeFull(lastSync).split(",")[0] ?? "—") : "—"
+          }
           sub={lastSync ? fmtDateTimeFull(lastSync) : "Never synced"}
           definition={`When Studio last wrote synced data. ${paymentScopeDetail(scope)}`}
         />

@@ -23,6 +23,7 @@ import type {
   PayoutBatch,
   PayoutItem,
   SubscriptionStatus,
+  VaultToken,
 } from "@/types";
 
 export interface EmulatorResponse {
@@ -179,30 +180,51 @@ export function unprocessable(
   return unprocessableAll([{ ...attribution, issue, description }]);
 }
 
-/** PayPal-shaped 429, including the Retry-After header real PayPal sends. */
-export function rateLimited(): EmulatorResponse {
+/**
+ * Why a simulated failure happened, appended to PayPal's own wording. Three
+ * things produce these two responses — a magic amount, PayPal's
+ * `PayPal-Mock-Response` header, and the global chaos settings — and a
+ * developer staring at a 429 needs to know which one it was.
+ */
+const SIMULATED_RATE_LIMIT =
+  "(Simulated: an amount ending .29, or PayPal-Mock-Response " +
+  "RATE_LIMIT_REACHED — retry with backoff; the retry will succeed.)";
+
+const SIMULATED_SERVER_ERROR =
+  "(Simulated: an amount ending .59, or PayPal-Mock-Response " +
+  "INTERNAL_SERVER_ERROR — retry; the retry will succeed.)";
+
+/**
+ * PayPal-shaped 429, including the Retry-After header real PayPal sends.
+ * Chaos passes its own `retryAfter` and `reason`; the magic amount and the
+ * mock header share the defaults, which is what makes those two triggers
+ * byte-identical.
+ */
+export function rateLimited(
+  options: { retryAfter?: number; reason?: string } = {},
+): EmulatorResponse {
   return {
     status: 429,
-    headers: { "Retry-After": "1" },
+    headers: { "Retry-After": String(options.retryAfter ?? 1) },
     body: {
       name: "RATE_LIMIT_REACHED",
-      message:
-        "Too many requests. Blocked due to rate limiting. (Simulated by the " +
-        "magic amount ending .29 — retry with backoff; the retry will succeed.)",
+      message: `Too many requests. Blocked due to rate limiting. ${
+        options.reason ?? SIMULATED_RATE_LIMIT
+      }`,
       debug_id: debugId(),
     },
   };
 }
 
 /** PayPal-shaped 500. */
-export function serverError(): EmulatorResponse {
+export function serverError(reason?: string): EmulatorResponse {
   return {
     status: 500,
     body: {
       name: "INTERNAL_SERVER_ERROR",
-      message:
-        "An internal server error has occurred. (Simulated by the magic " +
-        "amount ending .59 — retry; the retry will succeed.)",
+      message: `An internal server error has occurred. ${
+        reason ?? SIMULATED_SERVER_ERROR
+      }`,
       debug_id: debugId(),
     },
   };
@@ -418,6 +440,14 @@ export interface CaptureInput {
    * false: nothing has been shipped at the moment a capture is created.
    */
   hasShipment?: boolean;
+  /**
+   * The card processor's own verdict — `avs_code`, `cvv_code` and the
+   * `response_code` that says WHY a card was refused. Present only on a card
+   * capture: the wallet flow has no processor to report, and PayPal's own
+   * decline sample carries exactly these three fields.
+   * https://developer.paypal.com/docs/api/orders/v2/#definition-processor_response
+   */
+  processorResponse?: Record<string, string>;
   createTime: string;
   updateTime?: string;
 }
@@ -442,6 +472,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
     statusReason,
     finalCapture = true,
     hasShipment = false,
+    processorResponse,
     createTime,
     updateTime = createTime,
   } = input;
@@ -492,6 +523,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
     ...(namesOrder
       ? { supplementary_data: { related_ids: { order_id: orderId } } }
       : {}),
+    ...(processorResponse ? { processor_response: processorResponse } : {}),
     create_time: createTime,
     update_time: updateTime,
     links,
@@ -637,7 +669,135 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
 
 // ─── Orders v2 ───────────────────────────────────────────────────────────────
 
-export type OrderWireStatus = "CREATED" | "APPROVED" | "COMPLETED" | "VOIDED";
+/**
+ * PayPal's order statuses, minus the two Studio never reaches (SAVED, and
+ * the PAYER_ACTION_REQUIRED variant of an APM flow). PAYER_ACTION_REQUIRED
+ * is a card order parked on a 3D Secure challenge — the buyer has to
+ * authenticate at their issuer before the money can move.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-order_status
+ */
+export type OrderWireStatus =
+  | "CREATED"
+  | "APPROVED"
+  | "COMPLETED"
+  | "VOIDED"
+  | "PAYER_ACTION_REQUIRED";
+
+/**
+ * The 3D Secure outcome an order read reports, in PayPal's own field names.
+ * https://developer.paypal.com/api/orders-v2/expanded/3d-secure
+ */
+export interface AuthenticationResultInput {
+  liabilityShift: string;
+  enrollmentStatus?: string;
+  authenticationStatus?: string;
+}
+
+/**
+ * The card an order was funded with, as `payment_source.card` reports it —
+ * the brand, the last four digits, and whatever authentication or vaulting
+ * happened along the way. The number is never here, because PayPal never
+ * returns it.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-card_response
+ */
+export interface OrderCardSourceInput {
+  brand: string;
+  lastDigits: string;
+  expiry?: string;
+  name?: string;
+  /** `authentication_result`, once 3D Secure has run. */
+  authentication?: AuthenticationResultInput;
+  /** `attributes.vault` — the token a `store_in_vault` instruction minted. */
+  vault?: { id: string; customerId: string };
+}
+
+/**
+ * `payment_source` on an order: which instrument funded it. Absent for the
+ * plain wallet flow, where the buyer picks their instrument on paypal.com and
+ * PayPal reports the payer rather than a source.
+ */
+export interface OrderPaymentSourceInput {
+  card?: OrderCardSourceInput;
+  paypal?: {
+    email?: string;
+    /** `attributes.vault` — the token this order's capture saved. */
+    vault?: { id: string; customerId: string };
+  };
+}
+
+/**
+ * `payment_source` for an order response, built from whichever instrument
+ * funded it. The vault block is PayPal's `vault_response`: the token's id,
+ * its status, and the customer it now belongs to.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-vault_response
+ */
+function orderPaymentSource(
+  input: OrderPaymentSourceInput,
+): Record<string, unknown> {
+  const vaulted = (vault: { id: string; customerId: string }) => ({
+    vault: {
+      id: vault.id,
+      status: "VAULTED",
+      customer: { id: vault.customerId },
+    },
+  });
+
+  return {
+    ...(input.card
+      ? {
+          card: {
+            ...(input.card.name ? { name: input.card.name } : {}),
+            last_digits: input.card.lastDigits,
+            brand: input.card.brand,
+            // PayPal reports the funding type it detected. The emulator says
+            // CREDIT: its test cards are credit cards, and an integration
+            // must read the field rather than assume it is absent.
+            type: "CREDIT",
+            ...(input.card.expiry ? { expiry: input.card.expiry } : {}),
+            ...(input.card.authentication
+              ? {
+                  authentication_result: {
+                    liability_shift: input.card.authentication.liabilityShift,
+                    three_d_secure: {
+                      ...(input.card.authentication.authenticationStatus
+                        ? {
+                            authentication_status:
+                              input.card.authentication.authenticationStatus,
+                          }
+                        : {}),
+                      ...(input.card.authentication.enrollmentStatus
+                        ? {
+                            enrollment_status:
+                              input.card.authentication.enrollmentStatus,
+                          }
+                        : {}),
+                    },
+                  },
+                }
+              : {}),
+            ...(input.card.vault
+              ? { attributes: vaulted(input.card.vault) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(input.paypal
+      ? {
+          paypal: {
+            ...(input.paypal.email
+              ? {
+                  email_address: input.paypal.email,
+                  payer_id: payerIdFor(input.paypal.email),
+                }
+              : {}),
+            ...(input.paypal.vault
+              ? { attributes: vaulted(input.paypal.vault) }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
 
 export interface OrderInput {
   id: string;
@@ -677,6 +837,12 @@ export interface OrderInput {
    * and a later order read repeats. Built by buildTracker below.
    */
   trackers?: Array<Record<string, unknown>>;
+  /**
+   * Which instrument funded the order — `payment_source`. Present whenever
+   * the caller named one (a card, or a wallet it asked to vault); absent for
+   * the plain wallet flow, where PayPal reports the payer instead.
+   */
+  paymentSource?: OrderPaymentSourceInput;
 }
 
 /**
@@ -690,7 +856,8 @@ export interface OrderInput {
  *
  * The link set follows the order's state, so it only ever offers a call the
  * emulator implements AND the order will accept: `approve` while the buyer
- * has not, `edit` (PayPal's rel for the PATCH — not `update`; see the
+ * has not, `payer-action` while a card order waits on a 3D Secure challenge,
+ * `edit` (PayPal's rel for the PATCH — not `update`; see the
  * `orders_create_simple` example in its own OpenAPI specification) while the
  * order is still patchable, then `capture` or `authorize` per the order's own
  * intent.
@@ -709,6 +876,7 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
     authorizations,
     unit,
     trackers,
+    paymentSource,
   } = input;
   const href = `${getMockPublicUrl()}/v2/checkout/orders/${id}`;
 
@@ -716,6 +884,18 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
   if (status === "CREATED") {
     links.push(
       selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
+    );
+  }
+  if (status === "PAYER_ACTION_REQUIRED") {
+    // The link the buyer follows to authenticate at their issuer. At real
+    // PayPal it points at PayPal's own 3D Secure page; offline it is the
+    // approval page Studio serves, which completes the same leg.
+    links.push(
+      selfLink(
+        `${getMockPublicUrl()}/approve?token=${id}`,
+        "payer-action",
+        "GET",
+      ),
     );
   }
   if (status === "CREATED" || status === "APPROVED") {
@@ -735,6 +915,9 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
   return {
     id,
     status,
+    ...(paymentSource
+      ? { payment_source: orderPaymentSource(paymentSource) }
+      : {}),
     ...(intent ? { intent } : {}),
     purchase_units: [
       {
@@ -2216,5 +2399,241 @@ export function buildPayoutCreated(
     links: [
       selfLink(`${getMockPublicUrl()}/v1/payments/payouts/${input.batchId}`),
     ],
+  };
+}
+
+// ─── Payment Method Tokens v3: the vault ─────────────────────────────────────
+//
+// Two resources, one shape: a SETUP token is a temporary hold on an
+// instrument, and the PAYMENT token it is exchanged for is the saved
+// instrument itself. Both answer with `id`, `customer`, `payment_source` and
+// `links`; only the setup token carries a `status`, because only it has a
+// state a caller must wait on.
+// https://developer.paypal.com/docs/api/payment-tokens/v3/
+
+/** Where the vault's own resources live. */
+const VAULT_PATH = "v3/vault";
+
+/**
+ * The customer id PayPal would have minted for this buyer: `customer_` and
+ * twelve digits derived from the email, so the same buyer keeps the same
+ * customer id across restarts and a second saved method lands in the same
+ * vault as the first. 21 characters, inside the 22 PayPal's own
+ * `merchant_partner_customer_id` allows — its real ids read
+ * `customer_4029352051`, and a derived one has to look like one.
+ */
+export function vaultCustomerIdFor(email: string): string {
+  // FNV-1a, then digits — the same derivation payerIdFor uses, over a
+  // numeric alphabet because PayPal's customer ids are numeric.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < email.length; i++) {
+    hash ^= email.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  let out = "";
+  for (let i = 0; i < 12; i++) {
+    out += String(hash % 10);
+    hash = Math.imul(hash ^ (i + 1), 0x01000193) >>> 0;
+  }
+  return `customer_${out}`;
+}
+
+/**
+ * A vaulted instrument as the wire reports it. Cards report the brand, the
+ * last four digits and the expiry — never the number; a PayPal wallet
+ * reports the agreement's usage and the payer it belongs to.
+ */
+export interface VaultSourceInput {
+  type: "CARD" | "PAYPAL";
+  brand?: string;
+  lastDigits?: string;
+  expiry?: string;
+  name?: string;
+  email?: string;
+  usageType?: string;
+  usagePattern?: string;
+  description?: string;
+}
+
+/**
+ * `payment_source` for a vault response.
+ * https://developer.paypal.com/api/payment-tokens/save-without-purchase/cards
+ * https://developer.paypal.com/api/payment-tokens/save-without-purchase/paypal
+ */
+function vaultSource(input: VaultSourceInput): Record<string, unknown> {
+  if (input.type === "CARD") {
+    return {
+      card: {
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.lastDigits ? { last_digits: input.lastDigits } : {}),
+        ...(input.brand ? { brand: input.brand } : {}),
+        ...(input.expiry ? { expiry: input.expiry } : {}),
+      },
+    };
+  }
+  return {
+    paypal: {
+      ...(input.description ? { description: input.description } : {}),
+      ...(input.usagePattern ? { usage_pattern: input.usagePattern } : {}),
+      ...(input.usageType ? { usage_type: input.usageType } : {}),
+      ...(input.email ? { email_address: input.email } : {}),
+      ...(input.email ? { payer_id: payerIdFor(input.email) } : {}),
+    },
+  };
+}
+
+/** `customer`, which every vault response carries once a token exists. */
+function vaultCustomer(input: {
+  customerId: string;
+  merchantCustomerId?: string;
+}): Record<string, unknown> {
+  return {
+    id: input.customerId,
+    ...(input.merchantCustomerId
+      ? { merchant_customer_id: input.merchantCustomerId }
+      : {}),
+  };
+}
+
+export interface VaultSetupTokenInput {
+  id: string;
+  /** PAYER_ACTION_REQUIRED until the buyer approves, then APPROVED. */
+  status: "PAYER_ACTION_REQUIRED" | "APPROVED";
+  customerId: string;
+  merchantCustomerId?: string;
+  source: VaultSourceInput;
+}
+
+/**
+ * A setup token — the 201 of `POST /v3/vault/setup-tokens` and the body of
+ * `GET /v3/vault/setup-tokens/{id}`.
+ *
+ * The links follow the token's state, exactly as PayPal's own samples do:
+ * `approve` while the buyer still has to consent (a card with a 3D Secure
+ * contingency, or any PayPal wallet), `confirm` once it is approved and can
+ * be exchanged for a payment token, and `self` always. A caller that follows
+ * links alone can therefore never be offered an exchange the vault would
+ * refuse.
+ * https://developer.paypal.com/api/payment-tokens/save-without-purchase/paypal
+ */
+export function buildVaultSetupToken(
+  input: VaultSetupTokenInput,
+): Record<string, unknown> {
+  const base = getMockPublicUrl();
+  const href = `${base}/${VAULT_PATH}/setup-tokens/${input.id}`;
+  const links: Link[] = [];
+  if (input.status === "PAYER_ACTION_REQUIRED") {
+    // Real PayPal sends the buyer to paypal.com; offline the approval page
+    // Studio serves is the same leg, reached by the same rel.
+    links.push(selfLink(`${base}/approve?token=${input.id}`, "approve", "GET"));
+  } else {
+    links.push(
+      selfLink(`${base}/${VAULT_PATH}/payment-tokens`, "confirm", "POST"),
+    );
+  }
+  links.push(selfLink(href));
+
+  return {
+    id: input.id,
+    customer: vaultCustomer(input),
+    status: input.status,
+    payment_source: vaultSource(input.source),
+    links,
+  };
+}
+
+export interface VaultPaymentTokenInput {
+  id: string;
+  customerId: string;
+  merchantCustomerId?: string;
+  source: VaultSourceInput;
+}
+
+/**
+ * A STORED token as this builder's input — written once, because a create
+ * 201, a vault read, an entry of a customer's vault and the `resource` of
+ * every VAULT.PAYMENT-TOKEN.* event all start from the same row.
+ */
+export function vaultTokenWireInput(token: VaultToken): VaultPaymentTokenInput {
+  return {
+    id: token.id,
+    customerId: token.customerId,
+    ...(token.merchantCustomerId
+      ? { merchantCustomerId: token.merchantCustomerId }
+      : {}),
+    source: {
+      type: token.sourceType,
+      ...(token.cardBrand ? { brand: token.cardBrand } : {}),
+      ...(token.cardLastDigits ? { lastDigits: token.cardLastDigits } : {}),
+      ...(token.cardExpiry ? { expiry: token.cardExpiry } : {}),
+      ...(token.cardName ? { name: token.cardName } : {}),
+      ...(token.email ? { email: token.email } : {}),
+      ...(token.usageType ? { usageType: token.usageType } : {}),
+      ...(token.usagePattern ? { usagePattern: token.usagePattern } : {}),
+      ...(token.description ? { description: token.description } : {}),
+    },
+  };
+}
+
+/**
+ * A payment token — the saved payment method. The 201 of
+ * `POST /v3/vault/payment-tokens`, the body of
+ * `GET /v3/vault/payment-tokens/{id}`, each entry of a customer's vault, and
+ * the `resource` of VAULT.PAYMENT-TOKEN.CREATED / DELETED.
+ *
+ * No `status`: a payment token that exists IS vaulted, which is why PayPal's
+ * own sample response has no status field at all.
+ * https://developer.paypal.com/api/payment-tokens/save-without-purchase/paypal
+ */
+export function buildVaultPaymentToken(
+  input: VaultPaymentTokenInput,
+): Record<string, unknown> {
+  const href = `${getMockPublicUrl()}/${VAULT_PATH}/payment-tokens/${input.id}`;
+  return {
+    id: input.id,
+    customer: vaultCustomer(input),
+    payment_source: vaultSource(input.source),
+    links: [selfLink(href), selfLink(href, "delete", "DELETE")],
+  };
+}
+
+/**
+ * One customer's vault — `GET /v3/vault/payment-tokens?customer_id=…`.
+ *
+ * `total_items` and `total_pages` appear only when the caller asked for them
+ * with `total_required`, which is what PayPal documents that parameter to
+ * mean: an integration that reads the totals unconditionally must learn here
+ * that it has to request them.
+ * https://developer.paypal.com/docs/api/payment-tokens/v3/#customer-payment-tokens_get
+ */
+export function buildVaultTokenList(input: {
+  customerId: string;
+  tokens: VaultPaymentTokenInput[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalRequired: boolean;
+}): Record<string, unknown> {
+  const base = getMockPublicUrl();
+  const query = (page: number) =>
+    `${base}/${VAULT_PATH}/payment-tokens?customer_id=${encodeURIComponent(
+      input.customerId,
+    )}&page=${page}&page_size=${input.pageSize}&total_required=${input.totalRequired}`;
+  const totalPages = Math.max(1, Math.ceil(input.totalItems / input.pageSize));
+  // PayPal's own sample answers with `self`, `first` and `last` — the three
+  // that let a caller walk the vault without counting pages itself.
+  const links: Link[] = [
+    selfLink(query(input.page)),
+    selfLink(query(1), "first", "GET"),
+    selfLink(query(totalPages), "last", "GET"),
+  ];
+
+  return {
+    customer: { id: input.customerId },
+    payment_tokens: input.tokens.map(buildVaultPaymentToken),
+    ...(input.totalRequired
+      ? { total_items: input.totalItems, total_pages: totalPages }
+      : {}),
+    links,
   };
 }

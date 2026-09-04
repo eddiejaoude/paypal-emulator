@@ -91,7 +91,7 @@ export function tokenIsValid(token: string): boolean {
 export function bearerToken(headers: Headers): string | null {
   const raw = headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(raw.trim());
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 /**
@@ -107,9 +107,15 @@ export function basicCredentials(
   const match = /^Basic\s+(\S+)$/i.exec(raw.trim());
   if (!match) return null;
 
+  // `\S+` cannot match the empty string, so a group that is present is
+  // non-empty; bailing out otherwise is the answer an unparseable credential
+  // already got.
+  const encoded = match[1];
+  if (!encoded) return null;
+
   let decoded: string;
   try {
-    decoded = Buffer.from(match[1], "base64").toString("utf8");
+    decoded = Buffer.from(encoded, "base64").toString("utf8");
   } catch {
     return null;
   }

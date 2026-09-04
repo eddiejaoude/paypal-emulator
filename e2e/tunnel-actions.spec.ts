@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { bin } from "cloudflared";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { at } from "@/tests/support/at";
 
 /**
  * `startTunnel` / `stopTunnel` (#73 §2.4) as far as they can honestly be
@@ -135,13 +136,13 @@ test.describe("Tunnel lifecycle without cloudflared", () => {
       const start = await callTool(request, "start_tunnel");
       // The tool must FAIL, not return an inert state that reads as success.
       expect(start.isError).toBe(true);
-      expect(start.content[0].text).toMatch(/cloudflared/);
+      expect(at(start.content, 0).text).toMatch(/cloudflared/);
 
       // stopTunnel with nothing running: no webhook to delete, no process to
       // kill, and it reports the idle state rather than throwing.
       const stop = await callTool(request, "stop_tunnel");
       expect(stop.isError).toBeFalsy();
-      const state = JSON.parse(stop.content[0].text) as {
+      const state = JSON.parse(at(stop.content, 0).text) as {
         active: boolean;
         url: string | null;
         webhookId: string | null;

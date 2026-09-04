@@ -38,19 +38,25 @@ const isIdentStart = (c: string) => /[A-Za-z_$]/.test(c);
 const isIdent = (c: string) => /[A-Za-z0-9_$]/.test(c);
 const isDigit = (c: string) => c >= "0" && c <= "9";
 
-/** Tokenize a snippet into typed spans for highlighting. */
+/**
+ * Tokenize a snippet into typed spans for highlighting.
+ *
+ * Characters are read with `charAt`, not `code[i]`: it returns `string` for
+ * any index (the empty string past the end), which is what the scanner
+ * already assumed while its bounds checks kept it in range.
+ */
 export function tokenizeTs(code: string): Token[] {
   const tokens: Token[] = [];
   const n = code.length;
   let i = 0;
 
   while (i < n) {
-    const c = code[i];
+    const c = code.charAt(i);
 
     // Line comment
-    if (c === "/" && code[i + 1] === "/") {
+    if (c === "/" && code.charAt(i + 1) === "/") {
       let j = i + 2;
-      while (j < n && code[j] !== "\n") j++;
+      while (j < n && code.charAt(j) !== "\n") j++;
       tokens.push({ text: code.slice(i, j), type: "comment" });
       i = j;
       continue;
@@ -60,11 +66,11 @@ export function tokenizeTs(code: string): Token[] {
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < n) {
-        if (code[j] === "\\") {
+        if (code.charAt(j) === "\\") {
           j += 2;
           continue;
         }
-        if (code[j] === c) {
+        if (code.charAt(j) === c) {
           j++;
           break;
         }
@@ -78,7 +84,7 @@ export function tokenizeTs(code: string): Token[] {
     // Number
     if (isDigit(c)) {
       let j = i + 1;
-      while (j < n && /[0-9._]/.test(code[j])) j++;
+      while (j < n && /[0-9._]/.test(code.charAt(j))) j++;
       tokens.push({ text: code.slice(i, j), type: "number" });
       i = j;
       continue;
@@ -87,13 +93,13 @@ export function tokenizeTs(code: string): Token[] {
     // Identifier → keyword / function call / plain
     if (isIdentStart(c)) {
       let j = i + 1;
-      while (j < n && isIdent(code[j])) j++;
+      while (j < n && isIdent(code.charAt(j))) j++;
       const word = code.slice(i, j);
       let type: TokenType = KEYWORDS.has(word) ? "keyword" : "plain";
       if (type === "plain") {
         let k = j;
-        while (k < n && code[k] === " ") k++;
-        if (code[k] === "(") type = "fn";
+        while (k < n && code.charAt(k) === " ") k++;
+        if (code.charAt(k) === "(") type = "fn";
       }
       tokens.push({ text: word, type });
       i = j;
@@ -103,7 +109,7 @@ export function tokenizeTs(code: string): Token[] {
     // Whitespace runs stay plain (preserves formatting)
     if (/\s/.test(c)) {
       let j = i + 1;
-      while (j < n && /\s/.test(code[j])) j++;
+      while (j < n && /\s/.test(code.charAt(j))) j++;
       tokens.push({ text: code.slice(i, j), type: "plain" });
       i = j;
       continue;

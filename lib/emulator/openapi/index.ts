@@ -47,6 +47,8 @@ import subscriptionsV1 from "@/lib/emulator/openapi/specs/billing_subscriptions_
 import productsV1 from "@/lib/emulator/openapi/specs/catalogs_products_v1.json";
 import disputesV1 from "@/lib/emulator/openapi/specs/customer_disputes_v1.json";
 import webhooksV1 from "@/lib/emulator/openapi/specs/notifications_webhooks_v1.json";
+import vaultV3 from "@/lib/emulator/openapi/specs/vault_payment_tokens_v3.json";
+import reportingV1 from "@/lib/emulator/openapi/specs/reporting_transactions_v1.json";
 
 interface VendoredParameter {
   name: string;
@@ -84,6 +86,8 @@ export const VENDORED_SPECS = [
   productsV1,
   disputesV1,
   webhooksV1,
+  vaultV3,
+  reportingV1,
 ] as unknown as VendoredSpec[];
 
 export interface Operation {
@@ -105,7 +109,7 @@ export interface Operation {
 const BY_SHAPE: Record<string, Operation[]> = {};
 
 /**
- * The slices the pre-dispatch gate speaks for: the five whose documents pin
+ * The slices the pre-dispatch gate speaks for: the six whose documents pin
  * `INVALID_REQUEST` and the message `validationError` emits. Customer
  * Disputes v1 pins neither and answers with `VALIDATION_ERROR`, which
  * lib/emulator/handlers/disputes.ts returns itself, so its requests stay with

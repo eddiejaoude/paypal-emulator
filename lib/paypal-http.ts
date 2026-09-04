@@ -202,7 +202,7 @@ export async function paypalRequest<T = unknown>(
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retries = init.retries ?? DEFAULT_RETRIES;
 
-  const bareTargetPath = path.split("?")[0];
+  const bareTargetPath = path.split("?")[0] ?? path;
   if (!LIVE_GATE_EXEMPT_PATHS.includes(bareTargetPath)) {
     await assertLiveMutationAllowed(method);
   }

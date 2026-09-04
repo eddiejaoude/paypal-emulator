@@ -41,6 +41,7 @@ import { clearDisputes, insertDispute } from "@/lib/dispute-store";
 import { clearInvoices, insertInvoice } from "@/lib/invoice-store";
 import { clearPayouts, insertPayoutBatch } from "@/lib/payout-store";
 import { refreshSampleTimestamps } from "@/lib/sample-freshness";
+import { markActivitySeen } from "@/lib/activity-store";
 import {
   SAMPLE_CAPTURES,
   SAMPLE_DISPUTES,
@@ -179,6 +180,13 @@ export async function seedOfflineData(): Promise<void> {
   // and events. "mock" keeps Studio in offline mode — with the explicit
   // "Sync real data" CTA — until the developer pulls their live data.
   await setDataSource("mock");
+
+  // The sample dataset is not news. Every row above was just written, so its
+  // ingest time is now and the Activity badge would open a fresh install
+  // reading "12 new" — about data that shipped with the install, and that a
+  // "Reload samples" click deliberately rewrote (#146). A real sync is the
+  // opposite case and is left to count: those rows are genuinely new.
+  await markActivitySeen();
 
   eventBus.emit(REFRESH_UI);
 }

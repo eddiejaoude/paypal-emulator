@@ -17,6 +17,7 @@ import {
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadCatalogInput } from "@/lib/catalog/load";
 import compiled from "@/paypal.catalog";
+import { at, key } from "../support/at";
 
 const DIR = ".tmp-load-unit";
 const FILE = `${DIR}/paypal.catalog.generated.ts`;
@@ -64,8 +65,10 @@ export default defineCatalog({
     );
     const loaded = await loadCatalogInput();
     expect(loaded.source).toBe("disk");
-    expect(loaded.catalog.plans["pro-monthly"].prices.USD).toBe(42);
-    expect(loaded.catalog.plans["pro-monthly"].name).toBe("Edited Monthly");
+    expect(key(loaded.catalog.plans, "pro-monthly").prices.USD).toBe(42);
+    expect(key(loaded.catalog.plans, "pro-monthly").name).toBe(
+      "Edited Monthly",
+    );
   });
 
   it("strips a MULTI-LINE import instead of choking on it", async () => {
@@ -94,8 +97,8 @@ export default defineCatalog({
     );
     const loaded = await loadCatalogInput();
     expect(loaded.source).toBe("disk");
-    expect(loaded.catalog.products["studio-pro"].name).toBe("Wrapped Pro");
-    expect(loaded.catalog.plans["pro-monthly"].prices.USD).toBe(7);
+    expect(key(loaded.catalog.products, "studio-pro").name).toBe("Wrapped Pro");
+    expect(key(loaded.catalog.plans, "pro-monthly").prices.USD).toBe(7);
   });
 
   it("warns with the parse error and reports source: compiled", async () => {
@@ -114,7 +117,7 @@ export default defineCatalog({ products: {}, plans: {} }) satisfies unknown;
     // The warning names the file and carries the parse error, so the failure
     // is visible in the server log and not only in the dashboard.
     expect(warn).toHaveBeenCalledTimes(1);
-    const message = String(warn.mock.calls[0][0]);
+    const message = String(at(warn.mock.calls, 0)[0]);
     expect(message).toContain(FILE);
     expect(message).toContain(loaded.error!);
   });

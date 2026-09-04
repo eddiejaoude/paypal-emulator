@@ -1,5 +1,36 @@
 import { test, expect } from "./support/coverage-fixture";
+import { readFileSync } from "node:fs";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
+
+/**
+ * The Webhooks page.
+ *
+ * @action exportFixtureLibrary
+ */
+
+/**
+ * Read a store-only zip: walk the local file headers, which is all a stored
+ * (method 0) archive needs. Deliberately hand-rolled here too — the point of
+ * the test is that the writer produces something a plain reader can open, and
+ * a zip library would only prove that library agrees with itself.
+ */
+function readStoredZip(path: string): Map<string, string> {
+  const zip = readFileSync(path);
+  const entries = new Map<string, string>();
+  let offset = 0;
+  while (zip.readUInt32LE(offset) === 0x04034b50) {
+    const size = zip.readUInt32LE(offset + 18);
+    const nameLength = zip.readUInt16LE(offset + 26);
+    const extraLength = zip.readUInt16LE(offset + 28);
+    const name = zip
+      .subarray(offset + 30, offset + 30 + nameLength)
+      .toString("utf8");
+    const start = offset + 30 + nameLength + extraLength;
+    entries.set(name, zip.subarray(start, start + size).toString("utf8"));
+    offset = start + size;
+  }
+  return entries;
+}
 
 test.describe("Webhooks page", () => {
   test("shows seeded events and endpoints", async ({ page }) => {
@@ -48,10 +79,16 @@ test.describe("Webhooks page", () => {
       // without scrolling sideways.
       const layout = await rows.evaluateAll((trs) =>
         trs.map((tr) => {
+          // Runs in the page, so no helper import is available here: the
+          // cells are read with an explicit check instead.
           const cells = tr.querySelectorAll("td");
+          const timestampCell = cells[4];
+          const resourceId = cells[1]?.firstElementChild as HTMLElement;
+          if (!timestampCell || !resourceId) {
+            throw new Error("a feed row is missing its cells");
+          }
           const timestamp = document.createRange();
-          timestamp.selectNodeContents(cells[4]);
-          const resourceId = cells[1].firstElementChild as HTMLElement;
+          timestamp.selectNodeContents(timestampCell);
           const style = getComputedStyle(resourceId);
           return {
             height: Math.round(tr.getBoundingClientRect().height),
@@ -162,5 +199,74 @@ test.describe("Webhooks page", () => {
     await expect(
       page.getByText("https://yourapp.com/api/webhooks/paypal-refunds"),
     ).toBeVisible();
+  });
+});
+
+test.describe("Fixture library export", () => {
+  test("downloads a zip of every tracked event type with an index helper", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/webhooks");
+
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export fixture library" }).click();
+    const download = await downloading;
+
+    expect(download.suggestedFilename()).toMatch(
+      /^paypal-studio-fixtures-[\d-]+T[\d-]+Z\.zip$/,
+    );
+    await expect(page.getByText(/\d+ event types exported/)).toBeVisible();
+
+    const entries = readStoredZip(await download.path());
+    const index = entries.get("fixtures/index.ts");
+    expect(entries.has("fixtures/README.md")).toBe(true);
+    expect(index).toBeDefined();
+
+    const payloads = [...entries.keys()].filter((name) =>
+      name.endsWith(".json"),
+    );
+    // The catalogue is server-only, so the exhaustive "one fixture per
+    // TRACKED event type" check lives in tests/unit/fixture-library.test.ts,
+    // which asserts against TRACKED_EVENTS itself. Here: the archive really
+    // carries the whole catalogue (every family of it), the helper indexes
+    // every file, and each payload is a delivery a handler could receive.
+    expect(payloads.length).toBeGreaterThanOrEqual(30);
+    for (const name of payloads) {
+      expect(index).toContain(`from "./${name.replace("fixtures/", "")}"`);
+      const fixture = JSON.parse(entries.get(name)!) as {
+        type: string;
+        headers: Record<string, string>;
+        event: { event_type: string; resource: Record<string, unknown> };
+      };
+      expect(fixture.event.event_type, name).toBe(fixture.type);
+      expect(fixture.headers["paypal-transmission-sig"], name).toBeTruthy();
+      expect(fixture.headers["paypal-auth-algo"], name).toBe("SHA256withRSA");
+      expect(Object.keys(fixture.event.resource).length, name).toBeGreaterThan(
+        0,
+      );
+    }
+
+    const types = payloads.map(
+      (name) => JSON.parse(entries.get(name)!).type as string,
+    );
+    for (const expected of [
+      "PAYMENT.CAPTURE.COMPLETED",
+      "PAYMENT.CAPTURE.REFUNDED",
+      "CHECKOUT.ORDER.APPROVED",
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      "PAYMENT.SALE.COMPLETED",
+      "PAYMENT.AUTHORIZATION.CREATED",
+      "CUSTOMER.DISPUTE.CREATED",
+      "INVOICING.INVOICE.PAID",
+      "PAYMENT.PAYOUTSBATCH.SUCCESS",
+      "PAYMENT.PAYOUTS-ITEM.SUCCEEDED",
+    ]) {
+      expect(types).toContain(expected);
+    }
+
+    // Nothing credential-shaped travels in the archive.
+    const all = [...entries.values()].join("\n");
+    expect(all).not.toMatch(/A21AA/);
+    expect(all).not.toMatch(/authorization"\s*:\s*"(?:Bearer|Basic)/i);
   });
 });

@@ -252,7 +252,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
         )}
         <StatCard
           label="Customer"
-          value={payment.customer.split("@")[0]}
+          value={payment.customer.split("@")[0] ?? payment.customer}
           sub={payment.customer}
         />
       </div>

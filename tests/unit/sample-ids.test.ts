@@ -135,7 +135,7 @@ function withoutComments(source: string): string {
   let index = 0;
   let quote: string | null = null;
   while (index < source.length) {
-    const char = source[index];
+    const char = source.charAt(index);
     if (quote) {
       if (char === "\\") {
         kept.push(source.slice(index, index + 2));
@@ -153,12 +153,12 @@ function withoutComments(source: string): string {
       index += 1;
       continue;
     }
-    if (char === "/" && source[index + 1] === "/") {
+    if (char === "/" && source.charAt(index + 1) === "/") {
       const end = source.indexOf("\n", index);
       index = end === -1 ? source.length : end;
       continue;
     }
-    if (char === "/" && source[index + 1] === "*") {
+    if (char === "/" && source.charAt(index + 1) === "*") {
       const end = source.indexOf("*/", index + 2);
       index = end === -1 ? source.length : end + 2;
       continue;

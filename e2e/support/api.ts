@@ -131,16 +131,27 @@ export async function approveOrder(
   expect(res.status()).toBe(200);
 }
 
+/**
+ * PayPal's negative-testing header, as its own docs write it.
+ * https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/
+ */
+export function mockResponse(code: string): Record<string, string> {
+  return {
+    "PayPal-Mock-Response": JSON.stringify({ mock_application_codes: code }),
+  };
+}
+
 /** Capture an approved order; the caller asserts the outcome. */
 export async function capture(
   request: APIRequestContext,
   orderId: string,
-  options: { requestId?: string } = {},
+  options: { requestId?: string; mockCode?: string } = {},
 ): Promise<APIResponse> {
   return request.post(`${MOCK}/v2/checkout/orders/${orderId}/capture`, {
     headers: {
       ...(await authed(request)),
       ...(options.requestId && { "PayPal-Request-Id": options.requestId }),
+      ...(options.mockCode ? mockResponse(options.mockCode) : {}),
     },
   });
 }
