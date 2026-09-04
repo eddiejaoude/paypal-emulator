@@ -7,7 +7,6 @@
  */
 
 import React, { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { BillingPlan } from "@/types";
@@ -38,7 +37,6 @@ export function SubscriptionsSection({
   report: Report;
   gate: WriteGate;
 }) {
-  const router = useRouter();
   const [result, setResult] = useState<SandboxResult | null>(null);
   const [planId, setPlanId] = useState(plans[0]?.id ?? "");
   const [email, setEmail] = useState("sb-buyer@personal.example.com");
@@ -67,7 +65,6 @@ export function SubscriptionsSection({
           );
           setResult(res);
           report(res);
-          if (res.success) router.refresh();
         }),
     );
   }
