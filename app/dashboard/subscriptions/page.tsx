@@ -120,7 +120,13 @@ export default async function SubscriptionsPage() {
           {inactivePlans.map((plan) => (
             <div
               key={plan.id}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-5 opacity-50"
+              // No opacity: a 50% layer over already-muted text lands every
+              // line of this card between 2.3:1 and 2.6:1, which is text
+              // nobody can read (axe: color-contrast). The card is
+              // de-emphasised by what it says instead — muted zinc-400 copy
+              // where an active plan is zinc-50, its status on the badge, and
+              // no subscriber count.
+              className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-5"
             >
               <div className="flex items-start justify-between">
                 <p className="font-medium text-zinc-400">{plan.name}</p>

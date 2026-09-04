@@ -23,7 +23,7 @@ export default function DocsLayout({
         <div className="border-t border-zinc-800 px-4 py-3">
           <Link
             href="/dashboard"
-            className="text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+            className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
             ← Back to the dashboard
           </Link>
@@ -35,7 +35,7 @@ export default function DocsLayout({
         <DocsBrand className="px-5 md:hidden">
           <Link
             href="/dashboard"
-            className="ml-auto text-xs text-zinc-500 transition-colors hover:text-zinc-300"
+            className="ml-auto text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
             ← Dashboard
           </Link>
