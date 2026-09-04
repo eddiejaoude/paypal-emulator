@@ -2,7 +2,11 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { FOCUSABLE_SELECTOR, nextTrapFocus } from "@/lib/focus-trap";
+import {
+  FOCUSABLE_SELECTOR,
+  lockScroll,
+  nextTrapFocus,
+} from "@/lib/focus-trap";
 
 /**
  * Overlay chrome for intercepted routes — the Next.js parallel-route modal
@@ -31,11 +35,12 @@ export function RouteModal({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   // Focus management: move focus into the dialog on open, trap Tab inside
-  // it, and restore focus to the previously-focused element on close — the
-  // same contract as the payload drawer.
+  // it, pin the page behind it, and restore focus to the previously-focused
+  // element on close — the same contract as the payload drawer.
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     closeButtonRef.current?.focus();
+    const unlockScroll = lockScroll(document.body);
 
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -55,6 +60,7 @@ export function RouteModal({
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
+      unlockScroll();
       previouslyFocused?.focus();
     };
   }, [router]);
