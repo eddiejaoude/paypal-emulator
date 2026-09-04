@@ -10,6 +10,7 @@ import {
   fmtDateTimeMedium,
   fmtTimeWithSeconds,
 } from "@/lib/format";
+import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyPanel } from "@/components/ui/empty-state";
@@ -271,43 +272,45 @@ export default async function PaymentDetailPage({ params }: PageProps) {
         ) : (
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-6">
             <div className="space-y-0">
-              {payment.timeline.map((ev, i) => (
-                <div key={i} className="flex items-start gap-4">
-                  {/* Dot + connector */}
-                  <div className="flex flex-col items-center">
-                    <div
-                      className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
-                    />
-                    {i < payment.timeline.length - 1 && (
+              {withKeys(payment.timeline, paymentTimelineKey).map(
+                ({ key, row: ev }, i) => (
+                  <div key={key} className="flex items-start gap-4">
+                    {/* Dot + connector */}
+                    <div className="flex flex-col items-center">
                       <div
-                        className="w-px flex-1 bg-zinc-800 mt-1.5"
-                        style={{ minHeight: "36px" }}
+                        className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
                       />
-                    )}
-                  </div>
-
-                  {/* Content */}
-                  <div className="flex-1 min-w-0 pb-6">
-                    <div className="flex items-baseline justify-between gap-4">
-                      <span
-                        className={`text-sm font-medium ${TIMELINE_LABEL[ev.type]}`}
-                      >
-                        {ev.label}
-                      </span>
-                      <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
-                        {fmtTimeWithSeconds(ev.timestamp)}
-                      </span>
+                      {i < payment.timeline.length - 1 && (
+                        <div
+                          className="w-px flex-1 bg-zinc-800 mt-1.5"
+                          style={{ minHeight: "36px" }}
+                        />
+                      )}
                     </div>
-                    {ev.detail && (
-                      <p
-                        className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}
-                      >
-                        {ev.detail}
-                      </p>
-                    )}
+
+                    {/* Content */}
+                    <div className="flex-1 min-w-0 pb-6">
+                      <div className="flex items-baseline justify-between gap-4">
+                        <span
+                          className={`text-sm font-medium ${TIMELINE_LABEL[ev.type]}`}
+                        >
+                          {ev.label}
+                        </span>
+                        <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
+                          {fmtTimeWithSeconds(ev.timestamp)}
+                        </span>
+                      </div>
+                      {ev.detail && (
+                        <p
+                          className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}
+                        >
+                          {ev.detail}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ),
+              )}
             </div>
           </div>
         )}

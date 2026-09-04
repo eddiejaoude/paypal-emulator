@@ -6,6 +6,7 @@
 
 import type { WebhookDeliveryAttempt } from "@/types";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
+import { deliveryAttemptKey, withKeys } from "@/lib/list-keys";
 
 // ─── Delivery attempt timeline ────────────────────────────────────────────────
 
@@ -16,8 +17,8 @@ export function AttemptTimeline({
 }) {
   return (
     <div className="space-y-3">
-      {attempts.map((a, i) => (
-        <div key={i} className="flex items-start gap-3">
+      {withKeys(attempts, deliveryAttemptKey).map(({ key, row: a }, i) => (
+        <div key={key} className="flex items-start gap-3">
           {/* Dot + line */}
           <div className="flex flex-col items-center">
             <div
