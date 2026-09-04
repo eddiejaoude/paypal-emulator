@@ -225,8 +225,9 @@ function planFieldChanges(
 
 /** "name" / "name and description" — how a plan-update reads in one line. */
 function fieldList(fields: PlanFieldChange[]): string {
-  return fields.length === 1
-    ? fields[0].field
+  const [only] = fields;
+  return fields.length === 1 && only
+    ? only.field
     : fields.map((f) => f.field).join(" and ");
 }
 

@@ -666,6 +666,12 @@ const OPERATION_BY_ROUTE: Record<string, MockOperation> = {
 const MOCK_ROUTES = Object.entries(OPERATION_BY_ROUTE).map(
   ([route, operation]) => {
     const [method, path] = route.split(" ");
+    // Every key above is "METHOD path". A typo that dropped the space used to
+    // reach `path.split` as undefined and throw a bare TypeError at module
+    // load; naming the invariant here says which key is wrong.
+    if (!method || !path) {
+      throw new Error(`Malformed mock route key: "${route}"`);
+    }
     return { method, template: path.split("/"), operation };
   },
 );

@@ -177,15 +177,17 @@ export function revenueTooltip(
  * With more than one currency the other totals are listed, never summed.
  */
 export function revenueSubtitle(revenue: readonly CurrencyBreakdown[]): string {
-  if (revenue.length === 0) return "No captured payments";
-  if (revenue.length > 1) {
-    const others = revenue
-      .slice(1)
+  // Destructured rather than indexed: the head is what both branches below
+  // read, and `!only` is the same test as `revenue.length === 0` while also
+  // telling the compiler the value is present.
+  const [only, ...rest] = revenue;
+  if (!only) return "No captured payments";
+  if (rest.length > 0) {
+    const others = rest
       .map((r) => fmtCurrency(r.gross, r.currency))
       .join(" + ");
     return `+ ${others} — currencies kept separate`;
   }
-  const only = revenue[0];
   return only.refunded > 0
     ? `${fmtCurrency(only.refunded, only.currency)} refunded · net ${fmtCurrency(only.net, only.currency)}`
     : "Captured, including any refunded later";

@@ -134,7 +134,7 @@ export async function getActivityItems(
       (s): ActivityItem => ({
         id: `sub-${s.id}`,
         kind: "subscriber",
-        label: s.email.split("@")[0],
+        label: s.email.split("@")[0] ?? s.email,
         sub: s.planName,
         href: "/dashboard/subscriptions",
         timestamp: s.createdAt,

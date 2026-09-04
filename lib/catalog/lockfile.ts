@@ -74,7 +74,10 @@ export async function readLockfile(): Promise<Lockfile> {
 export async function writeLockfile(lock: Lockfile): Promise<void> {
   const sortedPlans: Lockfile["plans"] = {};
   for (const key of Object.keys(lock.plans).sort()) {
-    sortedPlans[key] = lock.plans[key];
+    // Object.keys only yields keys the object has; the check is what says so
+    // to the compiler, and JSON.stringify drops an undefined value anyway.
+    const plan = lock.plans[key];
+    if (plan) sortedPlans[key] = plan;
   }
   const out: Lockfile = { version: lock.version, plans: sortedPlans };
   const path = lockfilePath();

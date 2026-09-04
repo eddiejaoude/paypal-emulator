@@ -219,7 +219,8 @@ export async function hasSyncedTransactions(): Promise<boolean> {
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'transactions' LIMIT 1`,
   );
-  return result.rows.length > 0 && result.rows[0].last_synced !== null;
+  const [row] = result.rows;
+  return row !== undefined && row.last_synced !== null;
 }
 
 /**
@@ -691,8 +692,9 @@ export async function getPaymentById(
           WHERE transaction_id = ? LIMIT 2`,
     args: [id],
   });
-  return byTransactionId.rows.length === 1
-    ? rowToPayment(byTransactionId.rows[0])
+  const [unique] = byTransactionId.rows;
+  return byTransactionId.rows.length === 1 && unique
+    ? rowToPayment(unique)
     : null;
 }
 
@@ -797,7 +799,8 @@ export async function hasSyncedPlans(): Promise<boolean> {
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'plans' LIMIT 1`,
   );
-  return result.rows.length > 0 && result.rows[0].last_synced !== null;
+  const [row] = result.rows;
+  return row !== undefined && row.last_synced !== null;
 }
 
 export async function replacePlans(plans: BillingPlan[]): Promise<void> {
@@ -1011,7 +1014,8 @@ export async function hasSyncedWebhookEndpoints(): Promise<boolean> {
   const result = await db.execute(
     `SELECT last_synced FROM sync_meta WHERE data_type = 'webhook_endpoints' LIMIT 1`,
   );
-  return result.rows.length > 0 && result.rows[0].last_synced !== null;
+  const [row] = result.rows;
+  return row !== undefined && row.last_synced !== null;
 }
 
 export async function replaceWebhookEndpoints(

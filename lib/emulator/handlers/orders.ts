@@ -657,7 +657,7 @@ type PatchOp = (typeof PATCH_OPS)[number];
  * Keys are the path AFTER the purchase-unit selector. The two order-level
  * paths keep their leading slash, which is what tells them apart.
  */
-const PATCHABLE: Record<string, readonly PatchOp[]> = {
+const PATCHABLE = {
   "/intent": ["replace"],
   "/payer": ["replace", "add"],
   amount: ["replace"],
@@ -673,7 +673,15 @@ const PATCHABLE: Record<string, readonly PatchOp[]> = {
   "shipping/type": ["replace", "add"],
   "shipping/options": ["replace", "add"],
   "shipping/address": ["replace", "add"],
-};
+} satisfies Record<string, readonly PatchOp[]>;
+
+/** A path the table above covers. */
+type PatchTarget = keyof typeof PATCHABLE;
+
+/** Whether `path` is one of the patchable paths, narrowing it when it is. */
+function isPatchTarget(path: string): path is PatchTarget {
+  return Object.hasOwn(PATCHABLE, path);
+}
 
 /** The two fields PayPal names as never patchable, by their error location. */
 const NEVER_PATCHABLE: Record<string, true> = { "/id": true, "/status": true };
@@ -767,7 +775,7 @@ function writeTarget(unit: Json, target: string, value: unknown): void {
  */
 function resolveTarget(
   path: string,
-): { target: string } | { refusal: EmulatorResponse } {
+): { target: PatchTarget } | { refusal: EmulatorResponse } {
   if (!path.startsWith("/")) {
     return {
       refusal: unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
@@ -826,7 +834,7 @@ function resolveTarget(
   }
 
   const target = segments.slice(2).join("/");
-  if (!PATCHABLE[target]) {
+  if (!isPatchTarget(target)) {
     return {
       refusal: unprocessable("NOT_PATCHABLE", "Cannot be patched.", {
         field: path,
@@ -883,7 +891,7 @@ function applyOperation(
   const { target } = resolved;
   const path = operation.path;
 
-  const allowed = PATCHABLE[target];
+  const allowed: readonly PatchOp[] = PATCHABLE[target];
   if (!allowed.includes(op)) {
     return validationFailure(
       invalid(

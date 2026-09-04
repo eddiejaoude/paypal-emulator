@@ -88,7 +88,7 @@ function generatorPolynomial(degree: number): Uint8Array {
   for (let i = 0; i < degree; i += 1) {
     for (let j = 0; j < degree; j += 1) {
       result[j] = gfMultiply(result[j]!, root);
-      if (j + 1 < degree) result[j] ^= result[j + 1]!;
+      if (j + 1 < degree) result[j] = (result[j] ?? 0) ^ (result[j + 1] ?? 0);
     }
     root = gfMultiply(root, 0x02);
   }
@@ -103,7 +103,7 @@ function errorCorrection(data: Uint8Array, generator: Uint8Array): Uint8Array {
     result.copyWithin(0, 1);
     result[result.length - 1] = 0;
     for (let i = 0; i < result.length; i += 1) {
-      result[i] ^= gfMultiply(generator[i]!, factor);
+      result[i] = (result[i] ?? 0) ^ gfMultiply(generator[i] ?? 0, factor);
     }
   }
   return result;

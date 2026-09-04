@@ -116,7 +116,8 @@ function merge(a: TsType, b: TsType): TsType {
       members.push(m);
     }
   }
-  return members.length === 1 ? members[0] : { kind: "union", members };
+  const [only] = members;
+  return members.length === 1 && only ? only : { kind: "union", members };
 }
 
 // ─── Naming ──────────────────────────────────────────────────────────────────
@@ -133,7 +134,9 @@ function pascalCase(input: string): string {
       const tail = /^[A-Z0-9]+$/.test(w)
         ? w.slice(1).toLowerCase()
         : w.slice(1);
-      return w[0].toUpperCase() + tail;
+      // `filter(Boolean)` above leaves only non-empty words, and charAt is
+      // typed for any index, so the head needs no assertion.
+      return w.charAt(0).toUpperCase() + tail;
     })
     .join("");
   if (!joined) return "Nested";

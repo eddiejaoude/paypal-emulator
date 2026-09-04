@@ -238,15 +238,17 @@ export async function handleUpdatePlanPricing(
   const schemes = Array.isArray(body.pricing_schemes)
     ? body.pricing_schemes.map(asObject)
     : [];
-  if (schemes.length === 0) {
+  // The catalog sends a single scheme for the REGULAR cycle. Take its fixed
+  // price as the plan's new price (the emulator models one regular price).
+  // No last element is an empty list, which is the refusal PayPal answers.
+  const latest = schemes[schemes.length - 1];
+  if (!latest) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
       "pricing_schemes is required and must contain at least one scheme.",
     );
   }
-  // The catalog sends a single scheme for the REGULAR cycle. Take its fixed
-  // price as the plan's new price (the emulator models one regular price).
-  const scheme = asObject(schemes[schemes.length - 1].pricing_scheme);
+  const scheme = asObject(latest.pricing_scheme);
   const fixed = asObject(scheme.fixed_price);
   const value = Number(fixed.value);
   if (!Number.isFinite(value) || value < 0) {

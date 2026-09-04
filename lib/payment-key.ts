@@ -362,5 +362,11 @@ export function withRowKeys(
 export function withRowKey(
   transaction: UnkeyedTransaction,
 ): PaymentTransaction {
-  return withRowKeys([transaction])[0];
+  const [keyed] = withRowKeys([transaction]);
+  // withRowKeys only ever drops a row that repeats an earlier one, and a
+  // single row has nothing earlier to repeat — so one row in is one row out.
+  if (!keyed) {
+    throw new Error("withRowKey: withRowKeys returned no row for one row");
+  }
+  return keyed;
 }

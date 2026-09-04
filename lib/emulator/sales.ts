@@ -101,5 +101,5 @@ export async function lastRecordedSale(
   subscriptionId: string,
 ): Promise<RecordedSale | null> {
   const sales = await recordedSales(subscriptionId);
-  return sales.length > 0 ? sales[sales.length - 1] : null;
+  return sales[sales.length - 1] ?? null;
 }

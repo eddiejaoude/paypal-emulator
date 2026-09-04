@@ -34,6 +34,25 @@ const AUTH_DOCS = "https://developer.paypal.com/api/rest/authentication/";
 const FUNDING_FAILURE_DOCS =
   "https://developer.paypal.com/docs/checkout/standard/customize/handle-funding-failures/";
 
+/**
+ * The two entries that appear in both tables below, named so each is written
+ * once and read as a value — the tables themselves are keyed by identifiers
+ * PayPal sends, so a lookup in them can always miss.
+ */
+const RATE_LIMIT_REACHED: CatalogEntry = {
+  meaning: "Too many requests — PayPal is throttling this app.",
+  cause: "Request bursts, tight retry loops, or polling without backoff.",
+  fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (Studio's emulator simulates this with amounts ending in .29.)",
+  docsUrl: RESPONSES_DOCS,
+};
+
+const NO_RESPONSE: CatalogEntry = {
+  meaning: "The request never reached its target — no HTTP response at all.",
+  cause:
+    "Offline: the emulator isn't running (is Studio up?). Online: no network route to PayPal, or a proxy/firewall in the way.",
+  fix: "Check Studio is running and the machine can reach the target, then retry.",
+};
+
 /** Specific identifiers: details[].issue, top-level name, or OAuth error. */
 const CATALOG: Record<string, CatalogEntry> = {
   // ── Orders v2 lifecycle ────────────────────────────────────────────────────
@@ -270,12 +289,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "Compare the request against the endpoint's schema — the details array names the exact field when PayPal can tell.",
     docsUrl: RESPONSES_DOCS,
   },
-  RATE_LIMIT_REACHED: {
-    meaning: "Too many requests — PayPal is throttling this app.",
-    cause: "Request bursts, tight retry loops, or polling without backoff.",
-    fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (Studio's emulator simulates this with amounts ending in .29.)",
-    docsUrl: RESPONSES_DOCS,
-  },
+  RATE_LIMIT_REACHED,
   INTERNAL_SERVICE_ERROR: {
     meaning: "Something failed on PayPal's side.",
     cause: "A transient upstream failure — not your request.",
@@ -323,19 +337,14 @@ const STATUS_FALLBACKS: Record<string, CatalogEntry> = {
     fix: "Read details[].issue and description — they identify the exact rule.",
     docsUrl: RESPONSES_DOCS,
   },
-  "429": CATALOG.RATE_LIMIT_REACHED,
+  "429": RATE_LIMIT_REACHED,
   "5xx": {
     meaning: "Server error on PayPal's side.",
     cause: "A transient upstream failure.",
     fix: "Retry with backoff and the same PayPal-Request-Id; quote the debug_id to support if it persists.",
     docsUrl: RESPONSES_DOCS,
   },
-  "0": {
-    meaning: "The request never reached its target — no HTTP response at all.",
-    cause:
-      "Offline: the emulator isn't running (is Studio up?). Online: no network route to PayPal, or a proxy/firewall in the way.",
-    fix: "Check Studio is running and the machine can reach the target, then retry.",
-  },
+  "0": NO_RESPONSE,
 };
 
 /**
@@ -351,7 +360,7 @@ export function explainPayPalError(
     return [];
   }
   if (httpStatus === 0) {
-    return [{ code: "NO_RESPONSE", ...STATUS_FALLBACKS["0"] }];
+    return [{ code: "NO_RESPONSE", ...NO_RESPONSE }];
   }
 
   const candidates: string[] = [];
