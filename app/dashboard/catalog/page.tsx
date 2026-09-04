@@ -1,7 +1,7 @@
 import { loadCatalogView } from "@/lib/catalog/view";
 import { offlinePlanId } from "@/lib/catalog/ids";
 import { CatalogApply } from "@/components/dashboard/catalog-apply";
-import { CatalogEditor } from "@/components/dashboard/catalog-editor";
+import { CatalogEditor } from "@/components/dashboard/catalog";
 import { fmtCurrency } from "@/lib/format";
 import { catalogTargetLabel } from "@/lib/catalog/present";
 import type { StudioMode } from "@/lib/env";

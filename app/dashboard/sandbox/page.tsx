@@ -19,7 +19,7 @@ import {
   TEST_LAB_TARGET_LABELS,
   type TestLabTarget,
 } from "@/lib/test-lab";
-import { SandboxClient } from "@/components/dashboard/sandbox-client";
+import { SandboxClient } from "@/components/dashboard/test-lab";
 import Link from "next/link";
 
 import type { Metadata } from "next";

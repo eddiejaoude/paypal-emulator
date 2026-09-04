@@ -1,0 +1,157 @@
+"use client";
+
+/**
+ * The dashboard's top bar: search, the sync chip, the forward-target chip, the
+ * relay toggle and the MCP toggle — each its own module in this directory —
+ * plus the SSE stream that re-renders the dashboard's server components. All
+ * five controls are seeded by server-read state handed down from
+ * app/dashboard/layout.tsx (#94).
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CommandPalette,
+  IconSearch,
+} from "@/components/layout/command-palette";
+import type { ForwardTargetHealth } from "@/lib/forward-target";
+import type { SyncStatus } from "@/lib/sync-status";
+import { SyncIndicator } from "@/components/layout/header/sync-indicator";
+import { McpToggle } from "@/components/layout/header/mcp-toggle";
+import { NavDrawerTrigger } from "@/components/layout/nav-drawer";
+import { useCommandShortcut } from "@/lib/use-command-shortcut";
+import type { TunnelState } from "@/types";
+import type { PollerState } from "@/lib/poller";
+import { Button } from "@/components/ui/button";
+import { AppIndicator } from "@/components/layout/header/forward-target-chip";
+import { TunnelToggle } from "@/components/layout/header/tunnel-toggle";
+
+// ─── Header ───────────────────────────────────────────────────────────────────
+
+export function Header({
+  initialMcpEnabled = false,
+  initialTunnel,
+  initialPolling,
+  initialSyncStatus,
+  initialForwardTarget,
+}: {
+  /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
+  initialMcpEnabled?: boolean;
+  /**
+   * The rest of the toolbar's state, read on the server the same way (#94).
+   * Every chip here used to fetch its own value on mount — four requests per
+   * navigation, and a wrong first paint each time.
+   *
+   * These seed each chip's state; from there the chips keep exactly the
+   * update paths they had, and no new one is added: the relay poll while a
+   * tunnel is up or recovering, the sync chip's 60s tick and `paypal:synced`
+   * listener, the reachability probe, and whatever a start/stop returns. The
+   * SSE stream below stays the server-push channel for the dashboard's own
+   * server components.
+   */
+  initialTunnel: TunnelState;
+  initialPolling: PollerState;
+  initialSyncStatus: SyncStatus;
+  initialForwardTarget: ForwardTargetHealth;
+}) {
+  const router = useRouter();
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const toggleSearch = useCallback(() => setSearchOpen((o) => !o), []);
+
+  // ⌘K / Ctrl+K. The hook owns the listener and reports it live, and the
+  // trigger below publishes that as `data-hydrated` — the point from which
+  // both ways in actually work (#135).
+  const shortcutLive = useCommandShortcut(toggleSearch);
+
+  // SSE — re-render server components whenever a webhook or UI refresh signal
+  // arrives. Debounced: one PayPal action often delivers several events in a
+  // burst (ORDER.APPROVED + CAPTURE.COMPLETED + SALE.COMPLETED), and each
+  // refresh re-renders the whole layout + page — collapse a burst into one.
+  useEffect(() => {
+    const es = new EventSource("/api/studio/stream");
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    es.onmessage = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        router.refresh();
+        // Let SyncIndicator know to re-fetch its status (covers loadMockData + all sync ops)
+        window.dispatchEvent(new Event("paypal:synced"));
+      }, 300);
+    };
+    es.onerror = () => {}; // browser reconnects automatically after ~3 s
+    return () => {
+      if (timer) clearTimeout(timer);
+      es.close();
+    };
+  }, [router]);
+
+  return (
+    <>
+      {/* The status chips can't fit beside the drawer trigger below md, so the
+          bar wraps them onto their own line(s). Deliberately NOT a horizontal
+          scroller: every chip here opens an absolutely positioned popover,
+          which an overflow container would clip. Wrapping stays enabled at
+          every width — before this, a 768px window pushed the MCP toggle 12px
+          past the viewport and the shell's overflow-hidden cut it off. Above
+          ~1000px everything fits on one line and min-h-14 keeps the bar the
+          same 56px row it always was.
+
+          No page title in here: every dashboard page renders its own <h1>
+          60px below, so the header's copy of it was a second <h1> per page —
+          and, on the four routes its map never listed, a wrong one reading
+          "Dashboard" (#94). The document title is set per route by `metadata`
+          instead (#7). */}
+      <header className="flex min-h-14 flex-shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-zinc-800 bg-zinc-950 px-3 py-2 sm:px-4 md:px-6">
+        {/* Left: drawer trigger (below md) */}
+        <div className="flex min-w-0 items-center gap-1">
+          <NavDrawerTrigger />
+        </div>
+
+        {/* Right: search + tunnel */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Search trigger */}
+          <Button
+            variant="ghost"
+            size="none"
+            data-hydrated={shortcutLive ? "true" : "false"}
+            onClick={openSearch}
+            className="h-11 gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs hover:border-zinc-700 md:h-auto md:py-1.5"
+          >
+            <IconSearch />
+            <span>Search…</span>
+            {/* A phone has no ⌘K to press. */}
+            <span className="hidden items-center gap-0.5 sm:flex">
+              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">
+                ⌘
+              </kbd>
+              <kbd className="rounded bg-zinc-800 px-1 font-mono text-[10px]">
+                K
+              </kbd>
+            </span>
+          </Button>
+
+          {/* Sync status indicator */}
+          <SyncIndicator initialStatus={initialSyncStatus} />
+
+          {/* App reachability indicator */}
+          <AppIndicator initial={initialForwardTarget} />
+
+          {/* Tunnel toggle */}
+          <TunnelToggle
+            initialTunnel={initialTunnel}
+            initialPolling={initialPolling}
+          />
+
+          {/* MCP endpoint toggle */}
+          <McpToggle initialEnabled={initialMcpEnabled} />
+        </div>
+      </header>
+
+      {/* Command palette */}
+      {searchOpen && <CommandPalette onClose={closeSearch} />}
+    </>
+  );
+}

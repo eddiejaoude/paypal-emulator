@@ -8,7 +8,7 @@ import { getUnverifiedForwardOverride, hasForwardUrl } from "@/lib/env";
 import { deleteWebhookEndpoint } from "@/app/actions/webhook";
 import { getCoverageReport } from "@/lib/coverage";
 import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
-import { WebhooksClient } from "@/components/dashboard/webhooks-client";
+import { WebhooksClient } from "@/components/dashboard/webhooks";
 import {
   outcomeOfWebhookEvent,
   webhookHealth,

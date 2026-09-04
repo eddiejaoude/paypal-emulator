@@ -1,0 +1,195 @@
+"use client";
+
+/**
+ * The tunnel's three popovers: the details of a live one, the respawn Studio
+ * is running after the process died, and the error a failed start left
+ * behind. Presentational — the toggle owns the tunnel state and the actions.
+ */
+
+import { Button } from "@/components/ui/button";
+import { IconX } from "@/components/ui/icons";
+
+const WEBHOOK_PATH = "/api/webhooks/paypal";
+
+/** A live tunnel: its public URL, what it forwards to, and its PayPal registration. */
+export function TunnelDetails({
+  url,
+  webhookId,
+  webhookError,
+  syncError,
+  isPending,
+  onClose,
+  onStop,
+}: {
+  url: string;
+  webhookId: string | null;
+  webhookError: string | null;
+  syncError: string | null;
+  isPending: boolean;
+  onClose: () => void;
+  onStop: () => void;
+}) {
+  return (
+    <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
+      <div className="flex items-start justify-between">
+        <p className="text-xs font-semibold text-zinc-300">
+          Cloudflare tunnel active
+        </p>
+        <Button
+          variant="ghost"
+          size="none"
+          onClick={onClose}
+          aria-label="Close tunnel details"
+        >
+          <IconX />
+        </Button>
+      </div>
+
+      <div className="mt-3 space-y-2.5">
+        <div>
+          <p className="text-xs text-zinc-400">Public URL</p>
+          <p className="mt-0.5 font-mono text-xs text-green-400 break-all">
+            {url}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-zinc-400">Forwarding to</p>
+          <p className="mt-0.5 font-mono text-xs text-zinc-300">
+            localhost:2999{WEBHOOK_PATH}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-zinc-400">Registered with PayPal</p>
+          {webhookId ? (
+            <>
+              <p className="mt-0.5 font-mono text-xs text-zinc-400 break-all">
+                {url}
+                {WEBHOOK_PATH}
+              </p>
+              <p className="mt-0.5 font-mono text-xs text-zinc-400">
+                ID: {webhookId}
+              </p>
+            </>
+          ) : webhookError ? (
+            <p className="mt-0.5 text-xs text-red-400 break-words">
+              {webhookError} — PayPal events will not reach this tunnel until
+              registration succeeds.
+            </p>
+          ) : (
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Not registered — add PayPal credentials to auto-register on start.
+            </p>
+          )}
+        </div>
+        {syncError && (
+          <p className="text-xs text-amber-400 break-words">
+            Auto-sync failed: {syncError} — the dashboard may be showing stale
+            data. Use the Sync button to retry.
+          </p>
+        )}
+      </div>
+
+      <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
+        <p className="text-xs text-zinc-400">
+          Quick Tunnels generate a new URL each session. Studio registers it
+          with PayPal on start and removes it on stop.
+        </p>
+      </div>
+
+      <Button
+        variant="danger"
+        onClick={onStop}
+        disabled={isPending}
+        className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50"
+      >
+        Stop tunnel + remove webhook
+      </Button>
+    </div>
+  );
+}
+
+/** The cloudflared process exited; Studio is respawning it with backoff. */
+export function TunnelReconnecting({
+  reconnectAttempt,
+  isPending,
+  onClose,
+  onStop,
+}: {
+  reconnectAttempt: number;
+  isPending: boolean;
+  onClose: () => void;
+  onStop: () => void;
+}) {
+  return (
+    <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-amber-800/50 bg-zinc-900 p-4 shadow-xl">
+      <div className="flex items-start justify-between">
+        <p className="text-xs font-semibold text-amber-400">
+          Tunnel reconnecting
+        </p>
+        <Button
+          variant="ghost"
+          size="none"
+          onClick={onClose}
+          aria-label="Close tunnel reconnect details"
+        >
+          <IconX />
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-zinc-400">
+        The cloudflared process exited unexpectedly. Studio is respawning it
+        (attempt {reconnectAttempt} of 8) and will re-register the webhook on
+        the new URL automatically. Events PayPal sends while the tunnel is down
+        will not reach Studio.
+      </p>
+      <Button onClick={onStop} disabled={isPending} className="mt-3 w-full">
+        Stop trying + stop tunnel
+      </Button>
+    </div>
+  );
+}
+
+/** A failed start. Retry dismisses the error and starts again. */
+export function TunnelError({
+  error,
+  isPending,
+  onClose,
+  onRetry,
+  onDismiss,
+}: {
+  error: string;
+  isPending: boolean;
+  onClose: () => void;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-800/50 bg-zinc-900 p-4 shadow-xl">
+      <div className="flex items-start justify-between">
+        <p className="text-xs font-semibold text-red-400">Tunnel error</p>
+        <Button
+          variant="ghost"
+          size="none"
+          onClick={onClose}
+          aria-label="Close tunnel error details"
+        >
+          <IconX />
+        </Button>
+      </div>
+      <p className="mt-2 font-mono text-xs text-zinc-400 break-words">
+        {error}
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button onClick={onRetry} disabled={isPending} className="flex-1">
+          Retry
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={onDismiss}
+          className="flex-1 border border-zinc-800"
+        >
+          Dismiss
+        </Button>
+      </div>
+    </div>
+  );
+}
