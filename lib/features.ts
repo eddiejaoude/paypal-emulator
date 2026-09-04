@@ -131,7 +131,14 @@ export const FEATURES: Feature[] = [
   {
     title: "Disputes",
     summary:
-      "A read-and-act surface modelled on Customer Disputes v1: list, fetch, accept-claim (buyer wins, capture refunded) and the sandbox-only adjudicate, each firing the matching CUSTOMER.DISPUTE.* event.",
+      "The whole Customer Disputes v1 response surface: list with its filters and paging, evidence (multipart), messages, offers and their acceptance, escalation from INQUIRY to CHARGEBACK, accept-claim and the sandbox-only adjudicate — each transition firing CUSTOMER.DISPUTE.UPDATED with the documented resource.",
+    href: "/docs/disputes",
+    area: "The offline emulator",
+  },
+  {
+    title: "Shipment tracking and seller protection",
+    summary:
+      "POST /v2/checkout/orders/{id}/track adds a tracker to a capture, idempotent on capture id + tracking number, and moves the capture's seller_protection from PARTIALLY_ELIGIBLE to ELIGIBLE — the proof of shipment an Item Not Received claim needs.",
     href: "/docs/disputes",
     area: "The offline emulator",
   },

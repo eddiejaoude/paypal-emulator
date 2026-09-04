@@ -155,6 +155,50 @@ describe("purchase-dispute", () => {
   });
 });
 
+describe("inquiry-evidence-resolved", () => {
+  it("tracks the shipment, answers the inquiry, and wins the claim", async () => {
+    const { steps } = await run("inquiry-evidence-resolved");
+    expect(steps.map((s) => s.label)).toEqual([
+      "Order captured",
+      "Shipment tracked — seller protection now ELIGIBLE",
+      "Buyer opens an inquiry",
+      "Message sent to the buyer",
+      "Escalated to a claim",
+      "Proof of fulfilment filed",
+      "Resolved in your favour — no refund",
+    ]);
+
+    const orderId = String(steps[0].detail).split(" ")[0];
+    const disputeId = String(steps[2].detail).split(" ")[0];
+    const { getDisputeActivity, getDisputeById } =
+      await import("@/lib/dispute-store");
+    expect(await getDisputeById(disputeId)).toMatchObject({
+      status: "RESOLVED",
+      lifeCycleStage: "CHARGEBACK",
+      outcome: "RESOLVED_SELLER_FAVOUR",
+    });
+    // The seller kept the money: no refund, and the capture still stands.
+    expect((await store.getOrderById(orderId))?.status).toBe("COMPLETED");
+
+    // The evidence is on file, with the tracking number that won the case.
+    const activity = await getDisputeActivity(disputeId);
+    expect(activity.filter((entry) => entry.kind === "EVIDENCE")).toMatchObject(
+      [
+        {
+          evidenceType: "PROOF_OF_FULFILLMENT",
+          trackingInfo: [
+            { carrierName: "FEDEX", trackingNumber: "443844607820" },
+          ],
+        },
+      ],
+    );
+
+    // …and the tracker that produced it is on the capture.
+    const { captureHasShipment } = await import("@/lib/tracking-store");
+    expect(await captureHasShipment(`CAP-${orderId.slice(4)}`)).toBe(true);
+  });
+});
+
 describe("authorization-outcomes", () => {
   it("captures one authorization and voids the other", async () => {
     const { steps } = await run("authorization-outcomes");

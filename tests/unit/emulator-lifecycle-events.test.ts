@@ -147,14 +147,17 @@ describe("buildResourcePayload — captures", () => {
     ).toBeUndefined();
   });
 
-  it("gives every capture PayPal's seller_protection block", () => {
+  it("gives a just-captured payment the protection it has earned", () => {
     const { payload } = events.buildResourcePayload(
       WEBHOOK_EVENTS.CAPTURE_COMPLETED,
       resource,
     );
+    // Nothing has shipped at capture time, and PayPal's Item Not Received
+    // cover needs proof of shipment or delivery — so the capture event
+    // reports partial protection, and POST …/track is what upgrades it.
     expect(payload.seller_protection).toEqual({
-      status: "ELIGIBLE",
-      dispute_categories: ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"],
+      status: "PARTIALLY_ELIGIBLE",
+      dispute_categories: ["UNAUTHORIZED_TRANSACTION"],
     });
   });
 

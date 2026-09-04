@@ -15,6 +15,7 @@ import {
   nowIso,
   type CaptureStatus,
 } from "@/lib/emulator/wire";
+import { captureHasShipment } from "@/lib/tracking-store";
 import type { Order } from "@/types";
 
 /**
@@ -43,17 +44,28 @@ export function captureStatusFor(order: Order): CaptureStatus | null {
   }
 }
 
-/** The order's capture, as every response that carries one shapes it. */
-export function captureFor(
+/**
+ * The order's capture, as every response that carries one shapes it.
+ *
+ * Async because the capture's `seller_protection` depends on whether the
+ * shipment was ever tracked: PayPal's Item Not Received cover needs proof of
+ * shipment or delivery, so a capture with a live tracker is ELIGIBLE and one
+ * without is PARTIALLY_ELIGIBLE. Reading that here rather than taking it as
+ * an argument is what keeps the capture inside an order, the capture on its
+ * own, and the capture in a track response from ever disagreeing.
+ */
+export async function captureFor(
   order: Order,
   status: CaptureStatus,
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
+  const captureId = captureIdFor(order.id);
   return buildCapture({
-    captureId: captureIdFor(order.id),
+    captureId,
     orderId: order.id,
     status,
     amount: order.amount,
     currency: order.currency,
+    hasShipment: await captureHasShipment(captureId),
     // The emulator's only PENDING capture is the simulated eCheck.
     ...(status === "PENDING" ? { statusReason: "ECHECK" } : {}),
     createTime: order.createdAt,

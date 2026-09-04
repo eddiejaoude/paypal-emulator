@@ -63,10 +63,19 @@ import {
 import { handleApprove } from "@/lib/emulator/handlers/approve";
 import {
   handleAcceptClaim,
+  handleAcceptOffer,
   handleAdjudicateDispute,
+  handleEscalateDispute,
   handleGetDispute,
   handleListDisputes,
+  handleMakeOffer,
+  handleProvideEvidence,
+  handleSendDisputeMessage,
 } from "@/lib/emulator/handlers/disputes";
+import {
+  handleAddTracking,
+  handlePatchTracker,
+} from "@/lib/emulator/handlers/tracking";
 import {
   handleCreateWebhookEndpoint,
   handleDeleteWebhookEndpoint,
@@ -76,6 +85,7 @@ import {
   handleResendWebhookEvent,
   handleVerifyWebhookSignature,
 } from "@/lib/emulator/handlers/webhooks";
+import type { DisputeDocument } from "@/types";
 
 /**
  * Endpoints that answer without a bearer token: the token exchange itself,
@@ -122,6 +132,14 @@ export interface EmulatorRequestOptions {
    * run inside the emulator's own process.
    */
   headers?: Headers;
+  /**
+   * The METADATA of the files a multipart request carried — PayPal's
+   * dispute evidence and message endpoints are multipart, with the JSON in
+   * an `input` part and one part per document. The bytes are read for their
+   * length and dropped; Studio stores no uploads (see readBody in
+   * app/api/mock/[...path]/route.ts).
+   */
+  documents?: DisputeDocument[];
 }
 
 /**
@@ -201,6 +219,30 @@ export async function handleEmulatorRequest(
   ) {
     // The one endpoint whose body is a JSON Patch ARRAY, not an object.
     return handlePatchOrder(segments[3], body);
+  }
+
+  // Orders v2 — shipment tracking (handlers/tracking.ts)
+  if (
+    method === "POST" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments[4] === "track" &&
+    segments.length === 5
+  ) {
+    return handleAddTracking(segments[3], body);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments[4] === "trackers" &&
+    segments.length === 6
+  ) {
+    // A JSON-patch array arrives as the body, exactly as
+    // PATCH /v1/billing/plans does — handlePatchTracker narrows it.
+    return handlePatchTracker(segments[3], segments[5], body);
   }
 
   // Refunds
@@ -430,6 +472,30 @@ export async function handleEmulatorRequest(
     segments[4] === "adjudicate"
   ) {
     return handleAdjudicateDispute(segments[3], body);
+  }
+  // The merchant's responses to an open dispute, and the buyer's answer to
+  // an offer. `documents` carries the uploaded files' METADATA when the
+  // request arrived as multipart — the bytes are never stored.
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "customer" &&
+    segments[2] === "disputes" &&
+    segments.length === 5
+  ) {
+    const disputeId = segments[3];
+    switch (segments[4]) {
+      case "provide-evidence":
+        return handleProvideEvidence(disputeId, body, options.documents);
+      case "send-message":
+        return handleSendDisputeMessage(disputeId, body, options.documents);
+      case "make-offer":
+        return handleMakeOffer(disputeId, body);
+      case "accept-offer":
+        return handleAcceptOffer(disputeId, body);
+      case "escalate":
+        return handleEscalateDispute(disputeId, body);
+    }
   }
 
   // Webhook endpoint management

@@ -52,6 +52,21 @@ export const JOURNEY_CATALOG: JourneyMeta[] = [
     ],
   },
   {
+    id: "inquiry-evidence-resolved",
+    name: "Dispute: inquiry, evidence, seller wins",
+    description:
+      "The dispute you win: the shipment was tracked before the buyer complained, so proof of fulfilment exists — message, escalation, evidence, settled in your favour with no refund.",
+    steps: [
+      "Order captured (PAYMENT.CAPTURE.COMPLETED)",
+      "Shipment tracked — seller protection becomes ELIGIBLE",
+      "Buyer opens an inquiry (CUSTOMER.DISPUTE.CREATED)",
+      "Message sent to the buyer (CUSTOMER.DISPUTE.UPDATED)",
+      "Escalated to a claim — CHARGEBACK (CUSTOMER.DISPUTE.UPDATED)",
+      "Proof of fulfilment filed — UNDER_REVIEW (CUSTOMER.DISPUTE.UPDATED)",
+      "Resolved in your favour (CUSTOMER.DISPUTE.RESOLVED)",
+    ],
+  },
+  {
     id: "authorization-outcomes",
     name: "Reserve funds: capture one, release one",
     description:

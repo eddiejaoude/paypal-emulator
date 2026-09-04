@@ -609,9 +609,128 @@ export interface Dispute {
   status: DisputeStatus;
   lifeCycleStage: DisputeStage;
   outcome?: DisputeOutcome;
+  /**
+   * What a resolution actually refunded — `dispute_outcome.amount_refunded`.
+   * Set only once the dispute is resolved, and only when money moved: an
+   * accepted offer refunds the OFFER's amount, which is not always the
+   * whole disputed amount.
+   */
+  refundedAmount?: number;
   amount: number;
   currency: string;
   customer: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Who acted on a dispute. PayPal's own actor enum also has `ARBITER` (a
+ * PayPal agent); Studio has no agents, so a transition is either the
+ * merchant's or the simulated buyer's.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-message
+ */
+export type DisputeActor = "BUYER" | "SELLER";
+
+/**
+ * The merchant-proposed offer types, exactly PayPal's enum.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-offer_type
+ */
+export type DisputeOfferType =
+  | "REFUND"
+  | "REFUND_WITH_RETURN"
+  | "REFUND_WITH_REPLACEMENT"
+  | "REPLACEMENT_WITHOUT_REFUND";
+
+/**
+ * PayPal's offer history event types.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-offer_history
+ */
+export type DisputeOfferEvent = "PROPOSED" | "ACCEPTED" | "DENIED";
+
+/**
+ * An uploaded evidence or message document. Studio stores the METADATA a
+ * dispute response shows and never the bytes: the emulator is a development
+ * tool, and a directory of buyers' receipts is not something it should own.
+ */
+export interface DisputeDocument {
+  name: string;
+  /** Bytes as declared by the upload, for the size the dispute shows. */
+  size: number;
+  /** The part's own content type, when the client sent one. */
+  contentType?: string;
+}
+
+/**
+ * One append-only entry in a dispute's history: a message, a piece of
+ * evidence, or an offer event. The three share a table because they share a
+ * shape — an actor, a time, a lifecycle stage and a payload — and because a
+ * dispute's history is read whole, in order, every time it is read at all.
+ */
+export type DisputeActivityKind = "MESSAGE" | "EVIDENCE" | "OFFER";
+
+export interface DisputeMessageEntry {
+  kind: "MESSAGE";
+  actor: DisputeActor;
+  stage: DisputeStage;
+  at: string;
+  content: string;
+  documents: DisputeDocument[];
+}
+
+export interface DisputeEvidenceEntry {
+  kind: "EVIDENCE";
+  actor: DisputeActor;
+  stage: DisputeStage;
+  at: string;
+  /** PayPal's evidence_type, e.g. PROOF_OF_FULFILLMENT. */
+  evidenceType: string;
+  notes?: string;
+  /** evidence_info.tracking_info — a proof of fulfilment carries these. */
+  trackingInfo: Array<{ carrierName: string; trackingNumber: string }>;
+  /** evidence_info.refund_ids — a proof of refund carries these. */
+  refundIds: string[];
+  documents: DisputeDocument[];
+}
+
+export interface DisputeOfferEntry {
+  kind: "OFFER";
+  actor: DisputeActor;
+  stage: DisputeStage;
+  at: string;
+  eventType: DisputeOfferEvent;
+  offerType: DisputeOfferType;
+  /** Absent for REPLACEMENT_WITHOUT_REFUND, which moves no money. */
+  amount?: number;
+  currency: string;
+  note?: string;
+}
+
+export type DisputeActivity =
+  | DisputeMessageEntry
+  | DisputeEvidenceEntry
+  | DisputeOfferEntry;
+
+// ─── Orders v2 shipment tracking ─────────────────────────────────────────────
+
+/**
+ * A tracker added to a captured order — `POST /v2/checkout/orders/{id}/track`.
+ * Keyed, like PayPal's tracker id, by the capture and the tracking number:
+ * a repeat of the same pair is the same tracker, not a second one.
+ * https://developer.paypal.com/docs/api/orders/v2/#orders_track
+ */
+export interface OrderTracker {
+  /** `<capture_id>-<tracking_number>`, PayPal's own tracker id format. */
+  id: string;
+  orderId: string;
+  captureId: string;
+  trackingNumber: string;
+  /** PayPal's carrier enum value, or OTHER with carrierNameOther set. */
+  carrier: string;
+  carrierNameOther?: string;
+  /** SHIPPED, or CANCELLED once the tracker is cancelled by PATCH. */
+  status: "SHIPPED" | "CANCELLED";
+  notifyPayer: boolean;
+  items: Array<Record<string, unknown>>;
   createdAt: string;
   updatedAt: string;
 }

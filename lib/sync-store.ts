@@ -1492,6 +1492,8 @@ export async function resetAllStudioData(): Promise<void> {
       `DELETE FROM webhook_events`,
       `DELETE FROM sync_runs`,
       `DELETE FROM disputes`,
+      `DELETE FROM dispute_activity`,
+      `DELETE FROM order_trackers`,
       `DELETE FROM api_logs`,
     ],
     "write",

@@ -106,7 +106,7 @@ export async function handleCaptureAuthorization(
       customer: order.customer,
       captureId,
     });
-    return { status: 201, body: captureFor(order, "DECLINED") };
+    return { status: 201, body: await captureFor(order, "DECLINED") };
   }
 
   await setPaymentStatus(order.id, "COMPLETED");
@@ -127,7 +127,7 @@ export async function handleCaptureAuthorization(
     ).catch(() => undefined);
   }
 
-  return { status: 201, body: captureFor(order, "COMPLETED") };
+  return { status: 201, body: await captureFor(order, "COMPLETED") };
 }
 
 /**
@@ -292,7 +292,7 @@ export async function handleGetCapture(
   if (!order || !status) {
     return notFound(`Capture ${captureId} not found`);
   }
-  return { status: 200, body: captureFor(order, status) };
+  return { status: 200, body: await captureFor(order, status) };
 }
 
 /**

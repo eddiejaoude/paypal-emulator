@@ -19,6 +19,7 @@ import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
+import type { DisputeDocument } from "@/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -128,6 +129,32 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  */
 const FORM_ENCODED_PATHS = new Set(["v1/oauth2/token"]);
 
+/**
+ * The dispute actions PayPal specifies as multipart — evidence and messages
+ * carry documents, so their JSON travels in an `input` part alongside one
+ * part per file. There is no JSON-only way to call provide-evidence, so
+ * refusing multipart here would make the endpoint uncallable.
+ *
+ * Gate 2 (JSON only) exists because multipart is one of the three content
+ * types a browser can post cross-origin WITHOUT a preflight. Gate 1 still
+ * covers that: such a request carries a non-loopback `Origin` and is
+ * refused with a 403 before any body is read (lib/request-origin.ts). What
+ * is relaxed here is the encoding, not the origin rule.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_provide-evidence
+ */
+const MULTIPART_DISPUTE_ACTION =
+  /^v1\/customer\/disputes\/[^/]+\/(provide-evidence|send-message|make-offer|accept-offer|escalate)$/;
+
+/** True for `multipart/form-data` and PayPal's `multipart/related` alias. */
+function isMultipartContentType(value: string | null): boolean {
+  const type = (value ?? "").split(";")[0].trim().toLowerCase();
+  return (
+    type === "multipart/form-data" ||
+    type === "multipart/related" ||
+    type === "multipart/mixed"
+  );
+}
+
 /** True for `application/json` and its `+json` suffixes, parameters ignored. */
 function isJsonContentType(value: string | null): boolean {
   const type = (value ?? "").split(";")[0].trim().toLowerCase();
@@ -153,12 +180,19 @@ function refuseContentType(req: Request, path: string): NextResponse | null {
   const contentType = req.headers.get("content-type");
   if (!contentType && !declaresBody(req)) return null;
   if (isJsonContentType(contentType)) return null;
+  if (
+    MULTIPART_DISPUTE_ACTION.test(path) &&
+    isMultipartContentType(contentType)
+  ) {
+    return null;
+  }
   return NextResponse.json(
     {
       name: "UNSUPPORTED_MEDIA_TYPE",
       message:
         "Emulator requests that carry a body must send " +
-        "Content-Type: application/json.",
+        "Content-Type: application/json (PayPal's dispute evidence and " +
+        "message endpoints also accept multipart/form-data).",
     },
     { status: 415 },
   );
@@ -173,16 +207,70 @@ function isFormContentType(value: string | null): boolean {
 }
 
 /**
- * The parsed request body, or null when the request DECLARED JSON and sent
- * something that is not: unparseable text, or a scalar where PayPal's schema
- * has an object or an array. A JSON Patch body is an array, and an array is
- * handed through as it arrived.
+ * The largest multipart body the emulator will read, refused on the declared
+ * content length before a byte is parsed. Studio keeps no uploads — a
+ * document is stored as its name and size — so there is nothing to gain by
+ * buffering a large file, and a development tool should not be a place to
+ * push megabytes into.
  */
-async function readBody(
-  req: Request,
-  path: string,
-): Promise<Record<string, unknown> | null> {
-  if (req.method === "GET" || req.method === "HEAD") return {};
+const MULTIPART_MAX_BYTES = 10 * 1024 * 1024;
+
+/** PayPal's 413, for a multipart body past the emulator's cap. */
+function refuseOversizeBody(req: Request): NextResponse | null {
+  const declared = Number(req.headers.get("content-length"));
+  if (!Number.isFinite(declared) || declared <= MULTIPART_MAX_BYTES) {
+    return null;
+  }
+  if (!isMultipartContentType(req.headers.get("content-type"))) return null;
+  return NextResponse.json(
+    {
+      name: "REQUEST_ENTITY_TOO_LARGE",
+      message:
+        `The request body exceeds the emulator's ` +
+        `${MULTIPART_MAX_BYTES / (1024 * 1024)} MB multipart limit. Studio ` +
+        "records a document's name and size and stores no file contents.",
+    },
+    { status: 413 },
+  );
+}
+
+/**
+ * A JSON object parsed from text, or `{}` when it is neither — the multipart
+ * `input` part, whose absence or emptiness the handler's own validation
+ * reports as the missing fields it is.
+ */
+function jsonObject(text: string): Record<string, unknown> {
+  if (!text.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The parsed request: the JSON body every handler reads, plus the documents
+ * a multipart request carried. `documents` is metadata only — name, size and
+ * declared type — because that is all a dispute response shows and all
+ * Studio has any business keeping.
+ *
+ * `body` is null when the request DECLARED JSON and sent something that is
+ * not: unparseable text, or a scalar where PayPal's schema has an object or
+ * an array. A JSON Patch body is an array, and an array is handed through as
+ * it arrived.
+ */
+interface ParsedRequest {
+  body: Record<string, unknown> | null;
+  documents: DisputeDocument[];
+}
+
+async function readBody(req: Request, path: string): Promise<ParsedRequest> {
+  if (req.method === "GET" || req.method === "HEAD") {
+    return { body: {}, documents: [] };
+  }
 
   // PayPal's OAuth endpoint is form-encoded — that's how every server SDK
   // posts it — and the emulator has to read `grant_type` out of it, so this
@@ -191,20 +279,68 @@ async function readBody(
   // text/plain POST drive the emulator.
   const contentType = req.headers.get("content-type");
   if (FORM_ENCODED_PATHS.has(path) && isFormContentType(contentType)) {
-    return Object.fromEntries(new URLSearchParams(await req.text()));
+    return {
+      body: Object.fromEntries(new URLSearchParams(await req.text())),
+      documents: [],
+    };
   }
 
-  if (!isJsonContentType(contentType)) return {};
+  // A dispute action's multipart body: the JSON in the `input` part, one
+  // part per document (PayPal's own samples name them file1, file2, …).
+  if (
+    MULTIPART_DISPUTE_ACTION.test(path) &&
+    isMultipartContentType(contentType)
+  ) {
+    return readMultipartBody(req);
+  }
+
+  if (!isJsonContentType(contentType)) return { body: {}, documents: [] };
+  // A declared JSON body that is not JSON — or is a scalar where PayPal's
+  // schema has an object or an array — reads as null, which the caller
+  // answers with PayPal's 400 MALFORMED_REQUEST_JSON.
   try {
     const text = await req.text();
-    if (!text.trim()) return {};
+    if (!text.trim()) return { body: {}, documents: [] };
     const parsed: unknown = JSON.parse(text);
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return {
+      body:
+        parsed && typeof parsed === "object"
+          ? (parsed as Record<string, unknown>)
+          : null,
+      documents: [],
+    };
   } catch {
-    return null;
+    return { body: null, documents: [] };
   }
+}
+
+async function readMultipartBody(req: Request): Promise<ParsedRequest> {
+  let body: Record<string, unknown> = {};
+  const documents: DisputeDocument[] = [];
+  try {
+    const form = await req.formData();
+    for (const [field, value] of form.entries()) {
+      // curl's `-F 'input={…};type=application/json'` arrives as a string
+      // part; a client that gives it a filename arrives as a file. Both are
+      // the same JSON part.
+      if (field === "input") {
+        body = jsonObject(
+          typeof value === "string" ? value : await value.text(),
+        );
+        continue;
+      }
+      if (typeof value === "string") continue;
+      documents.push({
+        name: value.name || field,
+        size: value.size,
+        ...(value.type ? { contentType: value.type } : {}),
+      });
+    }
+  } catch {
+    // A malformed multipart body reads as an empty request, and the
+    // handler's own validation answers with PayPal's 400.
+  }
+  return { body, documents };
 }
 
 async function handle(req: Request): Promise<Response> {
@@ -238,6 +374,9 @@ async function handle(req: Request): Promise<Response> {
   const mediaType = refuseContentType(req, path);
   if (mediaType) return mediaType;
 
+  const oversize = refuseOversizeBody(req);
+  if (oversize) return oversize;
+
   // Idempotent replay — before executing anything, but never before the
   // bearer check: a replay is still an API call, and PayPal authenticates
   // every one of them.
@@ -261,7 +400,7 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
-  const body = await readBody(req, path);
+  const { body, documents } = await readBody(req, path);
   // PayPal answers a body it cannot parse with 400 INVALID_REQUEST /
   // MALFORMED_REQUEST_JSON. The emulator used to read one as `{}` and then
   // report every required field as missing, which turns a one-character
@@ -293,6 +432,8 @@ async function handle(req: Request): Promise<Response> {
       wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false,
       // Over HTTP the emulator is a PayPal API: the bearer token is checked.
       headers: req.headers,
+      // The files a multipart dispute action carried, as metadata.
+      documents,
     },
   );
 

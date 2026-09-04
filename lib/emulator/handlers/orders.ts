@@ -20,6 +20,7 @@ import {
   setOrderDetails,
   setPaymentStatus,
 } from "@/lib/sync-store";
+import { getTrackersForOrder } from "@/lib/tracking-store";
 import { fireWebhook } from "@/lib/emulator/events";
 import {
   failureScenarioFor,
@@ -57,6 +58,7 @@ import {
 import {
   asObject,
   buildOrder,
+  buildTracker,
   captureIdFor,
   notFound,
   nowIso,
@@ -312,6 +314,9 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   // response can recover its id from here.
   const captureStatus = captureStatusFor(order);
   const authorizationStatus = authorizationStatusFor(order);
+  // Shipment trackers live on the purchase unit's shipping detail, so an
+  // integration that added tracking reads it back here (handlers/tracking.ts).
+  const trackers = await getTrackersForOrder(order.id);
 
   return {
     status: 200,
@@ -326,8 +331,18 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
       updateTime: nowIso(),
       unit: getPurchaseUnit(order.id),
       ...(captureStatus
-        ? { captures: [captureFor(order, captureStatus)] }
+        ? { captures: [await captureFor(order, captureStatus)] }
         : {}),
+      trackers: trackers.map((tracker) =>
+        buildTracker({
+          id: tracker.id,
+          orderId: tracker.orderId,
+          status: tracker.status,
+          items: tracker.items,
+          createTime: tracker.createdAt,
+          updateTime: tracker.updatedAt,
+        }),
+      ),
       ...(authorizationStatus
         ? { authorizations: [authorizationFor(order, authorizationStatus)] }
         : {}),
@@ -973,7 +988,7 @@ export async function handleCaptureOrder(
       captureId,
     });
 
-    return capturedOrderResponse(order, captureFor(order, "DECLINED"));
+    return capturedOrderResponse(order, await captureFor(order, "DECLINED"));
   }
 
   if (scenario === "echeck") {
@@ -991,7 +1006,7 @@ export async function handleCaptureOrder(
       captureId,
     });
 
-    return capturedOrderResponse(order, captureFor(order, "PENDING"));
+    return capturedOrderResponse(order, await captureFor(order, "PENDING"));
   }
 
   await setPaymentStatus(id, "COMPLETED");
@@ -1014,7 +1029,7 @@ export async function handleCaptureOrder(
     ).catch(() => undefined);
   }
 
-  return capturedOrderResponse(order, captureFor(order, "COMPLETED"));
+  return capturedOrderResponse(order, await captureFor(order, "COMPLETED"));
 }
 
 /**
