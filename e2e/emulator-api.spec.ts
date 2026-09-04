@@ -514,12 +514,16 @@ test.describe("PayPal API emulator — request validation", () => {
     ]);
     expect(body.details?.[0].value).toBe("SETTLE");
 
+    // The schema's money pattern catches the value. PayPal's own document is
+    // LOOSER about the currency code than PayPal is (length 3, catch-all
+    // pattern), so `usd` is caught by the emulator's own rule instead — and
+    // the schema gate answers first, so each request shows one of them.
     const badAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
       data: {
         intent: "CAPTURE",
         purchase_units: [
-          { amount: { currency_code: "usd", value: "ten dollars" } },
+          { amount: { currency_code: "USD", value: "ten dollars" } },
         ],
       },
     });
@@ -528,6 +532,16 @@ test.describe("PayPal API emulator — request validation", () => {
         "/purchase_units/@reference_id=='default'/amount/value",
         "INVALID_PARAMETER_SYNTAX",
       ],
+    ]);
+
+    const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "usd", value: "1.00" } }],
+      },
+    });
+    await expectInvalidRequest(badCurrency, [
       [
         "/purchase_units/@reference_id=='default'/amount/currency_code",
         "INVALID_PARAMETER_SYNTAX",
