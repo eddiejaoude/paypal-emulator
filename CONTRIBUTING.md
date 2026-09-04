@@ -268,6 +268,30 @@ renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
 the script says so as a `! stale allowlist` warning — delete the entry.
 
+### The claims a path cannot express
+
+`check:docs` sees anything addressable — a link, a route, an anchor, an env
+var. What it cannot see is a claim written as prose about a **module** or a
+**binding**: a `lib/emulator/handlers.ts` that has been split, a
+`g s → Sandbox` row for a page now called Test Lab, a palette verb that was
+deleted. `tests/unit/docs-references.test.ts` covers those, off the same doc
+surface:
+
+- every file path a doc writes in backticks resolves in `git ls-files` —
+  extension-less module specifiers and `@/` aliases resolved as TypeScript
+  resolves them, a pattern by the directory it is rooted in;
+- every `g`-chord in `/docs/keyboard` resolves to the page it names, and
+  every page in `navItems` has a row (both directions, so a new page cannot
+  ship with a secret shortcut);
+- every global and in-table key the tables name is in `GLOBAL_SHORTCUTS` or
+  `ROW_SHORTCUTS`;
+- every Server Action the palette can invoke is described in
+  `/docs/command-palette` — the table is keyed by `CommandActionName`, so
+  adding or removing a verb without touching the page is a type error.
+
+It runs in `npm run test:unit`, needs no server, and reads the docs as text
+on purpose: the point is to catch the copy, not the code.
+
 ## Guidelines
 
 - **Emulator fidelity is the product.** If real PayPal returns
