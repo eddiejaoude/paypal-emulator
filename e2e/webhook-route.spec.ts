@@ -219,13 +219,29 @@ test.describe("Webhook receive route", () => {
   test("retry endpoint validates its input and names each refusal", async ({
     request,
   }) => {
+    // A Buffer, not a string: Playwright JSON-SERIALISES a string `data`
+    // when the content type is application/json, so `data: "not json {"`
+    // arrives as the valid JSON document `"not json {"` and lands on the
+    // missing-eventId branch instead. Raw bytes are what makes req.json()
+    // throw, which is the branch under test.
     const badJson = await request.put(ROUTE, {
       headers: { "content-type": "application/json" },
-      data: "not json {",
+      data: Buffer.from("not json {"),
     });
     expect(badJson.status()).toBe(400);
     expect(await badJson.json()).toMatchObject({
       name: "STUDIO_INVALID_BODY",
+    });
+
+    // Valid JSON that is not an object with an eventId — the shape a
+    // hand-written client gets wrong — is a different refusal.
+    const notAnObject = await request.put(ROUTE, {
+      headers: { "content-type": "application/json" },
+      data: "just a string",
+    });
+    expect(notAnObject.status()).toBe(400);
+    expect(await notAnObject.json()).toMatchObject({
+      name: "STUDIO_MISSING_EVENT_ID",
     });
 
     const missingId = await request.put(ROUTE, { data: {} });
