@@ -1,0 +1,178 @@
+export const metadata = {
+  title: "Vault & card flows",
+  description:
+    "Payment Method Tokens v3 and payment_source.card emulated offline: setup tokens, payment tokens, 3D Secure payer-action, declines with processor response codes, and pay-with-token.",
+};
+
+# Vault & card flows
+
+Two halves of one story, both emulated offline:
+
+- **Payment Method Tokens v3** — [saving a payment method](https://developer.paypal.com/docs/api/payment-tokens/v3/) now and charging it later, with no buyer present.
+- **`payment_source.card`** — [card payments](https://developer.paypal.com/docs/api/orders/v2/#definition-card), including [3D Secure](https://developer.paypal.com/api/orders-v2/expanded/3d-secure) and the declines a real processor produces.
+
+The emulator answers PayPal's own sandbox test numbers the way sandbox does
+(the list is on [Sandbox Accounts](/dashboard/accounts)), so the unhappy paths
+are reachable without an account and without the internet.
+
+## Saving a method: two resources, on purpose
+
+```
+POST /v3/vault/setup-tokens        → a TEMPORARY hold on the instrument
+   (buyer approves, when required)
+POST /v3/vault/payment-tokens      → the PERMANENT token you store and charge
+   → VAULT.PAYMENT-TOKEN.CREATED
+```
+
+| Method | Path                            | What it does                                                |
+| ------ | ------------------------------- | ----------------------------------------------------------- |
+| POST   | `/v3/vault/setup-tokens`        | `201` — `APPROVED`, or `PAYER_ACTION_REQUIRED` + approve    |
+| GET    | `/v3/vault/setup-tokens/{id}`   | `200` — the token's state after the approval leg            |
+| POST   | `/v3/vault/payment-tokens`      | `201` — exchanges an approved setup token, or vaults a card |
+| GET    | `/v3/vault/payment-tokens`      | `200` — one customer's vault (`customer_id` required)       |
+| GET    | `/v3/vault/payment-tokens/{id}` | `200` — one saved method                                    |
+| DELETE | `/v3/vault/payment-tokens/{id}` | `204` — and `VAULT.PAYMENT-TOKEN.DELETED`                   |
+
+**A card with no verification is `APPROVED` immediately** — PayPal only checks
+its format — and the setup token offers a `confirm` link. **A PayPal wallet is
+always `PAYER_ACTION_REQUIRED`**: saving a wallet is a billing agreement, and
+only the buyer can consent to one. Ask for `verification_method: "SCA_ALWAYS"`
+and a card needs the buyer too.
+
+The link set follows the state, so you can never be offered an exchange the
+vault would refuse:
+
+```bash
+BASE=http://localhost:2999/api/mock
+TOKEN=$(curl -s -X POST $BASE/v1/oauth2/token \
+  -u "any:any" -d grant_type=client_credentials | jq -r .access_token)
+
+SETUP=$(curl -s -X POST $BASE/v3/vault/setup-tokens \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "customer": { "merchant_customer_id": "buyer@personal.example.com" },
+    "payment_source": {
+      "paypal": {
+        "usage_type": "MERCHANT",
+        "usage_pattern": "SUBSCRIPTION_PREPAID",
+        "email_address": "buyer@personal.example.com"
+      }
+    }
+  }' | jq -r .id)
+
+# The buyer approves — offline, visiting the approve link IS the approval.
+curl -s "$BASE/approve?token=$SETUP"
+
+VAULT_ID=$(curl -s -X POST $BASE/v3/vault/payment-tokens \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"payment_source\":{\"token\":{\"id\":\"$SETUP\",\"type\":\"SETUP_TOKEN\"}}}" \
+  | jq -r .id)
+```
+
+Exchange it before the buyer approves and you get PayPal's own refusal —
+`422 INVALID_SETUP_TOKEN` — which is the error that sends real integrations
+looking for the approval leg they forgot. The setup token is **consumed** by
+the exchange, so one consent can never mint two saved methods.
+
+## Charging a saved method
+
+```bash
+curl -s -X POST $BASE/v2/checkout/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "{
+    \"intent\": \"CAPTURE\",
+    \"purchase_units\": [{ \"amount\": { \"currency_code\": \"USD\", \"value\": \"25.00\" } }],
+    \"payment_source\": { \"paypal\": { \"vault_id\": \"$VAULT_ID\" } }
+  }"
+```
+
+The order comes back `COMPLETED` with the capture inside it: the instrument is
+already in hand, so there is no approval leg and the money moves in the create
+call. A saved card is charged the same way with
+`payment_source.card.vault_id`. Orders v2 also types `payment_source.token` as
+a `BILLING_AGREEMENT`, which is what a saved PayPal wallet is — the emulator
+accepts a vault id there too.
+
+## Vaulting during a purchase
+
+Add the instruction to the source and the token is minted when the capture
+succeeds — never before, and never for a declined payment:
+
+```json
+"payment_source": {
+  "paypal": {
+    "attributes": {
+      "vault": { "store_in_vault": "ON_SUCCESS", "usage_type": "MERCHANT" },
+      "customer": { "merchant_customer_id": "buyer@personal.example.com" }
+    }
+  }
+}
+```
+
+The capture response then carries
+`payment_source.paypal.attributes.vault` — the token's id, `status: "VAULTED"`
+and the customer it belongs to — and `VAULT.PAYMENT-TOKEN.CREATED` fires, the
+same event the vault endpoints fire. To a handler there is no difference: a
+method it can charge later now exists.
+
+## Cards, 3D Secure and declines
+
+A card order is **single-step**: pass `payment_source.card` with intent
+`CAPTURE` and the emulator charges it inside the create call, answering
+`COMPLETED` with the capture in the purchase unit. There is no `approve` link,
+because there is no buyer leg.
+
+Three things can happen instead, all of them PayPal's own behaviour:
+
+| Request                            | Answer                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| a 3D Secure **step-up** test card  | `201 PAYER_ACTION_REQUIRED` with a `payer-action` link; nothing is charged yet              |
+| a rejection trigger in `card.name` | `201` whose ORDER is `COMPLETED` and whose CAPTURE is `DECLINED`, with `processor_response` |
+| an amount ending `.19`             | `422 INSTRUMENT_DECLINED` — Studio's [magic amount](/docs/failure-simulation)               |
+
+**Read the capture, not the order.** PayPal's own decline sample answers
+`"status": "COMPLETED"` at the order level with a `DECLINED` capture inside it,
+and an integration that branches on the order status ships goods for a payment
+that never happened.
+
+A step-up card parks until the buyer authenticates. Send them to the
+`payer-action` link (offline, visiting it completes the challenge), then read
+the order:
+
+```json
+"payment_source": {
+  "card": {
+    "last_digits": "1368",
+    "brand": "VISA",
+    "type": "CREDIT",
+    "authentication_result": {
+      "liability_shift": "POSSIBLE",
+      "three_d_secure": { "authentication_status": "Y", "enrollment_status": "Y" }
+    }
+  }
+}
+```
+
+Capturing before the challenge is refused with `422 PAYER_ACTION_REQUIRED`.
+Frictionless test cards need no challenge at all: their
+`authentication_result` is in the create response already. A
+`liability_shift` other than `POSSIBLE` means the chargeback stays with you —
+PayPal's guidance is not to continue with the authorization, and the emulator
+lets you make that decision rather than making it for you.
+
+Every number, brand and outcome is listed on
+[Sandbox Accounts](/dashboard/accounts), along with the nine rejection triggers
+and their response codes.
+
+## In the dashboard
+
+A buyer's saved methods are on their customer page
+([Customers](/dashboard/customers) → a buyer), with what the token holds, where
+it came from — the vault API or a specific order's capture — and a **Forget**
+button that drives the same `DELETE` endpoint and fires
+`VAULT.PAYMENT-TOKEN.DELETED`.
+
+That event is the one a subscription business cannot ignore: the buyer removed
+the instrument, so the next off-session charge will fail. It is tracked in the
+[Handler Coverage](/dashboard/webhooks) report alongside
+`VAULT.PAYMENT-TOKEN.CREATED`.

@@ -30,6 +30,15 @@ import {
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
+import {
+  getPaymentSource,
+  paymentSourceWire,
+  readPaymentSource,
+  rememberPaymentSource,
+  type StoredPaymentSource,
+} from "@/lib/emulator/payment-source";
+import { getVaultTokenById } from "@/lib/vault-store";
+import { mintPaymentToken } from "@/lib/emulator/handlers/vault";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
 import { amountIssues, amountSyntaxDetails } from "@/lib/emulator/order-amount";
 import {
@@ -66,6 +75,7 @@ import {
   randomId,
   unprocessable,
   unprocessableAll,
+  vaultCustomerIdFor,
   type EmulatorResponse,
   type Json,
   type UnprocessableDetail,
@@ -195,11 +205,238 @@ function detailOf(unit: Json): PurchaseUnitDetail {
   };
 }
 
+// ─── payment_source: cards, saved methods, and vaulting ──────────────────────
+//
+// The wallet flow leaves the instrument to the buyer; a CARD order names it,
+// and PayPal's answer follows from which card it is. The rules and the test
+// numbers live in lib/emulator/payment-source.ts and lib/test-cards.ts; what
+// is here is only the ORDER's side of them: which status the create answers
+// with, and when the money moves.
+//   https://developer.paypal.com/docs/api/orders/v2/#definition-card
+//   https://developer.paypal.com/api/orders-v2/expanded/3d-secure
+
+/**
+ * The 400 rules for a card an order names. PayPal's published card schema
+ * marks nothing required — because a card may instead be a `vault_id` — but a
+ * card that is neither a number nor a saved token cannot fund anything, and
+ * an emulator that accepted it would mint an order that can never be paid.
+ */
+function cardSourceDetails(body: Json): Array<ValidationDetail | null> {
+  const card = asObject(asObject(body.payment_source).card);
+  if (card.vault_id !== undefined) return [];
+  return [
+    required(
+      "/payment_source/card/number",
+      card.number,
+      "The primary account number (PAN) for the payment card.",
+    ),
+    matches(
+      "/payment_source/card/number",
+      card.number,
+      /^[0-9]{13,19}$/,
+      "The card number must be 13 to 19 digits.",
+    ),
+    required(
+      "/payment_source/card/expiry",
+      card.expiry,
+      "The card expiration year and month, in Internet date format.",
+    ),
+  ];
+}
+
+/**
+ * Charge a SAVED method: replace the request's `vault_id` with the stored
+ * token's own brand, last digits and customer, or refuse the way PayPal
+ * refuses a reference to something that is not there.
+ */
+async function resolveVaultedSource(
+  source: StoredPaymentSource,
+): Promise<{ source: StoredPaymentSource } | { refusal: EmulatorResponse }> {
+  const vaultId = source.card?.vaultId ?? source.paypal?.vaultId;
+  if (!vaultId) return { source };
+
+  const token = await getVaultTokenById(vaultId);
+  if (!token || token.kind !== "PAYMENT") {
+    return {
+      refusal: unprocessable(
+        "INVALID_PARAMETER_VALUE",
+        `Payment token ${vaultId} does not exist. List a customer's saved methods with GET /v3/vault/payment-tokens?customer_id=…`,
+        {
+          field:
+            source.type === "CARD"
+              ? "/payment_source/card/vault_id"
+              : "/payment_source/paypal/vault_id",
+          location: "body",
+        },
+      ),
+    };
+  }
+
+  return {
+    source: {
+      ...source,
+      customerId: token.customerId,
+      ...(token.merchantCustomerId
+        ? { merchantCustomerId: token.merchantCustomerId }
+        : {}),
+      ...(source.type === "CARD"
+        ? {
+            card: {
+              ...source.card,
+              brand: token.cardBrand ?? "UNKNOWN",
+              lastDigits: token.cardLastDigits ?? "",
+              ...(token.cardExpiry ? { expiry: token.cardExpiry } : {}),
+              ...(token.cardName ? { name: token.cardName } : {}),
+              vaultId,
+            },
+          }
+        : {
+            paypal: {
+              ...source.paypal,
+              ...(token.email ? { email: token.email } : {}),
+              vaultId,
+            },
+          }),
+    },
+  };
+}
+
+/**
+ * The instrument an order was created with is present, so the money moves in
+ * the create call — PayPal's single-step flow. Returns the create response.
+ *
+ * Three outcomes, all documented:
+ *   • a rejection trigger in the card's name → `201` whose CAPTURE is
+ *     DECLINED, carrying the processor's own response code. PayPal's sample
+ *     answers `status: "COMPLETED"` at the order level and DECLINED on the
+ *     capture, and an integration that reads only the order status ships the
+ *     goods for a payment that never happened.
+ *   • a magic amount ending .19 → `422 INSTRUMENT_DECLINED`, Studio's
+ *     deterministic decline (lib/emulator/failures.ts). No capture exists.
+ *   • anything else → `201 COMPLETED` with a COMPLETED capture inside.
+ */
+async function chargeInCreateCall(
+  order: Order,
+  source: StoredPaymentSource,
+  unit: PurchaseUnitDetail,
+): Promise<EmulatorResponse> {
+  const rejection = source.card?.rejection;
+  if (
+    !rejection &&
+    failureScenarioFor(order.amount) === "instrument_declined"
+  ) {
+    await setPaymentStatus(order.id, "DECLINED");
+    return unprocessable(
+      "INSTRUMENT_DECLINED",
+      `The instrument presented was either declined by the processor or bank, or it can't be used for this payment. (Simulated: amounts ending .19 always decline.) Ask the buyer for another card.`,
+    );
+  }
+
+  const declined = rejection !== undefined;
+  await setPaymentStatus(order.id, declined ? "DECLINED" : "COMPLETED");
+
+  // Vault on success, exactly as `store_in_vault: ON_SUCCESS` says: a
+  // declined payment saves nothing.
+  const vaulted =
+    !declined && source.storeInVault
+      ? await vaultOrderSource(order, source)
+      : source;
+
+  const captureId = captureIdFor(order.id);
+  fireWebhook(
+    declined ? WEBHOOK_EVENTS.CAPTURE_DENIED : WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+    {
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId,
+    },
+  );
+
+  return {
+    status: 201,
+    body: buildOrder({
+      id: order.id,
+      status: "COMPLETED",
+      currency: order.currency,
+      createTime: order.createdAt,
+      updateTime: nowIso(),
+      unit,
+      paymentSource: paymentSourceWire(vaulted),
+      captures: [await captureFor(order, declined ? "DECLINED" : "COMPLETED")],
+    }),
+  };
+}
+
+/**
+ * Save the instrument this order was paid with, and remember the token on the
+ * order so the response can report it in
+ * `payment_source.<source>.attributes.vault`.
+ *
+ * This is the second way a payment token comes into being — the first is the
+ * vault's own endpoints — and it fires the same VAULT.PAYMENT-TOKEN.CREATED,
+ * because to a handler there is no difference: a method it can charge later
+ * now exists.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-vault_instruction_base
+ */
+async function vaultOrderSource(
+  order: Order,
+  source: StoredPaymentSource,
+): Promise<StoredPaymentSource> {
+  // Whose saved method this is. A card carries no email, so the merchant's
+  // own customer reference is the only thing that can name the buyer — and
+  // PayPal documents that field as exactly that. Failing both, the order's
+  // payer stands in, which is what the Customers page groups on.
+  const merchantEmail = source.merchantCustomerId?.includes("@")
+    ? source.merchantCustomerId
+    : undefined;
+  const email = source.paypal?.email ?? merchantEmail ?? order.customer;
+  const now = nowIso();
+  const token = await mintPaymentToken({
+    sourceType: source.type,
+    customerId: source.customerId ?? vaultCustomerIdFor(email),
+    ...(source.merchantCustomerId
+      ? { merchantCustomerId: source.merchantCustomerId }
+      : {}),
+    email,
+    ...(source.type === "CARD"
+      ? {
+          cardBrand: source.card?.brand,
+          cardLastDigits: source.card?.lastDigits,
+          ...(source.card?.expiry ? { cardExpiry: source.card.expiry } : {}),
+          ...(source.card?.name ? { cardName: source.card.name } : {}),
+        }
+      : {
+          usageType: source.paypal?.usageType ?? "MERCHANT",
+          ...(source.paypal?.usagePattern
+            ? { usagePattern: source.paypal.usagePattern }
+            : {}),
+          ...(source.paypal?.description
+            ? { description: source.paypal.description }
+            : {}),
+        }),
+    orderId: order.id,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const vaulted: StoredPaymentSource = {
+    ...source,
+    customerId: token.customerId,
+    vaultTokenId: token.id,
+  };
+  rememberPaymentSource(order.id, vaulted);
+  return vaulted;
+}
+
 export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // Real PayPal refuses an under-specified order. The emulator used to turn
   // `{}` into a $10.00 USD CAPTURE — which is exactly the request an
   // integration then ships to sandbox and watches 400.
   const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
+  const namesCard = asObject(body.payment_source).card !== undefined;
   const refusal = validate([
     required(
       "/intent",
@@ -218,6 +455,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
       "An order must carry at least one purchase unit.",
     ),
     ...units.flatMap(purchaseUnitDetails),
+    ...(namesCard ? cardSourceDetails(body) : []),
   ]);
   if (refusal) return refusal;
 
@@ -227,19 +465,33 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const issues = purchaseUnitIssues(units);
   if (issues.length > 0) return unprocessableAll(issues);
 
+  const parsed = readPaymentSource(body);
+  const resolved = parsed ? await resolveVaultedSource(parsed) : null;
+  if (resolved && "refusal" in resolved) return resolved.refusal;
+  const source = resolved?.source ?? null;
+
   const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
   const amountObj = asObject(asObject(units[0]).amount);
   const value = String(amountObj.value);
   const currency = String(amountObj.currency_code);
 
+  // A named instrument needs no buyer-approval leg — the merchant already
+  // holds it. A card facing a 3D Secure challenge does, and parks in
+  // PAYER_ACTION_REQUIRED until the buyer authenticates.
+  const challengePending = source?.card?.challengePending === true;
+  const instrumentPresent =
+    source !== null &&
+    !challengePending &&
+    (source.type === "CARD" || source.paypal?.vaultId !== undefined);
+
   const id = `ORD-${randomId(6)}`;
   const order: Order = {
     kind: "order",
     id,
-    status: "PENDING", // created, not yet captured
+    status: instrumentPresent ? "APPROVED" : "PENDING",
     amount: parseFloat(value) || 0,
     currency,
-    customer: "buyer@personal.example.com",
+    customer: source?.paypal?.email ?? "buyer@personal.example.com",
     createdAt: nowIso(),
     intent,
   };
@@ -247,21 +499,33 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // Keep the return/cancel URLs so the approval page can send the "buyer"
   // back into the developer's app, like real PayPal.
   rememberApprovalContext(id, body.application_context);
+  if (source) rememberPaymentSource(id, source);
 
   const detail = detailOf(asObject(units[0]));
   setPurchaseUnit(id, detail);
+
+  // Single-step: the instrument is in hand and the intent is to capture, so
+  // PayPal charges it here and answers COMPLETED.
+  if (source && instrumentPresent && intent === "CAPTURE") {
+    return chargeInCreateCall(order, source, detail);
+  }
 
   return {
     status: 201,
     body: buildOrder({
       id,
-      status: "CREATED",
+      status: challengePending
+        ? "PAYER_ACTION_REQUIRED"
+        : instrumentPresent
+          ? "APPROVED"
+          : "CREATED",
       intent,
       amount: order.amount,
       currency,
       createTime: order.createdAt,
       updateTime: order.createdAt,
       unit: detail,
+      ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
     }),
   };
 }
@@ -274,6 +538,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
 function capturedOrderResponse(
   order: Order,
   capture: Record<string, unknown>,
+  source?: StoredPaymentSource | null,
 ): EmulatorResponse {
   return {
     status: 201,
@@ -285,6 +550,7 @@ function capturedOrderResponse(
       createTime: order.createdAt,
       updateTime: nowIso(),
       captures: [capture],
+      ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
     }),
   };
 }
@@ -293,8 +559,16 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   const order = await getOrderById(id);
   if (!order) return notFound(`Order ${id} not found`);
 
+  // The card an order was created with, when it was created with one: the
+  // 3D Secure result an integration polls this endpoint for lives on it
+  // (lib/emulator/payment-source.ts).
+  const source = getPaymentSource(order.id);
+
   // Refunds live on the capture in real PayPal — the order stays COMPLETED,
   // and an authorized order reads COMPLETED with the authorization attached.
+  // A card still facing its 3D Secure challenge is the one status that does
+  // NOT come from the stored row: the row says PENDING (nothing approved,
+  // nothing captured), and PayPal says PAYER_ACTION_REQUIRED.
   const wireStatus =
     order.status === "COMPLETED" ||
     order.status === "REFUNDED" ||
@@ -306,7 +580,9 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
         ? ("APPROVED" as const)
         : order.status === "VOIDED"
           ? ("VOIDED" as const)
-          : ("CREATED" as const);
+          : source?.card?.challengePending
+            ? ("PAYER_ACTION_REQUIRED" as const)
+            : ("CREATED" as const);
 
   // The documented "poll the order to find the capture" path: PayPal returns
   // the capture inside the order, so an integration that lost the capture
@@ -329,6 +605,7 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
       createTime: order.createdAt,
       updateTime: nowIso(),
       unit: getPurchaseUnit(order.id),
+      ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
       ...(captureStatus
         ? { captures: [await captureFor(order, captureStatus)] }
         : {}),
@@ -923,11 +1200,18 @@ export async function handleCaptureOrder(
       { location: "body" },
     );
   }
-
   // Real PayPal refuses to capture an order the buyer hasn't approved, and a
   // create → capture flow with no approval step fails 100% of the time on
   // sandbox — so the emulator enforces the same rule rather than teaching it.
+  // A card order waiting on 3D Secure is refused for the same reason, in the
+  // words PayPal uses for it: the buyer has an action left to take.
   if (order.status === "PENDING") {
+    if (getPaymentSource(order.id)?.card?.challengePending) {
+      return unprocessable(
+        "PAYER_ACTION_REQUIRED",
+        `Order ${id} is PAYER_ACTION_REQUIRED — the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then capture with an empty payload.`,
+      );
+    }
     return unprocessable(
       "ORDER_NOT_APPROVED",
       `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first — offline, visiting it approves instantly.`,
@@ -1010,6 +1294,15 @@ export async function handleCaptureOrder(
 
   await setPaymentStatus(id, "COMPLETED");
 
+  // `store_in_vault: ON_SUCCESS` means exactly this moment: the money moved,
+  // so the instrument may be saved. A token minted here fires the same
+  // VAULT.PAYMENT-TOKEN.CREATED the vault's own endpoints fire.
+  const source = getPaymentSource(order.id);
+  const vaulted =
+    source?.storeInVault && !source.vaultTokenId
+      ? await vaultOrderSource(order, source)
+      : source;
+
   // Drive the developer's webhook handler, exactly like a real capture would.
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
     id: order.id,
@@ -1028,14 +1321,18 @@ export async function handleCaptureOrder(
     ).catch(() => undefined);
   }
 
-  return capturedOrderResponse(order, await captureFor(order, "COMPLETED"));
+  return capturedOrderResponse(
+    order,
+    await captureFor(order, "COMPLETED"),
+    vaulted,
+  );
 }
 
 /**
  * Authorize an approved AUTHORIZE-intent order: reserve funds without moving
  * them. Mirrors handleCaptureOrder's guards and magic-amount scenarios, sets
  * the order AUTHORIZED, and fires PAYMENT.AUTHORIZATION.CREATED. The
- * authorization id is deterministic (ORD-X → AUTH-X) so the capture/void
+ * authorization id is derived from the order (ORD-X → AUTH-X) so the Payments
  * endpoints, the webhook payload, and the wire response all agree.
  */
 export async function handleAuthorizeOrder(

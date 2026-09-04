@@ -157,6 +157,20 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Vault (Payment Method Tokens v3)",
+    summary:
+      "Setup tokens, payment tokens and a customer's whole vault, with PayPal's own two-step consent enforced — exchanging an unapproved setup token is the documented 422 INVALID_SETUP_TOKEN — plus store_in_vault on an order's capture and VAULT.PAYMENT-TOKEN.CREATED / DELETED.",
+    href: "/docs/vault",
+    area: "The offline emulator",
+  },
+  {
+    title: "Card payments and 3D Secure",
+    summary:
+      "payment_source.card is charged inside the create call like production's single-step flow; PayPal's 3D Secure test cards park the order in PAYER_ACTION_REQUIRED with a payer-action link and report authentication_result once the buyer authenticates, and its rejection triggers decline the capture with the documented processor_response code.",
+    href: "/docs/vault",
+    area: "The offline emulator",
+  },
+  {
     title: "Seeded sample dataset",
     summary:
       "First run fills every page with a coherent dataset built to demonstrate each feature — magic-amount orders, a suspended subscriber, all three dispute outcomes — resettable from Settings.",
