@@ -1,0 +1,166 @@
+import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { createOrder } from "./support/api";
+import type { Page } from "@playwright/test";
+
+/**
+ * The automated accessibility audit (#73 §2.8): axe over every surface Studio
+ * ships, failing on serious/critical violations.
+ *
+ * The routes are DERIVED from the navigation, not listed here — the dashboard
+ * rail and the docs nav are the same lists the app renders, so a page added
+ * to either is audited without touching this spec. The three that no nav
+ * links to (the landing page, the setup wizard, the buyer approval
+ * interstitial) are named explicitly, and the two detail routes are reached
+ * the way a user reaches them: by following a row.
+ *
+ * Interactive state gets its own audits. axe sees only what is on screen, so
+ * a dialog that is closed is a dialog that was not audited — the webhook
+ * payload drawer, the keyboard-shortcut overlay and the ⌘K palette are each
+ * opened and audited in place.
+ */
+
+/** Every dashboard route, from the rail itself. */
+async function dashboardRoutes(page: Page): Promise<string[]> {
+  await page.goto("/dashboard");
+  const hrefs = await page
+    .locator("nav a")
+    .evaluateAll((links) =>
+      links
+        .map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? "")
+        .filter((href) => href.startsWith("/dashboard")),
+    );
+  const unique = [...new Set(hrefs)];
+  expect(unique.length).toBeGreaterThan(5);
+  return unique;
+}
+
+/** Every docs page, from the docs nav itself. */
+async function docsRoutes(page: Page): Promise<string[]> {
+  await page.goto("/docs");
+  const hrefs = await page
+    .locator("nav a")
+    .evaluateAll((links) =>
+      links
+        .map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? "")
+        .filter((href) => href === "/docs" || href.startsWith("/docs/")),
+    );
+  const unique = [...new Set(hrefs)];
+  expect(unique.length).toBeGreaterThan(5);
+  return unique;
+}
+
+test.describe("Accessibility", () => {
+  test("the landing page and the setup wizard have no serious violations", async ({
+    page,
+  }) => {
+    for (const route of ["/", "/setup"]) {
+      await page.goto(route);
+      // The first heading, whatever its level: the setup wizard's own top
+      // heading is an h2 and the page has no <main>, which axe reports as
+      // MODERATE (page-has-heading-one, landmark-one-main) — advisory here,
+      // and app/setup/** belongs to another change in flight.
+      await expect(page.getByRole("heading").first()).toBeVisible();
+      await expectNoSeriousA11yViolations(page, route);
+    }
+  });
+
+  test("every dashboard route has no serious violations", async ({ page }) => {
+    for (const route of await dashboardRoutes(page)) {
+      await page.goto(route);
+      // Audit the settled page: a route audited mid-stream is an audit of a
+      // skeleton (#99).
+      await expect(page.locator("main")).toBeVisible();
+      await expectNoSeriousA11yViolations(page, route);
+    }
+  });
+
+  test("the payment and customer detail routes have no serious violations", async ({
+    page,
+  }) => {
+    // Both are reached the way a user reaches them — by following a row —
+    // which is a SOFT navigation: the new document title arrives with the
+    // route's metadata, a moment after the heading paints. Auditing in that
+    // gap reports `document-title` (serious) against a page that is simply
+    // mid-navigation, so wait for the URL and the title first.
+    await page.goto("/dashboard/payments");
+    await page.locator('a[href^="/dashboard/payments/"]').first().click();
+    await page.waitForURL(/\/dashboard\/payments\/.+/);
+    await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page).toHaveTitle(/\S/);
+    await expectNoSeriousA11yViolations(page, page.url());
+
+    await page.goto("/dashboard/customers");
+    await page.locator('a[href^="/dashboard/customers/"]').first().click();
+    await page.waitForURL(/\/dashboard\/customers\/.+/);
+    await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page).toHaveTitle(/\S/);
+    await expectNoSeriousA11yViolations(page, page.url());
+  });
+
+  test("every docs page has no serious violations", async ({ page }) => {
+    for (const route of await docsRoutes(page)) {
+      await page.goto(route);
+      await expect(page.locator("h1").first()).toBeVisible();
+      await expectNoSeriousA11yViolations(page, route);
+    }
+  });
+
+  test("the buyer approval interstitial has no serious violations", async ({
+    page,
+    request,
+  }) => {
+    // The one route with no navigation to it: a buyer arrives from PayPal's
+    // approve link, which needs an order to exist.
+    const order = await createOrder(request, "55.00");
+    await page.goto(`/approve?token=${order.id}`);
+
+    await expect(
+      page.getByRole("button", { name: /Approve/ }).first(),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "/approve");
+  });
+
+  test("the webhook payload drawer has no serious violations while it is open", async ({
+    page,
+  }) => {
+    // The ?event= deep link, not a row click: it opens the same drawer on a
+    // named seeded delivery, so the audit is of one known payload.
+    await page.goto("/dashboard/webhooks?event=MOCK-RCV-001");
+
+    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText("MOCK-RCV-001");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with the payload drawer open",
+    );
+  });
+
+  test("the keyboard help overlay and the command palette have no serious violations", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+
+    const help = page.getByRole("dialog", { name: /Keyboard shortcuts/ });
+    // Retried: a key pressed before hydration is swallowed, exactly as
+    // e2e/keyboard.spec.ts handles it.
+    await expect(async () => {
+      await page.keyboard.press("?");
+      await expect(help).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expectNoSeriousA11yViolations(page, "the keyboard help overlay");
+
+    await page.keyboard.press("Escape");
+    await expect(help).not.toBeVisible();
+
+    const palette = page.getByRole("dialog", {
+      name: "Search pages, actions, and records",
+    });
+    await expect(async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(palette).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expectNoSeriousA11yViolations(page, "the ⌘K command palette");
+  });
+});

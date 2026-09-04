@@ -64,9 +64,13 @@ const components: MDXComponents = {
       {...props}
     />
   ),
+  // tabIndex 0: a long snippet scrolls sideways, and a scrollable region
+  // that cannot take focus cannot be scrolled from the keyboard at all
+  // (axe: scrollable-region-focusable, serious).
   pre: (props) => (
     <pre
-      className="mt-4 overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-300 [&_code]:bg-transparent [&_code]:p-0"
+      tabIndex={0}
+      className="mt-4 overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 [&_code]:bg-transparent [&_code]:p-0"
       {...props}
     />
   ),

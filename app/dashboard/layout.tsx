@@ -313,13 +313,19 @@ export default async function DashboardLayout({
               initialForwardTarget={forwardTargetConfig()}
             />
             <MockDataAlert state={mockState} hasCreds={credentialsOk} />
-            {/* tabIndex -1 so the skip link actually MOVES focus here: without
-                it Chrome only shifts the sequential-navigation start point and
-                activeElement stays <body>. */}
+            {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
+                focus here (without it Chrome only shifts the
+                sequential-navigation start point and activeElement stays
+                <body>), but this element also SCROLLS, and a page whose only
+                scroll container is unfocusable cannot be scrolled from the
+                keyboard at all — /dashboard/logs has no other focusable
+                content (axe: scrollable-region-focusable, serious). 0 keeps
+                the skip-link behaviour and adds the one tab stop that makes
+                the page readable with arrow keys. */}
             <main
               id="main"
-              tabIndex={-1}
-              className="flex flex-1 flex-col overflow-auto"
+              tabIndex={0}
+              className="flex flex-1 flex-col overflow-auto focus-visible:outline-none"
             >
               {children}
             </main>

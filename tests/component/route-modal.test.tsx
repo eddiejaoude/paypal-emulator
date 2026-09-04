@@ -1,0 +1,129 @@
+/**
+ * `components/ui/route-modal` — the focus contract of every intercepted-route
+ * dialog (today the approval overlay).
+ *
+ * `lib/focus-trap` is unit-tested as pure functions; what those tests cannot
+ * see is the browser half: does focus actually move into the dialog, does Tab
+ * off the last control wrap to the first, does Escape close, does focus
+ * return to whatever the developer was on before it opened. A screen-reader
+ * user notices all four immediately (#73 §2.7).
+ *
+ * `next/navigation` is mocked because it is the seam under test: closing IS
+ * `router.back()`, and unmounting IS `router.refresh()` — asserting the calls
+ * is asserting the contract. The component itself is never mocked.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { RouteModal } from "@/components/ui/route-modal";
+
+const router = vi.hoisted(() => ({
+  back: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+/** A panel with two of its own controls, so Tab has somewhere to wrap. */
+function Panel() {
+  return (
+    <RouteModal label="Approve payment">
+      <div>
+        <button type="button">Approve</button>
+        <button type="button">Cancel</button>
+      </div>
+    </RouteModal>
+  );
+}
+
+const closeButton = () => screen.getByRole("button", { name: "Close" });
+
+beforeEach(() => {
+  router.back.mockClear();
+  router.refresh.mockClear();
+});
+
+describe("RouteModal", () => {
+  it("is a named modal dialog", () => {
+    render(<Panel />);
+
+    const dialog = screen.getByRole("dialog", { name: "Approve payment" });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+  });
+
+  it("moves focus to the close button on open", () => {
+    render(<Panel />);
+
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  it("wraps Tab off the last control back to the first", async () => {
+    const user = userEvent.setup();
+    render(<Panel />);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    cancel.focus();
+
+    await user.tab();
+
+    // Without the trap, focus would leave the dialog for the page behind it.
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  it("wraps Shift+Tab off the first control to the last", async () => {
+    const user = userEvent.setup();
+    render(<Panel />);
+    expect(document.activeElement).toBe(closeButton());
+
+    await user.tab({ shift: true });
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" }),
+    );
+  });
+
+  it("leaves Tab alone in the middle of the cycle", async () => {
+    const user = userEvent.setup();
+    render(<Panel />);
+    screen.getByRole("button", { name: "Approve" }).focus();
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Cancel" }),
+    );
+  });
+
+  it("closes on Escape, on the close button and on the backdrop", async () => {
+    const user = userEvent.setup();
+    const view = render(<Panel />);
+
+    await user.keyboard("{Escape}");
+    expect(router.back).toHaveBeenCalledOnce();
+
+    await user.click(closeButton());
+    expect(router.back).toHaveBeenCalledTimes(2);
+
+    // The backdrop is aria-hidden and has no role, so it is addressed the way
+    // a pointer reaches it.
+    const backdrop = view.container.querySelector("[aria-hidden]");
+    fireEvent.click(backdrop!);
+    expect(router.back).toHaveBeenCalledTimes(3);
+  });
+
+  it("restores focus to the element that was focused before it opened, and refreshes the page it covered", () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Approve";
+    document.body.append(opener);
+    opener.focus();
+
+    const view = render(<Panel />);
+    expect(document.activeElement).toBe(closeButton());
+
+    view.unmount();
+
+    expect(document.activeElement).toBe(opener);
+    // Whatever the modal mutated shows up in the page beneath it.
+    expect(router.refresh).toHaveBeenCalledOnce();
+    opener.remove();
+  });
+});

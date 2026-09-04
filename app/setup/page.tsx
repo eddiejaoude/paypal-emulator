@@ -31,7 +31,7 @@ function StepIndicator({ current }: { current: number }) {
           />
         </div>
       ))}
-      <span className="ml-2 text-xs text-zinc-500">
+      <span className="ml-2 text-xs text-zinc-400">
         {current + 1} / {TOTAL_STEPS}
       </span>
     </div>
@@ -134,7 +134,7 @@ function Step0() {
             <span className="text-lg text-zinc-500">{item.icon}</span>
             <div>
               <p className="text-sm font-medium text-zinc-200">{item.label}</p>
-              <p className="text-xs text-zinc-500">{item.desc}</p>
+              <p className="text-xs text-zinc-400">{item.desc}</p>
             </div>
           </div>
         ))}
@@ -158,7 +158,7 @@ function Step0() {
         </Link>
       </div>
 
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-400">
         Setting up credentials takes about 2 minutes and needs a PayPal
         Developer account.
       </p>
@@ -211,7 +211,7 @@ function Step1() {
                   href={item.link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-1 flex items-center gap-1.5 text-xs text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+                  className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400 underline underline-offset-2 hover:text-zinc-300"
                 >
                   {item.linkLabel}
                   <IconExternal />
@@ -337,7 +337,7 @@ function Step2({
         </div>
       </div>
 
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-zinc-400">
         These are read server-side only and stay in your{" "}
         <code className="font-mono">.env.local</code> — they are sent nowhere
         except PayPal&apos;s own API, to mint a token.
@@ -493,7 +493,7 @@ function Step3({
       </ol>
 
       <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
-        <p className="text-xs text-zinc-500">
+        <p className="text-xs text-zinc-400">
           <span className="font-medium text-zinc-400">Why restart?</span>{" "}
           Next.js reads environment variables at startup. A restart is needed to
           pick up changes to <code className="font-mono">.env.local</code>.
@@ -603,11 +603,11 @@ export default function SetupPage() {
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs text-zinc-500">
+        <p className="mt-4 text-center text-xs text-zinc-400">
           Prefer to look around first?{" "}
           <Link
             href="/dashboard"
-            className="text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+            className="text-zinc-400 underline underline-offset-2 hover:text-zinc-300"
           >
             Go straight to the dashboard
           </Link>{" "}

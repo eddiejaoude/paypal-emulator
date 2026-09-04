@@ -55,9 +55,35 @@ const coverageReportOptions: CoverageReportOptions = {
 
 export default defineConfig({
   test: {
-    // Unit tests only — the Playwright e2e suite owns e2e/.
-    include: ["tests/unit/**/*.test.ts"],
-    environment: "node",
+    // Two projects, one coverage report. Coverage is configured here, at the
+    // root, because a project-level provider would produce two unrelated
+    // reports and two floors (#80).
+    projects: [
+      {
+        // `extends: true` inherits the resolve aliases below; without it the
+        // "@/…" imports every test uses would not resolve in the project.
+        extends: true,
+        test: {
+          name: "unit",
+          // Unit tests only — the Playwright e2e suite owns e2e/.
+          include: ["tests/unit/**/*.test.ts"],
+          environment: "node",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "component",
+          // React component tests: .tsx, jsdom, testing-library. Kept in their
+          // own directory (and their own project) because they need a DOM,
+          // which the node project must NOT have — a lib module that reaches
+          // for `document` has to fail in the unit suite, not silently work.
+          include: ["tests/component/**/*.test.tsx"],
+          environment: "jsdom",
+          setupFiles: ["tests/component/setup.ts"],
+        },
+      },
+    ],
     coverage: {
       enabled: true,
       provider: "custom",

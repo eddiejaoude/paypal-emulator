@@ -31,13 +31,117 @@ npm run format:check      # prettier
 npm run check:docs        # documentation drift (links, env table, placeholders)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
-npm run test:unit         # Vitest unit suite WITH V8 coverage (coverage/unit)
+npm run test:unit         # Vitest: unit + component projects, WITH V8 coverage (coverage/unit)
 npm run build             # next build
 npm test                  # Playwright e2e suite (offline, port 3999, throwaway DB)
 ```
 
 The pre-commit hook runs `format:check`, `lint`, `typecheck` and `test:unit`
 automatically (the unit suite is a couple of seconds).
+
+## Tests
+
+Three layers, three homes:
+
+| Layer         | Lives in                        | Runner                                      | Use it for                                                                               |
+| ------------- | ------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **unit**      | `tests/unit/**/*.test.ts`       | Vitest project `unit` (node)                | pure logic, stores, policies, scripts — anything that needs no DOM                       |
+| **component** | `tests/component/**/*.test.tsx` | Vitest project `component` (jsdom)          | one React component or hook, driven with `@testing-library/react` + `user-event`         |
+| **e2e**       | `e2e/**/*.spec.ts`              | Playwright, one project per server / device | a route, a server action, a whole flow — the real Next server against a throwaway SQLite |
+
+```bash
+npx vitest run --project unit                 # just the node project
+npx vitest run --project component            # just the jsdom project
+npx vitest run tests/component/toast.test.tsx # one file
+```
+
+A component test belongs in `tests/component/` when the thing under test is a
+**component or a browser hook** — a click, a keypress, focus, a listener, a
+timer that flips a label. It does not replace the e2e spec for the page that
+uses it: the component project proves the widget's own contract, the e2e suite
+proves the page wired it up. The primitives everything fans in through
+(`ui/pagination`, `ui/copy-button`, `ui/toast`, `ui/route-modal`,
+`lib/use-outside-click`) are covered there because a regression in one of them
+is a regression on six pages at once.
+
+`tests/component/setup.ts` unmounts every tree between tests and supplies the
+one API jsdom lacks and the components need (`matchMedia`). Add to it only what
+jsdom genuinely does not implement — a shared fixture is a shared assumption.
+
+### Mocking policy
+
+**A test may not mock the module it is nominally protecting**, and every
+mocked module owes a direct test of its own.
+
+`tests/unit/poller.test.ts` mocking `@/lib/forward` is legitimate — it is
+testing poller orchestration, and the forward call is a boundary it stands in
+for. What made that a problem was that `forward.ts` then had no test at all, so
+the mock was the only thing anyone had ever asserted about it. If you mock
+`X` in order to test `Y`, either `X` already has its own test or your PR adds
+one.
+
+Third-party boundaries are fair game (`next/navigation` in a component test is
+the seam under test — closing a modal IS `router.back()`), but the component
+itself is never mocked.
+
+### Negative tests for every gate
+
+Anything that verifies, refuses or allows needs a test from **both** sides. A
+signature check that only ever sees a valid signature proves the door opens,
+never that it stays shut. So for each gate — `lib/emulator/signature.ts`,
+`lib/request-origin.ts`, `proxy.ts`, `lib/webhook-policy.ts` — there is a
+tampered body, a wrong key, a replayed transmission id and a missing header.
+New gate, same rule: the refusal is the test that matters.
+
+### Accessibility
+
+`e2e/a11y.spec.ts` runs [`@axe-core/playwright`](https://github.com/dequelabs/axe-core-npm)
+over every route the app ships — the dashboard rail's routes and the docs nav's
+pages are read from the navigation itself, so a new page is audited the moment
+it is linked — plus the landing page, the setup wizard, the buyer approval
+interstitial, and the dialogs (payload drawer, keyboard help, ⌘K palette),
+which axe can only see while they are open.
+
+**Serious and critical violations fail the build.** Minor and moderate
+findings are printed to the run log instead: they are advisory, and a gate
+nobody can pass is a gate everybody turns off. A rule that has to be disabled
+goes in `DISABLED_RULES` in `e2e/support/axe.ts` **with its one-line reason** —
+the list is empty today, and an entry without a justification is exactly the
+unmeasured claim this suite exists to remove.
+
+### Visual baselines
+
+`e2e/visual.spec.ts` (project `visual`) screenshots the landing page, the
+dashboard overview, the payments table, the webhook drawer, the docs and the
+Test Lab. Its Studio server runs with a **frozen clock**
+(`e2e/support/frozen-clock.cjs`), so the seeded dataset renders identical
+pixels on every run — masking a timestamp cannot do that, because a masked
+cell still resizes its column and everything to its right moves with it.
+
+The committed baselines are **Linux** PNGs, because CI is Linux and a
+screenshot compared across platforms is a comparison of font rasterisers.
+Regenerate them in the same image CI uses — never with a local `--update-snapshots`
+on macOS or Windows:
+
+```bash
+docker run --rm -v "$PWD":/work -w /work -e HOME=/tmp \
+  --user "$(id -u):$(id -g)" \
+  mcr.microsoft.com/playwright:v1.62.1-noble \
+  bash -lc 'npm ci && npx next build && npx playwright test --project=visual --update-snapshots'
+```
+
+Then review every changed PNG in the diff and say in the PR **why** it
+changed. A baseline updated without an explanation is a regression with a
+signature on it.
+
+### Devices and engines
+
+`mobile` (Pixel 7 — touch input, a 2.625 device pixel ratio, mobile viewport
+emulation) and `webkit` (Desktop Safari) run over the read-only surfaces. They
+are not a substitute for `e2e/responsive.spec.ts`, which covers narrow widths
+in Chromium: the device project exists for what a resized window cannot show —
+a control that answers a mouse but not a tap, or a client component that only
+throws in Safari.
 
 ## Coverage
 
@@ -140,7 +244,9 @@ the script says so as a `! stale allowlist` warning — delete the entry.
   credentials import `server-only`.
 - **Tests double as docs.** New features need e2e coverage; the suite runs
   fully offline against `.studio-e2e/` and must never require credentials,
-  network, or a PayPal account.
+  network, or a PayPal account. A new component or browser hook needs a
+  `tests/component/` test as well, and anything that verifies or refuses
+  needs the refusal tested — see [Tests](#tests).
 - Match the existing code style — the linter and prettier settle formatting
   arguments.
 

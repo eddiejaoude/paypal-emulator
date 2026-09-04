@@ -17,6 +17,21 @@
  *   httpStatusClass     — Tailwind text colour for an HTTP status code
  */
 
+/**
+ * One ASCII space wherever ICU used a non-breaking one.
+ *
+ * ICU 72 changed the separator before AM/PM to U+202F (narrow no-break
+ * space), and engines disagree about when they picked it up: Node 24 and
+ * Chromium emit U+202F, WebKit still emits U+0020 for the same pattern. The
+ * dashboard formats the same timestamp on the server and again during
+ * hydration, so that one invisible character is a text mismatch — React
+ * error #418 on /dashboard/payments, /webhooks and /requests in Safari,
+ * found by the WebKit project (#80). Normalizing here makes every engine
+ * print the same string, which is also what the visual baselines depend on.
+ */
+const normalizeSpaces = (formatted: string): string =>
+  formatted.replace(/[\u202f\u00a0]/g, " ");
+
 /** "Jan 5, 2025" — date only, no time. */
 export function fmtDate(iso: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -28,52 +43,66 @@ export function fmtDate(iso: string): string {
 
 /** "Jan 5, 2:30 PM" — no year, no seconds. Used on the overview dashboard. */
 export function fmtDateTimeShort(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return normalizeSpaces(
+    new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso)),
+  );
 }
 
 /** "Jan 5, 2025, 2:30 PM" — year included, no seconds. Used in orders table. */
 export function fmtDateTimeMedium(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
+  return normalizeSpaces(
+    new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso)),
+  );
 }
 
 /** "Jan 5, 2:30:00 PM" — seconds included, no year. Used in event/webhook feeds. */
 export function fmtTimeWithSeconds(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date(iso));
+  return normalizeSpaces(
+    new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).format(new Date(iso)),
+  );
 }
 
 /** "Jan 5, 2025, 2:30:00 PM" — full timestamp with year and seconds. Used in sync history. */
 export function fmtDateTimeFull(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date(iso));
+  return normalizeSpaces(
+    new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).format(new Date(iso)),
+  );
 }
 
 /** "$1,234.56" — localized currency. */
 export function fmtCurrency(amount: number, currency: string): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
-    amount,
+  // Normalized for the same reason the timestamps are: ICU puts a no-break
+  // space between some currency symbols and their amount ("CHF 1,234.00"),
+  // and the engines that render this table on the server and again on
+  // hydration do not agree which space that is.
+  return normalizeSpaces(
+    new Intl.NumberFormat("en-US", { style: "currency", currency }).format(
+      amount,
+    ),
   );
 }
 
