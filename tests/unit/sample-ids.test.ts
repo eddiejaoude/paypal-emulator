@@ -34,7 +34,17 @@ import {
   SAMPLE_DISPUTE_ID_PREFIX,
   SAMPLE_EMAILS,
   SAMPLE_EVENTS,
+  SAMPLE_INVOICES,
+  SAMPLE_INVOICE_ID_PREFIX,
+  SAMPLE_INVOICE_NUMBERS,
+  SAMPLE_INVOICE_PAYMENTS,
   SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
+  SAMPLE_PAYOUT_ID_PREFIX,
+  SAMPLE_PAYOUT_ITEMS,
+  SAMPLE_PAYOUT_SENDER_BATCH_IDS,
+  SAMPLE_PAYOUT_SENDER_ITEM_IDS,
+  SAMPLE_PAYOUT_TRANSACTIONS,
   SAMPLE_PLANS,
   SAMPLE_SALES,
   SAMPLE_STALE_SUBSCRIPTION_ID,
@@ -81,11 +91,21 @@ const GUARDED: string[] = [
   ...Object.values(SAMPLE_WEBHOOK_ENDPOINTS),
   ...Object.values(SAMPLE_EVENTS),
   ...Object.values(SAMPLE_DISPUTES),
+  ...Object.values(SAMPLE_INVOICES),
+  ...Object.values(SAMPLE_INVOICE_NUMBERS),
+  ...Object.values(SAMPLE_INVOICE_PAYMENTS),
+  ...Object.values(SAMPLE_PAYOUT_BATCHES),
+  ...Object.values(SAMPLE_PAYOUT_ITEMS),
+  ...Object.values(SAMPLE_PAYOUT_SENDER_BATCH_IDS),
+  ...Object.values(SAMPLE_PAYOUT_SENDER_ITEM_IDS),
+  ...Object.values(SAMPLE_PAYOUT_TRANSACTIONS),
   ...Object.values(SAMPLE_EMAILS),
   SAMPLE_STALE_SUBSCRIPTION_ID,
   MOCK_EVENT_ID_PREFIX,
   MOCK_REQUEST_ID_PREFIX,
   SAMPLE_DISPUTE_ID_PREFIX,
+  SAMPLE_INVOICE_ID_PREFIX,
+  SAMPLE_PAYOUT_ID_PREFIX,
 ];
 
 /** Source files under the scanned directories, repo-relative. */
@@ -184,8 +204,16 @@ describe("sample identifiers live in lib/sample-ids.ts", () => {
         Object.keys(SAMPLE_WEBHOOK_ENDPOINTS).length +
         Object.keys(SAMPLE_EVENTS).length +
         Object.keys(SAMPLE_DISPUTES).length +
+        Object.keys(SAMPLE_INVOICES).length +
+        Object.keys(SAMPLE_INVOICE_NUMBERS).length +
+        Object.keys(SAMPLE_INVOICE_PAYMENTS).length +
+        Object.keys(SAMPLE_PAYOUT_BATCHES).length +
+        Object.keys(SAMPLE_PAYOUT_ITEMS).length +
+        Object.keys(SAMPLE_PAYOUT_SENDER_BATCH_IDS).length +
+        Object.keys(SAMPLE_PAYOUT_SENDER_ITEM_IDS).length +
+        Object.keys(SAMPLE_PAYOUT_TRANSACTIONS).length +
         Object.keys(SAMPLE_EMAILS).length +
-        4,
+        6,
     );
     expect([...new Set(GUARDED)]).toHaveLength(GUARDED.length);
   });
@@ -249,6 +277,23 @@ describe("the seeder writes exactly these ids", () => {
     for (const id of requestIds) {
       expect(id.startsWith(MOCK_REQUEST_ID_PREFIX)).toBe(true);
     }
+  });
+
+  it("seeds every sample invoice, payout batch and payout item", async () => {
+    // Deferred for the same reason as the seeder above.
+    const { getInvoices } = await import("@/lib/invoice-store");
+    const { getPayoutBatches } = await import("@/lib/payout-store");
+
+    expect(sorted((await getInvoices()).map((i) => i.id))).toEqual(
+      sorted(Object.values(SAMPLE_INVOICES)),
+    );
+    const batches = await getPayoutBatches();
+    expect(sorted(batches.map((b) => b.id))).toEqual(
+      sorted(Object.values(SAMPLE_PAYOUT_BATCHES)),
+    );
+    expect(sorted(batches.flatMap((b) => b.items.map((i) => i.id)))).toEqual(
+      sorted(Object.values(SAMPLE_PAYOUT_ITEMS)),
+    );
   });
 
   it("raises each sample dispute against the capture and buyer it names", async () => {

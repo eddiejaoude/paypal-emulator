@@ -33,7 +33,16 @@ describe("buildResourcePayload", () => {
       expect(resourceType, type).toBeTruthy();
       // A dispute resource is keyed by dispute_id — PayPal's Customer
       // Disputes v1 object has no `id` field at all.
-      expect(payload.id ?? payload.dispute_id, type).toBeTruthy();
+      // Nor does a payout batch or item: PayPal keys them by
+      // payout_batch_id / payout_item_id, and the emulator does not invent
+      // an `id` beside them.
+      expect(
+        payload.id ??
+          payload.dispute_id ??
+          payload.payout_batch_id ??
+          payload.payout_item_id,
+        type,
+      ).toBeTruthy();
     }
   });
 

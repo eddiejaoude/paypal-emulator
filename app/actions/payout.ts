@@ -1,0 +1,235 @@
+"use server";
+
+/**
+ * Payout time-travel Server Actions — the two steps PayPal's own clock takes
+ * hours to take, and the item cancel.
+ *
+ * A payout batch is accepted PENDING and then processed asynchronously, so
+ * offline the developer moves it: "Process" takes PENDING → PROCESSING (or
+ * straight to DENIED, when a magic amount says PayPal's preliminary checks
+ * refuse it), and "Complete" takes PROCESSING → SUCCESS, resolving every item
+ * to the outcome its own amount selects and firing that item's event before
+ * the batch's own.
+ *
+ * ORDER MATTERS and is deliberate: PayPal settles the items and then closes
+ * the batch, so a handler that waits for PAYOUTSBATCH.SUCCESS and then reads
+ * the items finds them already final — which is what makes the "check each
+ * item" advice in PayPal's own docs actionable.
+ *
+ * Offline-only, for the same reason as the invoice actions: payout rows exist
+ * only in `offline.db`.
+ */
+
+import { isOffline } from "@/lib/env";
+import {
+  type ActionResult,
+  fail,
+  refreshDashboard,
+} from "@/app/actions/result";
+import {
+  getPayoutBatchById,
+  getPayoutItemById,
+  updatePayoutBatch,
+  updatePayoutItem,
+} from "@/lib/payout-store";
+import { emitWebhook } from "@/lib/emulator/events";
+import {
+  deniesPayoutBatch,
+  handleCancelPayoutItem,
+  payoutBatchFee,
+  payoutBatchResource,
+  payoutItemOutcomeFor,
+  payoutItemResource,
+  PAYOUT_ITEM_ERRORS,
+  PAYOUT_ITEM_EVENTS,
+} from "@/lib/emulator/handlers/payouts";
+import { randomId } from "@/lib/emulator/wire";
+import { WEBHOOK_EVENTS } from "@/types";
+import type { PayoutBatch, PayoutItemStatus } from "@/types";
+
+export type PayoutActionResult = ActionResult<{
+  /** The last webhook this action fired — the one that closed the batch. */
+  firedEvent?: string;
+  href?: string;
+  hrefLabel?: string;
+}>;
+
+const OFFLINE_ONLY =
+  "Payout actions are offline-only — they advance Studio's emulator, whose " +
+  "payout batches exist only in the offline database. Real payouts are " +
+  "processed by PayPal on its own clock.";
+
+function batchLink(id: string): { href: string; hrefLabel: string } {
+  return {
+    href: `/dashboard/payouts/${encodeURIComponent(id)}`,
+    hrefLabel: "View batch",
+  };
+}
+
+/** The batch, or the reason this action cannot run against it. */
+async function requireBatch(
+  id: string,
+  from: PayoutBatch["status"],
+): Promise<
+  { batch: PayoutBatch; error?: never } | { batch?: never; error: string }
+> {
+  if (!(await isOffline())) return { error: OFFLINE_ONLY };
+  const batch = await getPayoutBatchById(id);
+  if (!batch) return { error: `Payout batch ${id} not found` };
+  if (batch.status !== from) {
+    return {
+      error: `Payout batch ${id} is ${batch.status}, not ${from} — nothing to do.`,
+    };
+  }
+  return { batch };
+}
+
+/**
+ * PENDING → PROCESSING, or → DENIED when a magic amount refuses the batch.
+ *
+ * The payouts fee appears here and not before: PayPal documents it as
+ * populated once the batch moves to PROCESSING. A DENIED batch never
+ * processed, so it keeps its zero fee.
+ */
+export async function processPayoutBatchAction(
+  id: string,
+): Promise<PayoutActionResult> {
+  const guard = await requireBatch(id, "PENDING");
+  if (guard.error !== undefined) return fail(guard.error);
+  const batch = guard.batch;
+
+  try {
+    const denied = batch.items.some((item) => deniesPayoutBatch(item.amount));
+    const now = new Date().toISOString();
+    if (denied) {
+      await updatePayoutBatch(id, { status: "DENIED", completedAt: now });
+      const firedEvent = WEBHOOK_EVENTS.PAYOUTSBATCH_DENIED;
+      await emitWebhook(
+        firedEvent,
+        payoutBatchResource({
+          ...batch,
+          status: "DENIED",
+          completedAt: now,
+          updatedAt: now,
+        }),
+      );
+      refreshDashboard();
+      return { success: true, firedEvent, ...batchLink(id) };
+    }
+
+    const fees = payoutBatchFee(batch);
+    await updatePayoutBatch(id, { status: "PROCESSING", fees });
+    const firedEvent = WEBHOOK_EVENTS.PAYOUTSBATCH_PROCESSING;
+    await emitWebhook(
+      firedEvent,
+      payoutBatchResource({
+        ...batch,
+        status: "PROCESSING",
+        fees,
+        updatedAt: now,
+      }),
+    );
+    refreshDashboard();
+    return { success: true, firedEvent, ...batchLink(id) };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "Action failed");
+  }
+}
+
+/**
+ * PROCESSING → SUCCESS: every item resolves, each firing its own event, and
+ * then the batch closes.
+ *
+ * The batch is SUCCESS even when items failed or went unclaimed — PayPal's
+ * own definition ("your payout batch was processed and completed; check the
+ * status of each item") — because a batch status that hid a failed item is
+ * precisely the bug this emulates away.
+ */
+export async function completePayoutBatchAction(
+  id: string,
+): Promise<PayoutActionResult> {
+  const guard = await requireBatch(id, "PROCESSING");
+  if (guard.error !== undefined) return fail(guard.error);
+  const batch = guard.batch;
+
+  try {
+    const now = new Date().toISOString();
+    for (const item of batch.items) {
+      if (item.status !== "PENDING") continue;
+      const outcome: PayoutItemStatus =
+        payoutItemOutcomeFor(item.amount) ?? "SUCCESS";
+      const errorName = PAYOUT_ITEM_ERRORS[outcome];
+      // Only a payout that actually moved money gets a transaction id; a
+      // failed or blocked item has none, which is exactly why PayPal tells
+      // you to identify it by payout_item_id.
+      const transactionId =
+        outcome === "SUCCESS" ? `PAYOUTTXN-${randomId(9)}` : undefined;
+      await updatePayoutItem(item.id, {
+        status: outcome,
+        ...(transactionId ? { transactionId } : {}),
+        ...(errorName ? { errorName } : {}),
+      });
+      await emitWebhook(
+        PAYOUT_ITEM_EVENTS[outcome],
+        payoutItemResource({
+          ...item,
+          status: outcome,
+          ...(transactionId ? { transactionId } : {}),
+          ...(errorName ? { errorName } : {}),
+          updatedAt: now,
+        }),
+      );
+    }
+
+    await updatePayoutBatch(id, { status: "SUCCESS", completedAt: now });
+    const firedEvent = WEBHOOK_EVENTS.PAYOUTSBATCH_SUCCESS;
+    await emitWebhook(
+      firedEvent,
+      payoutBatchResource({
+        ...batch,
+        status: "SUCCESS",
+        completedAt: now,
+        updatedAt: now,
+      }),
+    );
+    refreshDashboard();
+    return { success: true, firedEvent, ...batchLink(id) };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "Action failed");
+  }
+}
+
+/**
+ * Cancel an unclaimed payout item — the money returns to the sender. Drives
+ * the emulator's own endpoint, so the button and a developer's POST reach the
+ * same guard and fire the same event.
+ */
+export async function cancelPayoutItemAction(
+  itemId: string,
+): Promise<PayoutActionResult> {
+  if (!(await isOffline())) return fail(OFFLINE_ONLY);
+  try {
+    const item = await getPayoutItemById(itemId);
+    if (!item) return fail(`Payout item ${itemId} not found`);
+    const response = await handleCancelPayoutItem(itemId);
+    if (response.status >= 400) {
+      const body = (response.body ?? {}) as {
+        message?: string;
+        details?: Array<{ description?: string }>;
+      };
+      return fail(
+        body.details?.[0]?.description ??
+          body.message ??
+          "Payout item could not be cancelled",
+      );
+    }
+    refreshDashboard();
+    return {
+      success: true,
+      firedEvent: WEBHOOK_EVENTS.PAYOUTS_ITEM_CANCELED,
+      ...batchLink(item.batchId),
+    };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "Action failed");
+  }
+}

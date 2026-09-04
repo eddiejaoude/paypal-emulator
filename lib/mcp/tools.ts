@@ -90,6 +90,25 @@ function idTool(
   };
 }
 
+/**
+ * The body of an emulator response, or its error as a thrown Error.
+ *
+ * A tool that drives an emulator handler directly (rather than a Server
+ * Action) gets a PayPal-shaped response, not an ActionResult — and an agent
+ * must not read a 422 refusal as a success, so the refusal is raised with
+ * PayPal's own wording.
+ */
+function emulatorResult(response: { status: number; body: unknown }): unknown {
+  if (response.status < 400) return response.body;
+  const body = (response.body ?? {}) as {
+    message?: string;
+    details?: Array<{ description?: string }>;
+  };
+  throw new Error(
+    body.details?.[0]?.description ?? body.message ?? "Emulator refused",
+  );
+}
+
 // ─── Registry ──────────────────────────────────────────────────────────────────
 
 export const TOOLS: McpTool[] = [
@@ -577,6 +596,139 @@ export const TOOLS: McpTool[] = [
       return unwrap(await sandboxFireMockWebhook(reqStr(args, "eventType")));
     },
   },
+
+  // ── Invoicing v2 ────────────────────────────────────────────────────────────
+  {
+    name: "list_invoices",
+    description:
+      "List invoices from Studio's emulated Invoicing v2 store, newest " +
+      "first. Each row carries its PayPal `id` (INV2-…), the merchant-facing " +
+      "`number`, the `status` (DRAFT | SENT | PARTIALLY_PAID | PAID | " +
+      "CANCELLED), the total, and how much has been paid — read " +
+      "`amount - paidAmount` for what is still owed. Offline only: Studio " +
+      "does not mirror PayPal's Invoicing API.",
+    inputSchema: object(limitProp()),
+    handler: async (args) => {
+      const { getInvoices } = await import("@/lib/invoice-store");
+      return getInvoices(limitArg(args));
+    },
+  },
+  {
+    name: "create_invoice",
+    description:
+      "Create a DRAFT invoice against the emulator (POST " +
+      "/v2/invoicing/invoices) and fire INVOICING.INVOICE.CREATED. A draft " +
+      "is not billed to anybody until `send_invoice`.",
+    inputSchema: object(
+      {
+        recipientEmail: {
+          type: "string",
+          format: "email",
+          description: "Who the invoice is billed to.",
+        },
+        itemName: { type: "string", description: "The single line item." },
+        amount: {
+          type: "string",
+          pattern: MONEY_RE.source,
+          description:
+            'Unit amount as a string, e.g. "480.00" — greater than 0, at ' +
+            "most 2 decimals.",
+        },
+        currency: {
+          type: "string",
+          pattern: CURRENCY_RE.source,
+          default: "USD",
+          description: "3-letter upper-case ISO currency (default USD).",
+        },
+      },
+      ["recipientEmail", "itemName", "amount"],
+    ),
+    handler: async (args) => {
+      const { handleCreateInvoice } =
+        await import("@/lib/emulator/handlers/invoicing");
+      const amount = reqMoney(args, "amount");
+      const currency = optCurrency(args, "currency", "USD");
+      return emulatorResult(
+        await handleCreateInvoice({
+          detail: { currency_code: currency },
+          primary_recipients: [
+            { billing_info: { email_address: reqStr(args, "recipientEmail") } },
+          ],
+          items: [
+            {
+              name: reqStr(args, "itemName"),
+              quantity: "1",
+              unit_amount: { currency_code: currency, value: amount },
+            },
+          ],
+        }),
+      );
+    },
+  },
+  idTool(
+    "send_invoice",
+    "Send a DRAFT invoice to its recipient (DRAFT → SENT). Offline only.",
+    "invoiceId",
+    async (id) => (await import("@/app/actions/invoice")).sendInvoiceAction(id),
+  ),
+  idTool(
+    "pay_invoice",
+    "Record the whole remaining balance of a sent invoice as paid " +
+      "(→ PAID) and fire INVOICING.INVOICE.PAID. Offline only.",
+    "invoiceId",
+    async (id) =>
+      (await import("@/app/actions/invoice")).recordInvoicePaymentAction(id),
+  ),
+  idTool(
+    "cancel_invoice",
+    "Cancel a sent invoice (→ CANCELLED) and fire " +
+      "INVOICING.INVOICE.CANCELLED. Offline only.",
+    "invoiceId",
+    async (id) =>
+      (await import("@/app/actions/invoice")).cancelInvoiceAction(id),
+  ),
+
+  // ── Payouts v1 ──────────────────────────────────────────────────────────────
+  {
+    name: "list_payouts",
+    description:
+      "List emulated payout batches, newest first, each with its items. A " +
+      "batch `status` is PENDING | PROCESSING | SUCCESS | DENIED; an item's " +
+      "is PENDING | SUCCESS | FAILED | BLOCKED | UNCLAIMED | RETURNED. A " +
+      "SUCCESS batch can still hold failed or unclaimed items — read the " +
+      "items, never the batch status alone. Offline only.",
+    inputSchema: object(limitProp()),
+    handler: async (args) => {
+      const { getPayoutBatches } = await import("@/lib/payout-store");
+      return getPayoutBatches(limitArg(args));
+    },
+  },
+  idTool(
+    "process_payout_batch",
+    "Advance a PENDING payout batch to PROCESSING — or to DENIED when a " +
+      "magic amount (.19) says PayPal's checks refuse it. Fires the matching " +
+      "PAYMENT.PAYOUTSBATCH.* event. Offline only.",
+    "batchId",
+    async (id) =>
+      (await import("@/app/actions/payout")).processPayoutBatchAction(id),
+  ),
+  idTool(
+    "complete_payout_batch",
+    "Settle every item of a PROCESSING batch — each item's own outcome is " +
+      "selected by its amount and fires its own PAYMENT.PAYOUTS-ITEM.* event " +
+      "— then close the batch with PAYMENT.PAYOUTSBATCH.SUCCESS. Offline only.",
+    "batchId",
+    async (id) =>
+      (await import("@/app/actions/payout")).completePayoutBatchAction(id),
+  ),
+  idTool(
+    "cancel_payout_item",
+    "Cancel an UNCLAIMED payout item; it becomes RETURNED and the money " +
+      "comes back to you. Offline only.",
+    "payoutItemId",
+    async (id) =>
+      (await import("@/app/actions/payout")).cancelPayoutItemAction(id),
+  ),
 
   // ── Catalog-as-code ─────────────────────────────────────────────────────────
   {

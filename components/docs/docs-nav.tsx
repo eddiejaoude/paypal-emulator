@@ -22,6 +22,8 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/failure-simulation", "Failure simulation"],
       ["/docs/subscriptions", "Subscriptions"],
       ["/docs/disputes", "Disputes"],
+      ["/docs/invoicing", "Invoicing"],
+      ["/docs/payouts", "Payouts"],
     ],
   },
   {

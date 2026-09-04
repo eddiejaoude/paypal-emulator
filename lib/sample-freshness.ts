@@ -6,6 +6,8 @@ import {
   MOCK_EVENT_ID_PREFIX,
   MOCK_REQUEST_ID_PREFIX,
   SAMPLE_DISPUTE_ID_PREFIX,
+  SAMPLE_INVOICE_ID_PREFIX,
+  SAMPLE_PAYOUT_ID_PREFIX,
 } from "./sample-ids";
 import {
   mockPayments,
@@ -119,6 +121,12 @@ const SAMPLE_ROW_MARKERS = {
   events: (): Marker => idPrefixMarker(MOCK_EVENT_ID_PREFIX),
   apiLogs: (): Marker => idPrefixMarker(MOCK_REQUEST_ID_PREFIX),
   disputes: (): Marker => idPrefixMarker(SAMPLE_DISPUTE_ID_PREFIX),
+  invoices: (): Marker => idPrefixMarker(SAMPLE_INVOICE_ID_PREFIX),
+  // One prefix covers both payout tables: a sample batch and its sample
+  // items all wear it, so the batch header and the items it owns are shifted
+  // by the same offset and the batch never lands after its own items.
+  payoutBatches: (): Marker => idPrefixMarker(SAMPLE_PAYOUT_ID_PREFIX),
+  payoutItems: (): Marker => idPrefixMarker(SAMPLE_PAYOUT_ID_PREFIX),
   subscribers: (): Marker => idListMarker(mockSubscribers.map((s) => s.id)),
   plans: (): Marker => idListMarker(mockPlans.map((p) => p.id)),
   endpoints: (): Marker => idListMarker(mockWebhookEndpoints.map((e) => e.id)),
@@ -223,6 +231,27 @@ export async function refreshSampleTimestamps(): Promise<number> {
       ["created_at", "updated_at"],
       offset,
       SAMPLE_ROW_MARKERS.disputes(),
+    ),
+    // The invoice DATES move with the rest: `invoice_date` and `due_date` are
+    // dates with no time, and strftime keeps that form, so a shifted invoice
+    // still reads as issued last week and due next month.
+    update(
+      "invoices",
+      ["invoice_date", "due_date", "created_at", "updated_at"],
+      offset,
+      SAMPLE_ROW_MARKERS.invoices(),
+    ),
+    update(
+      "payout_batches",
+      ["created_at", "updated_at", "completed_at"],
+      offset,
+      SAMPLE_ROW_MARKERS.payoutBatches(),
+    ),
+    update(
+      "payout_items",
+      ["created_at", "updated_at"],
+      offset,
+      SAMPLE_ROW_MARKERS.payoutItems(),
     ),
     shiftSeedMetadata(offset),
     shiftSeedRuns(offset),

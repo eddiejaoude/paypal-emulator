@@ -38,12 +38,23 @@ import {
 import { addEvents, clearSampleEvents } from "@/lib/webhook-store";
 import { addApiLogs, clearSampleApiLogs } from "@/lib/api-log-store";
 import { clearDisputes, insertDispute } from "@/lib/dispute-store";
+import { clearInvoices, insertInvoice } from "@/lib/invoice-store";
+import { clearPayouts, insertPayoutBatch } from "@/lib/payout-store";
 import { refreshSampleTimestamps } from "@/lib/sample-freshness";
 import {
   SAMPLE_CAPTURES,
   SAMPLE_DISPUTES,
   SAMPLE_EMAILS,
+  SAMPLE_INVOICES,
+  SAMPLE_INVOICE_NUMBERS,
+  SAMPLE_INVOICE_PAYMENTS,
+  SAMPLE_NAMES,
   SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
+  SAMPLE_PAYOUT_ITEMS,
+  SAMPLE_PAYOUT_SENDER_BATCH_IDS,
+  SAMPLE_PAYOUT_SENDER_ITEM_IDS,
+  SAMPLE_PAYOUT_TRANSACTIONS,
 } from "@/lib/sample-ids";
 import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
@@ -135,6 +146,17 @@ export async function seedOfflineData(): Promise<void> {
     updatedAt: new Date(Date.now() - 3 * dayMs).toISOString(),
   });
 
+  // Sample invoices: one per status the Invoices page can show, so the live
+  // actions (send a draft, record a payment, cancel a sent invoice) are all
+  // one click from a fresh install.
+  await clearInvoices();
+  await seedSampleInvoices(dayMs);
+
+  // Sample payout batches: one per batch status, including a SUCCESS batch
+  // holding an UNCLAIMED item — the one item state that has an action on it.
+  await clearPayouts();
+  await seedSamplePayouts(dayMs);
+
   await addSyncRun({
     id: `seed-${Date.now()}`,
     startedAt,
@@ -159,6 +181,264 @@ export async function seedOfflineData(): Promise<void> {
   await setDataSource("mock");
 
   eventBus.emit(REFRESH_UI);
+}
+
+/** A date with no time, `days` ago — the form every invoice date takes. */
+function dateDaysAgo(days: number, dayMs: number): string {
+  return new Date(Date.now() - days * dayMs).toISOString().slice(0, 10);
+}
+
+/**
+ * The five sample invoices — one per status, told as one merchant's week:
+ * a draft still being written, an invoice sent and waiting, one a client paid
+ * a deposit against, one settled in full, and one withdrawn after sending.
+ *
+ * Their recipients are sample buyers who already own payments, so the
+ * Customers page groups an invoice under the same person as their orders.
+ */
+async function seedSampleInvoices(dayMs: number): Promise<void> {
+  const at = (days: number) =>
+    new Date(Date.now() - days * dayMs).toISOString();
+
+  await insertInvoice({
+    id: SAMPLE_INVOICES.draft,
+    number: SAMPLE_INVOICE_NUMBERS.draft,
+    status: "DRAFT",
+    currency: "USD",
+    recipient: SAMPLE_EMAILS.acme,
+    recipientName: SAMPLE_NAMES.acme,
+    items: [
+      { name: "Platform integration — March", quantity: 12, unitAmount: 150 },
+    ],
+    amount: 1800,
+    paidAmount: 0,
+    payments: [],
+    note: "Hours logged against the March sprint.",
+    invoiceDate: dateDaysAgo(1, dayMs),
+    dueDate: dateDaysAgo(-29, dayMs),
+    createdAt: at(1),
+    updatedAt: at(1),
+  });
+
+  await insertInvoice({
+    id: SAMPLE_INVOICES.sent,
+    number: SAMPLE_INVOICE_NUMBERS.sent,
+    status: "SENT",
+    currency: "USD",
+    recipient: SAMPLE_EMAILS.chen,
+    items: [{ name: "Annual support plan", quantity: 1, unitAmount: 480 }],
+    amount: 480,
+    paidAmount: 0,
+    payments: [],
+    invoiceDate: dateDaysAgo(4, dayMs),
+    dueDate: dateDaysAgo(-26, dayMs),
+    createdAt: at(4),
+    updatedAt: at(4),
+  });
+
+  await insertInvoice({
+    id: SAMPLE_INVOICES.partiallyPaid,
+    number: SAMPLE_INVOICE_NUMBERS.partiallyPaid,
+    status: "PARTIALLY_PAID",
+    currency: "EUR",
+    recipient: SAMPLE_EMAILS.bianchi,
+    items: [{ name: "Website redesign", quantity: 1, unitAmount: 2400 }],
+    amount: 2400,
+    paidAmount: 800,
+    payments: [
+      {
+        id: SAMPLE_INVOICE_PAYMENTS.deposit,
+        type: "EXTERNAL",
+        method: "BANK_TRANSFER",
+        amount: 800,
+        date: dateDaysAgo(5, dayMs),
+        note: "Deposit, paid on signature.",
+      },
+    ],
+    invoiceDate: dateDaysAgo(9, dayMs),
+    dueDate: dateDaysAgo(-21, dayMs),
+    createdAt: at(9),
+    updatedAt: at(5),
+  });
+
+  await insertInvoice({
+    id: SAMPLE_INVOICES.paid,
+    number: SAMPLE_INVOICE_NUMBERS.paid,
+    status: "PAID",
+    currency: "USD",
+    recipient: SAMPLE_EMAILS.kozlov,
+    items: [{ name: "Onboarding workshop", quantity: 2, unitAmount: 325 }],
+    amount: 650,
+    paidAmount: 650,
+    payments: [
+      {
+        id: SAMPLE_INVOICE_PAYMENTS.settled,
+        type: "PAYPAL",
+        method: "PAYPAL",
+        amount: 650,
+        date: dateDaysAgo(11, dayMs),
+      },
+    ],
+    invoiceDate: dateDaysAgo(14, dayMs),
+    dueDate: dateDaysAgo(-16, dayMs),
+    createdAt: at(14),
+    updatedAt: at(11),
+  });
+
+  await insertInvoice({
+    id: SAMPLE_INVOICES.cancelled,
+    number: SAMPLE_INVOICE_NUMBERS.cancelled,
+    status: "CANCELLED",
+    currency: "USD",
+    recipient: SAMPLE_EMAILS.wright,
+    items: [{ name: "Discovery call", quantity: 1, unitAmount: 120 }],
+    amount: 120,
+    paidAmount: 0,
+    payments: [],
+    note: `Withdrawn — the engagement was scoped into ${SAMPLE_INVOICE_NUMBERS.draft} instead.`,
+    invoiceDate: dateDaysAgo(18, dayMs),
+    dueDate: dateDaysAgo(-12, dayMs),
+    createdAt: at(18),
+    updatedAt: at(17),
+  });
+}
+
+/**
+ * The four sample payout batches — one per batch status, so the Payouts page
+ * shows the whole lifecycle at once and both time-travel buttons (process a
+ * PENDING batch, complete a PROCESSING one) have something to act on.
+ *
+ * The SUCCESS batch deliberately holds one succeeded item and one UNCLAIMED
+ * one: PayPal's own note on the SUCCESS status is "check the status of each
+ * item for any holds or unclaimed transactions", and the unclaimed item is
+ * the only item state with an action of its own (cancel → RETURNED).
+ */
+async function seedSamplePayouts(dayMs: number): Promise<void> {
+  const at = (days: number) =>
+    new Date(Date.now() - days * dayMs).toISOString();
+
+  await insertPayoutBatch({
+    id: SAMPLE_PAYOUT_BATCHES.pending,
+    status: "PENDING",
+    senderBatchId: SAMPLE_PAYOUT_SENDER_BATCH_IDS.pending,
+    emailSubject: "You have money from Studio Marketplace",
+    amount: 240,
+    currency: "USD",
+    fees: 0,
+    items: [
+      {
+        id: SAMPLE_PAYOUT_ITEMS.pendingFirst,
+        batchId: SAMPLE_PAYOUT_BATCHES.pending,
+        status: "PENDING",
+        amount: 240,
+        currency: "USD",
+        receiver: SAMPLE_EMAILS.wu,
+        recipientType: "EMAIL",
+        senderItemId: SAMPLE_PAYOUT_SENDER_ITEM_IDS.pendingFirst,
+        note: "March creator payout",
+        createdAt: at(0.2),
+        updatedAt: at(0.2),
+      },
+    ],
+    createdAt: at(0.2),
+    updatedAt: at(0.2),
+  });
+
+  await insertPayoutBatch({
+    id: SAMPLE_PAYOUT_BATCHES.processing,
+    status: "PROCESSING",
+    senderBatchId: SAMPLE_PAYOUT_SENDER_BATCH_IDS.processing,
+    amount: 75.5,
+    currency: "USD",
+    fees: 1.51,
+    items: [
+      {
+        id: SAMPLE_PAYOUT_ITEMS.processingFirst,
+        batchId: SAMPLE_PAYOUT_BATCHES.processing,
+        status: "PENDING",
+        amount: 75.5,
+        currency: "USD",
+        receiver: SAMPLE_EMAILS.noor,
+        recipientType: "EMAIL",
+        senderItemId: SAMPLE_PAYOUT_SENDER_ITEM_IDS.processingFirst,
+        createdAt: at(1),
+        updatedAt: at(1),
+      },
+    ],
+    createdAt: at(1),
+    updatedAt: at(1),
+  });
+
+  await insertPayoutBatch({
+    id: SAMPLE_PAYOUT_BATCHES.success,
+    status: "SUCCESS",
+    senderBatchId: SAMPLE_PAYOUT_SENDER_BATCH_IDS.success,
+    emailSubject: "Your February earnings",
+    amount: 430.49,
+    currency: "USD",
+    fees: 8.61,
+    items: [
+      {
+        id: SAMPLE_PAYOUT_ITEMS.succeeded,
+        batchId: SAMPLE_PAYOUT_BATCHES.success,
+        status: "SUCCESS",
+        amount: 380,
+        currency: "USD",
+        receiver: SAMPLE_EMAILS.fischer,
+        recipientType: "EMAIL",
+        senderItemId: SAMPLE_PAYOUT_SENDER_ITEM_IDS.succeeded,
+        transactionId: SAMPLE_PAYOUT_TRANSACTIONS.succeeded,
+        createdAt: at(6),
+        updatedAt: at(6),
+      },
+      {
+        // .49 — the magic amount that leaves a payout item UNCLAIMED, so the
+        // row demonstrates the rule the docs teach.
+        id: SAMPLE_PAYOUT_ITEMS.unclaimed,
+        batchId: SAMPLE_PAYOUT_BATCHES.success,
+        status: "UNCLAIMED",
+        amount: 50.49,
+        currency: "USD",
+        receiver: SAMPLE_EMAILS.hassan,
+        recipientType: "EMAIL",
+        senderItemId: SAMPLE_PAYOUT_SENDER_ITEM_IDS.unclaimed,
+        errorName: "RECEIVER_UNREGISTERED",
+        createdAt: at(6),
+        updatedAt: at(6),
+      },
+    ],
+    createdAt: at(6),
+    updatedAt: at(6),
+    completedAt: at(6),
+  });
+
+  await insertPayoutBatch({
+    id: SAMPLE_PAYOUT_BATCHES.denied,
+    status: "DENIED",
+    senderBatchId: SAMPLE_PAYOUT_SENDER_BATCH_IDS.denied,
+    // .19 — the magic amount PayPal's preliminary checks refuse outright, so
+    // nothing in this batch ever processed and its fee stayed zero.
+    amount: 90.19,
+    currency: "USD",
+    fees: 0,
+    items: [
+      {
+        id: SAMPLE_PAYOUT_ITEMS.denied,
+        batchId: SAMPLE_PAYOUT_BATCHES.denied,
+        status: "PENDING",
+        amount: 90.19,
+        currency: "USD",
+        receiver: SAMPLE_EMAILS.obi,
+        recipientType: "EMAIL",
+        senderItemId: SAMPLE_PAYOUT_SENDER_ITEM_IDS.denied,
+        createdAt: at(8),
+        updatedAt: at(8),
+      },
+    ],
+    createdAt: at(8),
+    updatedAt: at(8),
+    completedAt: at(8),
+  });
 }
 
 /**

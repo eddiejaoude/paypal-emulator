@@ -565,6 +565,20 @@ export const WEBHOOK_EVENTS = {
   DISPUTE_CREATED: "CUSTOMER.DISPUTE.CREATED",
   DISPUTE_UPDATED: "CUSTOMER.DISPUTE.UPDATED",
   DISPUTE_RESOLVED: "CUSTOMER.DISPUTE.RESOLVED",
+  INVOICE_CREATED: "INVOICING.INVOICE.CREATED",
+  INVOICE_UPDATED: "INVOICING.INVOICE.UPDATED",
+  INVOICE_PAID: "INVOICING.INVOICE.PAID",
+  INVOICE_CANCELLED: "INVOICING.INVOICE.CANCELLED",
+  PAYOUTSBATCH_PROCESSING: "PAYMENT.PAYOUTSBATCH.PROCESSING",
+  PAYOUTSBATCH_SUCCESS: "PAYMENT.PAYOUTSBATCH.SUCCESS",
+  PAYOUTSBATCH_DENIED: "PAYMENT.PAYOUTSBATCH.DENIED",
+  PAYOUTS_ITEM_SUCCEEDED: "PAYMENT.PAYOUTS-ITEM.SUCCEEDED",
+  PAYOUTS_ITEM_FAILED: "PAYMENT.PAYOUTS-ITEM.FAILED",
+  PAYOUTS_ITEM_BLOCKED: "PAYMENT.PAYOUTS-ITEM.BLOCKED",
+  PAYOUTS_ITEM_UNCLAIMED: "PAYMENT.PAYOUTS-ITEM.UNCLAIMED",
+  // One L, unlike INVOICING.INVOICE.CANCELLED — PayPal spells the two
+  // differently and both spellings are in its own list.
+  PAYOUTS_ITEM_CANCELED: "PAYMENT.PAYOUTS-ITEM.CANCELED",
 } as const;
 
 export type WebhookEventType =
@@ -733,4 +747,126 @@ export interface OrderTracker {
   items: Array<Record<string, unknown>>;
   createdAt: string;
   updatedAt: string;
+}
+// ─── Invoicing v2 ────────────────────────────────────────────────────────────
+//
+// Modelled on PayPal's Invoicing v2 shapes. Only the statuses the emulator can
+// actually reach are modelled: PayPal documents seventeen (MARKED_AS_PAID,
+// PAID_EXTERNAL, SHARED, …) and inventing a transition into one Studio never
+// performs would teach an integration a lifecycle production does not offer.
+// https://developer.paypal.com/docs/api/invoicing/v2/#definition-invoice_status
+
+export type InvoiceStatus =
+  | "DRAFT"
+  | "SENT"
+  | "PARTIALLY_PAID"
+  | "PAID"
+  | "CANCELLED";
+
+/** One invoice line item — `items[]` in the Invoicing v2 invoice. */
+export interface InvoiceItem {
+  name: string;
+  /** PayPal sends the quantity as a string; Studio stores the number. */
+  quantity: number;
+  unitAmount: number;
+}
+
+/**
+ * A payment recorded against an invoice — one entry of
+ * `payments.transactions[]`. `method` is PayPal's payment_method enum.
+ * https://developer.paypal.com/docs/api/invoicing/v2/#definition-payment_detail
+ */
+export interface InvoicePayment {
+  /** The payment's own id — `payment_id`, PayPal's transaction reference. */
+  id: string;
+  type: "PAYPAL" | "EXTERNAL";
+  method: "PAYPAL" | "BANK_TRANSFER" | "CASH" | "CHECK" | "WIRE_TRANSFER";
+  amount: number;
+  /** `payment_date` — a date with no time, exactly as PayPal reports it. */
+  date: string;
+  note?: string;
+}
+
+export interface Invoice {
+  /** PayPal-style invoice id (INV2-…). */
+  id: string;
+  /** The merchant-facing invoice number (`detail.invoice_number`). */
+  number: string;
+  status: InvoiceStatus;
+  currency: string;
+  /** The recipient's email — the join key the Customers page groups on. */
+  recipient: string;
+  recipientName?: string;
+  items: InvoiceItem[];
+  /** Item total; the invoice's `amount.value` is this plus nothing else. */
+  amount: number;
+  /** Everything paid against it so far — `payments.paid_amount`. */
+  paidAmount: number;
+  payments: InvoicePayment[];
+  note?: string;
+  /** `detail.invoice_date` (date, no time). */
+  invoiceDate: string;
+  /** `detail.payment_term.due_date` (date, no time). */
+  dueDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ─── Payouts v1 ──────────────────────────────────────────────────────────────
+//
+// PayPal's batch_enum and transaction_enum, minus the values only its own
+// portal can produce: a batch CANCELED comes from cancelling an uploaded
+// payouts file, and ONHOLD/REFUNDED/REVERSED items from PayPal's own risk and
+// reversal machinery. Studio reaches PENDING → PROCESSING → SUCCESS | DENIED,
+// and per item SUCCESS | FAILED | BLOCKED | UNCLAIMED | RETURNED.
+// https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#definition-batch_status
+
+export type PayoutBatchStatus = "PENDING" | "PROCESSING" | "SUCCESS" | "DENIED";
+
+export type PayoutItemStatus =
+  | "PENDING"
+  | "SUCCESS"
+  | "FAILED"
+  | "BLOCKED"
+  | "UNCLAIMED"
+  | "RETURNED";
+
+export interface PayoutItem {
+  /** PayPal-generated item id (`payout_item_id`). */
+  id: string;
+  batchId: string;
+  status: PayoutItemStatus;
+  amount: number;
+  currency: string;
+  /** The recipient, as `payout_item.receiver` — an email for EMAIL type. */
+  receiver: string;
+  recipientType: "EMAIL" | "PHONE" | "PAYPAL_ID";
+  /** The sender's own tracking id (`sender_item_id`). */
+  senderItemId: string;
+  note?: string;
+  /** Set once the item is processed — `transaction_id`. */
+  transactionId?: string;
+  /** PayPal's own name for why an item failed, e.g. RECEIVER_UNREGISTERED. */
+  errorName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PayoutBatch {
+  /** PayPal-generated batch id (`payout_batch_id`). */
+  id: string;
+  status: PayoutBatchStatus;
+  /** The sender's own batch id (`sender_batch_id`). */
+  senderBatchId: string;
+  emailSubject?: string;
+  /** The batch total — the sum of its items. */
+  amount: number;
+  currency: string;
+  /** Payouts fee, 0 until the batch reaches PROCESSING, like production. */
+  fees: number;
+  items: PayoutItem[];
+  createdAt: string;
+  updatedAt: string;
+  /** `time_completed` — set when the batch leaves PROCESSING. */
+  completedAt?: string;
 }
