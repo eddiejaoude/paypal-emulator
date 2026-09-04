@@ -12,6 +12,7 @@ import { at } from "@/tests/support/at";
  * mint a real token and send it, exactly as an SDK pointed at the proxy would.
  *
  * @action replayRecordedRequest
+ * @route /api/paypal/[...path]
  */
 
 /** A well-formed Basic header for the token exchange — offline the pair is not

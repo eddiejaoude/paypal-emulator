@@ -11,6 +11,12 @@ import { capturedOrder } from "./support/api";
  * Asserted at request level, which is where these are actually consumed
  * (setInterval / fetch), not through a component that could be showing a
  * cached render.
+ *
+ * @route /api/studio/activity
+ * @route /api/studio/search
+ * @route /api/studio/sync-status
+ * @route /api/studio/stream
+ * @route /api/health/forward-target
  */
 
 interface ActivityItem {

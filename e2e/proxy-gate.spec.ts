@@ -1,11 +1,14 @@
+import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import { authed, capturedOrder } from "./support/api";
 
 /**
  * The host gate (proxy.ts), the webhook route's fail-closed rule, and the
  * Origin gate on Studio's unauthenticated POST surfaces — the layers that
  * keep the public tunnel, and any web page the developer happens to visit,
  * from driving Studio.
+ *
+ * @route /api/studio/activity/seen
  */
 
 const TUNNEL_HOST = "e2e-test.trycloudflare.com";
@@ -17,6 +20,38 @@ const ORDER_BODY = {
   intent: "CAPTURE",
   purchase_units: [{ amount: { currency_code: "USD", value: "13.00" } }],
 };
+
+/** The activity badge's count, read where the rail reads it. */
+async function unseen(request: APIRequestContext): Promise<number> {
+  const res = await request.get("/api/studio/activity");
+  expect(res.status()).toBe(200);
+  const feed = (await res.json()) as { unseen: number };
+  return feed.unseen;
+}
+
+/**
+ * `unseen`, once it has stopped climbing on its own.
+ *
+ * The emulator emits its webhooks fire-and-forget (lib/emulator/events.ts),
+ * so the deliveries a capture produces are stored AFTER its response has
+ * been read — a count sampled straight away keeps rising, and "the watermark
+ * did not move" would be untestable against it. Two equal samples in a row
+ * mean ingestion is finished.
+ */
+async function settledUnseen(request: APIRequestContext): Promise<number> {
+  let current = await unseen(request);
+  await expect
+    .poll(
+      async () => {
+        const previous = current;
+        current = await unseen(request);
+        return current === previous;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  return current;
+}
 
 test.describe("Tunnel host gate", () => {
   test("tunnel-origin page requests get an empty 404", async ({ request }) => {
@@ -72,8 +107,9 @@ test.describe("Tunnel host gate", () => {
  * CORS gates whether a page may READ a response, not whether it may SEND the
  * request: a cross-origin `fetch(url, { method: "POST", mode: "no-cors" })`
  * arrives and executes. These are the routes that would otherwise let a
- * drive-by page create orders, fire Studio-signed webhooks, and push payloads
- * at the developer's own handler.
+ * drive-by page create orders, fire Studio-signed webhooks, push payloads at
+ * the developer's own handler, and clear the activity badge they had not
+ * looked at yet.
  */
 test.describe("Cross-origin drive-by guard", () => {
   test("the emulator refuses a POST carrying a non-loopback Origin", async ({
@@ -196,5 +232,41 @@ test.describe("Cross-origin drive-by guard", () => {
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
     expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+  });
+
+  test("the activity watermark refuses a POST carrying a non-loopback Origin", async ({
+    request,
+  }) => {
+    // Something for the badge to count: "the watermark did not move" is only
+    // a claim about anything while there is unseen activity to clear (#174).
+    await capturedOrder(request);
+    const before = await settledUnseen(request);
+    expect(before).toBeGreaterThan(0);
+
+    const res = await request.post("/api/studio/activity/seen", {
+      headers: { origin: DRIVE_BY_ORIGIN },
+    });
+    expect(res.status()).toBe(403);
+    const body = (await res.json()) as { name: string };
+    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+
+    // The refusal has to be the whole of it: a drive-by page that got a 403
+    // and still cleared the badge would be the bug, not the status code.
+    expect(await unseen(request)).toBe(before);
+  });
+
+  test("Studio's own page still clears the activity watermark", async ({
+    request,
+    baseURL,
+  }) => {
+    await capturedOrder(request);
+    expect(await settledUnseen(request)).toBeGreaterThan(0);
+
+    const res = await request.post("/api/studio/activity/seen", {
+      headers: { origin: baseURL as string },
+    });
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(await unseen(request)).toBe(0);
   });
 });

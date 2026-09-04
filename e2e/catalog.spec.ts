@@ -13,6 +13,8 @@ import { at } from "@/tests/support/at";
  * Runs against the sample paypal.catalog.ts (studio-pro + pro-monthly with a
  * 14-day trial in USD/EUR + pro-annual). Ids are deterministic offline, so
  * they're asserted as literals — that also guards the id scheme.
+ *
+ * @route /api/catalog/[action]
  */
 
 const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";

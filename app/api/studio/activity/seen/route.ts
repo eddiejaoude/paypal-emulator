@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { markActivitySeen } from "@/lib/activity-store";
+import { forbiddenOrigin } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +17,16 @@ export const dynamic = "force-dynamic";
  * side effects. It also clears the rail's badge without a router.refresh()
  * round trip — the client dispatches `paypal:activity-seen` and the rail
  * re-reads the feed it already listens for.
+ *
+ * Origin-gated like every other unauthenticated mutating surface: CORS does
+ * not stop a cross-origin `fetch(..., { mode: "no-cors" })` from ARRIVING, so
+ * without this a page the developer happened to visit could clear their badge
+ * (#174).
  */
-export async function POST(): Promise<NextResponse<{ ok: boolean }>> {
+export async function POST(req: Request): Promise<Response> {
+  const forbidden = forbiddenOrigin(req, "activity feed");
+  if (forbidden) return forbidden;
+
   try {
     await markActivitySeen();
     return NextResponse.json({ ok: true });

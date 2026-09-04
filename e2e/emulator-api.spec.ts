@@ -16,6 +16,8 @@ import { at } from "@/tests/support/at";
  * refund lifecycle, the OAuth gate in front of all of it, and the real-API
  * error shapes it deliberately reproduces (401 AUTHENTICATION_FAILURE, 400
  * INVALID_REQUEST, 422 ORDER_NOT_APPROVED and friends).
+ *
+ * @route /api/mock/[...path]
  */
 
 const BASIC = Buffer.from("any-client:any-secret").toString("base64");

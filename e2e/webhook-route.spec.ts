@@ -12,6 +12,8 @@ import { test, expect } from "./support/coverage-fixture";
  * The tunnel-facing webhook route: storage, dedupe by PayPal event id,
  * body-size cap, the UI-driven retry endpoint's validation — and which of the
  * two local signing schemes it accepts.
+ *
+ * @route /api/webhooks/paypal
  */
 
 const ROUTE = "/api/webhooks/paypal";

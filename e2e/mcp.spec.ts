@@ -12,6 +12,8 @@ import type { APIRequestContext } from "@playwright/test";
  *
  * afterEach restores the persisted flag to disabled no matter how a test ends,
  * so a failure can't leave mcp_enabled=true and poison later runs.
+ *
+ * @route /api/mcp
  */
 
 const MCP = "/api/mcp";
