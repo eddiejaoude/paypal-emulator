@@ -26,11 +26,18 @@ machine, by mode" below. Understanding both helps you judge what matters:
   environment. A browser session can never grant this — only whoever runs
   the process can. Reads (sync, health checks) work without it. Understand
   that once both are set, Studio's actions move real money.
-- **The cloudflared binary is an opt-in download.** `npm install` does not
-  fetch it; `npm run tunnel:install` downloads a pinned release from
-  Cloudflare's GitHub releases via the `cloudflared` npm package, which
-  performs no checksum verification — opt in only if that provenance is
-  acceptable to you.
+- **The cloudflared binary is an opt-in, checksum-verified download.** No
+  install leaves an unverified binary behind. The `cloudflared` npm package
+  does try: its own install script fetches whatever release is latest that
+  day, with no checksum. Because npm runs the root package's `postinstall`
+  last, `scripts/postinstall.cjs` gets the final say and deletes any binary
+  that does not report the version it pins — so after `npm install` or
+  `npm ci` the binary is either absent or exactly that release. Putting one
+  there is deliberate: `npm run tunnel:install` (or
+  `CLOUDFLARED_AUTO_INSTALL=1 npm install`, for CI images) downloads the
+  pinned release into memory, compares its SHA-256 against the digest pinned
+  per platform asset, and writes nothing to disk if they differ. Everything
+  except the tunnel works without the binary.
 - **Credentials stay on your machine.** The pair in `.env.local` is read
   server-side only (`server-only` guards enforce this), never sent to the
   browser (only masked values render), and never leaves your machine except in

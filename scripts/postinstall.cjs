@@ -13,12 +13,30 @@
  *                                  — opt in to downloading during install
  *                                    (e.g. for CI images)
  *
+ * Which is why a binary that merely exists is not trusted. The dependency
+ * ships its own lifecycle script (`node lib/cloudflared.js bin install`) that
+ * fetches the NEWEST release with no verification at all, and it wins the
+ * race by construction: npm builds dependencies first and runs the root
+ * package's `postinstall` last, so `existsSync(bin)` is already true when this
+ * file starts. That ordering is also the fix — being last means this script
+ * gets the final say on what stays in node_modules/cloudflared/bin. Anything
+ * that does not report PINNED_VERSION is deleted, and only the opt-in paths
+ * above put a verified binary back. (Both npm 10 and npm 11 run upstream's
+ * script — npm 11 warns about uncovered install scripts and then runs it
+ * anyway — so this cannot be left to npm config. A targeted
+ * `npm rebuild cloudflared` does skip root scripts and can re-plant an
+ * unverified binary; the next install, or `npm run tunnel:install`, removes
+ * it again.)
+ *
  * The version is pinned so every install gets the same release instead of
  * whatever is "latest" that day. Override with CLOUDFLARED_VERSION=<tag> — but
  * a different tag has different digests, so pair it with
  * CLOUDFLARED_SHA256=<hex> (the digest of the asset for YOUR platform) or the
- * install refuses to run. Everything except the tunnel (offline emulator,
- * dashboard, sandbox) works without the binary.
+ * install refuses to run. That tag is also what an existing binary is checked
+ * against, so keep the variable exported: a plain `npm install` afterwards
+ * compares against the pin again and removes the off-pin binary. Everything
+ * except the tunnel (offline emulator, dashboard, sandbox) works without the
+ * binary.
  *
  * Digests below are the `assets[].digest` values GitHub publishes for the
  * release (the release itself ships no checksums file):
@@ -217,26 +235,114 @@ async function installVerified(version) {
   return bin;
 }
 
+/**
+ * `cloudflared version 2026.8.2 (built 2026-08-19-08:57 UTC)` → `2026.8.2`.
+ * Anything that is not that shape — a wrapper script, a truncated download,
+ * an unrelated executable — yields null, which the caller treats as untrusted.
+ */
+function parseBinaryVersion(output) {
+  const match = /^cloudflared version (\S+)/m.exec(String(output ?? ""));
+  return match ? match[1] : null;
+}
+
+/**
+ * Ask the binary on disk what it is. Every failure mode — not executable,
+ * wrong architecture, half-written, quarantined by Gatekeeper, hangs — is
+ * reported as null rather than thrown: an unidentifiable binary is exactly as
+ * untrustworthy as a wrong one, and the caller handles both the same way.
+ */
+function readBinaryVersion(binPath = bin) {
+  try {
+    return parseBinaryVersion(
+      execFileSync(binPath, ["--version"], {
+        encoding: "utf8",
+        timeout: 10_000,
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** The lines printed when nothing is on disk and nothing was asked for. */
+function optInHint(version) {
+  return [
+    `  ℹ cloudflared not downloaded (only the optional tunnel feature needs it).`,
+    `  ℹ Opt in with: npm run tunnel:install  (fetches cloudflared ${version}`,
+    `  ℹ from Cloudflare's GitHub releases and verifies its pinned SHA-256).`,
+  ];
+}
+
+/**
+ * Decide the fate of a cloudflared that is already on disk, and act on it.
+ *
+ * `existsSync(bin)` used to be the whole check, which is how the dependency's
+ * unverified `latest` download became the binary Studio spawns: it lands
+ * before this script runs, so "already present" meant "never verified".
+ * A binary is trusted only if it reports the version whose digest we would
+ * have checked; anything else is removed, because nothing on disk
+ * distinguishes a deliberate off-pin install from an unverified one.
+ *
+ * @param   {string} version              the release this run trusts
+ * @returns {"absent"|"kept"|"removed"}
+ */
+function auditExistingBinary(
+  version,
+  {
+    binPath = bin,
+    readVersion = readBinaryVersion,
+    log = console.log,
+    warn = console.warn,
+  } = {},
+) {
+  if (!existsSync(binPath)) return "absent";
+
+  const found = readVersion(binPath);
+  if (found === version) {
+    log(`  ✓ cloudflared ${version} already present (version verified)`);
+    return "kept";
+  }
+
+  warn(
+    `  ⚠ Removing untrusted cloudflared at ${binPath}: it reports ` +
+      `${found ? `version ${found}` : "no recognisable version"}, not the ` +
+      `pinned ${version}.`,
+  );
+  warn(
+    `  ⚠ Studio never verified those bytes — the cloudflared npm package's own` +
+      ` install script downloads the latest release with no checksum.`,
+  );
+  try {
+    unlinkSync(binPath);
+  } catch (err) {
+    // Leaving it in place would re-bless it on the next run, so this is fatal
+    // rather than a warning: the developer has to clear it by hand.
+    throw new VerificationError(
+      `Could not remove the untrusted cloudflared at ${binPath}: ${err.message}\n` +
+        `  Delete that file, then run npm run tunnel:install.`,
+    );
+  }
+  return "removed";
+}
+
 async function main() {
   const version = process.env.CLOUDFLARED_VERSION || PINNED_VERSION;
   const explicitInstall = process.argv.includes("--install");
   const autoInstall = process.env.CLOUDFLARED_AUTO_INSTALL === "1";
 
-  if (existsSync(bin)) {
-    console.log(`  ✓ cloudflared binary already present`);
+  let existing;
+  try {
+    existing = auditExistingBinary(version);
+  } catch (err) {
+    console.error(`  ✗ ${err.message.split("\n").join("\n  ✗ ")}`);
+    process.exitCode = 1;
     return;
   }
+  if (existing === "kept") return;
 
   if (!explicitInstall && !autoInstall) {
-    console.log(
-      `  ℹ cloudflared not downloaded (only the optional tunnel feature needs it).`,
-    );
-    console.log(
-      `  ℹ Opt in with: npm run tunnel:install  (fetches cloudflared ${version}`,
-    );
-    console.log(
-      `  ℹ from Cloudflare's GitHub releases and verifies its pinned SHA-256).`,
-    );
+    for (const line of optInHint(version)) console.log(line);
     return;
   }
 
@@ -273,7 +379,11 @@ module.exports = {
   PINNED_VERSION,
   VerificationError,
   assetName,
+  auditExistingBinary,
   expectedDigest,
+  optInHint,
+  parseBinaryVersion,
+  readBinaryVersion,
   sha256,
   verifyDigest,
 };
