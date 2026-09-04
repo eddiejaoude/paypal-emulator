@@ -33,11 +33,13 @@ import type {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type SyncDataType =
-  | "transactions"
-  | "plans"
-  | "webhook_endpoints"
-  | "webhook_events";
+// The tuple lives in a zero-dependency leaf the MCP registry can also import
+// (lib/sync-data-types); imported here for internal use and re-exported so
+// `import { SyncDataType } from "@/lib/sync-store"` keeps working everywhere.
+import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
+import type { SyncDataType } from "@/lib/sync-data-types";
+export { SYNC_DATA_TYPES };
+export type { SyncDataType };
 
 export interface SyncMeta {
   dataType: SyncDataType;
@@ -91,13 +93,6 @@ const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
 
 // ─── Sync metadata ────────────────────────────────────────────────────────────
 
-const ALL_TYPES: SyncDataType[] = [
-  "transactions",
-  "plans",
-  "webhook_endpoints",
-  "webhook_events",
-];
-
 /** Returns sync status for all four data types, including never-synced ones. */
 export async function getAllSyncMeta(): Promise<SyncMeta[]> {
   const db = await getDb();
@@ -112,7 +107,7 @@ export async function getAllSyncMeta(): Promise<SyncMeta[]> {
     });
   }
   // Ensure all four types are always returned, even if never synced
-  return ALL_TYPES.map(
+  return SYNC_DATA_TYPES.map(
     (t) => map.get(t) ?? { dataType: t, lastSynced: null, recordCount: 0 },
   );
 }

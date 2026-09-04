@@ -13,7 +13,7 @@ import {
 import { eventUpserts, getSampleDeliveries } from "./webhook-store";
 import type { ReceivedEvent } from "./webhook-store";
 import { signWebhookDelivery } from "./emulator/signature";
-import type { SyncDataType } from "./sync-store";
+import { SYNC_DATA_TYPES } from "./sync-store";
 import { isOrder } from "@/types";
 import type { InValue } from "@libsql/client";
 
@@ -73,14 +73,6 @@ const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
  * which authors the ids, and by the marker below, which matches them.
  */
 export const SAMPLE_DISPUTE_ID_PREFIX = "PP-D-SAMPLE-";
-
-/** The data types seedOfflineData() stamps into sync_meta. */
-const SEEDED_DATA_TYPES: SyncDataType[] = [
-  "transactions",
-  "plans",
-  "webhook_endpoints",
-  "webhook_events",
-];
 
 /** A `?, ?, …` list of the right length for an IN clause. */
 function placeholders(count: number): string {
@@ -391,8 +383,8 @@ function zoneOffsetMs(zone: string): number {
 function shiftSeedMetadata(offset: string) {
   return {
     sql: `UPDATE sync_meta SET last_synced = ${shifted("last_synced")}
-           WHERE data_type IN (${placeholders(SEEDED_DATA_TYPES.length)})`,
-    args: [offset, ...SEEDED_DATA_TYPES],
+           WHERE data_type IN (${placeholders(SYNC_DATA_TYPES.length)})`,
+    args: [offset, ...SYNC_DATA_TYPES],
   };
 }
 

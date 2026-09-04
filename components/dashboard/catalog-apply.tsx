@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useSyncExternalStore } from "react";
 import { applyCatalogAction } from "@/app/actions/catalog";
 import { catalogApplyLabel, catalogTargetLabel } from "@/lib/catalog/present";
 import type { CatalogStatus } from "@/lib/catalog/view";
 import type { StudioMode } from "@/lib/env";
 import { Button } from "@/components/ui/button";
+import { useServerAction } from "@/components/ui/use-server-action";
 
 interface Props {
   status: CatalogStatus;
@@ -39,9 +39,9 @@ function useHydrated(): boolean {
  * change blocks the apply.
  */
 export function CatalogApply({ status, mode }: Props) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const { run, isPending, error, setError } = useServerAction({
+    fallbackError: "Apply failed",
+  });
   const [done, setDone] = useState<string | null>(null);
   // The e2e suite waits for `data-hydrated` before clicking Apply (#121):
   // without it there is no way to tell a live button from a dead one.
@@ -51,23 +51,20 @@ export function CatalogApply({ status, mode }: Props) {
   const target = catalogTargetLabel(mode);
 
   function apply() {
-    setError(null);
     setDone(null);
-    startTransition(async () => {
-      const res = await applyCatalogAction();
-      if (!res.success) {
-        setError(res.error ?? "Apply failed");
-      } else if (res.blocked) {
-        setError("Nothing applied — an immutable change needs a revision.");
-      } else {
-        const n = res.applied?.length ?? 0;
-        setDone(
-          n === 0
-            ? "Already in sync"
-            : `Applied ${n} change${n === 1 ? "" : "s"}`,
-        );
-      }
-      router.refresh();
+    run(applyCatalogAction, {
+      onSuccess: (res) => {
+        if (res.blocked) {
+          setError("Nothing applied — an immutable change needs a revision.");
+        } else {
+          const n = res.applied?.length ?? 0;
+          setDone(
+            n === 0
+              ? "Already in sync"
+              : `Applied ${n} change${n === 1 ? "" : "s"}`,
+          );
+        }
+      },
     });
   }
 
@@ -93,7 +90,7 @@ export function CatalogApply({ status, mode }: Props) {
             ? "Resolve the immutable change first — a revision flow arrives in a later phase"
             : `Create/update products and plans in ${target}`
         }
-        className="font-medium disabled:cursor-not-allowed!"
+        className="font-medium disabled:cursor-not-allowed"
       >
         {isPending ? "Applying…" : catalogApplyLabel(mode)}
       </Button>

@@ -7,7 +7,7 @@
  * local SQLite cache. Protects the currently-active tunnel endpoint by ID.
  */
 
-import { revalidatePath } from "next/cache";
+import { type ActionResult, refreshDashboard } from "@/app/actions/result";
 import {
   getPayPalToken,
   deletePayPalWebhookEndpoint,
@@ -21,16 +21,11 @@ import { toWebhookEvent } from "@/lib/event-mapping";
 import { mockWebhookEvents } from "@/lib/mock";
 import type { WebhookEvent } from "@/types";
 
-export interface DeleteWebhookResult {
-  success: boolean;
-  error?: string;
-}
+export type DeleteWebhookResult = ActionResult;
 
-export interface CreateWebhookResult {
-  success: boolean;
-  error?: string;
+export type CreateWebhookResult = ActionResult<{
   endpointId?: string;
-}
+}>;
 
 /**
  * Register a new webhook endpoint, subscribed to Studio's tracked event
@@ -56,7 +51,7 @@ export async function createWebhookEndpoint(
       ...TRACKED_EVENT_TYPES,
     ]);
     await insertWebhookEndpoint(endpoint);
-    revalidatePath("/dashboard/webhooks");
+    refreshDashboard({ paths: ["/dashboard/webhooks"] });
     return { success: true, endpointId: endpoint.id };
   } catch (err) {
     return {
@@ -104,7 +99,7 @@ export async function deleteWebhookEndpoint(
     const token = await getPayPalToken();
     await deletePayPalWebhookEndpoint(token, id);
     await removeWebhookEndpoint(id);
-    revalidatePath("/dashboard/webhooks");
+    refreshDashboard({ paths: ["/dashboard/webhooks"] });
     return { success: true };
   } catch (err) {
     return {

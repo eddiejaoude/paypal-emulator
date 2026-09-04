@@ -190,7 +190,7 @@ function SubmitButton({
       size="lg"
       disabled={pending || locked}
       title={locked ? MUTATIONS_BLOCKED_REASON : undefined}
-      className={`font-medium ${locked ? "disabled:cursor-not-allowed! disabled:hover:bg-blue-950/40" : ""}`}
+      className={`font-medium ${locked ? "disabled:cursor-not-allowed disabled:hover:bg-blue-950/40" : ""}`}
     >
       {pending && (
         <svg
@@ -1319,7 +1319,7 @@ function EndpointPingSection({
             size="lg"
             disabled={pingPending || gate.blocked}
             title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
-            className={`font-medium ${gate.blocked ? "disabled:cursor-not-allowed!" : ""}`}
+            className={`font-medium ${gate.blocked ? "disabled:cursor-not-allowed" : ""}`}
           >
             {pingPending && (
               <svg

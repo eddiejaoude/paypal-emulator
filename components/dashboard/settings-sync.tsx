@@ -81,7 +81,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
             <Button
               onClick={handleSaveDays}
               disabled={isPending || days === currentDays}
-              className="disabled:cursor-not-allowed! disabled:opacity-40!"
+              className="disabled:cursor-not-allowed disabled:opacity-40"
             >
               {saved ? "Saved ✓" : "Save"}
             </Button>
@@ -150,7 +150,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
             <Button
               onClick={() => setMockState("confirming")}
               disabled={!hasSyncedData || mockState === "loading"}
-              className="flex-shrink-0 disabled:cursor-not-allowed! disabled:opacity-40!"
+              className="flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {mockState === "loading" ? "Clearing…" : "Load mock data"}
             </Button>

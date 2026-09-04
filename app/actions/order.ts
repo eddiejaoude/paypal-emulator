@@ -14,8 +14,12 @@
  * emulator updates the row itself and fires the matching webhook.
  */
 
-import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
+import {
+  type ActionResult,
+  fail,
+  refreshDashboard,
+} from "@/app/actions/result";
 import { setPaymentStatus, getPaymentById } from "@/lib/sync-store";
 import {
   getPayPalToken,
@@ -30,9 +34,7 @@ import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
 import type { Order } from "@/types";
 
-export interface OrderActionResult {
-  success: boolean;
-  error?: string;
+export type OrderActionResult = ActionResult<{
   /**
    * The webhook this action fired. Every action here exists to produce one,
    * so the UI can name it rather than leaving the developer to check the
@@ -49,7 +51,7 @@ export interface OrderActionResult {
   href?: string;
   /** Link text for {@link OrderActionResult.href}. */
   hrefLabel?: string;
-}
+}>;
 
 /** The payment row's own page, as the toast link for `orderId`. */
 function paymentLink(orderId: string): { href: string; hrefLabel: string } {
@@ -104,7 +106,7 @@ async function run(
 ): Promise<OrderActionResult> {
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
-    return { success: false, error: guard.error };
+    return fail(guard.error);
   }
   try {
     const token = await getPayPalToken();
@@ -112,13 +114,10 @@ async function run(
     // and the emulator has already updated the row and fired its webhook.
     await call(token);
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true, firedEvent, ...paymentLink(orderId) };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Action failed",
-    };
+    return fail(err instanceof Error ? err.message : "Action failed");
   }
 }
 
@@ -142,7 +141,7 @@ export async function refundOrderAction(
 ): Promise<OrderActionResult> {
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
-    return { success: false, error: guard.error };
+    return fail(guard.error);
   }
   const order = guard.order;
   try {
@@ -158,17 +157,14 @@ export async function refundOrderAction(
         : undefined,
     );
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
       ...paymentLink(orderId),
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Action failed",
-    };
+    return fail(err instanceof Error ? err.message : "Action failed");
   }
 }
 
@@ -184,15 +180,12 @@ export async function settleCaptureAction(
 ): Promise<OrderActionResult> {
   const guard = await requireOrder(orderId);
   if (guard.error !== undefined) {
-    return { success: false, error: guard.error };
+    return fail(guard.error);
   }
   const order = guard.order;
   try {
     if (order.status !== "PENDING_SETTLEMENT") {
-      return {
-        success: false,
-        error: `Nothing to settle — status is ${order.status}`,
-      };
+      return fail(`Nothing to settle — status is ${order.status}`);
     }
 
     const resource = {
@@ -213,13 +206,10 @@ export async function settleCaptureAction(
     await setPaymentStatus(orderId, settled ? "COMPLETED" : "DECLINED");
     await emitWebhook(firedEvent, resource);
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true, firedEvent, ...paymentLink(orderId) };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Action failed",
-    };
+    return fail(err instanceof Error ? err.message : "Action failed");
   }
 }
 

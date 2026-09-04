@@ -7,7 +7,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { dataDir, forcedOfflineByEnv, isLiveEnv } from "@/lib/env-flags";
 
 /**
  * Shared, cross-environment state — the one thing that must live OUTSIDE the
@@ -23,23 +24,6 @@ import { join, resolve } from "node:path";
  * setConfig never interleaves with a concurrent one across an await boundary.
  * The functions stay async to preserve their previous (DB-backed) signatures.
  */
-
-/**
- * The directory every piece of Studio's local state lives in — the
- * per-environment SQLite files and this state file.
- *
- * STUDIO_DATA_DIR overrides it: the e2e suite points it at a throwaway
- * directory so tests never touch the developer's data. RESOLVED, not joined,
- * so an absolute override is honoured as given — `join(cwd, "/tmp/x")` yields
- * `<cwd>/tmp/x`, which silently wrote into the repo and forced every unit
- * test to pass its temp directory through `relative()` first.
- *
- * One definition, exported, because lib/db.ts needs the same answer: two
- * copies of this line is two chances to disagree about where the data is.
- */
-export function dataDir(): string {
-  return resolve(process.cwd(), process.env.STUDIO_DATA_DIR || ".studio");
-}
 
 const DATA_DIR = dataDir();
 const STATE_FILE = join(DATA_DIR, "state.json");
@@ -106,18 +90,12 @@ function writeState(state: StudioState): void {
 
 // ─── Environment resolution ────────────────────────────────────────────────
 //
-// This mirrors lib/env.ts's getMode()/isOffline(), but is duplicated here
-// deliberately: lib/db.ts imports this module to decide which file to open, and
-// lib/env.ts imports it too — so this file must not import lib/env.ts (that
-// would be a cycle). The two must agree; both read the same env vars.
-
-function hasCredentials(): boolean {
-  return !!(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET);
-}
-
-function forcedOfflineByEnv(): boolean {
-  return process.env.PAYPAL_ENVIRONMENT === "offline" || !hasCredentials();
-}
+// This mirrors lib/env.ts's getMode()/isOffline(), but resolves synchronously:
+// lib/db.ts imports this module to decide which file to open, and lib/env.ts
+// imports it too — so this file must not import lib/env.ts (that would be a
+// cycle). Both read the same env vars, and now through the same zero-import
+// leaf (lib/env-flags), so "the two must agree" is enforced by sharing one
+// implementation rather than by keeping two copies in step.
 
 /**
  * The environment (hence database file) a given data source maps to. Extracted
@@ -126,7 +104,7 @@ function forcedOfflineByEnv(): boolean {
 export function envForDataSource(ds: DataSource | null): DbEnv {
   if (forcedOfflineByEnv()) return "offline";
   if (ds === "mock") return "offline";
-  return process.env.PAYPAL_ENVIRONMENT === "live" ? "live" : "sandbox";
+  return isLiveEnv() ? "live" : "sandbox";
 }
 
 /** The database file the current process should be reading and writing. */
