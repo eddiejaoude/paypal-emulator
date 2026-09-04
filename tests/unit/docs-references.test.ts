@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   COMMAND_ACTION_DEFS,
@@ -11,20 +12,23 @@ import { navItems, navItemForShortcut } from "@/components/layout/nav-items";
 import { GLOBAL_SHORTCUTS, ROW_SHORTCUTS } from "@/lib/use-key-sequence";
 
 /**
- * The two drift guards `check:docs` cannot express (#145).
+ * The drift guards `check:docs` cannot express (#145, #177).
  *
  * `scripts/check-docs.mjs` checks links, routes, anchors, env vars and
  * placeholders — everything addressable by a path or a URL. What it cannot see
- * is a claim written as prose about a MODULE or a BINDING: a `lib/emulator/
- * handlers.ts` that has been split, a `g s → Sandbox` row for a page now
- * called Test Lab, a palette verb that was deleted. The #9 splits moved
+ * is a claim written as prose about a MODULE, a BINDING or a BUTTON: a
+ * `lib/emulator/handlers.ts` that has been split, a `g s → Sandbox` row for a
+ * page now called Test Lab, a palette verb that was deleted, a "Click
+ * **Tunnel**" for a button that says "Enable tunnel". The #9 splits moved
  * sandbox-client.tsx, webhooks-client.tsx, header.tsx, catalog-editor.tsx and
  * handlers.ts, and nothing failed.
  *
  * So: every file path a doc writes in backticks has to exist in `git
- * ls-files`, and every shortcut and palette verb a doc names has to exist in
- * the registry that serves it. Both read the docs as text on purpose — the
- * point is to catch the copy, not the code.
+ * ls-files`, every shortcut and palette verb a doc names has to exist in the
+ * registry that serves it, every UI label a doc puts in bold has to be text
+ * some surface renders, and every docs page has to be reachable from the
+ * index. All of them read the docs as text on purpose — the point is to catch
+ * the copy, not the code.
  */
 
 const ROOT = resolve(__dirname, "../..");
@@ -308,5 +312,209 @@ describe("command-palette verbs the docs name", () => {
     }
     expect(actionsIn("live").has("applyCatalogAction")).toBe(false);
     expect(actionsIn("sandbox").has("applyCatalogAction")).toBe(true);
+  });
+});
+
+/**
+ * The text a UI label has to match: what a surface actually renders.
+ *
+ * Not "any string literal under `app/` or `components/`" — that haystack
+ * answers for prose and data too (the landing page holds `mode: "Tunnel"`,
+ * which is a paragraph's subject, not a control), so it would have passed the
+ * "Click **Tunnel** in the header" this rule exists to catch (#177). What is
+ * collected instead is text in a rendering position: JSX children, a string
+ * inside a JSX expression (`{busy ? "Clearing…" : "Load mock data"}`), a
+ * text-bearing attribute, and the label-ish fields and bindings registries
+ * keep their copy in (`offlineActionLabel`, `{ label: "Payments" }`) — since
+ * plenty of real labels are rendered through `{someLabel}`.
+ */
+const TEXT_ATTRIBUTE: Record<string, true> = {
+  "aria-label": true,
+  title: true,
+  placeholder: true,
+  alt: true,
+  label: true,
+  value: true,
+};
+const TEXT_PROPERTY = /^(?:label|title|text|cta|heading|verb)s?$/i;
+const TEXT_BINDING = /(?:label|title|text|caption|cta|copy)s?$/i;
+
+/** Every tracked source that can render a label. */
+const UI_SOURCES = [...TRACKED_FILES].filter(
+  (file) =>
+    (file.startsWith("app/") || file.startsWith("components/")) &&
+    (file.endsWith(".ts") || file.endsWith(".tsx")),
+);
+
+function renderedText(): Set<string> {
+  const found = new Set<string>();
+  const add = (text: string) => {
+    const collapsed = text.replace(/\s+/g, " ").trim();
+    if (collapsed) found.add(collapsed);
+  };
+
+  for (const file of UI_SOURCES) {
+    const source = ts.createSourceFile(
+      file,
+      read(file),
+      ts.ScriptTarget.Latest,
+      false,
+      file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+
+    // A label may be one branch of a ternary or one entry of an array, so
+    // take every literal under the node that holds the copy.
+    const literalsUnder = (node: ts.Node): void => {
+      if (ts.isStringLiteralLike(node)) add(node.text);
+      ts.forEachChild(node, literalsUnder);
+    };
+
+    const visit = (node: ts.Node): void => {
+      if (ts.isJsxText(node)) {
+        add(node.text);
+      } else if (ts.isJsxExpression(node)) {
+        if (node.expression) literalsUnder(node.expression);
+      } else if (ts.isJsxAttribute(node) && node.initializer) {
+        if (
+          ts.isIdentifier(node.name) &&
+          TEXT_ATTRIBUTE[node.name.text] === true
+        ) {
+          literalsUnder(node.initializer);
+        }
+      } else if (ts.isPropertyAssignment(node)) {
+        const name =
+          ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)
+            ? node.name.text
+            : "";
+        if (TEXT_PROPERTY.test(name)) literalsUnder(node.initializer);
+      } else if (ts.isVariableDeclaration(node) && node.initializer) {
+        if (ts.isIdentifier(node.name) && TEXT_BINDING.test(node.name.text)) {
+          literalsUnder(node.initializer);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+
+  return found;
+}
+
+/**
+ * A bold span the prose introduces the way you introduce a control — "click
+ * **Load mock data**", "the **Sync** button". Deliberately narrow, because
+ * bold is also the docs' emphasis: `**Offline**`, `**Real**`, "the UI says
+ * **Transaction**" name no control and must not be read as labels. So a span
+ * counts only with a cue word before it or a control noun after it, and only
+ * when it reads like a label: sentence case, at most four words.
+ *
+ * The false positives that remain are cued spans that are emphasis anyway —
+ * "select **Sandbox**" (an option, not a button), "use **Poll PayPal**" (a
+ * menu item). Those are still text a surface renders, so they resolve; a real
+ * false positive would be a cued phrase the UI words differently on purpose,
+ * and the fix is the same as for a drifted label: say what the button says.
+ * Fenced code is skipped — bold is not bold in a code block.
+ */
+const CONTROL_CUE =
+  /\b(?:click|clicking|clicks|press|pressing|presses|tap|hit|choose|select|selects|use|open)\s+(?:the\s+)?$/i;
+const CONTROL_NOUN = /^\s+(?:button|toggle|chip)\b/;
+const LOOKS_LIKE_LABEL = /^[A-Z][A-Za-z0-9&/'’→…\s-]{0,23}$/;
+
+function controlLabels(source: string): Array<{ line: number; text: string }> {
+  const labels: Array<{ line: number; text: string }> = [];
+  let fenced = false;
+
+  source.split("\n").forEach((line, index) => {
+    if (line.trimStart().startsWith("```")) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) return;
+
+    for (const match of line.matchAll(/\*\*([^*\n]+)\*\*/g)) {
+      const text = (match[1] ?? "").trim();
+      const cued =
+        CONTROL_CUE.test(line.slice(0, match.index)) ||
+        CONTROL_NOUN.test(line.slice(match.index + match[0].length));
+      if (!cued) continue;
+      if (!LOOKS_LIKE_LABEL.test(text)) continue;
+      if (text.split(/\s+/).length > 4) continue;
+      labels.push({ line: index + 1, text });
+    }
+  });
+
+  return labels;
+}
+
+describe("UI labels the docs quote in bold", () => {
+  /** Prose, and the labels a reader is entitled to find on a surface. */
+  const CASES: Array<[string, string[]]> = [
+    ["Clicking **Load mock data** in Settings switches…", ["Load mock data"]],
+    ["…click the **Sync** button to refresh it.", ["Sync"]],
+    // Emphasis, not a control: no cue word, no control noun.
+    ["Studio stores `NULL` and the UI says **Transaction**.", []],
+    ["| **Offline** (violet) | No credentials |", []],
+    // A cued span that is a whole clause is a lead-in, not a label.
+    ["Use **the emulator whenever you can, while offline**.", []],
+    // Bold is not bold inside a fence.
+    ["```\nClick **Not A Button** here\n```", []],
+  ];
+
+  it("reads a control label the way a reader does", () => {
+    for (const [source, expected] of CASES) {
+      expect(
+        controlLabels(source).map((label) => label.text),
+        source,
+      ).toEqual(expected);
+    }
+  });
+
+  it("every label a docs page quotes is text the app renders", () => {
+    const rendered = renderedText();
+    const quoted = DOC_FILES.filter((file) =>
+      file.startsWith("app/docs/"),
+    ).flatMap((file) =>
+      controlLabels(read(file)).map((label) => ({ file, ...label })),
+    );
+
+    // A matcher that finds nothing passes vacuously, so hold both inputs.
+    expect(
+      quoted.length,
+      "no bold label found in the docs at all",
+    ).toBeGreaterThan(8);
+    expect(rendered.size, "no rendered text collected").toBeGreaterThan(200);
+
+    const drifted = quoted
+      .filter((label) => !rendered.has(label.text))
+      .map(
+        (label) =>
+          `${label.file}:${label.line}: **${label.text}** is on no surface`,
+      );
+    expect(drifted, drifted.join("\n")).toEqual([]);
+  });
+});
+
+describe("the docs index", () => {
+  it("links every docs page, so the nav is not the only way in", () => {
+    const linked = new Set(
+      [...read("app/docs/page.mdx").matchAll(/\]\((\/docs\/[\w/-]+)\)/g)].map(
+        (match) => match[1],
+      ),
+    );
+    const pages = [...TRACKED_FILES]
+      .filter(
+        (file) =>
+          file.startsWith("app/docs/") &&
+          file.endsWith("/page.mdx") &&
+          file !== "app/docs/page.mdx",
+      )
+      .map((file) => `/${file.slice("app/".length, -"/page.mdx".length)}`);
+
+    expect(pages.length, "no docs pages found").toBeGreaterThan(10);
+    const unreachable = pages.filter((route) => !linked.has(route));
+    expect(
+      unreachable,
+      `${unreachable.join(", ")}: reachable only from the docs nav`,
+    ).toEqual([]);
   });
 });
