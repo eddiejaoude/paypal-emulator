@@ -287,6 +287,7 @@ const INSERT_COLUMN_NAMES = [
   "resource_type",
   "related_order_id",
   "related_subscription_id",
+  "first_seen_at",
 ] as const;
 
 const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
@@ -294,14 +295,23 @@ const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
 const INSERT_PLACEHOLDERS = `(${INSERT_COLUMN_NAMES.map(() => "?").join(", ")})`;
 
 /**
- * Columns a re-upsert must NOT overwrite. Both identify the row rather than
- * describe it: `id` is the primary key the conflict matched on, and
- * `payload_event_id` is the UNIQUE identity — assigning it from `excluded`
- * would make the statement conflict with the very row it is updating.
+ * Columns a re-upsert must NOT overwrite.
+ *
+ * The first two identify the row rather than describe it: `id` is the primary
+ * key the conflict matched on, and `payload_event_id` is the UNIQUE identity
+ * — assigning it from `excluded` would make the statement conflict with the
+ * very row it is updating.
+ *
+ * `first_seen_at` is when Studio first stored this delivery, which a later
+ * write cannot know better than the first one did. Keeping it out of the SET
+ * list is what makes the sample re-base (which re-upserts every seeded
+ * delivery on a stale boot) and a poller re-fetch leave the Activity badge
+ * alone instead of re-announcing history as new.
  */
 const PRESERVED_ON_UPSERT: Record<string, true> = {
   id: true,
   payload_event_id: true,
+  first_seen_at: true,
 };
 
 /** `type = excluded.type, received_at = excluded.received_at, …` */
@@ -341,6 +351,10 @@ function eventInsertArgs(event: ReceivedEvent) {
     refs.resourceType || null,
     refs.relatedOrderId ?? null,
     refs.relatedSubscriptionId ?? null,
+    // Ingest time: when Studio stored the delivery, not when the delivery
+    // says it happened. `received_at` is rewritten wholesale by the sample
+    // re-base; this is not (see PRESERVED_ON_UPSERT).
+    new Date().toISOString(),
   ];
 }
 
