@@ -34,11 +34,7 @@ import {
   insertWebhookEndpoint,
   removeWebhookEndpoint,
 } from "@/lib/sync-store";
-import {
-  emitWebhook,
-  fireWebhook,
-  resendWebhookDelivery,
-} from "@/lib/emulator/events";
+import { fireWebhook, resendWebhookDelivery } from "@/lib/emulator/events";
 import { getEvent } from "@/lib/webhook-store";
 import { OFFLINE_PLAN_PREFIX } from "@/lib/catalog/ids";
 import {
@@ -55,12 +51,11 @@ import {
   clearPendingRevise,
 } from "@/lib/emulator/revise-context";
 import {
-  insertDispute,
   getDisputes,
   getDisputeById,
   updateDispute,
 } from "@/lib/dispute-store";
-import type { Dispute, DisputeReason } from "@/types";
+import type { Dispute } from "@/types";
 import { getMockPublicUrl } from "@/lib/env";
 import { SUBSCRIPTION_ACTION_ALLOWED_FROM } from "@/lib/subscription-status";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -112,6 +107,11 @@ import {
   type Json,
 } from "@/lib/emulator/wire";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
+import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
+
+// The public entry re-exports what Studio's own callers import (see the
+// module doc): the dispute writer the Disputes page and the journeys use.
+export { openDisputeForOrder };
 
 // ─── Orders v2 ─────────────────────────────────────────────────────────────────
 
@@ -1697,44 +1697,6 @@ function disputeToWire(d: Dispute): Record<string, unknown> {
     createTime: d.createdAt,
     updateTime: d.updatedAt,
   });
-}
-
-/** Open a simulated dispute against a captured order and fire the webhook. */
-export async function openDisputeForOrder(
-  order: Order,
-  reason: DisputeReason,
-): Promise<Dispute> {
-  const now = nowIso();
-  const dispute: Dispute = {
-    id: `PP-D-${randomId(8)}`,
-    transactionId: captureIdFor(order.id),
-    orderId: order.id,
-    reason,
-    status: "WAITING_FOR_SELLER_RESPONSE",
-    lifeCycleStage: "INQUIRY",
-    amount: order.amount,
-    currency: order.currency,
-    customer: order.customer,
-    createdAt: now,
-    updatedAt: now,
-  };
-  await insertDispute(dispute);
-
-  // Awaited (not fire-and-forget): journey scripts depend on strict event
-  // ordering, and callers that don't care simply .catch() the promise.
-  await emitWebhook(WEBHOOK_EVENTS.DISPUTE_CREATED, {
-    id: order.id,
-    type: "order",
-    amount: order.amount,
-    currency: order.currency,
-    customer: order.customer,
-    disputeId: dispute.id,
-    disputeReason: dispute.reason,
-    disputeStatus: dispute.status,
-    disputeStage: dispute.lifeCycleStage,
-  });
-
-  return dispute;
 }
 
 /**
