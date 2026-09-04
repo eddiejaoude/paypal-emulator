@@ -35,7 +35,7 @@ import {
   MAX_DELIVERY_DELAY_SECONDS,
   type DeliveryOptions,
 } from "@/lib/forward";
-import { sleep } from "@/lib/emulator/failures";
+
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { getForwardUrl } from "@/lib/env";
@@ -76,6 +76,7 @@ import type {
   VaultToken,
 } from "@/types";
 import { nowIso } from "@/lib/now";
+import { sleep } from "@/lib/sleep";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
 

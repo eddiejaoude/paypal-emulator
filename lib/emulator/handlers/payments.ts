@@ -18,7 +18,6 @@ import {
   failureScenarioFor,
   scenarioFailure,
   shouldFailOnce,
-  sleep,
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
@@ -43,6 +42,7 @@ import {
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nowIso } from "@/lib/now";
+import { sleep } from "@/lib/sleep";
 
 /**
  * Resolve AUTH-X back to its order, or null.

@@ -138,10 +138,6 @@ export function shouldFailOnce(key: string): boolean {
   return true;
 }
 
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 // ─── PayPal-Mock-Response ────────────────────────────────────────────────────
 
 /**

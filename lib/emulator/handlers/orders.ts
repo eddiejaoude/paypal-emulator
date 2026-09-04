@@ -26,7 +26,6 @@ import {
   failureScenarioFor,
   scenarioFailure,
   shouldFailOnce,
-  sleep,
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
@@ -82,6 +81,7 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
+import { sleep } from "@/lib/sleep";
 
 /**
  * How PayPal addresses one purchase unit in an error path — by its own

@@ -35,7 +35,6 @@ import {
   failureScenarioFor,
   scenarioFailure,
   shouldFailOnce,
-  sleep,
   SLOW_RESPONSE_MS,
 } from "@/lib/emulator/failures";
 import { getMockPublicUrl } from "@/lib/env";
@@ -69,6 +68,7 @@ import {
 import { WEBHOOK_EVENTS } from "@/types";
 import type { PayoutBatch, PayoutItem, PayoutItemStatus } from "@/types";
 import { nowIso } from "@/lib/now";
+import { sleep } from "@/lib/sleep";
 
 /** The recipient types PayPal accepts on a payout item. */
 const RECIPIENT_TYPES = ["EMAIL", "PHONE", "PAYPAL_ID"] as const;
