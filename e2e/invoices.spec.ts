@@ -160,7 +160,7 @@ test.describe("Invoicing API", () => {
     expect(read.status).toBe("CANCELLED");
   });
 
-  test("the QR endpoint validates, then refuses honestly", async ({
+  test("the QR endpoint validates, then answers a scannable PNG", async ({
     request,
   }) => {
     const invoice = await createDraft(request, "10.00");
@@ -170,14 +170,28 @@ test.describe("Invoicing API", () => {
     );
     expect(bad.status()).toBe(400);
 
-    const refused = await request.post(
+    const code = await request.post(
       `${MOCK}/v2/invoicing/invoices/${invoice.id}/generate-qr-code`,
-      { headers: await authed(request), data: { width: 300, action: "pay" } },
+      {
+        headers: await authed(request),
+        data: { width: 500, height: 500, action: "pay" },
+      },
     );
-    expect(refused.status()).toBe(501);
-    expect(((await refused.json()) as { name: string }).name).toBe(
-      "STUDIO_BINARY_RESPONSE_UNSUPPORTED",
-    );
+    expect(code.status()).toBe(200);
+    expect(code.headers()["content-type"]).toBe("image/png");
+
+    // Real bytes, over real HTTP: the PNG signature, the IHDR dimensions the
+    // request asked for, and an IEND to prove nothing was truncated on the
+    // way through. The payload the code CARRIES is decoded in
+    // tests/unit/invoice-qr.test.ts, which can afford a QR reader.
+    const png = Buffer.from(await code.body());
+    expect([...png.subarray(0, 8)]).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    expect(png.subarray(12, 16).toString("latin1")).toBe("IHDR");
+    expect(png.readUInt32BE(16)).toBe(500);
+    expect(png.readUInt32BE(20)).toBe(500);
+    expect(png.subarray(png.length - 8).toString("latin1")).toContain("IEND");
   });
 });
 

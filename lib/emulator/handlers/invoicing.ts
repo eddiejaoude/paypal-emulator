@@ -47,6 +47,7 @@ import {
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
+import { qrPng } from "@/lib/qr";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Invoice, InvoiceItem } from "@/types";
 
@@ -556,18 +557,30 @@ const QR_MIN_PIXELS = 150;
 const QR_MAX_PIXELS = 500;
 
 /**
- * Generate the invoice's QR code.
+ * PayPal's own `qr_config` defaults: a 500-pixel code of the `pay` URL.
+ * https://developer.paypal.com/docs/api/invoicing/v2/#definition-qr_config
+ */
+const QR_DEFAULT_PIXELS = 500;
+
+/** The two URL types PayPal will encode, lower-cased as its pattern is. */
+const QR_ACTIONS = ["pay", "details"] as const;
+
+/**
+ * Generate the invoice's QR code: `200` with real `image/png` bytes, exactly
+ * as PayPal answers it.
  *
- * PayPal answers this with PNG BYTES. Studio's emulator route answers JSON
- * only, and Studio ships no QR encoder, so producing a PNG here would mean
- * either a dependency for one endpoint or an image that is not actually a
- * scannable code — a fabricated artifact, which is worse than an honest
- * refusal. So the request is still validated against the documented
- * `qr_config` bounds (a caller whose width is out of range learns it here,
- * not in sandbox) and then refused with a Studio-named 501 that says exactly
- * what is missing and where the invoice's own link is.
+ * WHICH URL IS IN THE CODE. At PayPal the `pay` code opens the hosted payer
+ * checkout and the `details` code opens the invoice's hosted view. Studio
+ * hosts neither page, so the codes carry the invoice's OWN two links
+ * instead: `details` encodes its `self` link — the URL `send` hands back —
+ * and `pay` encodes the `record-payment` endpoint, which is what settling an
+ * invoice offline actually is. Both are URLs this emulator serves, and the
+ * two actions stay distinguishable, which is the part an integration reads.
  *
- * Tracked as a follow-up; see the issue linked from the refusal message.
+ * The code itself is genuine: `lib/qr.ts` encodes it to ISO/IEC 18004 and
+ * the tests decode the PNG back to this URL, because an image that merely
+ * looks like a QR code would be a fabricated artifact.
+ *
  * https://developer.paypal.com/docs/api/invoicing/v2/#invoices_generate-qr-code
  */
 export async function handleGenerateInvoiceQrCode(
@@ -586,6 +599,8 @@ export async function handleGenerateInvoiceQrCode(
       pixels <= QR_MAX_PIXELS
     );
   };
+  const action =
+    typeof body.action === "string" ? body.action.toLowerCase() : body.action;
   const invalid = validate([
     inRange(body.width)
       ? null
@@ -607,24 +622,24 @@ export async function handleGenerateInvoiceQrCode(
         },
     oneOf(
       "/action",
-      typeof body.action === "string" ? body.action.toLowerCase() : body.action,
-      ["pay", "details"],
+      action,
+      [...QR_ACTIONS],
       "The action must be pay or details.",
     ),
   ]);
   if (invalid) return invalid;
 
+  const self = `${getMockPublicUrl()}/v2/invoicing/invoices/${id}`;
+  const target = action === "details" ? self : `${self}/payments`;
+
   return {
-    status: 501,
-    body: {
-      name: "STUDIO_BINARY_RESPONSE_UNSUPPORTED",
-      message:
-        "PayPal answers generate-qr-code with PNG bytes; Studio's emulator " +
-        "answers JSON only and ships no QR encoder, so it will not return an " +
-        "image that is not a real scannable code. The request shape above " +
-        "was validated as production would validate it. Follow the invoice's " +
-        "own self link to read it instead.",
-      links: [selfLink(`${getMockPublicUrl()}/v2/invoicing/invoices/${id}`)],
-    },
+    status: 200,
+    body: qrPng(target, {
+      width: Number(body.width ?? QR_DEFAULT_PIXELS),
+      height: Number(body.height ?? QR_DEFAULT_PIXELS),
+    }),
+    // The route streams the bytes through on the strength of this header;
+    // without it a Uint8Array body would be JSON-serialised.
+    headers: { "content-type": "image/png" },
   };
 }
