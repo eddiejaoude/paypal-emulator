@@ -14,8 +14,12 @@
  *             refused: PayPal bills on real time.
  */
 
-import { revalidatePath } from "next/cache";
 import { isOffline } from "@/lib/env";
+import {
+  type ActionResult,
+  fail,
+  refreshDashboard,
+} from "@/app/actions/result";
 import {
   getSubscriberById,
   updateSubscriberStatus,
@@ -34,9 +38,7 @@ import { emitWebhook } from "@/lib/emulator/events";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 
-export interface SubscriberActionResult {
-  success: boolean;
-  error?: string;
+export type SubscriberActionResult = ActionResult<{
   /**
    * The webhook this action fired, when it fired one. Pressing the button IS
    * the event, so the UI can name it instead of sending the developer to the
@@ -56,7 +58,7 @@ export interface SubscriberActionResult {
   href?: string;
   /** Link text for {@link SubscriberActionResult.href}. */
   hrefLabel?: string;
-}
+}>;
 
 /**
  * The webhook feed, as the toast link for an action whose result is an
@@ -120,7 +122,7 @@ async function lifecycleAction(
         { reason: LIFECYCLE[action].reason },
       );
       if (res.status !== 204) {
-        return { success: false, error: emulatorError(res.body) };
+        return fail(emulatorError(res.body));
       }
     } else {
       const token = await getPayPalToken();
@@ -136,13 +138,10 @@ async function lifecycleAction(
       await updateSubscriberStatus(subscriptionId, LIFECYCLE[action].status);
     }
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true, firedEvent: LIFECYCLE[action].event };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Action failed",
-    };
+    return fail(err instanceof Error ? err.message : "Action failed");
   }
 }
 
@@ -163,9 +162,9 @@ export async function reviseSubscriber(
         { plan_id: planId },
       );
       if (res.status !== 200) {
-        return { success: false, error: emulatorError(res.body) };
+        return fail(emulatorError(res.body));
       }
-      revalidatePath("/dashboard", "layout");
+      refreshDashboard();
       return {
         success: true,
         approveUrl: `/approve?token=${encodeURIComponent(subscriptionId)}`,
@@ -178,13 +177,10 @@ export async function reviseSubscriber(
       subscriptionId,
       planId,
     );
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true, approveUrl: approveUrl ?? undefined };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Plan change failed",
-    };
+    return fail(err instanceof Error ? err.message : "Plan change failed");
   }
 }
 
@@ -198,11 +194,9 @@ export async function approveSubscriber(
   subscriptionId: string,
 ): Promise<SubscriberActionResult> {
   if (!(await isOffline())) {
-    return {
-      success: false,
-      error:
-        "Buyer approval happens at PayPal when Studio is online — open the subscription's approve link instead.",
-    };
+    return fail(
+      "Buyer approval happens at PayPal when Studio is online — open the subscription's approve link instead.",
+    );
   }
   try {
     const res = await handleEmulatorRequest(
@@ -212,18 +206,15 @@ export async function approveSubscriber(
       new URLSearchParams({ token: subscriptionId }),
     );
     if (res.status !== 200) {
-      return { success: false, error: emulatorError(res.body) };
+      return fail(emulatorError(res.body));
     }
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Approval failed",
-    };
+    return fail(err instanceof Error ? err.message : "Approval failed");
   }
 }
 
@@ -343,12 +334,12 @@ export async function fireRenewal(
     BILLS,
     NOT_BILLING_YET,
   );
-  if ("error" in checked) return { success: false, error: checked.error };
+  if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
 
   try {
     const nextBillingDate = await renewOnce(sub, sub.nextBillingDate);
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
@@ -356,10 +347,7 @@ export async function fireRenewal(
       ...FEED_LINK,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Renewal failed",
-    };
+    return fail(err instanceof Error ? err.message : "Renewal failed");
   }
 }
 
@@ -378,19 +366,17 @@ export async function advanceCycles(
     BILLS,
     NOT_BILLING_YET,
   );
-  if ("error" in checked) return { success: false, error: checked.error };
+  if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
 
   if (sub.trialEndsAt) {
-    return {
-      success: false,
-      error:
-        "This subscription is still in its trial — nothing bills until it ends. Use End trial first.",
-    };
+    return fail(
+      "This subscription is still in its trial — nothing bills until it ends. Use End trial first.",
+    );
   }
   const count = Math.floor(cycles);
   if (!Number.isFinite(count) || count < 1 || count > 12) {
-    return { success: false, error: "Cycles must be between 1 and 12." };
+    return fail("Cycles must be between 1 and 12.");
   }
 
   try {
@@ -398,7 +384,7 @@ export async function advanceCycles(
     for (let i = 0; i < count; i++) {
       from = await renewOnce(sub, from);
     }
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     // One event name for `count` deliveries — the caller knows how many
     // cycles it asked for and says so.
     return {
@@ -408,10 +394,7 @@ export async function advanceCycles(
       ...FEED_LINK,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Renewal failed",
-    };
+    return fail(err instanceof Error ? err.message : "Renewal failed");
   }
 }
 
@@ -429,11 +412,11 @@ export async function endTrialNow(
     BILLS,
     NOT_BILLING_YET,
   );
-  if ("error" in checked) return { success: false, error: checked.error };
+  if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
 
   if (!sub.trialEndsAt) {
-    return { success: false, error: "This subscription is not in a trial." };
+    return fail("This subscription is not in a trial.");
   }
 
   try {
@@ -454,7 +437,7 @@ export async function endTrialNow(
       planName: sub.planName,
     });
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.SALE_COMPLETED,
@@ -462,10 +445,7 @@ export async function endTrialNow(
       ...FEED_LINK,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Trial conversion failed",
-    };
+    return fail(err instanceof Error ? err.message : "Trial conversion failed");
   }
 }
 
@@ -484,7 +464,7 @@ export async function failNextPayment(
     BILLS,
     NOT_BILLING_YET,
   );
-  if ("error" in checked) return { success: false, error: checked.error };
+  if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
 
   try {
@@ -503,7 +483,7 @@ export async function failNextPayment(
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED, resource);
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED, resource);
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     // Both events, in the order they were delivered: the sequence IS what
     // this simulation is for, so reporting only the first would misdescribe
     // it.
@@ -513,10 +493,7 @@ export async function failNextPayment(
       ...FEED_LINK,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Simulation failed",
-    };
+    return fail(err instanceof Error ? err.message : "Simulation failed");
   }
 }
 
@@ -537,7 +514,7 @@ export async function startBillingNow(
     ["APPROVED"],
     "Only APPROVED subscriptions are waiting for their start date",
   );
-  if ("error" in checked) return { success: false, error: checked.error };
+  if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
 
   try {
@@ -557,17 +534,14 @@ export async function startBillingNow(
       status: "ACTIVE",
     });
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
       nextBillingDate: nextBilling,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Activation failed",
-    };
+    return fail(err instanceof Error ? err.message : "Activation failed");
   }
 }
 
@@ -587,7 +561,7 @@ export async function expireSubscription(
     ["ACTIVE", "SUSPENDED"],
     "Only ACTIVE or SUSPENDED subscriptions still have a term to run out",
   );
-  if ("error" in checked) return { success: false, error: checked.error };
+  if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
 
   try {
@@ -603,15 +577,12 @@ export async function expireSubscription(
       status: "EXPIRED",
     });
 
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return {
       success: true,
       firedEvent: WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED,
     };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Simulation failed",
-    };
+    return fail(err instanceof Error ? err.message : "Simulation failed");
   }
 }

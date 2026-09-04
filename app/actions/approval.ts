@@ -7,16 +7,14 @@
  * call supplied one — with ?token=&PayerID= appended like real PayPal).
  */
 
-import { isOffline } from "@/lib/env";
+import { type ActionResult, fail, requireOffline } from "@/app/actions/result";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 
-export interface ApproveOrderResult {
-  success: boolean;
-  error?: string;
+export type ApproveOrderResult = ActionResult<{
   /** Where to send the buyer after approval (return_url flow), if anywhere. */
   returnUrl?: string;
-}
+}>;
 
 function withQuery(url: string, params: Record<string, string>): string {
   const joined = new URLSearchParams(params).toString();
@@ -26,12 +24,10 @@ function withQuery(url: string, params: Record<string, string>): string {
 export async function approveOrderAction(
   token: string,
 ): Promise<ApproveOrderResult> {
-  if (!(await isOffline())) {
-    return {
-      success: false,
-      error: "The emulator is disabled while Studio shows real PayPal data.",
-    };
-  }
+  const guard = await requireOffline(
+    "The emulator is disabled while Studio shows real PayPal data.",
+  );
+  if (guard) return guard;
 
   const res = await handleEmulatorRequest(
     "GET",
@@ -41,7 +37,7 @@ export async function approveOrderAction(
   );
   if (res.status !== 200) {
     const body = res.body as { message?: string } | null;
-    return { success: false, error: body?.message ?? "Approval failed" };
+    return fail(body?.message ?? "Approval failed");
   }
 
   // Deliberately NO revalidatePath: it would re-render this page server-side

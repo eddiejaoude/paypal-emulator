@@ -8,8 +8,12 @@
  * PayPal's resolution centre.
  */
 
-import { revalidatePath } from "next/cache";
-import { isOffline } from "@/lib/env";
+import {
+  type ActionResult,
+  fail,
+  refreshDashboard,
+  requireOffline,
+} from "@/app/actions/result";
 import { getOrderById } from "@/lib/sync-store";
 import { getDisputeById, isDisputeReason } from "@/lib/dispute-store";
 import {
@@ -18,9 +22,7 @@ import {
 } from "@/lib/emulator/handlers";
 import { WEBHOOK_EVENTS } from "@/types";
 
-export interface DisputeActionResult {
-  success: boolean;
-  error?: string;
+export type DisputeActionResult = ActionResult<{
   /**
    * The webhook this action fired. Resolutions also refund the capture when
    * the buyer wins, but only if that capture is still COMPLETED — a
@@ -37,7 +39,7 @@ export interface DisputeActionResult {
   href?: string;
   /** Link text for {@link DisputeActionResult.href}. */
   hrefLabel?: string;
-}
+}>;
 
 /**
  * The disputed payment's own page, for the resolution toast. Resolved from
@@ -66,29 +68,26 @@ export async function simulateDispute(
   orderId: string,
   reason: string,
 ): Promise<DisputeActionResult> {
-  if (!(await isOffline())) return { success: false, error: OFFLINE_ONLY };
+  const guard = await requireOffline(OFFLINE_ONLY);
+  if (guard) return guard;
   if (!isDisputeReason(reason)) {
-    return { success: false, error: "Unknown dispute reason." };
+    return fail("Unknown dispute reason.");
   }
 
   const order = await getOrderById(orderId);
-  if (!order) return { success: false, error: `Order ${orderId} not found` };
+  if (!order) return fail(`Order ${orderId} not found`);
   if (order.status !== "COMPLETED") {
-    return {
-      success: false,
-      error: `Only captured (COMPLETED) payments can be disputed — this order is ${order.status}.`,
-    };
+    return fail(
+      `Only captured (COMPLETED) payments can be disputed — this order is ${order.status}.`,
+    );
   }
 
   try {
     await openDisputeForOrder(order, reason);
-    revalidatePath("/dashboard", "layout");
+    refreshDashboard();
     return { success: true };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Simulation failed",
-    };
+    return fail(err instanceof Error ? err.message : "Simulation failed");
   }
 }
 
@@ -104,16 +103,17 @@ function emulatorError(body: unknown): string {
 export async function acceptClaim(
   disputeId: string,
 ): Promise<DisputeActionResult> {
-  if (!(await isOffline())) return { success: false, error: OFFLINE_ONLY };
+  const guard = await requireOffline(OFFLINE_ONLY);
+  if (guard) return guard;
   const res = await handleEmulatorRequest(
     "POST",
     ["v1", "customer", "disputes", disputeId, "accept-claim"],
     {},
   );
   if (res.status !== 200) {
-    return { success: false, error: emulatorError(res.body) };
+    return fail(emulatorError(res.body));
   }
-  revalidatePath("/dashboard", "layout");
+  refreshDashboard();
   return {
     success: true,
     firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
@@ -126,7 +126,8 @@ export async function adjudicateDispute(
   disputeId: string,
   outcome: "BUYER_FAVOR" | "SELLER_FAVOR",
 ): Promise<DisputeActionResult> {
-  if (!(await isOffline())) return { success: false, error: OFFLINE_ONLY };
+  const guard = await requireOffline(OFFLINE_ONLY);
+  if (guard) return guard;
   const res = await handleEmulatorRequest(
     "POST",
     ["v1", "customer", "disputes", disputeId, "adjudicate"],
@@ -136,9 +137,9 @@ export async function adjudicateDispute(
   // the Customer Disputes v1 reference documents for adjudicate, and what
   // the emulator now answers.
   if (res.status !== 200) {
-    return { success: false, error: emulatorError(res.body) };
+    return fail(emulatorError(res.body));
   }
-  revalidatePath("/dashboard", "layout");
+  refreshDashboard();
   return {
     success: true,
     firedEvent: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
