@@ -13,6 +13,8 @@ import {
   type NavKey,
 } from "@/components/layout/nav-items";
 import { IconStudioMark } from "@/components/ui/icons";
+import { fmtDateTimeShort } from "@/lib/format";
+import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -384,6 +386,14 @@ function NavRow({
 
 // ─── Activity feed ────────────────────────────────────────────────────────────
 
+/**
+ * "3m ago" — how long ago, from the reader's clock.
+ *
+ * Only ever rendered AFTER hydration (see `ActivityFeed`): it closes over
+ * `Date.now()`, so the server and the browser answer differently the moment a
+ * minute ticks between the two renders, and that is a hydration mismatch on
+ * every dashboard page (#24).
+ */
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const diffMins = Math.floor(diffMs / 60000);
@@ -402,10 +412,16 @@ function ActivityFeed({
   touch?: boolean;
 }) {
   const [items, setItems] = useState<ActivityItem[]>(initialItems);
+  // Relative time needs the reader's clock, which the server does not have —
+  // so the server renders the instant itself and the swap to "3m ago" happens
+  // in the render after hydration. `useHydrated` is what keeps the FIRST
+  // client render identical to the server's HTML.
+  const hydrated = useHydrated();
 
   // Adopt fresh server-rendered data when the layout re-renders with new items
-  // (e.g. after router.refresh()). Done during render — React's recommended way
-  // to reset state from a changed prop, without a setState-in-effect cascade.
+  // (a Server Action's revalidation, or an SSE refresh). Done during render —
+  // React's recommended way to reset state from a changed prop, without a
+  // setState-in-effect cascade.
   const [serverKey, setServerKey] = useState(() =>
     JSON.stringify(initialItems),
   );
@@ -418,7 +434,9 @@ function ActivityFeed({
   // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
   // SSE listener dispatches it for every sync + received webhook, and the
   // "Load mock data" action dispatches it directly — so this single listener
-  // keeps the sidebar in step without a full page reload.
+  // keeps the sidebar in step without a full page reload. Nothing is fetched
+  // on MOUNT: the layout already rendered these items (#94), and this is the
+  // same builder behind /api/studio/activity.
   useEffect(() => {
     const refetch = async () => {
       try {
@@ -459,9 +477,14 @@ function ActivityFeed({
                   </p>
                   <p className="truncate text-xs text-zinc-400">{item.sub}</p>
                 </div>
-                <span className="flex-shrink-0 text-xs text-zinc-400">
-                  {timeAgo(item.timestamp)}
-                </span>
+                <time
+                  dateTime={item.timestamp}
+                  className="flex-shrink-0 text-xs text-zinc-400"
+                >
+                  {hydrated
+                    ? timeAgo(item.timestamp)
+                    : fmtDateTimeShort(item.timestamp)}
+                </time>
               </Link>
             </li>
           ))}

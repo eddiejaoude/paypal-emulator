@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { updateSyncDays, loadMockData } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
 
@@ -11,7 +10,6 @@ interface Props {
 }
 
 export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
-  const router = useRouter();
   const [days, setDays] = useState(currentDays);
   const [saved, setSaved] = useState(false);
   const [mockState, setMockState] = useState<
@@ -43,7 +41,6 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
     setMockError(null);
     try {
       await loadMockData();
-      router.refresh();
       window.dispatchEvent(new Event("paypal:synced"));
       setMockState("done");
       setTimeout(() => setMockState("idle"), 3000);

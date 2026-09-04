@@ -198,6 +198,44 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toHaveText("Sandbox Accounts");
   });
 
+  test("the activity feed's times are server-stable, then relative", async ({
+    page,
+    request,
+  }) => {
+    // #24: the feed used to render `timeAgo(Date.now())` inside a client
+    // component, so the server and the browser produced different text
+    // whenever a minute ticked between the two renders — a hydration mismatch
+    // on every dashboard page. The server now renders the INSTANT (no clock
+    // read at all), and the swap to "3m ago" happens in the render after
+    // hydration.
+    //
+    // Asserted on the HTML rather than by sniffing for a warning: a
+    // production React build does not log this mismatch, and "no clock-derived
+    // text in the server render" is the property that makes it impossible.
+    const html = await (await request.get("/dashboard")).text();
+    const feedTimes = [...html.matchAll(/<time[^>]*>([^<]+)<\/time>/g)].map(
+      (m) => m[1],
+    );
+    expect(feedTimes.length).toBeGreaterThan(0);
+    for (const rendered of feedTimes) {
+      expect(rendered).not.toMatch(/ago|just now/i);
+    }
+
+    // …and every one of them carries the machine-readable instant it means.
+    expect(html).toMatch(/<time dateTime="20\d\d-\d\d-\d\dT/i);
+
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    await page.goto("/dashboard");
+    const times = page.locator("aside time");
+    await expect(times.first()).toHaveText(/(\d+[mhd] ago)/);
+    expect(
+      consoleErrors.filter((t) => /hydrat|#41[89]|#42[35]/i.test(t)),
+    ).toEqual([]);
+  });
+
   test("every route titles the tab and renders exactly one h1", async ({
     page,
   }) => {

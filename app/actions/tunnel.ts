@@ -8,16 +8,21 @@
  * getTunnelStatus — returns current state (used on mount + polled by the
  *                   header chip while the tunnel is active/reconnecting, so
  *                   auto-recovery is visible without user interaction)
- *
  * Registration lives in lib/tunnel-webhook.ts, shared with the auto-recovery
  * path in lib/tunnel.ts (a respawned Quick Tunnel gets a new URL and must
  * re-register itself).
+ *
+ * start/stop are gated with `assertLocalRequest`: the tunnel they control is
+ * what exposes this machine, and the tunnel forwards the whole app, so these
+ * two are reachable at the public URL the moment one is up. `getTunnelStatus`
+ * is not gated — it only reads, and the header chip polls it.
  */
 
 import {
   registerTunnelWebhook,
   unregisterTunnelWebhook,
 } from "@/lib/tunnel-webhook";
+import { assertLocalRequest } from "@/app/actions/result";
 import { stopPolling } from "@/lib/poller";
 import type { TunnelState } from "@/types";
 import {
@@ -33,6 +38,8 @@ export async function getTunnelStatus(): Promise<TunnelState> {
 }
 
 export async function startTunnel(): Promise<TunnelState> {
+  await assertLocalRequest("webhook tunnel");
+
   // Mutual exclusion with poll mode: polling would re-fetch the same events
   // the tunnel pushes, keyed differently — one relay at a time.
   stopPolling();
@@ -65,6 +72,8 @@ export async function startTunnel(): Promise<TunnelState> {
 }
 
 export async function stopTunnel(): Promise<TunnelState> {
+  await assertLocalRequest("webhook tunnel");
+
   const state = getTunnelState();
 
   // Best-effort: delete the PayPal webhook before killing the process
