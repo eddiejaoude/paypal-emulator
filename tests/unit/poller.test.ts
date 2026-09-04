@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PayPalApiModule from "@/lib/paypal-api";
 import type * as PayPalHttpModule from "@/lib/paypal-http";
+import { at, key } from "../support/at";
 
 const hoisted = vi.hoisted(() => ({
   hasCredentials: vi.fn(() => true),
@@ -207,7 +208,7 @@ describe("relaying", () => {
     expect(storedIds).toEqual(["WH-OLD", "WH-NEW"]);
 
     // Stored with poll provenance
-    const first = hoisted.addEventIfNew.mock.calls[0][0] as {
+    const first = at(hoisted.addEventIfNew.mock.calls, 0)[0] as {
       verification: string;
       rawBody: string;
       forwardBlockReason: string | null;
@@ -227,7 +228,7 @@ describe("relaying", () => {
 
     // Forwarded with the honest signature marker
     expect(hoisted.forwardToApp).toHaveBeenCalledTimes(2);
-    const headers = hoisted.forwardToApp.mock.calls[0][1] as Record<
+    const headers = at(hoisted.forwardToApp.mock.calls, 0)[1] as Record<
       string,
       string
     >;
@@ -235,21 +236,21 @@ describe("relaying", () => {
 
     // ...and a VALID Studio signature over the exact forwarded body, so a
     // handler verifying through Studio's proxy/emulator gets SUCCESS.
-    const forwardedBody = hoisted.forwardToApp.mock.calls[0][2] as string;
+    const forwardedBody = at(hoisted.forwardToApp.mock.calls, 0)[2] as string;
     expect(headers["paypal-transmission-id"]).toBe(
       `${POLL_TRANSMISSION_PREFIX}WH-OLD`,
     );
     expect(headers["paypal-transmission-sig"]).toBe(
       signWebhookDelivery(
-        headers["paypal-transmission-id"],
-        headers["paypal-transmission-time"],
+        key(headers, "paypal-transmission-id"),
+        key(headers, "paypal-transmission-time"),
         forwardedBody,
       ),
     );
     // The signed headers are stored on the event, so UI retries re-forward
     // the identical verifiable delivery.
     const storedHeaders = (
-      hoisted.addEventIfNew.mock.calls[0][0] as {
+      at(hoisted.addEventIfNew.mock.calls, 0)[0] as {
         headers: Record<string, string>;
       }
     ).headers;
@@ -360,7 +361,7 @@ describe("relaying", () => {
 
     const calls = hoisted.fetchPayPalWebhookEventsRaw.mock.calls;
     expect(calls.length).toBeGreaterThanOrEqual(2);
-    const secondStart = Date.parse(calls[1][1] as string);
+    const secondStart = Date.parse(at(calls, 1)[1] as string);
     expect(secondStart).toBe(Date.parse(ev.createTime) - 60_000);
   });
 });
@@ -505,7 +506,7 @@ describe("windows, pagination and the persisted cursor", () => {
     // poll's own anchor (every event in it is older) and was written
     // through to the config store, under THIS environment's key.
     expect(Number(hoisted.config.get("poll_cursor:sandbox"))).toBe(Date.now());
-    expect(Date.parse(String(events[119].create_time))).toBeLessThan(
+    expect(Date.parse(String(at(events, 119).create_time))).toBeLessThan(
       Date.now(),
     );
   });
@@ -549,7 +550,7 @@ describe("windows, pagination and the persisted cursor", () => {
     // The new session picks the window up at the persisted watermark minus
     // the overlap — an hour back, not at "now", so events created while
     // Studio was down are still relayed.
-    const path = String(hoisted.paypalRequest.mock.calls[0][0]);
+    const path = String(at(hoisted.paypalRequest.mock.calls, 0)[0]);
     const startTime = new URLSearchParams(
       path.slice(path.indexOf("?") + 1),
     ).get("start_time");
@@ -568,7 +569,7 @@ describe("windows, pagination and the persisted cursor", () => {
     await flush();
 
     const startTime = String(
-      hoisted.fetchPayPalWebhookEventsRaw.mock.calls[0][1],
+      at(hoisted.fetchPayPalWebhookEventsRaw.mock.calls, 0)[1],
     );
     expect(Date.parse(startTime)).toBe(Date.now() - thirtyDaysMs - 60_000);
   });
@@ -607,7 +608,7 @@ describe("windows, pagination and the persisted cursor", () => {
     // one shared watermark would replay a week of REAL events into the
     // developer's handler on the first tick.
     const startTime = String(
-      hoisted.fetchPayPalWebhookEventsRaw.mock.calls[0][1],
+      at(hoisted.fetchPayPalWebhookEventsRaw.mock.calls, 0)[1],
     );
     expect(Date.parse(startTime)).toBe(Date.now() - 60_000);
 

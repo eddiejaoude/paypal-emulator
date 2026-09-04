@@ -24,6 +24,7 @@ import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import type { Dispute, DisputeDocument, Order } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("dispute-actions", {
   environment: "offline",
@@ -670,10 +671,9 @@ describe("CUSTOMER.DISPUTE.UPDATED", () => {
       "accept-claim",
     ]);
 
-    const [resource] = await firedFor(
-      dispute.id,
-      "CUSTOMER.DISPUTE.RESOLVED",
-      1,
+    const resource = at(
+      await firedFor(dispute.id, "CUSTOMER.DISPUTE.RESOLVED", 1),
+      0,
     );
     expect(resource.status).toBe("RESOLVED");
     expect(resource.dispute_outcome).toEqual({
@@ -764,7 +764,7 @@ describe("GET /v1/customer/disputes", () => {
   it("keeps the filters on the links it hands back", async () => {
     await disputed("P4");
     const page = await list("page_size=1&dispute_state=REQUIRED_ACTION");
-    const self = (page.links as Array<{ rel: string; href: string }>)[0];
+    const self = at(page.links as Array<{ rel: string; href: string }>, 0);
     const params = new URL(self.href).searchParams;
     expect(params.get("dispute_state")).toBe("REQUIRED_ACTION");
     expect(params.get("page_size")).toBe("1");

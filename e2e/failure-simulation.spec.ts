@@ -8,6 +8,7 @@ import {
   createOrder,
   mockResponse,
 } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * Magic-amount failure simulation and PayPal-Request-Id idempotency — the
@@ -27,7 +28,7 @@ test.describe("Failure simulation — magic amounts", () => {
       details: Array<{ issue: string }>;
     };
     expect(body.name).toBe("UNPROCESSABLE_ENTITY");
-    expect(body.details[0].issue).toBe("INSTRUMENT_DECLINED");
+    expect(at(body.details, 0).issue).toBe("INSTRUMENT_DECLINED");
 
     // Deterministic: a blind retry declines again — the recovery is a
     // restarted approval flow / new order, not hammering capture.
@@ -47,7 +48,9 @@ test.describe("Failure simulation — magic amounts", () => {
         payments: { captures: Array<{ status: string }> };
       }>;
     };
-    expect(body.purchase_units[0].payments.captures[0].status).toBe("DECLINED");
+    expect(at(at(body.purchase_units, 0).payments.captures, 0).status).toBe(
+      "DECLINED",
+    );
   });
 
   test(".29 rate-limits the first capture attempt, then the retry succeeds", async ({
@@ -244,8 +247,8 @@ test.describe("PayPal-Mock-Response header", () => {
       details: Array<{ issue: string; description: string }>;
     };
     expect(body.name).toBe("UNPROCESSABLE_ENTITY");
-    expect(body.details[0].issue).toBe("DUPLICATE_INVOICE_ID");
-    expect(body.details[0].description).toContain("Duplicate Invoice ID");
+    expect(at(body.details, 0).issue).toBe("DUPLICATE_INVOICE_ID");
+    expect(at(body.details, 0).description).toContain("Duplicate Invoice ID");
 
     // An error response, not a state change: the order is still capturable.
     expect((await capture(request, orderId)).status()).toBe(201);
@@ -262,7 +265,7 @@ test.describe("PayPal-Mock-Response header", () => {
 
     expect(res.status()).toBe(422);
     const body = (await res.json()) as { details: Array<{ issue: string }> };
-    expect(body.details[0].issue).toBe("PAYER_CANNOT_PAY");
+    expect(at(body.details, 0).issue).toBe("PAYER_CANNOT_PAY");
   });
 
   test("ignores a code PayPal does not document for the endpoint", async ({
@@ -292,7 +295,7 @@ test.describe("PayPal-Mock-Response header", () => {
 
     expect(res.status()).toBe(422);
     const body = (await res.json()) as { details: Array<{ issue: string }> };
-    expect(body.details[0].issue).toBe("PAYEE_ACCOUNT_RESTRICTED");
+    expect(at(body.details, 0).issue).toBe("PAYEE_ACCOUNT_RESTRICTED");
   });
 
   test("is ignored when it is not the JSON object PayPal specifies", async ({

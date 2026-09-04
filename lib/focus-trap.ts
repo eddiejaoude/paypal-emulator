@@ -30,9 +30,11 @@ export function nextTrapFocus<T>(
   active: T | null | undefined,
   shift: boolean,
 ): T | null {
-  if (focusables.length === 0) return null;
+  // Reading both ends up front IS the empty-list check the length test was,
+  // and it leaves nothing indexed for the compiler to doubt.
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
+  if (first === undefined || last === undefined) return null;
   if (shift) return active === first ? last : null;
   return active === last ? first : null;
 }

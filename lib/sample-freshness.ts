@@ -382,7 +382,9 @@ function shiftIso(value: string, shiftMs: number): string {
   if (!match) return value;
   const shifted = Date.parse(value) + shiftMs;
   if (!Number.isFinite(shifted)) return value;
-  const [, , fraction = "", zone] = match;
+  // The zone group is not optional in ISO_INSTANT, so the default never
+  // fires; Z is the neutral value it would take if it ever did.
+  const [, , fraction = "", zone = "Z"] = match;
   // Rendered through UTC and then re-hung on the original zone: toISOString is
   // the one formatter that always agrees with what these writers store.
   const iso = new Date(
@@ -402,7 +404,7 @@ function fractionOf(iso: string, digits: number): string {
 /** `+02:00` / `-05:30` as milliseconds. */
 function zoneOffsetMs(zone: string): number {
   const sign = zone.startsWith("-") ? -1 : 1;
-  const [hours, minutes] = zone.slice(1).split(":").map(Number);
+  const [hours = 0, minutes = 0] = zone.slice(1).split(":").map(Number);
   return sign * (hours * 3_600_000 + minutes * 60_000);
 }
 

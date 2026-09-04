@@ -31,6 +31,7 @@ import {
   SAMPLE_PLANS,
   SAMPLE_WEBHOOK_ENDPOINTS,
 } from "@/lib/sample-ids";
+import { at } from "../support/at";
 
 const NO_QUERY = new URLSearchParams();
 
@@ -235,7 +236,7 @@ describe("the 400 it answers with", () => {
       "Request is not well-formed, syntactically incorrect, or violates schema.",
     );
     expect(body.debug_id).toMatch(/^mock-/);
-    expect(body.links[0].rel).toBe("information_link");
+    expect(at(body.links, 0).rel).toBe("information_link");
     expect(body.details.map((d) => [d.field, d.issue])).toEqual([
       ["/intent", "MISSING_REQUIRED_PARAMETER"],
       ["/purchase_units", "MISSING_REQUIRED_PARAMETER"],

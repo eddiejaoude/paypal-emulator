@@ -23,6 +23,7 @@ import { describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import { at } from "../support/at";
 
 tempDataDir("dedupe", {
   environment: "offline",
@@ -103,7 +104,7 @@ describe("addEventIfNew — event-id dedupe", () => {
       sql: `SELECT COUNT(*) AS n FROM webhook_events WHERE payload_event_id = ?`,
       args: [eventId],
     });
-    expect(Number(stored.rows[0].n)).toBe(1);
+    expect(Number(at(stored.rows, 0).n)).toBe(1);
   });
 
   it("keeps the first delivery, not the last", async () => {

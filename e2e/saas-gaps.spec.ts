@@ -10,6 +10,7 @@ import {
   capturedOrder,
 } from "./support/api";
 import { SAMPLE_PLANS } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * The SaaS-shaped emulator features: partial refunds, eCheck-style pending
@@ -243,8 +244,11 @@ test.describe("Subscription revise (plan change)", () => {
     );
     expect(suspended.status()).toBe(422);
     expect(
-      ((await suspended.json()) as { details: Array<{ issue: string }> })
-        .details[0].issue,
+      at(
+        ((await suspended.json()) as { details: Array<{ issue: string }> })
+          .details,
+        0,
+      ).issue,
     ).toBe("SUBSCRIPTION_STATUS_INVALID");
   });
 
@@ -302,7 +306,7 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
         };
       }>;
     };
-    const cap = captureBody.purchase_units[0].payments.captures[0];
+    const cap = at(at(captureBody.purchase_units, 0).payments.captures, 0);
     expect(cap.status).toBe("PENDING");
     expect(cap.status_details?.reason).toBe("ECHECK");
 
@@ -313,8 +317,11 @@ test.describe("eCheck pending settlement (.49 magic amount)", () => {
     );
     expect(refund.status()).toBe(422);
     expect(
-      ((await refund.json()) as { details: Array<{ issue: string }> })
-        .details[0].issue,
+      at(
+        ((await refund.json()) as { details: Array<{ issue: string }> })
+          .details,
+        0,
+      ).issue,
     ).toBe("CAPTURE_STATUS_NOT_COMPLETED");
 
     // The row shows the settling state with Settle actions
@@ -381,8 +388,8 @@ test.describe("Partial refunds", () => {
     const body = (await tooMuch.json()) as {
       details: Array<{ issue: string; description: string }>;
     };
-    expect(body.details[0].issue).toBe("REFUND_AMOUNT_EXCEEDED");
-    expect(body.details[0].description).toContain("70.00");
+    expect(at(body.details, 0).issue).toBe("REFUND_AMOUNT_EXCEEDED");
+    expect(at(body.details, 0).description).toContain("70.00");
 
     // Zero is rejected too
     const zero = await request.post(
@@ -413,7 +420,7 @@ test.describe("Partial refunds", () => {
     const againBody = (await again.json()) as {
       details: Array<{ issue: string }>;
     };
-    expect(againBody.details[0].issue).toBe("CAPTURE_FULLY_REFUNDED");
+    expect(at(againBody.details, 0).issue).toBe("CAPTURE_FULLY_REFUNDED");
   });
 
   test("the Payments page shows partial-refund state and refunds more", async ({

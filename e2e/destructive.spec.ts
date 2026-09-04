@@ -3,6 +3,7 @@ import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * The actions that are hostile to a shared database (#73 §2.4): a factory
@@ -174,7 +175,7 @@ test.describe("Reloading the offline samples", () => {
         result: { isError?: boolean; content: Array<{ text: string }> };
       };
       expect(body.result.isError).toBeFalsy();
-      expect(JSON.parse(body.result.content[0].text)).toEqual({
+      expect(JSON.parse(at(body.result.content, 0).text)).toEqual({
         success: true,
         mode: "offline",
       });

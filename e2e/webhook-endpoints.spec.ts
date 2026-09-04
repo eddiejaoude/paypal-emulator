@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * Webhook endpoint management — the emulator's Webhooks v1 CRUD surface,
@@ -29,7 +30,7 @@ test.describe("Webhook endpoint management", () => {
       event_types: Array<{ name: string }>;
     };
     expect(created.id).toMatch(/^WH-MOCK-EP-/);
-    expect(created.event_types[0].name).toBe("PAYMENT.CAPTURE.COMPLETED");
+    expect(at(created.event_types, 0).name).toBe("PAYMENT.CAPTURE.COMPLETED");
 
     const list = await request.get(`${MOCK}/v1/notifications/webhooks`, {
       headers: await authed(request),

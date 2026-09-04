@@ -8,6 +8,7 @@ import {
   tokenIsValid,
   TOKEN_TTL_SECONDS,
 } from "@/lib/emulator/auth";
+import { at } from "../support/at";
 
 /**
  * The emulator's OAuth internals: a token is honoured only until it expires,
@@ -124,7 +125,7 @@ describe("error envelopes", () => {
     };
     expect(parsed.name).toBe("AUTHENTICATION_FAILURE");
     expect(parsed.debug_id).toBeTruthy();
-    expect(parsed.links[0].rel).toBe("information_link");
+    expect(at(parsed.links, 0).rel).toBe("information_link");
   });
 
   it("oauthError speaks OAuth 2.0's error format, not REST's", () => {

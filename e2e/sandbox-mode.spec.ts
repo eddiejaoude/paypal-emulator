@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { at } from "@/tests/support/at";
 
 /**
  * Sandbox mode against a PayPal that answers (#73 §2.4, §2.6).
@@ -433,7 +434,7 @@ test.describe("Sandbox mode", () => {
         result: { isError?: boolean; content: Array<{ text: string }> };
       };
       expect(body.result.isError).toBe(true);
-      expect(body.result.content[0].text).toMatch(/offline-only/);
+      expect(at(body.result.content, 0).text).toMatch(/offline-only/);
     } finally {
       await page.goto("/dashboard");
       const on = page.getByRole("button", {
@@ -557,7 +558,7 @@ test.describe("Sandbox mode", () => {
     const searches = (await (
       await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`)
     ).json()) as Array<{ keys: string[] }>;
-    expect(searches[0].keys).not.toContain("transaction_type");
+    expect(at(searches, 0).keys).not.toContain("transaction_type");
 
     // Leave the filters off for the tests that follow.
     await page.goto("/dashboard/payments");

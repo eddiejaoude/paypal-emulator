@@ -21,6 +21,7 @@ import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("subs", {
   environment: "offline",
@@ -356,8 +357,8 @@ describe("subscription lifecycle actions", () => {
     const res = await lifecycleAction(pending, "suspend");
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
-    expect(details(res)[0].description).toContain("expected ACTIVE");
-    expect(details(res)[0].description).toContain("APPROVAL_PENDING");
+    expect(at(details(res), 0).description).toContain("expected ACTIVE");
+    expect(at(details(res), 0).description).toContain("APPROVAL_PENDING");
   });
 
   it("refuses to activate anything that is not SUSPENDED", async () => {
@@ -367,7 +368,7 @@ describe("subscription lifecycle actions", () => {
 
     const res = await lifecycleAction(id, "activate");
     expect(res.status).toBe(422);
-    expect(details(res)[0].description).toContain("expected SUSPENDED");
+    expect(at(details(res), 0).description).toContain("expected SUSPENDED");
   });
 
   it("lets a merchant cancel a not-yet-approved subscription", async () => {
@@ -484,7 +485,7 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     // naming the subscription in billing_agreement_id.
     const recorded = await sales.recordedSales(id);
     expect(recorded).toHaveLength(1);
-    expect(recorded[0].amount).toBe(29);
+    expect(at(recorded, 0).amount).toBe(29);
 
     // …and it is what the transaction list now reports.
     const listed = body(await transactions(id));
@@ -581,7 +582,7 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     const res = await capture(pending, CHARGE);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
-    expect(details(res)[0].description).toContain("APPROVAL_PENDING");
+    expect(at(details(res), 0).description).toContain("APPROVAL_PENDING");
   });
 
   it("404s an unknown subscription", async () => {
@@ -619,7 +620,7 @@ describe("GET /v1/billing/subscriptions/{id}/transactions", () => {
       payer_email: "subscriber@example.com",
     });
     // Gross, PayPal's fee, and the net that lands — what reconciliation reads.
-    expect(rows[0].amount_with_breakdown).toEqual({
+    expect(at(rows, 0).amount_with_breakdown).toEqual({
       gross_amount: { currency_code: "USD", value: "29.00" },
       fee_amount: {
         currency_code: "USD",
@@ -935,7 +936,7 @@ describe("POST /v1/billing/subscriptions/{id}/revise", () => {
     );
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("SUBSCRIPTION_STATUS_INVALID");
-    expect(details(res)[0].description).toContain("REVISE");
+    expect(at(details(res), 0).description).toContain("REVISE");
   });
 
   it("refuses a missing plan_id and a plan that does not exist", async () => {
@@ -959,7 +960,7 @@ describe("POST /v1/billing/subscriptions/{id}/revise", () => {
       { plan_id: "P-NOPE" },
     );
     expect(unknown.status).toBe(422);
-    expect(details(unknown)[0].description).toContain("does not exist");
+    expect(at(details(unknown), 0).description).toContain("does not exist");
   });
 
   it("404s a revise of an unknown subscription", async () => {
@@ -1320,7 +1321,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       },
     );
     expect(negative.status).toBe(422);
-    expect(details(negative)[0].description).toContain("non-negative");
+    expect(at(details(negative), 0).description).toContain("non-negative");
   });
 
   it("404s an unknown plan", async () => {
@@ -1383,7 +1384,7 @@ describe("PATCH /v1/billing/plans/{id}", () => {
     expect((await patch(planId, [])).status).toBe(422);
     const notAnArray = await patch(planId, { op: "replace" });
     expect(notAnArray.status).toBe(422);
-    expect(details(notAnArray)[0].description).toContain("non-empty array");
+    expect(at(details(notAnArray), 0).description).toContain("non-empty array");
   });
 
   it("refuses an op other than replace, and a non-string value", async () => {
@@ -1392,13 +1393,17 @@ describe("PATCH /v1/billing/plans/{id}", () => {
       { op: "add", path: "/name", value: "x" },
     ]);
     expect(wrongOp.status).toBe(422);
-    expect(details(wrongOp)[0].description).toContain("Unsupported patch op");
+    expect(at(details(wrongOp), 0).description).toContain(
+      "Unsupported patch op",
+    );
 
     const wrongValue = await patch(planId, [
       { op: "replace", path: "/name", value: 7 },
     ]);
     expect(wrongValue.status).toBe(422);
-    expect(details(wrongValue)[0].description).toContain("must be a string");
+    expect(at(details(wrongValue), 0).description).toContain(
+      "must be a string",
+    );
   });
 
   it("refuses a blank name and any path PayPal would reject", async () => {
@@ -1407,7 +1412,7 @@ describe("PATCH /v1/billing/plans/{id}", () => {
       { op: "replace", path: "/name", value: "   " },
     ]);
     expect(blank.status).toBe(422);
-    expect(details(blank)[0].description).toContain("empty value");
+    expect(at(details(blank), 0).description).toContain("empty value");
 
     const badPath = await patch(planId, [
       { op: "replace", path: "/price", value: "1.00" },
@@ -1462,7 +1467,7 @@ describe("plan activate / deactivate", () => {
     ]);
     expect(res.status).toBe(422);
     expect(issue(res)).toBe("PLAN_STATUS_INVALID");
-    expect(details(res)[0].description).toContain("already ACTIVE");
+    expect(at(details(res), 0).description).toContain("already ACTIVE");
   });
 
   it("404s an unknown plan", async () => {

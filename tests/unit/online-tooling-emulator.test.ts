@@ -21,6 +21,7 @@ import type { EmulatorResponse } from "@/lib/emulator/wire";
 import type { UnkeyedTransaction } from "@/lib/payment-key";
 import { withRowKey } from "@/lib/payment-key";
 import type { PaymentTransaction, WebhookEndpoint } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("online-tooling-emulator", {
   environment: "offline",
@@ -131,7 +132,7 @@ describe("GET /v1/reporting/balances", () => {
     const balances = (res.body as { balances: Array<{ currency: string }> })
       .balances;
     expect(balances).toHaveLength(1);
-    expect(balances[0].currency).toBe("USD");
+    expect(at(balances, 0).currency).toBe("USD");
   });
 });
 
@@ -205,7 +206,8 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     );
     expect(wrongOp.status).toBe(400);
     expect(
-      (wrongOp.body as { details: Array<{ issue: string }> }).details[0].issue,
+      at((wrongOp.body as { details: Array<{ issue: string }> }).details, 0)
+        .issue,
     ).toBe("INVALID_PATCH_OPERATION");
 
     const wrongField = await call(
@@ -218,7 +220,7 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     );
     expect(wrongField.status).toBe(400);
     expect(
-      (wrongField.body as { details: Array<{ issue: string }> }).details[0]
+      at((wrongField.body as { details: Array<{ issue: string }> }).details, 0)
         .issue,
     ).toBe("FIELD_NOT_PATCHABLE");
 

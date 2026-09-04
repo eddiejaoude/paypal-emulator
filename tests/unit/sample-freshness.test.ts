@@ -23,6 +23,7 @@ import {
 } from "@/lib/sample-ids";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Client } from "@libsql/client";
+import { at, key } from "../support/at";
 
 tempDataDir("freshness", {
   environment: "offline",
@@ -52,9 +53,7 @@ async function rows(sql: string): Promise<Record<string, unknown>[]> {
 }
 
 async function one(sql: string): Promise<Record<string, unknown>> {
-  const [row] = await rows(sql);
-  expect(row).toBeDefined();
-  return row;
+  return at(await rows(sql), 0);
 }
 
 /**
@@ -271,8 +270,8 @@ beforeAll(async () => {
     ).map((r) => String(r.transaction_id)),
     plantedAt,
     eventReceivedAt: String(sampleEvent.received_at),
-    eventHeaderTime: sampleHeaders["paypal-transmission-time"],
-    eventSig: sampleHeaders["paypal-transmission-sig"],
+    eventHeaderTime: key(sampleHeaders, "paypal-transmission-time"),
+    eventSig: key(sampleHeaders, "paypal-transmission-sig"),
     tunnelHeaders: String(tunnel.headers),
     tunnelRawBody: String(tunnel.raw_body),
   };
@@ -364,7 +363,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
       timestamp: string;
     }[];
     expect(attempts).toHaveLength(1);
-    expect(hoursOld(attempts[0].timestamp)).toBeLessThan(24);
+    expect(hoursOld(at(attempts, 0).timestamp)).toBeLessThan(24);
 
     const apiLog = await one(
       `SELECT MAX(created_at) AS at FROM api_logs WHERE id LIKE '${MOCK_REQUEST_ID_PREFIX}%'`,
@@ -414,9 +413,9 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     // The feed reads the receipt time and the drawer reads the header, so a
     // header left behind puts last week's transmission time one click under a
     // row the feed dates two hours ago (#104's own complaint, moved deeper).
-    expect(hoursOld(headers["paypal-transmission-time"])).toBeLessThan(24);
+    expect(hoursOld(key(headers, "paypal-transmission-time"))).toBeLessThan(24);
     expect(
-      Date.parse(headers["paypal-transmission-time"]) -
+      Date.parse(key(headers, "paypal-transmission-time")) -
         Date.parse(seededBefore.eventHeaderTime),
     ).toBe(
       Date.parse(String(event.received_at)) -
@@ -437,8 +436,8 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     expect(
       verifyRawDelivery({
         transmissionId: String(event.id),
-        transmissionTime: headers["paypal-transmission-time"],
-        transmissionSig: headers["paypal-transmission-sig"],
+        transmissionTime: key(headers, "paypal-transmission-time"),
+        transmissionSig: key(headers, "paypal-transmission-sig"),
         rawBody: String(event.raw_body),
       }),
     ).toBe(true);
@@ -482,7 +481,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     // Strings that merely look date-ish, and strings that are not times at
     // all, stay exactly as they were.
     expect(body.resource.invoice_id).toBe("2026-08-20");
-    expect(body.links[0].href).toBe("https://example.test/captures");
+    expect(at(body.links, 0).href).toBe("https://example.test/captures");
   });
 
   it("re-derives the columns that are read out of a body", async () => {
@@ -523,7 +522,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     const attempts = JSON.parse(String(event.attempts)) as {
       timestamp: string;
     }[];
-    expect(attempts[0].timestamp).toBe(REAL_ROW_AT);
+    expect(at(attempts, 0).timestamp).toBe(REAL_ROW_AT);
     expect(String(event.headers)).toBe(seededBefore.tunnelHeaders);
     expect(String(event.raw_body)).toBe(seededBefore.tunnelRawBody);
 

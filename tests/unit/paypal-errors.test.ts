@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { explainPayPalError } from "@/lib/paypal-errors";
+import { at } from "../support/at";
 
 const body = (obj: unknown) => JSON.stringify(obj);
 
@@ -19,10 +20,10 @@ describe("explainPayPalError", () => {
       }),
     );
     expect(out).toHaveLength(1);
-    expect(out[0].code).toBe("INSTRUMENT_DECLINED");
-    expect(out[0].meaning).toMatch(/funding source/);
-    expect(out[0].fix).toMatch(/Restart the approval/);
-    expect(out[0].docsUrl).toMatch(/^https:\/\/developer\.paypal\.com\//);
+    expect(at(out, 0).code).toBe("INSTRUMENT_DECLINED");
+    expect(at(out, 0).meaning).toMatch(/funding source/);
+    expect(at(out, 0).fix).toMatch(/Restart the approval/);
+    expect(at(out, 0).docsUrl).toMatch(/^https:\/\/developer\.paypal\.com\//);
   });
 
   it("explains top-level names when no detail matches", () => {
@@ -30,8 +31,8 @@ describe("explainPayPalError", () => {
       404,
       body({ name: "RESOURCE_NOT_FOUND", message: "Order X not found" }),
     );
-    expect(out[0].code).toBe("RESOURCE_NOT_FOUND");
-    expect(out[0].cause).toMatch(/environment/);
+    expect(at(out, 0).code).toBe("RESOURCE_NOT_FOUND");
+    expect(at(out, 0).cause).toMatch(/environment/);
   });
 
   it("explains OAuth's error shape", () => {
@@ -42,8 +43,8 @@ describe("explainPayPalError", () => {
         error_description: "Client Authentication failed",
       }),
     );
-    expect(out[0].code).toBe("invalid_client");
-    expect(out[0].fix).toMatch(/Apps & Credentials/);
+    expect(at(out, 0).code).toBe("invalid_client");
+    expect(at(out, 0).fix).toMatch(/Apps & Credentials/);
   });
 
   it("dedupes repeated codes and explains multiple distinct issues", () => {
@@ -70,20 +71,20 @@ describe("explainPayPalError", () => {
       body({ name: "SOMETHING_BRAND_NEW", details: [{ issue: "NEVER_SEEN" }] }),
     );
     expect(out).toHaveLength(1);
-    expect(out[0].code).toBe("HTTP 422");
-    expect(out[0].fix).toMatch(/details\[\]\.issue/);
+    expect(at(out, 0).code).toBe("HTTP 422");
+    expect(at(out, 0).fix).toMatch(/details\[\]\.issue/);
   });
 
   it("falls back cleanly for non-JSON bodies and 5xx", () => {
     const html = explainPayPalError(502, "<html>Bad Gateway</html>");
-    expect(html[0].code).toBe("HTTP 502");
-    expect(html[0].fix).toMatch(/PayPal-Request-Id/);
+    expect(at(html, 0).code).toBe("HTTP 502");
+    expect(at(html, 0).fix).toMatch(/PayPal-Request-Id/);
   });
 
   it("explains status 0 as a network failure (proxy never got a response)", () => {
     const out = explainPayPalError(0, "fetch failed");
-    expect(out[0].code).toBe("NO_RESPONSE");
-    expect(out[0].cause).toMatch(/emulator isn't running/);
+    expect(at(out, 0).code).toBe("NO_RESPONSE");
+    expect(at(out, 0).cause).toMatch(/emulator isn't running/);
   });
 
   it("covers every business-validation code the emulator can emit", () => {
@@ -105,10 +106,10 @@ describe("explainPayPalError", () => {
     ];
     for (const issue of emulatorIssues) {
       const out = explainPayPalError(422, body({ details: [{ issue }] }));
-      expect(out[0].code, issue).toBe(issue);
-      expect(out[0].meaning.length, issue).toBeGreaterThan(10);
-      expect(out[0].cause.length, issue).toBeGreaterThan(10);
-      expect(out[0].fix.length, issue).toBeGreaterThan(10);
+      expect(at(out, 0).code, issue).toBe(issue);
+      expect(at(out, 0).meaning.length, issue).toBeGreaterThan(10);
+      expect(at(out, 0).cause.length, issue).toBeGreaterThan(10);
+      expect(at(out, 0).fix.length, issue).toBeGreaterThan(10);
     }
     // ...and the two named errors the failure simulator produces
     for (const name of ["RATE_LIMIT_REACHED", "INTERNAL_SERVICE_ERROR"]) {
@@ -116,7 +117,7 @@ describe("explainPayPalError", () => {
         name === "RATE_LIMIT_REACHED" ? 429 : 500,
         body({ name }),
       );
-      expect(out[0].code, name).toBe(name);
+      expect(at(out, 0).code, name).toBe(name);
     }
   });
 });

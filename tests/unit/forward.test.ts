@@ -12,6 +12,7 @@
  * `fetch` is stubbed; the module under test is not.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 import {
   buildForwardHeaders,
@@ -160,12 +161,12 @@ describe("forwardToApp", () => {
     const result = await forwardToApp(TARGET, headers, BODY);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe(TARGET);
-    expect(calls[0].init.method).toBe("POST");
-    expect(calls[0].init.body).toBe(BODY);
-    expect(calls[0].init.headers).toEqual(headers);
-    expect(calls[0].init.cache).toBe("no-store");
-    expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
+    expect(at(calls, 0).url).toBe(TARGET);
+    expect(at(calls, 0).init.method).toBe("POST");
+    expect(at(calls, 0).init.body).toBe(BODY);
+    expect(at(calls, 0).init.headers).toEqual(headers);
+    expect(at(calls, 0).init.cache).toBe("no-store");
+    expect(at(calls, 0).init.signal).toBeInstanceOf(AbortSignal);
 
     expect(result.ok).toBe(true);
     expect(result.status).toBe(200);

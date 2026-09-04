@@ -12,6 +12,7 @@
 import { describe, expect, it } from "vitest";
 import { mergeV8Coverage } from "../../scripts/coverage-common.mjs";
 import type { MergedV8Entry } from "../../scripts/coverage-common.mjs";
+import { at } from "../support/at";
 
 type Range = { startOffset: number; endOffset: number; count: number };
 
@@ -69,7 +70,7 @@ describe("mergeV8Coverage", () => {
     const merged = mergeV8Coverage([flushed, final]);
 
     expect(merged).toHaveLength(1);
-    expect(merged[0].url).toBe(CHUNK);
+    expect(at(merged, 0).url).toBe(CHUNK);
     expect(ranges(merged, "onClick")).toEqual([
       { startOffset: 0, endOffset: 20, count: 1 },
     ]);
@@ -102,12 +103,12 @@ describe("mergeV8Coverage", () => {
     const merged = mergeV8Coverage([first, second]);
 
     expect(merged).toHaveLength(1);
-    expect(merged[0].functions.map((fn) => fn.functionName)).toEqual([
+    expect(at(merged, 0).functions.map((fn) => fn.functionName)).toEqual([
       "onClick",
       "never",
     ]);
-    expect(ranges(merged, "onClick")[0].count).toBe(5);
-    expect(ranges(merged, "never")[0].count).toBe(0);
+    expect(at(ranges(merged, "onClick"), 0).count).toBe(5);
+    expect(at(ranges(merged, "never"), 0).count).toBe(0);
   });
 
   it("merges block ranges by offset and keeps the outermost first", () => {
@@ -137,8 +138,8 @@ describe("mergeV8Coverage", () => {
 
     const merged = mergeV8Coverage([flat, detailed]);
 
-    expect(merged[0].functions[0].isBlockCoverage).toBe(true);
-    expect(merged[0].functions[0].ranges).toEqual([
+    expect(at(at(merged, 0).functions, 0).isBlockCoverage).toBe(true);
+    expect(at(at(merged, 0).functions, 0).ranges).toEqual([
       { startOffset: 0, endOffset: 20, count: 4 },
       { startOffset: 8, endOffset: 14, count: 0 },
     ]);
@@ -171,8 +172,8 @@ describe("mergeV8Coverage", () => {
     ]);
 
     expect(merged.map((e) => e.url).sort()).toEqual([CHUNK, other].sort());
-    expect(ranges(merged, "onClick")[0].count).toBe(1);
-    expect(ranges(merged, "show")[0].count).toBe(2);
+    expect(at(ranges(merged, "onClick"), 0).count).toBe(1);
+    expect(at(ranges(merged, "show"), 0).count).toBe(2);
   });
 
   it("keeps two entries when one url served two different texts", () => {
@@ -231,8 +232,8 @@ describe("mergeV8Coverage", () => {
     const merged = mergeV8Coverage([flushed, final]);
 
     expect(merged).toHaveLength(1);
-    expect(merged[0].source).toBe(SOURCE);
-    expect(ranges(merged, "onClick")[0].count).toBe(1);
+    expect(at(merged, 0).source).toBe(SOURCE);
+    expect(at(ranges(merged, "onClick"), 0).count).toBe(1);
   });
 
   it("falls back to disk for a chunk that never came back", () => {
@@ -263,8 +264,8 @@ describe("mergeV8Coverage", () => {
     );
 
     expect(asked).toEqual([CHUNK]);
-    expect(merged[0].source).toBe(SOURCE);
-    expect(ranges(merged, "onClick")[0].count).toBe(3);
+    expect(at(merged, 0).source).toBe(SOURCE);
+    expect(at(ranges(merged, "onClick"), 0).count).toBe(3);
   });
 
   it("drops an entry whose text is nowhere to be found", () => {

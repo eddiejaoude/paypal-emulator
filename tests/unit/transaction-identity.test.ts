@@ -40,6 +40,7 @@ import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import { transactionRowKey, withRowKey, withRowKeys } from "@/lib/payment-key";
 import type { PaymentTransaction } from "@/types";
+import { at } from "../support/at";
 
 const dir = tempDataDir("txn-identity");
 const SANDBOX_DB = join(dir, "sandbox.db");
@@ -183,22 +184,24 @@ describe("withRowKeys reconciliation", () => {
   it("numbers rows that share an identity instead of merging them", () => {
     const keyed = withRowKeys(twins);
     expect(keyed).toHaveLength(2);
-    expect(keyed[1].id).toBe(`${keyed[0].id}~2`);
+    expect(at(keyed, 1).id).toBe(`${at(keyed, 0).id}~2`);
     expect(keyed.map((r) => r.amount)).toEqual([10, 25]);
   });
 
   it("leaves a lone row's key free of an occurrence suffix", () => {
     // The common case must not depend on its neighbours: keying the row alone
     // and keying it inside a batch have to agree.
-    expect(withRowKeys([twins[0]])[0].id).toBe(withRowKey(twins[0]).id);
-    expect(withRowKeys([twins[0]])[0].id).not.toMatch(/~\d+$/);
+    expect(at(withRowKeys([at(twins, 0)]), 0).id).toBe(
+      withRowKey(at(twins, 0)).id,
+    );
+    expect(at(withRowKeys([at(twins, 0)]), 0).id).not.toMatch(/~\d+$/);
   });
 
   it("drops exact repeats — a paging overlap adds no row", () => {
     // Transaction Search paging can return the same row on two pages when the
     // account's data shifts mid-fetch. A row identical in every reported
     // field carries no fact the first copy did not.
-    const keyed = withRowKeys([twins[0], twins[1], twins[0]]);
+    const keyed = withRowKeys([at(twins, 0), at(twins, 1), at(twins, 0)]);
     expect(keyed).toHaveLength(2);
   });
 
@@ -505,7 +508,8 @@ describe("upgrading a post-split, pre-row-key database", () => {
     );
     expect(res.rows).toHaveLength(2);
 
-    const [reporting, order] = res.rows;
+    const reporting = at(res.rows, 0);
+    const order = at(res.rows, 1);
     expect(reporting).toMatchObject({
       // The old primary key survives AS the row key, so saved links resolve.
       row_key: "4PP11223QQ4455667",

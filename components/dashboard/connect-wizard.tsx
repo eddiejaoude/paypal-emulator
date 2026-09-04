@@ -58,8 +58,9 @@ function splitByRegex(
       out.push({ type: "plain", value: code.slice(last, m.index) });
     let type: TokenType = "plain";
     for (let i = 0; i < groupTypes.length; i++) {
-      if (m[i + 1] !== undefined) {
-        type = groupTypes[i];
+      const groupType = groupTypes[i];
+      if (groupType !== undefined && m[i + 1] !== undefined) {
+        type = groupType;
         break;
       }
     }
@@ -196,6 +197,9 @@ function onTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
       ? target
       : tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
   const next = tabs[(from + delta + tabs.length) % tabs.length];
+  // A tablist with no tabs at all has no neighbour to move to — the modulo
+  // above is NaN there, which used to reach `.focus()` on undefined.
+  if (!next) return;
   next.focus();
   next.click();
 }

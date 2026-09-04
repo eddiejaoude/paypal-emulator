@@ -170,6 +170,26 @@ export interface EmulatorRequestOptions {
   documents?: DisputeDocument[];
 }
 
+/** `SegmentTuple<3>` is `[string, string, string]`. */
+type SegmentTuple<
+  N extends number,
+  Acc extends string[] = [],
+> = Acc["length"] extends N ? Acc : SegmentTuple<N, [...Acc, string]>;
+
+/**
+ * The `segments.length === N` test every route below performs, as a type
+ * predicate. The runtime check is unchanged; narrowing to a fixed-length
+ * tuple is what tells the compiler that `segments[3]` inside the branch is a
+ * `string` and not a `string | undefined`, so the ids handed to handlers
+ * never need a non-null assertion.
+ */
+function hasSegments<N extends number>(
+  segments: string[],
+  length: N,
+): segments is SegmentTuple<N> {
+  return segments.length === length;
+}
+
 /**
  * Route an emulator request. `segments` is the path after /api/mock,
  * e.g. ["v2","checkout","orders"]. `query` carries the URL's search params
@@ -224,7 +244,7 @@ export async function handleEmulatorRequest(
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
     segments[4] === "capture" &&
-    segments.length === 5
+    hasSegments(segments, 5)
   ) {
     return handleCaptureOrder(segments[3]);
   }
@@ -234,7 +254,7 @@ export async function handleEmulatorRequest(
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
     segments[4] === "authorize" &&
-    segments.length === 5
+    hasSegments(segments, 5)
   ) {
     return handleAuthorizeOrder(segments[3]);
   }
@@ -243,7 +263,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetOrder(segments[3]);
   }
@@ -252,7 +272,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     // The one endpoint whose body is a JSON Patch ARRAY, not an object.
     return handlePatchOrder(segments[3], body);
@@ -265,7 +285,7 @@ export async function handleEmulatorRequest(
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
     segments[4] === "track" &&
-    segments.length === 5
+    hasSegments(segments, 5)
   ) {
     return handleAddTracking(segments[3], body);
   }
@@ -275,7 +295,7 @@ export async function handleEmulatorRequest(
     segments[1] === "checkout" &&
     segments[2] === "orders" &&
     segments[4] === "trackers" &&
-    segments.length === 6
+    hasSegments(segments, 6)
   ) {
     // A JSON-patch array arrives as the body, exactly as
     // PATCH /v1/billing/plans does — handlePatchTracker narrows it.
@@ -289,7 +309,7 @@ export async function handleEmulatorRequest(
     segments[1] === "payments" &&
     segments[2] === "captures" &&
     segments[4] === "refund" &&
-    segments.length === 5
+    hasSegments(segments, 5)
   ) {
     return handleRefundCapture(segments[3], body);
   }
@@ -300,7 +320,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "payments" &&
     segments[2] === "authorizations" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     (segments[4] === "capture" || segments[4] === "void")
   ) {
     return segments[4] === "capture"
@@ -311,7 +331,7 @@ export async function handleEmulatorRequest(
     method === "GET" &&
     segments[0] === "v2" &&
     segments[1] === "payments" &&
-    segments.length === 4 &&
+    hasSegments(segments, 4) &&
     (segments[2] === "captures" ||
       segments[2] === "authorizations" ||
       segments[2] === "refunds")
@@ -330,7 +350,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 3
+    hasSegments(segments, 3)
   ) {
     return handleCreateSubscription(body);
   }
@@ -339,7 +359,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetSubscription(segments[3]);
   }
@@ -348,7 +368,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     (segments[4] === "suspend" ||
       segments[4] === "cancel" ||
       segments[4] === "activate")
@@ -364,7 +384,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "revise"
   ) {
     return handleReviseSubscription(segments[3], body);
@@ -374,7 +394,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handlePatchSubscription(segments[3], body);
   }
@@ -383,7 +403,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "capture"
   ) {
     return handleCaptureSubscription(segments[3], body);
@@ -393,7 +413,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "subscriptions" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "transactions"
   ) {
     return handleListSubscriptionTransactions(segments[3], query);
@@ -405,7 +425,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "plans" &&
-    segments.length === 3
+    hasSegments(segments, 3)
   ) {
     return handleListPlans();
   }
@@ -414,7 +434,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "plans" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetPlan(segments[3]);
   }
@@ -423,7 +443,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "plans" &&
-    segments.length === 3
+    hasSegments(segments, 3)
   ) {
     return handleCreatePlan(body);
   }
@@ -432,7 +452,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "plans" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "update-pricing-schemes"
   ) {
     return handleUpdatePlanPricing(segments[3], body);
@@ -442,7 +462,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "plans" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handlePatchPlan(segments[3], body);
   }
@@ -451,7 +471,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "billing" &&
     segments[2] === "plans" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     (segments[4] === "activate" || segments[4] === "deactivate")
   ) {
     return handlePlanStatusAction(
@@ -472,7 +492,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "catalogs" &&
     segments[2] === "products" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetProduct(segments[3]);
   }
@@ -486,7 +506,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "customer" &&
     segments[2] === "disputes" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetDispute(segments[3]);
   }
@@ -495,7 +515,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "customer" &&
     segments[2] === "disputes" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "accept-claim"
   ) {
     return handleAcceptClaim(segments[3]);
@@ -505,7 +525,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "customer" &&
     segments[2] === "disputes" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "adjudicate"
   ) {
     return handleAdjudicateDispute(segments[3], body);
@@ -518,7 +538,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "customer" &&
     segments[2] === "disputes" &&
-    segments.length === 5
+    hasSegments(segments, 5)
   ) {
     const disputeId = segments[3];
     switch (segments[4]) {
@@ -547,7 +567,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "notifications" &&
     segments[2] === "webhooks" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     // A JSON-patch array arrives as the body, exactly as
     // PATCH /v1/billing/plans does — handlePatchWebhookEndpoint narrows it.
@@ -558,7 +578,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "notifications" &&
     segments[2] === "webhooks" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleDeleteWebhookEndpoint(segments[3]);
   }
@@ -569,7 +589,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "notifications" &&
     segments[2] === "webhooks-events" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetWebhookEvent(segments[3]);
   }
@@ -578,7 +598,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "notifications" &&
     segments[2] === "webhooks-events" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "resend"
   ) {
     return handleResendWebhookEvent(segments[3]);
@@ -590,7 +610,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "notifications" &&
     segments[2] === "certs" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetWebhookCert(segments[3]);
   }
@@ -620,7 +640,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "invoicing" &&
     segments[2] === "invoices" &&
-    segments.length === 4 &&
+    hasSegments(segments, 4) &&
     (method === "GET" || method === "PUT")
   ) {
     return method === "GET"
@@ -632,7 +652,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v2" &&
     segments[1] === "invoicing" &&
     segments[2] === "invoices" &&
-    segments.length === 5
+    hasSegments(segments, 5)
   ) {
     if (segments[4] === "send") return handleSendInvoice(segments[3]);
     if (segments[4] === "cancel") return handleCancelInvoice(segments[3]);
@@ -653,7 +673,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "payments" &&
     segments[2] === "payouts" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetPayout(segments[3]);
   }
@@ -662,7 +682,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "payments" &&
     segments[2] === "payouts-item" &&
-    segments.length === 4
+    hasSegments(segments, 4)
   ) {
     return handleGetPayoutItem(segments[3]);
   }
@@ -671,7 +691,7 @@ export async function handleEmulatorRequest(
     segments[0] === "v1" &&
     segments[1] === "payments" &&
     segments[2] === "payouts-item" &&
-    segments.length === 5 &&
+    hasSegments(segments, 5) &&
     segments[4] === "cancel"
   ) {
     return handleCancelPayoutItem(segments[3]);
@@ -683,10 +703,10 @@ export async function handleEmulatorRequest(
     segments[1] === "vault" &&
     segments[2] === "setup-tokens"
   ) {
-    if (method === "POST" && segments.length === 3) {
+    if (method === "POST" && hasSegments(segments, 3)) {
       return handleCreateSetupToken(body);
     }
-    if (method === "GET" && segments.length === 4) {
+    if (method === "GET" && hasSegments(segments, 4)) {
       return handleGetSetupToken(segments[3]);
     }
   }
@@ -695,11 +715,11 @@ export async function handleEmulatorRequest(
     segments[1] === "vault" &&
     segments[2] === "payment-tokens"
   ) {
-    if (segments.length === 3) {
+    if (hasSegments(segments, 3)) {
       if (method === "POST") return handleCreatePaymentToken(body);
       if (method === "GET") return handleListPaymentTokens(query);
     }
-    if (segments.length === 4) {
+    if (hasSegments(segments, 4)) {
       if (method === "GET") return handleGetPaymentToken(segments[3]);
       if (method === "DELETE") return handleDeletePaymentToken(segments[3]);
     }

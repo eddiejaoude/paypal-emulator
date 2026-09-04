@@ -494,7 +494,14 @@ test.describe("Dashboard shell & offline mode", () => {
         canvas.fillStyle = "rgba(0, 0, 0, 0)";
         canvas.fillStyle = css;
         canvas.fillRect(0, 0, 1, 1);
-        const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+        // A 1x1 read always carries its four bytes; the defaults are what
+        // says so without asserting.
+        const [r = 0, g = 0, b = 0, a = 0] = canvas.getImageData(
+          0,
+          0,
+          1,
+          1,
+        ).data;
         return [r / 255, g / 255, b / 255, a / 255];
       }
 
@@ -518,7 +525,7 @@ test.describe("Dashboard shell & offline mode", () => {
       }
 
       function luminance([r, g, b]: [number, number, number]): number {
-        const [lr, lg, lb] = [r, g, b].map((u) =>
+        const [lr = 0, lg = 0, lb = 0] = [r, g, b].map((u) =>
           u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4,
         );
         return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;

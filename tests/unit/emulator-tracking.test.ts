@@ -16,6 +16,7 @@ import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import type { Order } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("tracking", {
   environment: "offline",
@@ -117,7 +118,7 @@ describe("POST /v2/checkout/orders/{id}/track", () => {
     expect(res.status).toBe(201);
 
     // PayPal answers with the order, trackers under the unit's shipping.
-    const [tracker] = trackers(res);
+    const tracker = at(trackers(res), 0);
     expect(tracker.id).toBe("CAP-TRK001-443844607820");
     expect(tracker.status).toBe("SHIPPED");
     expect(tracker.items).toEqual([
@@ -279,7 +280,7 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     expect(patch.body).toBeNull();
 
     const after = await call("GET", ["v2", "checkout", "orders", order.id]);
-    expect(trackers(after)[0].status).toBe("CANCELLED");
+    expect(at(trackers(after), 0).status).toBe("CANCELLED");
     // A cancelled shipment proves nothing, so Item Not Received cover goes.
     expect(capture(after).seller_protection).toMatchObject({
       status: "PARTIALLY_ELIGIBLE",
@@ -319,7 +320,7 @@ describe("PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}", () => {
     ]);
     expect(ok.status).toBe(204);
     const after = await call("GET", ["v2", "checkout", "orders", order.id]);
-    expect(trackers(after)[0].items).toEqual([{ name: "Mug" }]);
+    expect(at(trackers(after), 0).items).toEqual([{ name: "Mug" }]);
 
     // Only CANCELLED is a supported status patch.
     const badStatus = await call("PATCH", trackerPath, [

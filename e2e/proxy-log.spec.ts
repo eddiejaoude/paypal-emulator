@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -382,7 +383,7 @@ test.describe("Exports", () => {
 
     expect(collection.info.schema).toContain("v2.1.0/collection.json");
     expect(collection.item).toHaveLength(1);
-    expect(collection.item[0].request.header).toContainEqual({
+    expect(at(collection.item, 0).request.header).toContainEqual({
       key: "authorization",
       value: "Bearer {{PAYPAL_ACCESS_TOKEN}}",
     });

@@ -396,7 +396,10 @@ export async function getCustomer(email: string): Promise<Customer | null> {
     ...customerPayments.map((p) => p.createdAt),
     ...customerSubs.map((s) => s.createdAt),
   ];
-  const firstSeen = [...allDates].sort()[0];
+  // The guard above means at least one payment or subscription is here, so at
+  // least one date is too; no dates is the same "no such customer".
+  const [firstSeen] = allDates.sort();
+  if (firstSeen === undefined) return null;
 
   return {
     email,

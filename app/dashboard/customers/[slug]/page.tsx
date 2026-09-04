@@ -52,9 +52,14 @@ const KIND_PILL: Record<CustomerTimelineEvent["kind"], string> = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function getInitials(email: string): string {
-  const name = email.split("@")[0];
+  const name = email.split("@")[0] ?? email;
   const parts = name.split(/[._-]/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  // Two parts is what "at least two" meant, and filter(Boolean) leaves
+  // only non-empty ones — so both heads are there to read.
+  const [first, second] = parts;
+  if (first && second) {
+    return (first.charAt(0) + second.charAt(0)).toUpperCase();
+  }
   return name.slice(0, 2).toUpperCase();
 }
 

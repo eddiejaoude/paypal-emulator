@@ -34,6 +34,7 @@ import type {
   WebhookFixture,
 } from "@/lib/fixture-library";
 import type { ZipEntry } from "@/lib/zip";
+import { key } from "../support/at";
 
 tempDataDir("fixture-library", {
   environment: "offline",
@@ -194,7 +195,10 @@ describe("fixtures are deliverable", () => {
         .update(signed)
         .verify(
           publicKey,
-          Buffer.from(fixture.headers["paypal-transmission-sig"], "base64"),
+          Buffer.from(
+            key(fixture.headers, "paypal-transmission-sig"),
+            "base64",
+          ),
         );
       expect(ok, fixture.type).toBe(true);
       expect(fixture.headers["paypal-auth-algo"], fixture.type).toBe(

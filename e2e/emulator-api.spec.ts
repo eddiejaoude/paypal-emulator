@@ -9,6 +9,7 @@ import {
   mintToken,
 } from "./support/api";
 import { SAMPLE_PLANS } from "@/lib/sample-ids";
+import { at } from "@/tests/support/at";
 
 /**
  * The PayPal API emulator's contract — the create → approve → capture →
@@ -45,7 +46,7 @@ async function expectInvalidRequest(
     "Request is not well-formed, syntactically incorrect, or violates schema.",
   );
   expect(body.debug_id).toBeTruthy();
-  expect(body.links?.[0].rel).toBe("information_link");
+  expect(at(body.links ?? [], 0).rel).toBe("information_link");
   for (const [field, issue] of fields) {
     expect(
       body.details?.find((d) => d.field === field),
@@ -116,7 +117,7 @@ test.describe("PayPal API emulator — OAuth", () => {
         "Authentication failed due to invalid authentication credentials or a missing Authorization header.",
       );
       expect(body.debug_id).toBeTruthy();
-      expect(body.links?.[0].rel).toBe("information_link");
+      expect(at(body.links ?? [], 0).rel).toBe("information_link");
     };
 
     // No header at all
@@ -175,8 +176,8 @@ test.describe("PayPal API emulator", () => {
     expect(res.status()).toBe(422);
     const body = (await res.json()) as ErrorBody;
     expect(body.name).toBe("UNPROCESSABLE_ENTITY");
-    expect(body.details?.[0].issue).toBe("ORDER_NOT_APPROVED");
-    expect(body.links?.[0].rel).toBe("information_link");
+    expect(at(body.details ?? [], 0).issue).toBe("ORDER_NOT_APPROVED");
+    expect(at(body.links ?? [], 0).rel).toBe("information_link");
   });
 
   test("approve → capture completes and issues a deterministic capture id", async ({
@@ -194,7 +195,7 @@ test.describe("PayPal API emulator", () => {
       }>;
     };
     expect(body.status).toBe("COMPLETED");
-    const captured = body.purchase_units[0].payments.captures[0];
+    const captured = at(at(body.purchase_units, 0).payments.captures, 0);
     expect(captured.status).toBe("COMPLETED");
     // ORD-X → CAP-X so the refund endpoint can resolve it
     expect(captured.id).toBe(order.id.replace(/^ORD-/, "CAP-"));
@@ -210,7 +211,7 @@ test.describe("PayPal API emulator", () => {
     const res = await capture(request, order.id);
     expect(res.status()).toBe(422);
     const body = (await res.json()) as ErrorBody;
-    expect(body.details?.[0].issue).toBe("ORDER_ALREADY_CAPTURED");
+    expect(at(body.details ?? [], 0).issue).toBe("ORDER_ALREADY_CAPTURED");
   });
 
   test("captured order can be refunded by capture id, once", async ({
@@ -236,7 +237,7 @@ test.describe("PayPal API emulator", () => {
     );
     expect(again.status()).toBe(422);
     const againBody = (await again.json()) as ErrorBody;
-    expect(againBody.details?.[0].issue).toBe("CAPTURE_FULLY_REFUNDED");
+    expect(at(againBody.details ?? [], 0).issue).toBe("CAPTURE_FULLY_REFUNDED");
   });
 
   test("refunding a never-captured order 404s — no capture exists", async ({
@@ -260,8 +261,8 @@ test.describe("PayPal API emulator", () => {
     expect(res.status()).toBe(404);
     const body = (await res.json()) as ErrorBody;
     expect(body.name).toBe("RESOURCE_NOT_FOUND");
-    expect(body.details?.[0].issue).toBe("INVALID_RESOURCE_ID");
-    expect(body.details?.[0].description).toBeTruthy();
+    expect(at(body.details ?? [], 0).issue).toBe("INVALID_RESOURCE_ID");
+    expect(at(body.details ?? [], 0).description).toBeTruthy();
     expect(body.links?.[0]).toMatchObject({
       rel: "information_link",
       method: "GET",
@@ -422,7 +423,7 @@ test.describe("PayPal API emulator — request validation", () => {
     const arrayBound = await expectInvalidRequest(emptyUnits, [
       ["/purchase_units", "INVALID_ARRAY_MIN_ITEMS"],
     ]);
-    expect(arrayBound.details?.[0].value).toBe("[]");
+    expect(at(arrayBound.details ?? [], 0).value).toBe("[]");
 
     const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
@@ -512,7 +513,7 @@ test.describe("PayPal API emulator — request validation", () => {
     const body = await expectInvalidRequest(badIntent, [
       ["/intent", "INVALID_PARAMETER_VALUE"],
     ]);
-    expect(body.details?.[0].value).toBe("SETTLE");
+    expect(at(body.details ?? [], 0).value).toBe("SETTLE");
 
     // The schema's money pattern catches the value. PayPal's own document is
     // LOOSER about the currency code than PayPal is (length 3, catch-all
@@ -693,7 +694,7 @@ test.describe("PayPal API emulator — request validation", () => {
       issue: "ACTION_DOES_NOT_MATCH_INTENT",
       location: "body",
     });
-    expect(body.links?.[0].rel).toBe("information_link");
+    expect(at(body.links ?? [], 0).rel).toBe("information_link");
   });
 });
 
@@ -741,7 +742,7 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
         "Should equal item_total + tax_total + shipping + handling + " +
         "insurance - shipping_discount - discount.",
     });
-    expect(body.links?.[0].rel).toBe("information_link");
+    expect(at(body.links ?? [], 0).rel).toBe("information_link");
   });
 
   test("items whose lines do not add up are 422 ITEM_TOTAL_MISMATCH", async ({
@@ -820,11 +821,11 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
         invoice_id?: string;
       }>;
     };
-    expect(readBody.purchase_units[0].amount.value).toBe("205.00");
-    expect(readBody.purchase_units[0].amount.breakdown).toMatchObject({
+    expect(at(readBody.purchase_units, 0).amount.value).toBe("205.00");
+    expect(at(readBody.purchase_units, 0).amount.breakdown).toMatchObject({
       item_total: usd("180.00"),
     });
-    expect(readBody.purchase_units[0].invoice_id).toBe("INV-E2E-43");
+    expect(at(readBody.purchase_units, 0).invoice_id).toBe("INV-E2E-43");
 
     await approveOrder(request, order.id);
     const captured = await capture(request, order.id);
@@ -835,7 +836,7 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
       }>;
     };
     expect(
-      capturedBody.purchase_units[0].payments.captures[0].amount.value,
+      at(at(capturedBody.purchase_units, 0).payments.captures, 0).amount.value,
     ).toBe("205.00");
   });
 
@@ -852,7 +853,7 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
     });
     expect(res.status()).toBe(422);
     const body = (await res.json()) as ErrorBody;
-    expect(body.details?.[0].issue).toBe("ORDER_ALREADY_COMPLETED");
+    expect(at(body.details ?? [], 0).issue).toBe("ORDER_ALREADY_COMPLETED");
   });
 
   test("a body that is not JSON at all is 400 MALFORMED_REQUEST_JSON", async ({
@@ -873,6 +874,6 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
       issue: "MALFORMED_REQUEST_JSON",
       location: "body",
     });
-    expect(body.details?.[0].field).toBeUndefined();
+    expect(at(body.details ?? [], 0).field).toBeUndefined();
   });
 });

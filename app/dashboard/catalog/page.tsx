@@ -35,6 +35,12 @@ function StatusBanner({
   mode: StudioMode;
 }) {
   const target = catalogTargetLabel(mode);
+  // The fallback is a value, not a second lookup, so an unknown status still
+  // resolves to something the render can read.
+  const neverApplied = {
+    cls: "border-blue-900/60 bg-blue-950/30 text-blue-400",
+    text: `Not applied to ${target} yet.`,
+  };
   const map: Record<string, { cls: string; text: string }> = {
     "in-sync": {
       cls: "border-green-900/60 bg-green-950/30 text-green-400",
@@ -44,10 +50,7 @@ function StatusBanner({
       cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
       text: `Drifted from ${target} — ${counts?.create ?? 0} to create, ${counts?.update ?? 0} to change. Apply to reconcile.`,
     },
-    "never-applied": {
-      cls: "border-blue-900/60 bg-blue-950/30 text-blue-400",
-      text: `Not applied to ${target} yet.`,
-    },
+    "never-applied": neverApplied,
     blocked: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
       text: `An immutable change needs a revision before it can be applied to ${target} (a later phase).`,
@@ -65,7 +68,7 @@ function StatusBanner({
       text: `Couldn't read what ${target} currently has.`,
     },
   };
-  const s = map[status] ?? map["never-applied"];
+  const s = map[status] ?? neverApplied;
   return (
     <div className={`rounded-md border px-4 py-2.5 text-sm ${s.cls}`}>
       {s.text}
@@ -233,7 +236,10 @@ export default async function CatalogPage() {
             </h2>
             <div className="grid gap-4 lg:grid-cols-2">
               {[...byPlan.entries()].map(([planKey, currencies]) => {
+                // A group exists because a row put it there, so it always has
+                // a first row; nothing to render if it somehow does not.
                 const first = currencies[0];
+                if (!first) return null;
                 return (
                   <div
                     key={planKey}

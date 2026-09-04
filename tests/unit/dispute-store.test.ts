@@ -17,6 +17,7 @@ import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type { Dispute, Order } from "@/types";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { at } from "../support/at";
 
 tempDataDir("disputes", {
   environment: "offline",
@@ -333,7 +334,7 @@ describe("GET /v1/customer/disputes", () => {
       ],
     });
     // No outcome yet → the key is absent rather than null.
-    expect(items[0].dispute_outcome).toBeUndefined();
+    expect(at(items, 0).dispute_outcome).toBeUndefined();
   });
 
   it("carries the outcome once the dispute is settled", async () => {
@@ -346,7 +347,7 @@ describe("GET /v1/customer/disputes", () => {
     );
     const res = await call("GET", ["v1", "customer", "disputes"]);
     const items = body(res).items as Array<Record<string, unknown>>;
-    expect(items[0].dispute_outcome).toEqual({
+    expect(at(items, 0).dispute_outcome).toEqual({
       outcome_code: "RESOLVED_BUYER_FAVOUR",
     });
   });
@@ -407,7 +408,7 @@ describe("POST /v1/customer/disputes/{id}/accept-claim", () => {
 
     const res = await call("POST", path);
     expect(res.status).toBe(422);
-    expect((body(res).details as Array<{ issue: string }>)[0].issue).toBe(
+    expect(at(body(res).details as Array<{ issue: string }>, 0).issue).toBe(
       "DISPUTE_ALREADY_RESOLVED",
     );
   });
@@ -437,7 +438,7 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
     // 200 with the dispute's link, as the Customer Disputes v1 reference
     // documents for adjudicate — not the 204 the emulator used to send.
     expect(res.status).toBe(200);
-    expect((body(res).links as Array<{ rel: string }>)[0].rel).toBe("self");
+    expect(at(body(res).links as Array<{ rel: string }>, 0).rel).toBe("self");
 
     expect((await disputes.getDisputeById(opened.id))?.outcome).toBe(
       "RESOLVED_BUYER_FAVOUR",
@@ -497,7 +498,7 @@ describe("POST /v1/customer/disputes/{id}/adjudicate", () => {
       adjudication_outcome: "BUYER_FAVOR",
     });
     expect(res.status).toBe(422);
-    expect((body(res).details as Array<{ issue: string }>)[0].issue).toBe(
+    expect(at(body(res).details as Array<{ issue: string }>, 0).issue).toBe(
       "DISPUTE_ALREADY_RESOLVED",
     );
   });

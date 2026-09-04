@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { CASSETTE_REPLAY_PORT } from "./support/ports";
+import { at, key } from "@/tests/support/at";
 
 /**
  * Cassette record & replay (#44).
@@ -170,7 +171,7 @@ test.describe("Recording a sandbox session", () => {
   test("the cassette on disk holds the session with credentials masked", async () => {
     const files = cassetteFiles(RECORD_DIR);
     expect(files).toHaveLength(1);
-    cassetteName = files[0];
+    cassetteName = at(files, 0);
     const raw = readFileSync(
       join(RECORD_DIR, "cassettes", cassetteName),
       "utf8",
@@ -238,9 +239,17 @@ test.describe("Replaying it offline", () => {
 
   test("replays the recorded session byte-for-byte", async ({ request }) => {
     for (const [name, path, data] of [
-      ["create", "/v2/checkout/orders", recorded.create],
-      ["capture", `/v2/checkout/orders/${orderId}/capture`, recorded.capture],
-      ["refund", `/v2/payments/captures/${captureId}/refund`, recorded.refund],
+      ["create", "/v2/checkout/orders", key(recorded, "create")],
+      [
+        "capture",
+        `/v2/checkout/orders/${orderId}/capture`,
+        key(recorded, "capture"),
+      ],
+      [
+        "refund",
+        `/v2/payments/captures/${captureId}/refund`,
+        key(recorded, "refund"),
+      ],
     ] as const) {
       const requestBody =
         name === "create"
@@ -291,7 +300,7 @@ test.describe("Replaying it offline", () => {
       },
     );
     expect(replayed.cassette).toBe("replay");
-    expect(replayed.body).toBe(recorded.create.body);
+    expect(replayed.body).toBe(key(recorded, "create").body);
   });
 
   test("the replayed token exchange serves the masked body", async ({

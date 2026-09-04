@@ -21,16 +21,19 @@ export function diffLines(a: string, b: string): DiffLine[] {
   const n = aLines.length;
   const m = bLines.length;
 
-  // Longest common subsequence lengths, computed bottom-up.
-  const dp: number[][] = Array.from({ length: n + 1 }, () =>
-    new Array<number>(m + 1).fill(0),
-  );
+  // Longest common subsequence lengths, computed bottom-up. The table is a
+  // single flat Int32Array of (n+1)·(m+1) cells rather than an array of row
+  // arrays: one allocation instead of n+1. Every read below is inside the
+  // table by construction, and `?? 0` says so — an out-of-range cell would
+  // read as the zero the table is initialised with anyway.
+  const width = m + 1;
+  const dp = new Int32Array((n + 1) * width);
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] =
+      dp[i * width + j] =
         aLines[i] === bLines[j]
-          ? dp[i + 1][j + 1] + 1
-          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          ? (dp[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(dp[(i + 1) * width + j] ?? 0, dp[i * width + j + 1] ?? 0);
     }
   }
 
@@ -38,19 +41,23 @@ export function diffLines(a: string, b: string): DiffLine[] {
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    if (aLines[i] === bLines[j]) {
-      out.push({ type: "context", text: aLines[i] });
+    // Both indices are inside their array by the loop condition; the `?? ""`
+    // is what says so to the compiler without asserting.
+    const aLine = aLines[i] ?? "";
+    const bLine = bLines[j] ?? "";
+    if (aLine === bLine) {
+      out.push({ type: "context", text: aLine });
       i++;
       j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      out.push({ type: "del", text: aLines[i] });
+    } else if ((dp[(i + 1) * width + j] ?? 0) >= (dp[i * width + j + 1] ?? 0)) {
+      out.push({ type: "del", text: aLine });
       i++;
     } else {
-      out.push({ type: "add", text: bLines[j] });
+      out.push({ type: "add", text: bLine });
       j++;
     }
   }
-  while (i < n) out.push({ type: "del", text: aLines[i++] });
-  while (j < m) out.push({ type: "add", text: bLines[j++] });
+  while (i < n) out.push({ type: "del", text: aLines[i++] ?? "" });
+  while (j < m) out.push({ type: "add", text: bLines[j++] ?? "" });
   return out;
 }

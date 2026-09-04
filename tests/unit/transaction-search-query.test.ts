@@ -36,6 +36,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { toUtcIso, transactionRowKey } from "@/lib/payment-key";
+import { at } from "../support/at";
 
 const hoisted = vi.hoisted(() => ({
   paypalRequest: vi.fn(),
@@ -109,7 +110,7 @@ function respondWith(details: TransactionDetail[]) {
 
 /** The query string of the request the fetcher issued. */
 function sentParams(): URLSearchParams {
-  const path = String(hoisted.paypalRequest.mock.calls[0][0]);
+  const path = String(at(hoisted.paypalRequest.mock.calls, 0)[0]);
   return new URLSearchParams(path.slice(path.indexOf("?") + 1));
 }
 
@@ -297,7 +298,7 @@ describe("initiation dates are normalised to UTC at ingest", () => {
       }),
     ]);
 
-    const [row] = await fetchPayPalTransactions("TOKEN", 7);
+    const row = at(await fetchPayPalTransactions("TOKEN", 7), 0);
 
     expect(row.createdAt).toBe("2026-08-01T10:00:00.000Z");
     expect(row.updatedAt).toBe("2026-08-02T10:00:00.000Z");
@@ -343,7 +344,8 @@ describe("initiation dates are normalised to UTC at ingest", () => {
 
     expect(paged).toHaveLength(4);
     // 11:00Z is the newest instant even though its local clock reads earliest.
-    expect(paged[0].kind === "transaction" && paged[0].transactionId).toBe(
+    const newest = at(paged, 0);
+    expect(newest.kind === "transaction" && newest.transactionId).toBe(
       "4UTC0000ZULU0004",
     );
     expect(paged.map((r) => r.createdAt)).toEqual([
@@ -464,7 +466,7 @@ describe("row keys survive the normalisation", () => {
       detail({ id: "7KEY00000RAW0007", event: "T0006", initiated: raw }),
     ]);
 
-    const [row] = await fetchPayPalTransactions("TOKEN", 7);
+    const row = at(await fetchPayPalTransactions("TOKEN", 7), 0);
 
     // The key a pre-normalisation Studio minted — and therefore every
     // /dashboard/payments/<key> link anyone saved.

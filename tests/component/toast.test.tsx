@@ -24,6 +24,7 @@ import {
   useToast,
   type ToastExtras,
 } from "@/components/ui/toast";
+import { key } from "../support/at";
 
 /** A push the test can fire on demand, from inside the provider. */
 function Pusher({
@@ -55,7 +56,8 @@ const REGION_ROLE: Record<string, string> = {
   [SUCCESS_REGION]: "status",
   [ERROR_REGION]: "alert",
 };
-const region = (name: string) => screen.getByRole(REGION_ROLE[name], { name });
+const region = (name: string) =>
+  screen.getByRole(key(REGION_ROLE, name), { name });
 const cards = (name: string) =>
   region(name).querySelectorAll(":scope > div").length;
 

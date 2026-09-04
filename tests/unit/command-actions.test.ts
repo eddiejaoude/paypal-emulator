@@ -11,6 +11,7 @@ import {
   type StudioMode,
 } from "@/lib/command-actions";
 import { TRACKED_EVENTS } from "@/lib/coverage";
+import { at } from "../support/at";
 
 /**
  * The command palette's Action registry (#95).
@@ -54,7 +55,7 @@ function serverActionNames(): Set<string> {
     const source = readFileSync(file, "utf8");
     // Only "use server" modules: every export in one is a callable endpoint.
     if (!/^\s*["']use server["'];/m.test(source)) continue;
-    for (const match of source.matchAll(EXPORTED_FN)) names.add(match[1]);
+    for (const match of source.matchAll(EXPORTED_FN)) names.add(at(match, 1));
   }
   return names;
 }
@@ -524,7 +525,7 @@ describe("resourceForEvent", () => {
   });
 
   it("returns undefined rather than seeding from the wrong family", () => {
-    const eventsOnly = [records[0]];
+    const eventsOnly = [at(records, 0)];
     expect(
       resourceForEvent("PAYMENT.CAPTURE.COMPLETED", eventsOnly),
     ).toBeUndefined();

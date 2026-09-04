@@ -14,6 +14,7 @@
  * leave the other behind: both are asserted against the SAME request here.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 const hoisted = vi.hoisted(() => ({
   paypalRequest: vi.fn(),
@@ -81,7 +82,7 @@ function respondWith(plans: PlanEntry[]) {
 
 /** The path of the request that was issued. */
 function sentPath(): string {
-  return String(hoisted.paypalRequest.mock.calls[0][0]);
+  return String(at(hoisted.paypalRequest.mock.calls, 0)[0]);
 }
 
 beforeEach(() => {
@@ -115,7 +116,7 @@ describe("billing plans list request", () => {
 
     await fetchPayPalPlans("TOKEN");
 
-    const opts = hoisted.paypalRequest.mock.calls[0][1] as {
+    const opts = at(hoisted.paypalRequest.mock.calls, 0)[1] as {
       headers?: Record<string, string>;
     };
     expect(opts.headers?.Prefer).toBe("return=representation");
@@ -144,9 +145,9 @@ describe("plan status filtering", () => {
     const plans = await fetchPayPalPlans("TOKEN");
 
     expect(plans.map((p) => p.id)).toEqual(["P-ACTIVE"]);
-    expect(plans[0].status).toBe("ACTIVE");
+    expect(at(plans, 0).status).toBe("ACTIVE");
     // The price still comes from the REGULAR cycle, not the $0 fallback.
-    expect(plans[0].price).toBe(9.99);
+    expect(at(plans, 0).price).toBe(9.99);
   });
 
   it("keeps every status for the catalog diff, verbatim", async () => {

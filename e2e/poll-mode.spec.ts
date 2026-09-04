@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL, TUNNEL_PORT } from "./support/ports";
 import { authed } from "./support/api";
+import { at } from "@/tests/support/at";
 
 /**
  * Poll-mode relay: the relay mode dropdown on the tunnel chip, the honest
@@ -320,7 +321,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
         moveTo: "next",
       }),
     ]);
-    expect(polls[0].startTime).not.toBeNull();
+    expect(at(polls, 0).startTime).not.toBeNull();
   });
 
   test("a restart resumes from the persisted cursor, not from now", async ({
@@ -363,7 +364,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // newer than the moment polling stopped) minus the 60s overlap. A cursor
     // that reset to "now" would have asked for stoppedAt − 54s or later, and
     // silently skipped everything created while Studio was down.
-    const resumed = (await pollsReceived(request))[0];
+    const resumed = at(await pollsReceived(request), 0);
     expect(Date.parse(String(resumed.startTime))).toBeLessThanOrEqual(
       stoppedAt - 60_000,
     );

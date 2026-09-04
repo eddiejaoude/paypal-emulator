@@ -15,6 +15,7 @@ import {
   type McpTool,
   type JsonRpcResponse,
 } from "@/lib/mcp/server";
+import { at } from "../support/at";
 
 let sideEffectRan = false;
 
@@ -86,7 +87,7 @@ function toolText(res: JsonRpcResponse | null): {
     content: Array<{ type: string; text: string }>;
     isError?: boolean;
   };
-  return { text: result.content[0].text, isError: !!result.isError };
+  return { text: at(result.content, 0).text, isError: !!result.isError };
 }
 
 describe("initialize", () => {
@@ -181,8 +182,8 @@ describe("tools/list", () => {
     expect(tools).toHaveLength(TOOLS.length);
     expect(tools[0]).toEqual({
       name: "echo",
-      description: TOOLS[0].description,
-      inputSchema: TOOLS[0].inputSchema,
+      description: at(TOOLS, 0).description,
+      inputSchema: at(TOOLS, 0).inputSchema,
     });
     expect(tools[0]).not.toHaveProperty("handler");
   });
