@@ -28,6 +28,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as VaultStoreModule from "@/lib/vault-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { at } from "../support/at";
 
 tempDataDir("vault", {
   environment: "offline",
@@ -150,7 +151,7 @@ describe("setup tokens", () => {
       payment_source: { token: { id: setupId, type: "SETUP_TOKEN" } },
     });
     expect(early.status).toBe(422);
-    expect((body(early).details as Array<{ issue: string }>)[0].issue).toBe(
+    expect(at(body(early).details as Array<{ issue: string }>, 0).issue).toBe(
       "INVALID_SETUP_TOKEN",
     );
 
@@ -287,7 +288,7 @@ describe("orders funded by a card", () => {
 
     expect(created.status).toBe(201);
     expect(body(created).status).toBe("COMPLETED");
-    expect(captures(created)[0].status).toBe("COMPLETED");
+    expect(at(captures(created), 0).status).toBe("COMPLETED");
     expect(card(created).last_digits).toBe("1881");
     expect(card(created).type).toBe("CREDIT");
     // No approve link: there is no buyer leg in a card payment.
@@ -340,9 +341,9 @@ describe("orders funded by a card", () => {
       "capture",
     ]);
     expect(tooEarly.status).toBe(422);
-    expect((body(tooEarly).details as Array<{ issue: string }>)[0].issue).toBe(
-      "PAYER_ACTION_REQUIRED",
-    );
+    expect(
+      at(body(tooEarly).details as Array<{ issue: string }>, 0).issue,
+    ).toBe("PAYER_ACTION_REQUIRED");
 
     await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
 
@@ -361,7 +362,7 @@ describe("orders funded by a card", () => {
       "capture",
     ]);
     expect(captured.status).toBe(201);
-    expect(captures(captured)[0].status).toBe("COMPLETED");
+    expect(at(captures(captured), 0).status).toBe("COMPLETED");
   });
 
   it("declines the capture — not the order — for a rejection trigger", async () => {
@@ -376,7 +377,7 @@ describe("orders funded by a card", () => {
     expect(created.status).toBe(201);
     // PayPal's own sample: the ORDER reads COMPLETED and the CAPTURE DECLINED.
     expect(body(created).status).toBe("COMPLETED");
-    const capture = captures(created)[0];
+    const capture = at(captures(created), 0);
     expect(capture.status).toBe("DECLINED");
     expect(capture.processor_response).toEqual({
       avs_code: "G",
@@ -399,7 +400,7 @@ describe("orders funded by a card", () => {
       orderRequest({ card: PLAIN_CARD }, "10.19"),
     );
     expect(refused.status).toBe(422);
-    expect((body(refused).details as Array<{ issue: string }>)[0].issue).toBe(
+    expect(at(body(refused).details as Array<{ issue: string }>, 0).issue).toBe(
       "INSTRUMENT_DECLINED",
     );
   });
@@ -489,7 +490,7 @@ describe("vaulting through an order", () => {
     );
     expect(repeat.status).toBe(201);
     expect(body(repeat).status).toBe("COMPLETED");
-    expect(captures(repeat)[0].status).toBe("COMPLETED");
+    expect(at(captures(repeat), 0).status).toBe("COMPLETED");
 
     // And through Orders v2's own token shape, which types a saved wallet as
     // the billing agreement it is.
@@ -546,9 +547,9 @@ describe("vaulting through an order", () => {
       orderRequest({ card: { vault_id: "VT-NOPE" } }),
     );
     expect(refused.status).toBe(422);
-    expect((body(refused).details as Array<{ field?: string }>)[0].field).toBe(
-      "/payment_source/card/vault_id",
-    );
+    expect(
+      at(body(refused).details as Array<{ field?: string }>, 0).field,
+    ).toBe("/payment_source/card/vault_id");
   });
 
   it("saves nothing when the payment is declined", async () => {
@@ -564,7 +565,7 @@ describe("vaulting through an order", () => {
       },
     });
 
-    expect(captures(created)[0].status).toBe("DECLINED");
+    expect(at(captures(created), 0).status).toBe("DECLINED");
     expect(card(created).attributes).toBeUndefined();
     const all = await vaultStore.getVaultTokens();
     expect(all.some((t) => t.orderId === String(body(created).id))).toBe(false);

@@ -13,6 +13,7 @@ import type * as AuthModule from "@/lib/emulator/auth";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as InvoiceStoreModule from "@/lib/invoice-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { at } from "../support/at";
 
 tempDataDir("invoicing", {
   environment: "offline",
@@ -227,7 +228,7 @@ describe("the invoice lifecycle", () => {
     );
     expect(over.status).toBe(422);
     expect(
-      (over.body as { details: Array<{ issue: string }> }).details[0].issue,
+      at((over.body as { details: Array<{ issue: string }> }).details, 0).issue,
     ).toBe("PAYMENT_EXCEEDS_DUE_AMOUNT");
     // Nothing was recorded.
     expect((await store.getInvoiceById(id))?.paidAmount).toBe(0);
@@ -343,7 +344,8 @@ describe("POST /v2/invoicing/invoices/{id}/generate-qr-code", () => {
     );
     expect(badWidth.status).toBe(400);
     expect(
-      (badWidth.body as { details: Array<{ field: string }> }).details[0].field,
+      at((badWidth.body as { details: Array<{ field: string }> }).details, 0)
+        .field,
     ).toBe("/width");
 
     const code = await call(

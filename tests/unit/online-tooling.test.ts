@@ -11,6 +11,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { at } from "../support/at";
 
 import {
   describeExpiry,
@@ -183,8 +184,8 @@ describe("credential profiles", () => {
 
     // The summary the UI receives carries no secret, and masks the id.
     const summaries = await listProfileSummaries();
-    const envSummary = summaries[0];
-    const profileSummary = summaries[1];
+    const envSummary = at(summaries, 0);
+    const profileSummary = at(summaries, 1);
     expect(envSummary.isEnv).toBe(true);
     expect(envSummary.active).toBe(false);
     expect(profileSummary.active).toBe(true);

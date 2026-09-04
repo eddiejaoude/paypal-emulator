@@ -31,6 +31,7 @@ import { fmtRelativeTime } from "@/lib/format";
 import { MAX_TRANSACTION_SEARCH_DAYS } from "@/lib/paypal-api";
 import type { CurrencyBreakdown, PaymentTransaction } from "@/types";
 import type { SyncRun } from "@/lib/sync-store";
+import { at } from "../support/at";
 
 tempDataDir("metrics");
 const storePromise = import("@/lib/sync-store");
@@ -388,9 +389,9 @@ describe("labels over real aggregates", () => {
 
     // Largest gross first: USD 125 (100 captured + 25 later refunded), EUR 40.
     expect(revenue.map((r) => r.currency)).toEqual(["USD", "EUR"]);
-    expect(revenue[0].gross).toBe(125);
-    expect(revenue[0].refunded).toBe(25);
-    expect(revenue[1].gross).toBe(40);
+    expect(at(revenue, 0).gross).toBe(125);
+    expect(at(revenue, 0).refunded).toBe(25);
+    expect(at(revenue, 1).gross).toBe(40);
 
     const sub = revenueSubtitle(revenue);
     // The other currency is listed, and 125 + 40 = 165 appears nowhere.

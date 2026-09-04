@@ -15,6 +15,7 @@
  * exercised for real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
@@ -149,11 +150,11 @@ describe("the request Studio sends", () => {
     );
     await verify();
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe(`${env.API_BASE}${VERIFY_PATH}`);
-    expect(calls[0].method).toBe("POST");
-    expect(calls[0].headers.Authorization).toBe(`Bearer ${TOKEN}`);
-    expect(calls[0].headers["Content-Type"]).toBe("application/json");
-    expect(calls[0].headers["PayPal-Request-Id"]).toMatch(/\S/);
+    expect(at(calls, 0).url).toBe(`${env.API_BASE}${VERIFY_PATH}`);
+    expect(at(calls, 0).method).toBe("POST");
+    expect(at(calls, 0).headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(at(calls, 0).headers["Content-Type"]).toBe("application/json");
+    expect(at(calls, 0).headers["PayPal-Request-Id"]).toMatch(/\S/);
   });
 
   it("copies the five signature headers and the webhook id into the request", async () => {
@@ -161,7 +162,7 @@ describe("the request Studio sends", () => {
       json(200, { verification_status: "SUCCESS" }),
     );
     await verify();
-    const sent = JSON.parse(calls[0].body!) as Record<string, unknown>;
+    const sent = JSON.parse(at(calls, 0).body!) as Record<string, unknown>;
     expect(sent.auth_algo).toBe(HEADERS["paypal-auth-algo"]);
     expect(sent.cert_url).toBe(HEADERS["paypal-cert-url"]);
     expect(sent.transmission_id).toBe(HEADERS["paypal-transmission-id"]);
@@ -184,7 +185,7 @@ describe("the request Studio sends", () => {
       json(200, { verification_status: "SUCCESS" }),
     );
     await verify();
-    const body = calls[0].body!;
+    const body = at(calls, 0).body!;
     expect(body).toContain(`"webhook_event":${RAW_BODY}}`);
     expect(body.endsWith(`,"webhook_event":${RAW_BODY}}`)).toBe(true);
     // The things a JSON.stringify(JSON.parse(...)) round trip would change:
@@ -208,7 +209,7 @@ describe("the request Studio sends", () => {
       RAW_BODY,
       ONCE,
     );
-    const sent = JSON.parse(calls[0].body!) as Record<string, unknown>;
+    const sent = JSON.parse(at(calls, 0).body!) as Record<string, unknown>;
     expect(sent.cert_url).toBe("only-this");
     expect(sent.auth_algo).toBe("");
     expect(sent.transmission_id).toBe("");
@@ -216,7 +217,7 @@ describe("the request Studio sends", () => {
     expect(sent.transmission_time).toBe("");
 
     await verifyPayPalWebhookSignature(TOKEN, WEBHOOK_ID, {}, RAW_BODY, ONCE);
-    const bare = JSON.parse(calls[1].body!) as Record<string, unknown>;
+    const bare = JSON.parse(at(calls, 1).body!) as Record<string, unknown>;
     expect(bare).toEqual({
       auth_algo: "",
       cert_url: "",

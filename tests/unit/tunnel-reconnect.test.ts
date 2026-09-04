@@ -6,6 +6,7 @@
  * loudly after the attempt cap.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 const hoisted = vi.hoisted(() => {
   type Listener = { fn: (...args: unknown[]) => void; once: boolean };
@@ -152,7 +153,7 @@ describe("auto-recovery", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(hoisted.spawned).toHaveLength(2);
 
-    hoisted.spawned[1].emit("url", "https://two.trycloudflare.com");
+    at(hoisted.spawned, 1).emit("url", "https://two.trycloudflare.com");
     await flush();
 
     expect(getTunnelState()).toMatchObject({
@@ -176,7 +177,7 @@ describe("auto-recovery", () => {
     tunnel.emit("exit");
 
     await vi.advanceTimersByTimeAsync(1_000);
-    hoisted.spawned[1].emit("url", "https://two.trycloudflare.com");
+    at(hoisted.spawned, 1).emit("url", "https://two.trycloudflare.com");
     await flush();
 
     const state = getTunnelState();
@@ -191,7 +192,7 @@ describe("auto-recovery", () => {
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(hoisted.spawned).toHaveLength(2);
-    hoisted.spawned[1].emit("exit"); // dies before producing a URL
+    at(hoisted.spawned, 1).emit("exit"); // dies before producing a URL
     await flush();
 
     expect(getTunnelState()).toMatchObject({
@@ -267,7 +268,7 @@ describe("races and clean stops", () => {
     const tunnel = await startActive();
     tunnel.emit("exit");
     await vi.advanceTimersByTimeAsync(1_000); // attempt 1 spawns
-    const respawn = hoisted.spawned[1];
+    const respawn = at(hoisted.spawned, 1);
 
     stopCloudflared(); // user stops before the respawn produced a URL
     respawn.emit("url", "https://late.trycloudflare.com");

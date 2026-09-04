@@ -17,6 +17,7 @@
  * (T0006 "Express Checkout payment", T0107 "Payment fee").
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 const hoisted = vi.hoisted(() => ({
   paypalRequest: vi.fn(),
@@ -135,7 +136,7 @@ describe("fetchPayPalTransactions row keys", () => {
     const rows = await fetchPayPalTransactions("TOKEN", 31);
 
     expect(rows).toHaveLength(2);
-    expect(rows[1].id).toBe(`${rows[0].id}~2`);
+    expect(at(rows, 1).id).toBe(`${at(rows, 0).id}~2`);
     // The fingerprint is reconciliation input, not row data — it must never
     // ride along into storage (raw archives JSON.stringify the row).
     expect(rows[0]).not.toHaveProperty("sourceFingerprint");
@@ -156,7 +157,7 @@ describe("fetchPayPalTransactions row keys", () => {
     const rows = await fetchPayPalTransactions("TOKEN", 31);
 
     expect(rows).toHaveLength(2);
-    expect(rows[1].id).toBe(`${rows[0].id}~2`);
+    expect(at(rows, 1).id).toBe(`${at(rows, 0).id}~2`);
     expect(rows.map((r) => r.amount)).toEqual([10, 25]);
   });
 
@@ -175,7 +176,7 @@ describe("fetchPayPalTransactions row keys", () => {
         }),
       ],
     ]);
-    const [pending] = await fetchPayPalTransactions("TOKEN", 31);
+    const pending = at(await fetchPayPalTransactions("TOKEN", 31), 0);
 
     // Sync 2: the same row, now successful and restated a day later.
     respondWithPages([
@@ -189,7 +190,7 @@ describe("fetchPayPalTransactions row keys", () => {
         }),
       ],
     ]);
-    const [settled] = await fetchPayPalTransactions("TOKEN", 31);
+    const settled = at(await fetchPayPalTransactions("TOKEN", 31), 0);
 
     expect(pending.status).toBe("PENDING");
     expect(settled.status).toBe("COMPLETED");

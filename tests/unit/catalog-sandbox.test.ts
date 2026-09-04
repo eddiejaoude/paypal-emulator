@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { rmSync } from "node:fs";
+import { at } from "../support/at";
 
 const DIR = ".tmp-sandbox-unit";
 process.env.STUDIO_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
@@ -142,7 +143,7 @@ afterAll(() => rmSync(DIR, { recursive: true, force: true }));
 
 describe("sandbox apply (mocked PayPal)", () => {
   it("resolver throws before anything is applied", async () => {
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     await expect(planId(p.planKey, p.currency)).rejects.toThrow(
       /catalog:apply -- sandbox/,
     );
@@ -175,7 +176,7 @@ describe("sandbox apply (mocked PayPal)", () => {
   });
 
   it("a rename patches the plan in place and keeps the id", async () => {
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     const lock = await readLockfile();
     const id = getPlanId(lock, "sandbox", p.key)!;
     h.patched.length = 0;
@@ -209,7 +210,7 @@ describe("sandbox apply (mocked PayPal)", () => {
   });
 
   it("reactivates a plan PayPal no longer holds as ACTIVE", async () => {
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     const lock = await readLockfile();
     const id = getPlanId(lock, "sandbox", p.key)!;
     h.activated.length = 0;
@@ -231,7 +232,7 @@ describe("sandbox apply (mocked PayPal)", () => {
   });
 
   it("refuses to apply anything when a plan was moved to another product", async () => {
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     const lock = await readLockfile();
     const id = getPlanId(lock, "sandbox", p.key)!;
     const livePlan = h.plans.find((x) => x.id === id)!;
@@ -247,7 +248,7 @@ describe("sandbox apply (mocked PayPal)", () => {
   });
 
   it("resolves a logical key to the captured id", async () => {
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     const lock = await readLockfile();
     const expected = getPlanId(lock, "sandbox", p.key);
     await expect(planId(p.planKey, p.currency)).resolves.toBe(expected);
@@ -261,7 +262,7 @@ describe("sandbox apply (mocked PayPal)", () => {
   });
 
   it("a price change updates in place and keeps the id", async () => {
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     const lock = await readLockfile();
     const id = getPlanId(lock, "sandbox", p.key)!;
 
@@ -283,7 +284,7 @@ describe("sandbox apply (mocked PayPal)", () => {
 
   it("verifies a locked plan missing from the list by GET — no duplicate", async () => {
     // Simulate pagination truncation: the plan exists but the list omits it.
-    const p = desired.plans[0];
+    const p = at(desired.plans, 0);
     const lock = await readLockfile();
     const id = getPlanId(lock, "sandbox", p.key)!;
     h.hiddenFromList.add(id);

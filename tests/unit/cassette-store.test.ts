@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as CassetteActions from "@/app/actions/cassette";
 import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
 
 /**
  * Writing and reading cassettes on disk (lib/cassette-store).
@@ -48,7 +49,10 @@ function cassetteFiles(): string[] {
 }
 
 function onlyCassette(): string {
-  return readFileSync(join(DATA_DIR, "cassettes", cassetteFiles()[0]), "utf8");
+  return readFileSync(
+    join(DATA_DIR, "cassettes", at(cassetteFiles(), 0)),
+    "utf8",
+  );
 }
 // Deferred on purpose (see tests/support/temp-data-dir): lib/state-store and
 // lib/env-flags resolve the data directory at module load, so a static import
@@ -199,7 +203,7 @@ describe("recording", () => {
         environment: "sandbox",
       });
     }
-    const [summary] = await store.listCassettes();
+    const summary = at(await store.listCassettes(), 0);
     expect(summary.entries).toBe(1);
     expect(store.findRecording(key)?.body).toContain("second");
   });
@@ -249,10 +253,10 @@ describe("recording", () => {
 
     const summaries = await store.listCassettes();
     expect(summaries).toHaveLength(2);
-    expect(summaries[0].name > summaries[1].name).toBe(true);
-    expect(summaries[0].entries).toBe(1);
-    expect(summaries[0].environment).toBe("sandbox");
-    expect(summaries[0].bytes).toBeGreaterThan(0);
+    expect(at(summaries, 0).name > at(summaries, 1).name).toBe(true);
+    expect(at(summaries, 0).entries).toBe(1);
+    expect(at(summaries, 0).environment).toBe("sandbox");
+    expect(at(summaries, 0).bytes).toBeGreaterThan(0);
   });
 });
 
@@ -341,7 +345,7 @@ describe("the mode gate", () => {
       responseContentType: "application/json",
       environment: "sandbox",
     });
-    const [summary] = await store.listCassettes();
+    const summary = at(await store.listCassettes(), 0);
     expect((await actions.removeCassette(summary.name)).success).toBe(true);
     expect(await store.listCassettes()).toEqual([]);
   });

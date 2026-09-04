@@ -5,6 +5,7 @@ import type * as EnvModule from "@/lib/env";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as ProxyRoute from "@/app/api/paypal/[...path]/route";
 import { tempDataDir } from "../support/temp-data-dir";
+import { at } from "../support/at";
 
 /**
  * Record and replay through the proxy route itself (#44), which is the only
@@ -80,7 +81,7 @@ function lastLoggedTarget(): string {
   const inserts = hoisted.executed.filter((s) =>
     s.sql.includes("INSERT OR REPLACE INTO api_logs"),
   );
-  return String(inserts[inserts.length - 1].args[TARGET_ARG]);
+  return String(at(inserts, inserts.length - 1).args[TARGET_ARG]);
 }
 
 beforeAll(async () => {
@@ -113,7 +114,7 @@ describe("recording", () => {
     // Recorded as a sandbox call — the cassette chip belongs to replays only.
     expect(lastLoggedTarget()).toBe("sandbox");
 
-    const [summary] = await store.listCassettes();
+    const summary = at(await store.listCassettes(), 0);
     expect(summary.entries).toBe(1);
   });
 
@@ -132,7 +133,7 @@ describe("recording", () => {
       proxyRequest("v2/checkout/orders/other", ORDER_BODY),
     );
     expect(res.headers.get("x-studio-cassette")).toBe(null);
-    const [summary] = await store.listCassettes();
+    const summary = at(await store.listCassettes(), 0);
     expect(summary.entries).toBe(1);
   });
 });

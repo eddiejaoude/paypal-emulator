@@ -23,6 +23,7 @@ import type {
   Subscriber,
   WebhookEndpoint,
 } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("writers", {
   environment: "offline",
@@ -457,7 +458,7 @@ describe("webhook endpoint writers", () => {
     );
     const stored = await store.getSyncedWebhookEndpoints();
     expect(stored).toHaveLength(1);
-    expect(stored[0].url).toBe("https://other.example.com/hook");
+    expect(at(stored, 0).url).toBe("https://other.example.com/hook");
   });
 
   it("removes one endpoint and leaves the rest", async () => {

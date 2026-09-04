@@ -15,6 +15,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { at } from "../support/at";
 
 const E2E_DIR = path.resolve(__dirname, "../../e2e");
 
@@ -45,12 +46,15 @@ const specFiles = (dir: string): string[] => {
 const valueImportsFrom = (source: string, module: string): string[] => {
   const names: string[] = [];
   const pattern = /import\s+(type\s+)?\{([^}]*)\}\s+from\s+"([^"]+)";/g;
-  for (const [, typeOnly, clause, from] of source.matchAll(pattern)) {
+  for (const match of source.matchAll(pattern)) {
+    // Groups 2 and 3 are not optional in the pattern, so a match always
+    // carries them; the defaults are what says so without asserting.
+    const [, typeOnly, clause = "", from = ""] = match;
     if (typeOnly || !from.endsWith(module)) continue;
     for (const raw of clause.split(",")) {
       const name = raw.trim().replace(/^type\s+/, "");
       // `test as base` — the local alias is what the spec actually calls.
-      if (name) names.push(name.split(/\s+as\s+/)[0]);
+      if (name) names.push(at(name.split(/\s+as\s+/), 0));
     }
   }
   return names;

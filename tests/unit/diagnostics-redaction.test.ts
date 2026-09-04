@@ -20,6 +20,7 @@ import type { ReceivedEvent } from "@/lib/webhook-store";
 import type { SyncRun } from "@/lib/sync-store";
 import type { HealthCheck } from "@/types";
 import type { PaymentTransaction, Subscriber } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("diagnostics", { environment: "offline" });
 const CLIENT_SECRET = "EOssrtBQ7SUPERSECRETclientsecretvalue0001xyz";
@@ -219,7 +220,7 @@ describe("the bundle built from planted sources", () => {
       debugId: "d1e2b3u4g5i6d",
     });
     // The path survives, minus the credential pair that was in its query.
-    expect(bundle.apiRequests[0].path).toContain("/v1/oauth2/token");
+    expect(at(bundle.apiRequests, 0).path).toContain("/v1/oauth2/token");
 
     expect(bundle.webhookDeliveries).toHaveLength(1);
     expect(bundle.webhookDeliveries[0]).toMatchObject({
@@ -229,7 +230,7 @@ describe("the bundle built from planted sources", () => {
       origin: "tunnel",
       forwarded: false,
     });
-    expect(bundle.webhookDeliveries[0].attempts[0]).toMatchObject({
+    expect(at(bundle.webhookDeliveries, 0).attempts[0]).toMatchObject({
       status: null,
       latencyMs: 42,
     });
@@ -241,7 +242,7 @@ describe("the bundle built from planted sources", () => {
       kind: "sync",
       counts: { transactions: 3, removed: 1 },
     });
-    expect(bundle.syncRuns[0].error).toContain("401 from");
+    expect(at(bundle.syncRuns, 0).error).toContain("401 from");
 
     expect(bundle.emulator.webhook_events).toBe(1);
     expect(bundle.emulator.api_logs).toBe(1);
@@ -471,10 +472,10 @@ describe("redactBundle", () => {
     });
 
     expect(out.syncRuns).toHaveLength(SYNC_RUN_LIMIT);
-    expect(out.syncRuns[0].id).toBe("RUN-0");
+    expect(at(out.syncRuns, 0).id).toBe("RUN-0");
     expect(out.apiRequests).toHaveLength(API_REQUEST_LIMIT);
     expect(out.webhookDeliveries).toHaveLength(WEBHOOK_DELIVERY_LIMIT);
-    expect(out.webhookDeliveries[0].attempts).toHaveLength(
+    expect(at(out.webhookDeliveries, 0).attempts).toHaveLength(
       FORWARD_ATTEMPT_LIMIT,
     );
   });
@@ -499,8 +500,8 @@ describe("redactBundle", () => {
       ],
       emulator: { webhook_events: Number.NaN, not_a_table: 99 },
     });
-    expect(out.apiRequests[0].status).toBe(0);
-    expect(out.apiRequests[0].durationMs).toBe(0);
+    expect(at(out.apiRequests, 0).status).toBe(0);
+    expect(at(out.apiRequests, 0).durationMs).toBe(0);
     expect(Object.keys(out.emulator)).toEqual([...EMULATOR_TABLES]);
     expect(out.emulator.webhook_events).toBe(0);
     expect(out.emulator.not_a_table).toBeUndefined();

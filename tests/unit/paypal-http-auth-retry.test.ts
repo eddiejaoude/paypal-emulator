@@ -14,6 +14,7 @@
  * their own clock (lib/poller.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { at } from "../support/at";
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
@@ -116,12 +117,12 @@ describe("401 re-authentication", () => {
       "POST /v1/oauth2/token",
       "POST /v2/checkout/orders/ORD-1/capture",
     ]);
-    expect(calls[3].authorization).toBe("Bearer TOKEN-2");
+    expect(at(calls, 3).authorization).toBe("Bearer TOKEN-2");
 
     // The replay is the SAME request to PayPal — same idempotency key, so a
     // re-authenticated create cannot double-create.
-    expect(calls[3].requestId).toBe(calls[1].requestId);
-    expect(calls[3].requestId).toBeTruthy();
+    expect(at(calls, 3).requestId).toBe(at(calls, 1).requestId);
+    expect(at(calls, 3).requestId).toBeTruthy();
 
     // The cache now holds the working token, so the next caller reuses it.
     expect(await getPayPalToken()).toBe("TOKEN-2");

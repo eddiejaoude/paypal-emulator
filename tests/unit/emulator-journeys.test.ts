@@ -18,6 +18,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import type * as JourneysModule from "@/lib/emulator/journeys";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import { at } from "../support/at";
 
 tempDataDir("journeys", {
   environment: "offline",
@@ -76,14 +77,14 @@ describe("subscriber-lifecycle", () => {
       "Subscriber recovered",
       "Renewal billed again",
     ]);
-    expect(steps[1].detail).toBe("PAYMENT.SALE.COMPLETED");
-    expect(steps[3].detail).toBe("BILLING.SUBSCRIPTION.PAYMENT.FAILED");
-    expect(steps[5].detail).toBe("BILLING.SUBSCRIPTION.ACTIVATED");
+    expect(at(steps, 1).detail).toBe("PAYMENT.SALE.COMPLETED");
+    expect(at(steps, 3).detail).toBe("BILLING.SUBSCRIPTION.PAYMENT.FAILED");
+    expect(at(steps, 5).detail).toBe("BILLING.SUBSCRIPTION.ACTIVATED");
   });
 
   it("leaves the journey's subscriber ACTIVE on a real, active plan", async () => {
     const { steps } = await run("subscriber-lifecycle");
-    const id = String(steps[0].detail).split(" ")[0];
+    const id = at(String(at(steps, 0).detail).split(" "), 0);
     expect(id).toMatch(/^I-JRNY/);
 
     const row = await store.getSubscriberById(id);
@@ -111,11 +112,11 @@ describe("purchase-refund", () => {
       "Refund issued",
     ]);
 
-    const orderId = String(steps[0].detail);
+    const orderId = String(at(steps, 0).detail);
     expect(orderId).toMatch(/^ORD-/);
     // The capture id the step reports is the deterministic one.
-    expect(steps[1].detail).toBe(`CAP-${orderId.slice(4)} · $34.00`);
-    expect(steps[2].detail).toBe("PAYMENT.CAPTURE.REFUNDED");
+    expect(at(steps, 1).detail).toBe(`CAP-${orderId.slice(4)} · $34.00`);
+    expect(at(steps, 2).detail).toBe("PAYMENT.CAPTURE.REFUNDED");
 
     expect(await store.getOrderById(orderId)).toMatchObject({
       status: "REFUNDED",
@@ -137,8 +138,8 @@ describe("purchase-dispute", () => {
       "Dispute resolved buyer-favour",
     ]);
 
-    const orderId = String(steps[0].detail).split(" ")[0];
-    const disputeId = String(steps[1].detail);
+    const orderId = at(String(at(steps, 0).detail).split(" "), 0);
+    const disputeId = String(at(steps, 1).detail);
     expect(disputeId).toMatch(/^PP-D-/);
 
     // Accepting the claim resolved the dispute AND reversed the capture.
@@ -168,8 +169,8 @@ describe("inquiry-evidence-resolved", () => {
       "Resolved in your favour — no refund",
     ]);
 
-    const orderId = String(steps[0].detail).split(" ")[0];
-    const disputeId = String(steps[2].detail).split(" ")[0];
+    const orderId = at(String(at(steps, 0).detail).split(" "), 0);
+    const disputeId = at(String(at(steps, 2).detail).split(" "), 0);
     const { getDisputeActivity, getDisputeById } =
       await import("@/lib/dispute-store");
     expect(await getDisputeById(disputeId)).toMatchObject({
@@ -208,12 +209,12 @@ describe("authorization-outcomes", () => {
       "Order B authorized",
       "Authorization B voided",
     ]);
-    expect(steps[3].detail).toBe("funds released");
+    expect(at(steps, 3).detail).toBe("funds released");
 
-    const authA = String(steps[0].detail);
-    const authB = String(steps[2].detail);
+    const authA = String(at(steps, 0).detail);
+    const authB = String(at(steps, 2).detail);
     expect(authA).toMatch(/^AUTH-/);
-    expect(steps[1].detail).toBe(`CAP-${authA.slice(5)}`);
+    expect(at(steps, 1).detail).toBe(`CAP-${authA.slice(5)}`);
 
     const orderA = await store.getOrderById(`ORD-${authA.slice(5)}`);
     const orderB = await store.getOrderById(`ORD-${authB.slice(5)}`);
@@ -239,12 +240,12 @@ describe("failure-recovery", () => {
       "Rate-limited 429, retry succeeded",
       "Fresh order captured cleanly",
     ]);
-    expect(steps[1].detail).toContain("sync error, no webhook");
+    expect(at(steps, 1).detail).toContain("sync error, no webhook");
 
-    const deniedId = String(steps[0].detail).split(" ")[0];
-    const declinedId = String(steps[1].detail).split(" ")[0];
-    const flakyId = String(steps[2].detail).split(" ")[0];
-    const freshId = String(steps[3].detail);
+    const deniedId = at(String(at(steps, 0).detail).split(" "), 0);
+    const declinedId = at(String(at(steps, 1).detail).split(" "), 0);
+    const flakyId = at(String(at(steps, 2).detail).split(" "), 0);
+    const freshId = String(at(steps, 3).detail);
 
     // .09 — the call was accepted, the payment declined.
     expect(await store.getOrderById(deniedId)).toMatchObject({
@@ -272,6 +273,6 @@ describe("failure-recovery", () => {
     // the same sequence rather than sailing through.
     const { steps } = await run("failure-recovery");
     expect(steps).toHaveLength(4);
-    expect(steps[2].label).toBe("Rate-limited 429, retry succeeded");
+    expect(at(steps, 2).label).toBe("Rate-limited 429, retry succeeded");
   });
 });

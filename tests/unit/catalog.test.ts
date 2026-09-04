@@ -23,6 +23,7 @@ import {
   type LiveState,
   type LivePlan,
 } from "@/lib/catalog/diff";
+import { at } from "../support/at";
 
 const resolveOffline = (planKey: string, currency: string) =>
   offlinePlanId(planKey, currency);
@@ -87,7 +88,7 @@ describe("normalizeCatalog", () => {
     const monthlyUsd = n.plans.find((p) => p.key === "pro-monthly@USD")!;
     expect(monthlyUsd.trial).toEqual({ days: 14, price: 0 });
     expect(monthlyUsd.productId).toBe("STUDIO_PRO");
-    expect(n.products[0].id).toBe("STUDIO_PRO");
+    expect(at(n.products, 0).id).toBe("STUDIO_PRO");
   });
 
   it("rejects a non-ISO currency code", () => {
@@ -471,7 +472,7 @@ describe("diffCatalog", () => {
     };
     const diff = diffCatalog(desired, live, resolveOffline);
     expect(diff.summary.orphaned).toBe(1);
-    expect(diff.orphaned[0].id).toBe(offlinePlanId("pro-annual", "GBP"));
+    expect(at(diff.orphaned, 0).id).toBe(offlinePlanId("pro-annual", "GBP"));
   });
 
   it("ignores unmanaged (non-catalog) plans in the environment", () => {

@@ -25,6 +25,7 @@ import type * as EventsModule from "@/lib/emulator/events";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { Order, Subscriber } from "@/types";
+import { at } from "../support/at";
 
 tempDataDir("lifecycle", {
   environment: "offline",
@@ -210,7 +211,7 @@ describe("buildResourcePayload — captures", () => {
     // `up` is the capture the refund reversed — the only place the refund
     // names it, since PayPal's refund carries no supplementary_data.
     expect(
-      (payload.links as Array<{ rel: string; href: string }>)[1].href,
+      at(payload.links as Array<{ rel: string; href: string }>, 1).href,
     ).toContain("/v2/payments/captures/CAP-CAP001");
   });
 
@@ -597,7 +598,7 @@ describe("buildWebhookEnvelope", () => {
     expect(envelope.resource_version).toBe("2.0");
     expect(envelope.resource.id).toBe("CAP-ENV001");
     expect(envelope.summary).toContain(WEBHOOK_EVENTS.CAPTURE_COMPLETED);
-    expect(envelope.links[0].href).toContain(envelope.id);
+    expect(at(envelope.links, 0).href).toContain(envelope.id);
   });
 
   it("carries the self and resend links PayPal sends, both emulator-served", () => {
@@ -606,7 +607,7 @@ describe("buildWebhookEnvelope", () => {
       { id: "I-ENV002", type: "subscription" },
     );
     expect(envelope.links.map((l) => l.rel)).toEqual(["self", "resend"]);
-    expect(envelope.links[1].method).toBe("POST");
+    expect(at(envelope.links, 1).method).toBe("POST");
     for (const link of envelope.links) {
       // Inside the emulator, never api.sandbox.paypal.com.
       expect(link.href).toContain("/api/mock/v1/notifications/webhooks-events");

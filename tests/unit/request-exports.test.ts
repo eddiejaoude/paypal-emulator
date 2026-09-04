@@ -20,6 +20,7 @@ import type { ApiLogEntry } from "@/lib/api-log-store";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection, TOKEN_VARIABLE } from "@/lib/postman";
 import { MASK } from "@/lib/redact";
+import { at } from "../support/at";
 
 const ORIGIN = "http://localhost:2999";
 const TOKEN = "A21AAJ-real-bearer-token-value";
@@ -79,7 +80,7 @@ describe("buildHar — shape", () => {
     });
     expect(har.log.entries).toHaveLength(1);
 
-    const [first] = har.log.entries;
+    const first = at(har.log.entries, 0);
     expect(first.startedDateTime).toBe("2026-03-17T14:23:45.000Z");
     expect(first.request.method).toBe("POST");
     expect(first.request.url).toBe(
@@ -99,10 +100,10 @@ describe("buildHar — shape", () => {
   });
 
   it("carries Studio's own facts in a _-prefixed field, as the spec requires", () => {
-    const [first] = buildHar([entry()], {
-      origin: ORIGIN,
-      version: "0.1.0",
-    }).log.entries;
+    const first = at(
+      buildHar([entry()], { origin: ORIGIN, version: "0.1.0" }).log.entries,
+      0,
+    );
     expect(first._studio).toEqual({
       target: "emulator",
       debugId: "mock-abc123",
@@ -125,10 +126,19 @@ describe("buildHar — shape", () => {
   });
 
   it("records a network failure without inventing a status text", () => {
-    const [first] = buildHar(
-      [entry({ status: 0, responseBody: "fetch failed", debugId: undefined })],
-      { origin: ORIGIN, version: "0.1.0" },
-    ).log.entries;
+    const first = at(
+      buildHar(
+        [
+          entry({
+            status: 0,
+            responseBody: "fetch failed",
+            debugId: undefined,
+          }),
+        ],
+        { origin: ORIGIN, version: "0.1.0" },
+      ).log.entries,
+      0,
+    );
     expect(first.response.status).toBe(0);
     expect(first.response.statusText).toBe("");
     expect(first.response.headers).toEqual([]);
@@ -136,10 +146,13 @@ describe("buildHar — shape", () => {
   });
 
   it("omits postData for a GET with no recorded body", () => {
-    const [first] = buildHar([entry({ method: "GET", requestBody: "" })], {
-      origin: ORIGIN,
-      version: "0.1.0",
-    }).log.entries;
+    const first = at(
+      buildHar([entry({ method: "GET", requestBody: "" })], {
+        origin: ORIGIN,
+        version: "0.1.0",
+      }).log.entries,
+      0,
+    );
     expect(first.request.postData).toBeUndefined();
     expect(first.request.bodySize).toBe(0);
   });
@@ -161,7 +174,7 @@ describe("buildPostmanCollection — shape", () => {
       { key: TOKEN_VARIABLE, value: "", type: "string" },
     ]);
 
-    const [item] = collection.item;
+    const item = at(collection.item, 0);
     expect(item.name).toBe("POST /v2/checkout/orders?page=2");
     expect(item.request.method).toBe("POST");
     expect(item.request.url.raw).toBe(
@@ -185,10 +198,11 @@ describe("buildPostmanCollection — shape", () => {
   });
 
   it("substitutes the token variable for the redacted Authorization", () => {
-    const [item] = buildPostmanCollection([entry()], {
-      origin: ORIGIN,
-      name: "Session",
-    }).item;
+    const item = at(
+      buildPostmanCollection([entry()], { origin: ORIGIN, name: "Session" })
+        .item,
+      0,
+    );
     expect(item.request.header).toContainEqual({
       key: "authorization",
       value: `Bearer {{${TOKEN_VARIABLE}}}`,
@@ -201,17 +215,20 @@ describe("buildPostmanCollection — shape", () => {
   });
 
   it("marks a form-encoded body as text, not JSON", () => {
-    const [item] = buildPostmanCollection(
-      [
-        entry({
-          requestBody: "grant_type=client_credentials",
-          requestHeaders: {
-            "content-type": "application/x-www-form-urlencoded",
-          },
-        }),
-      ],
-      { origin: ORIGIN, name: "Session" },
-    ).item;
+    const item = at(
+      buildPostmanCollection(
+        [
+          entry({
+            requestBody: "grant_type=client_credentials",
+            requestHeaders: {
+              "content-type": "application/x-www-form-urlencoded",
+            },
+          }),
+        ],
+        { origin: ORIGIN, name: "Session" },
+      ).item,
+      0,
+    );
     expect(item.request.body?.options.raw.language).toBe("text");
   });
 });
