@@ -101,6 +101,80 @@ describe("order actions refuse a reporting transaction", () => {
 });
 
 /**
+ * The input gate (#173). `refundOrderAction` used to hand its `amount`
+ * straight to `toFixed(2)`, which turns NaN into the string "NaN" and a
+ * negative into a negative refund body; the amount is now parsed by the
+ * action itself, and an over-refund is refused against the row's own
+ * remaining balance rather than left for the emulator to catch.
+ */
+describe("order actions refuse an amount they cannot send", () => {
+  beforeAll(async () => {
+    const store = await storePromise;
+    await store.insertPayment({
+      kind: "order",
+      id: "ORD-MONEY001",
+      status: "PARTIALLY_REFUNDED",
+      intent: "CAPTURE",
+      amount: 42,
+      // $40 of the $42 capture is already refunded, so $2 remains.
+      refundedAmount: 40,
+      currency: "USD",
+      customer: "buyer@example.com",
+      createdAt: "2026-08-01T00:00:00Z",
+    });
+  });
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["a negative amount", -5],
+    ["zero", 0],
+    ["a fraction of a cent", 1.005],
+  ])("refuses %s", async (_label, amount) => {
+    const actions = await actionsPromise;
+    const result = await actions.refundOrderAction("ORD-MONEY001", amount);
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringMatching(/refund amount greater than zero/),
+    });
+    // The acceptance criterion of #173: nothing was sent.
+    expect(fetchTrap).not.toHaveBeenCalled();
+  });
+
+  it("refuses more than the capture still has refundable", async () => {
+    const actions = await actionsPromise;
+    const result = await actions.refundOrderAction("ORD-MONEY001", 2.01);
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/exceeds the 2.00 USD still refundable/);
+    expect(fetchTrap).not.toHaveBeenCalled();
+  });
+
+  it("refuses an id that could not be one", async () => {
+    const actions = await actionsPromise;
+    const result = await actions.refundOrderAction("../../v1/oauth2/token");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/not a payment id/);
+    // Refused before the lookup, so the message is about the id's shape
+    // rather than a row that was never going to be found.
+    expect(result.error).not.toMatch(/not found/);
+    expect(fetchTrap).not.toHaveBeenCalled();
+  });
+
+  it("refuses a settlement outcome that is neither", async () => {
+    const actions = await actionsPromise;
+    const result = await actions.settleCaptureAction(
+      "ORD-MONEY001",
+      // The type says otherwise; a public POST does not have to agree, and
+      // falling through would have DENIED the capture.
+      "settle" as "complete",
+    );
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/complete or deny/);
+    expect(fetchTrap).not.toHaveBeenCalled();
+  });
+});
+
+/**
  * The mode gate. `CAP-`/`AUTH-` ids are minted from the order id by the
  * emulator, so no action may run against a real PayPal base URL — not even
  * for a row that is unambiguously an Orders v2 order.
