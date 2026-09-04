@@ -8,6 +8,7 @@
 
 import { Button } from "@/components/ui/button";
 import { IconX } from "@/components/ui/icons";
+import { fmtTimeWithSeconds } from "@/lib/format";
 import type { PollerState } from "@/lib/poller";
 
 /** Poll mode is running: interval, this session's counts, and how to stop. */
@@ -46,7 +47,7 @@ export function PollingDetails({
           <p className="mt-0.5 font-mono text-xs text-zinc-300">
             {Math.round(polling.intervalMs / 1000)}s
             {polling.lastPollAt
-              ? ` · last poll ${new Date(polling.lastPollAt).toLocaleTimeString()}`
+              ? ` · last poll ${fmtTimeWithSeconds(polling.lastPollAt)}`
               : ""}
           </p>
         </div>

@@ -24,8 +24,11 @@ import { useServerAction } from "@/components/ui/use-server-action";
 
 /**
  * The origin the recorded paths hang off. `window` is absent during the
- * server render pass, and every use of this is inside a click handler, so
- * the dev-port fallback is never user-visible.
+ * server render pass, so the dev-port fallback is what a server render would
+ * produce — but nothing calls this then: the only caller is `curlFor`, in the
+ * expanded detail panel, and no row is expanded until a click sets
+ * `expandedId`. So the fallback never reaches the user, and never differs
+ * between the server render and hydration.
  */
 function proxyOrigin(): string {
   return typeof window !== "undefined"
