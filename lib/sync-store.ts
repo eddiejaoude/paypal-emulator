@@ -660,6 +660,43 @@ export async function setPaymentRefund(
   });
 }
 
+/**
+ * Set an order's patchable money and payer in place (backs the emulator's
+ * PATCH /v2/checkout/orders/{id}). Only the fields the caller supplied, so a
+ * shipping-address patch never blanks the amount.
+ *
+ * The amount has to land in the ROW rather than beside it: it is what the
+ * dashboard totals, what the capture moves, and what the
+ * PAYMENT.CAPTURE.COMPLETED resource carries — a patched order whose amount
+ * lived elsewhere would capture the pre-patch figure.
+ */
+export async function setOrderDetails(
+  id: string,
+  fields: { amount?: number; currency?: string; customer?: string },
+): Promise<void> {
+  const assignments: string[] = [];
+  const args: (string | number)[] = [];
+  if (fields.amount !== undefined) {
+    assignments.push("amount = ?");
+    args.push(roundMinorUnits(fields.amount));
+  }
+  if (fields.currency !== undefined) {
+    assignments.push("currency = ?");
+    args.push(fields.currency);
+  }
+  if (fields.customer !== undefined) {
+    assignments.push("customer = ?");
+    args.push(fields.customer);
+  }
+  if (assignments.length === 0) return;
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_transactions SET ${assignments.join(", ")}
+          WHERE row_key = ?`,
+    args: [...args, id],
+  });
+}
+
 // ─── Plans ────────────────────────────────────────────────────────────────────
 
 export async function hasSyncedPlans(): Promise<boolean> {

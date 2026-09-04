@@ -107,34 +107,52 @@ export function notFound(
 }
 
 /**
- * PayPal-shaped 422 business-validation error. `field` and `location` are
- * carried when the failure is attributable to one input (PayPal sends them
- * for those, and omits them for state-machine refusals like
- * ORDER_ALREADY_CAPTURED).
+ * One failing business rule, in PayPal's `details[]` shape. `field` and
+ * `location` are carried when the failure is attributable to one input
+ * (PayPal sends them for those, and omits them for state-machine refusals
+ * like ORDER_ALREADY_CAPTURED).
  */
-export function unprocessable(
-  issue: string,
-  description: string,
-  attribution: { field?: string; location?: "body" | "path" | "query" } = {},
+export interface UnprocessableDetail {
+  field?: string;
+  location?: "body" | "path" | "query";
+  issue: string;
+  description: string;
+}
+
+/**
+ * PayPal-shaped 422 carrying EVERY failing rule, with one `information_link`
+ * per issue — how PayPal answers an order whose breakdown and whose item
+ * totals are both wrong. An emulator that reported one at a time would make
+ * an integration round-trip once per line of its cart.
+ */
+export function unprocessableAll(
+  details: UnprocessableDetail[],
 ): EmulatorResponse {
   return {
     status: 422,
     body: {
       name: "UNPROCESSABLE_ENTITY",
-      details: [
-        {
-          ...(attribution.field ? { field: attribution.field } : {}),
-          ...(attribution.location ? { location: attribution.location } : {}),
-          issue,
-          description,
-        },
-      ],
+      details: details.map((detail) => ({
+        ...(detail.field ? { field: detail.field } : {}),
+        ...(detail.location ? { location: detail.location } : {}),
+        issue: detail.issue,
+        description: detail.description,
+      })),
       message:
         "The requested action could not be performed, semantically incorrect, or failed business validation.",
       debug_id: debugId(),
-      links: [informationLink(issue)],
+      links: details.map((detail) => informationLink(detail.issue)),
     },
   };
+}
+
+/** The single-issue 422: a state-machine refusal, or one bad input. */
+export function unprocessable(
+  issue: string,
+  description: string,
+  attribution: { field?: string; location?: "body" | "path" | "query" } = {},
+): EmulatorResponse {
+  return unprocessableAll([{ ...attribution, issue, description }]);
 }
 
 /** PayPal-shaped 429, including the Retry-After header real PayPal sends. */
@@ -584,6 +602,23 @@ export interface OrderInput {
   updateTime?: string;
   captures?: Array<Record<string, unknown>>;
   authorizations?: Array<Record<string, unknown>>;
+  /**
+   * The rest of the purchase unit, in PayPal's own wire shape — everything
+   * `PATCH /v2/checkout/orders/{id}` can set (lib/emulator/purchase-unit.ts).
+   * `breakdown` rides inside `amount`, exactly as `amount_with_breakdown`
+   * documents it.
+   * https://developer.paypal.com/docs/api/orders/v2/#definition-purchase_unit
+   */
+  unit?: {
+    breakdown?: Record<string, unknown>;
+    items?: Array<Record<string, unknown>>;
+    shipping?: Record<string, unknown>;
+    payee?: Record<string, unknown>;
+    description?: string;
+    custom_id?: string;
+    invoice_id?: string;
+    soft_descriptor?: string;
+  };
 }
 
 /**
@@ -597,7 +632,10 @@ export interface OrderInput {
  *
  * The link set follows the order's state, so it only ever offers a call the
  * emulator implements AND the order will accept: `approve` while the buyer
- * has not, then `capture` or `authorize` per the order's own intent.
+ * has not, `edit` (PayPal's rel for the PATCH — not `update`; see the
+ * `orders_create_simple` example in its own OpenAPI specification) while the
+ * order is still patchable, then `capture` or `authorize` per the order's own
+ * intent.
  */
 export function buildOrder(input: OrderInput): Record<string, unknown> {
   const {
@@ -611,6 +649,7 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
     updateTime,
     captures,
     authorizations,
+    unit,
   } = input;
   const href = `${getMockPublicUrl()}/v2/checkout/orders/${id}`;
 
@@ -622,6 +661,7 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
   }
   if (status === "CREATED" || status === "APPROVED") {
     links.push(
+      selfLink(href, "edit", "PATCH"),
       intent === "AUTHORIZE"
         ? selfLink(`${href}/authorize`, "authorize", "POST")
         : selfLink(`${href}/capture`, "capture", "POST"),
@@ -640,7 +680,23 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
     purchase_units: [
       {
         reference_id: "default",
-        ...(amount === undefined ? {} : { amount: money(amount, currency) }),
+        ...(amount === undefined
+          ? {}
+          : {
+              amount: {
+                ...money(amount, currency),
+                ...(unit?.breakdown ? { breakdown: unit.breakdown } : {}),
+              },
+            }),
+        ...(unit?.payee ? { payee: unit.payee } : {}),
+        ...(unit?.description ? { description: unit.description } : {}),
+        ...(unit?.custom_id ? { custom_id: unit.custom_id } : {}),
+        ...(unit?.invoice_id ? { invoice_id: unit.invoice_id } : {}),
+        ...(unit?.soft_descriptor
+          ? { soft_descriptor: unit.soft_descriptor }
+          : {}),
+        ...(unit?.items?.length ? { items: unit.items } : {}),
+        ...(unit?.shipping ? { shipping: unit.shipping } : {}),
         ...(Object.keys(payments).length ? { payments } : {}),
       },
     ],
