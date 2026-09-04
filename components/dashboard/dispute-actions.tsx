@@ -3,7 +3,12 @@
 import { useState } from "react";
 import {
   acceptClaim,
+  acceptDisputeOffer,
   adjudicateDispute,
+  escalateDispute,
+  makeDisputeOffer,
+  provideDisputeEvidence,
+  sendDisputeMessage,
   type DisputeActionResult,
 } from "@/app/actions/dispute";
 import { Button } from "@/components/ui/button";
@@ -13,31 +18,55 @@ import { useServerAction } from "@/components/ui/use-server-action";
 interface Props {
   disputeId: string;
   resolved: boolean;
+  /** INQUIRY or CHARGEBACK — messages and offers are inquiry-only. */
+  stage: "INQUIRY" | "CHARGEBACK";
+  /** Evidence is only accepted while it is the merchant's turn. */
+  awaitingSeller: boolean;
+  /** An offer is outstanding, so the buyer's answer is the next move. */
+  offerPending: boolean;
+  /** The disputed amount, the ceiling on an offer. */
+  amount: number;
 }
 
+/** Which inline form the row is showing, if any. */
+type OpenForm = "message" | "evidence" | "offer" | "escalate" | "accept";
+
 /**
- * Merchant-side dispute resolutions: accept the claim (buyer wins, capture
- * refunded — confirmed, since it moves money) or settle either way via the
- * sandbox-only adjudicate endpoint.
+ * Every response a merchant can make to a dispute, from the row.
+ *
+ * The buttons mirror the API exactly: the dispute's own links say which
+ * actions it will accept (see buildDispute in lib/emulator/wire.ts), so the
+ * row offers a control only where the endpoint would answer 200 — no
+ * message on a claim, no evidence while the buyer owes the answer, no second
+ * offer while the first is outstanding. Each action reports the webhook it
+ * fired, because that delivery is what the developer's handler must survive.
  */
-export function DisputeActions({ disputeId, resolved }: Props) {
+export function DisputeActions({
+  disputeId,
+  resolved,
+  stage,
+  awaitingSeller,
+  offerPending,
+  amount,
+}: Props) {
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction();
-  const [confirmingAccept, setConfirmingAccept] = useState(false);
+  const [open, setOpen] = useState<OpenForm | null>(null);
+  const [text, setText] = useState("");
+  const [offerAmount, setOfferAmount] = useState("");
+  const [tracking, setTracking] = useState("");
 
-  /**
-   * Every resolution reports, both ways: the outcome plus the webhook it
-   * fired, since that event is what the developer's handler has to cope
-   * with. `headline` says what happened; the action supplies the event name
-   * and the payment the resolution moved money on.
-   */
   function run(headline: string, action: () => Promise<DisputeActionResult>) {
-    setConfirmingAccept(false);
+    setOpen(null);
     runAction(action, {
-      onSuccess: (result) =>
+      onSuccess: (result) => {
+        setText("");
+        setOfferAmount("");
+        setTracking("");
         toast.success(actionMessage(headline, result), {
           link: actionLink(result),
-        }),
+        });
+      },
       onError: (message) => toast.error(message),
     });
   }
@@ -46,17 +75,13 @@ export function DisputeActions({ disputeId, resolved }: Props) {
     return <span className="text-[11px] text-zinc-400">—</span>;
   }
 
-  if (confirmingAccept) {
+  if (open === "accept") {
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
         <span className="text-[11px] text-red-400">
           Accept — refunds the buyer?
         </span>
-        <Button
-          onClick={() => setConfirmingAccept(false)}
-          variant="default"
-          size="sm"
-        >
+        <Button onClick={() => setOpen(null)} variant="default" size="sm">
           Keep
         </Button>
         <Button
@@ -73,10 +98,201 @@ export function DisputeActions({ disputeId, resolved }: Props) {
     );
   }
 
+  if (open === "message" || open === "escalate") {
+    const escalating = open === "escalate";
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <label className="sr-only" htmlFor={`note-${disputeId}`}>
+          {escalating ? "Escalation note" : "Message to the buyer"}
+        </label>
+        <input
+          id={`note-${disputeId}`}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder={
+            escalating ? "Why you are escalating" : "Message to the buyer"
+          }
+          className="w-56 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
+        />
+        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+          Cancel
+        </Button>
+        <Button
+          onClick={() =>
+            escalating
+              ? run("Escalated to a PayPal claim", () =>
+                  escalateDispute(disputeId, text),
+                )
+              : run("Message sent to the buyer", () =>
+                  sendDisputeMessage(disputeId, text),
+                )
+          }
+          disabled={isPending || !text.trim()}
+          variant="default"
+          size="sm"
+        >
+          {escalating ? "Escalate" : "Send"}
+        </Button>
+      </span>
+    );
+  }
+
+  if (open === "evidence") {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <label className="sr-only" htmlFor={`tracking-${disputeId}`}>
+          Tracking number
+        </label>
+        <input
+          id={`tracking-${disputeId}`}
+          value={tracking}
+          onChange={(event) => setTracking(event.target.value)}
+          placeholder="Tracking number"
+          className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
+        />
+        <label className="sr-only" htmlFor={`evidence-note-${disputeId}`}>
+          Evidence notes
+        </label>
+        <input
+          id={`evidence-note-${disputeId}`}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Notes"
+          className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
+        />
+        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+          Cancel
+        </Button>
+        <Button
+          onClick={() =>
+            run("Proof of fulfilment filed", () =>
+              provideDisputeEvidence(disputeId, {
+                evidenceType: "PROOF_OF_FULFILLMENT",
+                notes: text,
+                carrier: "OTHER",
+                trackingNumber: tracking,
+              }),
+            )
+          }
+          disabled={isPending || !tracking.trim()}
+          variant="default"
+          size="sm"
+        >
+          File evidence
+        </Button>
+      </span>
+    );
+  }
+
+  if (open === "offer") {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <label className="sr-only" htmlFor={`offer-${disputeId}`}>
+          Offer amount
+        </label>
+        <input
+          id={`offer-${disputeId}`}
+          value={offerAmount}
+          onChange={(event) => setOfferAmount(event.target.value)}
+          placeholder={`Up to ${amount.toFixed(2)}`}
+          className="w-28 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
+        />
+        <label className="sr-only" htmlFor={`offer-note-${disputeId}`}>
+          Offer note
+        </label>
+        <input
+          id={`offer-note-${disputeId}`}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Note to the buyer"
+          className="w-40 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
+        />
+        <Button onClick={() => setOpen(null)} variant="default" size="sm">
+          Cancel
+        </Button>
+        <Button
+          onClick={() =>
+            run("Offer sent to the buyer", () =>
+              makeDisputeOffer(disputeId, {
+                note: text || "Partial refund offered",
+                offerType: "REFUND",
+                amount: offerAmount,
+              }),
+            )
+          }
+          disabled={isPending || !offerAmount.trim()}
+          variant="default"
+          size="sm"
+        >
+          Send offer
+        </Button>
+      </span>
+    );
+  }
+
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
+      {awaitingSeller && (
+        <Button
+          onClick={() => setOpen("evidence")}
+          disabled={isPending}
+          title="Provide evidence — a proof of fulfilment with the tracking number"
+          variant="default"
+          size="sm"
+        >
+          Evidence
+        </Button>
+      )}
+      {stage === "INQUIRY" && (
+        <Button
+          onClick={() => setOpen("message")}
+          disabled={isPending}
+          title="Send the buyer a message — inquiries only"
+          variant="default"
+          size="sm"
+        >
+          Message
+        </Button>
+      )}
+      {stage === "INQUIRY" && !offerPending && (
+        <Button
+          onClick={() => setOpen("offer")}
+          disabled={isPending}
+          title="Offer the buyer a refund to settle the inquiry"
+          variant="default"
+          size="sm"
+        >
+          Offer
+        </Button>
+      )}
+      {offerPending && (
+        <Button
+          onClick={() =>
+            run("Offer accepted, buyer refunded", () =>
+              acceptDisputeOffer(disputeId),
+            )
+          }
+          disabled={isPending}
+          title="Accept the offer as the buyer (simulated) — PayPal refunds the offered amount"
+          variant="default"
+          size="sm"
+        >
+          Buyer accepts offer
+        </Button>
+      )}
+      {stage === "INQUIRY" && (
+        <Button
+          onClick={() => setOpen("escalate")}
+          disabled={isPending}
+          title="Escalate the inquiry to a PayPal claim"
+          variant="default"
+          size="sm"
+        >
+          Escalate
+        </Button>
+      )}
       <Button
-        onClick={() => setConfirmingAccept(true)}
+        onClick={() => setOpen("accept")}
         disabled={isPending}
         title="Accept liability — resolves in the buyer's favour and refunds the capture"
         variant="danger"

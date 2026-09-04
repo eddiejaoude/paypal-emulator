@@ -23,6 +23,9 @@ import {
   buildBillingCycles,
   buildCapture,
   buildDispute,
+  buildDisputeEvidence,
+  buildDisputeMessage,
+  buildDisputeOffer,
   buildEventEnvelope,
   buildOrder,
   buildPlan,
@@ -36,15 +39,17 @@ import {
   saleRefundIdFor,
   subscriptionIdForSale,
   buildSubscription,
+  buildTracker,
   buildWebhookEndpoint,
   captureIdFor,
   disputeStateFor,
-  orderIdForCapture,
   orderIdForAuthorization,
+  orderIdForCapture,
   parseRefundId,
   payerIdFor,
   paypalFee,
   refundIdFor,
+  sellerProtection,
   type Link,
 } from "@/lib/emulator/wire";
 
@@ -746,6 +751,8 @@ describe("buildDispute", () => {
       "disputed_transactions",
       "links",
       "reason",
+      // The clock PayPal puts on whichever party owes the next move.
+      "seller_response_due_date",
       "status",
       "update_time",
     ]);
@@ -756,6 +763,11 @@ describe("buildDispute", () => {
         buyer: { email: "buyer@example.com" },
       },
     ]);
+    // Ten days from the last update, per PayPal's response window.
+    expect(
+      Date.parse(String(dispute.seller_response_due_date)) - Date.parse(NOW),
+    ).toBe(10 * 24 * 60 * 60 * 1000);
+    expect(dispute.buyer_response_due_date).toBeUndefined();
   });
 
   it("derives dispute_state from the status", () => {
@@ -770,6 +782,188 @@ describe("buildDispute", () => {
     expect(dispute.dispute_state).toBe("REQUIRED_ACTION");
   });
 
+  it("offers exactly the actions the stage and status allow", () => {
+    // An inquiry awaiting the merchant: every response is open to them.
+    expect(rels(dispute)).toEqual([
+      "self",
+      "accept-claim",
+      "provide-evidence",
+      "send-message",
+      "make-offer",
+      "escalate",
+    ]);
+
+    // Once the merchant has answered, the ball is the buyer's: no evidence
+    // link, because PayPal only accepts evidence while it is the
+    // merchant's turn.
+    const waitingOnBuyer = pin(
+      "dispute-waiting-buyer",
+      buildDispute({
+        id: "PP-D-003",
+        transactionId: "CAP-DSP003",
+        reason: "OTHER",
+        status: "WAITING_FOR_BUYER_RESPONSE",
+        lifeCycleStage: "INQUIRY",
+        amount: 5,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createTime: NOW,
+      }),
+    );
+    expect(rels(waitingOnBuyer)).toEqual([
+      "self",
+      "accept-claim",
+      "send-message",
+      "make-offer",
+      "escalate",
+    ]);
+    expect(waitingOnBuyer.buyer_response_due_date).toBe(
+      new Date(Date.parse(NOW) + 10 * 24 * 60 * 60 * 1000).toISOString(),
+    );
+
+    // An escalated claim: messages and offers are inquiry-only, so a
+    // CHARGEBACK offers evidence and concession alone.
+    const claim = pin(
+      "dispute-chargeback",
+      buildDispute({
+        id: "PP-D-004",
+        transactionId: "CAP-DSP004",
+        reason: "OTHER",
+        status: "WAITING_FOR_SELLER_RESPONSE",
+        lifeCycleStage: "CHARGEBACK",
+        amount: 5,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createTime: NOW,
+      }),
+    );
+    expect(rels(claim)).toEqual(["self", "accept-claim", "provide-evidence"]);
+
+    // An outstanding offer swaps make-offer for the buyer's accept-offer.
+    const offered = pin(
+      "dispute-offered",
+      buildDispute({
+        id: "PP-D-005",
+        transactionId: "CAP-DSP005",
+        reason: "OTHER",
+        status: "WAITING_FOR_BUYER_RESPONSE",
+        lifeCycleStage: "INQUIRY",
+        amount: 5,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createTime: NOW,
+        offerPending: true,
+      }),
+    );
+    expect(rels(offered)).toEqual([
+      "self",
+      "accept-claim",
+      "send-message",
+      "escalate",
+      "accept-offer",
+    ]);
+  });
+
+  it("carries the history it has, and nothing it hasn't", () => {
+    expect(dispute.messages).toBeUndefined();
+    expect(dispute.evidences).toBeUndefined();
+    expect(dispute.offer).toBeUndefined();
+
+    const answered = pin(
+      "dispute-answered",
+      buildDispute({
+        id: "PP-D-006",
+        transactionId: "CAP-DSP006",
+        reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+        status: "WAITING_FOR_BUYER_RESPONSE",
+        lifeCycleStage: "INQUIRY",
+        amount: 40,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createTime: NOW,
+        messages: [
+          buildDisputeMessage({
+            postedBy: "SELLER",
+            content: "Shipped on Monday.",
+            timePosted: NOW,
+            documents: [{ name: "note.pdf", size: 1024 }],
+          }),
+        ],
+        evidences: [
+          buildDisputeEvidence({
+            evidenceType: "PROOF_OF_FULFILLMENT",
+            source: "SUBMITTED_BY_SELLER",
+            date: NOW,
+            lifeCycleStage: "INQUIRY",
+            notes: "Tracking attached",
+            trackingInfo: [
+              { carrierName: "FEDEX", trackingNumber: "443844607820" },
+            ],
+            documents: [{ name: "label.pdf", size: 2048 }],
+          }),
+        ],
+        offer: buildDisputeOffer({
+          buyerRequestedAmount: 40,
+          currency: "USD",
+          sellerOfferedAmount: 25,
+          offerType: "REFUND",
+          history: [
+            {
+              offerTime: NOW,
+              actor: "SELLER",
+              eventType: "PROPOSED",
+              offerType: "REFUND",
+              amount: 25,
+              currency: "USD",
+              notes: "Partial refund offered",
+              lifeCycleStage: "INQUIRY",
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(answered.messages).toEqual([
+      {
+        posted_by: "SELLER",
+        time_posted: NOW,
+        content: "Shipped on Monday.",
+        documents: [{ name: "note.pdf", size: "1024" }],
+      },
+    ]);
+    expect(answered.evidences).toEqual([
+      {
+        evidence_type: "PROOF_OF_FULFILLMENT",
+        evidence_info: {
+          tracking_info: [
+            { carrier_name: "FEDEX", tracking_number: "443844607820" },
+          ],
+        },
+        documents: [{ name: "label.pdf", size: "2048" }],
+        notes: "Tracking attached",
+        source: "SUBMITTED_BY_SELLER",
+        date: NOW,
+        dispute_life_cycle_stage: "INQUIRY",
+      },
+    ]);
+    expect(answered.offer).toEqual({
+      buyer_requested_amount: { currency_code: "USD", value: "40.00" },
+      seller_offered_amount: { currency_code: "USD", value: "25.00" },
+      offer_type: "REFUND",
+      history: [
+        {
+          offer_time: NOW,
+          actor: "SELLER",
+          event_type: "PROPOSED",
+          offer_type: "REFUND",
+          offer_amount: { currency_code: "USD", value: "25.00" },
+          notes: "Partial refund offered",
+          dispute_life_cycle_stage: "INQUIRY",
+        },
+      ],
+    });
+  });
+
   it("adds the outcome only once the dispute is settled", () => {
     expect(dispute.dispute_outcome).toBeUndefined();
     const settled = pin(
@@ -781,6 +975,7 @@ describe("buildDispute", () => {
         status: "RESOLVED",
         lifeCycleStage: "CHARGEBACK",
         outcome: "RESOLVED_BUYER_FAVOUR",
+        refundedAmount: 5,
         amount: 5,
         currency: "USD",
         customer: "buyer@example.com",
@@ -789,7 +984,10 @@ describe("buildDispute", () => {
     );
     expect(settled.dispute_outcome).toEqual({
       outcome_code: "RESOLVED_BUYER_FAVOUR",
+      amount_refunded: { currency_code: "USD", value: "5.00" },
     });
+    // Resolution is terminal: a re-read is the only thing left to do.
+    expect(rels(settled)).toEqual(["self"]);
   });
 });
 
@@ -852,6 +1050,76 @@ describe("buildEventEnvelope", () => {
   });
 });
 
+// ─── Shipment tracker ────────────────────────────────────────────────────────
+
+describe("buildTracker", () => {
+  it("carries PayPal's tracker fields and links to the order and itself", () => {
+    const tracker = pin(
+      "tracker",
+      buildTracker({
+        id: "CAP-TRK001-443844607820",
+        orderId: "ORD-TRK001",
+        status: "SHIPPED",
+        items: [{ name: "T-Shirt", sku: "sku02", quantity: "1" }],
+        createTime: NOW,
+      }),
+    );
+    expect(Object.keys(tracker).sort()).toEqual([
+      "create_time",
+      "id",
+      "items",
+      "links",
+      "status",
+      "update_time",
+    ]);
+    // `up` to the order, `edit` to the tracker's own PATCH — PayPal's pair.
+    expect(rels(tracker)).toEqual(["up", "edit"]);
+    expect(links(tracker)[1]).toEqual({
+      href: `${BASE}/v2/checkout/orders/ORD-TRK001/trackers/CAP-TRK001-443844607820`,
+      rel: "edit",
+      method: "PATCH",
+    });
+  });
+});
+
+// ─── Seller protection ───────────────────────────────────────────────────────
+
+describe("sellerProtection", () => {
+  it("covers Item Not Received only once the shipment is tracked", () => {
+    // PayPal's Seller Protection needs proof of shipment or delivery for an
+    // Item Not Received claim; an Unauthorized Transaction claim is covered
+    // by a partially-eligible payment too.
+    expect(sellerProtection(false)).toEqual({
+      status: "PARTIALLY_ELIGIBLE",
+      dispute_categories: ["UNAUTHORIZED_TRANSACTION"],
+    });
+    expect(sellerProtection(true)).toEqual({
+      status: "ELIGIBLE",
+      dispute_categories: ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"],
+    });
+
+    const untracked = buildCapture({
+      captureId: "CAP-SP001",
+      orderId: "ORD-SP001",
+      status: "COMPLETED",
+      amount: 10,
+      currency: "USD",
+      createTime: NOW,
+    });
+    const shipped = buildCapture({
+      captureId: "CAP-SP002",
+      orderId: "ORD-SP002",
+      status: "COMPLETED",
+      amount: 10,
+      currency: "USD",
+      hasShipment: true,
+      createTime: NOW,
+    });
+    expect(untracked.seller_protection).toEqual(sellerProtection(false));
+    expect(shipped.seller_protection).toEqual(sellerProtection(true));
+  });
+});
+
 // ─── The link rule ───────────────────────────────────────────────────────────
 
 /**
@@ -874,6 +1142,8 @@ const SERVED = [
   /^\/v1\/billing\/plans\/[^/]+$/,
   /^\/v1\/catalogs\/products\/[^/]+$/,
   /^\/v1\/customer\/disputes\/[^/]+$/,
+  /^\/v1\/customer\/disputes\/[^/]+\/(accept-claim|provide-evidence|send-message|make-offer|accept-offer|escalate)$/,
+  /^\/v2\/checkout\/orders\/[^/]+\/trackers\/[^/]+$/,
   /^\/v1\/notifications\/webhooks-events\/[^/]+$/,
   /^\/v1\/notifications\/webhooks-events\/[^/]+\/resend$/,
 ];

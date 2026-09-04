@@ -5,6 +5,11 @@ import { getDb } from "./db";
 import { parseEnum } from "./row-parse";
 import type {
   Dispute,
+  DisputeActivity,
+  DisputeActor,
+  DisputeDocument,
+  DisputeOfferEvent,
+  DisputeOfferType,
   DisputeOutcome,
   DisputeReason,
   DisputeStage,
@@ -58,6 +63,8 @@ function rowToDispute(row: Row): Dispute {
     outcome: outcome
       ? parseEnum(outcome, DISPUTE_OUTCOMES, "RESOLVED_SELLER_FAVOUR")
       : undefined,
+    refundedAmount:
+      row.refunded_amount == null ? undefined : Number(row.refunded_amount),
     amount: Number(row.amount),
     currency: String(row.currency),
     customer: String(row.customer),
@@ -67,14 +74,14 @@ function rowToDispute(row: Row): Dispute {
 }
 
 const COLUMNS =
-  "id, transaction_id, order_id, reason, status, life_cycle_stage, outcome, amount, currency, customer, created_at, updated_at";
+  "id, transaction_id, order_id, reason, status, life_cycle_stage, outcome, refunded_amount, amount, currency, customer, created_at, updated_at";
 
 export async function insertDispute(dispute: Dispute): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO disputes
             (${COLUMNS})
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       dispute.id,
       dispute.transactionId,
@@ -83,6 +90,7 @@ export async function insertDispute(dispute: Dispute): Promise<void> {
       dispute.status,
       dispute.lifeCycleStage,
       dispute.outcome ?? null,
+      dispute.refundedAmount ?? null,
       dispute.amount,
       dispute.currency,
       dispute.customer,
@@ -138,34 +146,221 @@ export async function getDisputeById(id: string): Promise<Dispute | null> {
   return row ? rowToDispute(row) : null;
 }
 
-/** Resolve or advance a dispute. */
+/**
+ * Advance a dispute: any of status, stage and outcome, whichever the
+ * transition changes. A transition that only moves the lifecycle stage (an
+ * escalation) leaves the status alone, and vice versa — COALESCE keeps the
+ * stored value for every field the caller omits.
+ */
 export async function updateDispute(
   id: string,
   changes: {
-    status: DisputeStatus;
+    status?: DisputeStatus;
     lifeCycleStage?: DisputeStage;
     outcome?: DisputeOutcome;
+    refundedAmount?: number;
   },
 ): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `UPDATE disputes
-          SET status = ?,
+          SET status           = COALESCE(?, status),
               life_cycle_stage = COALESCE(?, life_cycle_stage),
-              outcome = COALESCE(?, outcome),
-              updated_at = ?
+              outcome          = COALESCE(?, outcome),
+              refunded_amount  = COALESCE(?, refunded_amount),
+              updated_at       = ?
           WHERE id = ?`,
     args: [
-      changes.status,
+      changes.status ?? null,
       changes.lifeCycleStage ?? null,
       changes.outcome ?? null,
+      changes.refundedAmount ?? null,
       new Date().toISOString(),
       id,
     ],
   });
 }
 
+// ─── Dispute history: messages, evidence, offers ─────────────────────────────
+//
+// Append-only. The wire dispute reads the whole history every time it is
+// built (`messages`, `evidences`, `offer.history`), so these rows are the
+// dispute's detail and the `disputes` row is only its current state.
+
+const ACTIVITY_ACTORS: readonly DisputeActor[] = ["BUYER", "SELLER"];
+const ACTIVITY_KINDS = ["MESSAGE", "EVIDENCE", "OFFER"] as const;
+const OFFER_EVENTS: readonly DisputeOfferEvent[] = [
+  "PROPOSED",
+  "ACCEPTED",
+  "DENIED",
+];
+const OFFER_TYPES: readonly DisputeOfferType[] = [
+  "REFUND",
+  "REFUND_WITH_RETURN",
+  "REFUND_WITH_REPLACEMENT",
+  "REPLACEMENT_WITHOUT_REFUND",
+];
+
+/** Append one history entry. `at` is the caller's timestamp, not now(). */
+export async function addDisputeActivity(
+  disputeId: string,
+  activity: DisputeActivity,
+): Promise<void> {
+  const db = await getDb();
+  const { kind, actor, stage, at, ...payload } = activity;
+  await db.execute({
+    sql: `INSERT INTO dispute_activity
+            (id, dispute_id, kind, actor, stage, created_at, payload)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      // Ordered by time, unique per entry: two messages posted in the same
+      // millisecond still land as two rows.
+      `${disputeId}-${at}-${Math.random().toString(36).slice(2, 8)}`,
+      disputeId,
+      kind,
+      actor,
+      stage,
+      at,
+      JSON.stringify(payload),
+    ],
+  });
+}
+
+function rowToActivity(row: Row): DisputeActivity {
+  const kind = parseEnum(row.kind, ACTIVITY_KINDS, "MESSAGE");
+  const base = {
+    actor: parseEnum(row.actor, ACTIVITY_ACTORS, "SELLER"),
+    stage: parseEnum(row.stage, DISPUTE_STAGES, "INQUIRY"),
+    at: String(row.created_at),
+  };
+  const payload = parsePayload(row.payload);
+
+  if (kind === "EVIDENCE") {
+    return {
+      ...base,
+      kind: "EVIDENCE",
+      evidenceType: String(payload.evidenceType ?? "OTHER"),
+      ...(typeof payload.notes === "string" ? { notes: payload.notes } : {}),
+      trackingInfo: trackingInfoFrom(payload.trackingInfo),
+      refundIds: Array.isArray(payload.refundIds)
+        ? payload.refundIds.map(String)
+        : [],
+      documents: documentsFrom(payload.documents),
+    };
+  }
+  if (kind === "OFFER") {
+    return {
+      ...base,
+      kind: "OFFER",
+      eventType: parseEnum(payload.eventType, OFFER_EVENTS, "PROPOSED"),
+      offerType: parseEnum(payload.offerType, OFFER_TYPES, "REFUND"),
+      ...(payload.amount == null ? {} : { amount: Number(payload.amount) }),
+      currency: String(payload.currency ?? "USD"),
+      ...(typeof payload.note === "string" ? { note: payload.note } : {}),
+    };
+  }
+  return {
+    ...base,
+    kind: "MESSAGE",
+    content: String(payload.content ?? ""),
+    documents: documentsFrom(payload.documents),
+  };
+}
+
+/** A stored payload column as an object — `{}` when it is not one. */
+function parsePayload(value: unknown): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(String(value ?? "{}"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The `evidence_info.tracking_info` entries a stored payload carries. */
+function trackingInfoFrom(
+  value: unknown,
+): Array<{ carrierName: string; trackingNumber: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const info: Record<string, unknown> = entry;
+    return typeof info.carrierName === "string" &&
+      typeof info.trackingNumber === "string"
+      ? [{ carrierName: info.carrierName, trackingNumber: info.trackingNumber }]
+      : [];
+  });
+}
+
+function documentsFrom(value: unknown): DisputeDocument[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const doc: Record<string, unknown> = entry;
+    if (typeof doc.name !== "string") return [];
+    return [
+      {
+        name: doc.name,
+        size: Number(doc.size ?? 0),
+        ...(typeof doc.contentType === "string"
+          ? { contentType: doc.contentType }
+          : {}),
+      },
+    ];
+  });
+}
+
+/** One dispute's history, oldest first (uses idx_da_dispute). */
+export async function getDisputeActivity(
+  disputeId: string,
+): Promise<DisputeActivity[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT kind, actor, stage, created_at, payload
+            FROM dispute_activity
+           WHERE dispute_id = ?
+           ORDER BY created_at ASC, id ASC`,
+    args: [disputeId],
+  });
+  return result.rows.map(rowToActivity);
+}
+
+/**
+ * Which disputes have an offer still awaiting the buyer's answer.
+ *
+ * One query for the whole page: the Disputes table has to know which rows
+ * may still be offered on (and which can be accepted on the buyer's behalf),
+ * and asking per row would be a query per dispute. `true` means pending;
+ * a dispute absent from the record has no outstanding offer.
+ */
+export async function getPendingOfferDisputes(): Promise<Record<string, true>> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT dispute_id, payload FROM dispute_activity
+       WHERE kind = 'OFFER'
+       ORDER BY created_at ASC, id ASC`,
+  );
+  // Last offer event per dispute wins — PROPOSED means unanswered.
+  const latest: Record<string, string> = {};
+  for (const row of result.rows) {
+    latest[String(row.dispute_id)] = String(
+      parsePayload(row.payload).eventType ?? "",
+    );
+  }
+  const pending: Record<string, true> = {};
+  for (const [disputeId, event] of Object.entries(latest)) {
+    if (event === "PROPOSED") pending[disputeId] = true;
+  }
+  return pending;
+}
+
+/** Wipe every dispute AND its history — the two are one record. */
 export async function clearDisputes(): Promise<void> {
   const db = await getDb();
-  await db.execute(`DELETE FROM disputes`);
+  await db.batch(
+    [`DELETE FROM disputes`, `DELETE FROM dispute_activity`],
+    "write",
+  );
 }

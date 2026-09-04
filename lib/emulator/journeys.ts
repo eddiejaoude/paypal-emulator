@@ -241,6 +241,95 @@ async function purchaseDispute(log: StepLogger): Promise<void> {
   log("Dispute resolved buyer-favour", "CUSTOMER.DISPUTE.RESOLVED");
 }
 
+/**
+ * The dispute a merchant WINS: tracking added before anything went wrong,
+ * a message, proof of fulfilment, and a seller-favour settlement. This is
+ * the path the accept-claim journey never shows — the one where the
+ * evidence exists because the shipment was tracked.
+ */
+async function inquiryEvidenceResolved(log: StepLogger): Promise<void> {
+  const order = await approvedOrder(
+    "64.00",
+    "CAPTURE",
+    "journey.buyer@email.com",
+  );
+  await captureOrder(order);
+  log("Order captured", `${order.id} · $64.00`);
+
+  const captureId = captureIdFor(order.id);
+  const tracked = await handleEmulatorRequest(
+    "POST",
+    ["v2", "checkout", "orders", order.id, "track"],
+    {
+      capture_id: captureId,
+      tracking_number: "443844607820",
+      carrier: "FEDEX",
+    },
+  );
+  if (tracked.status !== 201) throw new Error("Journey: track failed");
+  log(
+    "Shipment tracked — seller protection now ELIGIBLE",
+    "443844607820 · FEDEX",
+  );
+
+  const dispute = await openDisputeForOrder(
+    { ...order, status: "COMPLETED" },
+    "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+  );
+  log("Buyer opens an inquiry", `${dispute.id} · CUSTOMER.DISPUTE.CREATED`);
+
+  const message = await handleEmulatorRequest(
+    "POST",
+    ["v1", "customer", "disputes", dispute.id, "send-message"],
+    { message: "FedEx shows this delivered and signed for." },
+  );
+  if (message.status !== 200) throw new Error("Journey: send-message failed");
+  log("Message sent to the buyer", "CUSTOMER.DISPUTE.UPDATED");
+
+  // Evidence needs the merchant's turn, so escalate first: the claim comes
+  // back to the seller, which is where proof of fulfilment belongs.
+  const escalated = await handleEmulatorRequest(
+    "POST",
+    ["v1", "customer", "disputes", dispute.id, "escalate"],
+    { note: "The buyer has not responded; sending this to PayPal." },
+  );
+  if (escalated.status !== 200) throw new Error("Journey: escalate failed");
+  log("Escalated to a claim", "CHARGEBACK · CUSTOMER.DISPUTE.UPDATED");
+
+  const evidence = await handleEmulatorRequest(
+    "POST",
+    ["v1", "customer", "disputes", dispute.id, "provide-evidence"],
+    {
+      evidences: [
+        {
+          evidence_type: "PROOF_OF_FULFILLMENT",
+          evidence_info: {
+            tracking_info: [
+              { carrier_name: "FEDEX", tracking_number: "443844607820" },
+            ],
+          },
+          notes: "Delivered and signed for.",
+        },
+      ],
+    },
+  );
+  if (evidence.status !== 200) {
+    throw new Error("Journey: provide-evidence failed");
+  }
+  log("Proof of fulfilment filed", "UNDER_REVIEW · PayPal is deciding");
+
+  const settled = await handleEmulatorRequest(
+    "POST",
+    ["v1", "customer", "disputes", dispute.id, "adjudicate"],
+    { adjudication_outcome: "SELLER_FAVOR" },
+  );
+  if (settled.status !== 200) throw new Error("Journey: adjudicate failed");
+  log(
+    "Resolved in your favour — no refund",
+    "CUSTOMER.DISPUTE.RESOLVED · RESOLVED_SELLER_FAVOUR",
+  );
+}
+
 async function authorizationOutcomes(log: StepLogger): Promise<void> {
   const buyer = "journey.buyer@email.com";
 
@@ -333,6 +422,7 @@ const RUNNERS: Record<string, (log: StepLogger) => Promise<void>> = {
   "subscriber-lifecycle": subscriberLifecycle,
   "purchase-refund": purchaseRefund,
   "purchase-dispute": purchaseDispute,
+  "inquiry-evidence-resolved": inquiryEvidenceResolved,
   "authorization-outcomes": authorizationOutcomes,
   "failure-recovery": failureRecovery,
 };

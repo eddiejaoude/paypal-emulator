@@ -446,6 +446,10 @@ export async function ensureSchema(db: Client): Promise<void> {
         amount           REAL NOT NULL DEFAULT 0,
         currency         TEXT NOT NULL DEFAULT 'USD',
         customer         TEXT NOT NULL DEFAULT '',
+        -- What a resolution refunded (dispute_outcome.amount_refunded).
+        -- NULL until the dispute resolves, and on a seller-favour outcome,
+        -- where no money moves.
+        refunded_amount  REAL,
         created_at       TEXT NOT NULL,
         updated_at       TEXT NOT NULL
       )`,
@@ -478,6 +482,42 @@ export async function ensureSchema(db: Client): Promise<void> {
         kind        TEXT NOT NULL DEFAULT 'sync'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_sr_started_at ON sync_runs (started_at DESC)`,
+
+      // A dispute's history: the messages, the evidence and the offer
+      // events, append-only and read in order. One table rather than three
+      // because the three share a shape (actor, time, lifecycle stage,
+      // payload) and are always read together — a dispute response carries
+      // `messages`, `evidences` and `offer.history` in one body.
+      // `payload` is the kind-specific JSON (lib/dispute-store.ts).
+      `CREATE TABLE IF NOT EXISTS dispute_activity (
+        id          TEXT PRIMARY KEY,
+        dispute_id  TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        actor       TEXT NOT NULL,
+        stage       TEXT NOT NULL DEFAULT 'INQUIRY',
+        created_at  TEXT NOT NULL,
+        payload     TEXT NOT NULL DEFAULT '{}'
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_da_dispute ON dispute_activity (dispute_id, created_at)`,
+
+      // Shipment trackers added to captured orders. PayPal's idempotency for
+      // POST /v2/checkout/orders/{id}/track is the capture_id +
+      // tracking_number pair, and the tracker id it mints is exactly that
+      // pair — so the pair IS the primary key here.
+      `CREATE TABLE IF NOT EXISTS order_trackers (
+        id                 TEXT PRIMARY KEY,
+        order_id           TEXT NOT NULL,
+        capture_id         TEXT NOT NULL,
+        tracking_number    TEXT NOT NULL,
+        carrier            TEXT NOT NULL,
+        carrier_name_other TEXT,
+        status             TEXT NOT NULL DEFAULT 'SHIPPED',
+        notify_payer       INTEGER NOT NULL DEFAULT 0,
+        items              TEXT NOT NULL DEFAULT '[]',
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_ot_order ON order_trackers (order_id)`,
     ],
     "write",
   );
@@ -499,6 +539,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   await addColumn(
     `ALTER TABLE sync_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'sync'`,
   );
+  await addColumn(`ALTER TABLE disputes ADD COLUMN refunded_amount REAL`);
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification TEXT NOT NULL DEFAULT 'unverified'`,
   );

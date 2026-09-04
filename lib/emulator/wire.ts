@@ -345,15 +345,35 @@ export function parseRefundId(refundId: string): {
 // ─── Payments v2: capture, authorization, refund ─────────────────────────────
 
 /**
- * PayPal's seller-protection block. The emulator's captures are PayPal-wallet
- * payments, which are protection-eligible, and the two dispute categories are
- * the ones PayPal's own capture samples list.
- * https://developer.paypal.com/docs/api/payments/v2/#captures_get
+ * PayPal's seller-protection block, and what a shipment does to it.
+ *
+ * The emulator's captures are PayPal-wallet payments, so they are covered —
+ * but not equally for both claim types. PayPal's Seller Protection program
+ * requires the payment to be marked "eligible" or "partially eligible" for
+ * an Unauthorized Transaction claim, and "eligible" for an Item Not
+ * Received claim, which additionally requires proof of shipment or
+ * delivery. So a capture with no tracker covers UNAUTHORIZED_TRANSACTION
+ * only, and adding tracking (POST /v2/checkout/orders/{id}/track) is what
+ * earns ELIGIBLE and Item Not Received cover — the whole point of putting a
+ * tracking number on a shipment before a dispute arrives.
+ *
+ * https://www.paypal.com/us/legalhub/paypal/seller-protection
+ * https://developer.paypal.com/docs/api/payments/v2/#definition-seller_protection
  */
-const SELLER_PROTECTION = {
-  status: "ELIGIBLE",
-  dispute_categories: ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"],
-};
+export function sellerProtection(hasShipment: boolean): {
+  status: string;
+  dispute_categories: string[];
+} {
+  return hasShipment
+    ? {
+        status: "ELIGIBLE",
+        dispute_categories: ["ITEM_NOT_RECEIVED", "UNAUTHORIZED_TRANSACTION"],
+      }
+    : {
+        status: "PARTIALLY_ELIGIBLE",
+        dispute_categories: ["UNAUTHORIZED_TRANSACTION"],
+      };
+}
 
 /**
  * PayPal's capture statuses. A refund does not remove the capture; it moves
@@ -378,6 +398,12 @@ export interface CaptureInput {
   /** PENDING only — PayPal's reason code (the emulator simulates ECHECK). */
   statusReason?: string;
   finalCapture?: boolean;
+  /**
+   * True when the capture has a shipment tracker, which is what moves
+   * seller protection to ELIGIBLE — see sellerProtection above. Defaults
+   * false: nothing has been shipped at the moment a capture is created.
+   */
+  hasShipment?: boolean;
   createTime: string;
   updateTime?: string;
 }
@@ -401,6 +427,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
     currency,
     statusReason,
     finalCapture = true,
+    hasShipment = false,
     createTime,
     updateTime = createTime,
   } = input;
@@ -437,7 +464,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
     ...(statusReason ? { status_details: { reason: statusReason } } : {}),
     amount: money(amount, currency),
     final_capture: finalCapture,
-    seller_protection: SELLER_PROTECTION,
+    seller_protection: sellerProtection(hasShipment),
     // PENDING money has not settled, so no receivable exists yet.
     ...(status === "PENDING"
       ? {}
@@ -517,7 +544,9 @@ export function buildAuthorization(
     id: authorizationId,
     status,
     amount: money(amount, currency),
-    seller_protection: SELLER_PROTECTION,
+    // Nothing has shipped against an authorization — no money has even
+    // moved yet — so Item Not Received cover is not in play.
+    seller_protection: sellerProtection(false),
     ...(namesOrder
       ? { supplementary_data: { related_ids: { order_id: orderId } } }
       : {}),
@@ -629,6 +658,11 @@ export interface OrderInput {
     invoice_id?: string;
     soft_descriptor?: string;
   };
+  /**
+   * The purchase unit's shipment trackers, as `POST …/track` returns them
+   * and a later order read repeats. Built by buildTracker below.
+   */
+  trackers?: Array<Record<string, unknown>>;
 }
 
 /**
@@ -660,6 +694,7 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
     captures,
     authorizations,
     unit,
+    trackers,
   } = input;
   const href = `${getMockPublicUrl()}/v2/checkout/orders/${id}`;
 
@@ -706,7 +741,17 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
           ? { soft_descriptor: unit.soft_descriptor }
           : {}),
         ...(unit?.items?.length ? { items: unit.items } : {}),
-        ...(unit?.shipping ? { shipping: unit.shipping } : {}),
+        // PayPal nests trackers under the unit's shipping detail, which is
+        // where an integration reading the order back looks for them —
+        // alongside whatever address a PATCH put there.
+        ...(unit?.shipping || trackers?.length
+          ? {
+              shipping: {
+                ...unit?.shipping,
+                ...(trackers?.length ? { trackers } : {}),
+              },
+            }
+          : {}),
         ...(Object.keys(payments).length ? { payments } : {}),
       },
     ],
@@ -714,6 +759,51 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
     ...(createTime ? { create_time: createTime } : {}),
     ...(updateTime ? { update_time: updateTime } : {}),
     links,
+  };
+}
+
+// ─── Orders v2: shipment tracking ────────────────────────────────────────────
+
+export interface TrackerInput {
+  /** `<capture_id>-<tracking_number>` — PayPal's own tracker id format. */
+  id: string;
+  /** The order the tracker hangs off, for the `up` and `edit` links. */
+  orderId: string;
+  status: "SHIPPED" | "CANCELLED";
+  items?: Array<Record<string, unknown>>;
+  createTime: string;
+  updateTime?: string;
+}
+
+/**
+ * One tracker inside `purchase_units[].shipping.trackers[]` — the object
+ * `POST /v2/checkout/orders/{id}/track` answers with.
+ *
+ * Field set and link pair (`up` to the order, `edit` to the tracker's own
+ * PATCH) come from PayPal's own response sample:
+ * https://developer.paypal.com/docs/api/orders/v2/#orders_track
+ */
+export function buildTracker(input: TrackerInput): Record<string, unknown> {
+  const {
+    id,
+    orderId,
+    status,
+    items,
+    createTime,
+    updateTime = createTime,
+  } = input;
+  const orderHref = `${getMockPublicUrl()}/v2/checkout/orders/${orderId}`;
+
+  return {
+    id,
+    status,
+    ...(items?.length ? { items } : {}),
+    create_time: createTime,
+    update_time: updateTime,
+    links: [
+      selfLink(orderHref, "up", "GET"),
+      selfLink(`${orderHref}/trackers/${id}`, "edit", "PATCH"),
+    ],
   };
 }
 
@@ -1226,6 +1316,174 @@ export function disputeStateFor(status: string): string {
   }
 }
 
+/**
+ * How long PayPal gives a party to answer: 10 days for the merchant to
+ * respond to an inquiry or a claim, and the same window for the buyer to
+ * answer the merchant's message, evidence or offer. PayPal stamps the
+ * deadline on whichever side must move — `seller_response_due_date` or
+ * `buyer_response_due_date` — which is the clock an integration surfaces.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-dispute
+ */
+export const DISPUTE_RESPONSE_DAYS = 10;
+
+export function disputeResponseDueDate(from: string): string {
+  return new Date(
+    Date.parse(from) + DISPUTE_RESPONSE_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
+}
+
+export interface DisputeMessageInput {
+  postedBy: "BUYER" | "SELLER";
+  content: string;
+  timePosted: string;
+  documents?: Array<{ name: string; size: number; contentType?: string }>;
+}
+
+/**
+ * One entry of a dispute's `messages[]`.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-message
+ */
+export function buildDisputeMessage(
+  input: DisputeMessageInput,
+): Record<string, unknown> {
+  const { postedBy, content, timePosted, documents } = input;
+  return {
+    posted_by: postedBy,
+    time_posted: timePosted,
+    content,
+    ...(documents?.length ? { documents: documents.map(documentWire) } : {}),
+  };
+}
+
+/**
+ * A document attached to evidence or a message. PayPal returns the file's
+ * name and size; Studio stores exactly that and never the bytes.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-document
+ */
+function documentWire(doc: {
+  name: string;
+  size: number;
+  contentType?: string;
+}): Record<string, unknown> {
+  return { name: doc.name, size: String(doc.size) };
+}
+
+export interface DisputeEvidenceInput {
+  evidenceType: string;
+  source: "SUBMITTED_BY_BUYER" | "SUBMITTED_BY_SELLER";
+  date: string;
+  lifeCycleStage: string;
+  notes?: string;
+  trackingInfo?: Array<{ carrierName: string; trackingNumber: string }>;
+  refundIds?: string[];
+  documents?: Array<{ name: string; size: number; contentType?: string }>;
+}
+
+/**
+ * One entry of a dispute's `evidences[]`. `evidence_info` carries the
+ * tracking numbers of a proof of fulfilment and the refund ids of a proof
+ * of refund — the two evidence types PayPal documents structured info for.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-evidence
+ */
+export function buildDisputeEvidence(
+  input: DisputeEvidenceInput,
+): Record<string, unknown> {
+  const {
+    evidenceType,
+    source,
+    date,
+    lifeCycleStage,
+    notes,
+    trackingInfo,
+    refundIds,
+    documents,
+  } = input;
+
+  const evidenceInfo = {
+    ...(trackingInfo?.length
+      ? {
+          tracking_info: trackingInfo.map((t) => ({
+            carrier_name: t.carrierName,
+            tracking_number: t.trackingNumber,
+          })),
+        }
+      : {}),
+    ...(refundIds?.length
+      ? { refund_ids: refundIds.map((refundId) => ({ refund_id: refundId })) }
+      : {}),
+  };
+
+  return {
+    evidence_type: evidenceType,
+    ...(Object.keys(evidenceInfo).length
+      ? { evidence_info: evidenceInfo }
+      : {}),
+    ...(documents?.length ? { documents: documents.map(documentWire) } : {}),
+    ...(notes ? { notes } : {}),
+    source,
+    date,
+    dispute_life_cycle_stage: lifeCycleStage,
+  };
+}
+
+export interface DisputeOfferHistoryInput {
+  offerTime: string;
+  actor: "BUYER" | "SELLER";
+  eventType: "PROPOSED" | "ACCEPTED" | "DENIED";
+  offerType: string;
+  amount?: number;
+  currency: string;
+  notes?: string;
+  lifeCycleStage: string;
+}
+
+export interface DisputeOfferInput {
+  /** What the buyer asked for — the disputed amount. */
+  buyerRequestedAmount: number;
+  currency: string;
+  /** What the merchant offered, when an offer has been made. */
+  sellerOfferedAmount?: number;
+  offerType: string;
+  history: DisputeOfferHistoryInput[];
+}
+
+/**
+ * A dispute's `offer` object: what each side wants, and every offer event so
+ * far. PayPal keeps the history rather than only the latest offer, so an
+ * integration can tell a denied offer from a fresh one.
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-offer
+ */
+export function buildDisputeOffer(
+  input: DisputeOfferInput,
+): Record<string, unknown> {
+  const {
+    buyerRequestedAmount,
+    currency,
+    sellerOfferedAmount,
+    offerType,
+    history,
+  } = input;
+
+  return {
+    buyer_requested_amount: money(buyerRequestedAmount, currency),
+    ...(sellerOfferedAmount === undefined
+      ? {}
+      : { seller_offered_amount: money(sellerOfferedAmount, currency) }),
+    offer_type: offerType,
+    history: history.map((entry) => ({
+      offer_time: entry.offerTime,
+      actor: entry.actor,
+      event_type: entry.eventType,
+      offer_type: entry.offerType,
+      ...(entry.amount === undefined
+        ? {}
+        : { offer_amount: money(entry.amount, entry.currency) }),
+      ...(entry.notes ? { notes: entry.notes } : {}),
+      dispute_life_cycle_stage: entry.lifeCycleStage,
+    })),
+  };
+}
+
 export interface DisputeInput {
   id: string;
   /** The disputed capture. */
@@ -1234,11 +1492,59 @@ export interface DisputeInput {
   status: string;
   lifeCycleStage: string;
   outcome?: string;
+  /** dispute_outcome.amount_refunded — what a resolution actually refunded. */
+  refundedAmount?: number;
   amount: number;
   currency: string;
   customer: string;
   createTime: string;
   updateTime?: string;
+  /** The dispute's history, built by the three builders above. */
+  messages?: Array<Record<string, unknown>>;
+  evidences?: Array<Record<string, unknown>>;
+  offer?: Record<string, unknown>;
+  /**
+   * True while the merchant's offer is awaiting the buyer — the one state in
+   * which accept-offer is a call the dispute will accept, so the one state
+   * that link is offered in.
+   */
+  offerPending?: boolean;
+}
+
+/**
+ * The action links a dispute offers, which are how PayPal tells a caller
+ * what it may do next: its own reference says to USE the `send-message`,
+ * `provide-evidence` and `make-offer` links, and that a call whose link is
+ * absent is a call the dispute will refuse. So the link set is derived from
+ * the same conditions the handlers enforce, never listed unconditionally.
+ *
+ * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_get
+ */
+function disputeLinks(input: DisputeInput): Link[] {
+  const base = `${getMockPublicUrl()}/v1/customer/disputes/${input.id}`;
+  const links: Link[] = [selfLink(base)];
+  if (input.status === "RESOLVED") return links;
+
+  const inquiry = input.lifeCycleStage === "INQUIRY";
+  const action = (rel: string) => selfLink(`${base}/${rel}`, rel, "POST");
+
+  // The merchant can always concede while the case is open.
+  links.push(action("accept-claim"));
+  // Evidence is the merchant's move, and only while it is their turn.
+  if (input.status === "WAITING_FOR_SELLER_RESPONSE") {
+    links.push(action("provide-evidence"));
+  }
+  // Messages and offers are inquiry-only — in a claim the parties talk to
+  // PayPal, not to each other.
+  if (inquiry) {
+    links.push(action("send-message"));
+    if (!input.offerPending) links.push(action("make-offer"));
+    links.push(action("escalate"));
+  }
+  // The buyer's side of an outstanding offer, which Studio simulates.
+  if (input.offerPending) links.push(action("accept-offer"));
+
+  return links;
 }
 
 /**
@@ -1250,6 +1556,9 @@ export interface DisputeInput {
  * dispute, and the emulator used to add one so Studio's own event feed could
  * find a resource id. That crutch is gone; the feed reads `dispute_id`
  * (lib/event-mapping.ts), exactly as a real integration must.
+ *
+ * `messages`, `evidences` and `offer` appear once the dispute has any, like
+ * production: an inquiry nobody has answered carries none of them.
  */
 export function buildDispute(input: DisputeInput): Record<string, unknown> {
   const {
@@ -1259,12 +1568,20 @@ export function buildDispute(input: DisputeInput): Record<string, unknown> {
     status,
     lifeCycleStage,
     outcome,
+    refundedAmount,
     amount,
     currency,
     customer,
     createTime,
     updateTime = createTime,
+    messages,
+    evidences,
+    offer,
   } = input;
+
+  // PayPal stamps the deadline on whichever party has to move next; a
+  // resolved dispute has neither.
+  const due = disputeResponseDueDate(updateTime);
 
   return {
     dispute_id: id,
@@ -1281,8 +1598,26 @@ export function buildDispute(input: DisputeInput): Record<string, unknown> {
     // The buyer filed with PayPal rather than with their card issuer; an
     // EXTERNAL dispute is a bank chargeback, which Studio does not simulate.
     dispute_channel: "INTERNAL",
-    ...(outcome ? { dispute_outcome: { outcome_code: outcome } } : {}),
-    links: [selfLink(`${getMockPublicUrl()}/v1/customer/disputes/${id}`)],
+    ...(status === "WAITING_FOR_SELLER_RESPONSE"
+      ? { seller_response_due_date: due }
+      : {}),
+    ...(status === "WAITING_FOR_BUYER_RESPONSE"
+      ? { buyer_response_due_date: due }
+      : {}),
+    ...(messages?.length ? { messages } : {}),
+    ...(evidences?.length ? { evidences } : {}),
+    ...(offer ? { offer } : {}),
+    ...(outcome
+      ? {
+          dispute_outcome: {
+            outcome_code: outcome,
+            ...(refundedAmount === undefined
+              ? {}
+              : { amount_refunded: money(refundedAmount, currency) }),
+          },
+        }
+      : {}),
+    links: disputeLinks(input),
   };
 }
 

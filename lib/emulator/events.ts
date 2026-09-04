@@ -75,6 +75,16 @@ export interface EmulatorResource {
   disputeStatus?: string;
   disputeStage?: string;
   disputeOutcome?: string;
+  /**
+   * The whole dispute, already built, for a CUSTOMER.DISPUTE.* event fired
+   * by the dispute handlers. They project the stored dispute AND its
+   * history (messages, evidence, offers) into one wire object, so the event
+   * carries exactly what `GET /v1/customer/disputes/{id}` answers with — a
+   * transition's event and the read that follows it can never disagree.
+   * The scalar dispute fields above build the resource for a dispute the
+   * Sandbox page simulates from scratch, which has no stored history.
+   */
+  disputeSnapshot?: Record<string, unknown>;
   amount?: number;
   currency?: string;
   customer?: string; // order customer email / subscriber email
@@ -217,21 +227,25 @@ export function buildResourcePayload(
   if (eventType.startsWith("CUSTOMER.DISPUTE.")) {
     return {
       resourceType: "dispute",
-      payload: buildDispute({
-        id: resource?.disputeId ?? `PP-D-MOCK-${Date.now()}`,
-        transactionId: captureIdFor(id),
-        reason:
-          resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
-        status: resource?.disputeStatus ?? "WAITING_FOR_SELLER_RESPONSE",
-        lifeCycleStage: resource?.disputeStage ?? "INQUIRY",
-        ...(resource?.disputeOutcome
-          ? { outcome: resource.disputeOutcome }
-          : {}),
-        amount,
-        currency,
-        customer,
-        createTime: now,
-      }),
+      // A handler-fired transition hands over the dispute it just wrote,
+      // history and all. Only a simulated event builds one from scratch.
+      payload:
+        resource?.disputeSnapshot ??
+        buildDispute({
+          id: resource?.disputeId ?? `PP-D-MOCK-${Date.now()}`,
+          transactionId: captureIdFor(id),
+          reason:
+            resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+          status: resource?.disputeStatus ?? "WAITING_FOR_SELLER_RESPONSE",
+          lifeCycleStage: resource?.disputeStage ?? "INQUIRY",
+          ...(resource?.disputeOutcome
+            ? { outcome: resource.disputeOutcome }
+            : {}),
+          amount,
+          currency,
+          customer,
+          createTime: now,
+        }),
     };
   }
 
