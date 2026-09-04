@@ -37,8 +37,14 @@ const customer: Customer = {
   email: EMAIL,
   payments: [payment],
   subscriptions: [],
-  spend: [{ currency: "USD", total: 42 }],
+  spend: [{ currency: "USD", total: 42, completed: 1 }],
   firstSeen: "2026-08-01T09:00:00.000Z",
+  totals: {
+    payments: 1,
+    completedPayments: 1,
+    subscriptions: 0,
+    activeSubscriptions: 0,
+  },
 };
 
 beforeAll(async () => {
