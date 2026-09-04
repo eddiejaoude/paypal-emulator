@@ -660,13 +660,27 @@ export async function ensureSchema(db: Client): Promise<void> {
   // events.db that was created before these columns existed.
   // Returns true when the column was genuinely just added, so a caller can
   // run a one-shot backfill for it and only for it.
+  //
+  // Only an already-present column is a no-op, and it is identified by the
+  // message alone: SQLite reports it as
+  // `SQLITE_ERROR: duplicate column name: <col>`, reusing the same
+  // SQLITE_ERROR code it gives a typo'd table or bad DDL, so the code cannot
+  // discriminate. Everything else — SQLITE_BUSY on a file another process
+  // holds, an I/O error, a mistake in the statement — propagates. Absorbing
+  // those used to report "column already there" and skip the one-shot
+  // backfills below (`addedResourceId`, `addedFirstSeen`), leaving
+  // resource_id / first_seen_at NULL forever: the schema pass runs once per
+  // environment per process and there is no user_version to notice the gap
+  // on a later open. Failing the open is recoverable — openDb() drops the
+  // rejected attempt, so the next caller retries.
   const addColumn = async (sql: string): Promise<boolean> => {
     try {
       await db.execute(sql);
       return true;
-    } catch {
-      // Column already exists — no-op.
-      return false;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/duplicate column name/i.test(message)) return false;
+      throw err;
     }
   };
   await addColumn(
