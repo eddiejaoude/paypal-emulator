@@ -45,6 +45,7 @@ import {
   notFound,
   nowIso,
   randomId,
+  serverError,
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
@@ -264,8 +265,28 @@ export async function handleGetWebhookEvent(
   const event = await getEvent(id);
   if (!event) return notFound(`Webhook event ${id} not found`);
 
-  const envelope: unknown = JSON.parse(event.rawBody);
-  return { status: 200, body: envelope };
+  // A stored body is not guaranteed to be JSON. The ingest route keeps an
+  // unparseable delivery VERBATIM on purpose — the malformed bytes are the
+  // evidence a developer needs (app/api/webhooks/paypal/route.ts) — so this
+  // read has to survive one.
+  //
+  // 500, not the 422 this module answers a bad request with: nothing is
+  // wrong with the call. PayPal holds a resource it cannot serialise, which
+  // is a server fault and is exactly what its INTERNAL_SERVER_ERROR means.
+  // Nor `parseJson(rawBody, {})`: answering 200 with an empty envelope would
+  // report a delivery Studio DOES hold as one carrying nothing, which is a
+  // lie an integration cannot debug.
+  try {
+    const envelope: unknown = JSON.parse(event.rawBody);
+    return { status: 200, body: envelope };
+  } catch {
+    return serverError(
+      `Webhook event ${id} is stored with a body that is not JSON, so it ` +
+        "cannot be served as an event envelope. Studio keeps a malformed " +
+        "delivery exactly as it arrived — read the raw body on the Webhooks " +
+        "page.",
+    );
+  }
 }
 
 /**

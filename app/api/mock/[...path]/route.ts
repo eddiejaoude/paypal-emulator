@@ -20,6 +20,7 @@ import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isOffline } from "@/lib/env";
 import { forbiddenOrigin } from "@/lib/request-origin";
 import { chaosFailure, getChaosSettings } from "@/lib/emulator/chaos";
+import { serverError, type EmulatorResponse } from "@/lib/emulator/wire";
 import { sleep } from "@/lib/emulator/failures";
 import type { DisputeDocument } from "@/types";
 
@@ -396,6 +397,68 @@ function respond(
   return NextResponse.json(payload, { status, headers });
 }
 
+/**
+ * The `debug_id` an error envelope carries. Read off the built body rather
+ * than minted alongside it, so the id in the log line is the id the caller
+ * was handed and a bug report quoting one finds the other.
+ */
+function debugIdOf(body: unknown): string {
+  if (typeof body !== "object" || body === null) return "unknown";
+  if (!("debug_id" in body)) return "unknown";
+  return typeof body.debug_id === "string" ? body.debug_id : "unknown";
+}
+
+/**
+ * Run the router, and answer a handler that THREW like PayPal would.
+ *
+ * Without this the throw escapes as Next's HTML error page — the emulator's
+ * one contract is "answer like PayPal", and an SDK that gets `<!DOCTYPE` back
+ * reports "invalid JSON" from wherever it happened to be, which points at
+ * nothing. #180 was exactly that: an unguarded `JSON.parse` on a stored
+ * webhook body 500ed in HTML.
+ *
+ * Deliberately last-resort, not a substitute for handling: the 500 says it is
+ * a Studio bug and the stack goes to the server log under the debug id the
+ * caller can quote.
+ */
+async function routerAnswer(
+  req: Request,
+  path: string,
+  segments: string[],
+  body: Record<string, unknown>,
+  documents: DisputeDocument[],
+): Promise<EmulatorResponse> {
+  try {
+    return await handleEmulatorRequest(
+      req.method,
+      segments,
+      body,
+      new URL(req.url).searchParams,
+      {
+        // Browsers get the buyer approval page from the approve link; scripts
+        // (Accept: */*) keep instant approval.
+        wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false,
+        // Over HTTP the emulator is a PayPal API: the bearer token is checked.
+        headers: req.headers,
+        // The files a multipart dispute action carried, as metadata.
+        documents,
+      },
+    );
+  } catch (error) {
+    const failure = serverError(
+      "The emulator handler failed to answer, which is a Studio bug rather " +
+        "than anything wrong with the request. The stack is in Studio's " +
+        "server log under this debug_id.",
+    );
+    console.warn(
+      `[studio] emulator handler threw for ${req.method} /${path} ` +
+        `(debug_id ${debugIdOf(failure.body)})`,
+      error,
+    );
+    return failure;
+  }
+}
+
 async function handle(req: Request): Promise<Response> {
   // Before anything else, and before any body is read: refuse a drive-by.
   const crossOrigin = forbiddenOrigin(req, "emulator");
@@ -492,21 +555,7 @@ async function handle(req: Request): Promise<Response> {
     status,
     body: payload,
     headers,
-  } = await handleEmulatorRequest(
-    req.method,
-    segments,
-    body,
-    new URL(req.url).searchParams,
-    {
-      // Browsers get the buyer approval page from the approve link; scripts
-      // (Accept: */*) keep instant approval.
-      wantsHtml: req.headers.get("accept")?.includes("text/html") ?? false,
-      // Over HTTP the emulator is a PayPal API: the bearer token is checked.
-      headers: req.headers,
-      // The files a multipart dispute action carried, as metadata.
-      documents,
-    },
-  );
+  } = await routerAnswer(req, path, segments, body, documents);
 
   // Cache definitive outcomes (2xx and business 4xx) for replay. 429/5xx are
   // transient — a retry with the same id must re-execute — and so is a 401:
