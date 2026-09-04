@@ -1,0 +1,231 @@
+/**
+ * Spec-driven request validation — the emulator's pre-dispatch gate.
+ *
+ * Every "works offline, 400s in sandbox" bug is a hand-ported validation
+ * rule that drifted. PayPal publishes the real contracts as OpenAPI documents
+ * (github.com/paypal/paypal-rest-api-specifications), so the emulator
+ * validates against those instead of against someone's memory of them: the
+ * request body, the query parameters and the path parameters of the matching
+ * operation, before any handler runs. A refusal is PayPal's own
+ * `400 INVALID_REQUEST` envelope, with PayPal's own `details[].issue` names.
+ *
+ * The vendored slices live in ./specs (see their README for what is kept, and
+ * what is deliberately not). Adding a route to
+ * lib/emulator/handlers/router.ts means adding its operation to
+ * scripts/vendor-openapi.mjs and re-running it — otherwise the route is
+ * unvalidated, and tests/unit/emulator-openapi.test.ts says so.
+ *
+ * What stays hand-written, in lib/emulator/validate.ts and the per-API
+ * handlers, is everything the published schema is LOOSER about than PayPal's
+ * runtime. Two examples the emulator would otherwise stop catching:
+ *
+ *   • `amount.value` — the schema's pattern is
+ *     `^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$`, which accepts `-5` and
+ *     `12.345`. PayPal takes neither: money is non-negative with at most two
+ *     decimals for USD-like currencies.
+ *   • `amount.currency_code` — the schema is `minLength: 3, maxLength: 3`
+ *     with the catch-all pattern `^[\S\s]*$`, so `usd` and `€€€` pass it.
+ *     PayPal wants the ISO-4217 code, upper case.
+ *
+ * A request that breaks both a schema rule and a hand rule never reports the
+ * same field twice: `validationError` de-duplicates on (field, issue).
+ */
+
+import {
+  validationError,
+  type ValidationDetail,
+} from "@/lib/emulator/validate";
+import {
+  bodyViolations,
+  parameterViolations,
+} from "@/lib/emulator/openapi/schema";
+import type { Schema, Schemas } from "@/lib/emulator/openapi/schema";
+import type { EmulatorResponse, Json } from "@/lib/emulator/wire";
+import ordersV2 from "@/lib/emulator/openapi/specs/checkout_orders_v2.json";
+import paymentsV2 from "@/lib/emulator/openapi/specs/payments_payment_v2.json";
+import subscriptionsV1 from "@/lib/emulator/openapi/specs/billing_subscriptions_v1.json";
+import productsV1 from "@/lib/emulator/openapi/specs/catalogs_products_v1.json";
+import disputesV1 from "@/lib/emulator/openapi/specs/customer_disputes_v1.json";
+import webhooksV1 from "@/lib/emulator/openapi/specs/notifications_webhooks_v1.json";
+
+interface VendoredParameter {
+  name: string;
+  in: "query" | "path";
+  required?: boolean;
+  schema: Schema;
+}
+
+interface VendoredOperation {
+  parameters: VendoredParameter[];
+  requestBody: { required?: boolean; schema: Schema } | null;
+}
+
+export interface VendoredSpec {
+  source: string;
+  commit: string;
+  title: string;
+  version: string;
+  /**
+   * The 400 envelope this API's own document pins for a schema violation, or
+   * null when it pins none — see the slices' README. Only a slice that pins
+   * one is gated: putting `INVALID_REQUEST` on an API PayPal answers with
+   * something else would be the same guesswork this whole module removes.
+   */
+  invalidRequest: { name: string; message: string } | null;
+  paths: Record<string, Record<string, VendoredOperation>>;
+  components: { schemas: Schemas };
+}
+
+/** The vendored slices, in the order they appear in scripts/vendor-openapi.mjs. */
+export const VENDORED_SPECS = [
+  ordersV2,
+  paymentsV2,
+  subscriptionsV1,
+  productsV1,
+  disputesV1,
+  webhooksV1,
+] as unknown as VendoredSpec[];
+
+export interface Operation {
+  /** `POST /v2/checkout/orders/{id}/capture`, for messages and tests. */
+  id: string;
+  /** The path template, split — `"{id}"` marks a parameter. */
+  template: string[];
+  parameters: VendoredParameter[];
+  requestBody: { required?: boolean; schema: Schema } | null;
+  /** The `$ref` table of the slice this operation came from. */
+  schemas: Schemas;
+}
+
+/**
+ * Operations bucketed by method and segment count, which is all the
+ * discrimination a PayPal path needs: within one bucket the literal segments
+ * decide, and no two PayPal templates differ only by a parameter name.
+ */
+const BY_SHAPE: Record<string, Operation[]> = {};
+
+/**
+ * The slices the pre-dispatch gate speaks for: the five whose documents pin
+ * `INVALID_REQUEST` and the message `validationError` emits. Customer
+ * Disputes v1 pins neither and answers with `VALIDATION_ERROR`, which
+ * lib/emulator/handlers/disputes.ts returns itself, so its requests stay with
+ * their handlers. tests/unit/emulator-openapi.test.ts asserts that every
+ * gated slice really does pin the envelope this emulator sends.
+ */
+export const GATED_SPECS = VENDORED_SPECS.filter(
+  (spec) => spec.invalidRequest !== null,
+);
+
+for (const spec of GATED_SPECS) {
+  for (const [template, methods] of Object.entries(spec.paths)) {
+    const segments = template.replace(/^\//, "").split("/");
+    for (const [method, operation] of Object.entries(methods)) {
+      const shape = `${method.toUpperCase()} ${segments.length}`;
+      (BY_SHAPE[shape] ??= []).push({
+        id: `${method.toUpperCase()} ${template}`,
+        template: segments,
+        parameters: operation.parameters,
+        requestBody: operation.requestBody,
+        schemas: spec.components.schemas,
+      });
+    }
+  }
+}
+
+/** Every vendored operation, for the tests that audit the router against it. */
+export const ALL_OPERATIONS: Operation[] = Object.values(BY_SHAPE).flat();
+
+/**
+ * The vendored operation `segments` addresses, or null when PayPal publishes
+ * no contract for it (the token exchange, Studio's approve leg, and every
+ * path the router answers with a 404).
+ */
+export function findOperation(
+  method: string,
+  segments: string[],
+): Operation | null {
+  const candidates = BY_SHAPE[`${method.toUpperCase()} ${segments.length}`];
+  if (!candidates) return null;
+  return (
+    candidates.find((operation) =>
+      operation.template.every(
+        (part, index) => part.startsWith("{") || part === segments[index],
+      ),
+    ) ?? null
+  );
+}
+
+/** The value a path parameter takes in a matched request. */
+function pathValue(
+  operation: Operation,
+  name: string,
+  segments: string[],
+): string | undefined {
+  const index = operation.template.indexOf(`{${name}}`);
+  return index === -1 ? undefined : segments[index];
+}
+
+/**
+ * Every way `segments`/`body`/`query` breaks the published contract, as
+ * PayPal's `details[]` entries. Empty when the request conforms — or when
+ * PayPal publishes no contract for the route.
+ */
+export function specViolations(
+  method: string,
+  segments: string[],
+  body: Json,
+  query: URLSearchParams,
+): ValidationDetail[] {
+  const operation = findOperation(method, segments);
+  if (!operation) return [];
+
+  const details: ValidationDetail[] = [];
+
+  if (operation.requestBody) {
+    details.push(
+      ...bodyViolations(operation.requestBody.schema, body, operation.schemas),
+    );
+  }
+
+  for (const parameter of operation.parameters) {
+    const raw =
+      parameter.in === "path"
+        ? pathValue(operation, parameter.name, segments)
+        : (query.get(parameter.name) ?? undefined);
+
+    // A query string that spells a filter out but leaves it blank
+    // (`?dispute_state=`) is a filter that was not applied — PayPal's
+    // documents say nothing about empty parameter values, and none of these
+    // parameters is required, so an empty one is treated as absent rather
+    // than as a value that fails its type.
+    if (raw === undefined || (parameter.in === "query" && raw === "")) {
+      continue;
+    }
+
+    details.push(
+      ...parameterViolations(
+        parameter.schema,
+        raw,
+        parameter.name,
+        parameter.in,
+        operation.schemas,
+      ),
+    );
+  }
+
+  return details;
+}
+
+/**
+ * The `400 INVALID_REQUEST` this request earns against PayPal's published
+ * contract, or null when it may proceed. One call, at the top of
+ * `handleEmulatorRequest`, before dispatch.
+ */
+export function specValidationFailure(
+  method: string,
+  segments: string[],
+  body: Json,
+  query: URLSearchParams,
+): EmulatorResponse | null {
+  return validationError(specViolations(method, segments, body, query));
+}

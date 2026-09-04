@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { resetAllData } from "@/app/dashboard/settings/actions";
 import { Button } from "@/components/ui/button";
 
@@ -14,7 +13,6 @@ interface Props {
 type State = "idle" | "confirming" | "loading" | "done";
 
 export function ResetButton({ eventCount, mode }: Props) {
-  const router = useRouter();
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -32,7 +30,6 @@ export function ResetButton({ eventCount, mode }: Props) {
     setError(null);
     try {
       await resetAllData();
-      router.refresh();
       setState("done");
       setTimeout(() => setState("idle"), 3000);
     } catch (err) {

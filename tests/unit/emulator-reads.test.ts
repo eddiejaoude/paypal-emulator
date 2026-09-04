@@ -202,6 +202,7 @@ describe("GET /v2/payments/refunds/{id}", () => {
 describe("GET /v1/billing/plans/{id} and /v1/catalogs/products/{id}", () => {
   it("answer the self links the create responses carried", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
       id: "PROD-READ-ONE",
       name: "Read me",
     });

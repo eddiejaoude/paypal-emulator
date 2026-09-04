@@ -10,7 +10,14 @@ import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
-import { authed, capturedOrder } from "./support/api";
+import {
+  MOCK,
+  approveOrder,
+  authed,
+  capture,
+  capturedOrder,
+  createOrder,
+} from "./support/api";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
@@ -439,6 +446,55 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(headers["paypal-auth-algo"]).toBe("SHA256withRSA");
   });
 
+  test("a PATCHed order's capture is delivered at the PATCHED amount", async ({
+    request,
+  }) => {
+    // The other half of issue #43: a patched amount is only real if it
+    // reaches the developer's handler. It has to survive the store, the
+    // capture and the event builder, and the sink is the only place that can
+    // say it did.
+    const created = await createOrder(request, { amount: "25.00" });
+    const patched = await request.patch(
+      `${MOCK}/v2/checkout/orders/${created.id}`,
+      {
+        headers: await authed(request),
+        data: [
+          {
+            op: "replace",
+            path: "/purchase_units/@reference_id=='default'/amount",
+            value: { currency_code: "USD", value: "44.00" },
+          },
+        ],
+      },
+    );
+    expect(patched.status()).toBe(204);
+
+    await approveOrder(request, created.id);
+    expect((await capture(request, created.id)).status()).toBe(201);
+
+    let delivery: SinkDelivery | undefined;
+    await expect(async () => {
+      const res = await request.get(`${SINK_URL}/_received`);
+      const all = (await res.json()) as SinkDelivery[];
+      delivery = all.find(
+        (d) =>
+          d.headers["x-studio-mock"] === "1" && d.body.includes(created.id),
+      );
+      expect(delivery).toBeDefined();
+    }).toPass({ timeout: 10_000 });
+
+    const envelope = JSON.parse(delivery!.body) as {
+      event_type: string;
+      resource: { amount: { value: string; currency_code: string } };
+    };
+    expect(envelope.event_type).toBe("PAYMENT.CAPTURE.COMPLETED");
+    // 44.00, never the 25.00 the order was created with.
+    expect(envelope.resource.amount).toEqual({
+      currency_code: "USD",
+      value: "44.00",
+    });
+  });
+
   test("a tunnel-origin delivery is refused before anything can be forwarded", async ({
     request,
   }) => {
@@ -545,13 +601,13 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(
       coverage.getByText(/Coverage needs somewhere to deliver/),
     ).toHaveCount(0);
-    await expect(coverage.getByText(/of 20 event types covered/)).toBeVisible();
+    await expect(coverage.getByText(/of 22 event types covered/)).toBeVisible();
 
     // Collapsed, the report is a chip strip: one chip per tracked type,
     // carrying the verdict and the same simulator preseed its card does
     // (#103). The cards stay behind the disclosure.
     const chips = coverage.getByTestId("coverage-chip");
-    await expect(chips).toHaveCount(20);
+    await expect(chips).toHaveCount(22);
     const captureChip = coverage.locator(
       '[data-testid="coverage-chip"][data-type="PAYMENT.CAPTURE.COMPLETED"]',
     );

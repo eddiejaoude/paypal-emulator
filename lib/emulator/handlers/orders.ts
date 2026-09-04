@@ -1,16 +1,23 @@
 /**
- * Orders v2 — create, read, capture and authorize.
+ * Orders v2 — create, read, patch, capture and authorize.
  * https://developer.paypal.com/docs/api/orders/v2/
  *
- * The order is Studio's stored payment row: created PENDING, flipped
- * APPROVED by the buyer-approval leg, and moved by a capture (or an
- * authorize, for AUTHORIZE intent) — with the magic-amount failure scenarios
- * applied at the money-moving step, exactly where production fails.
+ * The order is Studio's stored payment row: created PENDING, patched while it
+ * is still CREATED or APPROVED, flipped APPROVED by the buyer-approval leg,
+ * and moved by a capture (or an authorize, for AUTHORIZE intent) — with the
+ * magic-amount failure scenarios applied at the money-moving step, exactly
+ * where production fails.
+ *
+ * The money rules the request has to satisfy (breakdown sums, item totals,
+ * one currency) live in lib/emulator/order-amount.ts, shared by create and
+ * patch; the patchable non-money fields are stored per order in
+ * lib/emulator/purchase-unit.ts.
  */
 
 import {
   insertPayment,
   getOrderById,
+  setOrderDetails,
   setPaymentStatus,
 } from "@/lib/sync-store";
 import { fireWebhook } from "@/lib/emulator/events";
@@ -22,6 +29,13 @@ import {
 } from "@/lib/emulator/failures";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
 import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
+import { amountIssues, amountSyntaxDetails } from "@/lib/emulator/order-amount";
+import {
+  getPurchaseUnit,
+  setPurchaseUnit,
+  SOFT_DESCRIPTOR_REFLECTED,
+  type PurchaseUnitDetail,
+} from "@/lib/emulator/purchase-unit";
 import {
   authorizationFor,
   authorizationStatusFor,
@@ -31,11 +45,13 @@ import {
 import {
   AMOUNT_VALUE,
   CURRENCY_CODE,
+  invalid,
   matches,
   oneOf,
   required,
   requiredList,
   validate,
+  validationFailure,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
@@ -48,24 +64,35 @@ import {
   rateLimited,
   serverError,
   unprocessable,
+  unprocessableAll,
   type EmulatorResponse,
   type Json,
+  type UnprocessableDetail,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Order } from "@/types";
 
 /**
- * The amount rules PayPal applies to each purchase unit. A unit is addressed
- * by its reference_id in the error path, exactly as PayPal reports it —
+ * How PayPal addresses one purchase unit in an error path — by its own
+ * reference_id, defaulting to `default` for a single-unit order:
  * `/purchase_units/@reference_id=='default'/amount/value`.
  */
-function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
-  const unit = asObject(raw);
+function unitAddress(unit: Json): string {
   const reference =
     typeof unit.reference_id === "string" && unit.reference_id.trim()
       ? unit.reference_id.trim()
       : "default";
-  const at = `/purchase_units/@reference_id=='${reference}'`;
+  return `/purchase_units/@reference_id=='${reference}'`;
+}
+
+/**
+ * The 400 rules PayPal applies to each purchase unit: the amount it always
+ * requires, plus the syntax of every money field a breakdown or an items
+ * array carries.
+ */
+function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
+  const unit = asObject(raw);
+  const at = unitAddress(unit);
 
   if (unit.amount === undefined || unit.amount === null) {
     return [
@@ -101,7 +128,70 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
       CURRENCY_CODE,
       'The currency code must be three upper-case letters, e.g. "USD".',
     ),
+    ...amountSyntaxDetails(unit, at),
   ];
+}
+
+/**
+ * The 422 money rules for every purchase unit in a request: each unit's own
+ * sums, plus the one PayPal applies ACROSS units — an order may not mix
+ * currencies, whichever unit the second one appears in.
+ */
+function purchaseUnitIssues(units: unknown[]): UnprocessableDetail[] {
+  const issues = units.flatMap((raw) => {
+    const unit = asObject(raw);
+    return amountIssues(unit, unitAddress(unit));
+  });
+
+  const first = asObject(asObject(units[0]).amount).currency_code;
+  units.forEach((raw, index) => {
+    const unit = asObject(raw);
+    const code = asObject(unit.amount).currency_code;
+    if (index === 0 || code === undefined || code === first) return;
+    issues.push({
+      field: `${unitAddress(unit)}/amount/currency_code`,
+      location: "body",
+      issue: "MULTI_CURRENCY_ORDER",
+      description:
+        "Multiple differing values of currency_code are not supported. " +
+        "Entire Order request must have the same currency_code.",
+    });
+  });
+
+  return issues;
+}
+
+/**
+ * The patchable non-money fields of a purchase unit, in the wire shape PayPal
+ * echoes them back in. `soft_descriptor` is truncated here because PayPal
+ * truncates it too: it accepts 127 characters and reflects 22.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-purchase_unit_request
+ */
+function detailOf(unit: Json): PurchaseUnitDetail {
+  const breakdown = asObject(unit.amount).breakdown;
+  return {
+    ...(breakdown ? { breakdown: asObject(breakdown) } : {}),
+    ...(Array.isArray(unit.items) ? { items: unit.items.map(asObject) } : {}),
+    ...(unit.shipping ? { shipping: asObject(unit.shipping) } : {}),
+    ...(unit.payee ? { payee: asObject(unit.payee) } : {}),
+    ...(typeof unit.description === "string"
+      ? { description: unit.description }
+      : {}),
+    ...(typeof unit.custom_id === "string"
+      ? { custom_id: unit.custom_id }
+      : {}),
+    ...(typeof unit.invoice_id === "string"
+      ? { invoice_id: unit.invoice_id }
+      : {}),
+    ...(typeof unit.soft_descriptor === "string"
+      ? {
+          soft_descriptor: unit.soft_descriptor.slice(
+            0,
+            SOFT_DESCRIPTOR_REFLECTED,
+          ),
+        }
+      : {}),
+  };
 }
 
 export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
@@ -109,7 +199,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // `{}` into a $10.00 USD CAPTURE — which is exactly the request an
   // integration then ships to sandbox and watches 400.
   const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
-  const invalid = validate([
+  const refusal = validate([
     required(
       "/intent",
       body.intent,
@@ -128,7 +218,13 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     ),
     ...units.flatMap(purchaseUnitDetails),
   ]);
-  if (invalid) return invalid;
+  if (refusal) return refusal;
+
+  // The money rules real integrations trip over: a breakdown whose parts do
+  // not add up to the total, items whose line totals do not add up to
+  // item_total or tax_total, a second currency anywhere in the order.
+  const issues = purchaseUnitIssues(units);
+  if (issues.length > 0) return unprocessableAll(issues);
 
   const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
   const amountObj = asObject(asObject(units[0]).amount);
@@ -151,6 +247,9 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // back into the developer's app, like real PayPal.
   rememberApprovalContext(id, body.application_context);
 
+  const detail = detailOf(asObject(units[0]));
+  setPurchaseUnit(id, detail);
+
   return {
     status: 201,
     body: buildOrder({
@@ -161,6 +260,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
       currency,
       createTime: order.createdAt,
       updateTime: order.createdAt,
+      unit: detail,
     }),
   };
 }
@@ -224,6 +324,7 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
       payerEmail: order.customer,
       createTime: order.createdAt,
       updateTime: nowIso(),
+      unit: getPurchaseUnit(order.id),
       ...(captureStatus
         ? { captures: [captureFor(order, captureStatus)] }
         : {}),
@@ -232,6 +333,563 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
         : {}),
     }),
   };
+}
+
+// ─── PATCH /v2/checkout/orders/{id} ──────────────────────────────────────────
+//
+// A JSON Patch document (RFC 6902) applied to the order — how PayPal lets an
+// integration change an amount, a shipping address or a cart AFTER the order
+// exists and BEFORE the money moves. It is the most common Orders v2 call
+// after create, and the emulator answered it with a 404.
+//
+// Two properties make it worth emulating exactly. It is ATOMIC: an operation
+// that cannot be honoured leaves the order untouched, so a client batching
+// four edits and getting a 422 must know that none of them landed. And its
+// error catalogue is its own — "that field cannot be patched", "that path is
+// not a JSON Pointer", "specify a value" — none of which an emulator that
+// answered 204 to everything would ever teach.
+//
+// Patchable paths and their allowed operations:
+//   https://developer.paypal.com/docs/api/orders/v2/#orders_patch
+// Issue names and wording:
+//   https://developer.paypal.com/api/orders/v2/error-messages
+
+/** PayPal's `op` enum, verbatim. */
+const PATCH_OPS = ["add", "remove", "replace", "move", "copy", "test"] as const;
+type PatchOp = (typeof PATCH_OPS)[number];
+
+/**
+ * Every path PATCH accepts, with the operations PayPal's patchable-attributes
+ * table allows for it. A path outside this table earns 422 NOT_PATCHABLE; a
+ * path in it with the wrong operation earns 400 INVALID_PATCH_OPERATION.
+ *
+ * Keys are the path AFTER the purchase-unit selector. The two order-level
+ * paths keep their leading slash, which is what tells them apart.
+ */
+const PATCHABLE: Record<string, readonly PatchOp[]> = {
+  "/intent": ["replace"],
+  "/payer": ["replace", "add"],
+  amount: ["replace"],
+  items: ["replace", "add", "remove"],
+  description: ["replace", "add", "remove"],
+  custom_id: ["replace", "add", "remove"],
+  invoice_id: ["replace", "add", "remove"],
+  soft_descriptor: ["replace", "remove"],
+  "payee/email_address": ["replace"],
+  "shipping/name": ["replace", "add"],
+  "shipping/email_address": ["replace", "add"],
+  "shipping/phone_number": ["replace", "add"],
+  "shipping/type": ["replace", "add"],
+  "shipping/options": ["replace", "add"],
+  "shipping/address": ["replace", "add"],
+};
+
+/** The two fields PayPal names as never patchable, by their error location. */
+const NEVER_PATCHABLE: Record<string, true> = { "/id": true, "/status": true };
+
+/** `@reference_id=='default'` or a bare index — both forms PayPal accepts. */
+const UNIT_SELECTOR = /^(?:@reference_id=='([^']*)')$|^(\d+)$/;
+
+const POINTER_FORMAT =
+  "Path should be a valid JSON Pointer https://tools.ietf.org/html/rfc6901 " +
+  "that references a location within the request where the operation is " +
+  "performed.";
+
+/**
+ * The order as a patchable document: its intent, its payer, and its single
+ * purchase unit in REQUEST shape — so the same money rules that guard create
+ * can be run over the patched result without a second description of them.
+ */
+interface PatchDraft {
+  intent: Order["intent"];
+  payerEmail: string;
+  unit: Json;
+}
+
+function draftOf(order: Order): PatchDraft {
+  const detail = getPurchaseUnit(order.id);
+  return {
+    intent: order.intent,
+    payerEmail: order.customer,
+    unit: {
+      reference_id: "default",
+      amount: {
+        currency_code: order.currency,
+        value: order.amount.toFixed(2),
+        ...(detail.breakdown ? { breakdown: detail.breakdown } : {}),
+      },
+      ...(detail.payee ? { payee: detail.payee } : {}),
+      ...(detail.description === undefined
+        ? {}
+        : { description: detail.description }),
+      ...(detail.custom_id === undefined
+        ? {}
+        : { custom_id: detail.custom_id }),
+      ...(detail.invoice_id === undefined
+        ? {}
+        : { invoice_id: detail.invoice_id }),
+      ...(detail.soft_descriptor === undefined
+        ? {}
+        : { soft_descriptor: detail.soft_descriptor }),
+      ...(detail.items ? { items: detail.items } : {}),
+      ...(detail.shipping ? { shipping: detail.shipping } : {}),
+    },
+  };
+}
+
+/** The value a patch target names inside the working purchase unit. */
+function readTarget(unit: Json, target: string): unknown {
+  let node: unknown = unit;
+  for (const step of target.split("/")) {
+    if (node === undefined || node === null) return undefined;
+    node = asObject(node)[step];
+  }
+  return node;
+}
+
+/**
+ * Write one, creating the intermediate object a `shipping/*` or `payee/*`
+ * path needs. Only the top-level fields accept `remove` (PayPal's table gives
+ * the nested ones `replace, add` alone), so a removal is always a delete from
+ * the unit itself.
+ */
+function writeTarget(unit: Json, target: string, value: unknown): void {
+  const steps = target.split("/");
+  const leaf = steps.pop() as string;
+  let node: Json = unit;
+  for (const step of steps) {
+    if (!node[step] || typeof node[step] !== "object") node[step] = {};
+    node = node[step] as Json;
+  }
+  if (value === undefined) {
+    delete node[leaf];
+    return;
+  }
+  node[leaf] = value;
+}
+
+/**
+ * Which patchable field a path names, or the refusal PayPal answers a path it
+ * cannot use. Only the emulator's own single unit exists, so any other
+ * reference_id is a filter that matches nothing — PayPal's
+ * REFERENCE_ID_NOT_FOUND.
+ */
+function resolveTarget(
+  path: string,
+): { target: string } | { refusal: EmulatorResponse } {
+  if (!path.startsWith("/")) {
+    return {
+      refusal: unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
+        field: path,
+        location: "body",
+      }),
+    };
+  }
+  if (NEVER_PATCHABLE[path]) {
+    return {
+      refusal: validationFailure(
+        invalid("FIELD_NOT_PATCHABLE", path, "Field cannot be patched."),
+      ),
+    };
+  }
+  if (path === "/intent" || path === "/payer") return { target: path };
+
+  const segments = path.slice(1).split("/");
+  // The whole `purchase_units` array is patchable at PayPal, but a Studio
+  // order IS one purchase unit — there is no second one to add and none to
+  // drop — so the array itself is refused and the unit is patched through its
+  // own reference_id path instead.
+  if (segments[0] !== "purchase_units" || segments.length === 1) {
+    return {
+      refusal: unprocessable(
+        "NOT_PATCHABLE",
+        segments[0] === "purchase_units"
+          ? "Cannot be patched — a Studio order carries exactly one " +
+              "purchase unit. Patch it through " +
+              "/purchase_units/@reference_id=='default'/{field}."
+          : "Cannot be patched.",
+        { field: path, location: "body" },
+      ),
+    };
+  }
+
+  const selector = UNIT_SELECTOR.exec(segments[1] ?? "");
+  if (!selector) {
+    return {
+      refusal: unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
+        field: path,
+        location: "body",
+      }),
+    };
+  }
+  const reference = selector[1] ?? selector[2];
+  if (reference !== "default" && reference !== "0") {
+    return {
+      refusal: unprocessable(
+        "REFERENCE_ID_NOT_FOUND",
+        "Filter expression value is incorrect. Please check the value of " +
+          "the reference_id and try again.",
+        { field: path, location: "body" },
+      ),
+    };
+  }
+
+  const target = segments.slice(2).join("/");
+  if (!PATCHABLE[target]) {
+    return {
+      refusal: unprocessable("NOT_PATCHABLE", "Cannot be patched.", {
+        field: path,
+        location: "body",
+      }),
+    };
+  }
+  return { target };
+}
+
+/**
+ * Apply one operation to the draft, or return the refusal it earns. A JSON
+ * Patch is atomic, so the first refusal ends the whole request and nothing is
+ * written — which is why the draft is a copy and the store is only touched
+ * once every operation has been applied.
+ */
+function applyOperation(
+  draft: PatchDraft,
+  raw: unknown,
+  index: number,
+  approved: boolean,
+): EmulatorResponse | null {
+  const operation = asObject(raw);
+  const where = `operation ${index + 1}`;
+
+  const opRefusal = validate([
+    required("op", operation.op, `The operation is required (${where}).`),
+    oneOf(
+      "op",
+      operation.op,
+      PATCH_OPS,
+      `The operation must be one of ${PATCH_OPS.join(", ")} (${where}).`,
+    ),
+  ]);
+  if (opRefusal) return opRefusal;
+  const op = operation.op as PatchOp;
+
+  if (operation.path === undefined || operation.path === "") {
+    return unprocessable(
+      "PATCH_PATH_REQUIRED",
+      "Please specify a 'path' for the field for which the operation needs " +
+        `to be performed (${where}).`,
+      { location: "body" },
+    );
+  }
+  if (typeof operation.path !== "string") {
+    return unprocessable("INVALID_JSON_POINTER_FORMAT", POINTER_FORMAT, {
+      location: "body",
+    });
+  }
+
+  const resolved = resolveTarget(operation.path);
+  if ("refusal" in resolved) return resolved.refusal;
+  const { target } = resolved;
+  const path = operation.path;
+
+  const allowed = PATCHABLE[target];
+  if (!allowed.includes(op)) {
+    return validationFailure(
+      invalid(
+        "INVALID_PATCH_OPERATION",
+        "op",
+        `The operation cannot be honored: ${path} accepts ` +
+          `${allowed.join(", ")} (${where}).`,
+        op,
+      ),
+    );
+  }
+
+  if ((op === "add" || op === "replace") && operation.value === undefined) {
+    return unprocessable(
+      "PATCH_VALUE_REQUIRED",
+      "Please specify a 'value' for the field that is being patched.",
+      { field: path, location: "body" },
+    );
+  }
+
+  // ── The order-level paths, whose own rules replace the presence rule ──────
+  //
+  // `intent` and `payer` always exist on an emulator order, so an `add` to
+  // either would fail a presence check PayPal's own patchable table says is
+  // allowed. Each has a documented refusal of its own instead.
+  if (target === "/intent") {
+    if (operation.value === draft.intent) return null;
+    return unprocessable(
+      "CANNOT_MODIFY_INTENT",
+      "The value of 'intent' cannot be changed. Please create a new order.",
+      { field: path, location: "body" },
+    );
+  }
+  if (target === "/payer") {
+    if (approved) {
+      return unprocessable(
+        "PAYER_PATCH_NOT_ALLOWED",
+        "Payer path patch is not allowed after payer has approved the order.",
+        { field: path, location: "body" },
+      );
+    }
+    const email = asObject(operation.value).email_address;
+    if (typeof email === "string") draft.payerEmail = email;
+    return null;
+  }
+
+  // ── RFC 6902 presence, in PayPal's own words ─────────────────────────────
+  //
+  // "use add" is only advice a caller can take when the field accepts `add`.
+  // For the replace-only fields (`amount`, `soft_descriptor`, a payee email)
+  // there is no other operation that could set them, so a `replace` there is
+  // the upsert PayPal's own patchable table implies.
+  const present = readTarget(draft.unit, target) !== undefined;
+  const addable = allowed.includes("add");
+  const violation =
+    op === "add" && present
+      ? "Cannot add a property that's already present, use replace."
+      : op === "replace" && !present && addable
+        ? "Cannot replace a property that's not present, use add."
+        : op === "remove" && !present
+          ? "Cannot remove a property that's not present, use add."
+          : null;
+  if (violation) {
+    return validationFailure(
+      invalid(
+        "INVALID_PATCH_OPERATION",
+        "op",
+        `The operation cannot be honored. ${violation} (${where}: ${path})`,
+        op,
+      ),
+    );
+  }
+
+  writeTarget(
+    draft.unit,
+    target,
+    op === "remove" ? undefined : operation.value,
+  );
+  return null;
+}
+
+/** Studio row statuses that are still PayPal's CREATED or APPROVED. */
+const PATCHABLE_STATUSES: Record<string, true> = {
+  PENDING: true,
+  APPROVED: true,
+};
+
+/** PayPal's ceiling on `shipping.options` (its schema's own maxItems). */
+const SHIPPING_OPTIONS_MAX = 30;
+
+/**
+ * The shipping rules PayPal applies to a purchase unit's `shipping.options`,
+ * split by envelope like the money rules: the required-field and array-bound
+ * failures are 400s.
+ */
+function shippingDetails(
+  unit: Json,
+  at: string,
+): Array<ValidationDetail | null> {
+  const shipping = asObject(unit.shipping);
+  if (!Array.isArray(shipping.options)) return [];
+  const options = shipping.options;
+
+  const details: Array<ValidationDetail | null> = [];
+  if (options.length > SHIPPING_OPTIONS_MAX) {
+    details.push(
+      invalid(
+        "INVALID_ARRAY_MAX_ITEMS",
+        `${at}/shipping/options`,
+        "The number of items in an array parameter is too large — PayPal " +
+          `accepts at most ${SHIPPING_OPTIONS_MAX} shipping options.`,
+        options.length,
+      ),
+    );
+  }
+  options.forEach((raw, index) => {
+    const option = asObject(raw);
+    const field = `${at}/shipping/options/${index}`;
+    details.push(
+      required(`${field}/id`, option.id, "The shipping option id is required."),
+      required(
+        `${field}/label`,
+        option.label,
+        "The shipping option label the payer sees is required.",
+      ),
+      typeof option.selected === "boolean"
+        ? null
+        : invalid(
+            "MISSING_REQUIRED_PARAMETER",
+            `${field}/selected`,
+            "Every shipping option must say whether it is selected.",
+          ),
+    );
+  });
+  return details;
+}
+
+/**
+ * The 422 shipping rules: exactly one selected option, unique ids, options
+ * XOR a fulfilment `type`, and a selected option whose amount is the one the
+ * breakdown actually charges for shipping.
+ */
+function shippingIssues(unit: Json, at: string): UnprocessableDetail[] {
+  const shipping = asObject(unit.shipping);
+  if (!Array.isArray(shipping.options)) return [];
+  const options = shipping.options.map(asObject);
+  const issues: UnprocessableDetail[] = [];
+
+  if (shipping.type !== undefined) {
+    issues.push({
+      field: `${at}/shipping/options`,
+      location: "body",
+      issue: "SHIPPING_OPTIONS_NOT_SUPPORTED",
+      description:
+        "Shipping options are not supported when shipping.type is specified.",
+    });
+  }
+
+  const seen = new Set<string>();
+  for (const option of options) {
+    const id = typeof option.id === "string" ? option.id : "";
+    if (!id) continue;
+    if (seen.has(id)) {
+      issues.push({
+        field: `${at}/shipping/options`,
+        location: "body",
+        issue: "DUPLICATE_SHIPPING_OPTION_ID",
+        description:
+          "Please specify a unique shipping option id for each shipping " +
+          "option provided in the request and try again.",
+      });
+      break;
+    }
+    seen.add(id);
+  }
+
+  const selected = options.filter((option) => option.selected === true);
+  if (options.length > 0 && selected.length === 0) {
+    issues.push({
+      field: `${at}/shipping/options`,
+      location: "body",
+      issue: "SHIPPING_OPTION_NOT_SELECTED",
+      description:
+        "At least one of the shipping.option should be set to " +
+        "'selected = true'.",
+    });
+  }
+  if (selected.length > 1) {
+    issues.push({
+      field: `${at}/shipping/options`,
+      location: "body",
+      issue: "MULTIPLE_SHIPPING_OPTION_SELECTED",
+      description: "Only one shipping.option can be set to 'selected = true'.",
+    });
+  }
+
+  // The selected option IS the shipping the buyer pays for, so it has to be
+  // the shipping the breakdown charges — otherwise the order totals one
+  // figure and the checkout offers another.
+  const charged = asObject(asObject(unit.amount).breakdown).shipping;
+  const offered = selected[0]?.amount;
+  if (charged !== undefined && offered !== undefined) {
+    const chargedValue = asObject(charged).value;
+    const offeredValue = asObject(offered).value;
+    if (
+      typeof chargedValue === "string" &&
+      typeof offeredValue === "string" &&
+      Number(chargedValue) !== Number(offeredValue)
+    ) {
+      issues.push({
+        field: `${at}/shipping/options`,
+        location: "body",
+        issue: "PREFERRED_SHIPPING_OPTION_AMOUNT_MISMATCH",
+        description:
+          "The amount provided in the preferred shipping option should " +
+          "match the amount provided in amount breakdown.",
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * `PATCH /v2/checkout/orders/{id}` — a JSON Patch document against an order
+ * the buyer has not paid for yet. `204 No Content` on success, with the
+ * patched amount landing in Studio's payment row so the capture, a re-read
+ * and the PAYMENT.CAPTURE.COMPLETED resource all report the new figure.
+ *
+ * The request body is an ARRAY — the one endpoint where that is true, and the
+ * route hands the parsed JSON through untouched.
+ */
+export async function handlePatchOrder(
+  id: string,
+  body: unknown,
+): Promise<EmulatorResponse> {
+  const order = await getOrderById(id);
+  if (!order) return notFound(`Order ${id} not found`);
+
+  // PayPal patches an order with a CREATED or APPROVED status and nothing
+  // else: once the money has moved the order is a receipt, not a draft.
+  if (!PATCHABLE_STATUSES[order.status]) {
+    return unprocessable(
+      "ORDER_ALREADY_COMPLETED",
+      `The order cannot be patched after it is completed — order ${id} is ` +
+        `${order.status}. Create a new order for the new amount.`,
+      { location: "body" },
+    );
+  }
+
+  if (!Array.isArray(body)) {
+    return validationFailure(
+      invalid(
+        "MALFORMED_REQUEST_JSON",
+        undefined,
+        "The request JSON is not well formed — a patch request is an ARRAY " +
+          'of operations, e.g. [{ "op": "replace", "path": ' +
+          '"/purchase_units/@reference_id==\'default\'/amount", "value": ' +
+          '{ "currency_code": "USD", "value": "30.00" } }].',
+      ),
+    );
+  }
+  // An empty patch changes nothing, which PayPal's own `minItems: 0` allows.
+  if (body.length === 0) return { status: 204, body: null };
+
+  const draft = draftOf(order);
+  const approved = order.status === "APPROVED";
+  for (const [index, operation] of body.entries()) {
+    const refused = applyOperation(draft, operation, index, approved);
+    if (refused) return refused;
+  }
+
+  // The patched order has to satisfy the rules a create would have applied:
+  // an integration that patches its way to a breakdown that does not add up
+  // must hear about it here rather than at capture.
+  const at = unitAddress(draft.unit);
+  const refusal = validate([
+    ...purchaseUnitDetails(draft.unit),
+    ...shippingDetails(draft.unit, at),
+  ]);
+  if (refusal) return refusal;
+
+  const issues = [
+    ...purchaseUnitIssues([draft.unit]),
+    ...shippingIssues(draft.unit, at),
+  ];
+  if (issues.length > 0) return unprocessableAll(issues);
+
+  const amount = asObject(draft.unit.amount);
+  await setOrderDetails(id, {
+    amount: parseFloat(String(amount.value)) || 0,
+    currency: String(amount.currency_code),
+    customer: draft.payerEmail,
+  });
+  setPurchaseUnit(id, detailOf(draft.unit));
+
+  return { status: 204, body: null };
 }
 
 export async function handleCaptureOrder(

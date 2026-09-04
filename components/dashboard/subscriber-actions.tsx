@@ -18,6 +18,8 @@ import {
   endTrialNow,
   startBillingNow,
   expireSubscription,
+  refundLastPayment,
+  reverseLastPaymentByPayPal,
   type SubscriberActionResult,
 } from "@/app/actions/subscription";
 import {
@@ -378,6 +380,26 @@ export function SubscriberActions({
       "Simulate PayPal exhausting payment retries: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED",
     onSelect: () =>
       run("Payment failure simulated", () => failNextPayment(subscriptionId)),
+  });
+  // Money going back OUT of a subscription: both arrive as v1 sale events
+  // naming the sale they reversed, and neither has an API call that fires it
+  // (PayPal's sale-refund endpoint is the deprecated v1 Payments API, and a
+  // reversal is PayPal's own doing).
+  simulations.push({
+    label: "Refund last payment",
+    title:
+      "Refund the most recent renewal: fires PAYMENT.SALE.REFUNDED, whose resource names the sale in sale_id — the transaction list then shows that cycle REFUNDED",
+    onSelect: () =>
+      run("Last payment refunded", () => refundLastPayment(subscriptionId)),
+  });
+  simulations.push({
+    label: "Reverse last payment",
+    title:
+      "PayPal takes the most recent renewal back (a chargeback or a funding reversal): fires PAYMENT.SALE.REVERSED. No API call produces this one",
+    onSelect: () =>
+      run("Last payment reversed by PayPal", () =>
+        reverseLastPaymentByPayPal(subscriptionId),
+      ),
   });
   simulations.push({
     label: "Expire term",

@@ -22,8 +22,9 @@ import {
 } from "@/app/actions/result";
 import {
   getSubscriberById,
-  updateSubscriberStatus,
+  setSubscriberOutstandingBalance,
   setSubscriberTrialEnd,
+  updateSubscriberStatus,
 } from "@/lib/sync-store";
 import { getSyncedPlans } from "@/lib/sync-store";
 import {
@@ -35,7 +36,8 @@ import {
 } from "@/lib/paypal-api";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import { emitWebhook } from "@/lib/emulator/events";
-import { WEBHOOK_EVENTS } from "@/types";
+import { lastRecordedSale, nextSaleSequence } from "@/lib/emulator/sales";
+import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 
 export type SubscriberActionResult = ActionResult<{
@@ -302,8 +304,9 @@ async function advanceByPlanInterval(
  * One successful billing cycle: advance the next-billing date one plan
  * interval from `fromIso` and fire PAYMENT.SALE.COMPLETED (a v1 sale
  * referencing the subscription via billing_agreement_id, exactly like
- * production — each call is its own sale with its own id). Returns the new
- * next-billing date so consecutive cycles chain.
+ * production — each call is its own sale with its own id, counted from the
+ * sales already recorded). Returns the new next-billing date so consecutive
+ * cycles chain.
  */
 async function renewOnce(sub: Subscriber, fromIso: string): Promise<string> {
   const nextBilling = await advanceByPlanInterval(sub.planId, fromIso);
@@ -317,6 +320,7 @@ async function renewOnce(sub: Subscriber, fromIso: string): Promise<string> {
     customer: sub.email,
     planId: sub.planId,
     planName: sub.planName,
+    saleSequence: await nextSaleSequence(sub.id),
   });
   return nextBilling;
 }
@@ -435,6 +439,7 @@ export async function endTrialNow(
       customer: sub.email,
       planId: sub.planId,
       planName: sub.planName,
+      saleSequence: await nextSaleSequence(sub.id),
     });
 
     refreshDashboard();
@@ -455,6 +460,12 @@ export async function endTrialNow(
  * BILLING.SUBSCRIPTION.SUSPENDED — the sequence PayPal actually delivers
  * when it gives up. (A single failed payment does NOT suspend a
  * subscription; PayPal retries per the plan's payment_preferences first.)
+ *
+ * The cycle it could not collect becomes the subscription's OUTSTANDING
+ * BALANCE, exactly as production carries it for a plan with
+ * `auto_bill_outstanding`. That balance is what
+ * `POST /v1/billing/subscriptions/{id}/capture` collects once the buyer
+ * fixes their funding source, so dunning has both halves offline.
  */
 export async function failNextPayment(
   subscriptionId: string,
@@ -469,6 +480,8 @@ export async function failNextPayment(
 
   try {
     await updateSubscriberStatus(sub.id, "SUSPENDED");
+    const outstanding = (sub.outstandingBalance ?? 0) + sub.amount;
+    await setSubscriberOutstandingBalance(sub.id, outstanding);
 
     const resource = {
       id: sub.id,
@@ -479,6 +492,8 @@ export async function failNextPayment(
       planId: sub.planId,
       planName: sub.planName,
       status: "SUSPENDED",
+      outstandingBalance: outstanding,
+      overrides: sub.overrides,
     };
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED, resource);
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED, resource);
@@ -585,4 +600,88 @@ export async function expireSubscription(
   } catch (err) {
     return fail(err instanceof Error ? err.message : "Simulation failed");
   }
+}
+
+/**
+ * Refund — or reverse — the subscription's most recent payment.
+ *
+ * Both are offline simulations, for different reasons. A refund of a
+ * subscription payment is a real merchant action, but the API that performs
+ * it is v1 Payments (`POST /v1/payments/sale/{sale_id}/refund`), deprecated
+ * and not served by this emulator; a reversal is never a merchant action at
+ * all — PayPal reverses a payment on its own, which is precisely why the
+ * event is worth rehearsing. So the row's button IS the event in both cases,
+ * and the events are the ones PayPal delivers: PAYMENT.SALE.REFUNDED and
+ * PAYMENT.SALE.REVERSED, each carrying the v1 refund of the sale, naming it
+ * in `sale_id` and nothing else — a handler has to resolve the sale, exactly
+ * as in production.
+ *
+ * "The last payment" is the last sale the emulator recorded for this
+ * subscription (lib/emulator/sales.ts): renew, then refund, and the
+ * transaction list shows that cycle REFUNDED.
+ */
+async function reverseLastPayment(
+  subscriptionId: string,
+  eventType: string,
+): Promise<SubscriberActionResult> {
+  const checked = await requireOfflineSubscriber(
+    subscriptionId,
+    // Money can go back out of a subscription whatever status it is in now —
+    // including one already cancelled or expired, which is when a reversal
+    // most often lands.
+    SUBSCRIPTION_STATUSES,
+    "Only a known subscription has payments to reverse",
+  );
+  if ("error" in checked) return fail(checked.error);
+  const { sub } = checked;
+
+  const sale = await lastRecordedSale(sub.id);
+  if (!sale) {
+    return fail(
+      "This subscription has no recorded payment yet — run Renew now first, " +
+        "then refund it.",
+    );
+  }
+  if (sale.refunded >= sale.amount - 0.001) {
+    return fail(`The last payment (${sale.saleId}) is already refunded.`);
+  }
+
+  try {
+    // The whole remaining amount, like PayPal's own refund default.
+    const refundAmount = Math.round((sale.amount - sale.refunded) * 100) / 100;
+    await emitWebhook(eventType, {
+      id: sub.id,
+      type: "subscription",
+      amount: sale.amount,
+      currency: sale.currency,
+      customer: sub.email,
+      planId: sub.planId,
+      planName: sub.planName,
+      saleId: sale.saleId,
+      refundAmount,
+      refundedTotal: sale.amount,
+    });
+
+    refreshDashboard();
+    return { success: true, firedEvent: eventType, ...FEED_LINK };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "Simulation failed");
+  }
+}
+
+/** Refund the last renewal payment: fires PAYMENT.SALE.REFUNDED. */
+export async function refundLastPayment(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  return reverseLastPayment(subscriptionId, WEBHOOK_EVENTS.SALE_REFUNDED);
+}
+
+/**
+ * PayPal takes the last renewal payment back: fires PAYMENT.SALE.REVERSED,
+ * the churn event no API call can produce.
+ */
+export async function reverseLastPaymentByPayPal(
+  subscriptionId: string,
+): Promise<SubscriberActionResult> {
+  return reverseLastPayment(subscriptionId, WEBHOOK_EVENTS.SALE_REVERSED);
 }

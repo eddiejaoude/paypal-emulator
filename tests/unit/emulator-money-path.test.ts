@@ -349,9 +349,12 @@ describe("POST /v2/checkout/orders — request validation", () => {
       purchase_units: [{ amount: {} }],
     });
     expect(res.status).toBe(400);
+    // PayPal's `money` schema lists `currency_code` before `value`, and the
+    // emulator now validates against that document, so its order is the
+    // spec's (openapi/checkout_orders_v2.json, `components.schemas.money`).
     expect(details(res).map((d) => d.field)).toEqual([
-      "/purchase_units/@reference_id=='default'/amount/value",
       "/purchase_units/@reference_id=='default'/amount/currency_code",
+      "/purchase_units/@reference_id=='default'/amount/value",
     ]);
   });
 
@@ -365,7 +368,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
     );
   });
 
-  it("creates a CREATED order with self, approve and capture links", async () => {
+  it("creates a CREATED order with self, approve, edit and capture links", async () => {
     const res = await create({
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "EUR", value: "42.50" } }],
@@ -375,7 +378,14 @@ describe("POST /v2/checkout/orders — request validation", () => {
     expect(order.status).toBe("CREATED");
     expect(order.intent).toBe("CAPTURE");
     const links = order.links as Array<{ rel: string; href: string }>;
-    expect(links.map((l) => l.rel)).toEqual(["self", "approve", "capture"]);
+    // `edit` is PayPal's rel for the PATCH link (issue #43); it appears while
+    // the order is still patchable, between approve and capture.
+    expect(links.map((l) => l.rel)).toEqual([
+      "self",
+      "approve",
+      "edit",
+      "capture",
+    ]);
     expect(links[1].href).toContain(`token=${order.id}`);
 
     // The persisted row is PENDING — created, not yet approved.
@@ -887,5 +897,833 @@ describe("GET /v2/checkout/orders/{id}", () => {
     );
     // … and a voided one reads VOIDED.
     expect(await wireStatus(voided)).toBe("VOIDED");
+  });
+});
+
+// ─── amount.breakdown and items[] ────────────────────────────────────────────
+//
+// The most common 422s a real Orders v2 integration hits, and the ones the
+// emulator used to accept silently. Issue names and wording:
+// https://developer.paypal.com/api/orders/v2/error-messages
+
+/** Every issue a 422 carries, in order. */
+function issues(res: EmulatorResponse): string[] {
+  return details(res).map((d) => d.issue);
+}
+
+/** A one-unit create body with whatever amount/items the case needs. */
+function orderWith(unit: Record<string, unknown>): Record<string, unknown> {
+  return { intent: "CAPTURE", purchase_units: [unit] };
+}
+
+function usd(value: string): Record<string, string> {
+  return { currency_code: "USD", value };
+}
+
+describe("POST /v2/checkout/orders — amount breakdown and items", () => {
+  function create(payload: Record<string, unknown>): Promise<EmulatorResponse> {
+    return call("POST", ["v2", "checkout", "orders"], payload);
+  }
+
+  it("accepts PayPal's own worked example, and echoes it back", async () => {
+    // Straight from the `orders_patch_add_items_and_replace_amount` sample in
+    // PayPal's OpenAPI specification: 90.00×1 + 45.00×2 = 180.00 item_total,
+    // 10.00×1 + 5.00×2 = 20.00 tax_total, +5.00 shipping = 205.00.
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("205.00"),
+          breakdown: {
+            item_total: usd("180.00"),
+            tax_total: usd("20.00"),
+            shipping: usd("5.00"),
+            handling: usd("0.00"),
+            shipping_discount: usd("0.00"),
+          },
+        },
+        items: [
+          {
+            name: "T-Shirt",
+            unit_amount: usd("90.00"),
+            tax: usd("10.00"),
+            quantity: "1",
+            category: "PHYSICAL_GOODS",
+          },
+          {
+            name: "Shoes",
+            unit_amount: usd("45.00"),
+            tax: usd("5.00"),
+            quantity: "2",
+            category: "PHYSICAL_GOODS",
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+
+    const unit = (
+      body(res).purchase_units as Array<Record<string, unknown>>
+    )[0];
+    expect(unit.amount).toEqual({
+      currency_code: "USD",
+      value: "205.00",
+      breakdown: {
+        item_total: usd("180.00"),
+        tax_total: usd("20.00"),
+        shipping: usd("5.00"),
+        handling: usd("0.00"),
+        shipping_discount: usd("0.00"),
+      },
+    });
+    expect((unit.items as unknown[]).length).toBe(2);
+
+    // And a re-read reports the same unit, so an integration can recover it.
+    const read = await call("GET", [
+      "v2",
+      "checkout",
+      "orders",
+      String(body(res).id),
+    ]);
+    const reread = (
+      body(read).purchase_units as Array<Record<string, unknown>>
+    )[0];
+    expect(reread.amount).toEqual(unit.amount);
+  });
+
+  it("refuses a breakdown that does not add up to the total", async () => {
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("100.00"),
+          breakdown: { item_total: usd("80.00"), shipping: usd("5.00") },
+        },
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+    expect(issues(res)).toEqual(["AMOUNT_MISMATCH"]);
+    expect(details(res)[0]).toMatchObject({
+      field: "/purchase_units/@reference_id=='default'/amount/value",
+      location: "body",
+      description:
+        "Should equal item_total + tax_total + shipping + handling + " +
+        "insurance - shipping_discount - discount.",
+    });
+    // One information_link per issue, like PayPal's own body.
+    expect(
+      (body(res).links as Array<{ rel: string }>).map((l) => l.rel),
+    ).toEqual(["information_link"]);
+  });
+
+  it("subtracts the discounts rather than adding them", async () => {
+    // 80.00 items + 10.00 shipping − 5.00 shipping_discount − 5.00 discount.
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("80.00"),
+          breakdown: {
+            item_total: usd("80.00"),
+            shipping: usd("10.00"),
+            shipping_discount: usd("5.00"),
+            discount: usd("5.00"),
+          },
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+  });
+
+  it("reports an item-total and a tax-total mismatch together", async () => {
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("33.00"),
+          breakdown: { item_total: usd("30.00"), tax_total: usd("3.00") },
+        },
+        // 2 × 10.00 = 20.00, not 30.00; 2 × 2.00 = 4.00, not 3.00.
+        items: [
+          {
+            name: "Mug",
+            unit_amount: usd("10.00"),
+            tax: usd("2.00"),
+            quantity: "2",
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(issues(res)).toEqual(["ITEM_TOTAL_MISMATCH", "TAX_TOTAL_MISMATCH"]);
+    expect(details(res)[0].field).toBe(
+      "/purchase_units/@reference_id=='default'/amount/breakdown/item_total",
+    );
+  });
+
+  it("requires the breakdown totals the items imply", async () => {
+    const priced = await create(
+      orderWith({
+        amount: usd("10.00"),
+        items: [{ name: "Mug", unit_amount: usd("10.00"), quantity: "1" }],
+      }),
+    );
+    expect(priced.status).toBe(422);
+    expect(issues(priced)).toEqual(["ITEM_TOTAL_REQUIRED"]);
+
+    const taxed = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: usd("10.00") },
+        },
+        items: [
+          {
+            name: "Mug",
+            unit_amount: usd("10.00"),
+            tax: usd("1.00"),
+            quantity: "1",
+          },
+        ],
+      }),
+    );
+    expect(taxed.status).toBe(422);
+    expect(issues(taxed)).toContain("TAX_TOTAL_REQUIRED");
+  });
+
+  it("refuses a second currency anywhere in the order", async () => {
+    const inBreakdown = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: { currency_code: "EUR", value: "10.00" } },
+        },
+      }),
+    );
+    expect(inBreakdown.status).toBe(422);
+    expect(issues(inBreakdown)).toContain("MULTI_CURRENCY_ORDER");
+
+    const acrossUnits = await create({
+      intent: "CAPTURE",
+      purchase_units: [
+        { amount: usd("10.00") },
+        {
+          reference_id: "second",
+          amount: { currency_code: "EUR", value: "5.00" },
+        },
+      ],
+    });
+    expect(acrossUnits.status).toBe(422);
+    expect(details(acrossUnits)[0]).toMatchObject({
+      field: "/purchase_units/@reference_id=='second'/amount/currency_code",
+      issue: "MULTI_CURRENCY_ORDER",
+    });
+  });
+
+  it("refuses money the currency cannot express, and money below zero", async () => {
+    const precision = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: usd("9.999"), shipping: usd("0.001") },
+        },
+      }),
+    );
+    expect(precision.status).toBe(422);
+    expect(issues(precision)).toContain("DECIMAL_PRECISION");
+
+    const negative = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: usd("15.00"), discount: usd("-5.00") },
+        },
+      }),
+    );
+    expect(negative.status).toBe(422);
+    expect(issues(negative)).toContain("CANNOT_BE_NEGATIVE");
+
+    const nothing = await create(orderWith({ amount: usd("0.00") }));
+    expect(nothing.status).toBe(422);
+    expect(issues(nothing)).toEqual(["CANNOT_BE_ZERO_OR_NEGATIVE"]);
+  });
+
+  it("refuses an item with no name, and a quantity that is not a count", async () => {
+    const res = await create(
+      orderWith({
+        amount: { ...usd("10.00"), breakdown: { item_total: usd("10.00") } },
+        items: [{ unit_amount: usd("10.00"), quantity: "0" }],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(body(res).name).toBe("INVALID_REQUEST");
+    expect(details(res)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "/purchase_units/@reference_id=='default'/items/0/name",
+          issue: "MISSING_REQUIRED_PARAMETER",
+        }),
+        expect.objectContaining({
+          field: "/purchase_units/@reference_id=='default'/items/0/quantity",
+          issue: "INVALID_PARAMETER_SYNTAX",
+        }),
+      ]),
+    );
+  });
+
+  // The pre-dispatch OpenAPI gate (#41) owns the enum, and reports
+  // INVALID_PARAMETER_VALUE — PayPal's own issue for an enum violation.
+  it("refuses an item category outside PayPal's three", async () => {
+    const res = await create(
+      orderWith({
+        amount: { ...usd("10.00"), breakdown: { item_total: usd("10.00") } },
+        items: [
+          {
+            name: "Mug",
+            unit_amount: usd("10.00"),
+            quantity: "1",
+            category: "MERCH",
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(details(res)[0]).toMatchObject({
+      field: "/purchase_units/@reference_id=='default'/items/0/category",
+      issue: "INVALID_PARAMETER_VALUE",
+    });
+  });
+});
+
+// ─── PATCH /v2/checkout/orders/{id} ──────────────────────────────────────────
+//
+// A JSON Patch document against an unpaid order. The rules under test are
+// PayPal's: which paths accept which operations, which refusal each violation
+// earns, and the atomicity that means a rejected document changes nothing.
+// https://developer.paypal.com/docs/api/orders/v2/#orders_patch
+
+/** The unit's own address in every patch path and error field. */
+const AT = "/purchase_units/@reference_id=='default'";
+
+function patch(
+  id: string,
+  operations: Array<Record<string, unknown>>,
+): Promise<EmulatorResponse> {
+  return handlers.handleEmulatorRequest(
+    "PATCH",
+    ["v2", "checkout", "orders", id],
+    operations as unknown as Record<string, unknown>,
+    new URLSearchParams(),
+    { headers: new Headers({ authorization: `Bearer ${token}` }) },
+  );
+}
+
+/** `purchase_units[0]` of a read. */
+async function readUnit(id: string): Promise<Record<string, unknown>> {
+  const res = await call("GET", ["v2", "checkout", "orders", id]);
+  return (body(res).purchase_units as Array<Record<string, unknown>>)[0];
+}
+
+describe("PATCH /v2/checkout/orders/{id}", () => {
+  it("replaces the amount, and the new figure is what captures", async () => {
+    const id = await createOrder("25.00");
+    const res = await patch(id, [
+      { op: "replace", path: `${AT}/amount`, value: usd("30.00") },
+    ]);
+    // 204 No Content — PayPal returns no body for a successful patch.
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+
+    // The persisted row moved, so the dashboard and the webhook agree too.
+    expect((await store.getOrderById(id))?.amount).toBe(30);
+    expect((await readUnit(id)).amount).toEqual(usd("30.00"));
+
+    expect((await approve(id)).status).toBe(200);
+    const captured = await capture(id);
+    expect(captured.status).toBe(201);
+    expect(firstCapture(captured).amount).toEqual(usd("30.00"));
+  });
+
+  it("patches an APPROVED order too — PayPal allows CREATED or APPROVED", async () => {
+    const id = await approvedOrder("25.00");
+    expect(
+      (
+        await patch(id, [
+          { op: "replace", path: `${AT}/amount`, value: usd("26.00") },
+        ])
+      ).status,
+    ).toBe(204);
+    expect((await store.getOrderById(id))?.amount).toBe(26);
+  });
+
+  it("refuses to patch an order once the money has moved", async () => {
+    const id = await approvedOrder("27.00");
+    expect((await capture(id)).status).toBe(201);
+
+    const res = await patch(id, [
+      { op: "replace", path: `${AT}/amount`, value: usd("28.00") },
+    ]);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("ORDER_ALREADY_COMPLETED");
+    // And nothing moved.
+    expect((await store.getOrderById(id))?.amount).toBe(27);
+  });
+
+  it("404s an unknown order", async () => {
+    const res = await patch("ORD-GHOST1", [
+      { op: "replace", path: `${AT}/amount`, value: usd("1.00") },
+    ]);
+    expect(res.status).toBe(404);
+    expect(body(res).name).toBe("RESOURCE_NOT_FOUND");
+  });
+
+  it("sets, then removes, the descriptive fields", async () => {
+    const id = await createOrder("25.00");
+    expect(
+      (
+        await patch(id, [
+          { op: "add", path: `${AT}/description`, value: "Seat upgrade" },
+          { op: "add", path: `${AT}/custom_id`, value: "cart-7781" },
+          { op: "add", path: `${AT}/invoice_id`, value: "INV-2026-0001" },
+        ])
+      ).status,
+    ).toBe(204);
+
+    expect(await readUnit(id)).toMatchObject({
+      description: "Seat upgrade",
+      custom_id: "cart-7781",
+      invoice_id: "INV-2026-0001",
+    });
+
+    expect(
+      (await patch(id, [{ op: "remove", path: `${AT}/custom_id` }])).status,
+    ).toBe(204);
+    expect(await readUnit(id)).not.toHaveProperty("custom_id");
+  });
+
+  it("truncates a soft descriptor to the 22 characters PayPal reflects", async () => {
+    const id = await createOrder("25.00");
+    expect(
+      (
+        await patch(id, [
+          {
+            op: "replace",
+            path: `${AT}/soft_descriptor`,
+            value: "STUDIO SEAT UPGRADE ORDER 7781",
+          },
+        ])
+      ).status,
+    ).toBe(204);
+    expect((await readUnit(id)).soft_descriptor).toBe("STUDIO SEAT UPGRADE OR");
+  });
+
+  it("adds then replaces the shipping address, and will not remove it", async () => {
+    const id = await createOrder("25.00");
+    const address = {
+      address_line_1: "2211 N First Street",
+      admin_area_2: "San Jose",
+      admin_area_1: "CA",
+      postal_code: "95131",
+      country_code: "US",
+    };
+    expect(
+      (
+        await patch(id, [
+          { op: "add", path: `${AT}/shipping/address`, value: address },
+        ])
+      ).status,
+    ).toBe(204);
+    expect((await readUnit(id)).shipping).toEqual({ address });
+
+    const moved = { ...address, admin_area_2: "Santa Clara" };
+    expect(
+      (
+        await patch(id, [
+          { op: "replace", path: `${AT}/shipping/address`, value: moved },
+        ])
+      ).status,
+    ).toBe(204);
+    expect((await readUnit(id)).shipping).toEqual({ address: moved });
+
+    // PayPal's patchable table gives shipping.address `replace, add` and no
+    // `remove`: once an order has a shipping address it keeps one.
+    const removed = await patch(id, [
+      { op: "remove", path: `${AT}/shipping/address` },
+    ]);
+    expect(removed.status).toBe(400);
+    expect(details(removed)[0]).toMatchObject({
+      field: "op",
+      issue: "INVALID_PATCH_OPERATION",
+    });
+  });
+
+  it("adds items and replaces the amount in one document", async () => {
+    // PayPal's own two-operation example, whose totals must agree AFTER both
+    // operations have been applied.
+    const id = await createOrder("100.00");
+    const res = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/items`,
+        value: [
+          {
+            name: "T-Shirt",
+            unit_amount: usd("90.00"),
+            tax: usd("10.00"),
+            quantity: "1",
+          },
+          {
+            name: "Shoes",
+            unit_amount: usd("45.00"),
+            tax: usd("5.00"),
+            quantity: "2",
+          },
+        ],
+      },
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: {
+          ...usd("205.00"),
+          breakdown: {
+            item_total: usd("180.00"),
+            tax_total: usd("20.00"),
+            shipping: usd("5.00"),
+          },
+        },
+      },
+    ]);
+    expect(res.status).toBe(204);
+
+    const unit = await readUnit(id);
+    expect((unit.items as unknown[]).length).toBe(2);
+    expect(unit.amount).toMatchObject({ value: "205.00" });
+    expect((await store.getOrderById(id))?.amount).toBe(205);
+  });
+
+  it("re-validates the money AFTER the document is applied", async () => {
+    const id = await createOrder("100.00");
+    const res = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: {
+          ...usd("100.00"),
+          breakdown: { item_total: usd("80.00"), shipping: usd("5.00") },
+        },
+      },
+    ]);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("AMOUNT_MISMATCH");
+    // Atomic: the refused document changed nothing.
+    expect((await store.getOrderById(id))?.amount).toBe(100);
+    expect(await readUnit(id)).not.toHaveProperty("items");
+  });
+
+  it("is atomic — a later operation's refusal undoes the earlier ones", async () => {
+    const id = await createOrder("25.00");
+    const res = await patch(id, [
+      { op: "add", path: `${AT}/description`, value: "Applied first" },
+      { op: "remove", path: `${AT}/custom_id` },
+    ]);
+    expect(res.status).toBe(400);
+    expect(issue(res)).toBe("INVALID_PATCH_OPERATION");
+    expect(await readUnit(id)).not.toHaveProperty("description");
+  });
+
+  it("refuses a path outside PayPal's patchable set", async () => {
+    const id = await createOrder("25.00");
+    for (const path of [
+      `${AT}/payments`,
+      `${AT}/amount/breakdown/item_total`,
+      "/purchase_units",
+      "/create_time",
+    ]) {
+      const res = await patch(id, [{ op: "replace", path, value: "x" }]);
+      expect(res.status, path).toBe(422);
+      expect(issue(res), path).toBe("NOT_PATCHABLE");
+    }
+  });
+
+  it("names id and status as fields that can never be patched", async () => {
+    const id = await createOrder("25.00");
+    for (const path of ["/id", "/status"]) {
+      const res = await patch(id, [{ op: "replace", path, value: "x" }]);
+      expect(res.status, path).toBe(400);
+      expect(details(res)[0]).toMatchObject({
+        field: path,
+        issue: "FIELD_NOT_PATCHABLE",
+      });
+    }
+  });
+
+  it("refuses a path that is not a JSON Pointer", async () => {
+    const id = await createOrder("25.00");
+    for (const path of [
+      "purchase_units/0/amount",
+      `/purchase_units/all/amount`,
+    ]) {
+      const res = await patch(id, [{ op: "replace", path, value: "x" }]);
+      expect(res.status, path).toBe(422);
+      expect(issue(res), path).toBe("INVALID_JSON_POINTER_FORMAT");
+    }
+  });
+
+  it("accepts the index form of the unit selector, and refuses a reference_id that names nothing", async () => {
+    const id = await createOrder("25.00");
+    expect(
+      (
+        await patch(id, [
+          {
+            op: "replace",
+            path: "/purchase_units/0/amount",
+            value: usd("26.00"),
+          },
+        ])
+      ).status,
+    ).toBe(204);
+
+    const res = await patch(id, [
+      {
+        op: "replace",
+        path: "/purchase_units/@reference_id=='seat-upgrade'/amount",
+        value: usd("27.00"),
+      },
+    ]);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("REFERENCE_ID_NOT_FOUND");
+  });
+
+  it("requires an op, a path, and a value where the operation needs one", async () => {
+    const id = await createOrder("25.00");
+
+    const noOp = await patch(id, [{ path: `${AT}/description`, value: "x" }]);
+    expect(noOp.status).toBe(400);
+    expect(details(noOp)[0]).toMatchObject({
+      field: "op",
+      issue: "MISSING_REQUIRED_PARAMETER",
+    });
+
+    const badOp = await patch(id, [
+      { op: "increment", path: `${AT}/description`, value: "x" },
+    ]);
+    expect(badOp.status).toBe(400);
+    expect(details(badOp)[0]).toMatchObject({
+      field: "op",
+      issue: "INVALID_PARAMETER_VALUE",
+    });
+
+    const noPath = await patch(id, [{ op: "replace", value: "x" }]);
+    expect(noPath.status).toBe(422);
+    expect(issue(noPath)).toBe("PATCH_PATH_REQUIRED");
+
+    const noValue = await patch(id, [{ op: "add", path: `${AT}/description` }]);
+    expect(noValue.status).toBe(422);
+    expect(issue(noValue)).toBe("PATCH_VALUE_REQUIRED");
+    expect(details(noValue)[0].field).toBe(`${AT}/description`);
+  });
+
+  it("refuses an operation the field does not accept", async () => {
+    const id = await createOrder("25.00");
+    // amount is replace-only; items may not be moved; soft_descriptor has no
+    // `add`; a payee email may only be replaced.
+    for (const operation of [
+      { op: "add", path: `${AT}/amount`, value: usd("1.00") },
+      { op: "move", path: `${AT}/items`, from: `${AT}/amount` },
+      { op: "add", path: `${AT}/soft_descriptor`, value: "STUDIO" },
+    ]) {
+      const res = await patch(id, [operation]);
+      expect(res.status, operation.op).toBe(400);
+      expect(details(res)[0]).toMatchObject({
+        field: "op",
+        issue: "INVALID_PATCH_OPERATION",
+      });
+    }
+  });
+
+  it("applies RFC 6902's presence rules, in PayPal's own words", async () => {
+    const id = await createOrder("25.00");
+
+    const replaceAbsent = await patch(id, [
+      { op: "replace", path: `${AT}/description`, value: "x" },
+    ]);
+    expect(replaceAbsent.status).toBe(400);
+    expect(details(replaceAbsent)[0].description).toContain("use add");
+
+    expect(
+      (await patch(id, [{ op: "add", path: `${AT}/description`, value: "x" }]))
+        .status,
+    ).toBe(204);
+
+    const addPresent = await patch(id, [
+      { op: "add", path: `${AT}/description`, value: "y" },
+    ]);
+    expect(addPresent.status).toBe(400);
+    expect(details(addPresent)[0].description).toContain("use replace");
+  });
+
+  it("replaces the payee email, and refuses the intent outright", async () => {
+    const id = await createOrder("25.00");
+    expect(
+      (
+        await patch(id, [
+          {
+            op: "replace",
+            path: `${AT}/payee/email_address`,
+            value: "merchant@business.example.com",
+          },
+        ])
+      ).status,
+    ).toBe(204);
+    expect((await readUnit(id)).payee).toEqual({
+      email_address: "merchant@business.example.com",
+    });
+
+    // Replacing intent with the same value is a no-op PayPal accepts …
+    expect(
+      (await patch(id, [{ op: "replace", path: "/intent", value: "CAPTURE" }]))
+        .status,
+    ).toBe(204);
+    // … and changing it is not something an order can do.
+    const changed = await patch(id, [
+      { op: "replace", path: "/intent", value: "AUTHORIZE" },
+    ]);
+    expect(changed.status).toBe(422);
+    expect(issue(changed)).toBe("CANNOT_MODIFY_INTENT");
+    expect((await store.getOrderById(id))?.intent).toBe("CAPTURE");
+  });
+
+  it("refuses a payer patch once the buyer has approved", async () => {
+    const before = await createOrder("25.00");
+    expect(
+      (
+        await patch(before, [
+          {
+            op: "replace",
+            path: "/payer",
+            value: { email_address: "new-buyer@personal.example.com" },
+          },
+        ])
+      ).status,
+    ).toBe(204);
+    expect((await store.getOrderById(before))?.customer).toBe(
+      "new-buyer@personal.example.com",
+    );
+
+    const after = await approvedOrder("25.00");
+    const res = await patch(after, [
+      {
+        op: "replace",
+        path: "/payer",
+        value: { email_address: "too-late@personal.example.com" },
+      },
+    ]);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("PAYER_PATCH_NOT_ALLOWED");
+  });
+
+  it("refuses a body that is not an array of operations", async () => {
+    const id = await createOrder("25.00");
+    const res = await call("PATCH", ["v2", "checkout", "orders", id], {
+      op: "replace",
+      path: `${AT}/amount`,
+    });
+    expect(res.status).toBe(400);
+    expect(details(res)[0]).toMatchObject({ issue: "MALFORMED_REQUEST_JSON" });
+    // No `field`: PayPal reports a malformed body against the body itself.
+    expect(details(res)[0].field).toBeUndefined();
+  });
+
+  it("accepts an empty document as the no-op PayPal's schema allows", async () => {
+    const id = await createOrder("25.00");
+    expect((await patch(id, [])).status).toBe(204);
+    expect((await store.getOrderById(id))?.amount).toBe(25);
+  });
+
+  it("holds shipping options to their own documented rules", async () => {
+    const id = await createOrder("25.00");
+    const option = (
+      overrides: Record<string, unknown> = {},
+    ): Record<string, unknown> => ({
+      id: "SHIP-STD",
+      label: "Standard",
+      selected: true,
+      amount: usd("5.00"),
+      ...overrides,
+    });
+
+    const noSelectedFlag = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/shipping/options`,
+        value: [{ id: "SHIP-STD", label: "Standard" }],
+      },
+    ]);
+    expect(noSelectedFlag.status).toBe(400);
+    expect(details(noSelectedFlag)[0]).toMatchObject({
+      field: `${AT}/shipping/options/0/selected`,
+      issue: "MISSING_REQUIRED_PARAMETER",
+    });
+
+    const noneSelected = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/shipping/options`,
+        value: [option({ selected: false })],
+      },
+    ]);
+    expect(noneSelected.status).toBe(422);
+    expect(issues(noneSelected)).toContain("SHIPPING_OPTION_NOT_SELECTED");
+
+    const twoSelected = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/shipping/options`,
+        value: [option(), option({ id: "SHIP-EXP", label: "Express" })],
+      },
+    ]);
+    expect(twoSelected.status).toBe(422);
+    expect(issues(twoSelected)).toContain("MULTIPLE_SHIPPING_OPTION_SELECTED");
+
+    const duplicate = await patch(id, [
+      {
+        op: "add",
+        path: `${AT}/shipping/options`,
+        value: [option(), option({ selected: false })],
+      },
+    ]);
+    expect(duplicate.status).toBe(422);
+    expect(issues(duplicate)).toContain("DUPLICATE_SHIPPING_OPTION_ID");
+
+    // A selected option has to be the shipping the breakdown charges for.
+    const mismatched = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: {
+          ...usd("25.00"),
+          breakdown: { item_total: usd("20.00"), shipping: usd("5.00") },
+        },
+      },
+      {
+        op: "add",
+        path: `${AT}/shipping/options`,
+        value: [option({ amount: usd("9.00") })],
+      },
+    ]);
+    expect(mismatched.status).toBe(422);
+    expect(issues(mismatched)).toContain(
+      "PREFERRED_SHIPPING_OPTION_AMOUNT_MISMATCH",
+    );
+
+    const agreeing = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: {
+          ...usd("25.00"),
+          breakdown: { item_total: usd("20.00"), shipping: usd("5.00") },
+        },
+      },
+      { op: "add", path: `${AT}/shipping/options`, value: [option()] },
+    ]);
+    expect(agreeing.status).toBe(204);
   });
 });

@@ -222,6 +222,26 @@ export default async function SubscriptionsPage() {
                           TRIAL until {sub.trialEndsAt}
                         </span>
                       )}
+                      {/* Why, not just what: PayPal requires a reason on
+                          suspend and cancel, and the status alone never says
+                          which of them applies to this subscriber. */}
+                      {sub.statusReason && (
+                        <p
+                          className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-500"
+                          title={sub.statusReason}
+                        >
+                          {sub.statusReason}
+                        </p>
+                      )}
+                      {!!sub.outstandingBalance && (
+                        <p
+                          className="mt-1 text-[11px] font-medium text-amber-400"
+                          title="Unpaid balance a failed cycle left behind — POST /v1/billing/subscriptions/{id}/capture collects it"
+                        >
+                          {fmtCurrency(sub.outstandingBalance, sub.currency)}{" "}
+                          outstanding
+                        </p>
+                      )}
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
                       {fmtNextBillingDate(sub.nextBillingDate)}

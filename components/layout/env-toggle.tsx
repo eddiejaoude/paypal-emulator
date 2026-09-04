@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -60,7 +59,6 @@ export function EnvToggle({
   lockReason,
   targetNeverSynced = false,
 }: Props) {
-  const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -84,9 +82,9 @@ export function EnvToggle({
         setError(res.error ?? "Switch failed");
         return false;
       }
-      // Show the switched environment immediately — the first sync (below)
-      // can take a while and must not delay the mode flip.
-      router.refresh();
+      // The switch itself is on screen the moment the action returns — it
+      // revalidated the dashboard layout — and the first sync below, which
+      // can take a while, does not hold it up.
       window.dispatchEvent(new Event("paypal:synced"));
       if (firstSync) {
         setSyncing(true);
@@ -101,8 +99,8 @@ export function EnvToggle({
     } else {
       await loadMockData();
     }
-    router.refresh();
-    // Nudge the sync chip + activity feed to re-fetch.
+    // Nudge the sync chip + activity feed to re-fetch. The mode flip itself
+    // is already on screen: both actions above revalidate (and broadcast).
     window.dispatchEvent(new Event("paypal:synced"));
     return true;
   }

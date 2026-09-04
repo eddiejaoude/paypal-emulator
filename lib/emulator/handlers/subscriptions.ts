@@ -1,6 +1,7 @@
 /**
- * Subscriptions v1 — create, read, revise, and the suspend/cancel/activate
- * lifecycle. https://developer.paypal.com/docs/api/subscriptions/v1/
+ * Subscriptions v1 — create, read, revise, patch, the suspend/cancel/activate
+ * lifecycle, the outstanding-balance capture and the transaction list.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/
  *
  * v1 only, exactly like the real API: create answers APPROVAL_PENDING with
  * an approve link, and it is buyer approval (see approve.ts) that activates
@@ -11,18 +12,31 @@ import {
   getSubscriberById,
   getSubscribers,
   getSyncedPlans,
+  setSubscriberOutstandingBalance,
+  setSubscriberOverrides,
+  setSubscriberStatusReason,
   updateSubscriberStatus,
   upsertSubscriber,
 } from "@/lib/sync-store";
-import { fireWebhook } from "@/lib/emulator/events";
+import { emitWebhook, fireWebhook } from "@/lib/emulator/events";
+import { nextSaleSequence, recordedSales } from "@/lib/emulator/sales";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
 import { rememberPendingRevise } from "@/lib/emulator/revise-context";
 import { getMockPublicUrl } from "@/lib/env";
 import { SUBSCRIPTION_ACTION_ALLOWED_FROM } from "@/lib/subscription-status";
-import { required, validate } from "@/lib/emulator/validate";
+import {
+  AMOUNT_VALUE,
+  CURRENCY_CODE,
+  matches,
+  oneOf,
+  required,
+  validate,
+} from "@/lib/emulator/validate";
 import {
   asObject,
   buildSubscription,
+  buildSubscriptionTransaction,
+  buildSubscriptionTransactions,
   notFound,
   nowIso,
   randomId,
@@ -32,7 +46,42 @@ import {
   type Json,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber } from "@/types";
+import type { Subscriber, SubscriptionOverrides } from "@/types";
+
+/**
+ * The statuses each endpoint PayPal guards by status accepts, in PayPal's own
+ * words (the 422 descriptions of `subscriptions.capture-422` and
+ * `subscriptions.patch-422`): a capture may collect from a subscription that
+ * has ended or is paused — that is the point of an outstanding balance — while
+ * a patch may only change one that is still running or resumable.
+ */
+const CAPTURE_ALLOWED_FROM = ["ACTIVE", "SUSPENDED", "EXPIRED"] as const;
+const PATCH_ALLOWED_FROM = ["ACTIVE", "SUSPENDED"] as const;
+
+/**
+ * The JSON-patch paths a subscription accepts, with the operations PayPal
+ * documents for each. `add` and `replace` mean the same thing on a field that
+ * may or may not be set yet, which is why PayPal lists both; `quantity`
+ * always has a value (one unit), so only `replace` applies to it.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_patch
+ */
+const SUBSCRIPTION_PATCH_OPS: Record<string, readonly string[]> = {
+  "/quantity": ["replace"],
+  "/shipping_amount": ["add", "replace"],
+  "/custom_id": ["add", "replace"],
+  "/subscriber/shipping_address": ["add", "replace"],
+};
+
+/**
+ * The date-time pattern Subscriptions v1 puts on `start_time` and `end_time`
+ * (the `start_time` / `end_time` query parameters of the transactions list,
+ * openapi/billing_subscriptions_v1.json): an RFC-3339 timestamp with a zone,
+ * either `Z` or an offset. A bare date is refused, exactly like production —
+ * "?start_time=2026-01-01" is the commonest way to get a 400 from this
+ * endpoint.
+ */
+const RFC3339 =
+  /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2]\d|3[01])[Tt]([01]\d|2[0-3]):[0-5]\d:([0-5]\d|60)(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
 
 /**
  * The stored subscriber, in Subscriptions v1's wire shape. One definition for
@@ -62,6 +111,9 @@ function subscriptionWire(sub: Subscriber): Record<string, unknown> {
     currency: sub.currency,
     createTime: sub.createdAt,
     updateTime: nowIso(),
+    statusChangeNote: sub.statusReason,
+    outstandingBalance: sub.outstandingBalance ?? 0,
+    overrides: sub.overrides,
     ...(scheduled ? { nextBillingTime: scheduled } : {}),
     ...(scheduled && notYetBilling ? { startTime: scheduled } : {}),
   });
@@ -253,6 +305,15 @@ export async function handleSubscriptionAction(
         ? ("CANCELLED" as const)
         : ("ACTIVE" as const);
   await updateSubscriberStatus(id, nextStatus);
+  // The reason is the only record of WHY, and PayPal keeps it: it comes back
+  // as the subscription's status_change_note and travels in the event. An
+  // activate with none clears the note the suspension left, rather than
+  // leaving it to explain a status it no longer describes.
+  const statusReason =
+    typeof body.reason === "string" && body.reason.trim()
+      ? body.reason.trim()
+      : null;
+  await setSubscriberStatusReason(id, statusReason);
 
   const eventType =
     action === "suspend"
@@ -269,8 +330,347 @@ export async function handleSubscriptionAction(
     planId: sub.planId,
     planName: sub.planName,
     status: nextStatus,
+    ...(statusReason ? { statusReason } : {}),
+    outstandingBalance: sub.outstandingBalance ?? 0,
+    overrides: sub.overrides,
   });
 
   // Real PayPal returns 204 No Content for all three lifecycle actions.
+  return { status: 204, body: null };
+}
+
+/**
+ * Charge the subscription's outstanding balance —
+ * `POST /v1/billing/subscriptions/{id}/capture`.
+ *
+ * The dunning endpoint: when a cycle fails, PayPal carries what it could not
+ * collect as `billing_info.outstanding_balance`, and this is how a merchant
+ * collects it once the buyer fixes their funding source. Offline the balance
+ * comes from the same place — the row's Fail payment simulation accrues the
+ * cycle it could not bill — so the endpoint has something real to charge.
+ *
+ * Real semantics, https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_capture:
+ *   • `note`, `capture_type` and `amount` are all required (400)
+ *   • ACTIVE, SUSPENDED or EXPIRED only (422 SUBSCRIPTION_STATUS_INVALID)
+ *   • nothing owed → 422 ZERO_OUTSTANDING_BALANCE
+ *   • another currency → 422 CURRENCY_MISMATCH
+ *   • more than is owed → 422 AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE
+ *   • success → 202 Accepted, no body, and the money arrives as
+ *     PAYMENT.SALE.COMPLETED (a v1 sale, like every other subscription
+ *     payment) with the balance reduced by what was charged.
+ */
+export async function handleCaptureSubscription(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const amountObj = asObject(body.amount);
+  const invalid = validate([
+    required("/note", body.note, "The reason or note for the charge."),
+    required("/capture_type", body.capture_type, "The type of capture."),
+    oneOf(
+      "/capture_type",
+      body.capture_type,
+      ["OUTSTANDING_BALANCE"],
+      "OUTSTANDING_BALANCE is the only capture type PayPal defines.",
+    ),
+    required("/amount", body.amount, "The amount of the outstanding balance."),
+    required(
+      "/amount/currency_code",
+      amountObj.currency_code,
+      "The three-character ISO-4217 currency code.",
+    ),
+    matches(
+      "/amount/currency_code",
+      amountObj.currency_code,
+      CURRENCY_CODE,
+      "The three-character ISO-4217 currency code.",
+    ),
+    required("/amount/value", amountObj.value, "The amount to charge."),
+    matches(
+      "/amount/value",
+      amountObj.value,
+      AMOUNT_VALUE,
+      "A money value with at most two decimal places.",
+    ),
+  ]);
+  if (invalid) return invalid;
+
+  const sub = await getSubscriberById(id);
+  if (!sub) return notFound(`Subscription ${id} not found`);
+
+  if (!(CAPTURE_ALLOWED_FROM as readonly string[]).includes(sub.status)) {
+    return unprocessable(
+      "SUBSCRIPTION_STATUS_INVALID",
+      "Invalid subscription status for capture action; subscription status " +
+        `should be active or suspended or expired. Current status is ${sub.status}.`,
+    );
+  }
+
+  const outstanding = sub.outstandingBalance ?? 0;
+  if (outstanding <= 0) {
+    return unprocessable(
+      "ZERO_OUTSTANDING_BALANCE",
+      "Current outstanding balance should be greater than zero.",
+      { field: "/amount", location: "body" },
+    );
+  }
+  if (amountObj.currency_code !== sub.currency) {
+    return unprocessable(
+      "CURRENCY_MISMATCH",
+      "The currency code is different from the subscription's currency code.",
+      { field: "/amount/currency_code", location: "body" },
+    );
+  }
+
+  const charge = Math.round(Number(amountObj.value) * 100) / 100;
+  // A hundredth of a cent of tolerance, like the refund path: the value
+  // arrives as a decimal string, and "29.00" must not exceed 29.
+  if (charge > outstanding + 0.001) {
+    return unprocessable(
+      "AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE",
+      "The capture amount can not be greater than the current outstanding " +
+        `balance. Outstanding: ${outstanding.toFixed(2)} ${sub.currency}.`,
+      { field: "/amount/value", location: "body" },
+    );
+  }
+
+  const remaining = Math.round((outstanding - charge) * 100) / 100;
+  await setSubscriberOutstandingBalance(id, remaining);
+
+  // The charge IS a subscription payment, so it arrives the way every other
+  // one does — and it takes the next cycle's sale id, which is what puts it
+  // in the subscription's transaction list.
+  await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
+    id: sub.id,
+    type: "subscription",
+    amount: charge,
+    currency: sub.currency,
+    customer: sub.email,
+    planId: sub.planId,
+    planName: sub.planName,
+    saleSequence: await nextSaleSequence(sub.id),
+  });
+
+  // 202 Accepted with no body: PayPal accepts the charge for processing
+  // rather than answering with its result.
+  return { status: 202, body: null };
+}
+
+/**
+ * `GET /v1/billing/subscriptions/{id}/transactions?start_time&end_time` — the
+ * subscription's payment history, which is how a merchant reconciles what it
+ * actually collected (gross, PayPal's fee, and the net that landed).
+ *
+ * The rows are the sales the emulator recorded — every PAYMENT.SALE.COMPLETED
+ * it delivered for this subscription, with any refund or reversal of them
+ * moving the transaction's `status` to PARTIALLY_REFUNDED or REFUNDED. So the
+ * list can never disagree with the events a handler received.
+ *
+ * `start_time` and `end_time` are REQUIRED query parameters, exactly like
+ * production, and both are RFC-3339 timestamps.
+ * https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_transactions
+ */
+export async function handleListSubscriptionTransactions(
+  id: string,
+  query: URLSearchParams,
+): Promise<EmulatorResponse> {
+  const startTime = query.get("start_time");
+  const endTime = query.get("end_time");
+  const invalid = validate([
+    required(
+      "start_time",
+      startTime,
+      "The start time of the range of transactions to list.",
+    ),
+    matches("start_time", startTime, RFC3339, "An RFC-3339 date and time."),
+    required(
+      "end_time",
+      endTime,
+      "The end time of the range of transactions to list.",
+    ),
+    matches("end_time", endTime, RFC3339, "An RFC-3339 date and time."),
+  ]);
+  if (invalid) return invalid;
+
+  const sub = await getSubscriberById(id);
+  if (!sub) return notFound(`Subscription ${id} not found`);
+
+  const from = Date.parse(startTime as string);
+  const to = Date.parse(endTime as string);
+  const sales = await recordedSales(id);
+
+  const transactions = sales
+    .filter((sale) => {
+      const at = Date.parse(sale.time);
+      return at >= from && at <= to;
+    })
+    .map((sale) =>
+      buildSubscriptionTransaction({
+        saleId: sale.saleId,
+        // PayPal's transaction status describes the money, not the
+        // subscription: a fully refunded sale reads REFUNDED and a part-
+        // refunded one PARTIALLY_REFUNDED, exactly like a capture.
+        status:
+          sale.refunded <= 0
+            ? "COMPLETED"
+            : sale.refunded >= sale.amount - 0.001
+              ? "REFUNDED"
+              : "PARTIALLY_REFUNDED",
+        amount: sale.amount,
+        currency: sale.currency,
+        payerEmail: sub.email,
+        time: sale.time,
+      }),
+    );
+
+  return {
+    status: 200,
+    body: buildSubscriptionTransactions({
+      subscriptionId: id,
+      transactions,
+      startTime: startTime as string,
+      endTime: endTime as string,
+    }),
+  };
+}
+
+/**
+ * `PATCH /v1/billing/subscriptions/{id}` — override the subscription-level
+ * attributes PayPal lets a merchant change in place: `quantity`,
+ * `shipping_amount`, `custom_id` and `subscriber.shipping_address`.
+ *
+ * Real semantics, https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_patch:
+ * the body is an array of JSON-patch operations, the subscription must be
+ * ACTIVE or SUSPENDED (422 SUBSCRIPTION_STATUS_INVALID), success is 204 No
+ * Content, and the patched values are what every later read reports. PayPal's
+ * patchable set is wider — pricing schemes, total cycles, taxes, payment
+ * preferences, start_time, the card behind a subscription — and a path
+ * outside the four above is REFUSED rather than quietly accepted, so nothing
+ * can be learned offline that a real 400 would reject.
+ *
+ * A patch fires BILLING.SUBSCRIPTION.UPDATED, the event a handler must catch
+ * to re-price entitlements — the same event a revise produces once approved.
+ */
+export async function handlePatchSubscription(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  // The patch body is a JSON ARRAY, not an object — readBody hands arrays
+  // through unchanged (see the plan patch, which does the same).
+  const operations: unknown[] = Array.isArray(body) ? body : [];
+  if (operations.length === 0) {
+    return unprocessable(
+      "INVALID_PARAMETER_VALUE",
+      "A subscription patch is a non-empty array of JSON-patch operations.",
+    );
+  }
+
+  const sub = await getSubscriberById(id);
+  if (!sub) return notFound(`Subscription ${id} not found`);
+
+  if (!(PATCH_ALLOWED_FROM as readonly string[]).includes(sub.status)) {
+    return unprocessable(
+      "SUBSCRIPTION_STATUS_INVALID",
+      "Invalid subscription status for patch action; subscription status " +
+        `should be either active or suspended. Current status is ${sub.status}.`,
+    );
+  }
+
+  // Applied to what is already stored, in order: a patch is a change to the
+  // subscription as it stands, not a replacement of it.
+  const overrides: SubscriptionOverrides = { ...(sub.overrides ?? {}) };
+  for (const raw of operations) {
+    const op = asObject(raw);
+    const path = String(op.path);
+    const patchable = SUBSCRIPTION_PATCH_OPS[path];
+    if (!patchable) {
+      return unprocessable(
+        "INVALID_PATCH_PATH",
+        `Path "${path}" is not patchable on a subscription — Studio's ` +
+          "emulator accepts /quantity, /shipping_amount, /custom_id and " +
+          "/subscriber/shipping_address.",
+      );
+    }
+    if (!(patchable as readonly string[]).includes(String(op.op))) {
+      return unprocessable(
+        "INVALID_PARAMETER_VALUE",
+        `Operation "${String(op.op)}" is not allowed on "${path}" — PayPal ` +
+          `accepts ${patchable.join(" and ")} there.`,
+      );
+    }
+
+    if (path === "/quantity") {
+      // PayPal's quantity is a STRING of digits, and a subscription bills for
+      // at least one unit.
+      const quantity = String(op.value);
+      if (!/^\d+$/.test(quantity) || Number(quantity) < 1) {
+        return unprocessable(
+          "INVALID_PARAMETER_VALUE",
+          "quantity must be a whole number of units, one or more.",
+        );
+      }
+      overrides.quantity = quantity;
+    } else if (path === "/shipping_amount") {
+      const money = asObject(op.value);
+      const shipping = Number(money.value);
+      if (
+        typeof money.value !== "string" ||
+        !AMOUNT_VALUE.test(money.value) ||
+        !Number.isFinite(shipping)
+      ) {
+        return unprocessable(
+          "INVALID_PARAMETER_VALUE",
+          "shipping_amount must be a money object with a two-decimal value.",
+        );
+      }
+      if (money.currency_code !== sub.currency) {
+        return unprocessable(
+          "CURRENCY_MISMATCH",
+          "The currency code is different from the subscription's currency code.",
+          { field: "/shipping_amount/currency_code", location: "body" },
+        );
+      }
+      overrides.shippingAmount = shipping;
+    } else if (path === "/custom_id") {
+      if (typeof op.value !== "string" || !op.value.trim()) {
+        return unprocessable(
+          "INVALID_PARAMETER_VALUE",
+          "custom_id must be a non-empty string.",
+        );
+      }
+      overrides.customId = op.value;
+    } else {
+      // /subscriber/shipping_address — PayPal's shipping_detail object. The
+      // country code is the one field it cannot be without, and the only one
+      // checked: the emulator echoes the address, it does not ship anything.
+      const detail = asObject(op.value);
+      const address = asObject(detail.address);
+      if (typeof address.country_code !== "string" || !address.country_code) {
+        return unprocessable(
+          "INVALID_PARAMETER_VALUE",
+          "subscriber.shipping_address needs an address with a country_code.",
+        );
+      }
+      overrides.shippingAddress = detail;
+    }
+  }
+
+  await setSubscriberOverrides(id, overrides);
+
+  fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
+    id: sub.id,
+    type: "subscription",
+    amount: sub.amount,
+    currency: sub.currency,
+    customer: sub.email,
+    planId: sub.planId,
+    planName: sub.planName,
+    status: sub.status,
+    statusReason: sub.statusReason,
+    outstandingBalance: sub.outstandingBalance ?? 0,
+    overrides,
+  });
+
+  // Real PayPal returns 204 No Content.
   return { status: 204, body: null };
 }

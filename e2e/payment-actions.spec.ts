@@ -70,6 +70,68 @@ test.describe("Payments page actions", () => {
     await expect(row.getByText("REFUNDED", { exact: true })).toBeVisible();
   });
 
+  test("a capture costs exactly one server render", async ({
+    page,
+    request,
+  }) => {
+    // #24: the row's button called `router.refresh()` after an action that had
+    // already revalidated the dashboard layout, so one click re-rendered the
+    // whole tree TWICE — the action's own response, then a second RSC GET for
+    // the same data. Next's docs: a Server Function's `revalidatePath`
+    // "updates the UI immediately (if viewing the affected path)".
+    //
+    // The SSE stream is cut for the duration: a capture fires
+    // PAYMENT.CAPTURE.COMPLETED, and the header's stream listener refreshes
+    // for received webhooks — a legitimate render that has nothing to do with
+    // the button, and the only other thing that could produce one here.
+    await page.route("**/api/studio/stream", (route) => route.abort());
+
+    const id = await approvedOrder(request, {
+      intent: "CAPTURE",
+      amount: "62.00",
+    });
+
+    await page.goto("/dashboard/payments");
+    const row = orderRow(page, id);
+    await expect(row.getByText("APPROVED", { exact: true })).toBeVisible();
+    // One click, exactly once: `clickRowAction` re-clicks a swallowed
+    // pre-hydration click, and a second press would be a second render to
+    // account for. The header trigger's `data-hydrated` is the point from
+    // which the first press is guaranteed to land (#121, #135).
+    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+      "data-hydrated",
+      "true",
+    );
+
+    const actionPosts: string[] = [];
+    const refreshGets: string[] = [];
+    page.on("request", (req) => {
+      const headers = req.headers();
+      if (req.method() === "POST" && headers["next-action"]) {
+        actionPosts.push(req.url());
+        return;
+      }
+      // An RSC GET is either a router PREFETCH (the sidebar's links, re-armed
+      // every time the tree re-renders — normal, and not a render of this
+      // page) or a refresh. Only the second kind says the client asked for
+      // the tree again, and only the prefetch headers tell them apart.
+      const isPrefetch = Object.keys(headers).some((h) =>
+        h.startsWith("next-router-prefetch"),
+      );
+      if (req.method() === "GET" && headers["rsc"] === "1" && !isPrefetch) {
+        refreshGets.push(req.url());
+      }
+    });
+
+    await row.getByRole("button", { name: "Capture", exact: true }).click();
+    await expect(row.getByText("COMPLETED", { exact: true })).toBeVisible();
+    // A beat for a stray refresh to show up before counting.
+    await page.waitForTimeout(1_500);
+
+    expect(actionPosts).toHaveLength(1);
+    expect(refreshGets).toEqual([]);
+  });
+
   test("capture announces the webhook it fired; a refused refund alerts", async ({
     page,
     request,

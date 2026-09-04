@@ -20,17 +20,20 @@ Studio carries [every status Subscriptions v1 documents](https://developer.paypa
 
 ## Emulator endpoints
 
-| Endpoint                             | Behaviour                                                                                                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/billing/subscriptions`     | Creates a subscription against a plan: `201` with `status: APPROVAL_PENDING`, an `approve` link, and a `BILLING.SUBSCRIPTION.CREATED` webhook. A future `start_time` is honoured and echoed |
-| `GET /approve?token={id}`            | Simulates the buyer approving: flips to `ACTIVE` and fires `BILLING.SUBSCRIPTION.ACTIVATED` — or, for a future `start_time`, to `APPROVED` with **no** webhook, exactly like production     |
-| `GET /v1/billing/subscriptions/{id}` | Real lookup — unknown ids 404 instead of faking `ACTIVE`                                                                                                                                    |
-| `POST …/{id}/suspend`                | Only from `ACTIVE`, else `422 SUBSCRIPTION_STATUS_INVALID`; `204` + `SUSPENDED` webhook                                                                                                     |
-| `POST …/{id}/activate`               | Only from `SUSPENDED`; `204` + `ACTIVATED` webhook                                                                                                                                          |
-| `POST …/{id}/cancel`                 | From `APPROVAL_PENDING`, `APPROVED`, `ACTIVE`, or `SUSPENDED`; terminal; `204` + `CANCELLED` webhook                                                                                        |
-| `POST …/{id}/revise`                 | Plan change: `200` + approve link; the plan applies only after buyer approval, firing `BILLING.SUBSCRIPTION.UPDATED`                                                                        |
-| `GET /v1/billing/plans`              | The synced/seeded billing plans (TRIAL cycles included)                                                                                                                                     |
-| `POST /v1/billing/plans`             | Create a plan — TRIAL + REGULAR `billing_cycles` parsed, so trial plans can be defined via the API                                                                                          |
+| Endpoint                             | Behaviour                                                                                                                                                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/billing/subscriptions`     | Creates a subscription against a plan: `201` with `status: APPROVAL_PENDING`, an `approve` link, and a `BILLING.SUBSCRIPTION.CREATED` webhook. A future `start_time` is honoured and echoed                                                       |
+| `GET /approve?token={id}`            | Simulates the buyer approving: flips to `ACTIVE` and fires `BILLING.SUBSCRIPTION.ACTIVATED` — or, for a future `start_time`, to `APPROVED` with **no** webhook, exactly like production                                                           |
+| `GET /v1/billing/subscriptions/{id}` | Real lookup — unknown ids 404 instead of faking `ACTIVE`                                                                                                                                                                                          |
+| `POST …/{id}/suspend`                | Only from `ACTIVE`, else `422 SUBSCRIPTION_STATUS_INVALID`; `204` + `SUSPENDED` webhook                                                                                                                                                           |
+| `POST …/{id}/activate`               | Only from `SUSPENDED`; `204` + `ACTIVATED` webhook                                                                                                                                                                                                |
+| `POST …/{id}/cancel`                 | From `APPROVAL_PENDING`, `APPROVED`, `ACTIVE`, or `SUSPENDED`; terminal; `204` + `CANCELLED` webhook                                                                                                                                              |
+| `POST …/{id}/revise`                 | Plan change: `200` + approve link; the plan applies only after buyer approval, firing `BILLING.SUBSCRIPTION.UPDATED`                                                                                                                              |
+| `PATCH …/{id}`                       | Override `quantity`, `shipping_amount`, `custom_id` or `subscriber.shipping_address`: a JSON-patch array, `204` on success, and `BILLING.SUBSCRIPTION.UPDATED`. `ACTIVE` or `SUSPENDED` only; any other path is refused, not quietly accepted     |
+| `POST …/{id}/capture`                | Collect the outstanding balance: `202` with no body, then `PAYMENT.SALE.COMPLETED`. `ACTIVE`, `SUSPENDED` or `EXPIRED`; `422 ZERO_OUTSTANDING_BALANCE`, `CURRENCY_MISMATCH` or `AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE` as PayPal documents them |
+| `GET …/{id}/transactions`            | The payment history, with `amount_with_breakdown` (gross, PayPal's fee, net). `start_time` and `end_time` are **required** — a bare date is a `400`                                                                                               |
+| `GET /v1/billing/plans`              | The synced/seeded billing plans (TRIAL cycles included)                                                                                                                                                                                           |
+| `POST /v1/billing/plans`             | Create a plan — TRIAL + REGULAR `billing_cycles` parsed, so trial plans can be defined via the API                                                                                                                                                |
 
 A new subscription is **not** active: like real PayPal it waits in `APPROVAL_PENDING` until the buyer approves. Offline, opening the `approve` link in a browser shows a buyer checkout page (scripts hitting it directly approve instantly); only then does `BILLING.SUBSCRIPTION.ACTIVATED` fire.
 
@@ -50,6 +53,26 @@ Plans can carry a TRIAL billing cycle — one seeded plan has a 14-day free tria
 
 Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` — a v1 _sale_ resource — with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. Studio's emulator, seeds, and journeys all reproduce this faithfully.
 
+## Dunning: the outstanding balance
+
+A failed cycle does not simply vanish. PayPal carries what it could not collect as `billing_info.outstanding_balance`, and `POST /v1/billing/subscriptions/{id}/capture` is how a merchant collects it once the buyer fixes their funding source. Both halves exist offline: the row's **Fail payment** simulation accrues the cycle it could not bill (the row then shows _“29.00 outstanding”_), and the capture endpoint charges it — `202 Accepted` with no body, the balance reduced by exactly what was charged, and the money arriving as `PAYMENT.SALE.COMPLETED` like every other subscription payment. Capture accepts a **partial** payment of the balance, and every refusal is one PayPal documents: nothing owed (`ZERO_OUTSTANDING_BALANCE`), another currency (`CURRENCY_MISMATCH`), or more than is owed (`AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE`). An outstanding balance outlives the subscription, which is why the endpoint accepts an `EXPIRED` one — but not one still awaiting approval.
+
+## What you actually collected — the transaction list
+
+`GET /v1/billing/subscriptions/{id}/transactions?start_time=…&end_time=…` lists the subscription's payments, each with the `amount_with_breakdown` a reconciliation job reads: gross, PayPal's fee, and the net that landed. Both query parameters are **required** and both are RFC-3339 timestamps — `?start_time=2026-01-01` is the commonest way to get a `400` out of this endpoint, offline as in production.
+
+The rows are the sales the emulator recorded — every `PAYMENT.SALE.COMPLETED` it delivered for this subscription — so the list can never disagree with the events your handler received. Each renewal has its **own** sale id (`SALE-…-1`, `SALE-…-2`, one per cycle), and a refund or reversal of one moves that transaction's `status` to `REFUNDED` or `PARTIALLY_REFUNDED`, exactly like a capture's.
+
+## Money going back out: SALE.REFUNDED and SALE.REVERSED
+
+A refunded renewal arrives as `PAYMENT.SALE.REFUNDED` and one PayPal takes back as `PAYMENT.SALE.REVERSED`. Both carry the **v1 refund of the sale** — not the sale, and not the Payments v2 refund that shares the name — and the only id either resource names is `sale_id`. Your handler has to resolve the sale (and through it the subscription); there is no `billing_agreement_id` to read, offline or in production. That is the second half of the renewal quirk above, and the half that most often revokes nothing.
+
+Neither is an API call here. PayPal's sale-refund endpoint is the deprecated v1 Payments API, which this emulator does not serve, and a reversal is PayPal's own doing — so both live in the row's Simulate menu as **Refund last payment** and **Reverse last payment**, acting on the last sale the emulator recorded.
+
+## Why a subscription is suspended, not just that it is
+
+`reason` is required on suspend and cancel, and it is not thrown away: Studio stores it, reports it as the subscription's `status_change_note`, delivers it in the webhook, and shows it under the status on the subscriber row. Reactivating with no reason clears it, rather than leaving a stale note to explain a status it no longer describes.
+
 ## Time-travel (offline)
 
 Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries a **Simulate ▾** menu holding the time-travel rehearsals — they fabricate the passage of time, so they sit apart from the lifecycle buttons that a real PayPal account also has:
@@ -57,6 +80,8 @@ Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries
 - **Renew now** — fires `PAYMENT.SALE.COMPLETED` (with `billing_agreement_id`, per the quirk above) and advances the next-billing date by one _plan interval_ — a weekly plan advances 7 days, an annual plan a year.
 - **Renew ×3** — three billing cycles in one click: `PAYMENT.SALE.COMPLETED` fires three times **in order**, each a distinct sale with its own id, and the next-billing date advances three plan intervals. Months of billing lifecycle — the stream your renewal handler accumulates in production — rehearsed in seconds.
 - **Fail payment** — simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` followed by `BILLING.SUBSCRIPTION.SUSPENDED`. (A failed payment alone does not suspend a subscription — PayPal retries per the plan's `payment_preferences` and only suspends when it gives up, which is exactly the event sequence your handler must cope with.)
+- **Refund last payment** — refunds the most recent renewal: fires `PAYMENT.SALE.REFUNDED`, and that cycle then reads `REFUNDED` in the transaction list. Refuses when there is no payment to refund, or when the last one is already refunded.
+- **Reverse last payment** — PayPal takes the most recent renewal back (a chargeback, or a funding reversal): fires `PAYMENT.SALE.REVERSED`. No API call produces this one.
 - **Expire term** — runs the term out: the subscription becomes `EXPIRED` and `BILLING.SUBSCRIPTION.EXPIRED` fires, the event that must end access. Terminal — an expired subscription cannot be reactivated, which is why rehearsing it matters. This is also why `BILLING.SUBSCRIPTION.EXPIRED` is now a **simulatable** type in the [coverage report](/docs/webhooks) instead of one that could never leave "Never seen".
 
 `APPROVAL_PENDING` subscribers get an **Approve** button — the buyer approval simulation — plus Cancel subscription. `APPROVED` ones (a future `start_time`) get **Start billing**, which reaches the start date and fires `BILLING.SUBSCRIPTION.ACTIVATED`.

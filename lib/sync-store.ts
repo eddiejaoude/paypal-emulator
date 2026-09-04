@@ -27,6 +27,7 @@ import type {
   Product,
   WebhookEndpoint,
   Subscriber,
+  SubscriptionOverrides,
   CurrencyBreakdown,
   CurrencyTotal,
 } from "@/types";
@@ -659,6 +660,43 @@ export async function setPaymentRefund(
   });
 }
 
+/**
+ * Set an order's patchable money and payer in place (backs the emulator's
+ * PATCH /v2/checkout/orders/{id}). Only the fields the caller supplied, so a
+ * shipping-address patch never blanks the amount.
+ *
+ * The amount has to land in the ROW rather than beside it: it is what the
+ * dashboard totals, what the capture moves, and what the
+ * PAYMENT.CAPTURE.COMPLETED resource carries — a patched order whose amount
+ * lived elsewhere would capture the pre-patch figure.
+ */
+export async function setOrderDetails(
+  id: string,
+  fields: { amount?: number; currency?: string; customer?: string },
+): Promise<void> {
+  const assignments: string[] = [];
+  const args: (string | number)[] = [];
+  if (fields.amount !== undefined) {
+    assignments.push("amount = ?");
+    args.push(roundMinorUnits(fields.amount));
+  }
+  if (fields.currency !== undefined) {
+    assignments.push("currency = ?");
+    args.push(fields.currency);
+  }
+  if (fields.customer !== undefined) {
+    assignments.push("customer = ?");
+    args.push(fields.customer);
+  }
+  if (assignments.length === 0) return;
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE synced_transactions SET ${assignments.join(", ")}
+          WHERE row_key = ?`,
+    args: [...args, id],
+  });
+}
+
 // ─── Plans ────────────────────────────────────────────────────────────────────
 
 export async function hasSyncedPlans(): Promise<boolean> {
@@ -956,9 +994,19 @@ export async function removeWebhookEndpoint(id: string): Promise<void> {
 // PayPal has no list-all-subscribers API so this table is the only source.
 
 const SUBSCRIBER_COLUMNS =
-  "id, plan_id, plan_name, email, status, next_billing_date, amount, currency, trial_ends_at, created_at";
+  "id, plan_id, plan_name, email, status, next_billing_date, amount, currency, " +
+  "trial_ends_at, status_reason, outstanding_balance, overrides, created_at";
 
 function rowToSubscriber(row: Row): Subscriber {
+  // Both are absent on the overwhelming majority of subscriptions — nothing
+  // is owed and nothing has been patched — and absent is how they are
+  // reported, exactly like trialEndsAt: a subscriber row carries the facts
+  // about it, not a default for every field it could have had.
+  const outstandingBalance = roundMinorUnits(
+    Number(row.outstanding_balance ?? 0),
+  );
+  const overrides = parseJson<SubscriptionOverrides>(row.overrides, {});
+
   return {
     id: String(row.id),
     planId: String(row.plan_id),
@@ -973,6 +1021,9 @@ function rowToSubscriber(row: Row): Subscriber {
     amount: Number(row.amount),
     currency: String(row.currency),
     trialEndsAt: row.trial_ends_at ? String(row.trial_ends_at) : undefined,
+    statusReason: row.status_reason ? String(row.status_reason) : undefined,
+    ...(outstandingBalance ? { outstandingBalance } : {}),
+    ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
     createdAt: String(row.created_at),
   };
 }
@@ -1072,8 +1123,9 @@ function subscriberUpsert(sub: Subscriber) {
   return {
     sql: `INSERT OR REPLACE INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
-             amount, currency, trial_ends_at, created_at, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             amount, currency, trial_ends_at, status_reason,
+             outstanding_balance, overrides, created_at, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       sub.id,
       sub.planId,
@@ -1084,6 +1136,9 @@ function subscriberUpsert(sub: Subscriber) {
       sub.amount,
       sub.currency,
       sub.trialEndsAt ?? null,
+      sub.statusReason ?? null,
+      sub.outstandingBalance ?? 0,
+      JSON.stringify(sub.overrides ?? {}),
       sub.createdAt,
       JSON.stringify(sub),
     ],
@@ -1115,6 +1170,55 @@ export async function setSubscriberTrialEnd(
   await db.execute({
     sql: `UPDATE subscribers SET trial_ends_at = ? WHERE id = ?`,
     args: [trialEndsAt, id],
+  });
+}
+
+/**
+ * Record WHY a subscription is in its current status — the `reason` PayPal
+ * requires on suspend and cancel and accepts on activate. Written on every
+ * lifecycle transition, so `null` (activate with no reason) genuinely clears
+ * a stale suspension note instead of leaving it to describe a status it no
+ * longer explains.
+ */
+export async function setSubscriberStatusReason(
+  id: string,
+  statusReason: string | null,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE subscribers SET status_reason = ? WHERE id = ?`,
+    args: [statusReason, id],
+  });
+}
+
+/**
+ * Set the unpaid balance PayPal carries on a subscription — accrued when a
+ * billing cycle fails, cleared (or reduced) by a capture of it.
+ */
+export async function setSubscriberOutstandingBalance(
+  id: string,
+  outstandingBalance: number,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE subscribers SET outstanding_balance = ? WHERE id = ?`,
+    args: [roundMinorUnits(outstandingBalance), id],
+  });
+}
+
+/**
+ * Replace a subscription's PATCH overrides. The whole set is written at once
+ * because a patch is applied as a whole: the handler reads the stored set,
+ * applies its operations in order, and writes the result.
+ */
+export async function setSubscriberOverrides(
+  id: string,
+  overrides: SubscriptionOverrides,
+): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE subscribers SET overrides = ? WHERE id = ?`,
+    args: [JSON.stringify(overrides), id],
   });
 }
 

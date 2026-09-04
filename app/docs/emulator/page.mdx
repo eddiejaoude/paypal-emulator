@@ -9,8 +9,9 @@ All served under your emulator base (`/api/mock`, or `/api/paypal` through the [
 | Endpoint                                                       | Behaviour                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /v1/oauth2/token`                                        | Exchanges Basic-auth client credentials (`grant_type=client_credentials`) for a bearer token (`expires_in: 32400`, like production); a missing Basic header → `401 invalid_client`, a wrong/absent grant → `400`                                                                                                               |
-| `POST /v2/checkout/orders`                                     | Creates an order (`intent` CAPTURE or AUTHORIZE); returns `self`/`approve`/`capture` links                                                                                                                                                                                                                                     |
+| `POST /v2/checkout/orders`                                     | Creates an order (`intent` CAPTURE or AUTHORIZE); returns `self`/`approve`/`edit`/`capture` links, and validates `amount.breakdown` + `items[]` (see [amounts](#amounts-breakdowns-and-items) below)                                                                                                                           |
 | `GET /v2/checkout/orders/{id}`                                 | Wire-faithful status: refunded and authorized orders read `COMPLETED`, with `purchase_units[].payments.captures[]` / `authorizations[]` attached — the documented "poll the order to find the capture" path                                                                                                                    |
+| `PATCH /v2/checkout/orders/{id}`                               | JSON Patch on a `CREATED` or `APPROVED` order — the `edit` link create returns. `204 No Content` on success; once the money has moved → `422 ORDER_ALREADY_COMPLETED` (see [patching](#patching-an-order) below)                                                                                                               |
 | `POST /v2/checkout/orders/{id}/capture`                        | Requires buyer approval first — else `422 ORDER_NOT_APPROVED`; double capture → `422 ORDER_ALREADY_CAPTURED`; AUTHORIZE-intent orders → `422 ACTION_DOES_NOT_MATCH_INTENT`                                                                                                                                                     |
 | `POST /v2/checkout/orders/{id}/authorize`                      | AUTHORIZE intent only; returns `authorizations[0]` with a deterministic id (`ORD-X → AUTH-X`) and a 29-day expiry                                                                                                                                                                                                              |
 | `POST /v2/payments/authorizations/{id}/capture`                | Returns a Capture object; the capture chains into refunds. Voided → `422 AUTHORIZATION_VOIDED`                                                                                                                                                                                                                                 |
@@ -46,15 +47,72 @@ Every endpoint is bearer-authenticated, exactly as PayPal's is. Exchange your cl
 
 ### Request validation
 
-Under-specified requests are refused with PayPal's `400 INVALID_REQUEST`, whose `details[]` name each offending field (`{ field, location: "body", issue, description }`) with the machine-readable `issue` your code branches on — `MISSING_REQUIRED_PARAMETER`, `INVALID_PARAMETER_VALUE`, or `INVALID_PARAMETER_SYNTAX` — plus an `information_link`. The emulator will not invent a default for something PayPal requires:
+Requests are validated against **PayPal's own published OpenAPI documents** before any handler runs — the request body, the query parameters, the lot. The documents are vendored at a pinned commit of [paypal/paypal-rest-api-specifications](https://github.com/paypal/paypal-rest-api-specifications) (`lib/emulator/openapi/specs`, with a README naming the commit), so "what does sandbox reject?" is answered by the contract PayPal publishes rather than by a rule someone hand-ported and forgot to update.
 
-- **Create order** — `intent` (CAPTURE or AUTHORIZE) and at least one `purchase_units[]`, each with an `amount.value` (a numeric string, ≤ 2 decimals) and an ISO-4217 `amount.currency_code`.
+A violation is PayPal's `400 INVALID_REQUEST`, whose `details[]` name each offending field (`{ field, location, issue, description }`) with the machine-readable `issue` your code branches on — `MISSING_REQUIRED_PARAMETER`, `INVALID_PARAMETER_VALUE`, `INVALID_PARAMETER_SYNTAX`, `INVALID_STRING_LENGTH`, `INVALID_ARRAY_MIN_ITEMS` / `INVALID_ARRAY_MAX_ITEMS`, or `NOT_SUPPORTED` for a field PayPal's schema refuses outright — plus an `information_link`. `location` is `body` or `query`. An array member is addressed the way PayPal addresses it: `/purchase_units/@reference_id=='default'/amount/value`, `/billing_cycles/@sequence==1/frequency`.
+
+Three things follow from validating against the real documents, and are worth knowing before you meet them:
+
+- **A field the document does not mention is accepted.** No PayPal request schema sets `additionalProperties: false`, and PayPal publishes no 400 issue name for an unrecognised field, so the emulator does not invent one. Fields PayPal explicitly refuses — `payer.address.admin_area_3` and friends — are refused, with the documented `NOT_SUPPORTED`.
+- **Ids are not held to PayPal's shapes.** PayPal's documents fix the width and prefix of the ids it mints (an order id is `^[A-Z0-9]+$`, a plan id is 26 characters); Studio's are readable on purpose (`ORD-4KJ2M9`, `P-9W11223344`), so those rules are dropped rather than refusing the very id the emulator handed you. Everything else keeps its rules.
+- **A few rules are still Studio's**, where the published schema is looser than PayPal's runtime — and the emulator says which: `amount.value` (the schema's pattern accepts `-5` and `12.345`; PayPal takes neither) and `amount.currency_code` (the schema checks the length, not that it is an upper-case ISO-4217 code). A request that breaks a schema rule and a hand rule on the same field is reported once.
+
+The emulator will not invent a default for something PayPal requires:
+
+- **Create order** — `intent` (CAPTURE or AUTHORIZE) and at least one `purchase_units[]`, each with an `amount.value` (a numeric string, ≤ 2 decimals) and an ISO-4217 `amount.currency_code`; every money field in an `amount.breakdown` or an `items[]` entry has to be a money string too, and an item needs a `name`, a whole-number `quantity` and a `unit_amount`.
 - **Create plan** — `product_id`, `name`, a non-empty `billing_cycles[]` with a `sequence` on every cycle, and `payment_preferences`.
+- **Create product** — `name` and `type` (PHYSICAL, DIGITAL or SERVICE), and a `category` from PayPal's list if you send one. A supplied `id` is 6–50 characters.
+- **Update pricing schemes** — a non-empty `pricing_schemes[]`, each with a `billing_cycle_sequence`.
 - **Suspend / cancel subscription** — a `reason` (activate needs none).
 - **Create webhook endpoint** — a `url` and a non-empty `event_types[]`.
 - **Verify webhook signature** — all seven fields (`auth_algo`, `cert_url`, `transmission_id`, `transmission_sig`, `transmission_time`, `webhook_id`, `webhook_event`); a call missing any of them is a call that could never pass, so it is refused rather than answered `SUCCESS`.
 
 Business-rule refusals use PayPal's other envelopes: a wrong intent for the endpoint is `422 ACTION_DOES_NOT_MATCH_INTENT`, an unknown id is `404 RESOURCE_NOT_FOUND` with `INVALID_RESOURCE_ID`, and every error carries a `debug_id` and an `information_link`.
+
+A body the emulator cannot parse is `400 INVALID_REQUEST` with `MALFORMED_REQUEST_JSON` — it is never read as `{}`, so a truncated payload says so instead of turning into a hunt for missing fields.
+
+### Amounts: breakdowns and items
+
+`amount.breakdown` sums that don't match `items[]` are the most common 422 a real Orders v2 integration hits, so the emulator recomputes them exactly as PayPal does — on **create** and again after every **PATCH**. Each failure is a `422 UNPROCESSABLE_ENTITY` whose `details[]` carry PayPal's own issue name, the field it belongs to, and an `information_link`; a request that breaks several rules gets several details, not one at a time:
+
+| Issue                                               | Rule                                                                                                                |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `AMOUNT_MISMATCH`                                   | `amount.value` must equal `item_total + tax_total + shipping + handling + insurance − shipping_discount − discount` |
+| `ITEM_TOTAL_MISMATCH`                               | `breakdown.item_total` must equal the sum of `unit_amount × quantity` across `items[]`                              |
+| `TAX_TOTAL_MISMATCH`                                | `breakdown.tax_total` must equal the sum of `tax × quantity` across `items[]`                                       |
+| `ITEM_TOTAL_REQUIRED` / `TAX_TOTAL_REQUIRED`        | priced or taxed items oblige the matching breakdown total                                                           |
+| `MULTI_CURRENCY_ORDER`                              | one `currency_code` for the whole order — breakdown parts, item prices, item tax and every purchase unit            |
+| `DECIMAL_PRECISION`                                 | two decimal places, no more                                                                                         |
+| `CANNOT_BE_NEGATIVE` / `CANNOT_BE_ZERO_OR_NEGATIVE` | breakdown parts may be zero; the order total may not be zero or negative                                            |
+| `MAX_VALUE_EXCEEDED`                                | at most `999999999999999.99`                                                                                        |
+
+Every name and wording comes from [PayPal's Orders v2 error reference](https://developer.paypal.com/api/orders/v2/error-messages).
+
+### Patching an order
+
+`PATCH /v2/checkout/orders/{id}` takes a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) **array** — the `edit` link on the create response — and answers `204 No Content`. It is how you change an amount, a cart or a shipping address after the buyer has seen the order and before the money moves, and the emulator holds it to PayPal's rules:
+
+- **Only `CREATED` or `APPROVED`.** A captured, authorized, voided or refunded order is `422 ORDER_ALREADY_COMPLETED`.
+- **Atomic.** The first operation that cannot be honoured ends the request and nothing is written — so a document of four edits that returns a 422 has changed none of them.
+- **The patchable paths**, addressed through the purchase unit's own `reference_id` (`/purchase_units/@reference_id=='default'/…`, or the index form `/purchase_units/0/…`): `amount` (replace), `items` (replace, add, remove), `description`, `custom_id`, `invoice_id` (replace, add, remove), `soft_descriptor` (replace, remove — truncated to the 22 characters PayPal reflects), `payee/email_address` (replace), `shipping/address`, `shipping/name`, `shipping/email_address`, `shipping/phone_number`, `shipping/type`, `shipping/options` (replace, add), plus order-level `/intent` and `/payer`.
+- **The refusals**, each with PayPal's issue name: an operation the field does not accept, or an `add` over something already there, is `400 INVALID_PATCH_OPERATION`; `/id` and `/status` are `400 FIELD_NOT_PATCHABLE`; a path that is not a JSON Pointer is `422 INVALID_JSON_POINTER_FORMAT`; a `reference_id` that names no unit is `422 REFERENCE_ID_NOT_FOUND`; a path outside the set above is `422 NOT_PATCHABLE`; a missing `path` or `value` is `422 PATCH_PATH_REQUIRED` / `422 PATCH_VALUE_REQUIRED`; changing `intent` is `422 CANNOT_MODIFY_INTENT`; patching `/payer` after approval is `422 PAYER_PATCH_NOT_ALLOWED`.
+- **The money is re-checked afterwards**, against the same rules a create runs — so patching your way to a breakdown that no longer adds up fails here rather than at capture.
+- **A patched amount is the real amount.** It is what a re-read reports, what the dashboard totals, what the capture moves, and what `PAYMENT.CAPTURE.COMPLETED` carries to your handler.
+
+The index form of the path is used below because `@reference_id=='default'` needs its single quotes escaped inside a shell string; both forms are accepted.
+
+```bash
+curl -X PATCH "$PAYPAL_API_BASE/v2/checkout/orders/$ORDER_ID" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '[{"op":"replace",
+        "path":"/purchase_units/0/amount",
+        "value":{"currency_code":"USD","value":"205.00",
+                 "breakdown":{"item_total":{"currency_code":"USD","value":"180.00"},
+                              "tax_total":{"currency_code":"USD","value":"20.00"},
+                              "shipping":{"currency_code":"USD","value":"5.00"}}}}]'
+```
+
+The emulator models exactly one purchase unit per order, so the whole `purchase_units` array is not patchable — patch the unit through its `reference_id` path instead.
 
 ### From a browser
 

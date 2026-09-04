@@ -7,7 +7,6 @@
  */
 
 import React, { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -41,7 +40,6 @@ export function OrdersSection({
   report: Report;
   gate: WriteGate;
 }) {
-  const router = useRouter();
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
   const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
     null,
@@ -80,7 +78,6 @@ export function OrdersSection({
             setAuthorizationId("");
             setCaptureResult(null);
           }
-          if (res.success) router.refresh();
         }),
     );
   }
@@ -94,7 +91,6 @@ export function OrdersSection({
           const res = await sandboxCaptureOrder(captureOrderId);
           setCaptureResult(res);
           report(res);
-          if (res.success) router.refresh();
         }),
     );
   }
@@ -111,7 +107,6 @@ export function OrdersSection({
           if (res.success && res.meta?.authorizationId) {
             setAuthorizationId(res.meta.authorizationId);
           }
-          if (res.success) router.refresh();
         }),
     );
   }
@@ -128,7 +123,6 @@ export function OrdersSection({
               ? await sandboxCaptureAuthorization(authorizationId)
               : await sandboxVoidAuthorization(authorizationId);
           report(res);
-          if (res.success) router.refresh();
         }),
     );
   }

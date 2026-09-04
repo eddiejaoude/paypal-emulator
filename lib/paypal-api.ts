@@ -509,12 +509,15 @@ export async function createPayPalProduct(
       method: "POST",
       token,
       ...(requestId ? { requestId } : {}),
+      // Empty optional strings are OMITTED, not sent: PayPal types
+      // `description` and `category` with `minLength: 1`, so `""` is a 400
+      // (INVALID_STRING_LENGTH) rather than "no description".
       jsonBody: {
         id: input.id,
         name: input.name,
-        description: input.description,
+        ...(input.description ? { description: input.description } : {}),
         type: input.type,
-        category: input.category,
+        ...(input.category ? { category: input.category } : {}),
       },
       validate: (d) =>
         typeof (d as { id?: unknown })?.id === "string" ? null : "missing id",
@@ -618,7 +621,8 @@ export async function createPayPalPlan(
       ...(input.id ? { id: input.id } : {}),
       product_id: input.productId,
       name: input.name,
-      description: input.description,
+      // Omitted when blank — PayPal's `description` is `minLength: 1`.
+      ...(input.description ? { description: input.description } : {}),
       status: "ACTIVE",
       billing_cycles: billingCyclesFor(input),
       payment_preferences: {
@@ -1220,6 +1224,9 @@ const WEBHOOK_RESOURCE_VERSIONS: Record<string, string> = {
   [WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED]: "5.0",
   [WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED]: "5.0",
   [WEBHOOK_EVENTS.SALE_COMPLETED]: "1.0",
+  // v1 resources both: the refund of a sale, not the Payments v2 refund.
+  [WEBHOOK_EVENTS.SALE_REFUNDED]: "1.0",
+  [WEBHOOK_EVENTS.SALE_REVERSED]: "1.0",
 };
 
 /** What the Payments v2 resources use, and the commonest case. */

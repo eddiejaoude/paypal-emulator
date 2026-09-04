@@ -42,13 +42,16 @@ import {
   buildOrder,
   buildRefund,
   buildSale,
+  buildSaleRefund,
   buildSubscription,
   captureIdFor,
   refundIdFor,
+  saleIdFor,
+  saleRefundIdFor,
   type WebhookEnvelope,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Subscriber } from "@/types";
+import type { Subscriber, SubscriptionOverrides } from "@/types";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
 
@@ -78,6 +81,16 @@ export interface EmulatorResource {
   planId?: string;
   planName?: string;
   status?: string;
+  /**
+   * Why a subscription is in this status — the `reason` its suspend or cancel
+   * carried, delivered as PayPal's `status_change_note`. The event is where a
+   * handler learns it, so the stored row and the delivery must agree.
+   */
+  statusReason?: string;
+  /** The subscription's unpaid balance, for BILLING.SUBSCRIPTION.* events. */
+  outstandingBalance?: number;
+  /** Subscription-level values a PATCH overrode, echoed by every event. */
+  overrides?: SubscriptionOverrides;
   /** Refund amount for CAPTURE.REFUNDED events (partial refunds). */
   refundAmount?: number;
   /**
@@ -93,6 +106,18 @@ export interface EmulatorResource {
   refundId?: string;
   /** Capture id for PAYMENT.CAPTURE.* events (defaults to captureIdFor(id)). */
   captureId?: string;
+  /**
+   * Which sale a subscription payment is: the cycle number PAYMENT.SALE.*
+   * derives its sale id from (saleIdFor). Defaults to 1 — a subscription's
+   * first payment — so a simulated sale still names a plausible cycle.
+   */
+  saleSequence?: number;
+  /**
+   * The sale a refund or reversal is against, for PAYMENT.SALE.REFUNDED and
+   * PAYMENT.SALE.REVERSED. It is the only id those resources carry, exactly
+   * like production, so the caller must name the sale it is reversing.
+   */
+  saleId?: string;
 }
 
 // ─── Payload builders ───────────────────────────────────────────────────────────
@@ -144,6 +169,11 @@ export function buildResourcePayload(
         currency,
         createTime: now,
         nextBillingTime: new Date(Date.now() + DEFAULT_CYCLE_MS).toISOString(),
+        // Everything the GET reports, so the delivery and the endpoint
+        // describe the same subscription.
+        statusChangeNote: resource?.statusReason,
+        outstandingBalance: resource?.outstandingBalance ?? 0,
+        overrides: resource?.overrides,
       }),
     };
   }
@@ -216,12 +246,47 @@ export function buildResourcePayload(
     return {
       resourceType: "sale",
       payload: buildSale({
-        saleId: isSubscription ? `SALE-${id.replace(/^I-/, "")}` : id,
+        saleId: isSubscription
+          ? saleIdFor(id, resource?.saleSequence ?? 1)
+          : id,
         amount,
         currency,
         ...(isSubscription
           ? { billingAgreementId: id }
           : { parentPayment: id }),
+        createTime: now,
+      }),
+    };
+  }
+
+  // ── Refunded / reversed subscription payments (v1 resource) ──────────────
+  //
+  // Both events carry the v1 REFUND of a sale — not the sale, and not a
+  // Payments v2 refund. The only id it names is `sale_id`, so a handler has
+  // to resolve the sale (and through it the subscription), exactly like
+  // production. Checked before the capture-refund branch below, which would
+  // otherwise claim every event whose name contains REFUNDED.
+  if (
+    eventType === WEBHOOK_EVENTS.SALE_REFUNDED ||
+    eventType === WEBHOOK_EVENTS.SALE_REVERSED
+  ) {
+    const saleId =
+      resource?.saleId ?? saleIdFor(id, resource?.saleSequence ?? 1);
+    const refundAmount = resource?.refundAmount ?? amount;
+    const refundedTotal = resource?.refundedTotal ?? refundAmount;
+    return {
+      resourceType: "refund",
+      payload: buildSaleRefund({
+        refundId: resource?.refundId ?? saleRefundIdFor(saleId, refundedTotal),
+        saleId,
+        amount: refundAmount,
+        currency,
+        // PayPal's `reason` is free text. A reversal is not the merchant's
+        // doing, and saying so is the difference a handler branches on.
+        reason:
+          eventType === WEBHOOK_EVENTS.SALE_REVERSED
+            ? "Payment reversed by PayPal"
+            : "Refunded by the merchant",
         createTime: now,
       }),
     };

@@ -13,6 +13,7 @@ import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains, likeStartsWith } from "./sql-like";
 import { extractEventRefs } from "./event-mapping";
+import { WEBHOOK_EVENTS } from "@/types";
 
 /**
  * Webhook event store — backed by the current environment's SQLite file.
@@ -776,6 +777,55 @@ export async function findEventsByPayloadId(
     }
   }
   return matches;
+}
+
+/**
+ * The PAYMENT.SALE.* deliveries that make up one subscription's payment
+ * history: the sales it was billed for, plus the refunds and reversals of
+ * those sales.
+ *
+ * This IS the emulator's sales ledger, and deliberately so — a subscription
+ * payment exists offline exactly when an event said it did, so a second table
+ * of sales could only drift from the stream the developer's handler received.
+ * Sales are matched on `billing_agreement_id` (stored at insert time in
+ * related_subscription_id, the same column the Customers page joins on); a
+ * v1 refund carries no subscription id at all — only the `sale_id` it
+ * reversed, exactly like production — so the refunds are matched against the
+ * sale ids the first half found.
+ *
+ * Oldest first: a payment history reads forwards, and the running refund
+ * total per sale has to accumulate in delivery order.
+ */
+export async function getSubscriptionSaleDeliveries(
+  subscriptionId: string,
+): Promise<Array<{ type: string; rawBody: string; receivedAt: string }>> {
+  if (!subscriptionId) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `WITH sales AS (
+            SELECT resource_id FROM webhook_events
+             WHERE type = ? AND related_subscription_id = ?
+          )
+          SELECT type, raw_body, received_at FROM webhook_events
+           WHERE (type = ? AND related_subscription_id = ?)
+              OR (type IN (?, ?)
+                  AND json_extract(raw_body, '$.resource.sale_id')
+                      IN (SELECT resource_id FROM sales))
+           ORDER BY received_at ASC`,
+    args: [
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      subscriptionId,
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      subscriptionId,
+      WEBHOOK_EVENTS.SALE_REFUNDED,
+      WEBHOOK_EVENTS.SALE_REVERSED,
+    ],
+  });
+  return result.rows.map((row) => ({
+    type: String(row.type),
+    rawBody: String(row.raw_body),
+    receivedAt: String(row.received_at),
+  }));
 }
 
 /**

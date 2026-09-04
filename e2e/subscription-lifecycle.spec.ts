@@ -25,6 +25,8 @@ import { SAMPLE_PLANS, SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
  * @action failNextPayment
  * @action startBillingNow
  * @action expireSubscription
+ * @action refundLastPayment
+ * @action reverseLastPaymentByPayPal
  */
 
 /**
@@ -313,6 +315,8 @@ test.describe("Subscriptions page actions", () => {
       "Renew now",
       "Renew ×3",
       "Fail payment",
+      "Refund last payment",
+      "Reverse last payment",
       "Expire term",
     ]);
 
@@ -324,7 +328,7 @@ test.describe("Subscriptions page actions", () => {
     await page.keyboard.press("ArrowUp");
     await expect(items.nth(0)).toBeFocused();
     await page.keyboard.press("ArrowUp");
-    await expect(items.nth(3)).toBeFocused();
+    await expect(items.nth(5)).toBeFocused();
 
     // Escape closes it and puts focus back where the keyboard user left it.
     await page.keyboard.press("Escape");
@@ -571,5 +575,215 @@ test.describe("Subscriptions page actions", () => {
       await expect(row.getByRole("button", { name }), name).toHaveCount(0);
     }
     expect(await subscriptionStatus(request, id)).toBe("EXPIRED");
+  });
+});
+
+test.describe("Outstanding balance, transactions and PATCH", () => {
+  /** The window both required parameters need; wide enough for any test. */
+  const WINDOW =
+    "start_time=2020-01-01T00:00:00Z&end_time=2099-12-31T23:59:59Z";
+
+  test("a failed cycle leaves a balance the capture endpoint collects", async ({
+    request,
+    page,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "dunning@test.example.com",
+    });
+
+    // Fail payment is the only thing that creates an outstanding balance —
+    // PayPal carries what it could not collect, and the row says so.
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row).toBeVisible();
+    await simulate(row, "Fail payment");
+    await expect(row.getByText(/outstanding/)).toBeVisible();
+
+    const owed = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
+    const billing = (
+      (await owed.json()) as {
+        billing_info: { outstanding_balance: { value: string } };
+      }
+    ).billing_info;
+    expect(Number(billing.outstanding_balance.value)).toBeGreaterThan(0);
+
+    // Collecting it is a 202 with no body, and the money arrives as a sale.
+    const capture = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/capture`,
+      {
+        headers: await authed(request),
+        data: {
+          note: "Balance collected after the buyer fixed their card",
+          capture_type: "OUTSTANDING_BALANCE",
+          amount: billing.outstanding_balance,
+        },
+      },
+    );
+    expect(capture.status()).toBe(202);
+
+    const listed = await request.get(
+      `${MOCK}/v1/billing/subscriptions/${id}/transactions?${WINDOW}`,
+      { headers: await authed(request) },
+    );
+    expect(listed.status()).toBe(200);
+    const history = (await listed.json()) as {
+      total_items: number;
+      transactions: Array<{ status: string; amount_with_breakdown: unknown }>;
+    };
+    expect(history.total_items).toBe(1);
+    expect(history.transactions[0].status).toBe("COMPLETED");
+    expect(history.transactions[0].amount_with_breakdown).toBeTruthy();
+
+    // Nothing left owed, so a second capture is refused the way PayPal does.
+    const again = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/capture`,
+      {
+        headers: await authed(request),
+        data: {
+          note: "Nothing left to collect",
+          capture_type: "OUTSTANDING_BALANCE",
+          amount: billing.outstanding_balance,
+        },
+      },
+    );
+    expect(again.status()).toBe(422);
+    const refused = (await again.json()) as {
+      details: Array<{ issue: string }>;
+    };
+    expect(refused.details[0].issue).toBe("ZERO_OUTSTANDING_BALANCE");
+  });
+
+  test("the transaction list needs its window, and 404s an unknown subscription", async ({
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "history@test.example.com",
+    });
+    const noWindow = await request.get(
+      `${MOCK}/v1/billing/subscriptions/${id}/transactions`,
+      { headers: await authed(request) },
+    );
+    expect(noWindow.status()).toBe(400);
+    const missing = (await noWindow.json()) as {
+      details: Array<{ field: string; issue: string }>;
+    };
+    expect(missing.details.map((d) => d.field)).toEqual([
+      "start_time",
+      "end_time",
+    ]);
+
+    const ghost = await request.get(
+      `${MOCK}/v1/billing/subscriptions/I-NOPE/transactions?${WINDOW}`,
+      { headers: await authed(request) },
+    );
+    expect(ghost.status()).toBe(404);
+  });
+
+  test("PATCH overrides quantity, shipping, custom_id and the address", async ({
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "patch@test.example.com",
+    });
+    const patch = await request.patch(
+      `${MOCK}/v1/billing/subscriptions/${id}`,
+      {
+        headers: await authed(request),
+        data: [
+          { op: "replace", path: "/quantity", value: "2" },
+          { op: "add", path: "/custom_id", value: "TEAM-42" },
+          {
+            op: "add",
+            path: "/shipping_amount",
+            value: { currency_code: "USD", value: "4.50" },
+          },
+          {
+            op: "add",
+            path: "/subscriber/shipping_address",
+            value: {
+              name: { full_name: "Test Subscriber" },
+              address: { address_line_1: "1 Studio Way", country_code: "GB" },
+            },
+          },
+        ],
+      },
+    );
+    expect(patch.status()).toBe(204);
+
+    const read = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
+    const patched = (await read.json()) as {
+      quantity: string;
+      custom_id: string;
+      shipping_amount: { value: string };
+      subscriber: { shipping_address?: { address: { country_code: string } } };
+    };
+    expect(patched.quantity).toBe("2");
+    expect(patched.custom_id).toBe("TEAM-42");
+    expect(patched.shipping_amount.value).toBe("4.50");
+    expect(patched.subscriber.shipping_address?.address.country_code).toBe(
+      "GB",
+    );
+
+    // A path PayPal does not patch is refused, not quietly accepted.
+    const refused = await request.patch(
+      `${MOCK}/v1/billing/subscriptions/${id}`,
+      {
+        headers: await authed(request),
+        data: [{ op: "replace", path: "/plan_id", value: "P-OTHER" }],
+      },
+    );
+    expect(refused.status()).toBe(422);
+  });
+
+  test("refunding and reversing the last renewal from the row", async ({
+    request,
+    page,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "refund-row@test.example.com",
+    });
+
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row).toBeVisible();
+
+    // A refund needs a payment to refund: nothing has been billed yet.
+    await simulate(row, "Refund last payment");
+    await expect(page.getByText(/no recorded payment yet/)).toBeVisible();
+
+    await simulate(row, "Renew now");
+    await simulate(row, "Refund last payment");
+    await page.goto("/dashboard/webhooks");
+    await expect(
+      page
+        .getByRole("row", { name: /Inspect PAYMENT\.SALE\.REFUNDED/ })
+        .first(),
+    ).toBeVisible();
+
+    // The refunded cycle reads REFUNDED in the transaction list, and the
+    // next renewal can then be reversed on its own.
+    const listed = await request.get(
+      `${MOCK}/v1/billing/subscriptions/${id}/transactions?${WINDOW}`,
+      { headers: await authed(request) },
+    );
+    const history = (await listed.json()) as {
+      transactions: Array<{ status: string }>;
+    };
+    expect(history.transactions.map((t) => t.status)).toEqual(["REFUNDED"]);
+
+    await page.goto("/dashboard/subscriptions");
+    const again = page.locator(`tr[id="${id}"]`);
+    await simulate(again, "Renew now");
+    await simulate(again, "Reverse last payment");
+    await page.goto("/dashboard/webhooks");
+    await expect(
+      page
+        .getByRole("row", { name: /Inspect PAYMENT\.SALE\.REVERSED/ })
+        .first(),
+    ).toBeVisible();
   });
 });

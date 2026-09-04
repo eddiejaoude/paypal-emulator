@@ -23,12 +23,14 @@ import {
   type EmulatorResponse,
   type Json,
 } from "@/lib/emulator/wire";
+import { specValidationFailure } from "@/lib/emulator/openapi";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
   handleAuthorizeOrder,
   handleCaptureOrder,
   handleCreateOrder,
   handleGetOrder,
+  handlePatchOrder,
 } from "@/lib/emulator/handlers/orders";
 import {
   handleCaptureAuthorization,
@@ -39,8 +41,11 @@ import {
   handleVoidAuthorization,
 } from "@/lib/emulator/handlers/payments";
 import {
+  handleCaptureSubscription,
   handleCreateSubscription,
   handleGetSubscription,
+  handleListSubscriptionTransactions,
+  handlePatchSubscription,
   handleReviseSubscription,
   handleSubscriptionAction,
 } from "@/lib/emulator/handlers/subscriptions";
@@ -142,6 +147,13 @@ export async function handleEmulatorRequest(
     if (unauthenticated) return unauthenticated;
   }
 
+  // Spec gate — the request is validated against PayPal's own published
+  // OpenAPI document for this operation before any handler runs, exactly
+  // where production validates it. Routes PayPal publishes no contract for
+  // (the token exchange, the approve leg) pass through untouched.
+  const invalid = specValidationFailure(method, segments, body, query);
+  if (invalid) return invalid;
+
   // OAuth
   if (method === "POST" && path === "v1/oauth2/token") {
     return handleToken(body, options.headers ?? new Headers());
@@ -179,6 +191,16 @@ export async function handleEmulatorRequest(
     segments.length === 4
   ) {
     return handleGetOrder(segments[3]);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v2" &&
+    segments[1] === "checkout" &&
+    segments[2] === "orders" &&
+    segments.length === 4
+  ) {
+    // The one endpoint whose body is a JSON Patch ARRAY, not an object.
+    return handlePatchOrder(segments[3], body);
   }
 
   // Refunds
@@ -267,6 +289,35 @@ export async function handleEmulatorRequest(
     segments[4] === "revise"
   ) {
     return handleReviseSubscription(segments[3], body);
+  }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 4
+  ) {
+    return handlePatchSubscription(segments[3], body);
+  }
+  if (
+    method === "POST" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    segments[4] === "capture"
+  ) {
+    return handleCaptureSubscription(segments[3], body);
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "billing" &&
+    segments[2] === "subscriptions" &&
+    segments.length === 5 &&
+    segments[4] === "transactions"
+  ) {
+    return handleListSubscriptionTransactions(segments[3], query);
   }
 
   // Plans

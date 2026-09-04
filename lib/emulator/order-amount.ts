@@ -1,0 +1,382 @@
+/**
+ * The money rules PayPal applies to a purchase unit — `amount.breakdown` and
+ * `items[]`.
+ *
+ * These are the most common 422s a real Orders v2 integration hits, and the
+ * emulator used to accept every one of them: a breakdown whose parts did not
+ * add up, items whose line totals did not match `item_total`, a mix of
+ * currencies inside one order. An integration built against that ships to
+ * sandbox and 422s on its first real order.
+ *
+ * Two levels, in PayPal's own order:
+ *
+ *   1. `amountSyntaxDetails` — the 400 `INVALID_REQUEST` rules: a money value
+ *      that is not a money string, a currency code that is not ISO-4217, an
+ *      item with no name / quantity / unit_amount.
+ *   2. `amountIssues` — the 422 `UNPROCESSABLE_ENTITY` rules: the sums, the
+ *      precision, the currency consistency.
+ *
+ * Both are shared by create and by PATCH, so a breakdown that create refuses
+ * is a breakdown PATCH refuses too.
+ *
+ * Issue names and wording: https://developer.paypal.com/api/orders/v2/error-messages
+ * Field set: https://developer.paypal.com/docs/api/orders/v2/#definition-amount_breakdown
+ */
+
+import {
+  CURRENCY_CODE,
+  matches,
+  required,
+  type ValidationDetail,
+} from "@/lib/emulator/validate";
+import {
+  asObject,
+  type Json,
+  type UnprocessableDetail,
+} from "@/lib/emulator/wire";
+
+/**
+ * PayPal's money `value` pattern — an optionally signed integer or decimal
+ * fraction, with the number of decimals left to the currency. Negative is
+ * SYNTACTICALLY valid (a fee reversal uses it); a negative order amount is
+ * refused at 422 with CANNOT_BE_NEGATIVE, which is what PayPal does.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-money
+ */
+export const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
+
+/** PayPal's item quantity: a whole number, no leading zero. */
+const ITEM_QUANTITY = /^[1-9][0-9]{0,9}$/;
+
+// `items[].category` is not checked here: the pre-dispatch OpenAPI gate
+// (lib/emulator/openapi) validates it against the enum in PayPal's own
+// document and reports INVALID_PARAMETER_VALUE, which is what PayPal answers
+// an enum violation with. A second hand rule would only add a weaker issue
+// name for the same field.
+
+/** Every `amount.breakdown` component, in the order PayPal documents them. */
+const BREAKDOWN_FIELDS = [
+  "item_total",
+  "shipping",
+  "handling",
+  "tax_total",
+  "insurance",
+  "shipping_discount",
+  "discount",
+] as const;
+
+/** The components PayPal SUBTRACTS from the total. */
+const BREAKDOWN_DEDUCTIONS: Record<string, true> = {
+  shipping_discount: true,
+  discount: true,
+};
+
+/** Should be less than or equal to 999999999999999.99 (PayPal's ceiling). */
+const MAX_MINOR_UNITS = 99_999_999_999_999_999;
+
+/**
+ * A money field's value in minor units, or null when it is absent or not a
+ * money string (the 400 rules report that; the 422 rules skip it).
+ */
+function minorUnits(money: unknown): number | null {
+  const value = asObject(money).value;
+  if (typeof value !== "string" || !MONEY_VALUE.test(value)) return null;
+  return Math.round(Number(value) * 100);
+}
+
+/** How many decimal places a money string carries. */
+function decimals(money: unknown): number {
+  const value = asObject(money).value;
+  if (typeof value !== "string") return 0;
+  const dot = value.indexOf(".");
+  return dot === -1 ? 0 : value.length - dot - 1;
+}
+
+/**
+ * The 400 rules for one money object: a value that is a money string and a
+ * currency code that is ISO-4217. Absent money objects are skipped — whether
+ * a component is required is the caller's rule, not this one's.
+ */
+function moneySyntax(
+  field: string,
+  money: unknown,
+): Array<ValidationDetail | null> {
+  if (money === undefined || money === null) return [];
+  const amount = asObject(money);
+  return [
+    required(
+      `${field}/value`,
+      amount.value,
+      "The value of the money amount is required.",
+    ),
+    matches(
+      `${field}/value`,
+      amount.value,
+      MONEY_VALUE,
+      'The value must be a numeric string, e.g. "25.00".',
+    ),
+    required(
+      `${field}/currency_code`,
+      amount.currency_code,
+      "The three-character ISO-4217 currency code is required.",
+    ),
+    matches(
+      `${field}/currency_code`,
+      amount.currency_code,
+      CURRENCY_CODE,
+      'The currency code must be three upper-case letters, e.g. "USD".',
+    ),
+  ];
+}
+
+/**
+ * The 400 `INVALID_REQUEST` rules for a purchase unit's breakdown and items.
+ * `at` is the unit's own address, exactly as PayPal writes it:
+ * `/purchase_units/@reference_id=='default'`.
+ */
+export function amountSyntaxDetails(
+  unit: Json,
+  at: string,
+): Array<ValidationDetail | null> {
+  const breakdown = asObject(unit.amount).breakdown;
+  const details: Array<ValidationDetail | null> = [];
+
+  if (breakdown !== undefined && breakdown !== null) {
+    const parts = asObject(breakdown);
+    for (const name of BREAKDOWN_FIELDS) {
+      details.push(
+        ...moneySyntax(`${at}/amount/breakdown/${name}`, parts[name]),
+      );
+    }
+  }
+
+  const items = Array.isArray(unit.items) ? unit.items : [];
+  items.forEach((raw, index) => {
+    const item = asObject(raw);
+    const field = `${at}/items/${index}`;
+    details.push(
+      required(`${field}/name`, item.name, "The item name is required."),
+      required(
+        `${field}/quantity`,
+        item.quantity,
+        "The item quantity is required.",
+      ),
+      matches(
+        `${field}/quantity`,
+        item.quantity,
+        ITEM_QUANTITY,
+        'The quantity must be a whole number as a string, e.g. "2".',
+      ),
+      required(
+        `${field}/unit_amount`,
+        item.unit_amount,
+        "The item price per unit is required.",
+      ),
+      ...moneySyntax(`${field}/unit_amount`, item.unit_amount),
+      ...moneySyntax(`${field}/tax`, item.tax),
+    );
+  });
+
+  return details;
+}
+
+/**
+ * The 422 `UNPROCESSABLE_ENTITY` rules for a purchase unit's breakdown and
+ * items: the sums PayPal recomputes, the two-decimal precision it enforces,
+ * and the single currency it requires across the whole order.
+ *
+ * Returns every failing rule, not the first: PayPal reports an items/tax
+ * mismatch and the resulting AMOUNT_MISMATCH together, and an integration
+ * that fixes one at a time round-trips for every line of its cart.
+ */
+export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
+  const issues: UnprocessableDetail[] = [];
+  const amount = asObject(unit.amount);
+  const currency = amount.currency_code;
+  const items = Array.isArray(unit.items) ? unit.items : [];
+  const hasBreakdown =
+    amount.breakdown !== undefined && amount.breakdown !== null;
+  const parts = asObject(amount.breakdown);
+
+  // ── One currency for the whole order ──────────────────────────────────────
+  const foreign = (field: string, money: unknown): void => {
+    if (money === undefined || money === null) return;
+    const code = asObject(money).currency_code;
+    if (typeof code !== "string" || typeof currency !== "string") return;
+    if (code === currency) return;
+    issues.push({
+      field: `${field}/currency_code`,
+      location: "body",
+      issue: "MULTI_CURRENCY_ORDER",
+      description:
+        "Multiple differing values of currency_code are not supported. " +
+        "Entire Order request must have the same currency_code.",
+    });
+  };
+
+  // ── Two decimals, no negatives, under PayPal's ceiling ────────────────────
+  // `zeroAllowed` is false for the unit's own total only: PayPal refuses an
+  // order for nothing, but a zero shipping, handling or discount component is
+  // exactly what its own PATCH example sends.
+  const bounded = (
+    field: string,
+    money: unknown,
+    zeroAllowed: boolean,
+  ): void => {
+    if (money === undefined || money === null) return;
+    const minor = minorUnits(money);
+    if (minor === null) return;
+    if (decimals(money) > 2) {
+      issues.push({
+        field: `${field}/value`,
+        location: "body",
+        issue: "DECIMAL_PRECISION",
+        description:
+          "If the currency supports decimals, only two decimal place " +
+          "precision is supported.",
+      });
+    }
+    if (minor < 0 || (!zeroAllowed && minor === 0)) {
+      issues.push({
+        field: `${field}/value`,
+        location: "body",
+        issue: zeroAllowed
+          ? "CANNOT_BE_NEGATIVE"
+          : "CANNOT_BE_ZERO_OR_NEGATIVE",
+        description: zeroAllowed
+          ? "Must be greater than or equal to 0. If the currency supports " +
+            "decimals, only two decimal place precision is supported."
+          : "Must be greater than zero. If the currency supports decimals, " +
+            "only two decimal place precision is supported.",
+      });
+    }
+    if (Math.abs(minor) > MAX_MINOR_UNITS) {
+      issues.push({
+        field: `${field}/value`,
+        location: "body",
+        issue: "MAX_VALUE_EXCEEDED",
+        description: "Should be less than or equal to 999999999999999.99.",
+      });
+    }
+  };
+
+  bounded(
+    `${at}/amount`,
+    amount.value === undefined ? undefined : amount,
+    false,
+  );
+
+  for (const name of BREAKDOWN_FIELDS) {
+    const field = `${at}/amount/breakdown/${name}`;
+    bounded(field, parts[name], true);
+    foreign(field, parts[name]);
+  }
+
+  items.forEach((raw, index) => {
+    const item = asObject(raw);
+    const field = `${at}/items/${index}`;
+    bounded(`${field}/unit_amount`, item.unit_amount, true);
+    bounded(`${field}/tax`, item.tax, true);
+    foreign(`${field}/unit_amount`, item.unit_amount);
+    foreign(`${field}/tax`, item.tax);
+  });
+
+  // ── The line-item sums ────────────────────────────────────────────────────
+  let itemTotal = 0;
+  let taxTotal = 0;
+  let pricedItems = 0;
+  let taxedItems = 0;
+  for (const raw of items) {
+    const item = asObject(raw);
+    const quantity =
+      typeof item.quantity === "string" && ITEM_QUANTITY.test(item.quantity)
+        ? Number(item.quantity)
+        : 1;
+    const unit = minorUnits(item.unit_amount);
+    if (unit !== null) {
+      itemTotal += unit * quantity;
+      pricedItems += 1;
+    }
+    const tax = minorUnits(item.tax);
+    if (tax !== null) {
+      taxTotal += tax * quantity;
+      taxedItems += 1;
+    }
+  }
+
+  const declaredItemTotal = minorUnits(parts.item_total);
+  const declaredTaxTotal = minorUnits(parts.tax_total);
+
+  if (pricedItems > 0 && declaredItemTotal === null) {
+    issues.push({
+      field: `${at}/amount/breakdown/item_total`,
+      location: "body",
+      issue: "ITEM_TOTAL_REQUIRED",
+      description:
+        "If item details are specified (items.unit_amount and " +
+        "items.quantity) corresponding amount.breakdown.item_total is required.",
+    });
+  } else if (
+    // Only a unit that DECLARES items has a line-item sum to disagree with.
+    // An `item_total` on its own is just how the total is composed, and
+    // PayPal's own replace-amount example sends exactly that.
+    pricedItems > 0 &&
+    declaredItemTotal !== null &&
+    declaredItemTotal !== itemTotal
+  ) {
+    issues.push({
+      field: `${at}/amount/breakdown/item_total`,
+      location: "body",
+      issue: "ITEM_TOTAL_MISMATCH",
+      description:
+        "Should equal sum of (unit_amount * quantity) across all items for " +
+        "a given purchase_unit.",
+    });
+  }
+
+  if (taxedItems > 0 && declaredTaxTotal === null) {
+    issues.push({
+      field: `${at}/amount/breakdown/tax_total`,
+      location: "body",
+      issue: "TAX_TOTAL_REQUIRED",
+      description:
+        "If item details are specified (items.tax_total and items.quantity) " +
+        "corresponding amount.breakdown.tax_total is required.",
+    });
+  } else if (
+    taxedItems > 0 &&
+    declaredTaxTotal !== null &&
+    declaredTaxTotal !== taxTotal
+  ) {
+    issues.push({
+      field: `${at}/amount/breakdown/tax_total`,
+      location: "body",
+      issue: "TAX_TOTAL_MISMATCH",
+      description:
+        "Should equal sum of (tax * quantity) across all items for a given " +
+        "purchase_unit.",
+    });
+  }
+
+  // ── The breakdown sum ─────────────────────────────────────────────────────
+  const total = minorUnits(amount);
+  if (hasBreakdown && total !== null) {
+    let summed = 0;
+    for (const name of BREAKDOWN_FIELDS) {
+      const part = minorUnits(parts[name]);
+      if (part === null) continue;
+      summed += BREAKDOWN_DEDUCTIONS[name] ? -part : part;
+    }
+    if (summed !== total) {
+      issues.push({
+        field: `${at}/amount/value`,
+        location: "body",
+        issue: "AMOUNT_MISMATCH",
+        description:
+          "Should equal item_total + tax_total + shipping + handling + " +
+          "insurance - shipping_discount - discount.",
+      });
+    }
+  }
+
+  return issues;
+}
