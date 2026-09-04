@@ -120,10 +120,10 @@ function SubscriptionApproved({ sub }: { sub: Subscriber }) {
                 : `PayPal reports this subscription as ${sub.status}. `}
             It now appears on your{" "}
             <Link
-              href="/dashboard/subscribers"
+              href="/dashboard/subscriptions"
               className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
             >
-              Subscribers
+              Subscriptions
             </Link>{" "}
             page.
           </p>

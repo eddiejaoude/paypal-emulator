@@ -58,7 +58,9 @@ export default async function ApprovePage({
             <RealApprovalCard ret={ret} writesAllowed={writesAllowed} />
           )}
         </ApprovalChrome>
-        <p className="mt-4 text-center text-xs text-zinc-500">
+        {/* zinc-400, not zinc-500: at 12px on zinc-950 the latter is 4.12:1,
+            under the 4.5:1 WCAG AA floor the a11y audit enforces (#80). */}
+        <p className="mt-4 text-center text-xs text-zinc-400">
           Simulated buyer approval — no account, no money.{" "}
           <Link
             href="/dashboard"

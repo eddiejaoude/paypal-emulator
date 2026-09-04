@@ -64,8 +64,12 @@ test.describe("Buyer approval — real PayPal return", () => {
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$29.00/period")).toBeVisible();
 
-    // Upserted — the dashboard now shows it.
-    await page.goto("/dashboard/subscriptions");
+    // Follow the card's OWN link rather than navigating by hand: that is what
+    // proves the href resolves to a real route (a /dashboard/subscribers typo
+    // passed a goto-based assertion but 404s a click), and that the fetched
+    // subscription was upserted where that page reads from.
+    await page.getByRole("link", { name: "Subscriptions" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/subscriptions$/);
     await expect(page.getByText(id).first()).toBeVisible();
     await expect(
       page.getByText("real.subscriber@example.com").first(),
