@@ -17,10 +17,10 @@ import "server-only";
  *  2. **Every surviving string is scrubbed anyway.** The allow-listed fields
  *     are still free text in places (`SyncRun.error`, a health `detail`, a
  *     request `path` with its query string), and free text is where a token
- *     that was masked at the API boundary can reappear. `scrub()` is the
- *     second gate, applied to every string the bundle emits — including the
- *     ones nested inside arrays — so defeating the export takes defeating
- *     both.
+ *     that was masked at the API boundary can reappear. `scrub()`
+ *     (lib/scrub.ts) is the second gate, applied to every string the bundle
+ *     emits — including the ones nested inside arrays — so defeating the
+ *     export takes defeating both.
  *
  * The bundle is assembled on demand, never persisted, and never uploaded: the
  * Server Action (app/actions/diagnostics.ts) hands it to the browser, which
@@ -37,6 +37,7 @@ import { getEvents, type ReceivedEventSummary } from "@/lib/webhook-store";
 import pkg from "@/package.json";
 import type { HealthCheck, HealthStatus } from "@/types";
 import { nowIso } from "@/lib/now";
+import { scrub } from "@/lib/scrub";
 
 // ─── Retention limits ────────────────────────────────────────────────────────
 //
@@ -198,64 +199,10 @@ export interface DiagnosticSources {
 }
 
 // ─── Scrubbing ───────────────────────────────────────────────────────────────
-
-/** What a removed value looks like. One marker, so it is greppable. */
-export const REDACTED = "[redacted]";
-
-/**
- * `https://user:pass@host/…` — credentials in a URL's authority. Run first:
- * the pair rule below would otherwise leave the userinfo intact.
- */
-const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi;
-
-/**
- * `Bearer eyJ…`, `Basic dXNlcjpwdw==`. The scheme word goes too — a bundle
- * that still says "Bearer" invites a reader to wonder what followed it.
- */
-const AUTH_SCHEME = /\b(?:bearer|basic|digest)[ \t]+[\w.~+/=-]+/gi;
-
-/**
- * A sensitive value named next to its key, in a query string, a form body, a
- * JSON fragment or a header echoed into an error message: `client_secret=shh`,
- * `"access_token": "…"`, `Cookie: session=…`, `address="221B Baker Street"`.
- *
- * Two groups, one rule, because they leak the same way: credentials, and the
- * payer identity fields PayPal's payloads use. The KEY is replaced along with
- * the value — leaving `client_secret=[redacted]` behind tells a reader exactly
- * what to go looking for elsewhere.
- */
-const SECRET_PAIR =
-  /["']?\b(?:client[_-]?secret|client[_-]?id|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|auth[_-]?token|authorization|cookie|set-cookie|secret|token|password|passwd|pwd|security[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number|pan|address|address[_-]?line[_-]?\d|line[12]|postal[_-]?code|admin[_-]?area[_-]?\d|phone|phone[_-]?number|given[_-]?name|surname|full[_-]?name)\b["']?[ \t]*[=:][ \t]*(?:"[^"]*"|'[^']*'|[^\s&;,"'}\])]+)/gi;
-
-/** Any address that identifies a person. Never useful for debugging Studio. */
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-
-/** 13–19 digits, optionally grouped — a card number's shape. */
-const PAN = /\b(?:\d[ -]?){13,19}\b/g;
-
-/**
- * A long unbroken opaque run: a JWT, a minted access token, a session id.
- * Deliberately above every identifier Studio itself emits (a UUID
- * transmission id is 36 characters, a PayPal debug id 13, an order id far
- * less), so this catches what leaked, not what the bundle is for.
- */
-const LONG_OPAQUE = /[A-Za-z0-9+/=_-]{40,}/g;
-
-/**
- * Remove anything credential- or person-shaped from one string.
- *
- * Exported for the adversarial tests: they assert on this directly as well as
- * through the whole bundle, so a rule can be pinned to the shape it defends.
- */
-export function scrub(value: string): string {
-  return value
-    .replace(URL_USERINFO, `$1${REDACTED}@`)
-    .replace(AUTH_SCHEME, REDACTED)
-    .replace(SECRET_PAIR, REDACTED)
-    .replace(EMAIL, REDACTED)
-    .replace(PAN, REDACTED)
-    .replace(LONG_OPAQUE, REDACTED);
-}
+//
+// The rule itself lives in lib/scrub.ts — a pure leaf, so the contract suite
+// can reuse it without a database. Everything below is how this bundle
+// applies it.
 
 /** Scrub a string that may be absent; absent and empty both become null. */
 function scrubOrNull(value: string | null | undefined): string | null {
