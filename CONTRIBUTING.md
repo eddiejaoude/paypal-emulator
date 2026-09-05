@@ -138,12 +138,12 @@ contracts against **PayPal's sandbox** and against Studio's emulator and
 diffs the two answers, so the emulator's fidelity is measured against the real
 API instead of against our reading of the docs.
 
-|          |                                                                                                   |
-| -------- | ------------------------------------------------------------------------------------------------- |
-| Lives in | `tests/contract/**/*.contract.ts`                                                                 |
-| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                              |
-| Runs     | on demand locally, and the manual **PayPal sandbox contract** GitHub Action (`workflow_dispatch`) |
-| Needs    | a throwaway sandbox app (skips safely without one)                                                |
+|          |                                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lives in | `tests/contract/**/*.contract.ts`                                                                                                                 |
+| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                              |
+| Runs     | on demand locally, and — once GitHub Actions is enabled for this repository — the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
+| Needs    | a throwaway sandbox app (skips safely without one)                                                                                                |
 
 It is **not** part of `npm test`, `npm run test:unit`, the pre-commit hook or
 PR CI, and it never will be: it needs credentials and the network.
@@ -210,12 +210,13 @@ by `tests/contract/global-setup.ts`.
 Every resource is named `studio-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
-| Resource         | Cleanup                                                                                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Webhook endpoint | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                              |
-| Billing plan     | **Deactivated** — PayPal has no plan delete.                                                                                                                                         |
-| Subscription     | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                         |
-| Catalog product  | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account. |
+| Resource         | Cleanup                                                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
+| Billing plan     | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
+| Subscription     | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
+| Catalog product  | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
+| Orders (2)       | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
 
 Cleanup runs in `afterAll`, newest first, and never throws: anything it could
 not undo is printed as a warning instead of masking the failure you are
@@ -249,10 +250,17 @@ Emulator drift — Orders v2 → create a CAPTURE order
     emulator: 200
 ```
 
-Only five projected fields are compared — status, top-level keys, `error.name`,
+Only five projected fields are compared — status, the response's key PATHS
+(recursive: `purchase_units[].amount.currency_code`, arrays collapsed to `[]`
+and their elements unioned), `error.name`,
 the `details[].field`/`issue` set and the `links[].rel`/`method` set — because
 those are what an integration branches on. Ids, timestamps, amounts and hrefs
 differ by construction and are normalised, not compared.
+
+The two list steps are the exception: sandbox returns every plan and endpoint
+the account holds, so those steps narrow the comparison (`compareSubject`) to
+the resource the run itself created and compare that at full depth. The
+envelope (`plans[]`, `webhooks[]`) is asserted by the step on both surfaces.
 
 Two ways to answer one:
 

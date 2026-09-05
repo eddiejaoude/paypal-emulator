@@ -13,8 +13,11 @@ name: PayPal sandbox contract
 #   • one run at a time, so two runs cannot fight over that cap.
 #
 # Run it from the Actions tab after an emulator change, or before a release,
-# and read the drift report. Without the two secrets the suite SKIPS and the
-# job still passes — the same behaviour as a developer's machine.
+# and read the drift report — once GitHub Actions is enabled for this
+# repository (README's Testing section records that it is currently off, so
+# until then `npm run test:contract` locally is the only route). Without the
+# two secrets the suite SKIPS and the job still passes — the same behaviour as
+# a developer's machine.
 on:
   workflow_dispatch:
 

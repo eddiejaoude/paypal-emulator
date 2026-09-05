@@ -136,6 +136,21 @@ export interface ScenarioStep {
    * non-feature, recorded, not a silent hole.
    */
   sandboxOnly?: string;
+  /**
+   * The part of the body the drift comparison should look at, when the whole
+   * body is not comparable.
+   *
+   * The list endpoints are the case this exists for: `GET /v1/billing/plans`
+   * on sandbox returns every plan the account has, including whatever earlier
+   * runs and the maintainer's own experiments left there, while the emulator
+   * returns its seeded set. Unioning key paths across those elements compares
+   * two different populations and reports noise. Narrowing to the resource
+   * THIS run created — which the step already knows the id of — compares the
+   * one thing both surfaces are supposed to agree about, at full depth. The
+   * envelope itself (`plans[]`, `webhooks[]`, `total_items`) is asserted by
+   * the step's own `expect` on both surfaces instead.
+   */
+  compareSubject?: (body: unknown, context: ScenarioContext) => unknown;
   /** Projected fields whose difference is already understood. */
   knownDrift?: KnownDrift[];
 }
@@ -148,9 +163,10 @@ export interface Scenario {
 /**
  * Send one step's request and assert its answer.
  *
- * An assertion failure is re-thrown with the call, the surface, PayPal's debug
- * id and the redacted, normalised body attached — the four things a
- * maintainer needs and cannot get afterwards, because the response is gone.
+ * An assertion failure is re-thrown with the call, the surface, the redacted
+ * request headers, PayPal's debug id and the redacted, normalised body
+ * attached — everything a support ticket or an emulator bug report needs, and
+ * none of it available afterwards, because the response is gone.
  *
  * Returns the exchange, so the caller can compare it with the other surface's.
  */
@@ -169,6 +185,7 @@ export async function runStep(
     throw new Error(
       `${scenarioName} → ${step.name}\n` +
         `  ${describeExchange(exchange)}\n` +
+        `  request headers (redacted): ${JSON.stringify(exchange.requestHeaders)}\n` +
         `  ${error instanceof Error ? error.message : String(error)}\n` +
         `  response (redacted, ids and timestamps normalised):\n` +
         redactBody(exchange.path, normaliseForPrinting(exchange.body))
@@ -181,25 +198,6 @@ export async function runStep(
 
   step.capture?.(exchange, context);
   return exchange;
-}
-
-/**
- * Run every step a surface can answer, in order — the whole scenario against
- * one surface. Used by the offline emulator gate; the credentialed run drives
- * `runStep` itself, one vitest test per step, so a failure names the step.
- */
-export async function runScenario(
-  scenario: Scenario,
-  client: ContractClient,
-  context: ScenarioContext,
-): Promise<Map<string, ContractExchange>> {
-  const runs = new Map<string, ContractExchange>();
-  for (const step of scenario.steps) {
-    if (step.sandboxOnly !== undefined && client.surface !== "sandbox")
-      continue;
-    runs.set(step.name, await runStep(scenario.name, step, client, context));
-  }
-  return runs;
 }
 
 /**

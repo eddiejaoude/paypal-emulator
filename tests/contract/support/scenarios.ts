@@ -57,6 +57,43 @@ function text(exchange: ContractExchange, field: string): string {
   return value;
 }
 
+/** A list endpoint's array (`plans`, `webhooks`), or a failure naming it. */
+function listOf(exchange: ContractExchange, field: string): unknown[] {
+  const value = object(exchange)[field];
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `Expected a ${field}[] array, got ${JSON.stringify(value)?.slice(0, 80)}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * One element of a list body, by id — what `compareSubject` narrows a list
+ * response down to so the diff is about this run's resource and not about
+ * which other resources the account happens to hold.
+ *
+ * Returns a marker rather than throwing when it is absent: the step's own
+ * `expect` has already asserted the element is there, and a comparison that
+ * threw here would report a harness error where the assertion has a better
+ * message.
+ */
+function elementById(body: unknown, field: string, id: string): unknown {
+  const container =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)[field]
+      : undefined;
+  if (!Array.isArray(container)) return { "(no list)": field };
+  return (
+    container.find(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        (entry as { id?: unknown }).id === id,
+    ) ?? { "(not in list)": field }
+  );
+}
+
 /** `rel method` for every link the body offers. */
 function linkRels(exchange: ContractExchange): string[] {
   const links = object(exchange).links;
@@ -530,13 +567,17 @@ const billingSteps: ScenarioStep[] = [
     }),
     expect: (exchange, context) => {
       expect(exchange.status).toBe(200);
-      const plans = object(exchange).plans;
-      if (!Array.isArray(plans)) {
-        throw new Error("Expected a plans[] array");
-      }
+      const plans = listOf(exchange, "plans");
       const ids = plans.map((plan) => (plan as { id?: unknown }).id);
       expect(ids).toContain(context.get("planId"));
     },
+    // Sandbox lists every plan the account has — earlier runs, the
+    // maintainer's own experiments — and the emulator lists its seeded set,
+    // so unioning key paths over the elements compares two different
+    // populations. Compare THIS run's plan, at full depth; the envelope is
+    // asserted above on both surfaces.
+    compareSubject: (body, context) =>
+      elementById(body, "plans", context.get("planId")),
   },
   {
     name: "create a subscription",
@@ -697,14 +738,15 @@ const webhookSteps: ScenarioStep[] = [
     request: () => ({ method: "GET", path: "/v1/notifications/webhooks" }),
     expect: (exchange, context) => {
       expect(exchange.status).toBe(200);
-      const webhooks = object(exchange).webhooks;
-      if (!Array.isArray(webhooks)) {
-        throw new Error("Expected a webhooks[] array");
-      }
+      const webhooks = listOf(exchange, "webhooks");
       expect(webhooks.map((hook) => (hook as { id?: unknown }).id)).toContain(
         context.get("webhookId"),
       );
     },
+    // Same reason as "list plans": the account's other endpoints are not
+    // this suite's business. Compare the one this run registered.
+    compareSubject: (body, context) =>
+      elementById(body, "webhooks", context.get("webhookId")),
   },
   {
     name: "read one webhook endpoint",

@@ -15,15 +15,24 @@
  * emulator half of the same scenarios runs on every pull request without
  * credentials — see tests/unit/contract-emulator.test.ts.
  *
- * Steps run sequentially and share captured ids, so the first failure aborts
- * the rest of its scenario: the alternative is a page of "no earlier step
- * captured planId" noise hiding the one real failure.
+ * ABORTING IS PER SURFACE, and that distinction is the difference between one
+ * useful run and ten:
+ *
+ *   • a SANDBOX step failure aborts the scenario. Later steps need the ids it
+ *     did not capture, and running them would print a page of "no earlier
+ *     step captured planId" over the one real failure.
+ *   • an EMULATOR step failure aborts only the comparison. The sandbox half
+ *     keeps running and keeps asserting; each later step notes that the
+ *     emulator chain is broken.
+ *   • a DRIFT failure aborts nothing. Both contexts are intact, and the whole
+ *     point of a credentialed run is to come back with EVERY difference —
+ *     each retry to find the next one creates another undeletable product.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { loadContractConfig } from "./support/config";
-import { driftEntries, formatDrift } from "./support/drift";
+import { driftEntries, formatDrift, staleKnownDrift } from "./support/drift";
 import { EmulatorClient } from "./support/emulator-client";
 import { SandboxClient } from "./support/sandbox-client";
 import {
@@ -65,9 +74,25 @@ beforeAll(async () => {
 });
 
 /**
- * Fail on any difference the step has not already accounted for, and print
- * the known ones so a run's output still lists the emulator's outstanding
- * debts.
+ * The exchange as the comparison should see it: whole, or narrowed by the
+ * step to the resource this run owns (see `compareSubject`).
+ */
+function subject(
+  exchange: ContractExchange,
+  step: ScenarioStep,
+  context: ScenarioContext,
+): ContractExchange {
+  if (step.compareSubject === undefined) return exchange;
+  return { ...exchange, body: step.compareSubject(exchange.body, context) };
+}
+
+/**
+ * Fail on any difference the step has not accounted for — and on any it
+ * accounts for that no longer happens.
+ *
+ * Both directions matter. An undeclared difference is emulator drift; a
+ * declared difference that has stopped occurring is a stale comment telling
+ * the next reader the surfaces still disagree when they no longer do.
  */
 function assertNoDrift(
   scenarioName: string,
@@ -75,11 +100,9 @@ function assertNoDrift(
   sandboxExchange: ContractExchange,
   emulatorExchange: ContractExchange,
 ): void {
-  const entries = driftEntries(
-    sandboxExchange,
-    emulatorExchange,
-    step.knownDrift ?? [],
-  );
+  const known = step.knownDrift ?? [];
+  const entries = driftEntries(sandboxExchange, emulatorExchange, known);
+
   if (entries.some((entry) => !entry.known)) {
     expect.fail(
       formatDrift(
@@ -90,6 +113,18 @@ function assertNoDrift(
       ),
     );
   }
+
+  const stale = staleKnownDrift(entries, known);
+  if (stale.length > 0) {
+    expect.fail(
+      `${scenarioName} → ${step.name}: the surfaces now AGREE on ` +
+        `${stale.join(", ")}, but the step still declares a knownDrift entry ` +
+        `for it. Delete that entry from tests/contract/support/scenarios.ts — ` +
+        `a recorded difference that no longer happens tells the next reader ` +
+        `the emulator is still wrong.`,
+    );
+  }
+
   if (entries.length > 0) {
     console.warn(
       `\n${scenarioName} → ${step.name}: known emulator difference(s): ` +
@@ -102,8 +137,10 @@ for (const scenario of CONTRACT_SCENARIOS) {
   describe.skipIf(!config.ready)(scenario.name, () => {
     const sandboxContext = new ScenarioContext(RUN_ID, "sandbox");
     const emulatorContext = new ScenarioContext(RUN_ID, "emulator");
-    /** The step that failed, if one did — every later step then skips. */
-    let aborted: string | null = null;
+    /** The sandbox step that failed — every later step then skips. */
+    let sandboxAborted: string | null = null;
+    /** The emulator step that failed — later comparisons are skipped. */
+    let emulatorAborted: string | null = null;
 
     afterAll(async () => {
       if (sandbox === null) return;
@@ -117,32 +154,59 @@ for (const scenario of CONTRACT_SCENARIOS) {
     });
 
     for (const step of scenario.steps) {
-      it(step.name, async (context) => {
-        if (aborted !== null) {
-          context.skip(`earlier step failed: ${aborted}`);
+      it(step.name, async (testContext) => {
+        if (sandboxAborted !== null) {
+          testContext.skip(`earlier sandbox step failed: ${sandboxAborted}`);
           return;
         }
         if (sandbox === null || emulator === null) {
           throw new Error("the contract clients were never constructed");
         }
 
-        aborted = step.name;
-        const sandboxExchange = await runStep(
-          scenario.name,
-          step,
-          sandbox,
-          sandboxContext,
-        );
-        if (step.sandboxOnly === undefined) {
-          const emulatorExchange = await runStep(
+        let sandboxExchange: ContractExchange;
+        try {
+          sandboxExchange = await runStep(
+            scenario.name,
+            step,
+            sandbox,
+            sandboxContext,
+          );
+        } catch (error) {
+          // The ids this step would have captured are gone, so nothing after
+          // it can run against sandbox.
+          sandboxAborted = step.name;
+          throw error;
+        }
+
+        if (step.sandboxOnly !== undefined) return;
+        if (emulatorAborted !== null) {
+          console.warn(
+            `\n${scenario.name} → ${step.name}: sandbox asserted, comparison ` +
+              `skipped — the emulator chain broke at "${emulatorAborted}".`,
+          );
+          return;
+        }
+
+        let emulatorExchange: ContractExchange;
+        try {
+          emulatorExchange = await runStep(
             scenario.name,
             step,
             emulator,
             emulatorContext,
           );
-          assertNoDrift(scenario.name, step, sandboxExchange, emulatorExchange);
+        } catch (error) {
+          emulatorAborted = step.name;
+          throw error;
         }
-        aborted = null;
+
+        // Drift is reported and never aborts: one run, every difference.
+        assertNoDrift(
+          scenario.name,
+          step,
+          subject(sandboxExchange, step, sandboxContext),
+          subject(emulatorExchange, step, emulatorContext),
+        );
       });
     }
   });

@@ -20,7 +20,7 @@
  * the note at the top of tests/contract/support/emulator-client.ts for why
  * (idempotent replay lives in the route).
  */
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 
 tempDataDir("contract-emulator", {
@@ -32,7 +32,6 @@ tempDataDir("contract-emulator", {
 import { EmulatorClient } from "../contract/support/emulator-client";
 import { runStep, ScenarioContext } from "../contract/support/scenario";
 import { CONTRACT_SCENARIOS } from "../contract/support/scenarios";
-import { normaliseExchange } from "../contract/support/drift";
 
 const RUN_ID = "unit";
 
@@ -56,11 +55,7 @@ for (const scenario of CONTRACT_SCENARIOS) {
           }
           client ??= await EmulatorClient.create();
           aborted = step.name;
-          const exchange = await runStep(scenario.name, step, client, context);
-          // The projection the drift diff compares must be computable for
-          // every answer: an unparseable body would make the credentialed run
-          // fail on the emulator's side for the wrong reason.
-          expect(normaliseExchange(exchange).status).toBe(exchange.status);
+          await runStep(scenario.name, step, client, context);
           aborted = null;
         },
       );

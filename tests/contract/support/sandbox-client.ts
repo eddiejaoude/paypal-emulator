@@ -23,11 +23,14 @@ import {
   type ReadyContractConfig,
 } from "./config";
 import {
+  encodeRequest,
   extractDebugId,
+  parseBody,
   type ContractClient,
   type ContractExchange,
   type ContractRequest,
 } from "./exchange";
+import { redactHeaders } from "./redact";
 
 /** Per-attempt timeout. PayPal's sandbox is slower than production. */
 const TIMEOUT_MS = 30_000;
@@ -103,20 +106,10 @@ export class SandboxClient implements ContractClient {
   }
 
   async send(request: ContractRequest): Promise<ContractExchange> {
-    const headers: Record<string, string> = { accept: "application/json" };
-    const authorization = await this.authorization(request.auth);
-    if (authorization !== null) headers.authorization = authorization;
-    if (request.requestId) headers["paypal-request-id"] = request.requestId;
-    Object.assign(headers, request.headers ?? {});
-
-    let body: string | undefined;
-    if (request.form) {
-      headers["content-type"] = "application/x-www-form-urlencoded";
-      body = new URLSearchParams(request.form).toString();
-    } else if (request.json !== undefined) {
-      headers["content-type"] = "application/json";
-      body = JSON.stringify(request.json);
-    }
+    const { headers, body } = encodeRequest(
+      request,
+      await this.authorization(request.auth),
+    );
 
     const response = await fetch(`${this.config.apiBase}${request.path}`, {
       method: request.method,
@@ -125,18 +118,7 @@ export class SandboxClient implements ContractClient {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
-    const rawText = await response.text();
-    let parsed: unknown = null;
-    if (rawText !== "") {
-      try {
-        parsed = JSON.parse(rawText) as unknown;
-      } catch {
-        // A non-JSON body is a contract violation in itself; hand the text
-        // through so the assertion can say what arrived.
-        parsed = rawText;
-      }
-    }
-
+    const parsed = parseBody(await response.text());
     return {
       surface: this.surface,
       method: request.method,
@@ -145,9 +127,9 @@ export class SandboxClient implements ContractClient {
       body: parsed,
       debugId: extractDebugId(response.headers, parsed),
       requestId: request.requestId ?? null,
-      // PayPal marks nothing; a replayed create is recognised by its 200
-      // where the original was a 201, which is what the scenario asserts.
-      idempotentReplay: false,
+      // Redacted here, at the only point the real Authorization value
+      // exists: nothing downstream can print what it never received.
+      requestHeaders: redactHeaders(headers),
     };
   }
 }

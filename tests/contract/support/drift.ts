@@ -27,8 +27,16 @@ import { redactBody, redactValue } from "./redact";
 /** The five compared surfaces of one response. */
 export interface NormalisedExchange {
   status: number;
-  /** Sorted top-level keys, or `["(array)"]` / `[]` for a non-object body. */
-  keys: string[];
+  /**
+   * Every key PATH the body carries, sorted:
+   * `purchase_units[].amount.currency_code`. Recursive on purpose — the
+   * emulator's fidelity problems live one level down, in the fields an
+   * integration reads (`payment_source`, `payer`, `billing_cycles[]
+   * .pricing_scheme`, `subscriber`), and a top-level-only projection saw none
+   * of them. Arrays collapse to `[]` and their elements are unioned, so a
+   * one-element list and a three-element list of the same shape agree.
+   */
+  keyPaths: string[];
   /** `name` when the body is an error envelope, else null. */
   errorName: string | null;
   /** Sorted `field=… issue=…` strings from `details[]`. */
@@ -91,16 +99,31 @@ function issueSet(body: Record<string, unknown> | null): string[] {
     .sort();
 }
 
+/**
+ * Every key path in a body, arrays collapsed to `[]` and their elements
+ * unioned.
+ *
+ * Object nodes are recorded as well as leaves, so a whole subtree PayPal
+ * sends and the emulator omits (`payment_source`) reports at its own level
+ * instead of as a page of missing leaves.
+ */
+function keyPathsOf(value: unknown, prefix = ""): string[] {
+  if (Array.isArray(value)) {
+    const here = prefix === "" ? "[]" : `${prefix}[]`;
+    return [here, ...value.flatMap((item) => keyPathsOf(item, here))];
+  }
+  const object = objectOf(value);
+  if (object === null) return [];
+  return Object.entries(object).flatMap(([key, child]) => {
+    const path = prefix === "" ? key : `${prefix}.${key}`;
+    return [path, ...keyPathsOf(child, path)];
+  });
+}
+
 export function normaliseExchange(
   exchange: ContractExchange,
 ): NormalisedExchange {
   const body = objectOf(exchange.body);
-  const keys =
-    body !== null
-      ? Object.keys(body).sort()
-      : Array.isArray(exchange.body)
-        ? ["(array)"]
-        : [];
   // PayPal's error envelopes are the bodies that carry `name` alongside
   // `message`/`details`; a resource whose own field happens to be `name` (a
   // catalog product) is not one, so both must be present.
@@ -111,7 +134,7 @@ export function normaliseExchange(
 
   return {
     status: exchange.status,
-    keys,
+    keyPaths: [...new Set(keyPathsOf(exchange.body))].sort(),
     errorName: isError && typeof body.name === "string" ? body.name : null,
     issues: issueSet(body),
     links: linkSet(body),
@@ -172,15 +195,33 @@ export function driftEntries(
       `only emulator: ${setDifference(right.links, left.links)}`,
     );
   }
-  if (left.keys.join("|") !== right.keys.join("|")) {
+  if (left.keyPaths.join("|") !== right.keyPaths.join("|")) {
     add(
-      "keys",
-      `only sandbox: ${setDifference(left.keys, right.keys)}`,
-      `only emulator: ${setDifference(right.keys, left.keys)}`,
+      "keyPaths",
+      `only sandbox: ${setDifference(left.keyPaths, right.keyPaths)}`,
+      `only emulator: ${setDifference(right.keyPaths, left.keyPaths)}`,
     );
   }
 
   return entries;
+}
+
+/**
+ * The `knownDrift` entries that no longer describe anything.
+ *
+ * A recorded difference is a debt, and a debt nobody is told has been paid is
+ * a comment that outlives its truth: the emulator gets fixed (or PayPal
+ * moves), the entry stops matching, and it sits on the step forever telling
+ * the next reader the surfaces still disagree. So the absence of a declared
+ * difference is a failure too, and the list stays honest by construction.
+ */
+export function staleKnownDrift(
+  entries: readonly DriftEntry[],
+  known: readonly KnownDrift[],
+): string[] {
+  return known
+    .filter((entry) => !entries.some((found) => found.field === entry.field))
+    .map((entry) => entry.field);
 }
 
 /** An id, a timestamp or an href — the values that differ by construction. */
@@ -196,7 +237,11 @@ const NORMALISERS: ReadonlyArray<{ pattern: RegExp; replacement: string }> = [
     pattern: /^(?:ORD|PROD|WH|P|I|CAP|AUTH|REFUND)-[A-Z0-9-]+$/,
     replacement: "<id>",
   },
-  { pattern: /^[0-9A-Z]{12,20}$/, replacement: "<id>" },
+  // The bare upper-case run an order or transaction id is. The lookahead is
+  // load-bearing: without it this also swallows enum-like values of the same
+  // length (`SUBSCRIPTION` and `NOTIFICATION` are both 12 characters), and
+  // printing those as `<id>` hides the very values a reader is comparing.
+  { pattern: /^(?=.*\d)[0-9A-Z]{12,20}$/, replacement: "<id>" },
 ];
 
 /**
@@ -236,6 +281,7 @@ export function formatDrift(
   const lines = [
     `Emulator drift — ${step}`,
     `  ${sandbox.method} ${sandbox.path}`,
+    `  request headers (redacted): ${describeHeaders(sandbox.requestHeaders)}`,
     `  sandbox  → ${sandbox.status}` +
       (sandbox.debugId ? ` (paypal debug id ${sandbox.debugId})` : ""),
     `  emulator → ${emulator.status}`,
@@ -267,4 +313,19 @@ function redactedBody(label: Surface, exchange: ContractExchange): string {
     normaliseForPrinting(exchange.body),
   ).split("\n");
   return [`  --- ${label} ---`, ...text.map((line) => `  ${line}`)].join("\n");
+}
+
+/**
+ * The request's headers on one line, e.g.
+ * `authorization=Bearer ••••••••, paypal-request-id=studio-contract-…`.
+ *
+ * Already redacted by the client that sent them, so this only has to make
+ * them readable — what was presented, and under which request id, which is
+ * half of what a PayPal support ticket asks for.
+ */
+function describeHeaders(headers: Record<string, string>): string {
+  const shown = Object.entries(headers)
+    .filter(([name]) => name !== "accept")
+    .map(([name, value]) => `${name}=${value}`);
+  return shown.length === 0 ? "(none)" : shown.join(", ");
 }

@@ -14,6 +14,7 @@ import {
   formatDrift,
   normaliseExchange,
   normaliseForPrinting,
+  staleKnownDrift,
 } from "../contract/support/drift";
 import { extractDebugId } from "../contract/support/exchange";
 import type { ContractExchange } from "../contract/support/exchange";
@@ -31,7 +32,10 @@ function exchange(
     body,
     debugId: surface === "sandbox" ? "8a4f2c1de9b07" : null,
     requestId: "studio-contract-abc-1-plan-create",
-    idempotentReplay: false,
+    requestHeaders: {
+      authorization: "Bearer ••••••••",
+      "paypal-request-id": "studio-contract-abc-1-plan-create",
+    },
   };
 }
 
@@ -56,11 +60,59 @@ describe("normaliseExchange", () => {
       normaliseExchange(exchange("sandbox", 400, SANDBOX_VALIDATION)),
     ).toEqual({
       status: 400,
-      keys: ["debug_id", "details", "links", "message", "name"],
+      keyPaths: [
+        "debug_id",
+        "details",
+        "details[]",
+        "details[].description",
+        "details[].field",
+        "details[].issue",
+        "details[].location",
+        "links",
+        "links[]",
+        "links[].href",
+        "links[].rel",
+        "message",
+        "name",
+      ],
       errorName: "VALIDATION_ERROR",
       issues: ["field=/billing_cycles issue=MISSING_REQUIRED_PARAMETER"],
       links: ["information_link GET"],
     });
+  });
+
+  it("reaches the nested fields the emulator's drift actually lives in", () => {
+    const order = normaliseExchange(
+      exchange("sandbox", 201, {
+        id: "ORD-1",
+        purchase_units: [
+          {
+            amount: { currency_code: "USD", value: "10.00" },
+            payee: { merchant_id: "MERCHANT1" },
+          },
+        ],
+      }),
+    );
+    // A top-level-only projection saw "id, purchase_units" and reported no
+    // drift when the emulator omitted the payee or the breakdown.
+    expect(order.keyPaths).toContain("purchase_units[].amount.currency_code");
+    expect(order.keyPaths).toContain("purchase_units[].payee.merchant_id");
+  });
+
+  it("unions array elements, so list length is not drift", () => {
+    const one = normaliseExchange(
+      exchange("sandbox", 200, { plans: [{ id: "P-1", status: "ACTIVE" }] }),
+    );
+    const three = normaliseExchange(
+      exchange("emulator", 200, {
+        plans: [
+          { id: "P-2" },
+          { status: "ACTIVE" },
+          { id: "P-3", status: "ACTIVE" },
+        ],
+      }),
+    );
+    expect(one.keyPaths).toEqual(three.keyPaths);
   });
 
   it("reads link sets order-insensitively", () => {
@@ -92,11 +144,13 @@ describe("normaliseExchange", () => {
     expect(product.errorName).toBeNull();
   });
 
-  it("survives an empty body and an array body", () => {
-    expect(normaliseExchange(exchange("sandbox", 204, null)).keys).toEqual([]);
-    expect(normaliseExchange(exchange("sandbox", 200, [1, 2])).keys).toEqual([
-      "(array)",
-    ]);
+  it("survives an empty body and a bare array body", () => {
+    expect(normaliseExchange(exchange("sandbox", 204, null)).keyPaths).toEqual(
+      [],
+    );
+    expect(
+      normaliseExchange(exchange("sandbox", 200, [{ id: "P-1" }])).keyPaths,
+    ).toEqual(["[]", "[].id"]);
   });
 });
 
@@ -135,7 +189,7 @@ describe("driftEntries", () => {
       "error.name",
       "error.details",
       "links",
-      "keys",
+      "keyPaths",
     ]);
 
     const status = entries.find((entry) => entry.field === "status");
@@ -185,6 +239,50 @@ describe("driftEntries", () => {
     expect(links?.emulator).toContain("capture POST");
     expect(links?.sandbox).toContain("nothing extra");
   });
+
+  it("reports a nested field PayPal sends and the emulator omits", () => {
+    const entries = driftEntries(
+      exchange("sandbox", 201, {
+        purchase_units: [{ amount: { currency_code: "USD" }, payee: {} }],
+      }),
+      exchange("emulator", 201, {
+        purchase_units: [{ amount: { currency_code: "USD" } }],
+      }),
+    );
+    const paths = entries.find((entry) => entry.field === "keyPaths");
+    expect(paths?.sandbox).toContain("purchase_units[].payee");
+    expect(paths?.emulator).toContain("nothing extra");
+  });
+});
+
+describe("staleKnownDrift", () => {
+  it("names a declared difference that no longer happens", () => {
+    const agreeing = driftEntries(
+      exchange("sandbox", 400, SANDBOX_VALIDATION),
+      exchange("emulator", 400, SANDBOX_VALIDATION),
+    );
+    expect(agreeing).toEqual([]);
+    // The emulator was fixed (or PayPal moved): the entry has to come out,
+    // or it goes on telling the next reader the surfaces disagree.
+    expect(
+      staleKnownDrift(agreeing, [
+        { field: "error.name", note: "recorded when they differed" },
+      ]),
+    ).toEqual(["error.name"]);
+  });
+
+  it("is empty while the difference is still there", () => {
+    const known = [{ field: "error.name", note: "still differs" }];
+    const entries = driftEntries(
+      exchange("sandbox", 400, SANDBOX_VALIDATION),
+      exchange("emulator", 400, {
+        ...SANDBOX_VALIDATION,
+        name: "INVALID_REQUEST",
+      }),
+      known,
+    );
+    expect(staleKnownDrift(entries, known)).toEqual([]);
+  });
 });
 
 describe("formatDrift", () => {
@@ -212,6 +310,15 @@ describe("formatDrift", () => {
     expect(message).toContain("sandbox  → 400");
     expect(message).toContain("emulator → 422");
     expect(message).toContain("paypal debug id 8a4f2c1de9b07");
+  });
+
+  it("prints the request that produced it, credentials masked", () => {
+    // Half of what a PayPal support ticket asks for is what was sent.
+    expect(message).toContain("POST /v1/billing/plans");
+    expect(message).toContain("authorization=Bearer ••••••••");
+    expect(message).toContain(
+      "paypal-request-id=studio-contract-abc-1-plan-create",
+    );
   });
 
   it("names every differing field with both values", () => {

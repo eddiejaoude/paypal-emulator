@@ -36,11 +36,14 @@
 
 import { Buffer } from "node:buffer";
 import {
+  encodeRequest,
   extractDebugId,
+  parseBody,
   type ContractClient,
   type ContractExchange,
   type ContractRequest,
 } from "./exchange";
+import { redactHeaders } from "./redact";
 
 /**
  * The emulator's public origin. `localhost:2999` is Studio's own dev origin,
@@ -124,20 +127,10 @@ export class EmulatorClient implements ContractClient {
   }
 
   async send(request: ContractRequest): Promise<ContractExchange> {
-    const headers: Record<string, string> = { accept: "application/json" };
-    const authorization = await this.authorization(request.auth);
-    if (authorization !== null) headers.authorization = authorization;
-    if (request.requestId) headers["paypal-request-id"] = request.requestId;
-    Object.assign(headers, request.headers ?? {});
-
-    let body: string | undefined;
-    if (request.form) {
-      headers["content-type"] = "application/x-www-form-urlencoded";
-      body = new URLSearchParams(request.form).toString();
-    } else if (request.json !== undefined) {
-      headers["content-type"] = "application/json";
-      body = JSON.stringify(request.json);
-    }
+    const { headers, body } = encodeRequest(
+      request,
+      await this.authorization(request.auth),
+    );
 
     // No Origin header: a server-side client sends none, and that is what the
     // route's first gate distinguishes from a browser drive-by.
@@ -151,16 +144,7 @@ export class EmulatorClient implements ContractClient {
     );
 
     const response = await this.route[request.method](httpRequest);
-    const rawText = await response.text();
-    let parsed: unknown = null;
-    if (rawText !== "") {
-      try {
-        parsed = JSON.parse(rawText) as unknown;
-      } catch {
-        parsed = rawText;
-      }
-    }
-
+    const parsed = parseBody(await response.text());
     return {
       surface: this.surface,
       method: request.method,
@@ -169,8 +153,7 @@ export class EmulatorClient implements ContractClient {
       body: parsed,
       debugId: extractDebugId(response.headers, parsed),
       requestId: request.requestId ?? null,
-      idempotentReplay:
-        response.headers.get("x-studio-idempotent-replay") === "1",
+      requestHeaders: redactHeaders(headers),
     };
   }
 }

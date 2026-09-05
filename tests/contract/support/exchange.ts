@@ -53,14 +53,67 @@ export interface ContractExchange {
   debugId: string | null;
   /** The `PayPal-Request-Id` this call carried, if any. */
   requestId: string | null;
-  /** True when the surface reported the answer as an idempotent replay. */
-  idempotentReplay: boolean;
+  /**
+   * The request's headers, ALREADY REDACTED by the client that sent them
+   * (tests/contract/support/redact.ts) — so an exchange can be printed whole
+   * and cannot hold a credential even in memory. Printed with a failure, so a
+   * PayPal support ticket is self-contained: which token type was presented,
+   * which `PayPal-Request-Id`, which `Prefer`.
+   */
+  requestHeaders: Record<string, string>;
 }
 
 /** One surface, as a scenario sees it. */
 export interface ContractClient {
   readonly surface: Surface;
   send(request: ContractRequest): Promise<ContractExchange>;
+}
+
+/**
+ * A contract request as wire bytes: the headers to send, and the body.
+ *
+ * Shared by both clients so the two surfaces are driven by the SAME encoding
+ * — the accept header, the form-vs-JSON choice, the `PayPal-Request-Id` — and
+ * a difference between them can only come from PayPal or the emulator, never
+ * from two copies of this function drifting apart. `authorization` is the
+ * only part a client decides for itself, because only it knows what a
+ * credential means.
+ */
+export function encodeRequest(
+  request: ContractRequest,
+  authorization: string | null,
+): { headers: Record<string, string>; body: string | undefined } {
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (authorization !== null) headers.authorization = authorization;
+  if (request.requestId) headers["paypal-request-id"] = request.requestId;
+
+  let body: string | undefined;
+  if (request.form) {
+    headers["content-type"] = "application/x-www-form-urlencoded";
+    body = new URLSearchParams(request.form).toString();
+  } else if (request.json !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(request.json);
+  }
+
+  // Last, so a step can override anything above (`prefer`, a content type).
+  Object.assign(headers, request.headers ?? {});
+  return { headers, body };
+}
+
+/**
+ * A response body as a scenario sees it: parsed JSON, `null` for an empty
+ * body (a 204), and the RAW TEXT when it is neither — a non-JSON body is a
+ * contract violation in itself, and the assertion has to be able to say what
+ * arrived instead.
+ */
+export function parseBody(rawText: string): unknown {
+  if (rawText === "") return null;
+  try {
+    return JSON.parse(rawText) as unknown;
+  } catch {
+    return rawText;
+  }
 }
 
 /**
