@@ -17,6 +17,7 @@
  *   handlers/router.ts        path matching, dispatch, 404
  *   handlers/oauth.ts         POST /v1/oauth2/token
  *   handlers/orders.ts        Orders v2
+ *   handlers/tracking.ts      Orders v2 shipment tracking + the tracker PATCH
  *   handlers/payments.ts      Payments v2 (captures, authorizations, refunds)
  *   handlers/subscriptions.ts Subscriptions v1
  *   handlers/plans.ts         Billing plans + Catalog products
@@ -24,6 +25,7 @@
  *   handlers/webhooks.ts      Webhooks v1 (endpoints, events, verification)
  *   handlers/invoicing.ts     Invoicing v2
  *   handlers/payouts.ts       Payouts v1 (batches and items)
+ *   handlers/reporting.ts     Transaction Search v1 — the balances endpoint
  *   handlers/vault.ts         Payment Method Tokens v3 (the vault)
  *   handlers/approve.ts       the buyer-approval leg
  *

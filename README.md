@@ -26,14 +26,16 @@ Leave `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` blank (the default) and Stud
 
 - The dashboard is populated with a complete sample dataset (orders, plans, subscribers, webhooks).
 - A local **PayPal API emulator** is served at `http://localhost:2999/api/mock`.
-- Point your own app's server-side integration at that URL and build a full create → capture → webhook flow with no account.
+- Point your own app's server-side integration at Studio and build a full create → capture → webhook flow with no account.
 
 ```env
-# .env in YOUR app — point it at Studio's emulator
-PAYPAL_API_BASE=http://localhost:2999/api/mock
+# .env in YOUR app — point it at Studio
+PAYPAL_API_BASE=http://localhost:2999/api/paypal
 PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock
 ```
+
+`/api/paypal` is the [recording proxy](#recording-api-proxy): it forwards to the emulator offline and to real PayPal once credentials are set, so it is the last base URL your app needs — and every call it makes lands on the API Requests page. Pointing straight at `/api/mock` works too, it just skips the recording.
 
 The emulator is **stateful** and follows the real Orders flow: an order you create is stored and must be **approved** before it can be captured — capturing an unapproved order returns the same `422 ORDER_NOT_APPROVED` real PayPal sends. Opening the order's `approve` link in a **browser** shows a mini checkout where the "buyer" can **Approve or Cancel** — pass `application_context.return_url` / `cancel_url` on create and the page redirects back into your app with `?token=&PayerID=` (approve) or `?token=` (cancel), so your `onCancel` path is testable offline. Scripts and SDKs fetching the same link (`Accept: */*`) still approve instantly. A captured order can be refunded by its capture id, everything shows up live in Studio's Payments tab, and capturing fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
 
@@ -152,7 +154,7 @@ Publishing or forking this template? Stamp your repo URL into this README, `pack
 npm run set-repo-url -- https://github.com/you/your-repo
 ```
 
-The `cloudflared` binary is **not** downloaded automatically — the upstream package performs no checksum verification, so the download is opt-in. Run `npm run tunnel:install` once to fetch the pinned release from Cloudflare's GitHub releases (or set `CLOUDFLARED_AUTO_INSTALL=1` during `npm install`, e.g. in CI). Everything except the tunnel works without it.
+The `cloudflared` binary is **not** downloaded automatically — the upstream package fetches whatever release is newest and verifies nothing, so Studio does the download itself against a per-platform SHA-256 pin and deletes any binary the dependency planted without that provenance. Run `npm run tunnel:install` once to fetch the pinned release from Cloudflare's GitHub releases (or set `CLOUDFLARED_AUTO_INSTALL=1` during `npm install`, e.g. in CI). Everything except the tunnel works without it.
 
 ### 2. Add your credentials
 
@@ -269,26 +271,27 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 
 ## Configuration
 
-| Variable                    | Required | Description                                                                                                               |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                     |
-| `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                               |
-| `PAYPAL_ENVIRONMENT`        | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                           |
-| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler               |
-| `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`     |
-| `STUDIO_ALLOW_LIVE`         | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                         |
-| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode  |
-| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                    |
-| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                 |
-| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build        |
-| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                              |
-| `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`            |
-| `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Defaults to `paypal.catalog.ts`                                                  |
-| `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Defaults to `paypal.catalog.lock.json`             |
-| `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`             |
-| `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                    |
-| `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs` |
-| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for |
+| Variable                    | Required | Description                                                                                                                          |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                                |
+| `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                                          |
+| `PAYPAL_ENVIRONMENT`        | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                                      |
+| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                          |
+| `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`                |
+| `STUDIO_ALLOW_LIVE`         | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                                    |
+| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode             |
+| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                               |
+| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                            |
+| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build                   |
+| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                                         |
+| `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio |
+| `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`                       |
+| `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Defaults to `paypal.catalog.ts`                                                             |
+| `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Defaults to `paypal.catalog.lock.json`                        |
+| `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`                        |
+| `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                               |
+| `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs`            |
+| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for            |
 
 ---
 
@@ -323,27 +326,31 @@ The agent can now drive the same things you drive from the dashboard — `sync`,
 
 ```
 studio/
-├── proxy.ts                 # Host gate: tunnel traffic may only POST the webhook route
+├── proxy.ts                     # Host gate: tunnel traffic may only POST the webhook route
+├── paypal.catalog.ts            # Catalog-as-code source (override with STUDIO_CATALOG_FILE)
+├── playwright.config.ts         # One e2e Studio server per environment a spec needs, and the projects
 ├── app/
-│   ├── actions/
-│   │   ├── sync.ts          # syncAll, syncDataType, loadMockData
-│   │   ├── tunnel.ts        # startTunnel, stopTunnel (registers webhook with PayPal)
-│   │   ├── webhook.ts       # deleteWebhookEndpoint
-│   │   └── sandbox.ts       # sandboxCreateOrder, sandboxFireMockWebhook, etc.
+│   ├── page.tsx                 # Landing page
+│   ├── error.tsx                # Route error boundary
+│   ├── global-error.tsx         # The root boundary — a crash in the layout itself
+│   ├── actions/                 # 22 Server Action modules + the shared result helper
 │   ├── api/
-│   │   ├── mock/[...path]/      # PayPal API emulator (point your app here offline)
-│   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to app
-│   │   ├── studio/sync-status/  # Polled by SyncIndicator
-│   │   ├── studio/search/       # Cmd+K search index
-│   │   ├── studio/activity/     # Activity feed + its unseen count
-│   │   ├── studio/activity/seen/ # Moves the "last looked at" watermark
-│   │   ├── studio/stream/       # SSE — pushes UI refreshes to open tabs
+│   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
+│   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
+│   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
+│   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (STUDIO_URL)
+│   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
+│   │   ├── studio/              # sync-status, search, activity (+ seen), and the SSE stream
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
-│   ├── setup/               # Optional credential wizard (offline needs none)
+│   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
+│   ├── setup/                   # Optional credential wizard (offline needs none)
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 17 pages
+│   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
+│       ├── @modal/              # Parallel slot: /approve intercepted as a dialog
 │       ├── activity/            # Full activity feed, paginated
-│       ├── connect/             # Point your app at the emulator; go-live guide
+│       ├── connect/             # Point your app at Studio; go-live guide
 │       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
 │       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
@@ -357,42 +364,67 @@ studio/
 │       ├── accounts/            # Sandbox buyer/seller accounts, test cards
 │       ├── health/              # Integration health checks (mode-aware)
 │       ├── logs/                # Sync run history
+│       ├── studio-throw/        # The same throw, inside the dashboard layout
 │       └── settings/            # Credentials, sync controls, chaos, cassettes, data management
 ├── components/
+│   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
 │   ├── layout/
-│   │   ├── sidebar.tsx      # Grouped nav + activity feed + unseen badge
-│   │   ├── activity-icon.tsx # One icon + colour map per feed item type
-│   │   ├── nav-items.ts     # The nav pages, labels and groups — one definition
-│   │   ├── header/          # The top bar: search, sync chip, relay + MCP toggles
-│   │   └── command-palette.tsx # Cmd+K search over pages, actions and records
-│   ├── dashboard/           # Page-specific client components
-│   │   ├── test-lab/        # Test Lab: one module per panel + the shared console
-│   │   ├── webhooks/        # Event feed, payload drawer, endpoints, coverage strip
-│   │   └── catalog/         # Catalog editor state, validation and generated code
-│   └── ui/                  # Badge, StatCard, empty states, shared primitives
+│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badge
+│   │   ├── activity-icon.tsx    # One icon + colour map per feed item type
+│   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
+│   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles
+│   │   └── command-palette.tsx  # Cmd+K search over pages, actions and records
+│   ├── dashboard/               # Page-specific client components
+│   │   ├── test-lab/            # Test Lab: one module per panel + the shared console
+│   │   ├── webhooks/            # Event feed, payload drawer, endpoints, coverage strip
+│   │   └── catalog/             # Catalog editor state, validation and generated code
+│   ├── approval/                # The approval card and its Approve / Cancel buttons
+│   ├── docs/                    # The docs nav + the matrix /docs/features renders
+│   ├── dev/                     # throw-on-render, what the two throw routes render
+│   └── ui/                      # Badge, StatCard, empty states, shared primitives
 ├── lib/
 │   ├── emulator/
-│   │   ├── handlers.ts      # Public entry — re-exports the router
-│   │   ├── handlers/        # One module per PayPal API (orders, payments, …) + router.ts
-│   │   ├── events.ts        # Webhook envelopes, delivery, lifecycle transitions
-│   │   ├── openapi/         # PayPal's published request contracts (pinned) + the validator
-│   │   └── seed.ts          # Sample dataset seeding for offline mode
-│   ├── db.ts                # LibSQL (SQLite) singleton + schema
-│   ├── env.ts               # Mode resolution (offline/sandbox/live) + config helpers
-│   ├── paypal.ts            # Data layer — reads SQLite after sync, falls back to mock
-│   ├── paypal-api.ts        # PayPal REST API client (real HTTP, used by sync + sandbox)
-│   ├── sync-store.ts        # SQLite read/write + sync_meta tracking
-│   ├── webhook-store.ts     # Received-event persistence + forward attempts
-│   ├── tunnel.ts            # cloudflared process manager
-│   ├── activity.ts          # Activity feed builder — sidebar panel and page
-│   ├── activity-store.ts    # Ingest-time unseen count + the seen watermark
-│   ├── event-bus.ts         # In-process events → SSE stream
-│   ├── format.ts            # Date, currency, duration formatters
-│   └── mock.ts              # Static fallback sample data (pre-sync only)
+│   │   ├── handlers.ts          # Public entry — re-exports the router
+│   │   ├── handlers/            # One module per PayPal API (orders, payments, …) + router.ts
+│   │   ├── events.ts            # Webhook envelopes, delivery, lifecycle transitions
+│   │   ├── openapi/             # PayPal's published request contracts (pinned) + the validator
+│   │   └── seed.ts              # Sample dataset seeding for offline mode
+│   ├── catalog/                 # Catalog-as-code: load, diff, apply, codegen, lockfile
+│   ├── mcp/                     # The MCP server, its tools and their validation
+│   ├── db.ts                    # LibSQL (SQLite) singleton + schema
+│   ├── env.ts                   # Mode resolution (offline/sandbox/live) + config helpers
+│   ├── paypal.ts                # Data layer — reads SQLite after sync, falls back to mock
+│   ├── paypal-api.ts            # PayPal REST API client (real HTTP, used by sync + sandbox)
+│   ├── sync-store.ts            # SQLite read/write + sync_meta tracking
+│   ├── webhook-store.ts         # Received-event persistence + forward attempts
+│   ├── tunnel.ts                # cloudflared process manager
+│   ├── activity.ts              # Activity feed builder — sidebar panel and page
+│   ├── activity-store.ts        # Ingest-time unseen count + the seen watermark
+│   ├── event-bus.ts             # In-process events → SSE stream
+│   ├── format.ts                # Date, currency, duration formatters
+│   └── mock.ts                  # Static fallback sample data (pre-sync only)
 ├── scripts/
-│   └── postinstall.cjs      # Opt-in cloudflared download (npm run tunnel:install)
+│   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
+│   ├── audit-gate.mjs           # npm run audit:prod — production dependency advisories
+│   ├── coverage-merge.mjs       # npm run coverage:merge — unit + e2e into one report
+│   ├── coverage-gate.mjs        # npm run coverage:gate — the floors and the patch gate
+│   ├── coverage-e2e.mjs         # Builds coverage/e2e once the servers have flushed
+│   ├── coverage-common.mjs      # Shared configuration for the three coverage scripts
+│   ├── flaky-report.mjs         # Names the specs that failed and then passed on retry
+│   ├── catalog.mjs              # npm run catalog:status | plan | apply
+│   ├── vendor-openapi.mjs       # Refreshes the pinned PayPal OpenAPI documents
+│   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
+│   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+├── tests/
+│   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
+│   ├── component/               # Vitest project `component` — one component or hook
+│   ├── contract/                # Opt-in contracts against PayPal's sandbox (credentials)
+│   └── support/                 # Shared helpers: temp data dirs, indexed reads
+├── e2e/
+│   ├── support/                 # The port map, the coverage fixture, the loopback fakes
+│   └── visual.spec.ts-snapshots/ # The committed macOS baselines
 └── types/
-    └── index.ts             # Shared types — incl. the Order / PaymentTransaction split
+    └── index.ts                 # Shared types — incl. the Order / PaymentTransaction split
 ```
 
 ---
@@ -406,16 +438,19 @@ Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) �
 ## Testing
 
 ```bash
-npm test              # full Playwright e2e suite
-npm run test:ui       # interactive Playwright UI mode
-npm run test:unit     # vitest unit + component projects (status mappings, currency-safe aggregates)
-npm run check:docs    # documentation drift: env table, links, routes, anchors, placeholders
-npm run test:contract # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
+npm test                  # full Playwright e2e suite
+npm run test:ui           # interactive Playwright UI mode
+npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
+npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
+npm run check:docs        # documentation drift: env table + .env.example, the project tree, links, routes, anchors, placeholders
+npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 ```
 
-The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
+The e2e suite runs one Studio server per environment a spec needs, each on its own port and its own throwaway data directory (`.studio-e2e/`, `.studio-switch/`, `.studio-visual/`, …), so nothing it does touches your real `.studio/` data. Most specs run against the offline server on port 3999. Three more carry dummy credentials with every PayPal call routed to a loopback fake (`e2e/support/fake-paypal.mjs`) — the only way a successful sync, a registered tunnel webhook and cassette recording can be proven. One runs `PAYPAL_ENVIRONMENT=live` with no credentials at all, to prove live mode refuses what it must. And the environment-switch server has dummy credentials with no such override, so it does reach `api-m.sandbox.paypal.com`: a token exchange behind each first-sync attempt (sandbox never syncs there, so every forward switch tries again) and another behind the Overview's balance card, which asks for a token on any `/dashboard` render its 60-second cache has expired under. Every one of those 401s on credentials that are not credentials, and the spec asserts on the failed sync (#229 tracks giving that server a stand-in too). So the suite never reads your credentials, and never reaches PayPal with anything that could work. `playwright.config.ts` explains each server, and `E2E_PORT` shifts the whole port window when 3999 is busy.
 
-The gates `.github/workflows/ci.yml` defines — formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite — are the ones to run before a PR. GitHub Actions is currently **disabled for this repository**, so they run locally (`CONTRIBUTING.md` lists the commands in order) rather than on a runner.
+It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call), and the surface audits: axe over every route the app ships, a Pixel 7 project, a WebKit project, and the frozen-clock visual baselines. Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
+
+**No CI run guards `main`.** GitHub Actions is off for this repository — the monthly allowance is spent, which is a decision rather than an outage — so the workflows under `.github/workflows/` are kept for when it returns, and nothing runs on a push or a pull request. The local gate is the machine of record instead, and `.husky/pre-push` is where it runs: ten steps, printing each one as `[pre-push N/10]` and aborting the push on the first failure — `format:check`, `check:docs`, `lint`, `typecheck`, a refusal of any focused test (`playwright test --forbid-only --list`), `test:unit` with `--allowOnly=false`, `build`, `audit:prod`, `test:e2e:coverage`, then `coverage:merge` and `coverage:gate` against a freshly fetched `origin/main`. Those are `ci.yml`'s gates in `ci.yml`'s order, minus the flake report (inert with no retries) and plus the two focused-test guards, which CI gets from `$CI` and a laptop does not. A full run is about five minutes on an M4 Pro, four of them Playwright. It refuses rather than pretends: the gates measure your working tree, so a dirty tree or a push of anything but HEAD is turned away, and it adds no bypass of its own — git's `--no-verify` is for a branch you already know is broken. [CONTRIBUTING.md](./CONTRIBUTING.md#before-you-open-a-pr) walks through each step.
 
 ### Emulator drift — the sandbox contract suite
 
@@ -443,6 +478,9 @@ and what a run leaves in the sandbox account:
 - [TypeScript 5](https://typescriptlang.org) — strict mode
 - [Tailwind CSS v4](https://tailwindcss.com)
 - [@libsql/client](https://github.com/tursodatabase/libsql-client-ts) — local SQLite via LibSQL
+- [@next/mdx](https://github.com/vercel/next.js/tree/canary/packages/next-mdx) + [remark-gfm](https://github.com/remarkjs/remark-gfm) — every page under `/docs` is MDX, tables and all
+- [@xyflow/react](https://reactflow.dev) — the landing page's flow diagram
+- [Geist](https://vercel.com/font) — the typeface, self-hosted from the `geist` package rather than fetched at runtime
 - [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, opt-in download via `npm run tunnel:install`
 
 No external database. No auth service. No hosted service behind Studio. Credentials live in `.env.local`, are read server-side only, and are sent nowhere except PayPal's own API.
@@ -451,28 +489,26 @@ No external database. No auth service. No hosted service behind Studio. Credenti
 
 ## PayPal API reference
 
-| Feature             | API                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------- |
-| One-off payments    | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/)                         |
-| Transaction history | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/) |
-| Account balances    | [Balances](https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get) |
-| Recurring billing   | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/)           |
-| Webhook management  | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                     |
-| Webhook simulation  | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)   |
+| Feature                  | API                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| One-off payments         | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/)                             |
+| Captures, refunds, voids | [Payments v2](https://developer.paypal.com/docs/api/payments/v2/)                         |
+| Shipment tracking        | [Orders v2 — Add Tracking](https://developer.paypal.com/docs/api/orders/v2/#orders_track) |
+| Transaction history      | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/)     |
+| Account balances         | [Balances](https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get)     |
+| Recurring billing        | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/)               |
+| Products a plan sells    | [Catalog Products v1](https://developer.paypal.com/docs/api/catalog-products/v1/)         |
+| Invoices                 | [Invoicing v2](https://developer.paypal.com/docs/api/invoicing/v2/)                       |
+| Payouts                  | [Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/)            |
+| Buyer disputes           | [Customer Disputes v1](https://developer.paypal.com/docs/api/customer-disputes/v1/)       |
+| Saved payment methods    | [Payment Method Tokens v3](https://developer.paypal.com/docs/api/payment-tokens/v3/)      |
+| Webhook management       | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                         |
+| Webhook simulation       | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)       |
+
+All but two of those are emulated offline. The transaction search itself is not — the emulator answers `GET /v1/reporting/balances` because the Overview needs it, but not `GET /v1/reporting/transactions`, since offline there is no reporting pipeline behind the payments the emulator minted. Neither is `simulate-event`, which is PayPal's own delivery simulator; offline Studio fires its own signed deliveries instead. Everything else answers on `/api/mock`, and the request contracts the emulator validates against are sliced out of PayPal's own OpenAPI documents, vendored under `lib/emulator/openapi/specs/` at a pinned commit.
 
 ---
 
 ## License
 
 [MIT](./LICENSE)
-
----
-
-## Roadmap
-
-- [x] Capture / refund a payment from the Payments page
-- [x] Subscriber suspend / cancel actions
-- [x] Create webhook endpoint from Studio
-- [x] Dispute viewer
-- [x] Transaction search + date range filters
-- [x] Table pagination in the UI

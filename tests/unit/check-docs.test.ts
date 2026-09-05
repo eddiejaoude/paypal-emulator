@@ -98,6 +98,25 @@ describe("check:docs — env table", () => {
 
     expect(problemsOf(root)).toEqual([]);
   });
+
+  it("reads code, not comments that discuss a variable", () => {
+    // e2e/support/cloudflared.ts explains the upstream package's own
+    // `process.env.CLOUDFLARED_BIN`. Documenting that in Studio's
+    // Configuration table would be a lie in the other direction, so a
+    // comment is prose about a variable and not a read of it.
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "e2e/support/thing.ts": [
+        "/**",
+        " * The package reads process.env.SOMEBODY_ELSES_KNOB itself.",
+        " */",
+        "// and process.env.NOR_THIS_ONE",
+        "const a = process.env.PAYPAL_CLIENT_ID;",
+      ].join("\n"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
 });
 
 describe("check:docs — links, routes and anchors", () => {
@@ -315,5 +334,277 @@ describe("check:docs — placeholders", () => {
       check: "placeholders",
       file: "package.json",
     });
+  });
+});
+
+describe("check:docs — the project tree", () => {
+  /** A README whose "Project structure" fence draws `rows`. */
+  const withTree = (rows: string[]) =>
+    readme([], ["```", "studio/", ...rows, "```"].join("\n"));
+
+  it("reports a path the tree draws that the repository does not have", () => {
+    const root = repo({
+      "README.md": withTree(["├── proxy.ts", "└── lib/", "    └── gone.ts"]),
+      "proxy.ts": "",
+      "lib/db.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "tree",
+      file: "README.md",
+      line: 15,
+    });
+    expect(problems[0].message).toContain("lib/gone.ts");
+  });
+
+  it("reports a file the tree draws as a directory", () => {
+    const root = repo({
+      "README.md": withTree(["└── proxy.ts/"]),
+      "proxy.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
+    expect(problems[0].message).toContain("draws it as a directory");
+  });
+
+  it("reports a directory the tree draws without its trailing slash", () => {
+    const root = repo({
+      "README.md": withTree(["└── lib"]),
+      "lib/db.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
+    expect(problems[0].message).toContain("without a trailing slash");
+  });
+
+  it("accepts a tree whose every row resolves, nesting included", () => {
+    const root = repo({
+      "README.md": withTree([
+        "├── proxy.ts",
+        "├── lib/",
+        "│   ├── db.ts",
+        "│   └── emulator/",
+        "│       └── seed.ts",
+        "└── app/",
+        "    └── api/",
+      ]),
+      "proxy.ts": "",
+      "lib/db.ts": "",
+      "lib/emulator/seed.ts": "",
+      "app/api/mock/route.ts": "",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("leaves a fence with no root row alone", () => {
+    // A fence is a tree because it opens with a root, not because it holds a
+    // connector: /docs draws state machines with the same box characters
+    // (`└──cancel──▶ CANCELLED`), and those are transitions, not paths.
+    const root = repo({
+      "README.md": readme(
+        [],
+        [
+          "```text",
+          "DRAFT ──send──▶ SENT",
+          "      └──cancel──▶ CANCELLED",
+          "```",
+          "",
+          "```bash",
+          "cp .env.example .env.local",
+          "rm -rf .studio",
+          "```",
+        ].join("\n"),
+      ),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("reports a tree rooted somewhere other than the clone, and says how to exempt it", () => {
+    // The escape hatch is ALLOWLIST.tree, keyed by this root row. Empty
+    // today, which is why the failure has to name it.
+    const root = repo({
+      "README.md": readme(
+        [],
+        ["```", ".studio/", "└── offline.db", "```"].join("\n"),
+      ),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
+    expect(problems[0].message).toContain(".studio/");
+  });
+});
+
+describe("check:docs — counted claims", () => {
+  const action = (name: string) =>
+    `"use server";\n\nexport async function ${name}() {}\n`;
+
+  it("reports a number the tree no longer answers", () => {
+    const root = repo({
+      "README.md": readme(
+        [],
+        "The tree has 3 Server Action modules, one per page's mutations.",
+      ),
+      "app/actions/sync.ts": action("syncAll"),
+      "app/actions/order.ts": action("createOrder"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "counts",
+      file: "README.md",
+      line: 11,
+    });
+    expect(problems[0].message).toContain("there are 2");
+  });
+
+  it("accepts the number the tree does answer", () => {
+    const root = repo({
+      "README.md": readme([], "Two of them: 2 Server Action modules."),
+      "app/actions/sync.ts": action("syncAll"),
+      "app/actions/order.ts": action("createOrder"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("counts the modules carrying the directive, not the files beside them", () => {
+    // app/actions/result.ts is the shared result helper under
+    // `server-only`: it lives there and is not a Server Action, so a number
+    // that counted it would not mean what the sentence says.
+    const root = repo({
+      "README.md": readme([], "One action: 1 Server Action modules."),
+      "app/actions/sync.ts": action("syncAll"),
+      "app/actions/result.ts":
+        'import "server-only";\n\nexport type ActionResult = { ok: boolean };\n',
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("sees the directive through a comment on its own line", () => {
+    // A miscount here would MISDIRECT: the failure names a number, and the
+    // next author writes it down. So a trailing `// …` on the directive, or
+    // an inline block before it, must not hide it.
+    const root = repo({
+      "README.md": readme([], "Both count: 2 Server Action modules."),
+      "app/actions/sync.ts": '"use server"; // the sync actions\n',
+      "app/actions/order.ts": '/* eslint-disable */ "use server";\n',
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("counts the pages under app/docs, and not a metadata route beside them", () => {
+    const root = repo({
+      "README.md": readme([], "The docs are an index plus 2 pages."),
+      "app/docs/page.mdx": "# Docs\n",
+      "app/docs/webhooks/page.mdx": "# Webhooks\n",
+      "app/docs/modes/page.mdx": "# Modes\n",
+      // Answers /docs/icon, so the route table holds it — but nobody reads
+      // it as a page.
+      "app/docs/icon.tsx": "export default function Icon() {}\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — .env.example", () => {
+  it("reports a documented variable the example file never offers", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      ".env.example": "# Nothing to see here.\n",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-example",
+      file: "README.md",
+      line: 7,
+    });
+    expect(problems[0].message).toContain("PAYPAL_CLIENT_ID");
+  });
+
+  it("reports a variable the example file offers with no row of its own", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      ".env.example": "PAYPAL_CLIENT_ID=\nSTUDIO_MYSTERY=1\n",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-example",
+      file: ".env.example",
+      line: 2,
+    });
+    expect(problems[0].message).toContain("STUDIO_MYSTERY");
+  });
+
+  it("counts a commented-out variable as offered", () => {
+    // Most of the file is commented out on purpose — an unset variable is
+    // what makes Studio run offline — so a row is "offered" when the reader
+    // can find and uncomment it.
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      ".env.example": "# PAYPAL_CLIENT_ID=your_client_id\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("accepts the variables the allowlist keeps out of the example file", () => {
+    // STUDIO_URL is read by the catalog CLI and PAYPAL_CONTRACT_* from
+    // .env.contract.local: neither is copied to .env.local, and both carry a
+    // reason in the allowlist.
+    const root = repo({
+      "README.md": readme(["STUDIO_URL"]),
+      "scripts/catalog.mjs": "const u = process.env.STUDIO_URL;",
+      ".env.example": "# PAYPAL_CONTRACT_CLIENT_ID=\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — the audited env surface", () => {
+  it("reads e2e/ and the root configs, not only lib, app and scripts", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
+      "playwright.config.ts": "const c = process.env.STUDIO_NEW_KNOB;",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems.map((p: { file: string }) => p.file).sort()).toEqual([
+      "e2e/support/ports.ts",
+      "playwright.config.ts",
+    ]);
+    expect(problems.every((p: { check: string }) => p.check === "env")).toBe(
+      true,
+    );
   });
 });

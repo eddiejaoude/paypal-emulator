@@ -24,20 +24,83 @@ sample dataset and serves the emulator at `/api/mock`.
 
 ## Before you open a PR
 
-Run the same checks CI runs:
+GitHub Actions is **off for this repository** — the monthly allowance is spent
+— so nothing runs on your pull request and no green check guards `main`. The
+workflows under `.github/workflows/` are kept for the month the allowance
+comes back; until then this list is the gate, it runs on your machine, and
+`.husky/pre-push` runs it for you:
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (links, env table, placeholders)
+npm run check:docs        # documentation drift (env table, .env.example, the project tree, links, anchors)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
-npm run test:unit         # Vitest: unit + component projects, WITH V8 coverage (coverage/unit)
+npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
+npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run build             # next build
-npm test                  # Playwright e2e suite (offline, port 3999, throwaway DB)
+npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
+npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
+git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+npm run coverage:merge                        # both raw dumps → coverage/merged
+npm run coverage:gate -- origin/main          # the floors and the 80% patch gate
 ```
 
-The pre-commit hook runs `format:check`, `lint`, `typecheck` and `test:unit`
-automatically (the unit suite is a couple of seconds).
+Those are the gates `.github/workflows/ci.yml` runs, in its order, and one
+pair CI has no need of: neither runner refuses a focused test locally —
+Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI` —
+so a stray `test.only` would let the e2e step pass on a handful of tests and
+an `it.only` would let the unit step pass on one, with a coverage "regression"
+at the last step as the only symptom. `--list` loads the config and every
+spec without starting a server, so that guard costs under a second. CI's
+`flaky-report` step is deliberately absent in the other direction: with
+`retries: 0` off CI a flake fails the push outright, and there is no fresh
+`playwright-report/results.json` for the report to read.
+
+A full run is about five minutes on an M4 Pro — four of them Playwright. The
+hook prints `[pre-push N/10]` before each step and aborts the push on the
+first failure, so the thing that broke is the last line on your terminal
+rather than something to scroll back for. It also refuses rather than
+pretends: the gates measure the working tree, so a dirty tracked tree or a
+push of anything but HEAD is turned away with the reason, while a deletion, a
+tag and an already-up-to-date ref are waved through because there is nothing
+for the gates to speak for. The hook adds no bypass of its own — no `SKIP=`,
+no per-step opt-out. Git's `--no-verify` is for a WIP branch nobody will
+merge, and husky's `HUSKY=0` skips every hook for whatever command runs with
+it set.
+
+Those five minutes are now the cost of `git push` itself, which matters to
+anything that runs one on a deadline: a wrapper, an editor integration or an
+agent with the usual 300-second command timeout kills the push mid-gate and
+buys you another five minutes on the retry, so raise the timeout above the
+run rather than discovering it at step 10.
+
+The patch gate needs a base to diff against, which a runner reads from
+`GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
+argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
+both halves of the gate — the floors and the patch percentage — measure
+locally with no PR and no token. The fetch above is part of that and not a
+formality: against a stale `origin/main` the diff includes lines `main`
+already has, and the explicit refspec is there because a bare
+`git fetch origin main` can exit 0 without writing `origin/main` at all, and
+the gate answers a missing base by skipping the patch half.
+
+One more thing the hook gets right for free and a hand-run does not:
+`coverage:merge` trusts whatever is sitting in `coverage/unit`, and a
+partial `npx vitest run <file>` rewrites that directory with a report of
+just the file you ran. Merge that against a full e2e report and the gate
+prints a plausible percentage computed from the wrong population, with
+nothing to say it did. So run the whole `npm run test:unit` before the
+gate — which is exactly what the hook does, in order, every time, and why
+its numbers can be trusted when a hand-run's cannot.
+
+The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
+`eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
+and `test:unit`. Those two cannot be narrowed to a file list — `tsc` checks
+the program, and a staged edit breaks its importers — and the unit suite is a
+couple of seconds. Whole-tree `format:check` and `lint` were taken back out
+of it: they cost seconds on every commit and reported files the commit never
+touched. The expensive run belongs where the code leaves your machine, which
+is the push.
 
 ## Indexed reads (`noUncheckedIndexedAccess`)
 
@@ -87,6 +150,10 @@ npx vitest run --project unit                 # just the node project
 npx vitest run --project component            # just the jsdom project
 npx vitest run tests/component/toast.test.tsx # one file
 ```
+
+Each of those narrowed runs also rewrites `coverage/unit` with a report of
+what it ran, so finish with a full `npm run test:unit` before touching the
+coverage gate — see [Before you open a PR](#before-you-open-a-pr).
 
 A fourth layer is **opt-in and needs credentials**: the PayPal sandbox
 contract suite (`tests/contract/`, `npm run test:contract`). It is not in
@@ -328,13 +395,14 @@ throws in Safari.
 
 Both suites emit native V8 coverage; a single merged number is gated before a
 PR lands — there is no Codecov, and since GitHub Actions is disabled for this
-repository the gate is a command you run (below), not a runner step.
+repository the gate is the last step of `.husky/pre-push` (and a command you
+can run yourself, below), not a runner step.
 
 ```bash
 npm run test:unit           # unit coverage  → coverage/unit  (raw + lcov + text-summary)
 npm run test:e2e:coverage   # e2e coverage   → coverage/e2e   (COVERAGE=1 build + servers + browser)
 npm run coverage:merge      # merge both raw → coverage/merged (v8 html + lcov)
-npm run coverage:gate       # enforce the floors + 80% patch gate on coverage/merged
+npm run coverage:gate -- origin/main  # the floors + 80% patch gate on coverage/merged
 ```
 
 `test:e2e:coverage` builds with `productionBrowserSourceMaps` on, runs each Next
@@ -365,7 +433,11 @@ uncovered — so the patch gate fails the author of the component instead.
 `coverage-floors.json` holds the minimum line percentages:
 
 - `unit.lines` — the unit suite alone (enforced by `npm run test:unit`).
-- `total.lines` and `lib/**.lines` — the merged report (enforced by the gate).
+- `total.lines`, and one floor per scope — `lib/**`, `app/**` and
+  `components/**` — on the merged report (enforced by the gate). The three
+  scopes exist because a single average hides a whole layer: the client state
+  machines under `components/**` can rot for a while without moving `total`
+  by a point.
 
 **Floors only ever ratchet up.** A PR that improves coverage past `floor + 1`
 prints "bump the floor" and should raise the number; a PR may never lower a
@@ -385,12 +457,15 @@ GitHub runner; locally it prints the same table to the terminal.
 
 `npm run check:docs` (`scripts/check-docs.mjs`) is the documentation drift
 gate — no network, no crawler, no deployment, just the working tree. It is the
-`checks` job's third command, beside prettier and eslint, and prints every
+`checks` job's second command, straight after prettier, and prints every
 problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/` and `proxy.ts` has a row in the README Configuration table — and every row is still read                                                                                                                                                                       |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table — and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                |
+| `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
+| `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
+| `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds — the entries live in `COUNTED_CLAIMS`                                                                                                                                                                           |
 | `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
@@ -401,6 +476,31 @@ heading, and every link to it is found for you. `http://localhost:2999/…`
 examples are checked as Studio's own routes; other ports (like the reader's
 `http://localhost:3000/api/webhooks/paypal` handler) and all external URLs are
 left alone on purpose.
+
+The tree rule reads INSIDE a fence, which no other check does: a project
+tree is a claim about the repository, not an example to copy. It is the
+inverse of `docs-references.test.ts` below — that test reads the paths a doc
+writes in backticks, and a tree is the one place paths are written without
+them, which is exactly how the README's structure drifted far enough to need
+regenerating (#181). A fence counts as a tree when it opens with a bare root
+row (`studio/`), which is what keeps the state machines under `/docs` — drawn
+with the same box characters — out of it; a tree rooted anywhere else needs
+an `ALLOWLIST.tree` entry naming that root, and says so when it fails.
+
+A counted claim is the other half of the same lesson: this PR replaced a
+stale list of four action names with a count of the Server Action modules in
+`app/actions/`, and a count goes stale exactly as a list does. So the rule
+is: enforce the number here, or write the sentence without one. Both are
+honest; a number nothing checks is not.
+
+The counter has to measure what the sentence claims, too. "Server Action
+modules" counts the files opening with `"use server"`, not the files in the
+directory — `app/actions/result.ts` is the shared result helper under
+`server-only` — and the docs-page count reads page files, so a metadata
+route added under `/docs` cannot inflate it. A checked number that quietly
+counts something else is worse than an unchecked one: it looks defended.
+(The examples in this section are deliberately written without digits — a
+claim is a claim wherever it is written, and these are illustrations.)
 
 In Markdown, a placeholder wrapped in inline code — like `OWNER/REPO` in the
 table above — is a term being discussed and is ignored; the same text inside a
@@ -449,11 +549,20 @@ on purpose: the point is to catch the copy, not the code.
   internet-facing: keep the `proxy.ts` allowlist to exactly one route, and
   keep the webhook route fail-closed. Server-side modules that touch
   credentials import `server-only`.
-- **Tests double as docs.** New features need e2e coverage; the suite runs
-  fully offline against `.studio-e2e/` and must never require credentials,
-  network, or a PayPal account. A new component or browser hook needs a
-  `tests/component/` test as well, and anything that verifies or refuses
-  needs the refusal tested — see [Tests](#tests).
+- **Tests double as docs.** New features need e2e coverage, and it must never
+  need real credentials or a PayPal account: the credentialed servers are
+  pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every
+  server has its own throwaway data directory. One exception is worth
+  knowing about: the `switch` server has dummy credentials and no
+  `STUDIO_PAYPAL_API_BASE`, so it does reach `api-m.sandbox.paypal.com` —
+  the token exchange behind each first-sync attempt (sandbox never syncs
+  there, so every forward switch tries again) and the one behind the
+  Overview's balance card, on any `/dashboard` render outside its 60-second
+  cache. All of them 401, and the spec asserts on the failed sync; #229
+  gives that server a stand-in. A new server you add should have the
+  override, a new component or browser hook needs a `tests/component/` test
+  as well, and anything that verifies or refuses needs the refusal tested —
+  see [Tests](#tests).
 - Match the existing code style — the linter and prettier settle formatting
   arguments.
 
@@ -462,8 +571,9 @@ on purpose: the point is to catch the copy, not the code.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the gates above (format, lint, typecheck, check:docs, unit,
-build, e2e) are green on the commit being tagged.
+tagging `main` once the whole pre-push gate — the ten steps under
+[Before you open a PR](#before-you-open-a-pr) — is green on the commit being
+tagged.
 
 ## Code of Conduct
 

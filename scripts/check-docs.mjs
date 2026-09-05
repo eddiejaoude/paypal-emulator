@@ -4,12 +4,15 @@
  *
  *   npm run check:docs
  *
- * Five deterministic, repository-local checks. No network, no crawler, no
+ * Eight deterministic, repository-local checks. No network, no crawler, no
  * deployment: everything is answered from the files in the working tree, so it
  * runs in CI and in a pre-push loop identically.
  *
- *   env          Every `process.env.<NAME>` read under lib/, app/, scripts/ and
- *                proxy.ts appears in the README Configuration table.
+ *   env          Every `process.env.<NAME>` read under lib/, app/, scripts/,
+ *                e2e/ or a root config appears in the README Configuration
+ *                table.
+ *   env-example  Every variable in that table is offered in .env.example,
+ *                and every variable .env.example offers has a row.
  *   links        Internal Markdown/MDX links resolve — relative files exist,
  *                app routes exist, and `http://localhost:2999/...` examples
  *                point at a real route.
@@ -21,6 +24,10 @@
  *                and `<repo-url>` are gone from the publishing surface.
  *   anchors      Every `#heading-anchor` referenced in the repo exists in the
  *                file (or MDX page) it points at.
+ *   tree         Every path a fenced project tree claims exists, and is a
+ *                file or a directory as the tree draws it.
+ *   counts       Every number a doc states about the tree ("23 Server Action
+ *                modules") is the number the tree actually holds.
  *
  * Failures print as `file:line: message` so the fix is one jump away.
  *
@@ -34,9 +41,8 @@
  * 2999 — `http://localhost:3000/api/webhooks/paypal` is the reader's app, not
  * a route of ours.
  */
-
+import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, resolve, dirname, relative, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
@@ -55,8 +61,50 @@ const SKIP_DIRS = new Set([
   "public",
 ]);
 
-/** Where `process.env` reads are audited against the README table. */
-const ENV_ROOTS = ["lib", "app", "scripts", "proxy.ts"];
+/**
+ * Where `process.env` reads are audited against the README table. `e2e/` is
+ * in there because the harness has knobs of its own (the port window, the
+ * frozen clock) and they rot the same way; the repo root — proxy.ts included
+ * — is audited as a whole rather than by file name, so a new config reading
+ * a new variable cannot arrive undocumented (see rootCodeFiles).
+ */
+const ENV_ROOTS = ["lib", "app", "scripts", "e2e"];
+
+/** How the env failures name the audited surface. */
+const ENV_SURFACE = "lib/, app/, scripts/, e2e/ or a root config";
+
+/**
+ * Numbers the docs state about the tree, and how to count them for real.
+ *
+ * A count rots exactly like the file list it replaced — a module count is
+ * true until someone adds the next module — so a number the docs keep is a
+ * number the tree has to answer. Either enforce it here or write prose that
+ * does not carry it. And each count must measure what the sentence claims:
+ * "Server Action modules" is the files carrying the directive, not every
+ * file in the directory.
+ */
+const COUNTED_CLAIMS = [
+  {
+    pattern: /(\d+) Server Action modules/,
+    what: "Server Action modules in app/actions",
+    count: ({ root }) =>
+      filesUnder(root, ["app/actions"]).filter(
+        (f) => CODE_EXT.has(extname(f)) && isServerActionModule(f),
+      ).length,
+  },
+  {
+    pattern: /an index plus (\d+) pages/,
+    what: "pages under app/docs beside the index",
+    // The route table already knows them, so this counts what the `routes`
+    // check resolves rather than walking app/docs a second way — narrowed to
+    // page files, because a metadata route (an `icon.tsx`, say) answers a URL
+    // there too and is not a page anybody reads.
+    count: ({ routes }) =>
+      routes.filter(
+        (r) => r.path.startsWith("/docs/") && PAGE_FILE.test(basename(r.file)),
+      ).length,
+  },
+];
 
 /**
  * Where literal route hrefs are audited (check: routes). `lib/` is included
@@ -99,7 +147,8 @@ const ALLOWLIST = {
    * table: they are provided by a platform, not set by a Studio user.
    */
   env: {
-    NODE_ENV: "Set by Next.js/Node, not by the user; lib/db.ts only reads it.",
+    NODE_ENV:
+      "Set by Next.js/Node, not by the user (lib/db.ts, lib/e2e-only.ts, next.config.ts).",
     NO_COLOR:
       "Cross-tool convention honoured by scripts/catalog.mjs output, not a Studio setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
@@ -110,7 +159,49 @@ const ALLOWLIST = {
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
     COVERAGE_PR_IS_FORK:
       "Set by CI for fork PRs, where the gate cannot comment; not a Studio setting.",
+    CI: "Set by the runner; playwright.config.ts reads it for retries and reporters.",
+    COVERAGE:
+      "Set by the coverage npm scripts, never by a user — next.config.ts and the e2e fixture branch on it.",
+    FAKE_PAYPAL_PORT:
+      "Passed to the loopback PayPal stand-in by playwright.config.ts; derived from E2E_PORT.",
+    SINK_PORT:
+      "Passed to the forward sink by playwright.config.ts; derived from E2E_PORT.",
+    STUDIO_FROZEN_NOW:
+      "Set by playwright.config.ts for the visual server's frozen clock.",
+    STUDIO_E2E_VISUAL_PLATFORM:
+      "Test seam in e2e/visual.spec.ts so the baseline-platform guard can be exercised on a Mac; nothing in the app reads it.",
   },
+
+  /**
+   * Variables that are deliberately in the README table but NOT in
+   * .env.example, or the other way round — because .env.example is what you
+   * copy to .env.local, and not every documented variable is read from
+   * there.
+   */
+  envExample: {
+    STUDIO_URL:
+      "Read by the `npm run catalog:*` CLI, which does not load .env.local.",
+    CLOUDFLARED_AUTO_INSTALL:
+      "Read by `npm install`, before any .env file is in play.",
+    CLOUDFLARED_VERSION:
+      "Read by `npm run tunnel:install`, from the shell, not from .env.local.",
+    CLOUDFLARED_SHA256:
+      "Read by `npm run tunnel:install`, from the shell, not from .env.local.",
+    E2E_PORT:
+      "Exported for a test run; playwright.config.ts reads the shell, not .env.local.",
+    PAYPAL_CONTRACT_CLIENT_ID:
+      "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
+    PAYPAL_CONTRACT_CLIENT_SECRET:
+      "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
+  },
+
+  /**
+   * Fenced trees that are NOT rooted at the clone — a drawing of the data
+   * directory, say, whose rows would resolve against nothing. Keyed by the
+   * root row the tree opens with. Empty today: every tree in the docs draws
+   * the repository.
+   */
+  tree: [],
 
   /** Intentional placeholder text, kept because it is the product's own copy. */
   placeholders: [
@@ -166,6 +257,45 @@ function filesUnder(root, roots) {
   return out;
 }
 
+/**
+ * Whether a module opens with the `"use server"` directive, which is what
+ * makes it a Server Action module rather than a helper living beside them:
+ * app/actions/result.ts is `server-only` and exports the shared result type,
+ * and counting it as an action would make the README's number mean something
+ * other than what it says.
+ *
+ * Only the module-level position counts: comments and blank lines are
+ * skipped, wherever on the line they sit, and a directive found after the
+ * first real statement is inside a function, which is a different thing
+ * entirely. Comments are stripped rather than merely skipped because a
+ * miscount here would misdirect — the failure names a number, and the next
+ * author would write it down.
+ */
+function isServerActionModule(abs) {
+  let inBlockComment = false;
+  for (const raw of readFileSync(abs, "utf8").split("\n")) {
+    let line = raw;
+    if (inBlockComment) {
+      const end = line.indexOf("*/");
+      if (end === -1) continue;
+      inBlockComment = false;
+      line = line.slice(end + 2);
+    }
+    // A block comment that closes on this line says nothing; one that opens
+    // and does not close swallows the rest of it.
+    line = line.replace(/\/\*[\s\S]*?\*\//g, " ");
+    const opens = line.indexOf("/*");
+    if (opens !== -1) {
+      inBlockComment = true;
+      line = line.slice(0, opens);
+    }
+    line = line.replace(/\/\/.*$/, "").trim();
+    if (line === "") continue;
+    return /^["']use server["'];?$/.test(line);
+  }
+  return false;
+}
+
 const CODE_EXT = new Set([
   ".ts",
   ".tsx",
@@ -176,6 +306,23 @@ const CODE_EXT = new Set([
   ".jsx",
 ]);
 const DOC_EXT = new Set([".md", ".mdx"]);
+
+/**
+ * Code files directly in the repo root — the configs that carry the harness's
+ * own knobs. Audited as a directory listing rather than as a list of names,
+ * so adding a config does not quietly add an unaudited surface.
+ */
+function rootCodeFiles(root) {
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((entry) => entry.isFile() && CODE_EXT.has(extname(entry.name)))
+    .map((entry) => join(root, entry.name));
+}
 
 /** Lines with fenced code blocks blanked out, so examples are never parsed. */
 function linesOutsideFences(source) {
@@ -193,6 +340,85 @@ function linesOutsideFences(source) {
     }
     return fence === null ? line : "";
   });
+}
+
+/**
+ * The fenced blocks of a Markdown source, each as `{ line, text }` rows that
+ * keep the file's own line numbers — the inverse of linesOutsideFences, which
+ * blanks exactly these. `check: tree` is the one check that reads INSIDE a
+ * fence, because a project tree is a claim about the repository rather than
+ * an example to copy.
+ */
+function fencedBlocks(source) {
+  const blocks = [];
+  let fence = null;
+  let current = null;
+  source.split("\n").forEach((line, i) => {
+    const marker = line.match(/^\s*(```+|~~~+)/);
+    if (marker) {
+      if (fence === null) {
+        fence = marker[1][0];
+        current = [];
+        blocks.push(current);
+      } else if (marker[1][0] === fence) {
+        fence = null;
+        current = null;
+      }
+      return;
+    }
+    if (current) current.push({ line: i + 1, text: line });
+  });
+  return blocks;
+}
+
+/**
+ * One row of a `tree(1)`-style listing: the indentation (one level per
+ * `│   ` or four spaces), the connector, and the name — which may end in `/`
+ * and be followed by a `#` comment.
+ */
+const TREE_ROW = /^((?:[│ ] {3})*)(?:├──|└──) +([^\s#]+)/;
+
+/** The bare root of one (`studio/`): it names the clone, not a path inside it. */
+const TREE_ROOT = /^[\w.@-]+\/$/;
+
+/**
+ * The root a fenced block is drawn from (`studio/`), or null when the block
+ * is not a tree at all.
+ *
+ * A tree is recognised by that root row and nothing else. Being strict here
+ * is what keeps the state diagrams in /docs out of it — `└──cancel──▶
+ * CANCELLED` is a transition, not a path — instead of leaving them out by
+ * the accident of a missing space after the connector.
+ */
+function treeRootOf(block) {
+  const first = block.find(({ text }) => text.trim() !== "");
+  if (!first) return null;
+  const root = first.text.trim();
+  return TREE_ROOT.test(root) ? root : null;
+}
+
+/**
+ * Every path the tree claims, as `{ line, path, isDir }`. Depth comes from
+ * the indentation, so each name is joined onto the ancestors drawn above it.
+ * The root row itself is not a path: it names whatever the reader called
+ * their clone.
+ */
+function treePaths(block) {
+  const paths = [];
+  const stack = [];
+  for (const { line, text } of block) {
+    const row = text.match(TREE_ROW);
+    if (!row) continue;
+    const depth = row[1].length / 4;
+    stack.length = depth;
+    stack[depth] = row[2].replace(/\/$/, "");
+    paths.push({
+      line,
+      path: stack.join("/"),
+      isDir: row[2].endsWith("/"),
+    });
+  }
+  return paths;
 }
 
 /**
@@ -327,7 +553,13 @@ function toPattern(segments) {
 export function checkDocs({ root = process.cwd() } = {}) {
   const problems = [];
   const warnings = [];
-  const used = { env: new Set(), placeholders: new Set(), links: new Set() };
+  const used = {
+    env: new Set(),
+    envExample: new Set(),
+    tree: new Set(),
+    placeholders: new Set(),
+    links: new Set(),
+  };
   const rel = (abs) => relative(root, abs) || abs;
   const fail = (check, abs, line, message) =>
     problems.push({ check, file: rel(abs), line, message });
@@ -344,11 +576,16 @@ export function checkDocs({ root = process.cwd() } = {}) {
   const readmePath = join(root, "README.md");
   const documented = documentedEnvVars(readmePath);
   const reads = new Map(); // NAME -> { file, line }
-  for (const abs of filesUnder(root, ENV_ROOTS)) {
+  for (const abs of [...filesUnder(root, ENV_ROOTS), ...rootCodeFiles(root)]) {
     if (!CODE_EXT.has(extname(abs))) continue;
     readFileSync(abs, "utf8")
       .split("\n")
       .forEach((line, i) => {
+        // A comment naming `process.env.X` is prose about a variable, not a
+        // read of it: e2e/support/cloudflared.ts explains the upstream
+        // package's own CLOUDFLARED_BIN, and documenting that in Studio's
+        // Configuration table would be a lie in the other direction.
+        if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
         const re =
           /process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*["'`]([^"'`]+)["'`]\s*\])/g;
         for (const m of line.matchAll(re)) {
@@ -377,7 +614,46 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env",
         readmePath,
         line,
-        `${name} is documented in the Configuration table but never read under ${ENV_ROOTS.join(", ")} — stale row?`,
+        `${name} is documented in the Configuration table but never read under ${ENV_SURFACE} — stale row?`,
+      );
+    }
+  }
+
+  // ── env-example: the Configuration table vs. .env.example ────────────────
+  // A row nobody can find in the file they were told to copy is a setting
+  // that effectively does not exist, and a variable offered in .env.example
+  // with no row is one nobody has explained. Skipped when a fork has no
+  // .env.example: there is nothing to compare, not a problem to report.
+  const envExamplePath = join(root, ".env.example");
+  if (existsSync(envExamplePath)) {
+    const offered = new Map(); // NAME -> line, commented rows included
+    readFileSync(envExamplePath, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        const m = line.match(/^#?\s*([A-Z][A-Z0-9_]*)\s*=/);
+        if (m && !offered.has(m[1])) offered.set(m[1], i + 1);
+      });
+    const exempt = (name) => {
+      if (!ALLOWLIST.envExample[name]) return false;
+      used.envExample.add(name);
+      return true;
+    };
+    for (const [name, line] of documented) {
+      if (offered.has(name) || exempt(name)) continue;
+      fail(
+        "env-example",
+        readmePath,
+        line,
+        `${name} is in the Configuration table but not in .env.example — offer it there (commented out is fine) or allowlist it in scripts/check-docs.mjs with a reason.`,
+      );
+    }
+    for (const [name, line] of offered) {
+      if (documented.has(name) || exempt(name)) continue;
+      fail(
+        "env-example",
+        envExamplePath,
+        line,
+        `${name} is offered in .env.example but has no row in the README Configuration table.`,
       );
     }
   }
@@ -517,11 +793,92 @@ export function checkDocs({ root = process.cwd() } = {}) {
     );
   }
 
+  // ── tree: every path a fenced project tree draws ─────────────────────────
+  // The inverse of tests/unit/docs-references.test.ts, which reads the paths
+  // a doc writes in backticks: a tree lives inside a fence, so that test
+  // never sees it, and a directory added or renamed leaves the drawing
+  // looking authoritative and wrong.
+  let treeCount = 0;
+  for (const abs of docFiles) {
+    for (const block of fencedBlocks(readFileSync(abs, "utf8"))) {
+      const treeRoot = treeRootOf(block);
+      if (treeRoot === null) continue;
+      const allowed = ALLOWLIST.tree.find(
+        (e) => e.file === rel(abs) && e.root === treeRoot,
+      );
+      if (allowed) {
+        used.tree.add(`${allowed.file}|${allowed.root}`);
+        continue;
+      }
+      for (const { line, path, isDir } of treePaths(block)) {
+        treeCount += 1;
+        const target = join(root, path);
+        if (!existsSync(target)) {
+          fail(
+            "tree",
+            abs,
+            line,
+            `${path} is drawn in the project tree but is not in the repository — regenerate the tree, or exempt the tree's \`${treeRoot}\` root in scripts/check-docs.mjs with a reason.`,
+          );
+          continue;
+        }
+        if (statSync(target).isDirectory() !== isDir)
+          fail(
+            "tree",
+            abs,
+            line,
+            isDir
+              ? `${path} is a file, but the tree draws it as a directory.`
+              : `${path} is a directory — the tree draws it without a trailing slash.`,
+          );
+      }
+    }
+  }
+
+  // ── counts: numbers the docs state about the tree ────────────────────────
+  // This PR replaced a stale list of four action names with "23 Server
+  // Action modules", and a count rots the same way a list does. So each one
+  // the docs keep is answered from the tree here.
+  for (const claim of COUNTED_CLAIMS) {
+    const actual = claim.count({ root, routes });
+    let stated = false;
+    for (const abs of docFiles) {
+      readFileSync(abs, "utf8")
+        .split("\n")
+        .forEach((line, i) => {
+          const m = line.match(claim.pattern);
+          if (!m) return;
+          stated = true;
+          if (Number(m[1]) === actual) return;
+          fail(
+            "counts",
+            abs,
+            i + 1,
+            `the docs say ${m[1]} ${claim.what}; there are ${actual} — update the number, or write it without one.`,
+          );
+        });
+    }
+    if (!stated)
+      warnings.push(
+        `stale count: nothing states the number of ${claim.what} any more — drop the entry from COUNTED_CLAIMS in scripts/check-docs.mjs.`,
+      );
+  }
+
   // ── stale exceptions ─────────────────────────────────────────────────────
   for (const name of Object.keys(ALLOWLIST.env))
     if (!used.env.has(name))
       warnings.push(
         `stale allowlist: env ${name} is no longer read anywhere — drop it from scripts/check-docs.mjs.`,
+      );
+  for (const name of Object.keys(ALLOWLIST.envExample))
+    if (!used.envExample.has(name))
+      warnings.push(
+        `stale allowlist: env-example ${name} no longer needs an exception (it is either in both places or in neither) — drop it from scripts/check-docs.mjs.`,
+      );
+  for (const e of ALLOWLIST.tree)
+    if (!used.tree.has(`${e.file}|${e.root}`))
+      warnings.push(
+        `stale allowlist: tree ${e.root} is gone from ${e.file} — drop the exception.`,
       );
   for (const e of ALLOWLIST.placeholders)
     if (!used.placeholders.has(`${e.file}|${e.text}`))
@@ -538,7 +895,12 @@ export function checkDocs({ root = process.cwd() } = {}) {
   return {
     problems,
     warnings,
-    counts: { routes: routes.length, docs: docFiles.length, env: reads.size },
+    counts: {
+      routes: routes.length,
+      docs: docFiles.length,
+      env: reads.size,
+      tree: treeCount,
+    },
   };
 }
 
@@ -573,7 +935,7 @@ function main() {
 
   if (problems.length === 0) {
     console.log(
-      `  ✓ check:docs — ${counts.env} env reads, ${counts.docs} doc files, ${counts.routes} routes; no drift.`,
+      `  ✓ check:docs — ${counts.env} env reads, ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths; no drift.`,
     );
     return 0;
   }
