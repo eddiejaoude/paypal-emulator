@@ -354,6 +354,19 @@ describe("check:docs — the project tree", () => {
     expect(problems[0].message).toContain("draws it as a directory");
   });
 
+  it("reports a directory the tree draws without its trailing slash", () => {
+    const root = repo({
+      "README.md": withTree(["└── lib"]),
+      "lib/db.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
+    expect(problems[0].message).toContain("without a trailing slash");
+  });
+
   it("accepts a tree whose every row resolves, nesting included", () => {
     const root = repo({
       "README.md": withTree([
@@ -374,17 +387,75 @@ describe("check:docs — the project tree", () => {
     expect(problemsOf(root)).toEqual([]);
   });
 
-  it("leaves a fence that is not a tree alone", () => {
-    // Only rows with tree connectors are paths. A command block names files
-    // the reader will create, and reading those as claims about the tree
-    // would make every quick-start snippet a failure.
+  it("leaves a fence with no root row alone", () => {
+    // A fence is a tree because it opens with a root, not because it holds a
+    // connector: /docs draws state machines with the same box characters
+    // (`└──cancel──▶ CANCELLED`), and those are transitions, not paths.
     const root = repo({
       "README.md": readme(
         [],
-        ["```bash", "cp .env.example .env.local", "rm -rf .studio", "```"].join(
-          "\n",
-        ),
+        [
+          "```text",
+          "DRAFT ──send──▶ SENT",
+          "      └──cancel──▶ CANCELLED",
+          "```",
+          "",
+          "```bash",
+          "cp .env.example .env.local",
+          "rm -rf .studio",
+          "```",
+        ].join("\n"),
       ),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("reports a tree rooted somewhere other than the clone, and says how to exempt it", () => {
+    // The escape hatch is ALLOWLIST.tree, keyed by this root row. Empty
+    // today, which is why the failure has to name it.
+    const root = repo({
+      "README.md": readme(
+        [],
+        ["```", ".studio/", "└── offline.db", "```"].join("\n"),
+      ),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
+    expect(problems[0].message).toContain(".studio/");
+  });
+});
+
+describe("check:docs — counted claims", () => {
+  it("reports a number the tree no longer answers", () => {
+    const root = repo({
+      "README.md": readme(
+        [],
+        "The tree has 3 Server Action modules, one per page's mutations.",
+      ),
+      "app/actions/sync.ts": "",
+      "app/actions/order.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "counts",
+      file: "README.md",
+      line: 11,
+    });
+    expect(problems[0].message).toContain("there are 2");
+  });
+
+  it("accepts the number the tree does answer", () => {
+    const root = repo({
+      "README.md": readme([], "Two of them: 2 Server Action modules."),
+      "app/actions/sync.ts": "",
+      "app/actions/order.ts": "",
     });
 
     expect(problemsOf(root)).toEqual([]);

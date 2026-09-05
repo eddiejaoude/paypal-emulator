@@ -64,6 +64,15 @@ formality: against a stale `origin/main`, the diff includes lines `main`
 already has, and the patch percentage it reports is measuring the wrong
 branch.
 
+One more thing the hook gets right for free and a hand-run does not:
+`coverage:merge` trusts whatever is sitting in `coverage/unit`, and a
+partial `npx vitest run <file>` rewrites that directory with a report of
+just the file you ran. Merge that against a full e2e report and the gate
+prints a plausible percentage computed from the wrong population, with
+nothing to say it did. So run the whole `npm run test:unit` before the
+gate — which is exactly what the hook does, in order, every time, and why
+its numbers can be trusted when a hand-run's cannot.
+
 The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
 `eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
 and `test:unit`. Those two cannot be narrowed to a file list — `tsc` checks
@@ -121,6 +130,10 @@ npx vitest run --project unit                 # just the node project
 npx vitest run --project component            # just the jsdom project
 npx vitest run tests/component/toast.test.tsx # one file
 ```
+
+Each of those narrowed runs also rewrites `coverage/unit` with a report of
+what it ran, so finish with a full `npm run test:unit` before touching the
+coverage gate — see [Before you open a PR](#before-you-open-a-pr).
 
 A fourth layer is **opt-in and needs credentials**: the PayPal sandbox
 contract suite (`tests/contract/`, `npm run test:contract`). It is not in
@@ -429,9 +442,10 @@ problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/`, `proxy.ts` or a root config has a row in the README Configuration table — and every row is still read                                                                                                                                                 |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table — and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                |
 | `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
 | `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
+| `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds — the entries live in `COUNTED_CLAIMS`                                                                                                                                                                           |
 | `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
@@ -448,7 +462,18 @@ tree is a claim about the repository, not an example to copy. It is the
 inverse of `docs-references.test.ts` below — that test reads the paths a doc
 writes in backticks, and a tree is the one place paths are written without
 them, which is exactly how the README's structure drifted far enough to need
-regenerating (#181).
+regenerating (#181). A fence counts as a tree when it opens with a bare root
+row (`studio/`), which is what keeps the state machines under `/docs` — drawn
+with the same box characters — out of it; a tree rooted anywhere else needs
+an `ALLOWLIST.tree` entry naming that root, and says so when it fails.
+
+A counted claim is the other half of the same lesson: this PR replaced a
+stale list of four action names with a count of the modules in
+`app/actions/`, and a count goes stale exactly as a list does. So the rule
+is: enforce the number here, or write the sentence without one. Both are
+honest; a number nothing checks is not. (The examples in this section are
+deliberately written without digits — a claim is a claim wherever it is
+written, and these are illustrations.)
 
 In Markdown, a placeholder wrapped in inline code — like `OWNER/REPO` in the
 table above — is a term being discussed and is ignored; the same text inside a
