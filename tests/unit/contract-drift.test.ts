@@ -16,6 +16,7 @@ import {
   normaliseForPrinting,
   staleKnownDrift,
 } from "../contract/support/drift";
+import type { KnownDrift } from "../contract/support/drift";
 import { extractDebugId } from "../contract/support/exchange";
 import type { ContractExchange } from "../contract/support/exchange";
 
@@ -272,7 +273,9 @@ describe("staleKnownDrift", () => {
   });
 
   it("is empty while the difference is still there", () => {
-    const known = [{ field: "error.name", note: "still differs" }];
+    const known: KnownDrift[] = [
+      { field: "error.name", note: "still differs" },
+    ];
     const entries = driftEntries(
       exchange("sandbox", 400, SANDBOX_VALIDATION),
       exchange("emulator", 400, {

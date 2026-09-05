@@ -45,16 +45,26 @@ export interface NormalisedExchange {
   links: string[];
 }
 
+/**
+ * The five things that are compared, as a closed set.
+ *
+ * A union rather than a `string`, because a `knownDrift` entry naming a field
+ * that is not compared can never match anything: it would silently accept a
+ * real difference on the field the author meant and — now that a stale entry
+ * fails — report itself as stale forever. A typo is a compile error instead.
+ */
+export type DriftField =
+  "status" | "keyPaths" | "error.name" | "error.details" | "links";
+
 /** A difference the maintainer has already seen, recorded on the step. */
 export interface KnownDrift {
-  /** One of the projection fields: "status", "keys", "error.name", … */
-  field: string;
+  field: DriftField;
   /** Why it differs, and what would have to change to close it. */
   note: string;
 }
 
 export interface DriftEntry {
-  field: string;
+  field: DriftField;
   sandbox: string;
   emulator: string;
   /** True when the step declared this difference, with a reason. */
@@ -160,7 +170,7 @@ export function driftEntries(
   const right = normaliseExchange(emulator);
   const entries: DriftEntry[] = [];
 
-  const add = (field: string, a: string, b: string): void => {
+  const add = (field: DriftField, a: string, b: string): void => {
     const match = known.find((entry) => entry.field === field);
     entries.push({
       field,
@@ -218,7 +228,7 @@ export function driftEntries(
 export function staleKnownDrift(
   entries: readonly DriftEntry[],
   known: readonly KnownDrift[],
-): string[] {
+): DriftField[] {
   return known
     .filter((entry) => !entries.some((found) => found.field === entry.field))
     .map((entry) => entry.field);
