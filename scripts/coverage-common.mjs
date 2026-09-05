@@ -193,6 +193,55 @@ export const unresolvedSources = (files, exists = fs.existsSync) =>
   [...files.keys()].filter((sourcePath) => !exists(sourcePath));
 
 /**
+ * The raw-input directories that carry no V8 dumps, one row each.
+ *
+ * The merge is only as honest as the halves it is given, and monocart does not
+ * insist on them: a missing `inputDir` is skipped with a `logInfo` line and the
+ * report is generated from whatever is left, so `coverage:merge` answered a
+ * wiped `coverage/unit/raw` with a percentage over the e2e half alone — exit 0,
+ * a plausible number over the wrong population, which is the precise class
+ * #231 exists to close. `if (!results)` cannot catch it: the combined dataList
+ * is non-empty as long as ONE half survives.
+ *
+ * A missing directory and a present-but-empty one are the same fact, so an
+ * unreadable dir counts as empty rather than throwing. `json` is reported
+ * beside `dumps` so the refusal can tell "no coverage has been run" apart from
+ * "the raw directory holds files this check does not recognise" — the second
+ * would mean monocart's `coverage-*.json` naming moved, and a guard that
+ * cannot say so is a guard that turns into a false refusal on a healthy run.
+ *
+ * This is an existence check per half, NOT a comparison of one half's key set
+ * against the other's or against the `all` walk: that walk injects every
+ * measured source, including the population only e2e exercises, so such a
+ * check fires on correct runs (#231).
+ *
+ * `list` is injectable so the rule can be tested without a fixture tree, and
+ * declared as the narrow `(dir) => string[]` it is used as — `readdirSync`'s
+ * own overloads also answer Buffer[] and Dirent[], which a caller passing a
+ * plain stub should not have to satisfy.
+ *
+ * @param {string[]} dirs
+ * @param {(dir: string) => string[]} [list]
+ * @returns {{dir: string, dumps: number, json: number}[]}
+ */
+export const emptyRawInputs = (dirs, list = (dir) => fs.readdirSync(dir)) =>
+  dirs
+    .map((dir) => {
+      let names;
+      try {
+        names = list(dir);
+      } catch {
+        names = [];
+      }
+      return {
+        dir,
+        dumps: names.filter((name) => /^coverage-.*\.json$/.test(name)).length,
+        json: names.filter((name) => name.endsWith(".json")).length,
+      };
+    })
+    .filter((half) => half.dumps === 0);
+
+/**
  * Line coverage percentage over the files whose path satisfies `predicate`
  * (defaults to all). Rounded to two decimals to match monocart's own output.
  */

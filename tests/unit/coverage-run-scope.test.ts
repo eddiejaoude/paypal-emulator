@@ -22,10 +22,19 @@
  * must be flagged, so the detector is watched failing rather than trusted
  * (CONTRIBUTING.md → "Negative tests for every gate").
  *
+ * And the same question from the other end: `coverage:merge` must not report
+ * over one half. monocart skips an absent `inputDir` with a log line and
+ * generates from the survivor, so a wiped unit half produced a plausible
+ * percentage and exit 0 — the #231 failure mode with a different cause, found
+ * by a reviewer measuring a claim this PR had made on authority. The refusal
+ * is `emptyRawInputs`, tested below over absent, empty, unrecognised and
+ * both-missing halves.
+ *
  * Decisions and paths only. Nothing here asserts a printf string.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { emptyRawInputs } from "../../scripts/coverage-common.mjs";
 
 /** The coverage options the config resolves to for a given COVERAGE value. */
 async function coverageEnabledWith(value: string | undefined) {
@@ -48,13 +57,19 @@ async function coverageEnabledWith(value: string | undefined) {
  * way — that invoke vitest directly, comments and blanks dropped. A caller
  * that wants coverage must have none: `npm run test:unit` is what carries
  * COVERAGE=1, and a direct call silently loses the floor.
+ *
+ * `/` is in the leading class because a path is how a hook would realistically
+ * reach the binary: husky's `_/h` prepends `node_modules/.bin` to PATH, so
+ * `./node_modules/.bin/vitest run` and `node node_modules/vitest/vitest.mjs`
+ * are both plausible and both were invisible to a class of whitespace and
+ * shell operators alone.
  */
 function directVitestCalls(script: string): string[] {
   return script
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "" && !line.startsWith("#"))
-    .filter((line) => /(^|[\s;&|(])(npx\s+)?vitest\b/.test(line));
+    .filter((line) => /(^|[\s;&|(/])(npx\s+)?vitest\b/.test(line));
 }
 
 // The real manifest, so a renamed or rewritten script is what this measures.
@@ -168,6 +183,16 @@ describe("the places that invoke the unit suite for its coverage", () => {
     expect(directVitestCalls("if ! vitest run; then exit 1; fi")).toHaveLength(
       1,
     );
+    // Reached by path rather than by name — husky's _/h puts node_modules/.bin
+    // on PATH, so these are the realistic future hook, and a leading class of
+    // whitespace and shell operators alone let all of them through.
+    expect(
+      directVitestCalls("./node_modules/.bin/vitest run --allowOnly=false"),
+    ).toHaveLength(1);
+    expect(directVitestCalls("node_modules/.bin/vitest run")).toHaveLength(1);
+    expect(
+      directVitestCalls("node node_modules/vitest/vitest.mjs run"),
+    ).toHaveLength(1);
     // Prose about vitest in a comment is not an invocation, and the script
     // this repo's hooks actually use is not one either.
     expect(
@@ -176,5 +201,45 @@ describe("the places that invoke the unit suite for its coverage", () => {
     expect(directVitestCalls("npm run test:unit -- --allowOnly=false")).toEqual(
       [],
     );
+  });
+});
+
+describe("emptyRawInputs", () => {
+  // The other end of the same population question: a subset unit half can no
+  // longer reach the merge, and a MISSING one must not be merged over either.
+  // monocart skips an absent inputDir with a log line and reports the
+  // survivor, so the refusal has to happen in coverage-merge.mjs.
+  const dumps = ["coverage-a.json", "source-a.json"];
+
+  it("passes a half that holds at least one dump", () => {
+    expect(emptyRawInputs(["unit/raw", "e2e/raw"], () => dumps)).toEqual([]);
+  });
+
+  it("names the half that is absent", () => {
+    const list = (dir: string) => {
+      if (dir === "unit/raw") throw new Error("ENOENT");
+      return dumps;
+    };
+    expect(emptyRawInputs(["unit/raw", "e2e/raw"], list)).toEqual([
+      { dir: "unit/raw", dumps: 0, json: 0 },
+    ]);
+  });
+
+  it("names a half that exists but carries no dump, and counts what it has", () => {
+    // The state a failing `npm run test:unit` leaves behind, and the state a
+    // renamed monocart raw file would produce — told apart by `json`, so the
+    // refusal can say which one it is looking at.
+    const list = (dir: string) =>
+      dir === "unit/raw" ? ["source-a.json", "notes.txt"] : dumps;
+    expect(emptyRawInputs(["unit/raw", "e2e/raw"], list)).toEqual([
+      { dir: "unit/raw", dumps: 0, json: 1 },
+    ]);
+  });
+
+  it("names both halves when neither has run", () => {
+    expect(emptyRawInputs(["unit/raw", "e2e/raw"], () => [])).toEqual([
+      { dir: "unit/raw", dumps: 0, json: 0 },
+      { dir: "e2e/raw", dumps: 0, json: 0 },
+    ]);
   });
 });

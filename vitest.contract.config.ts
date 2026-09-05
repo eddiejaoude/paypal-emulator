@@ -7,13 +7,14 @@ import { resolve } from "node:path";
  * Its own config file, not a third project in vitest.config.ts, for three
  * reasons:
  *
- *   • `npm run test:unit` and the pre-commit hook run `vitest run`, which
- *     executes EVERY project in the default config. A contract project there
- *     would put a network suite (and a credential read) in the offline path,
- *     which is the one thing this suite must never be in.
- *   • the default config enables V8 coverage and enforces a line floor; the
- *     contract suite loads a slice of the app on purpose and would drag that
- *     number around for reasons that have nothing to do with test coverage.
+ *   • `npm run test:unit` and the pre-commit hook run `COVERAGE=1 vitest run`,
+ *     which executes EVERY project in the default config. A contract project
+ *     there would put a network suite (and a credential read) in the offline
+ *     path, which is the one thing this suite must never be in.
+ *   • under that flag the default config enables V8 coverage and enforces a
+ *     line floor; the contract suite loads a slice of the app on purpose and
+ *     would drag that number around for reasons that have nothing to do with
+ *     test coverage.
  *   • the file glob is `*.contract.ts`, so even a `vitest run tests/` typed by
  *     hand cannot pick these up: the unit project matches `*.test.ts` under
  *     tests/unit and the component project `*.test.tsx` under

@@ -65,10 +65,16 @@ const coverageEnabled = process.env.COVERAGE === "1";
  * Silent when the run already failed. Vitest cleans the report directory at
  * startup and skips report generation when a test fails, so a failing
  * `npm run test:unit` leaves coverage/unit holding nothing but its `.cache`
- * (measured, not assumed) — which makes the notice both noise beside the real
- * failures and wrong about what is on disk. A failing suite has already told
- * the developer everything, and `coverage:merge` refuses that state outright
- * ("Nothing to merge") instead of measuring a stale half.
+ * (measured, not assumed) — and a notice beside real failures is noise. A
+ * failing suite has already told the developer everything, and
+ * `coverage:merge` refuses a half with no dumps rather than reporting over the
+ * survivor (scripts/coverage-merge.mjs).
+ *
+ * What it says is scoped to THIS run — no coverage, no floor, nothing written
+ * — and never to the state of the directory. "coverage/unit still holds the
+ * last full run's report" would be a prediction, and a false one after an
+ * explicit `--coverage <file>` subset write or a failing full run. The rule
+ * this message exists to serve applies to the message itself.
  */
 const realm = globalThis as {
   __studioUnitFloorArmed?: boolean;
@@ -81,8 +87,7 @@ if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
     if (code !== 0 || realm.__studioUnitFloorChecked) return;
     console.warn(
       `\n[vitest] No coverage was generated, so the ${floors.unit.lines}% unit line floor ` +
-        "was NOT checked by this run, and coverage/unit still holds whatever the " +
-        "last full run wrote.\n" +
+        "was NOT checked by this run, and this run did not touch coverage/unit.\n" +
         "          Coverage is opt-in (COVERAGE=1) — `npm run test:unit` sets it, " +
         "and its report is the one `npm run coverage:merge` reads.\n",
     );
