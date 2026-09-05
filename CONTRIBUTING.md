@@ -68,6 +68,12 @@ no per-step opt-out. Git's `--no-verify` is for a WIP branch nobody will
 merge, and husky's `HUSKY=0` skips every hook for whatever command runs with
 it set.
 
+Those five minutes are now the cost of `git push` itself, which matters to
+anything that runs one on a deadline: a wrapper, an editor integration or an
+agent with the usual 300-second command timeout kills the push mid-gate and
+buys you another five minutes on the retry, so raise the timeout above the
+run rather than discovering it at step 10.
+
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
 argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
