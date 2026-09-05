@@ -18,12 +18,23 @@
  *     presence of the link the next call follows. Ids, timestamps and hrefs
  *     differ between the surfaces by construction.
  *  2. Assert only what BOTH surfaces owe. Where PayPal's own name for a
- *     refusal is not knowable without a credentialed run (Orders v2 says
- *     `INVALID_REQUEST`, the v1 APIs say `VALIDATION_ERROR`, and the emulator
- *     says `INVALID_REQUEST` everywhere), the shared assertion checks the
- *     envelope and the DRIFT DIFF reports the exact difference. Guessing in
- *     an assertion turns one unknown into a red suite; recording it in the
- *     diff turns it into a fix.
+ *     refusal is not knowable without a credentialed run — Disputes v1
+ *     answers `VALIDATION_ERROR` where the gated families answer
+ *     `INVALID_REQUEST` — the shared assertion checks the envelope and the
+ *     DRIFT DIFF reports the exact difference. Guessing in an assertion
+ *     turns one unknown into a red suite; recording it in the diff turns it
+ *     into a fix.
+ *
+ * And one rule for READING a past run, because this suite's own output is
+ * evidence and has now been cited three times: a step that compared clean is
+ * a measurement of every projected field, since `driftEntries` compares them
+ * exactly and an undeclared difference fails. But a step also passes when
+ * the EMULATOR chain broke earlier — the comparison is skipped with a
+ * console.warn — so a green step is evidence only alongside one of two
+ * things: a printed `formatDrift` for that step (which lists every entry
+ * there was), or the offline runner green at the same commit
+ * (tests/unit/contract-emulator.test.ts, which proves the emulator half
+ * ran). Without one of those, a green step says nothing.
  */
 
 import { expect } from "vitest";
@@ -546,9 +557,17 @@ const billingSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // The name differs by API family (Subscriptions v1 answers
-      // VALIDATION_ERROR, the emulator INVALID_REQUEST) — compared, not
-      // asserted. The field and the issue are the contract.
+      // Sandbox and the emulator BOTH answer `INVALID_REQUEST` here, and
+      // this comment used to claim Subscriptions v1 answers
+      // VALIDATION_ERROR. It is measured, not deduced from a green run: PR
+      // #219's run-two comment PRINTS the `formatDrift` output for this very
+      // step, and the diff lists exactly one entry — `keyPaths`, for the
+      // link's `method` vs `encType`. `formatDrift` iterates EVERY entry and
+      // `driftEntries` compared `error.name` exactly at that commit, so the
+      // absence of an `error.name` row is sandbox's `name` equalling the
+      // emulator's. Run three's 31/31 confirms it again. VALIDATION_ERROR is
+      // Disputes v1's (see lib/emulator/openapi/specs/README.md), not every
+      // v1 family's. The field and the issue are still the contract.
       expect(issues(exchange)).toContainEqual({
         field: "/billing_cycles",
         issue: "MISSING_REQUIRED_PARAMETER",
@@ -695,6 +714,11 @@ const billingSteps: ScenarioStep[] = [
   // one datum still missing arrives: the diff will print sandbox's own
   // `field=… issue=INVALID_CAPTURE_AMOUNT`, which is exactly what the
   // emulator cannot emit without inventing a field.
+  //
+  // Neither entry declares `error.name`, and that is measured rather than
+  // hoped: both surfaces answer `INVALID_REQUEST` on this family's 400 (the
+  // plan step above carries the derivation). An entry for it would be stale
+  // on arrival, and a stale entry hard-fails.
   //
   // The one thing still recorded in prose, because no step can carry it: the
   // emulator refuses an ABSENT `note`, an absent `capture_type` and
