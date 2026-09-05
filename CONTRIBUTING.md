@@ -74,7 +74,7 @@ a value genuinely cannot be missing, say why in a comment next to the guard.
 
 ## Tests
 
-Three layers, three homes:
+Three layers run offline, on every change, three homes:
 
 | Layer         | Lives in                        | Runner                                      | Use it for                                                                               |
 | ------------- | ------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -87,6 +87,11 @@ npx vitest run --project unit                 # just the node project
 npx vitest run --project component            # just the jsdom project
 npx vitest run tests/component/toast.test.tsx # one file
 ```
+
+A fourth layer is **opt-in and needs credentials**: the PayPal sandbox
+contract suite (`tests/contract/`, `npm run test:contract`). It is not in
+`npm test`, `npm run test:unit` or PR CI — see
+[PayPal sandbox contract suite](#paypal-sandbox-contract-suite).
 
 A component test belongs in `tests/component/` when the thing under test is a
 **component or a browser hook** — a click, a keypress, focus, a listener, a
@@ -125,6 +130,146 @@ never that it stays shut. So for each gate — `lib/emulator/signature.ts`,
 `lib/request-origin.ts`, `proxy.ts`, `lib/webhook-policy.ts` — there is a
 tampered body, a wrong key, a replayed transmission id and a missing header.
 New gate, same rule: the refusal is the test that matters.
+
+## PayPal sandbox contract suite
+
+`npm run test:contract` is a fourth, **opt-in** layer: it runs the same
+contracts against **PayPal's sandbox** and against Studio's emulator and
+diffs the two answers, so the emulator's fidelity is measured against the real
+API instead of against our reading of the docs.
+
+|          |                                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lives in | `tests/contract/**/*.contract.ts`                                                                                                                 |
+| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                              |
+| Runs     | on demand locally, and — once GitHub Actions is enabled for this repository — the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
+| Needs    | a throwaway sandbox app (skips safely without one)                                                                                                |
+
+It is **not** part of `npm test`, `npm run test:unit`, the pre-commit hook or
+PR CI, and it never will be: it needs credentials and the network.
+`tests/unit/contract-suite-isolation.test.ts` asserts that separation against
+the real config files, in both directions.
+
+### The emulator half runs on every PR
+
+The scenarios in `tests/contract/support/scenarios.ts` are plain data, and
+`tests/unit/contract-emulator.test.ts` executes every one of them against the
+emulator in the ordinary offline unit suite. So the emulator's side of each
+contract is a gate on every pull request; the credentialed run adds PayPal's
+side and the diff.
+
+### Setup
+
+1. Sign in at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard)
+   and switch to **Sandbox**.
+2. Create a **new sandbox business account** and a **new REST app** on it,
+   used for nothing else. The suite creates resources; a throwaway app keeps
+   that residue away from the account you demo Studio with. Advanced Credit
+   and Debit Card is **not** needed.
+3. Put the app's credentials in `.env.contract.local` in the repo root
+   (gitignored):
+
+   ```dotenv
+   PAYPAL_CONTRACT_CLIENT_ID=<the sandbox app's client id>
+   PAYPAL_CONTRACT_CLIENT_SECRET=<the sandbox app's secret>
+   ```
+
+4. `npm run test:contract`
+
+Variables already in the environment win over the file, which is how the
+GitHub Action runs from `secrets.PAYPAL_CONTRACT_CLIENT_ID` /
+`secrets.PAYPAL_CONTRACT_CLIENT_SECRET` with no file at all.
+
+With no credentials — the default, and what CI does — every test is reported
+**skipped**, the run exits **0**, and the setup instructions above are printed
+by `tests/contract/global-setup.ts`.
+
+### Cost and safety
+
+- **Sandbox only.** The API base is hard-coded to
+  `https://api-m.sandbox.paypal.com`. `PAYPAL_CONTRACT_API_BASE` exists for a
+  local proxy and accepts nothing but a sandbox host: anything else throws in
+  configuration resolution, **before any request is made**
+  (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
+  fail). A shell with `PAYPAL_ENVIRONMENT=live` is refused outright.
+- A sandbox client id and a live one are indistinguishable by inspection —
+  both are opaque 80-character strings — so the **host** is the guard. Live
+  credentials sent to the sandbox host earn a 401 and move nothing.
+- **Credentials are never printed.** Everything the suite prints goes through
+  `tests/contract/support/redact.ts`, which composes Studio's two existing
+  gates: `lib/redact.ts` (credentials, by key) and `lib/scrub.ts` (secrets and
+  payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
+  real-shaped tokens, card numbers, emails and addresses and asserts none of
+  them reach the output.
+- **No money moves.** Every call is pre-approval; nothing is captured,
+  refunded or paid out.
+- **No schedule.** Manual dispatch only, one run at a time.
+
+### What a run leaves in the sandbox account
+
+Every resource is named `studio-contract-<runid>-…` and every
+`PayPal-Request-Id` carries the same run id.
+
+| Resource         | Cleanup                                                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook endpoint | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                   |
+| Billing plan     | **Deactivated** — PayPal has no plan delete.                                                                                                                                              |
+| Subscription     | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                              |
+| Catalog product  | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate — one per run, recognisable by the name prefix. This is the reason for a throwaway account.      |
+| Orders (2)       | **No cleanup API.** Each run creates one CAPTURE and one AUTHORIZE order and leaves both in `CREATED` — Orders v2 publishes no delete, and an unapproved order simply expires on its own. |
+
+Cleanup runs in `afterAll`, newest first, and never throws: anything it could
+not undo is printed as a warning instead of masking the failure you are
+reading.
+
+### What it deliberately does NOT cover
+
+- **Capture, refund and void against sandbox.** All three need buyer approval,
+  and sandbox has no headless way to give it — the approval leg is a browser
+  flow on paypal.com. Card `payment_source` would sidestep it but needs
+  Advanced Credit and Debit Card enabled on the app, which a throwaway app
+  does not have. So the money path stays emulator-only
+  (`tests/unit/emulator-money-path.test.ts` and the Playwright suite), and the
+  one post-create call here is the **refusal**: capturing an unapproved order
+  must answer `422 ORDER_NOT_APPROVED`. Revisit if ACDC is ever enabled.
+- **Live webhook delivery.** Proving a delivery arrives needs a public URL, so
+  the suite contracts endpoint CRUD, the event-type catalogue,
+  `simulate-event` and `verify-webhook-signature` (a fabricated signature must
+  answer `FAILURE`) — and registers a deliberately unreachable
+  `https://example.com/studio-contract/<runid>`.
+
+### Reading a drift failure
+
+A failure names the surface, the field and both values, and prints both bodies
+with ids, timestamps and hrefs normalised:
+
+```text
+Emulator drift — Orders v2 → create a CAPTURE order
+  status
+    sandbox : 201
+    emulator: 200
+```
+
+Only five projected fields are compared — status, the response's key PATHS
+(recursive: `purchase_units[].amount.currency_code`, arrays collapsed to `[]`
+and their elements unioned), `error.name`,
+the `details[].field`/`issue` set and the `links[].rel`/`method` set — because
+those are what an integration branches on. Ids, timestamps, amounts and hrefs
+differ by construction and are normalised, not compared.
+
+The two list steps are the exception: sandbox returns every plan and endpoint
+the account holds, so those steps narrow the comparison (`compareSubject`) to
+the resource the run itself created and compare that at full depth. The
+envelope (`plans[]`, `webhooks[]`) is asserted by the step on both surfaces.
+
+Two ways to answer one:
+
+1. **Fix the emulator** so it answers what PayPal answers. That is the point
+   of the suite, and "Emulator fidelity is the product" below.
+2. **Record it**, when the difference is deliberate: add a `knownDrift` entry
+   (field + reason) to the step, or `sandboxOnly` when the emulator serves no
+   such call at all. Both are printed on every run, so a recorded difference
+   stays visible instead of disappearing.
 
 ### Accessibility
 

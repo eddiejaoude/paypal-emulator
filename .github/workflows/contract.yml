@@ -1,0 +1,68 @@
+name: PayPal sandbox contract
+
+# MANUAL ONLY, deliberately. This is the one workflow in the repository that
+# leaves the machine: it authenticates against PayPal's sandbox and creates
+# real resources (products, plans, subscriptions, webhook endpoints) in the
+# account behind the credentials.
+#
+#   • no `push` and no `pull_request` — a fork's pull request must never be
+#     able to reach a PayPal account, and repository secrets are not exposed
+#     to fork PRs anyway, so the suite would only ever skip there;
+#   • no `schedule` — a nightly run would accumulate sandbox residue nobody
+#     is watching, and PayPal caps an app at ten webhook endpoints;
+#   • one run at a time, so two runs cannot fight over that cap.
+#
+# Run it from the Actions tab after an emulator change, or before a release,
+# and read the drift report — once GitHub Actions is enabled for this
+# repository (README's Testing section records that it is currently off, so
+# until then `npm run test:contract` locally is the only route). Without the
+# two secrets the suite SKIPS and the job still passes — the same behaviour as
+# a developer's machine.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paypal-sandbox-contract
+  cancel-in-progress: false
+
+jobs:
+  contract:
+    name: Sandbox contract + emulator drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The suite reads these from the process environment, which takes
+      # precedence over .env.contract.local — so no file is written, and
+      # nothing on disk can hold a credential. GitHub masks the values in the
+      # log; the suite never prints them in the first place.
+      - name: npm run test:contract
+        # `bash` (not the default `sh`) for `-o pipefail`: the pipe into tee
+        # would otherwise report the tee's success as the step's result and a
+        # drift failure would land as a green run.
+        shell: bash
+        env:
+          PAYPAL_CONTRACT_CLIENT_ID: ${{ secrets.PAYPAL_CONTRACT_CLIENT_ID }}
+          PAYPAL_CONTRACT_CLIENT_SECRET: ${{ secrets.PAYPAL_CONTRACT_CLIENT_SECRET }}
+        run: npm run test:contract 2>&1 | tee contract-report.txt
+      # The report is the drift diff: normalised, redacted (lib/redact.ts by
+      # key, lib/scrub.ts by shape — see tests/contract/support/redact.ts) and
+      # kept short, so it is safe to download and paste into an issue.
+      - name: Upload the contract report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: contract-report
+          path: contract-report.txt
+          retention-days: 7
+          if-no-files-found: warn

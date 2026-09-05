@@ -1,0 +1,50 @@
+import { defineConfig } from "vitest/config";
+import { resolve } from "node:path";
+
+/**
+ * The opt-in PayPal sandbox contract suite — `npm run test:contract`.
+ *
+ * Its own config file, not a third project in vitest.config.ts, for three
+ * reasons:
+ *
+ *   • `npm run test:unit` and the pre-commit hook run `vitest run`, which
+ *     executes EVERY project in the default config. A contract project there
+ *     would put a network suite (and a credential read) in the offline path,
+ *     which is the one thing this suite must never be in.
+ *   • the default config enables V8 coverage and enforces a line floor; the
+ *     contract suite loads a slice of the app on purpose and would drag that
+ *     number around for reasons that have nothing to do with test coverage.
+ *   • the file glob is `*.contract.ts`, so even a `vitest run tests/` typed by
+ *     hand cannot pick these up: the unit project matches `*.test.ts` under
+ *     tests/unit and the component project `*.test.tsx` under
+ *     tests/component. tests/unit/contract-suite-isolation.test.ts asserts
+ *     that separation, in both directions, against these two files.
+ *
+ * Sequential, single-threaded, no retries: the scenarios share state on a real
+ * PayPal account (a plan needs its product, a subscription needs its plan) and
+ * a retried create against sandbox is a duplicate resource, not a second
+ * chance.
+ */
+export default defineConfig({
+  test: {
+    name: "contract",
+    include: ["tests/contract/**/*.contract.ts"],
+    environment: "node",
+    globalSetup: ["tests/contract/global-setup.ts"],
+    // PayPal's sandbox is slow, and a scenario is a chain of round trips.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    retry: 0,
+    // One worker, one file at a time: Vitest 4's top-level pool options.
+    fileParallelism: false,
+    maxWorkers: 1,
+  },
+  resolve: {
+    alias: {
+      // server-only throws outside a React Server context; the emulator
+      // surface is Studio's own route, loaded here in plain Node.
+      "server-only": resolve(__dirname, "tests/stubs/server-only.ts"),
+      "@": resolve(__dirname),
+    },
+  },
+});

@@ -1,0 +1,903 @@
+/**
+ * The contracts themselves — every call this suite makes, and what must be
+ * true of the answer on BOTH surfaces.
+ *
+ * Scope is the maintainer's, recorded on issue #1: everything a merchant's
+ * server does BEFORE the buyer approves. Capture, refund and void are
+ * deliberately absent — sandbox has no headless buyer approval, and a card
+ * `payment_source` needs Advanced Credit and Debit Card on the app, so those
+ * flows stay emulator-only (they are covered by tests/unit/emulator-*.test.ts
+ * and the Playwright suite). The one post-create money call here is the
+ * REFUSAL: capturing an order the buyer has not approved, which is reachable
+ * and is the 422 an integration must handle.
+ *
+ * Two rules for writing a step's `expect`:
+ *
+ *  1. Assert what an integration BRANCHES on, not what a response happens to
+ *     contain. A status, an error `name`, a `details[].issue` + `field`, the
+ *     presence of the link the next call follows. Ids, timestamps and hrefs
+ *     differ between the surfaces by construction.
+ *  2. Assert only what BOTH surfaces owe. Where PayPal's own name for a
+ *     refusal is not knowable without a credentialed run (Orders v2 says
+ *     `INVALID_REQUEST`, the v1 APIs say `VALIDATION_ERROR`, and the emulator
+ *     says `INVALID_REQUEST` everywhere), the shared assertion checks the
+ *     envelope and the DRIFT DIFF reports the exact difference. Guessing in
+ *     an assertion turns one unknown into a red suite; recording it in the
+ *     diff turns it into a fix.
+ */
+
+import { expect } from "vitest";
+import { WEBHOOK_EVENTS } from "@/types";
+import type { Scenario, ScenarioStep } from "./scenario";
+import type { ContractExchange } from "./exchange";
+
+// ─── Reading a response ──────────────────────────────────────────────────────
+
+/** The body as an object, or a failure that says what arrived instead. */
+function object(exchange: ContractExchange): Record<string, unknown> {
+  const body = exchange.body;
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new Error(
+      `Expected a JSON object body, got ${
+        body === null ? "an empty body" : typeof body
+      }`,
+    );
+  }
+  return body as Record<string, unknown>;
+}
+
+/** A required string field, or a failure naming it. */
+function text(exchange: ContractExchange, field: string): string {
+  const value = object(exchange)[field];
+  if (typeof value !== "string" || value === "") {
+    throw new Error(
+      `Expected a non-empty string "${field}", got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
+/** A list endpoint's array (`plans`, `webhooks`), or a failure naming it. */
+function listOf(exchange: ContractExchange, field: string): unknown[] {
+  const value = object(exchange)[field];
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `Expected a ${field}[] array, got ${JSON.stringify(value)?.slice(0, 80)}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * One element of a list body, by id — what `compareSubject` narrows a list
+ * response down to so the diff is about this run's resource and not about
+ * which other resources the account happens to hold.
+ *
+ * Returns a marker rather than throwing when it is absent: the step's own
+ * `expect` has already asserted the element is there, and a comparison that
+ * threw here would report a harness error where the assertion has a better
+ * message.
+ */
+function elementById(body: unknown, field: string, id: string): unknown {
+  const container =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)[field]
+      : undefined;
+  if (!Array.isArray(container)) return { "(no list)": field };
+  return (
+    container.find(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        (entry as { id?: unknown }).id === id,
+    ) ?? { "(not in list)": field }
+  );
+}
+
+/** `rel method` for every link the body offers. */
+function linkRels(exchange: ContractExchange): string[] {
+  const links = object(exchange).links;
+  if (!Array.isArray(links)) {
+    throw new Error("Expected a links array (HATEOAS is part of the contract)");
+  }
+  return links.map((link) => {
+    const entry = link as { rel?: unknown; method?: unknown };
+    return typeof entry.rel === "string" ? entry.rel : "(no rel)";
+  });
+}
+
+/** `details[]` as `{ field, issue }`, or a failure when there are none. */
+function issues(
+  exchange: ContractExchange,
+): Array<{ field: string | null; issue: string }> {
+  const details = object(exchange).details;
+  if (!Array.isArray(details) || details.length === 0) {
+    throw new Error(
+      "Expected a non-empty details[] — an error an integration can branch on",
+    );
+  }
+  return details.map((detail) => {
+    const entry = detail as { field?: unknown; issue?: unknown };
+    if (typeof entry.issue !== "string" || entry.issue === "") {
+      throw new Error(
+        `A details[] entry carries no issue: ${JSON.stringify(detail)}`,
+      );
+    }
+    return {
+      field: typeof entry.field === "string" ? entry.field : null,
+      issue: entry.issue,
+    };
+  });
+}
+
+/**
+ * The envelope every PayPal refusal wears, whatever it is called.
+ *
+ * Used where the exact `name` and status differ between the surfaces (or are
+ * not knowable without a credentialed run): this proves the request was
+ * REFUSED and that the refusal is machine-readable, and the drift diff prints
+ * the precise difference for whoever fixes the emulator.
+ */
+function expectRefusal(exchange: ContractExchange): void {
+  expect(exchange.status).toBeGreaterThanOrEqual(400);
+  expect(exchange.status).toBeLessThan(500);
+  expect(text(exchange, "name")).not.toBe("");
+  expect(issues(exchange).length).toBeGreaterThan(0);
+}
+
+/** The `debug_id` PayPal stamps on an error, which a support ticket quotes. */
+function expectDebugId(exchange: ContractExchange): void {
+  expect(
+    exchange.debugId,
+    "every error response must carry a debug id (header or body)",
+  ).not.toBeNull();
+}
+
+// ─── Shared request bodies ───────────────────────────────────────────────────
+
+/** A minimal, valid Orders v2 create body. `.00` cents: no magic amount. */
+function orderBody(intent: "CAPTURE" | "AUTHORIZE"): Record<string, unknown> {
+  return {
+    intent,
+    purchase_units: [
+      {
+        reference_id: "default",
+        amount: { currency_code: "USD", value: "10.00" },
+      },
+    ],
+  };
+}
+
+/**
+ * `Prefer: return=representation` on a create.
+ *
+ * PayPal's default create response is MINIMAL — id, status, links — while the
+ * emulator always answers with the whole resource. Comparing those two would
+ * report a top-level key difference on every create and say nothing about the
+ * emulator's fidelity. The header is PayPal's own documented way to ask for
+ * the full resource, it is what Studio's own client sends when it needs the
+ * fields (lib/paypal-api.ts), and the emulator ignores it — so with it set,
+ * both surfaces answer the same shape and the comparison is about content.
+ */
+const REPRESENTATION = { prefer: "return=representation" };
+
+// ─── OAuth ───────────────────────────────────────────────────────────────────
+
+const oauthSteps: ScenarioStep[] = [
+  {
+    name: "token exchange",
+    request: () => ({
+      method: "POST",
+      path: "/v1/oauth2/token",
+      auth: "basic",
+      form: { grant_type: "client_credentials" },
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "access_token")).not.toBe("");
+      expect(text(exchange, "token_type")).toBe("Bearer");
+      expect(text(exchange, "scope")).not.toBe("");
+      expect(typeof object(exchange).expires_in).toBe("number");
+      expect(Number(object(exchange).expires_in)).toBeGreaterThan(0);
+    },
+  },
+  {
+    name: "token exchange with a wrong secret",
+    sandboxOnly:
+      "offline there are no credentials to verify, so the emulator accepts " +
+      "any non-empty pair by design (lib/emulator/handlers/oauth.ts) — the " +
+      "invalid_client contract can only be asserted against PayPal",
+    request: () => ({
+      method: "POST",
+      path: "/v1/oauth2/token",
+      auth: "basic-invalid",
+      form: { grant_type: "client_credentials" },
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(401);
+      // The token endpoint speaks OAuth 2.0's error format, not PayPal's REST
+      // one — the distinction lib/emulator/auth.ts mirrors.
+      expect(text(exchange, "error")).toBe("invalid_client");
+    },
+  },
+  {
+    name: "a call carrying a token PayPal never minted",
+    request: () => ({
+      method: "GET",
+      path: "/v2/checkout/orders/8VE93174MP426800V",
+      auth: "bearer-invalid",
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(401);
+      // Two shapes are documented for a 401 on the REST surface: PayPal's own
+      // AUTHENTICATION_FAILURE envelope, and the gateway's OAuth-style
+      // `invalid_token`. Either satisfies the contract "the caller is told,
+      // machine-readably, that the token is the problem"; which one arrived
+      // is what the drift diff prints.
+      const body = object(exchange);
+      const named =
+        body.name === "AUTHENTICATION_FAILURE" ||
+        body.error === "invalid_token";
+      expect(
+        named,
+        `a 401 must name the failure; got ${JSON.stringify({
+          name: body.name,
+          error: body.error,
+        })}`,
+      ).toBe(true);
+    },
+  },
+];
+
+export const oauthScenario: Scenario = {
+  name: "OAuth 2.0 token exchange",
+  steps: oauthSteps,
+};
+
+// ─── Orders v2 ───────────────────────────────────────────────────────────────
+
+const orderSteps: ScenarioStep[] = [
+  {
+    name: "create a CAPTURE order",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: orderBody("CAPTURE"),
+      requestId: context.requestId("order-capture-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "status")).toBe("CREATED");
+      // The link the buyer is sent to. Without it there is no flow at all,
+      // which is why it is asserted rather than merely compared.
+      expect(linkRels(exchange)).toContain("approve");
+      expect(linkRels(exchange)).toContain("self");
+    },
+    capture: (exchange, context) => {
+      context.set("captureOrderId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "replay the create with the same PayPal-Request-Id",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: orderBody("CAPTURE"),
+      // The SAME id as the create above: PayPal answers the ORIGINAL
+      // response, and answers a replayed 201 with 200 — "a successful
+      // response to an idempotent request".
+      // https://developer.paypal.com/api/rest/requests/#link-idempotency
+      requestId: context.requestId("order-capture-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("captureOrderId"));
+    },
+  },
+  {
+    name: "read the order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("captureOrderId"));
+      expect(text(exchange, "status")).toBe("CREATED");
+      expect(text(exchange, "intent")).toBe("CAPTURE");
+    },
+  },
+  {
+    name: "capture an order the buyer has not approved",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("captureOrderId")}/capture`,
+      json: {},
+    }),
+    expect: (exchange) => {
+      // The refusal every integration must handle, and the one CONTRIBUTING
+      // names as the emulator's fidelity example.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "ORDER_NOT_APPROVED",
+      );
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "create an AUTHORIZE order",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: orderBody("AUTHORIZE"),
+      requestId: context.requestId("order-authorize-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "status")).toBe("CREATED");
+      expect(text(exchange, "intent")).toBe("AUTHORIZE");
+      expect(linkRels(exchange)).toContain("approve");
+    },
+  },
+  {
+    name: "create an order with no purchase_units",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: { intent: "CAPTURE" },
+      requestId: context.requestId("order-missing-units"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // Orders v2 names a schema refusal INVALID_REQUEST (its own error
+      // reference), which is what the emulator's validator answers too.
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toContainEqual({
+        field: "/purchase_units",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "create an order with a two-letter currency code",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: "US", value: "10.00" },
+          },
+        ],
+      },
+      requestId: context.requestId("order-bad-currency"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // WHICH schema rule catches a two-letter code is the API's business —
+      // the emulator answers INVALID_STRING_LENGTH, because that is what
+      // PayPal's own published `currency_code` schema (minLength 3) implies,
+      // and INVALID_PARAMETER_SYNTAX is equally defensible. The contract an
+      // integration depends on is that the OFFENDING FIELD IS NAMED, so it
+      // can point the payer at the input to fix; the exact issue string is
+      // compared between the surfaces by the drift diff.
+      expect(
+        issues(exchange).map((detail) => detail.field ?? ""),
+        "the offending field must be named, or a client cannot show the user " +
+          "which input to fix",
+      ).toContainEqual(expect.stringContaining("currency_code"));
+    },
+  },
+  {
+    name: "read an order id PayPal never issued",
+    request: () => ({
+      method: "GET",
+      // Shaped like an order id, and deliberately not one.
+      path: "/v2/checkout/orders/1AB23456CD789012E",
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(404);
+      expect(text(exchange, "name")).toBe("RESOURCE_NOT_FOUND");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "INVALID_RESOURCE_ID",
+      );
+      expectDebugId(exchange);
+    },
+  },
+];
+
+export const ordersScenario: Scenario = {
+  name: "Orders v2",
+  steps: orderSteps,
+};
+
+// ─── Catalog, plans, subscriptions ───────────────────────────────────────────
+//
+// One scenario, because the resources depend on each other: a plan needs a
+// product, and a subscription needs an ACTIVE plan. Splitting them would mean
+// creating a second product and a second plan per run — twice the residue in
+// the sandbox account for the same coverage.
+
+const billingSteps: ScenarioStep[] = [
+  {
+    name: "create a product",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/catalogs/products",
+      json: {
+        name: context.name("product"),
+        description: "PayPal Studio sandbox contract suite",
+        type: "SERVICE",
+        category: "SOFTWARE",
+      },
+      requestId: context.requestId("product-create"),
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "name")).toBe(context.name("product"));
+    },
+    capture: (exchange, context) => {
+      // Products cannot be deleted through PayPal's API — there is no DELETE
+      // on /v1/catalogs/products/{id} — so there is no cleanup task to
+      // register. The name prefix is the handle a human has; CONTRIBUTING.md
+      // documents the residue.
+      context.set("productId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "create a product with no name",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/catalogs/products",
+      json: { type: "SERVICE" },
+      requestId: context.requestId("product-missing-name"),
+    }),
+    // The emulator answers 422 INVALID_PARAMETER_VALUE here
+    // (lib/emulator/handlers/plans.ts), PayPal a 400 with a field-attributed
+    // issue. Asserted as a refusal; the diff carries the difference.
+    expect: expectRefusal,
+  },
+  {
+    name: "create a plan",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/plans",
+      json: {
+        product_id: context.get("productId"),
+        name: context.name("plan"),
+        description: "PayPal Studio sandbox contract suite",
+        status: "ACTIVE",
+        billing_cycles: [
+          {
+            frequency: { interval_unit: "MONTH", interval_count: 1 },
+            tenure_type: "REGULAR",
+            sequence: 1,
+            total_cycles: 0,
+            pricing_scheme: {
+              fixed_price: { value: "10.00", currency_code: "USD" },
+            },
+          },
+        ],
+        payment_preferences: {
+          auto_bill_outstanding: true,
+          setup_fee_failure_action: "CONTINUE",
+          payment_failure_threshold: 3,
+        },
+      },
+      requestId: context.requestId("plan-create"),
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "product_id")).toBe(context.get("productId"));
+      expect(text(exchange, "status")).toBe("ACTIVE");
+    },
+    capture: (exchange, context) => {
+      const planId = text(exchange, "id");
+      context.set("planId", planId);
+      // A plan cannot be deleted, only deactivated — that is the whole
+      // cleanup PayPal offers, and it is enough to stop it being subscribed
+      // to again.
+      context.cleanup.push({
+        description: `deactivate plan ${planId}`,
+        request: {
+          method: "POST",
+          path: `/v1/billing/plans/${planId}/deactivate`,
+          json: {},
+        },
+      });
+    },
+  },
+  {
+    name: "create a plan with no billing_cycles",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/plans",
+      json: {
+        product_id: context.get("productId"),
+        name: context.name("bad-plan"),
+        payment_preferences: { auto_bill_outstanding: true },
+      },
+      requestId: context.requestId("plan-missing-cycles"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // The name differs by API family (Subscriptions v1 answers
+      // VALIDATION_ERROR, the emulator INVALID_REQUEST) — compared, not
+      // asserted. The field and the issue are the contract.
+      expect(issues(exchange)).toContainEqual({
+        field: "/billing_cycles",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "read the plan back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v1/billing/plans/${context.get("planId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("planId"));
+      expect(text(exchange, "status")).toBe("ACTIVE");
+      const cycles = object(exchange).billing_cycles;
+      if (!Array.isArray(cycles)) {
+        throw new Error("Expected billing_cycles[] on a plan");
+      }
+      expect(cycles.length).toBeGreaterThan(0);
+    },
+  },
+  {
+    name: "list plans",
+    request: () => ({
+      method: "GET",
+      path: "/v1/billing/plans?page_size=20&page=1",
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      const plans = listOf(exchange, "plans");
+      const ids = plans.map((plan) => (plan as { id?: unknown }).id);
+      expect(ids).toContain(context.get("planId"));
+    },
+    // Sandbox lists every plan the account has — earlier runs, the
+    // maintainer's own experiments — and the emulator lists its seeded set,
+    // so unioning key paths over the elements compares two different
+    // populations. Compare THIS run's plan, at full depth; the envelope is
+    // asserted above on both surfaces.
+    compareSubject: (body, context) =>
+      elementById(body, "plans", context.get("planId")),
+  },
+  {
+    name: "create a subscription",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/subscriptions",
+      json: {
+        plan_id: context.get("planId"),
+        subscriber: {
+          // Not a person: example.com is reserved by RFC 2606 exactly so a
+          // test address can never reach anyone.
+          email_address: `${context.name("subscriber")}@example.com`,
+          name: { given_name: "Contract", surname: "Suite" },
+        },
+      },
+      requestId: context.requestId("subscription-create"),
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "plan_id")).toBe(context.get("planId"));
+      // Creation NEVER activates a subscription: the buyer has to approve it.
+      expect(text(exchange, "status")).toBe("APPROVAL_PENDING");
+      expect(linkRels(exchange)).toContain("approve");
+    },
+    capture: (exchange, context) => {
+      const id = text(exchange, "id");
+      context.set("subscriptionId", id);
+      // PayPal only cancels a subscription that is ACTIVE or SUSPENDED, so a
+      // 422 here is the DOCUMENTED outcome for an APPROVAL_PENDING one, not a
+      // broken cleanup — it is tolerated rather than reported. The task is
+      // registered at all because an approval that happened out of band (a
+      // maintainer clicking the link) would leave an ACTIVE subscription, and
+      // then this cancels it.
+      context.cleanup.push({
+        description: `cancel subscription ${id}`,
+        request: {
+          method: "POST",
+          path: `/v1/billing/subscriptions/${id}/cancel`,
+          json: { reason: "PayPal Studio contract suite cleanup" },
+        },
+        tolerate: [422],
+      });
+    },
+  },
+  {
+    name: "read the subscription back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("subscriptionId"));
+      expect(text(exchange, "status")).toBe("APPROVAL_PENDING");
+    },
+  },
+  {
+    name: "create a subscription with no plan_id",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/subscriptions",
+      json: { subscriber: { email_address: "nobody@example.com" } },
+      requestId: context.requestId("subscription-missing-plan"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(issues(exchange)).toContainEqual({
+        field: "/plan_id",
+        issue: "MISSING_REQUIRED_PARAMETER",
+      });
+    },
+  },
+  {
+    name: "deactivate the plan",
+    request: (context) => ({
+      method: "POST",
+      path: `/v1/billing/plans/${context.get("planId")}/deactivate`,
+      json: {},
+    }),
+    expect: (exchange) => {
+      // 204, and no body — PayPal's answer to every plan status action.
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "activate the plan again",
+    request: (context) => ({
+      method: "POST",
+      path: `/v1/billing/plans/${context.get("planId")}/activate`,
+      json: {},
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+];
+
+export const billingScenario: Scenario = {
+  name: "Catalog products, billing plans and subscriptions",
+  steps: billingSteps,
+};
+
+// ─── Webhooks ────────────────────────────────────────────────────────────────
+
+/**
+ * A public https endpoint PayPal will accept and nothing will ever be
+ * delivered to. `example.com` is reserved (RFC 2606); the run id makes the
+ * registration identifiable in the sandbox account's webhook list.
+ */
+function webhookUrl(runId: string): string {
+  return `https://example.com/studio-contract/${runId}`;
+}
+
+const webhookSteps: ScenarioStep[] = [
+  {
+    name: "register a webhook endpoint",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/notifications/webhooks",
+      json: {
+        url: webhookUrl(context.runId),
+        event_types: [
+          { name: WEBHOOK_EVENTS.CAPTURE_COMPLETED },
+          { name: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED },
+        ],
+      },
+      requestId: context.requestId("webhook-create"),
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "id")).not.toBe("");
+      expect(text(exchange, "url")).toBe(webhookUrl(context.runId));
+      const types = object(exchange).event_types;
+      if (!Array.isArray(types)) {
+        throw new Error("Expected event_types[] on a webhook endpoint");
+      }
+      expect(types.map((type) => (type as { name?: unknown }).name)).toContain(
+        WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      );
+    },
+    capture: (exchange, context) => {
+      const id = text(exchange, "id");
+      context.set("webhookId", id);
+      // PayPal allows ten endpoints per app, so this one MUST come back off:
+      // a suite that leaked one per run would lock the app out on the
+      // eleventh.
+      context.cleanup.push({
+        description: `delete webhook endpoint ${id}`,
+        request: { method: "DELETE", path: `/v1/notifications/webhooks/${id}` },
+      });
+    },
+  },
+  {
+    name: "list webhook endpoints",
+    request: () => ({ method: "GET", path: "/v1/notifications/webhooks" }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      const webhooks = listOf(exchange, "webhooks");
+      expect(webhooks.map((hook) => (hook as { id?: unknown }).id)).toContain(
+        context.get("webhookId"),
+      );
+    },
+    // Same reason as "list plans": the account's other endpoints are not
+    // this suite's business. Compare the one this run registered.
+    compareSubject: (body, context) =>
+      elementById(body, "webhooks", context.get("webhookId")),
+  },
+  {
+    name: "read one webhook endpoint",
+    sandboxOnly:
+      "the emulator serves no GET for a single endpoint — buildWebhookEndpoint " +
+      "in lib/emulator/wire.ts documents the omission, and the router has no " +
+      "such route",
+    request: (context) => ({
+      method: "GET",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("webhookId"));
+    },
+  },
+  {
+    name: "change the endpoint's url",
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+      json: [
+        {
+          op: "replace",
+          path: "/url",
+          value: `${webhookUrl(context.runId)}/patched`,
+        },
+      ],
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "url")).toBe(
+        `${webhookUrl(context.runId)}/patched`,
+      );
+      // The id must survive a patch: every stored delivery and every
+      // verify-webhook-signature call names it.
+      expect(text(exchange, "id")).toBe(context.get("webhookId"));
+    },
+  },
+  {
+    name: "list the event types PayPal can send",
+    sandboxOnly:
+      "the emulator publishes no event-type catalogue endpoint; Studio's own " +
+      "list is the checked-in one in types/index.ts (WEBHOOK_EVENTS), audited " +
+      "against PayPal's published names by tests/unit/coverage-catalogue.test.ts",
+    request: () => ({
+      method: "GET",
+      path: "/v1/notifications/webhooks-event-types",
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      const types = object(exchange).event_types;
+      if (!Array.isArray(types)) {
+        throw new Error("Expected event_types[] from the catalogue");
+      }
+      expect(types.map((type) => (type as { name?: unknown }).name)).toContain(
+        WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      );
+    },
+  },
+  {
+    name: "ask PayPal to simulate an event",
+    sandboxOnly:
+      "simulate-event is PayPal's own delivery simulator; offline Studio " +
+      "fires its own signed deliveries instead (lib/emulator/events.ts), so " +
+      "there is nothing to compare",
+    request: async (context) => {
+      // Deferred import: lib/paypal-api resolves Studio's environment at
+      // module load, and the contract suite sets its temp data dir first.
+      // The builder is reused rather than copied so the request this suite
+      // contracts is byte-for-byte the one Studio's Test Lab sends.
+      const { simulateEventBody } = await import("@/lib/paypal-api");
+      return {
+        method: "POST",
+        path: "/v1/notifications/simulate-event",
+        json: simulateEventBody(
+          context.get("webhookId"),
+          WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+        ),
+      };
+    },
+    expect: (exchange) => {
+      // PayPal accepts the simulation and delivers asynchronously.
+      expect([200, 202]).toContain(exchange.status);
+      expect(text(exchange, "event_type")).toBe(
+        WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      );
+    },
+  },
+  {
+    name: "verify a signature that was never valid",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/notifications/verify-webhook-signature",
+      json: {
+        auth_algo: "SHA256withRSA",
+        cert_url:
+          "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42-fca2a594-1d93a270",
+        transmission_id: `${context.runId}-00000000-0000-0000-0000-000000000000`,
+        transmission_sig: "bm90LWEtc2lnbmF0dXJl",
+        transmission_time: "2026-01-01T00:00:00Z",
+        webhook_id: context.get("webhookId"),
+        webhook_event: {
+          id: `WH-${context.runId}`,
+          event_type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+          resource_type: "capture",
+          resource: { id: "0WY12345AB678901C", status: "COMPLETED" },
+        },
+      },
+    }),
+    expect: (exchange) => {
+      // The only answer that is safe: a fabricated signature must never
+      // verify. FAILURE is final at PayPal, and the emulator says so too.
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "verification_status")).toBe("FAILURE");
+    },
+  },
+  {
+    name: "delete the webhook endpoint",
+    request: (context) => ({
+      method: "DELETE",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(204);
+      expect(exchange.body).toBeNull();
+    },
+  },
+  {
+    name: "delete the webhook endpoint again",
+    request: (context) => ({
+      method: "DELETE",
+      path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
+    }),
+    expect: (exchange) => {
+      // The 404 an integration's retry hits after a successful delete.
+      expect(exchange.status).toBe(404);
+      expect(text(exchange, "name")).toBe("RESOURCE_NOT_FOUND");
+    },
+  },
+];
+
+export const webhookScenario: Scenario = {
+  name: "Webhooks v1",
+  steps: webhookSteps,
+};
+
+/** Every scenario, in the order a run executes them. */
+export const CONTRACT_SCENARIOS: readonly Scenario[] = [
+  oauthScenario,
+  ordersScenario,
+  billingScenario,
+  webhookScenario,
+];

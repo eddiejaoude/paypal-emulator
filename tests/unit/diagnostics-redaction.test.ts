@@ -21,6 +21,9 @@ import type { SyncRun } from "@/lib/sync-store";
 import type { HealthCheck } from "@/types";
 import type { PaymentTransaction, Subscriber } from "@/types";
 import { at } from "../support/at";
+// A static import, unlike every other module here: lib/scrub is a pure leaf
+// with no data-dir or environment dependency, so it needs no deferral.
+import { REDACTED, scrub } from "@/lib/scrub";
 
 tempDataDir("diagnostics", { environment: "offline" });
 const CLIENT_SECRET = "EOssrtBQ7SUPERSECRETclientsecretvalue0001xyz";
@@ -309,23 +312,20 @@ function healthCheck(detail: string): HealthCheck {
 }
 
 describe("scrub", () => {
-  it("removes credentials from a URL's authority", async () => {
-    const { scrub, REDACTED } = await import("@/lib/diagnostics");
+  it("removes credentials from a URL's authority", () => {
     expect(scrub(`https://user:${CLIENT_SECRET}@api.example.com/v1`)).toBe(
       `https://${REDACTED}@api.example.com/v1`,
     );
   });
 
-  it("removes an auth scheme along with its token", async () => {
-    const { scrub } = await import("@/lib/diagnostics");
+  it("removes an auth scheme along with its token", () => {
     const out = scrub(`sent Authorization: Bearer ${BEARER} to PayPal`);
     expect(out).not.toContain(BEARER);
     expect(out).not.toContain("Bearer");
     expect(out).toContain("to PayPal");
   });
 
-  it("removes a named credential together with its key", async () => {
-    const { scrub } = await import("@/lib/diagnostics");
+  it("removes a named credential together with its key", () => {
     for (const text of [
       `client_secret=${CLIENT_SECRET}`,
       `"access_token": "${BEARER}"`,
@@ -338,16 +338,14 @@ describe("scrub", () => {
     }
   });
 
-  it("removes emails and card numbers wherever they appear", async () => {
-    const { scrub } = await import("@/lib/diagnostics");
+  it("removes emails and card numbers wherever they appear", () => {
     const out = scrub(`refund for ${PAYER_EMAIL} on card 4111 1111 1111 1111`);
     expect(out).not.toContain("@email.com");
     expect(out).not.toContain("4111");
     expect(out).toContain("refund for");
   });
 
-  it("leaves the identifiers the bundle exists to show", async () => {
-    const { scrub } = await import("@/lib/diagnostics");
+  it("leaves the identifiers the bundle exists to show", () => {
     const text =
       "ORD-8H21C · debug_id d1e2b3u4g5i6 · " +
       "5e2f9c1a-3b4d-4e5f-8a9b-0c1d2e3f4a5b · 2026-08-01T00:00:00.000Z";

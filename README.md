@@ -406,15 +406,33 @@ Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs) �
 ## Testing
 
 ```bash
-npm test           # full Playwright e2e suite
-npm run test:ui    # interactive Playwright UI mode
-npm run test:unit  # vitest unit + component projects (status mappings, currency-safe aggregates)
-npm run check:docs # documentation drift: env table, links, routes, anchors, placeholders
+npm test              # full Playwright e2e suite
+npm run test:ui       # interactive Playwright UI mode
+npm run test:unit     # vitest unit + component projects (status mappings, currency-safe aggregates)
+npm run check:docs    # documentation drift: env table, links, routes, anchors, placeholders
+npm run test:contract # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 ```
 
 The e2e suite runs Studio in **offline mode** against a throwaway database (`.studio-e2e/`) on its own port (3999) — it never touches your real `.studio/` data, never reads your credentials, and never calls PayPal. It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, and the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call). Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
 
 The gates `.github/workflows/ci.yml` defines — formatting, lint, typecheck, unit tests, build, a production dependency audit, and the e2e suite — are the ones to run before a PR. GitHub Actions is currently **disabled for this repository**, so they run locally (`CONTRIBUTING.md` lists the commands in order) rather than on a runner.
+
+### Emulator drift — the sandbox contract suite
+
+The emulator's promise is "answer like PayPal", and the only way to keep that
+honest is to ask PayPal. `npm run test:contract` runs one set of contracts —
+token exchange, order create for both intents, idempotent replay, the
+validation errors, products, plans, subscription create, webhook endpoint CRUD,
+`simulate-event`, signature verification and the representative 401/404/422 —
+against **PayPal's sandbox** and against the emulator, then fails with a diff
+naming the field that differs.
+
+It is **opt-in**: sandbox only (a live host is refused before any request is
+made), no schedule, never part of `npm test` or `npm run test:unit`, and it
+skips with setup instructions when no credentials are configured. Its emulator
+half runs on every change inside the ordinary unit suite. Setup, cost/safety
+and what a run leaves in the sandbox account:
+[CONTRIBUTING.md → PayPal sandbox contract suite](./CONTRIBUTING.md#paypal-sandbox-contract-suite).
 
 ---
 
