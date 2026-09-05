@@ -631,6 +631,22 @@ const billingSteps: ScenarioStep[] = [
         tolerate: [422],
       });
     },
+    // The one link sandbox offers that the emulator does not: `edit PATCH`.
+    // Emitting it would advertise `PATCH /v1/billing/subscriptions/{id}`,
+    // which the emulator does not route — and a link to a 404 is the drift
+    // the link rule in tests/unit/emulator-wire.test.ts exists to stop, so
+    // the honest answer is to record the difference until the route exists.
+    // Serving it is #220; when that lands, delete this entry.
+    knownDrift: [
+      {
+        field: "links",
+        note:
+          "sandbox offers `edit PATCH` on a subscription; the emulator " +
+          "serves no PATCH /v1/billing/subscriptions/{id} and will not " +
+          "advertise a route it would answer 404 to. Tracked as #220 — " +
+          "remove this entry with that route.",
+      },
+    ],
   },
   {
     name: "read the subscription back",
@@ -643,6 +659,17 @@ const billingSteps: ScenarioStep[] = [
       expect(text(exchange, "id")).toBe(context.get("subscriptionId"));
       expect(text(exchange, "status")).toBe("APPROVAL_PENDING");
     },
+    // Same missing `edit PATCH` link as the create above — see #220.
+    knownDrift: [
+      {
+        field: "links",
+        note:
+          "sandbox offers `edit PATCH` on a subscription; the emulator " +
+          "serves no PATCH /v1/billing/subscriptions/{id} and will not " +
+          "advertise a route it would answer 404 to. Tracked as #220 — " +
+          "remove this entry with that route.",
+      },
+    ],
   },
   {
     name: "create a subscription with no plan_id",
