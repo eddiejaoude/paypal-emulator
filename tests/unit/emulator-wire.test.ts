@@ -478,11 +478,16 @@ describe("buildSubscription", () => {
     // The one exception is APPROVAL_PENDING, which offers the approve link and
     // NO action: PayPal refuses every lifecycle call until the buyer has
     // approved, so the link set says so (issue #218, run two).
+    //
+    // `edit` is not a lifecycle action and is not derived from the table —
+    // sandbox advertises the PATCH on every subscription, pending included
+    // (issue #220).
     for (const status of SUBSCRIPTION_STATUSES) {
       const pending = status === "APPROVAL_PENDING";
       const expected = [
         "self",
         ...(pending ? ["approve"] : []),
+        "edit",
         ...(pending
           ? []
           : (["suspend", "activate", "cancel"] as const).filter((action) =>
@@ -528,7 +533,7 @@ describe("buildSubscription", () => {
       createTime: NOW,
     });
     expect(odd.status).toBe("SOMETHING_NEW");
-    expect(rels(odd)).toEqual(["self"]);
+    expect(rels(odd)).toEqual(["self", "edit"]);
   });
 });
 

@@ -163,6 +163,19 @@
           }
         ],
         "requestBody": null
+      },
+      "patch": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null
       }
     },
     "/v1/billing/subscriptions/{id}/revise": {

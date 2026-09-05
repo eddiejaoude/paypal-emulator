@@ -1363,6 +1363,15 @@ export function buildSubscription(
       selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
     );
   }
+  // `edit` is offered on every subscription, approved or not: sandbox
+  // advertises `PATCH /v1/billing/subscriptions/{id}` on the create 201 and
+  // on the read, before approval as well as after (issue #220), even though
+  // the endpoint's own documentation restricts the call to ACTIVE and
+  // SUSPENDED. So it cannot be derived from a status table the way the
+  // lifecycle links below are — and it does not have to be: the link names a
+  // route the emulator routes, and a subscription that may not be patched
+  // yet is refused with 422, never the 404 the link rule exists to prevent.
+  links.push(selfLink(href, "edit", "PATCH"));
   // Before approval PayPal offers no lifecycle action at all — not even the
   // `cancel` its own status table allows, because it refuses that call while
   // approval is pending. The link set is the truthful one.

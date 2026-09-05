@@ -159,8 +159,9 @@ describe("POST /v1/billing/subscriptions", () => {
     // PayPal's link set follows the lifecycle, and before approval it offers
     // no lifecycle ACTION at all — not even the `cancel` its own status table
     // allows, because it refuses that call while approval is pending (issue
-    // #218, run two).
-    expect(links.map((l) => l.rel)).toEqual(["self", "approve"]);
+    // #218, run two). `edit` is there from the create, as sandbox has it
+    // (issue #220): the PATCH below is the route it names.
+    expect(links.map((l) => l.rel)).toEqual(["self", "approve", "edit"]);
     // The documented fields a poller reads. `status_update_time` is on the
     // create and absent from the read of a pending subscription — PayPal's
     // inconsistency, mirrored.
@@ -876,6 +877,50 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
       (await patch("I-GHOST", [{ op: "add", path: "/custom_id", value: "Z" }]))
         .status,
     ).toBe(404);
+  });
+
+  it("answers the `edit` link the create response advertises", async () => {
+    // A link is only honest if following it works (issue #220): take the
+    // href off the create body, split it the way the /api/mock route does,
+    // and dispatch THAT rather than a path this test spelled out itself.
+    const created = await call("POST", ["v1", "billing", "subscriptions"], {
+      plan_id: await createPlan({}, "29.00"),
+      subscriber: { email_address: "edit-link@example.com" },
+    });
+    expect(created.status).toBe(201);
+    const id = String(body(created).id);
+    const edit = (
+      body(created).links as Array<{
+        href: string;
+        rel: string;
+        method: string;
+      }>
+    ).find((link) => link.rel === "edit");
+    expect(edit?.method).toBe("PATCH");
+
+    const path = new URL(edit!.href).pathname;
+    const segments = path
+      .slice(path.indexOf("/v1/"))
+      .split("/")
+      .filter(Boolean);
+    expect(segments).toEqual(["v1", "billing", "subscriptions", id]);
+
+    // While approval is pending the route refuses with 422 — the status
+    // guard — never the 404 that would make the link a lie.
+    const pending = await call("PATCH", segments, [
+      { op: "replace", path: "/quantity", value: "2" },
+    ] as unknown as Record<string, unknown>);
+    expect(pending.status).toBe(422);
+    expect(issue(pending)).toBe("SUBSCRIPTION_STATUS_INVALID");
+
+    expect((await approve(id)).status).toBe(200);
+    const patched = await call("PATCH", segments, [
+      { op: "replace", path: "/quantity", value: "2" },
+    ] as unknown as Record<string, unknown>);
+    expect(patched.status).toBe(204);
+    expect(
+      body(await call("GET", ["v1", "billing", "subscriptions", id])).quantity,
+    ).toBe("2");
   });
 });
 
