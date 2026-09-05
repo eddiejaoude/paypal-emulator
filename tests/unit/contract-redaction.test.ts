@@ -24,6 +24,14 @@ const CLIENT_SECRET = "ELtVxCONTRACTSUITEsecret0000000000000000000000000000";
 const CARD = "4111111111111111";
 const PAYER_EMAIL = "jane.doe@buyer.example.com";
 const PAYER_PHONE = "+44 7700 900123";
+/**
+ * The MERCHANT's own number, in the shape `GET /v1/billing/plans` carries it.
+ * Ten bare digits: too short for the card-number rule to catch by shape, and
+ * `business_phone` is not the word `phone`, which is how the first
+ * credentialed contract run printed one (issue #218). Only a by-key gate
+ * stops it, so this is the sentinel that proves there is one.
+ */
+const MERCHANT_PHONE = "2079460958";
 
 describe("redactBody", () => {
   it("masks the OAuth token response by allow-list", () => {
@@ -65,6 +73,7 @@ describe("redactBody", () => {
       CARD,
       CLIENT_SECRET,
       PAYER_EMAIL,
+      PAYER_PHONE,
       "221B Baker Street",
       "737",
     ]) {
@@ -73,6 +82,32 @@ describe("redactBody", () => {
     // The identifiers the diff exists to show are untouched.
     expect(printed).toContain("1AB23456CD789012E");
     expect(printed).toContain("CREATED");
+  });
+
+  it("masks the merchant phone a plan list element carries", () => {
+    // The body that leaked in the first credentialed run of the contract
+    // suite (issue #218, "list plans"): PayPal decorates each element of
+    // `GET /v1/billing/plans` with the ACCOUNT's own payee block.
+    const printed = redactBody("/v1/billing/plans", {
+      id: "P-9M213850WN600325GNKN5RSQ",
+      status: "ACTIVE",
+      payee: {
+        merchant_id: "2J6QB8YJQSJRJ",
+        display_data: {
+          business_email: "merchant@business.example.com",
+          business_phone: {
+            country_code: "44",
+            national_number: MERCHANT_PHONE,
+          },
+        },
+      },
+    });
+
+    expect(printed, `leaked ${MERCHANT_PHONE}`).not.toContain(MERCHANT_PHONE);
+    expect(printed).not.toContain("merchant@business.example.com");
+    // The plan is still identifiable — the point of printing the body at all.
+    expect(printed).toContain("P-9M213850WN600325GNKN5RSQ");
+    expect(printed).toContain("ACTIVE");
   });
 
   it("survives a body PayPal sent as text rather than JSON", () => {

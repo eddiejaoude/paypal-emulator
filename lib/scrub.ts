@@ -43,9 +43,15 @@ const AUTH_SCHEME = /\b(?:bearer|basic|digest)[ \t]+[\w.~+/=-]+/gi;
  * payer identity fields PayPal's payloads use. The KEY is replaced along with
  * the value — leaving `client_secret=[redacted]` behind tells a reader exactly
  * what to go looking for elsewhere.
+ *
+ * `phone` does NOT cover `business_phone` or `national_number`: `_` is a word
+ * character, so `\bphone\b` never matches inside `business_phone`, and PayPal
+ * spells the digits `national_number`. Both are named here for the reason
+ * every other key is — this gate also runs over text that never went through
+ * lib/redact.ts, where the same two keys are masked by key (issue #218).
  */
 const SECRET_PAIR =
-  /["']?\b(?:client[_-]?secret|client[_-]?id|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|auth[_-]?token|authorization|cookie|set-cookie|secret|token|password|passwd|pwd|security[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number|pan|address|address[_-]?line[_-]?\d|line[12]|postal[_-]?code|admin[_-]?area[_-]?\d|phone|phone[_-]?number|given[_-]?name|surname|full[_-]?name)\b["']?[ \t]*[=:][ \t]*(?:"[^"]*"|'[^']*'|[^\s&;,"'}\])]+)/gi;
+  /["']?\b(?:client[_-]?secret|client[_-]?id|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|auth[_-]?token|authorization|cookie|set-cookie|secret|token|password|passwd|pwd|security[_-]?code|cvv|cvc|card[_-]?number|account[_-]?number|pan|address|address[_-]?line[_-]?\d|line[12]|postal[_-]?code|admin[_-]?area[_-]?\d|phone|phone[_-]?number|business[_-]?phone|national[_-]?number|given[_-]?name|surname|full[_-]?name)\b["']?[ \t]*[=:][ \t]*(?:"[^"]*"|'[^']*'|[^\s&;,"'}\])]+)/gi;
 
 /** Any address that identifies a person. Never useful for debugging Studio. */
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
