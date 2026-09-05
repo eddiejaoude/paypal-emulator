@@ -21,6 +21,7 @@
  * and only appear in the printed context.
  */
 
+import { expect } from "vitest";
 import type { ContractExchange, Surface } from "./exchange";
 import { redactBody, redactValue } from "./redact";
 
@@ -315,6 +316,75 @@ export function formatDrift(
     "  on the step in tests/contract/support/scenarios.ts, with the reason.",
   );
   return lines.join("\n");
+}
+
+/**
+ * What a green run RECORDS: every declared difference, with the values.
+ *
+ * Printing the field names alone was the bug this exists to fix (#228): a
+ * `knownDrift` entry is chosen over a code comment precisely because a RUN
+ * can carry a datum a comment cannot, and the entry that motivated it is
+ * waiting for one — sandbox's own `field=… issue=INVALID_CAPTURE_AMOUNT`
+ * pair, which the emulator cannot emit without inventing a field. An entry
+ * that records "error.details differ" and drops what they are is the comment
+ * with extra steps.
+ *
+ * Deliberately not `formatDrift`: that message is a FAILURE, down to its
+ * "Fix the emulator" footer and both normalised bodies, and a green run has
+ * nothing to fix. This is a note in the log, the values included.
+ */
+export function formatKnownDrift(
+  step: string,
+  entries: readonly DriftEntry[],
+): string {
+  const lines = [`\n${step}: known emulator difference(s):`];
+  for (const entry of entries) {
+    lines.push(`  ${entry.field}`);
+    lines.push(`    sandbox : ${entry.sandbox}`);
+    lines.push(`    emulator: ${entry.emulator}`);
+    if (entry.note) lines.push(`    note    : ${entry.note}`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Fail on any difference the step has not accounted for — and on any it
+ * accounts for that no longer happens. Otherwise record what still differs.
+ *
+ * Both failure directions matter. An undeclared difference is emulator drift;
+ * a declared difference that has stopped occurring is a stale comment telling
+ * the next reader the surfaces still disagree when they no longer do.
+ *
+ * It lives here rather than in the runner so it can be driven directly by
+ * tests/unit/contract-drift.test.ts: the credentialed run cannot be executed
+ * on demand, so the only way to know this prints what it promises is to call
+ * it with a synthetic pair and read the warning. `known` is passed rather
+ * than the step, because a support module that imported `ScenarioStep` would
+ * close an import cycle through ./scenario.
+ */
+export function assertNoDrift(
+  step: string,
+  known: readonly KnownDrift[],
+  sandboxExchange: ContractExchange,
+  emulatorExchange: ContractExchange,
+): void {
+  const entries = driftEntries(sandboxExchange, emulatorExchange, known);
+
+  if (entries.some((entry) => !entry.known)) {
+    expect.fail(formatDrift(step, sandboxExchange, emulatorExchange, entries));
+  }
+
+  const stale = staleKnownDrift(entries, known);
+  if (stale.length > 0) {
+    expect.fail(
+      `${step}: the surfaces now AGREE on ${stale.join(", ")}, but the step ` +
+        `still declares a knownDrift entry for it. Delete that entry from ` +
+        `tests/contract/support/scenarios.ts — a recorded difference that no ` +
+        `longer happens tells the next reader the emulator is still wrong.`,
+    );
+  }
+
+  if (entries.length > 0) console.warn(formatKnownDrift(step, entries));
 }
 
 function redactedBody(label: Surface, exchange: ContractExchange): string {

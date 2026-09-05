@@ -234,6 +234,39 @@ describe("the invoice lifecycle", () => {
     expect((await store.getInvoiceById(id))?.paidAmount).toBe(0);
   });
 
+  // The payment amount is the one OPTIONAL money value in the emulator —
+  // omitted means "the whole balance is paid", which PayPal documents — so
+  // the two ends of that rule are pinned together. The blank moved with #228:
+  // it used to fall through a blank-skipping `matches` to `Number("") === 0`
+  // and answer a business 422 INVALID_PAYMENT_AMOUNT; a present value that is
+  // not a money value is a 400 now, before the invoice is ever consulted.
+  it("takes an omitted amount as the whole balance, and refuses a blank one", async () => {
+    const id = await draft();
+    await call("POST", ["v2", "invoicing", "invoices", id, "send"]);
+
+    const blank = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      { method: "CASH", amount: { value: "" } },
+    );
+    expect(blank.status).toBe(400);
+    expect(body(blank).details).toMatchObject([
+      { field: "/amount/value", issue: "INVALID_PARAMETER_SYNTAX" },
+    ]);
+    // Refused before the invoice was touched.
+    expect((await store.getInvoiceById(id))?.paidAmount).toBe(0);
+
+    const whole = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      { method: "CASH" },
+    );
+    expect(whole.status).toBe(200);
+    const row = await store.getInvoiceById(id);
+    expect(row?.status).toBe("PAID");
+    expect(row?.paidAmount).toBe(480);
+  });
+
   it("refuses to pay or cancel a draft, and to send a sent invoice", async () => {
     const id = await draft();
 

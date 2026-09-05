@@ -40,11 +40,12 @@ import {
 import { getMockPublicUrl } from "@/lib/env";
 import {
   AMOUNT_VALUE,
-  CURRENCY_CODE,
-  matches,
+  currencyCode,
+  moneyValue,
   oneOf,
   required,
   requiredList,
+  SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
@@ -170,27 +171,18 @@ function payoutItemDetails(
       item.receiver,
       "Every payout item needs a receiver — who the money goes to.",
     ),
-    required(
-      `${at}/amount/value`,
-      amount.value,
-      "Every payout item needs an amount.",
-    ),
-    matches(
+    moneyValue(
       `${at}/amount/value`,
       amount.value,
       AMOUNT_VALUE,
-      'The value must be a numeric string with at most two decimal places, e.g. "25.00".',
+      'The payout amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
-    required(
+    currencyCode(
       `${at}/amount/currency`,
       amount.currency,
-      "The three-character ISO-4217 currency code is required on every item.",
-    ),
-    matches(
-      `${at}/amount/currency`,
-      amount.currency,
-      CURRENCY_CODE,
-      'The currency code must be three upper-case letters, e.g. "USD".',
+      'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
     oneOf(
       `${at}/recipient_type`,

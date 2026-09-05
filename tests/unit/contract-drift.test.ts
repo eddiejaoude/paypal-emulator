@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  assertNoDrift,
   driftEntries,
   formatDrift,
   normaliseExchange,
@@ -385,5 +386,87 @@ describe("extractDebugId", () => {
   it("is null when neither carries one, rather than a fake id", () => {
     expect(extractDebugId(new Headers(), { status: "CREATED" })).toBeNull();
     expect(extractDebugId({}, null)).toBeNull();
+  });
+});
+
+/**
+ * What a GREEN credentialed run leaves behind.
+ *
+ * This is the half of the suite that cannot be checked by running it: a
+ * credentialed run needs credentials, and the interesting case is the one
+ * where nothing fails, so nobody reads its output looking for a bug. The
+ * `knownDrift` entry on the capture endpoint's negative-amount step exists to
+ * collect one datum — sandbox's own `field` for INVALID_CAPTURE_AMOUNT, which
+ * the emulator cannot invent — and a reporter that printed only the field
+ * NAMES would drop it while looking like it worked (#228 review).
+ */
+describe("assertNoDrift", () => {
+  /** The measured capture-endpoint pair: sandbox sends one detail more. */
+  const CAPTURE_AMOUNT: KnownDrift[] = [
+    { field: "error.details", note: "Waiting for sandbox's own field." },
+  ];
+  const sandboxAnswer = exchange("sandbox", 400, {
+    name: "VALIDATION_ERROR",
+    message: "…",
+    details: [
+      { field: "/amount/value", issue: "INVALID_PARAMETER_VALUE" },
+      { field: "/amount", issue: "INVALID_CAPTURE_AMOUNT" },
+    ],
+  });
+  const emulatorAnswer = exchange("emulator", 400, {
+    name: "VALIDATION_ERROR",
+    message: "…",
+    details: [{ field: "/amount/value", issue: "INVALID_PARAMETER_VALUE" }],
+  });
+
+  function record(
+    known: KnownDrift[],
+    sandboxSide = sandboxAnswer,
+    emulatorSide = emulatorAnswer,
+  ): string[] {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      assertNoDrift("Billing → capture", known, sandboxSide, emulatorSide);
+    } finally {
+      console.warn = original;
+    }
+    return warnings;
+  }
+
+  it("prints the VALUES of a known difference, not just the field name", () => {
+    const [warning] = record(CAPTURE_AMOUNT);
+    expect(warning).toBeDefined();
+    expect(warning).toContain("Billing → capture");
+    expect(warning).toContain("error.details");
+    // The datum the entry exists to collect, from sandbox's side of the pair.
+    expect(warning).toContain("INVALID_CAPTURE_AMOUNT");
+    expect(warning).toContain("field=/amount issue=INVALID_CAPTURE_AMOUNT");
+    // And which surface it came from, or it cannot be acted on.
+    expect(warning).toContain("sandbox");
+    expect(warning).toContain("emulator");
+    expect(warning).toContain("Waiting for sandbox's own field.");
+  });
+
+  it("says nothing when the surfaces agree", () => {
+    expect(record([], emulatorAnswer, emulatorAnswer)).toEqual([]);
+  });
+
+  it("fails on an undeclared difference, with the full diff", () => {
+    expect(() => record([])).toThrow(/Emulator drift/);
+    expect(() => record([])).toThrow(/INVALID_CAPTURE_AMOUNT/);
+  });
+
+  it("fails on a declared difference that no longer happens", () => {
+    expect(() =>
+      record(
+        [{ field: "links", note: "long since fixed" }],
+        emulatorAnswer,
+        emulatorAnswer,
+      ),
+    ).toThrow(/now AGREE on links/);
   });
 });

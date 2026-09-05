@@ -17,15 +17,19 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_OPERATIONS,
+  FAMILY_ISSUES,
   GATED_SPECS,
   VENDORED_SPECS,
   findOperation,
   specValidationFailure,
   specViolations,
 } from "@/lib/emulator/openapi";
-import { bodyViolations } from "@/lib/emulator/openapi/schema";
+import { bodyViolations, DOMAIN_KEYS } from "@/lib/emulator/openapi/schema";
 import type { Schema } from "@/lib/emulator/openapi/schema";
-import type { ValidationDetail } from "@/lib/emulator/validate";
+import {
+  SHAPE_NAMED_ISSUES,
+  type ValidationDetail,
+} from "@/lib/emulator/validate";
 import {
   SAMPLE_EVENTS,
   SAMPLE_PLANS,
@@ -459,6 +463,17 @@ describe("Orders v2", () => {
   });
 
   it("holds a currency code to three characters, and addresses the unit by reference_id", () => {
+    // Orders v2 names the SHAPE that caught the value, and this is the one
+    // row in the emulator that is measured against real sandbox rather than
+    // inferred: the contract suite's `create an order with a two-letter
+    // currency code` step compares the `field`+`issue` set exactly, carries
+    // no `knownDrift`, and passed 31/31 on PR #219's credentialed runs with
+    // the emulator answering INVALID_STRING_LENGTH.
+    //
+    // Subscriptions v1 answers INVALID_PARAMETER_VALUE for the same mistake
+    // (#228). Two families, two validators, two vocabularies — which is why
+    // the names are scoped per slice in lib/emulator/openapi/index.ts and not
+    // per type.
     expect(
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
@@ -555,6 +570,10 @@ describe("Payments v2", () => {
         description: "A required field or parameter is missing.",
       },
     ]);
+    // Payments v2 has not been probed on this axis, so it keeps the name
+    // the schema's own `pattern` implies. The domain vocabulary is scoped to
+    // the family that was measured (#228 = Subscriptions v1), and Orders v2 —
+    // the only other family with a measurement — answers the shape too.
     expect(
       violations("POST", path, {
         amount: { currency_code: "USD", value: "ten dollars" },
@@ -745,50 +764,68 @@ describe("Subscriptions v1", () => {
       capture_type: "OUTSTANDING_BALANCE",
       amount: { currency_code: "USD", value: "29.00" },
     };
-    // OUTSTANDING_BALANCE is the only capture type the document defines.
+    // OUTSTANDING_BALANCE is the only capture type the document defines, and
+    // INVALID_CAPTURE_TYPE is what sandbox calls anything else (#228,
+    // measured for `""`; every other non-member of the same field takes the
+    // same name, because the name belongs to the FIELD and not to the input
+    // that broke it).
     expect(
       violations("POST", capture, {
         ...charge,
         capture_type: "EVERYTHING",
       }).map((d) => [d.field, d.issue, d.value]),
-    ).toEqual([["/capture_type", "INVALID_PARAMETER_VALUE", "EVERYTHING"]]);
-    // `note` is minLength 1, maxLength 128 — a rule the hand-written
-    // `required` answered with MISSING_REQUIRED_PARAMETER for a blank note
-    // and did not answer at all for an over-long one.
+    ).toEqual([["/capture_type", "INVALID_CAPTURE_TYPE", "EVERYTHING"]]);
+    // `note` is minLength 1, maxLength 128. Over-length is MEASURED:
+    // sandbox answers INVALID_STRING_MAX_LENGTH, not the
+    // INVALID_STRING_LENGTH PayPal's published refund example shows.
+    expect(
+      violations("POST", capture, { ...charge, note: "x".repeat(129) }).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/note", "INVALID_STRING_MAX_LENGTH"]]);
+    // Under-length is NOT measured, and is a recorded divergence rather than
+    // a verified pin: sandbox's pre-lookup layer let `note: ""` through to
+    // resource lookup entirely, so it never named a too-short string here.
+    // The emulator holds the published `minLength: 1` and the name that
+    // document's own example carries; tests/contract/support/scenarios.ts
+    // records why, and what would settle it.
     expect(
       violations("POST", capture, { ...charge, note: "" }).map((d) => [
         d.field,
         d.issue,
       ]),
     ).toEqual([["/note", "INVALID_STRING_LENGTH"]]);
-    expect(
-      violations("POST", capture, { ...charge, note: "x".repeat(129) }).map(
-        (d) => [d.field, d.issue],
-      ),
-    ).toEqual([["/note", "INVALID_STRING_LENGTH"]]);
     expect(violations("POST", capture, charge)).toEqual([]);
 
-    // Present-but-blank, one row per value the hand-written `required`
-    // used to call MISSING and the document calls something else. Each is
-    // the document's own answer, and each is a decision rather than an
-    // accident, so each is pinned:
+    // Present-but-blank, one row per input the sandbox probe sent (#228).
+    // The first three now answer what sandbox answered; the two `amount`
+    // rows are the recorded divergences:
     //
-    //   `capture_type: ""`   the enum rejects it — the field IS there
-    //   `value: ""`, `"   "` `money.value` needs digits
-    //   `amount: ""`         a string where an object belongs
-    //   `note: "   "`        three characters, `^.*$`: the document TAKES
-    //                       it, so the capture goes through. That is the
-    //                       one move that loosens the emulator, and the
-    //                       looser answer is the published one.
+    //   `capture_type: ""`    INVALID_CAPTURE_TYPE — measured
+    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE — measured for `""`
+    //   `amount: ""`          sandbox: INVALID_PARAMETER_VALUE
+    //   `amount: "29.00"`     sandbox: MALFORMED_REQUEST_JSON
+    //   `note: "   "`         three characters, `^.*$`: taken by both
+    //                         surfaces, so the capture goes through
+    //
+    // The two `amount` rows keep INVALID_PARAMETER_SYNTAX on purpose. They
+    // are one mistake — a string where an object belongs — that sandbox
+    // answers two ways depending on whether the string is empty, because a
+    // non-empty one fails its deserialiser before field validation and comes
+    // back with no `field` at all. Reproducing that split would mean naming
+    // every object-typed field in the emulator after one measurement of one
+    // field on one endpoint, and dropping the field path an integration uses
+    // to fix the request. Recorded in scenarios.ts instead; what would close
+    // it is a measured matrix over object-typed fields on several endpoints.
     for (const [payload, expected] of [
-      [{ capture_type: "" }, [["/capture_type", "INVALID_PARAMETER_VALUE"]]],
+      [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
         { amount: { currency_code: "USD", value: "" } },
-        [["/amount/value", "INVALID_PARAMETER_SYNTAX"]],
+        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
       ],
       [
         { amount: { currency_code: "USD", value: "   " } },
-        [["/amount/value", "INVALID_PARAMETER_SYNTAX"]],
+        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
       ],
       [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
       [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
@@ -807,9 +844,8 @@ describe("Subscriptions v1", () => {
     // handler keeps exactly two money rules: `money.value`'s pattern accepts
     // a negative and a third decimal, and `currency_code` is three
     // characters of anything — `usd`, and whitespace too. The handler
-    // refuses all three; the gate refuses none of them, which is precisely
-    // why deleting its `required("/amount/currency_code")` could not also
-    // delete the ISO-4217 check.
+    // refuses all three, with the SAME names this gate would have used, so
+    // which gate caught a value never changes what the caller reads.
     expect(
       violations("POST", capture, {
         ...charge,
@@ -822,6 +858,45 @@ describe("Subscriptions v1", () => {
         amount: { currency_code: "   ", value: "29.00" },
       }),
     ).toEqual([]);
+  });
+
+  it("keys the domain and family tables on things the slices still define", () => {
+    // Both tables are keyed on the vendored documents: DOMAIN_KEYS on PayPal's
+    // type names, FAMILY_ISSUES on a slice's `source`. A re-vendored document
+    // that renames a type — or a slice that moves — would leave a row matching
+    // nothing and the emulator quietly back on another family's names: a check
+    // that has stopped checking. So every key is resolved here.
+    const resolvesType = (key: string): boolean =>
+      GATED_SPECS.some((spec) => {
+        const [type, ...properties] = key.split("/");
+        let schema: Schema | undefined = spec.components.schemas[type ?? ""];
+        for (const property of properties) {
+          schema = schema?.properties?.[property];
+        }
+        return schema !== undefined;
+      });
+
+    expect(DOMAIN_KEYS.length).toBeGreaterThan(0);
+    for (const key of DOMAIN_KEYS) {
+      expect(resolvesType(key), `${key} names no vendored type`).toBe(true);
+    }
+    // And the negative: a key nothing defines does NOT resolve, so the
+    // assertion above can fail.
+    expect(resolvesType("money/valeu")).toBe(false);
+
+    const sources = VENDORED_SPECS.map((spec) => spec.source);
+    expect(Object.keys(FAMILY_ISSUES).length).toBeGreaterThan(0);
+    for (const source of Object.keys(FAMILY_ISSUES)) {
+      expect(sources, `${source} names no vendored slice`).toContain(source);
+    }
+    // Every family that is NOT in the table answers the shape names, and the
+    // gate hands each operation its own — so a slice added without a measured
+    // vocabulary cannot silently inherit a measured one.
+    expect(
+      ALL_OPERATIONS.filter((operation) => operation.issues.domain !== null)
+        .map((operation) => operation.id.split(" ")[1]?.split("/")[2])
+        .every((family) => family === "billing"),
+    ).toBe(true);
   });
 
   it("gates the transaction list without taking over its window rules", () => {
@@ -978,18 +1053,24 @@ describe("the walker itself", () => {
 
   it("reports a length, an array bound and a range with PayPal's issue names", () => {
     expect(
-      bodyViolations(root, { name: "x", tags: [], count: 9 }, schemas).map(
-        (d) => [d.field, d.issue],
-      ),
+      bodyViolations(
+        root,
+        { name: "x", tags: [], count: 9 },
+        schemas,
+        SHAPE_NAMED_ISSUES,
+      ).map((d) => [d.field, d.issue]),
     ).toEqual([
       ["/name", "INVALID_STRING_LENGTH"],
       ["/tags", "INVALID_ARRAY_MIN_ITEMS"],
       ["/count", "INVALID_PARAMETER_VALUE"],
     ]);
     expect(
-      bodyViolations(root, { name: "ok", tags: ["a", "b", "c"] }, schemas).map(
-        (d) => d.issue,
-      ),
+      bodyViolations(
+        root,
+        { name: "ok", tags: ["a", "b", "c"] },
+        schemas,
+        SHAPE_NAMED_ISSUES,
+      ).map((d) => d.issue),
     ).toEqual(["INVALID_ARRAY_MAX_ITEMS"]);
   });
 
@@ -999,25 +1080,32 @@ describe("the walker itself", () => {
         root,
         { name: "ok", nested: { tags: ["a"] } },
         schemas,
+        SHAPE_NAMED_ISSUES,
       ).map((d) => d.field),
     ).toEqual(["/nested/name"]);
     expect(
-      bodyViolations(root, { name: "ok", tags: [1] }, schemas).map((d) => [
-        d.field,
-        d.issue,
-      ]),
+      bodyViolations(
+        root,
+        { name: "ok", tags: [1] },
+        schemas,
+        SHAPE_NAMED_ISSUES,
+      ).map((d) => [d.field, d.issue]),
     ).toEqual([["/tags/0", "INVALID_PARAMETER_SYNTAX"]]);
   });
 
   it("treats an explicit null as absent, the way PayPal's required check does", () => {
     expect(
-      bodyViolations(root, { name: null }, schemas).map((d) => d.issue),
+      bodyViolations(root, { name: null }, schemas, SHAPE_NAMED_ISSUES).map(
+        (d) => d.issue,
+      ),
     ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
   });
 
   it("refuses a body that is not an object at all", () => {
     expect(
-      bodyViolations(root, "not an object", schemas).map((d) => d.issue),
+      bodyViolations(root, "not an object", schemas, SHAPE_NAMED_ISSUES).map(
+        (d) => d.issue,
+      ),
     ).toEqual(["INVALID_PARAMETER_SYNTAX"]);
   });
 });

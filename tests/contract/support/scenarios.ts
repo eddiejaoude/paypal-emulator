@@ -18,12 +18,23 @@
  *     presence of the link the next call follows. Ids, timestamps and hrefs
  *     differ between the surfaces by construction.
  *  2. Assert only what BOTH surfaces owe. Where PayPal's own name for a
- *     refusal is not knowable without a credentialed run (Orders v2 says
- *     `INVALID_REQUEST`, the v1 APIs say `VALIDATION_ERROR`, and the emulator
- *     says `INVALID_REQUEST` everywhere), the shared assertion checks the
- *     envelope and the DRIFT DIFF reports the exact difference. Guessing in
- *     an assertion turns one unknown into a red suite; recording it in the
- *     diff turns it into a fix.
+ *     refusal is not knowable without a credentialed run — Disputes v1
+ *     answers `VALIDATION_ERROR` where the gated families answer
+ *     `INVALID_REQUEST` — the shared assertion checks the envelope and the
+ *     DRIFT DIFF reports the exact difference. Guessing in an assertion
+ *     turns one unknown into a red suite; recording it in the diff turns it
+ *     into a fix.
+ *
+ * And one rule for READING a past run, because this suite's own output is
+ * evidence and has now been cited three times: a step that compared clean is
+ * a measurement of every projected field, since `driftEntries` compares them
+ * exactly and an undeclared difference fails. But a step also passes when
+ * the EMULATOR chain broke earlier — the comparison is skipped with a
+ * console.warn — so a green step is evidence only alongside one of two
+ * things: a printed `formatDrift` for that step (which lists every entry
+ * there was), or the offline runner green at the same commit
+ * (tests/unit/contract-emulator.test.ts, which proves the emulator half
+ * ran). Without one of those, a green step says nothing.
  */
 
 import { expect } from "vitest";
@@ -388,13 +399,20 @@ const orderSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // WHICH schema rule catches a two-letter code is the API's business —
-      // the emulator answers INVALID_STRING_LENGTH, because that is what
-      // PayPal's own published `currency_code` schema (minLength 3) implies,
-      // and INVALID_PARAMETER_SYNTAX is equally defensible. The contract an
-      // integration depends on is that the OFFENDING FIELD IS NAMED, so it
-      // can point the payer at the input to fix; the exact issue string is
-      // compared between the surfaces by the drift diff.
+      // WHICH schema rule catches a two-letter code is the API's business,
+      // and this step is the reason the emulator answers Orders v2 with
+      // INVALID_STRING_LENGTH and Subscriptions v1 with
+      // INVALID_PARAMETER_VALUE (#228) rather than one name everywhere: the
+      // comparison below is EXACT on the `field`+`issue` set and carries no
+      // `knownDrift`, and PR #219's credentialed runs passed it 31/31 while
+      // the emulator answered INVALID_STRING_LENGTH. A passing comparison is
+      // a measurement, so a vocabulary change that flipped this name would
+      // have failed the next run — the family scoping in
+      // lib/emulator/openapi/index.ts is what this step measured.
+      //
+      // The shared assertion stays with what both surfaces owe, because the
+      // name is already compared: the OFFENDING FIELD IS NAMED, so a client
+      // can point the payer at the input to fix.
       expect(
         issues(exchange).map((detail) => detail.field ?? ""),
         "the offending field must be named, or a client cannot show the user " +
@@ -539,9 +557,17 @@ const billingSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // The name differs by API family (Subscriptions v1 answers
-      // VALIDATION_ERROR, the emulator INVALID_REQUEST) — compared, not
-      // asserted. The field and the issue are the contract.
+      // Sandbox and the emulator BOTH answer `INVALID_REQUEST` here, and
+      // this comment used to claim Subscriptions v1 answers
+      // VALIDATION_ERROR. It is measured, not deduced from a green run: PR
+      // #219's run-two comment PRINTS the `formatDrift` output for this very
+      // step, and the diff lists exactly one entry — `keyPaths`, for the
+      // link's `method` vs `encType`. `formatDrift` iterates EVERY entry and
+      // `driftEntries` compared `error.name` exactly at that commit, so the
+      // absence of an `error.name` row is sandbox's `name` equalling the
+      // emulator's. Run three's 31/31 confirms it again. VALIDATION_ERROR is
+      // Disputes v1's (see lib/emulator/openapi/specs/README.md), not every
+      // v1 family's. The field and the issue are still the contract.
       expect(issues(exchange)).toContainEqual({
         field: "/billing_cycles",
         issue: "MISSING_REQUIRED_PARAMETER",
@@ -666,6 +692,151 @@ const billingSteps: ScenarioStep[] = [
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     },
+  },
+  // ─── The capture endpoint's validation layer ───────────────────────────
+  //
+  // `POST /v1/billing/subscriptions/{id}/capture` needs an ACTIVE
+  // subscription to DO anything, and sandbox approval is a browser flow on
+  // paypal.com, so this suite can never reach the capture itself: the
+  // subscription it creates is APPROVAL_PENDING, and every well-formed
+  // capture against one answers 404 INVALID_RESOURCE_ID at sandbox (the
+  // emulator answers 422 SUBSCRIPTION_STATUS_INVALID, which is why there is
+  // no step for the success path or for the status refusal).
+  //
+  // What IS reachable is the VALIDATION layer, on both surfaces, because both
+  // refuse a malformed body before they look the subscription up. That is how
+  // the #228 probe measured this endpoint at all, so the three steps below
+  // send three of the bodies it sent: the one whose name the emulator now
+  // matches, and the two whose names it deliberately does not. A recorded
+  // difference belongs in the MACHINERY, not in a comment — a `knownDrift`
+  // entry prints on every green run and fails the moment the surfaces agree,
+  // where a comment can only rot. And the entry for `amount.value` is how the
+  // one datum still missing arrives: the diff will print sandbox's own
+  // `field=… issue=INVALID_CAPTURE_AMOUNT`, which is exactly what the
+  // emulator cannot emit without inventing a field.
+  //
+  // Neither entry declares `error.name`, and that is measured rather than
+  // hoped: both surfaces answer `INVALID_REQUEST` on this family's 400 (the
+  // plan step above carries the derivation). An entry for it would be stale
+  // on arrival, and a stale entry hard-fails.
+  //
+  // The one thing still recorded in prose, because no step can carry it: the
+  // emulator refuses an ABSENT `note`, an absent `capture_type` and
+  // `note: ""`, which sandbox's pre-lookup layer let through to resource
+  // lookup (`{}` reported only `/amount MISSING_REQUIRED_PARAMETER`). Those
+  // refusals are the published document's own `required` list and
+  // `minLength: 1`; whether sandbox applies them AFTER lookup could not be
+  // probed, because every request answered 404 first. A step that sent `{}`
+  // would compare a 400 against a 404 and record a `status` drift that says
+  // nothing about the names, so the emulator holds the document and this
+  // paragraph says why.
+  {
+    name: "capture a subscription with an over-long note",
+    request: (context) => ({
+      method: "POST",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}/capture`,
+      json: {
+        // 129 characters: one past the document's `maxLength: 128`.
+        note: "x".repeat(129),
+        capture_type: "OUTSTANDING_BALANCE",
+        amount: { currency_code: "USD", value: "1.00" },
+      },
+      requestId: context.requestId("subscription-capture-long-note"),
+    }),
+    expect: (exchange) => {
+      // Validation happens before lookup on both surfaces, so this is a 400
+      // even though the subscription is APPROVAL_PENDING — the one thing
+      // that makes this endpoint's vocabulary testable from here.
+      expect(exchange.status).toBe(400);
+      // MEASURED at sandbox (#228): an over-long string is
+      // INVALID_STRING_MAX_LENGTH, not the INVALID_STRING_LENGTH PayPal's
+      // published refund example carries. Asserted on both surfaces rather
+      // than left to the diff, because it is measured: if sandbox ever stops
+      // answering it, this step says so instead of the emulator quietly
+      // being right about a name nobody rechecked.
+      expect(issues(exchange)).toContainEqual({
+        field: "/note",
+        issue: "INVALID_STRING_MAX_LENGTH",
+      });
+    },
+  },
+  {
+    name: "capture a subscription with amount sent as a string",
+    request: (context) => ({
+      method: "POST",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}/capture`,
+      json: {
+        note: "Charging the failed cycle",
+        capture_type: "OUTSTANDING_BALANCE",
+        // A money OBJECT is what the document asks for. `""` is what an
+        // integration sends when its own amount field was never filled in.
+        amount: "",
+      },
+      requestId: context.requestId("subscription-capture-string-amount"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // Both surfaces name a detail; WHICH name is the recorded difference
+      // below, so it is not asserted here.
+      expect(issues(exchange).length).toBeGreaterThan(0);
+    },
+    knownDrift: [
+      {
+        field: "error.details",
+        note:
+          'Sandbox answers `amount: ""` with INVALID_PARAMETER_VALUE and ' +
+          '`amount: "29.00"` with MALFORMED_REQUEST_JSON and no `field` at ' +
+          "all — two answers to one mistake, a string where an object " +
+          "belongs, split by whether the string is empty, because a " +
+          "non-empty one fails its deserialiser before field validation " +
+          "(#228, measured). The emulator names the field and calls both " +
+          "INVALID_PARAMETER_SYNTAX, the answer it gives every wrong-typed " +
+          "object on every family. Closing it would mean renaming every " +
+          "object-typed field from one measurement of one field on one " +
+          "endpoint, and dropping the path a client uses to fix the " +
+          "request. What would close it: the same probe over object-typed " +
+          "fields on several endpoints.",
+      },
+    ],
+  },
+  {
+    name: "capture a subscription with a negative amount",
+    request: (context) => ({
+      method: "POST",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}/capture`,
+      json: {
+        note: "Charging the failed cycle",
+        capture_type: "OUTSTANDING_BALANCE",
+        // Syntactically money by the published pattern, and refused by both
+        // surfaces: the pattern is what PayPal's runtime is stricter than.
+        amount: { currency_code: "USD", value: "-29.00" },
+      },
+      requestId: context.requestId("subscription-capture-negative-amount"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      // The name both surfaces agree on, measured (#228). What they do not
+      // agree on is how MANY details, which is the entry below.
+      expect(issues(exchange)).toContainEqual({
+        field: "/amount/value",
+        issue: "INVALID_PARAMETER_VALUE",
+      });
+    },
+    knownDrift: [
+      {
+        field: "error.details",
+        note:
+          "Sandbox sends a SECOND detail here, INVALID_CAPTURE_AMOUNT, " +
+          "alongside the INVALID_PARAMETER_VALUE both surfaces agree on " +
+          "(#228, measured). The probe recorded the name but not the " +
+          "`field` it carried, and this projection compares `field` + " +
+          "`issue` pairs, so emitting it with a guessed field would trade a " +
+          "missing detail for a wrong one. This entry is how the missing " +
+          "datum arrives: the diff prints sandbox's own pair. When it does, " +
+          "emit the detail in lib/emulator/handlers/subscriptions.ts and " +
+          "delete this entry — the suite fails if it is left behind.",
+      },
+    ],
   },
   {
     name: "deactivate the plan",

@@ -24,9 +24,11 @@
  */
 
 import {
-  CURRENCY_CODE,
+  currencyCode,
   matches,
+  moneyValue,
   required,
+  SHAPE_NAMED_ISSUES,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
@@ -95,6 +97,11 @@ function decimals(money: unknown): number {
  * The 400 rules for one money object: a value that is a money string and a
  * currency code that is ISO-4217. Absent money objects are skipped — whether
  * a component is required is the caller's rule, not this one's.
+ *
+ * Both fields are DOMAINS, so each reports once for every way of being
+ * wrong: absent is MISSING_REQUIRED_PARAMETER and anything present that is
+ * not a member — `""`, `"   "`, `usd`, `USDD`, a number — is
+ * INVALID_PARAMETER_VALUE, which is what sandbox answers (#228).
  */
 function moneySyntax(
   field: string,
@@ -103,27 +110,18 @@ function moneySyntax(
   if (money === undefined || money === null) return [];
   const amount = asObject(money);
   return [
-    required(
-      `${field}/value`,
-      amount.value,
-      "The value of the money amount is required.",
-    ),
-    matches(
+    moneyValue(
       `${field}/value`,
       amount.value,
       MONEY_VALUE,
-      'The value must be a numeric string, e.g. "25.00".',
+      'The money amount, as a numeric string, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
-    required(
+    currencyCode(
       `${field}/currency_code`,
       amount.currency_code,
-      "The three-character ISO-4217 currency code is required.",
-    ),
-    matches(
-      `${field}/currency_code`,
-      amount.currency_code,
-      CURRENCY_CODE,
-      'The currency code must be three upper-case letters, e.g. "USD".',
+      'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
   ];
 }

@@ -344,6 +344,75 @@ describe("POST /v2/checkout/orders — request validation", () => {
     });
   });
 
+  // The whole input matrix for the two money fields, end to end through the
+  // route rather than through either gate alone — because which gate answers
+  // depends on the input (the published schema catches a length, the hand
+  // rule catches an ISO-4217 violation the schema's catch-all pattern takes),
+  // and a caller reads one 400 either way. `""` and `"   "` are the pair
+  // `required` + `matches` let through between them before #224: one calling
+  // a present blank absent, the other skipping it, and a code that is not a
+  // code reaching the store to come back a 422 CURRENCY_MISMATCH.
+  //
+  // Orders v2 names the SHAPE, which is what sandbox answered the contract
+  // suite for `currency_code: "US"` (INVALID_STRING_LENGTH, #219's runs) —
+  // so the length rules keep their name here and only the FORMAT refusals are
+  // the hand rule's INVALID_PARAMETER_SYNTAX. Subscriptions v1, measured the
+  // other way in #228, answers INVALID_PARAMETER_VALUE for the same inputs;
+  // that matrix lives in tests/unit/emulator-subscriptions-plans.test.ts.
+  const CODE_MATRIX: Array<[string, unknown, string]> = [
+    ["absent", undefined, "MISSING_REQUIRED_PARAMETER"],
+    ["null", null, "MISSING_REQUIRED_PARAMETER"],
+    // `""` is two characters short of `minLength: 3`, so the gate answers,
+    // with the name Orders v2 was measured giving a length.
+    ["empty", "", "INVALID_STRING_LENGTH"],
+    ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
+    ["a number", 29, "INVALID_PARAMETER_SYNTAX"],
+    ["an object", { code: "USD" }, "INVALID_PARAMETER_SYNTAX"],
+    ["an array", ["USD"], "INVALID_PARAMETER_SYNTAX"],
+    ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
+    ["lower case", "usd", "INVALID_PARAMETER_SYNTAX"],
+    ["a digit", "us1", "INVALID_PARAMETER_SYNTAX"],
+    ["a space inside", "U D", "INVALID_PARAMETER_SYNTAX"],
+    ["four characters", "USDD", "INVALID_STRING_LENGTH"],
+  ];
+
+  const VALUE_MATRIX: Array<[string, unknown, string]> = [
+    ["absent", undefined, "MISSING_REQUIRED_PARAMETER"],
+    ["null", null, "MISSING_REQUIRED_PARAMETER"],
+    // `money.value` is `minLength: 0` here, so a blank fails the pattern
+    // rather than a length.
+    ["empty", "", "INVALID_PARAMETER_SYNTAX"],
+    ["whitespace", "   ", "INVALID_PARAMETER_SYNTAX"],
+    ["a number", 29, "INVALID_PARAMETER_SYNTAX"],
+    ["an object", { value: "29.00" }, "INVALID_PARAMETER_SYNTAX"],
+    ["an array", ["29.00"], "INVALID_PARAMETER_SYNTAX"],
+    ["a boolean", true, "INVALID_PARAMETER_SYNTAX"],
+    ["three decimals", "29.000", "INVALID_PARAMETER_SYNTAX"],
+  ];
+
+  for (const [field, matrix] of [
+    ["currency_code", CODE_MATRIX],
+    ["value", VALUE_MATRIX],
+  ] as const) {
+    for (const [name, value, issue] of matrix) {
+      it(`answers ${name} on amount.${field} with ${issue}`, async () => {
+        const amount: Record<string, unknown> =
+          field === "currency_code"
+            ? { value: "10.00" }
+            : { currency_code: "USD" };
+        if (value !== undefined) amount[field] = value;
+        const res = await create({
+          intent: "CAPTURE",
+          purchase_units: [{ amount }],
+        });
+        expect(res.status).toBe(400);
+        expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+          [`/purchase_units/@reference_id=='default'/amount/${field}`, issue],
+        ]);
+      });
+    }
+  }
+
   it("reports a missing value and a missing currency together", async () => {
     const res = await create({
       intent: "CAPTURE",

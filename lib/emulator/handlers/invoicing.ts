@@ -27,11 +27,12 @@ import { fireWebhook } from "@/lib/emulator/events";
 import { getMockPublicUrl } from "@/lib/env";
 import {
   AMOUNT_VALUE,
-  CURRENCY_CODE,
-  matches,
+  currencyCode,
+  moneyValue,
   oneOf,
   required,
   requiredList,
+  SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
@@ -113,16 +114,12 @@ function itemDetails(
       item.quantity,
       "Every invoice item needs a quantity.",
     ),
-    required(
-      `${at}/unit_amount/value`,
-      unitAmount.value,
-      "Every invoice item needs a unit amount.",
-    ),
-    matches(
+    moneyValue(
       `${at}/unit_amount/value`,
       unitAmount.value,
       AMOUNT_VALUE,
-      'The value must be a numeric string with at most two decimal places, e.g. "25.00".',
+      'The unit amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
   ];
 }
@@ -141,16 +138,11 @@ function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
   const firstRecipient = asObject(asObject(recipients[0]).billing_info);
 
   return [
-    required(
+    currencyCode(
       "/detail/currency_code",
       detail.currency_code,
-      "The three-character ISO-4217 currency code is required.",
-    ),
-    matches(
-      "/detail/currency_code",
-      detail.currency_code,
-      CURRENCY_CODE,
-      'The currency code must be three upper-case letters, e.g. "USD".',
+      'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
     requiredList(
       "/items",
@@ -476,6 +468,7 @@ export async function handleRecordInvoicePayment(
   const invoice = await getInvoiceById(id);
   if (!invoice) return notFound(`Invoice ${id} not found`);
 
+  const requested = asObject(body.amount).value;
   const invalid = validate([
     required(
       "/method",
@@ -494,12 +487,18 @@ export async function handleRecordInvoicePayment(
       PAYMENT_TYPES,
       "The type must be PAYPAL or EXTERNAL.",
     ),
-    matches(
-      "/amount/value",
-      asObject(body.amount).value,
-      AMOUNT_VALUE,
-      'The value must be a numeric string with at most two decimal places, e.g. "25.00".',
-    ),
+    // An omitted amount marks the whole balance paid, so this field is
+    // OPTIONAL here and the domain rule — which reports an absent value as
+    // MISSING_REQUIRED_PARAMETER — only speaks when one was sent.
+    requested === undefined || requested === null
+      ? null
+      : moneyValue(
+          "/amount/value",
+          requested,
+          AMOUNT_VALUE,
+          'The payment amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+          SHAPE_NAMED_ISSUES,
+        ),
   ]);
   if (invalid) return invalid;
 
@@ -511,7 +510,6 @@ export async function handleRecordInvoicePayment(
   }
 
   const due = Math.round((invoice.amount - invoice.paidAmount) * 100) / 100;
-  const requested = asObject(body.amount).value;
   const amount =
     requested === undefined || requested === null
       ? due

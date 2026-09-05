@@ -26,10 +26,12 @@ import {
  * The first three are the hand rules' vocabulary. Then come the ones
  * validating against PayPal's published OpenAPI documents produces
  * (lib/emulator/openapi) — a length, an array bound, or a field the spec
- * refuses outright. The last three belong to `PATCH /v2/checkout/orders/{id}`,
- * whose request IS a document edit, so "you cannot patch that field" and
- * "that operation cannot be honored" are schema failures there rather than
- * business ones.
+ * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
+ * single request TYPE rather than to a shape; TYPE_ISSUES in
+ * lib/emulator/openapi/schema.ts says why it is not a handler's. The last
+ * three belong to `PATCH /v2/checkout/orders/{id}`, whose request IS a
+ * document edit, so "you cannot patch that field" and "that operation cannot
+ * be honored" are schema failures there rather than business ones.
  *
  * Sources: the 400 examples in PayPal's own specs (`create_400_bad_request`
  * in openapi/checkout_orders_v2.json, `capture_refund_400_invalid_request` in
@@ -37,15 +39,26 @@ import {
  * tables at https://developer.paypal.com/api/rest/reference/orders/v2/errors/
  * and the "Patch order" table at
  * https://developer.paypal.com/api/orders/v2/error-messages
+ *
+ * `INVALID_STRING_MAX_LENGTH` and `INVALID_CAPTURE_TYPE` come from neither:
+ * they were MEASURED against real sandbox on
+ * `POST /v1/billing/subscriptions/{id}/capture` (issue #228). A `note` longer
+ * than its documented 128 characters is `INVALID_STRING_MAX_LENGTH` there,
+ * and a `capture_type` outside its enum is `INVALID_CAPTURE_TYPE` — not the
+ * `INVALID_STRING_LENGTH` and `INVALID_PARAMETER_VALUE` the published shapes
+ * imply. A measurement of the runtime outranks an example in a document,
+ * because the runtime is what an integration meets.
  */
 export type ValidationIssue =
   | "MISSING_REQUIRED_PARAMETER"
   | "INVALID_PARAMETER_SYNTAX"
   | "INVALID_PARAMETER_VALUE"
   | "INVALID_STRING_LENGTH"
+  | "INVALID_STRING_MAX_LENGTH"
   | "INVALID_ARRAY_MIN_ITEMS"
   | "INVALID_ARRAY_MAX_ITEMS"
   | "NOT_SUPPORTED"
+  | "INVALID_CAPTURE_TYPE"
   | "FIELD_NOT_PATCHABLE"
   | "INVALID_PATCH_OPERATION"
   | "MALFORMED_REQUEST_JSON";
@@ -159,6 +172,146 @@ export function matches(
   description: string,
 ): ValidationDetail | null {
   return conforms(field, value, (text) => pattern.test(text), description);
+}
+
+/**
+ * The `details[].issue` names ONE API FAMILY answers — the vocabulary, not
+ * the rules.
+ *
+ * PayPal's families are served by different validators, and this repo has
+ * measured them disagreeing twice over. Issue #218 found the 400's
+ * information link decorated `encType` on Orders v2 and `method` on every v1
+ * family, which `specValidationFailure` already routes per family. #228 found
+ * the same axis in the `issue` NAMES, in both directions:
+ *
+ *   Subscriptions v1  `/amount/currency_code` is INVALID_PARAMETER_VALUE for
+ *                     `"usd"` (case), `"USDD"` (length) and `"   "` (blank)
+ *                     alike, `/amount/value` is INVALID_PARAMETER_VALUE for
+ *                     `""`, `-29.00` and `29.000`, and a `note` past its 128
+ *                     characters is INVALID_STRING_MAX_LENGTH. Measured on
+ *                     `POST /v1/billing/subscriptions/{id}/capture`.
+ *   Orders v2         `currency_code: "US"` is INVALID_STRING_LENGTH — the
+ *                     SHAPE that caught it, not the domain it missed. Measured
+ *                     by this repo's own contract suite: the `create an order
+ *                     with a two-letter currency code` step compares the
+ *                     `field`+`issue` set exactly and carries no `knownDrift`,
+ *                     and PR #219's credentialed runs passed it 31/31 while
+ *                     the emulator emitted INVALID_STRING_LENGTH. A passing
+ *                     comparison is a measurement.
+ *
+ * So a domain is a fact about the FIELD, and the name a refusal earns is a
+ * fact about the family. `domain: null` says this family names the shape, and
+ * every unprobed family gets that — the shape names are what it answered
+ * before anyone measured anything, and the one family measured on this axis
+ * measured that way.
+ */
+export interface IssueVocabulary {
+  /**
+   * What this family calls a PRESENT value outside its field's domain,
+   * whichever shape rule noticed — or null where the shape's own name stands.
+   */
+  readonly domain: ValidationIssue | null;
+  /** What this family calls a string past its documented maximum. */
+  readonly tooLong: ValidationIssue;
+}
+
+/** Subscriptions v1, measured end to end on the capture endpoint (#228). */
+export const SUBSCRIPTIONS_V1_ISSUES: IssueVocabulary = {
+  domain: "INVALID_PARAMETER_VALUE",
+  tooLong: "INVALID_STRING_MAX_LENGTH",
+};
+
+/**
+ * Every other family: the rule that caught the value names the refusal.
+ * Measured for Orders v2 (above); unmeasured for the rest, which keep the
+ * names they have always answered rather than borrowing another family's.
+ */
+export const SHAPE_NAMED_ISSUES: IssueVocabulary = {
+  domain: null,
+  tooLong: "INVALID_STRING_LENGTH",
+};
+
+/**
+ * A field whose value must lie in a DOMAIN rather than merely have a shape:
+ * an ISO-4217 currency code, a money value. Whichever way a present value
+ * misses it, the refusal is one name — the family's, from `vocabulary`.
+ *
+ * Presence belongs to this rule too, so one field still reports once:
+ * `required` counts `""` and `"   "` as absent and sandbox does not — it
+ * answered a blank `value` with INVALID_PARAMETER_VALUE and a blank
+ * `capture_type` with INVALID_CAPTURE_TYPE, value refusals rather than
+ * missing-field ones. So absent (or null) is MISSING_REQUIRED_PARAMETER here
+ * and everything present that is not in the domain — a blank, a number, an
+ * object — is the family's refusal. A caller hands the whole field to one of
+ * these instead of pairing `required` with `matches`, which is what let
+ * `"   "` through both gates before #224.
+ *
+ * A family that names the shape gets INVALID_PARAMETER_SYNTAX here, because
+ * that is the shape this rule checks: these values are wrong in FORMAT, and
+ * the length rules that would say otherwise belong to the pre-dispatch gate.
+ *
+ * That gate answers the same names for the same fields from the same
+ * vocabulary: DOMAIN_TYPES in lib/emulator/openapi/schema.ts says which
+ * vendored types are domains, and lib/emulator/openapi/index.ts gives each
+ * slice its family's names.
+ */
+function inDomain(
+  field: string,
+  value: unknown,
+  isValid: (value: string) => boolean,
+  description: string,
+  vocabulary: IssueVocabulary,
+): ValidationDetail | null {
+  if (value === undefined || value === null) {
+    return invalid("MISSING_REQUIRED_PARAMETER", field, description);
+  }
+  return typeof value === "string" && isValid(value)
+    ? null
+    : invalid(
+        vocabulary.domain ?? "INVALID_PARAMETER_SYNTAX",
+        field,
+        description,
+        value,
+      );
+}
+
+/** The ISO-4217 code a money object carries, as a domain. */
+export function currencyCode(
+  field: string,
+  value: unknown,
+  description: string,
+  vocabulary: IssueVocabulary,
+): ValidationDetail | null {
+  return inDomain(
+    field,
+    value,
+    (text) => CURRENCY_CODE.test(text),
+    description,
+    vocabulary,
+  );
+}
+
+/**
+ * A money value, as a domain. The PATTERN stays the caller's: Orders v2 takes
+ * a negative money value syntactically and refuses it at 422
+ * (MONEY_VALUE in lib/emulator/order-amount.ts), while the subscription
+ * capture endpoint refuses `-29.00` outright at 400 (AMOUNT_VALUE). The
+ * measurement names the ISSUE; it does not move the shape.
+ */
+export function moneyValue(
+  field: string,
+  value: unknown,
+  pattern: RegExp,
+  description: string,
+  vocabulary: IssueVocabulary,
+): ValidationDetail | null {
+  return inDomain(
+    field,
+    value,
+    (text) => pattern.test(text),
+    description,
+    vocabulary,
+  );
 }
 
 /**

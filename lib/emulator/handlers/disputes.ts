@@ -41,9 +41,10 @@ import { fireWebhook } from "@/lib/emulator/events";
 import { getMockPublicUrl } from "@/lib/env";
 import {
   AMOUNT_VALUE,
-  matches,
+  moneyValue,
   oneOf,
   required,
+  SHAPE_NAMED_ISSUES,
   validate,
 } from "@/lib/emulator/validate";
 import {
@@ -646,16 +647,12 @@ export async function handleMakeOffer(
     ...(body.offer_type === "REPLACEMENT_WITHOUT_REFUND"
       ? []
       : [
-          required(
-            "/offer_amount/value",
-            amount.value,
-            "The amount proposed to resolve the dispute.",
-          ),
-          matches(
+          moneyValue(
             "/offer_amount/value",
             amount.value,
             AMOUNT_VALUE,
-            'The value must be a numeric string with at most two decimal places, e.g. "25.00".',
+            'The amount proposed to resolve the dispute, as a numeric string with at most two decimal places, e.g. "25.00".',
+            SHAPE_NAMED_ISSUES,
           ),
         ]),
   ]);

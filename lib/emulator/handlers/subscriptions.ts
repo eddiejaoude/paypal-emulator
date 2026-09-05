@@ -29,10 +29,11 @@ import {
 } from "@/lib/subscription-status";
 import {
   AMOUNT_VALUE,
-  CURRENCY_CODE,
-  invalid,
+  currencyCode,
   matches,
+  moneyValue,
   required,
+  SUBSCRIPTIONS_V1_ISSUES,
   validate,
 } from "@/lib/emulator/validate";
 import {
@@ -376,38 +377,39 @@ export async function handleSubscriptionAction(
  * `currency_code` is three characters of anything, so `usd` and `"   "`
  * both pass it. The presence of `note`, `capture_type` and `amount`, the
  * `OUTSTANDING_BALANCE` enum and the note's length are the schema's now.
+ *
+ * Both rules below are the shared DOMAIN rules, so this endpoint carries no
+ * vocabulary of its own: the `INVALID_PARAMETER_VALUE` sandbox answered here
+ * for a code or a value that is not one (#228) is the same name the
+ * pre-dispatch gate answers for the same two fields on every other API.
  */
 export async function handleCaptureSubscription(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
   const amountObj = asObject(body.amount);
-  const currencyCode = amountObj.currency_code;
   const refusal = validate([
-    // Spelled out rather than run through `matches`, because `conforms`
-    // returns null for a blank value BY DESIGN — it leaves an absent field
-    // to `required`, and `required` is the schema's job now. The schema
-    // takes `"   "` (three characters, catch-all pattern), so routing this
-    // rule through the blank check would let a code that is not a code
-    // reach the store and come back as a 422 CURRENCY_MISMATCH, which is
-    // not what PayPal says about `"   "`. It is the same wrong as `usd`,
-    // and it earns the same 400.
-    typeof currencyCode === "string" && !CURRENCY_CODE.test(currencyCode)
-      ? invalid(
-          "INVALID_PARAMETER_SYNTAX",
-          "/amount/currency_code",
-          "The three-character ISO-4217 currency code.",
-          currencyCode,
-        )
-      : null,
+    // `currencyCode` refuses a PRESENT non-code, blanks included, rather
+    // than leaving one to `required` the way `matches` does: the schema
+    // takes `"   "` (three characters, catch-all pattern), and a code that
+    // is not a code must not reach the store and come back as a 422
+    // CURRENCY_MISMATCH. Absence stays the schema's — it requires the whole
+    // money object — so one field still reports once.
+    currencyCode(
+      "/amount/currency_code",
+      amountObj.currency_code,
+      'The three-character ISO-4217 currency code, e.g. "USD".',
+      SUBSCRIPTIONS_V1_ISSUES,
+    ),
     // `money.value` needs digits, so its own pattern refuses `""` and
     // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
     // `29.000`, which is all this rule is here for.
-    matches(
+    moneyValue(
       "/amount/value",
       amountObj.value,
       AMOUNT_VALUE,
       "A money value with at most two decimal places.",
+      SUBSCRIPTIONS_V1_ISSUES,
     ),
   ]);
   if (refusal) return refusal;

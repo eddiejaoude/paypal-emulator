@@ -29,10 +29,10 @@
  *     each retry to find the next one creates another undeletable product.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { loadContractConfig } from "./support/config";
-import { driftEntries, formatDrift, staleKnownDrift } from "./support/drift";
+import { assertNoDrift } from "./support/drift";
 import { EmulatorClient } from "./support/emulator-client";
 import { SandboxClient } from "./support/sandbox-client";
 import {
@@ -84,53 +84,6 @@ function subject(
 ): ContractExchange {
   if (step.compareSubject === undefined) return exchange;
   return { ...exchange, body: step.compareSubject(exchange.body, context) };
-}
-
-/**
- * Fail on any difference the step has not accounted for — and on any it
- * accounts for that no longer happens.
- *
- * Both directions matter. An undeclared difference is emulator drift; a
- * declared difference that has stopped occurring is a stale comment telling
- * the next reader the surfaces still disagree when they no longer do.
- */
-function assertNoDrift(
-  scenarioName: string,
-  step: ScenarioStep,
-  sandboxExchange: ContractExchange,
-  emulatorExchange: ContractExchange,
-): void {
-  const known = step.knownDrift ?? [];
-  const entries = driftEntries(sandboxExchange, emulatorExchange, known);
-
-  if (entries.some((entry) => !entry.known)) {
-    expect.fail(
-      formatDrift(
-        `${scenarioName} → ${step.name}`,
-        sandboxExchange,
-        emulatorExchange,
-        entries,
-      ),
-    );
-  }
-
-  const stale = staleKnownDrift(entries, known);
-  if (stale.length > 0) {
-    expect.fail(
-      `${scenarioName} → ${step.name}: the surfaces now AGREE on ` +
-        `${stale.join(", ")}, but the step still declares a knownDrift entry ` +
-        `for it. Delete that entry from tests/contract/support/scenarios.ts — ` +
-        `a recorded difference that no longer happens tells the next reader ` +
-        `the emulator is still wrong.`,
-    );
-  }
-
-  if (entries.length > 0) {
-    console.warn(
-      `\n${scenarioName} → ${step.name}: known emulator difference(s): ` +
-        entries.map((entry) => entry.field).join(", "),
-    );
-  }
 }
 
 for (const scenario of CONTRACT_SCENARIOS) {
@@ -202,8 +155,8 @@ for (const scenario of CONTRACT_SCENARIOS) {
 
         // Drift is reported and never aborts: one run, every difference.
         assertNoDrift(
-          scenario.name,
-          step,
+          `${scenario.name} → ${step.name}`,
+          step.knownDrift ?? [],
           subject(sandboxExchange, step, sandboxContext),
           subject(emulatorExchange, step, emulatorContext),
         );

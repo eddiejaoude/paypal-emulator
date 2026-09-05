@@ -545,7 +545,8 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
       ["/amount/value", "MISSING_REQUIRED_PARAMETER"],
     ]);
 
-    // OUTSTANDING_BALANCE is the only capture type PayPal defines.
+    // OUTSTANDING_BALANCE is the only capture type PayPal defines, and
+    // INVALID_CAPTURE_TYPE is what sandbox names anything else (#228).
     const wrongType = await capture(id, {
       ...CHARGE,
       capture_type: "EVERYTHING",
@@ -553,11 +554,16 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     expect(wrongType.status).toBe(400);
     expect(details(wrongType)[0]).toMatchObject({
       field: "/capture_type",
-      issue: "INVALID_PARAMETER_VALUE",
+      issue: "INVALID_CAPTURE_TYPE",
     });
 
-    // A blank note is now the document's own `minLength: 1` — it used to be
-    // the handler's `required`, which read a blank string as absent.
+    // A blank note is the document's own `minLength: 1` — it used to be the
+    // handler's `required`, which read a blank string as absent. Sandbox
+    // accepts this one (its pre-lookup layer let every blank note through to
+    // resource lookup), so the refusal is deliberate and recorded, not
+    // measured: tests/contract/support/scenarios.ts says why the emulator
+    // holds the published rule instead of dropping it on the strength of a
+    // 404 nobody could get past.
     const blankNote = await capture(id, { ...CHARGE, note: "" });
     expect(blankNote.status).toBe(400);
     expect(details(blankNote)[0]).toMatchObject({
@@ -581,7 +587,9 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
   it("keeps the money rules the schema is too loose for", async () => {
     // `money.value`'s published pattern accepts `-5` and `29.000`, and
     // `currency_code` is three characters of anything, so these two refusals
-    // are the handler's own and have to stay there.
+    // are the handler's own and have to stay there. What they ANSWER is the
+    // shared domain vocabulary, so they read identically whether the schema
+    // gate or the handler caught the value (#228).
     const id = await subscriptionOwing(29);
     for (const value of ["29.000", "-29.00"]) {
       const res = await capture(id, {
@@ -591,55 +599,147 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
       expect(res.status).toBe(400);
       expect(details(res)[0]).toMatchObject({
         field: "/amount/value",
-        issue: "INVALID_PARAMETER_SYNTAX",
+        issue: "INVALID_PARAMETER_VALUE",
       });
     }
 
-    const lowerCase = await capture(id, {
-      ...CHARGE,
-      amount: { currency_code: "usd", value: "29.00" },
-    });
-    expect(lowerCase.status).toBe(400);
-    expect(details(lowerCase)[0]).toMatchObject({
-      field: "/amount/currency_code",
-      issue: "INVALID_PARAMETER_SYNTAX",
-    });
-
-    // Whitespace is the case that survives BOTH the gate and a rule
-    // written with `matches`: the schema takes any three characters, and
-    // `conforms` skips a blank value on purpose. Unrefused, the request
-    // reaches the store and answers 422 CURRENCY_MISMATCH — a currency
-    // answer to a request that never named a currency. It is the same
-    // wrong as `usd` and earns the same 400.
-    const blank = await capture(id, {
-      ...CHARGE,
-      amount: { currency_code: "   ", value: "29.00" },
-    });
-    expect(blank.status).toBe(400);
-    expect(details(blank)[0]).toMatchObject({
-      field: "/amount/currency_code",
-      issue: "INVALID_PARAMETER_SYNTAX",
-      value: "   ",
-    });
-    // …and nothing was charged.
+    // The three currency codes the probe sent, and the one answer sandbox
+    // gave all three of them. `usd` and `"   "` pass the published schema
+    // (three characters, catch-all pattern) and are the handler's; `USDD`
+    // breaks its length and is the gate's. One name, either way — which is
+    // the whole point of putting the decision in one place.
+    for (const code of ["usd", "   ", "USDD"]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: code, value: "29.00" },
+      });
+      expect(res.status, code).toBe(400);
+      expect(details(res)[0], code).toMatchObject({
+        field: "/amount/currency_code",
+        issue: "INVALID_PARAMETER_VALUE",
+        value: code,
+      });
+    }
+    // …and nothing was charged: whitespace used to survive both gates,
+    // reach the store and come back as a 422 CURRENCY_MISMATCH — a currency
+    // answer to a request that never named a currency.
     expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(29);
+  });
 
-    // Four characters breaks the schema's length rule, and the gate answers
-    // first. The issue NAME here is known to diverge from sandbox, which
-    // answers INVALID_PARAMETER_VALUE for every currency_code refusal on
-    // this endpoint — `USDD`, `usd` and `"   "` alike (#228 carries the
-    // probe). This pins what the emulator does today rather than claiming
-    // it is what PayPal does: the 400 and the field path are right, the
-    // vocabulary is #228's to settle repo-wide.
-    const tooLong = await capture(id, {
-      ...CHARGE,
-      amount: { currency_code: "USDD", value: "29.00" },
-    });
-    expect(tooLong.status).toBe(400);
-    expect(details(tooLong)[0]).toMatchObject({
-      field: "/amount/currency_code",
-      issue: "INVALID_STRING_LENGTH",
-    });
+  // The whole input matrix for the capture body's own fields, end to end.
+  // "I measured it" only covers the inputs measured, and the inputs measured
+  // at sandbox were `""`, `"   "`, `usd`, `USDD`, `-29.00` and `29.000`;
+  // these rows carry the rest — absent, null, a number, an object — through
+  // the same route to prove the two gates agree on all of them.
+  it("answers one name per field for every way of being wrong", async () => {
+    const id = await subscriptionOwing(29);
+    const cases: Array<[string, Record<string, unknown>, string, string]> = [
+      [
+        "absent code",
+        { value: "29.00" },
+        "/amount/currency_code",
+        "MISSING_REQUIRED_PARAMETER",
+      ],
+      [
+        "null code",
+        { currency_code: null, value: "29.00" },
+        "/amount/currency_code",
+        "MISSING_REQUIRED_PARAMETER",
+      ],
+      [
+        "blank code",
+        { currency_code: "", value: "29.00" },
+        "/amount/currency_code",
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        "numeric code",
+        { currency_code: 840, value: "29.00" },
+        "/amount/currency_code",
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        "object code",
+        { currency_code: { code: "USD" }, value: "29.00" },
+        "/amount/currency_code",
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        "absent value",
+        { currency_code: "USD" },
+        "/amount/value",
+        "MISSING_REQUIRED_PARAMETER",
+      ],
+      [
+        "null value",
+        { currency_code: "USD", value: null },
+        "/amount/value",
+        "MISSING_REQUIRED_PARAMETER",
+      ],
+      [
+        "blank value",
+        { currency_code: "USD", value: "" },
+        "/amount/value",
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        "whitespace value",
+        { currency_code: "USD", value: "   " },
+        "/amount/value",
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        "numeric value",
+        { currency_code: "USD", value: 29 },
+        "/amount/value",
+        "INVALID_PARAMETER_VALUE",
+      ],
+      [
+        "object value",
+        { currency_code: "USD", value: { amount: "29.00" } },
+        "/amount/value",
+        "INVALID_PARAMETER_VALUE",
+      ],
+    ];
+
+    for (const [name, amount, field, expected] of cases) {
+      const res = await capture(id, { ...CHARGE, amount });
+      expect(res.status, name).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue]),
+        name,
+      ).toEqual([[field, expected]]);
+    }
+
+    // The `capture_type` matrix, whose vocabulary is the endpoint's own.
+    // Absent is the schema's required list; anything present that is not the
+    // one member is INVALID_CAPTURE_TYPE, a number included.
+    const types: Array<[unknown, string]> = [
+      ["", "INVALID_CAPTURE_TYPE"],
+      ["   ", "INVALID_CAPTURE_TYPE"],
+      ["outstanding_balance", "INVALID_CAPTURE_TYPE"],
+      [1, "INVALID_CAPTURE_TYPE"],
+      [null, "MISSING_REQUIRED_PARAMETER"],
+    ];
+    for (const [captureType, expected] of types) {
+      const res = await capture(id, { ...CHARGE, capture_type: captureType });
+      expect(res.status, String(captureType)).toBe(400);
+      expect(
+        details(res).map((d) => [d.field, d.issue]),
+        String(captureType),
+      ).toEqual([["/capture_type", expected]]);
+    }
+
+    // The note's two bounds, which are a LENGTH and not a domain: over-long
+    // is the measured INVALID_STRING_MAX_LENGTH, and `"   "` is taken by both
+    // surfaces.
+    const long = await capture(id, { ...CHARGE, note: "x".repeat(129) });
+    expect(long.status).toBe(400);
+    expect(details(long).map((d) => [d.field, d.issue])).toEqual([
+      ["/note", "INVALID_STRING_MAX_LENGTH"],
+    ]);
+    // Nothing above charged the balance, so the row still owes what it did.
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(29);
   });
 
   it("refuses a capture with nothing owed, the wrong currency, or too much", async () => {
@@ -1660,6 +1760,12 @@ describe("catalog products", () => {
   });
 
   it("enforces PayPal's 6–50 character bound on a supplied id", async () => {
+    // Catalog Products v1 has not been probed on this axis, so both bounds
+    // keep the name PayPal's own published 400 example carries. The
+    // INVALID_STRING_MAX_LENGTH measured for an over-long `note` (#228) is
+    // Subscriptions v1's, and one `note` on one family licenses nothing here
+    // — Orders v2 is measured answering the length vocabulary, which makes a
+    // family split evidence rather than caution.
     const short = await call("POST", ["v1", "catalogs", "products"], {
       type: "SERVICE",
       id: "TINY",
