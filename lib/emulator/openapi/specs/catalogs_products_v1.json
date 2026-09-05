@@ -62,11 +62,61 @@
           }
         ],
         "requestBody": null
+      },
+      "patch": {
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/patch_request"
+          }
+        }
       }
     }
   },
   "components": {
     "schemas": {
+      "patch": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["add", "remove", "replace", "move", "copy", "test"]
+          },
+          "path": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "integer",
+              "string",
+              "boolean",
+              "null",
+              "array",
+              "object"
+            ]
+          },
+          "from": {
+            "type": "string"
+          }
+        },
+        "required": ["op"]
+      },
+      "patch_request": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/patch"
+        }
+      },
       "product_category": {
         "type": "string",
         "minLength": 4,

@@ -19,9 +19,16 @@ import {
   setPlanStatus,
 } from "@/lib/sync-store";
 import { OFFLINE_PLAN_PREFIX } from "@/lib/catalog/ids";
-import { required, requiredList, validate } from "@/lib/emulator/validate";
+import {
+  invalid,
+  required,
+  requiredList,
+  validate,
+  validationFailure,
+} from "@/lib/emulator/validate";
 import {
   asObject,
+  asString,
   buildBillingCycles,
   buildPlan,
   buildProduct,
@@ -34,13 +41,27 @@ import {
 import type { BillingPlan, Product } from "@/types";
 import { nowIso } from "@/lib/now";
 
-/** A stored plan in Subscriptions v1's wire shape, cycles included. */
-function planWire(plan: BillingPlan): Record<string, unknown> {
+/**
+ * A stored plan in Subscriptions v1's wire shape, cycles included.
+ *
+ * `listed` says which response this plan is going into: PayPal decorates a
+ * list element with fields the single read does not carry (see buildPlan).
+ */
+function planWire(
+  plan: BillingPlan,
+  options: { listed?: boolean } = {},
+): Record<string, unknown> {
   return buildPlan({
     id: plan.id,
+    // The product the plan bills for. A plan created through this emulator
+    // always has one (create refuses a body without it); a row stored before
+    // the column existed does not, and then PayPal's own field is absent
+    // rather than invented.
+    ...(plan.productId ? { productId: plan.productId } : {}),
     name: plan.name,
     description: plan.description,
     status: plan.status,
+    currency: plan.currency,
     billingCycles: buildBillingCycles({
       price: plan.price,
       currency: plan.currency,
@@ -49,6 +70,7 @@ function planWire(plan: BillingPlan): Record<string, unknown> {
       ...(plan.trial ? { trial: plan.trial } : {}),
     }),
     createTime: plan.createdAt,
+    ...(options.listed ? { listed: true } : {}),
   });
 }
 
@@ -57,7 +79,7 @@ export async function handleListPlans(): Promise<EmulatorResponse> {
   return {
     status: 200,
     body: {
-      plans: plans.map(planWire),
+      plans: plans.map((plan) => planWire(plan, { listed: true })),
       total_items: plans.length,
       total_pages: 1,
     },
@@ -193,6 +215,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
 
   const plan: BillingPlan = {
     id: suppliedId ?? `P-${randomId(10)}`,
+    productId,
     name,
     description: typeof body.description === "string" ? body.description : "",
     price: regularPrice.value,
@@ -214,6 +237,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
       name: plan.name,
       description: plan.description,
       status: plan.status,
+      currency: plan.currency,
       // The cycles the caller declared, echoed as PayPal echoes them.
       billingCycles: cycles.map(asObject),
       createTime: plan.createdAt,
@@ -423,4 +447,89 @@ export async function handleGetProduct(id: string): Promise<EmulatorResponse> {
   const product = await getProductById(id);
   if (!product) return notFound(`Product ${id} not found`);
   return { status: 200, body: productWire(product) };
+}
+
+/**
+ * `PATCH /v1/catalogs/products/{id}` — the `edit` link every product carries.
+ * https://developer.paypal.com/docs/api/catalog-products/v1/#products_patch
+ *
+ * PayPal takes JSON-patch operations here and names exactly four patchable
+ * paths: `/description`, `/category`, `/image_url` and `/home_url`. `/name`
+ * is NOT among them — a product's name is fixed at create — and an emulator
+ * that accepted one would teach a rename sandbox refuses.
+ *
+ * Studio's product model holds the description and the category, so those two
+ * are applied; the two URL fields are refused with a message that says why,
+ * rather than accepted and dropped. 204 No Content, as PayPal answers.
+ */
+export async function handlePatchProduct(
+  id: string,
+  body: Json,
+): Promise<EmulatorResponse> {
+  const product = await getProductById(id);
+  if (!product) return notFound(`Product ${id} not found`);
+
+  // The patch body is a JSON ARRAY, as it is for plans and webhooks —
+  // readBody hands arrays through unchanged.
+  const operations: unknown[] = Array.isArray(body) ? body : [];
+  if (operations.length === 0) {
+    return validationFailure(
+      invalid(
+        "INVALID_PARAMETER_VALUE",
+        "/",
+        "A product patch is a non-empty array of JSON-patch operations.",
+      ),
+    );
+  }
+
+  const patched = { ...product };
+  for (const raw of operations) {
+    const op = asObject(raw);
+    if (op.op !== "replace") {
+      return validationFailure(
+        invalid(
+          "INVALID_PATCH_OPERATION",
+          "op",
+          `The operation cannot be honored: a product supports only "replace" (got "${asString(op.op) || String(op.op)}").`,
+          op.op,
+        ),
+      );
+    }
+    const value = asString(op.value);
+    if (op.path === "/description") {
+      patched.description = value;
+      continue;
+    }
+    if (op.path === "/category") {
+      if (!value.trim()) {
+        return validationFailure(
+          invalid(
+            "INVALID_PARAMETER_VALUE",
+            "/category",
+            "category cannot be patched to an empty value.",
+            op.value,
+          ),
+        );
+      }
+      patched.category = value;
+      continue;
+    }
+    return validationFailure(
+      invalid(
+        "FIELD_NOT_PATCHABLE",
+        asString(op.path) || "path",
+        `Field cannot be patched: PayPal accepts /description, /category, ` +
+          `/image_url and /home_url on a product, and Studio's catalog ` +
+          `models the first two (got "${asString(op.path) || String(op.path)}"). ` +
+          `A product's name and type are fixed at create.`,
+        op.path,
+      ),
+    );
+  }
+
+  // insertProduct is an upsert, so the id, the name and the create time
+  // survive the edit — which is the difference between a patch and a
+  // delete-and-recreate a product cannot have (there is no DELETE).
+  await insertProduct(patched);
+  return { status: 204, body: null };
 }

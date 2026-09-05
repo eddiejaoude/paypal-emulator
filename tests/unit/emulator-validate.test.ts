@@ -22,7 +22,7 @@ interface InvalidRequestBody {
   message: string;
   debug_id: string;
   details: ValidationDetail[];
-  links: Array<{ href: string; rel: string; method: string }>;
+  links: Array<{ href: string; rel: string; encType?: string }>;
 }
 
 function bodyOf(details: Array<ValidationDetail | null>): InvalidRequestBody {
@@ -52,11 +52,14 @@ describe("validate", () => {
       "Request is not well-formed, syntactically incorrect, or violates schema.",
     );
     expect(body.debug_id).toMatch(/^mock-/);
+    // A 400's information_link carries `encType` and NO `method` — PayPal's
+    // own inconsistency with its 404 and 422, seen side by side in the first
+    // credentialed contract run (issue #218 C).
     expect(body.links).toEqual([
       {
         href: "https://developer.paypal.com/api/rest/responses/#error-INVALID_REQUEST",
         rel: "information_link",
-        method: "GET",
+        encType: "application/json",
       },
     ]);
   });

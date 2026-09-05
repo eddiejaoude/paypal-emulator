@@ -42,6 +42,7 @@ import {
   asObject,
   asString,
   buildWebhookEndpoint,
+  legacyNotFound,
   notFound,
   randomId,
   serverError,
@@ -102,7 +103,31 @@ export async function handleCreateWebhookEndpoint(
       id: endpoint.id,
       url: endpoint.url,
       events: endpoint.events,
-      createTime: endpoint.createdAt,
+    }),
+  };
+}
+
+/**
+ * `GET /v1/notifications/webhooks/{id}` — the endpoint its own `self` link
+ * points at, and the read PayPal's own console follows after a create.
+ * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_get
+ *
+ * Served because the endpoint ADVERTISES it: every registration answers with
+ * a `self` link, and a link to a route the emulator does not route is the
+ * drift this module already learned once with the event `resend` links.
+ */
+export async function handleGetWebhookEndpoint(
+  id: string,
+): Promise<EmulatorResponse> {
+  const endpoints = await getSyncedWebhookEndpoints();
+  const endpoint = endpoints.find((e) => e.id === id);
+  if (!endpoint) return legacyNotFound();
+  return {
+    status: 200,
+    body: buildWebhookEndpoint({
+      id: endpoint.id,
+      url: endpoint.url,
+      events: endpoint.events,
     }),
   };
 }
@@ -117,7 +142,9 @@ export async function handleListWebhookEndpoints(): Promise<EmulatorResponse> {
           id: e.id,
           url: e.url,
           events: e.events,
-          createTime: e.createdAt,
+          // The list is the one response whose `event_types[]` carry a
+          // `status` at PayPal.
+          listed: true,
         }),
       ),
     },
@@ -144,7 +171,7 @@ export async function handlePatchWebhookEndpoint(
 ): Promise<EmulatorResponse> {
   const endpoints = await getSyncedWebhookEndpoints();
   const endpoint = endpoints.find((e) => e.id === id);
-  if (!endpoint) return notFound(`Webhook ${id} not found`);
+  if (!endpoint) return legacyNotFound();
 
   // The patch body is a JSON ARRAY, exactly as PATCH /v1/billing/plans is —
   // readBody hands arrays through unchanged.
@@ -227,12 +254,7 @@ export async function handlePatchWebhookEndpoint(
 
   return {
     status: 200,
-    body: buildWebhookEndpoint({
-      id: endpoint.id,
-      url,
-      events,
-      createTime: endpoint.createdAt,
-    }),
+    body: buildWebhookEndpoint({ id: endpoint.id, url, events }),
   };
 }
 
@@ -240,9 +262,7 @@ export async function handleDeleteWebhookEndpoint(
   id: string,
 ): Promise<EmulatorResponse> {
   const endpoints = await getSyncedWebhookEndpoints();
-  if (!endpoints.some((e) => e.id === id)) {
-    return notFound(`Webhook ${id} not found`);
-  }
+  if (!endpoints.some((e) => e.id === id)) return legacyNotFound();
   await removeWebhookEndpoint(id);
   return { status: 204, body: null };
 }
@@ -263,6 +283,11 @@ export async function handleGetWebhookEvent(
   id: string,
 ): Promise<EmulatorResponse> {
   const event = await getEvent(id);
+  // `notFound`, not the legacy envelope the ENDPOINT routes answer with: the
+  // legacy shape was observed for `/v1/notifications/webhooks/{id}` on
+  // sandbox (issue #218 B.2) and this route was never probed, so mirroring it
+  // here would be guessing that the two share a gateway. Left as it is,
+  // knowingly, until a credentialed run says otherwise.
   if (!event) return notFound(`Webhook event ${id} not found`);
 
   // A stored body is not guaranteed to be JSON. The ingest route keeps an

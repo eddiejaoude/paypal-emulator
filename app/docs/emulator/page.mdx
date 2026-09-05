@@ -47,7 +47,7 @@ The emulator holds requests to the same contract real PayPal does, so an integra
 
 Every endpoint is bearer-authenticated, exactly as PayPal's is. Exchange your client credentials at `POST /v1/oauth2/token` (Basic auth, `grant_type=client_credentials`) and send the returned token as `Authorization: Bearer <token>` on every other call.
 
-- A missing, unknown, or expired token gets `401 AUTHENTICATION_FAILURE` — including on reads and on routes that would otherwise 404, so a build with no token exchange at all fails on its very first call instead of surprising you in sandbox. Offline the credentials themselves are not checked (there is no account behind them); the exchange still has to happen.
+- Every call without a usable token gets a 401 — including on reads and on routes that would otherwise 404, so a build with no token exchange at all fails on its very first call instead of surprising you in sandbox. WHICH 401 depends on what you sent, exactly as at PayPal: no `Authorization` header at all is `AUTHENTICATION_FAILURE` (PayPal's REST envelope, and it carries no `debug_id`), a token PayPal never minted is OAuth 2.0's `{ "error": "invalid_token" }`, and client credentials sent to a REST path instead of the token endpoint are `{ "error": "invalid_client" }`. A client that only reads `name` sees `undefined` on the last two — which is the bug this reproduces rather than hides. Offline the credentials themselves are not checked (there is no account behind them); the exchange still has to happen.
 - The only two exemptions match production: `POST /v1/oauth2/token` (that is where you get the token) and `GET /approve` (the buyer follows that link, and the buyer has no merchant credentials).
 
 ### Request validation

@@ -1554,8 +1554,12 @@ describe("webhook endpoint management", () => {
     expect(created.status).toBe(201);
     const id = String(body(created).id);
     expect(id).toMatch(/^WH-MOCK-EP-/);
+    // PayPal decorates each event type with its own published description.
     expect(body(created).event_types).toEqual([
-      { name: "PAYMENT.CAPTURE.COMPLETED" },
+      {
+        name: "PAYMENT.CAPTURE.COMPLETED",
+        description: "A payment capture completes.",
+      },
     ]);
     expect(
       (await store.getSyncedWebhookEndpoints()).some((e) => e.id === id),
@@ -1626,6 +1630,8 @@ describe("webhook endpoint management", () => {
       event_types: [{ name: "*" }],
     });
     expect(res.status).toBe(201);
+    // `*` is a subscription to everything rather than an event name, so
+    // there is no published description to carry.
     expect(body(res).event_types).toEqual([{ name: "*" }]);
   });
 

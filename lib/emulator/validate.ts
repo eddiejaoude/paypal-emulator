@@ -199,7 +199,11 @@ function invalidRequest(details: ValidationDetail[]): EmulatorResponse {
         "Request is not well-formed, syntactically incorrect, or violates schema.",
       debug_id: debugId(),
       details,
-      links: [informationLink("INVALID_REQUEST")],
+      // A 400's information_link carries `encType` and NO `method` — the 404
+      // and the 422 carry the method instead. PayPal's inconsistency, seen in
+      // one run (issue #218 C); `LinkDecoration` in lib/emulator/wire.ts
+      // documents all three.
+      links: [informationLink("INVALID_REQUEST", "encType")],
     },
   };
 }

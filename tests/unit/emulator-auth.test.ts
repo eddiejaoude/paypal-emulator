@@ -5,10 +5,10 @@ import {
   bearerToken,
   issueToken,
   oauthError,
+  restAuthFailure,
   tokenIsValid,
   TOKEN_TTL_SECONDS,
 } from "@/lib/emulator/auth";
-import { at } from "../support/at";
 
 /**
  * The emulator's OAuth internals: a token is honoured only until it expires,
@@ -114,18 +114,51 @@ describe("basicCredentials", () => {
 });
 
 describe("error envelopes", () => {
-  it("authenticationFailure is PayPal's 401 shape", () => {
+  it("authenticationFailure is PayPal's 401 shape — no debug id, bare link", () => {
+    // Probed against sandbox with no Authorization header (issue #218 B.3):
+    // the gateway answers before the REST layer, so there is no debug id to
+    // correlate and the information link carries neither method nor encType.
     const { status, body } = authenticationFailure();
     expect(status).toBe(401);
-    const parsed = body as {
-      name: string;
-      message: string;
-      debug_id: string;
-      links: Array<{ rel: string }>;
-    };
-    expect(parsed.name).toBe("AUTHENTICATION_FAILURE");
-    expect(parsed.debug_id).toBeTruthy();
-    expect(at(parsed.links, 0).rel).toBe("information_link");
+    expect(body).toEqual({
+      name: "AUTHENTICATION_FAILURE",
+      message:
+        "Authentication failed due to invalid authentication credentials or a missing Authorization header.",
+      links: [
+        {
+          href: "https://developer.paypal.com/api/rest/responses/#error-AUTHENTICATION_FAILURE",
+          rel: "information_link",
+        },
+      ],
+    });
+  });
+
+  it("tells a missing header from a bad token from client credentials", () => {
+    // The three answers PayPal gives, and the three a client must handle.
+    expect(restAuthFailure(new Headers()).body).toMatchObject({
+      name: "AUTHENTICATION_FAILURE",
+    });
+    expect(
+      restAuthFailure(new Headers({ authorization: "Bearer nope" })).body,
+    ).toEqual({
+      error: "invalid_token",
+      error_description: "The token passed in was not found in the system",
+    });
+    expect(
+      restAuthFailure(new Headers({ authorization: "Basic Y2lkOnNlY3JldA==" }))
+        .body,
+    ).toEqual({
+      error: "invalid_client",
+      error_description: "Client Authentication failed",
+    });
+    // Every one of them is a 401.
+    for (const header of ["", "Bearer nope", "Basic Y2lkOnNlY3JldA=="]) {
+      expect(
+        restAuthFailure(
+          header ? new Headers({ authorization: header }) : new Headers(),
+        ).status,
+      ).toBe(401);
+    }
   });
 
   it("oauthError speaks OAuth 2.0's error format, not REST's", () => {

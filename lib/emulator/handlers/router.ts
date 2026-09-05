@@ -13,8 +13,8 @@
  */
 
 import {
-  authenticationFailure,
   bearerToken,
+  restAuthFailure,
   tokenIsValid,
 } from "@/lib/emulator/auth";
 import { CERT_PATH } from "@/lib/emulator/cert";
@@ -58,6 +58,7 @@ import {
   handleListPlans,
   handleListProducts,
   handlePatchPlan,
+  handlePatchProduct,
   handlePlanStatusAction,
   handleUpdatePlanPricing,
 } from "@/lib/emulator/handlers/plans";
@@ -81,6 +82,7 @@ import {
   handleCreateWebhookEndpoint,
   handleDeleteWebhookEndpoint,
   handleGetWebhookCert,
+  handleGetWebhookEndpoint,
   handleGetWebhookEvent,
   handleListWebhookEndpoints,
   handlePatchWebhookEndpoint,
@@ -139,6 +141,12 @@ const UNAUTHENTICATED_PREFIX = `${CERT_PATH}/`;
  * Exported because the route has to know the answer BEFORE it replays a
  * cached PayPal-Request-Id response: a replay that skipped the bearer check
  * would be a way to drive the emulator without ever exchanging credentials.
+ *
+ * WHICH 401 depends on what the caller sent, not on what the route wanted:
+ * `restAuthFailure` (lib/emulator/auth.ts) tells a missing header from a
+ * token PayPal never minted from client credentials sent to the wrong
+ * endpoint, because PayPal answers those three differently and a client's
+ * error branch has to cope with all three.
  */
 export function emulatorAuthFailure(
   path: string,
@@ -147,7 +155,7 @@ export function emulatorAuthFailure(
   if (UNAUTHENTICATED_PATHS[path]) return null;
   if (path.startsWith(UNAUTHENTICATED_PREFIX)) return null;
   const token = bearerToken(headers);
-  return token && tokenIsValid(token) ? null : authenticationFailure();
+  return token && tokenIsValid(token) ? null : restAuthFailure(headers);
 }
 
 export interface EmulatorRequestOptions {
@@ -496,6 +504,16 @@ export async function handleEmulatorRequest(
   ) {
     return handleGetProduct(segments[3]);
   }
+  if (
+    method === "PATCH" &&
+    segments[0] === "v1" &&
+    segments[1] === "catalogs" &&
+    segments[2] === "products" &&
+    hasSegments(segments, 4)
+  ) {
+    // A JSON-patch array, like the plan and webhook patches.
+    return handlePatchProduct(segments[3], body);
+  }
 
   // Disputes (Customer Disputes v1)
   if (method === "GET" && path === "v1/customer/disputes") {
@@ -561,6 +579,15 @@ export async function handleEmulatorRequest(
   }
   if (method === "GET" && path === "v1/notifications/webhooks") {
     return handleListWebhookEndpoints();
+  }
+  if (
+    method === "GET" &&
+    segments[0] === "v1" &&
+    segments[1] === "notifications" &&
+    segments[2] === "webhooks" &&
+    hasSegments(segments, 4)
+  ) {
+    return handleGetWebhookEndpoint(segments[3]);
   }
   if (
     method === "PATCH" &&
