@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import type {
   FullConfig,
   FullResult,
@@ -108,71 +109,83 @@ class CleanTreeReporter implements Reporter {
 }
 
 /**
- * The tree as comparable entries: one per `git status --porcelain` line, each
- * carrying the blob hash of the file it names, so that rewriting an
- * already-dirty path changes the entry rather than reading as no change.
+ * The tree as comparable entries: one per `git status` entry, each carrying
+ * the blob hash of the file it names, so that rewriting an already-dirty path
+ * changes the entry rather than reading as no change.
  *
  * Ignored paths are absent (git excludes them), which is what makes the
  * throwaway data dirs invisible here — they are all in .gitignore.
+ *
+ * `-z`, not the default output, and paths hashed by ARGV rather than
+ * `--stdin-paths`. Both remove a way for this to quietly become a weaker
+ * check instead of failing: `core.quotePath` octal-escapes every non-ASCII
+ * path (`"r\303\251sum\303\251.md"`), which no JSON parser reads back, and
+ * `--stdin-paths` splits on the newline a path is allowed to contain. Either
+ * one dropped the hash and reverted that file to line-only identity — exactly
+ * the blindness the hash exists to remove, for anyone with an accented
+ * filename. NUL-separated entries and argv arguments have no escaping at all,
+ * so there is no unquoting to get wrong and no character to carve out.
+ *
+ * Paths are resolved against the REPOSITORY ROOT, because that is what git
+ * reports them relative to: statting them against `process.cwd()` meant
+ * `cd e2e && playwright test` found none of them and silently compared lines
+ * again.
  *
  * A failure to run git THROWS rather than passing the run: no repository means
  * no answer, and a guard that reports success it cannot substantiate is worse
  * than no guard.
  */
 function treeState(): string[] {
-  const lines = git(["status", "--porcelain"])
-    .split("\n")
-    .filter((line) => line.trim() !== "");
+  const root = git(["rev-parse", "--show-toplevel"]).trim();
+  const entries = parseStatus(git(["status", "--porcelain", "-z"]));
 
-  // Hashable paths only: a porcelain entry can be a deletion or a collapsed
+  // Hashable entries only: a porcelain entry can be a deletion or a collapsed
   // untracked DIRECTORY ("dir/"), neither of which is a file to hash. Those
   // keep the line as their whole identity, which is all git offers for them.
-  //
-  // KNOWN LIMITATION, written here so it is learned from the file rather than
-  // from a bug: a path containing a newline cannot be fed to `--stdin-paths`,
-  // which splits on exactly that, so such a file keeps line-only identity and
-  // a rewrite of it in place stays invisible. Every path the suite itself can
-  // write is a fixed string in playwright.config.ts, so this costs nothing
-  // today; a newline-bearing path the DEVELOPER already had dirty is the gap.
-  const paths = lines.map(pathOf);
   const hashable: string[] = [];
-  for (const path of paths) {
-    if (path === null || path.includes("\n")) continue;
-    if (hashable.includes(path) || !isFile(path)) continue;
-    hashable.push(path);
+  for (const { path } of entries) {
+    const absolute = resolve(root, path);
+    if (hashable.includes(absolute) || !isFile(absolute)) continue;
+    hashable.push(absolute);
   }
   const hashes = new Map<string, string>();
-  if (hashable.length > 0) {
-    const digests = git(["hash-object", "--stdin-paths"], hashable.join("\n"))
+  // Chunked so a very dirty tree cannot overrun the argument limit.
+  for (let from = 0; from < hashable.length; from += 256) {
+    const chunk = hashable.slice(from, from + 256);
+    const digests = git(["hash-object", "--", ...chunk])
       .split("\n")
       .filter((line) => line !== "");
-    hashable.forEach((path, index) => hashes.set(path, digests[index] ?? "?"));
+    chunk.forEach((path, index) => hashes.set(path, digests[index] ?? "?"));
   }
 
-  return lines.map((line, index) => {
-    const path = paths[index] ?? null;
-    const hash = path === null ? undefined : hashes.get(path);
+  return entries.map(({ line, path }) => {
+    const hash = hashes.get(resolve(root, path));
     return hash ? `${line} @${hash}` : line;
   });
 }
 
 /**
- * The path a porcelain line names — the destination half of a rename, and
- * unquoted when git quoted it (non-ASCII or special characters). `null` when
- * the quoting is not something JSON can read back, so the caller falls back to
- * the line itself rather than hashing a path it guessed at.
+ * `git status --porcelain -z` into entries. Every record is `XY <path>` and
+ * NUL-terminated; a rename or copy is followed by a SECOND record holding the
+ * original path, unprefixed — and with `-z` the new path comes first, which is
+ * the reverse of the arrow form. The printable line is rebuilt from both so a
+ * reported difference still reads like git's own output.
  */
-function pathOf(line: string): string | null {
-  const rest = line.slice(3);
-  const arrow = rest.lastIndexOf(" -> ");
-  const raw = arrow === -1 ? rest : rest.slice(arrow + 4);
-  if (!raw.startsWith('"')) return raw;
-  try {
-    const unquoted: unknown = JSON.parse(raw);
-    return typeof unquoted === "string" ? unquoted : null;
-  } catch {
-    return null;
+function parseStatus(raw: string): Array<{ line: string; path: string }> {
+  const records = raw.split("\0").filter((record) => record !== "");
+  const entries: Array<{ line: string; path: string }> = [];
+  for (let index = 0; index < records.length; index++) {
+    const record = records[index] ?? "";
+    const status = record.slice(0, 3);
+    const path = record.slice(3);
+    if (status[0] === "R" || status[0] === "C") {
+      const original = records[++index] ?? "";
+      entries.push({ line: `${status}${original} -> ${path}`, path });
+      continue;
+    }
+    entries.push({ line: record, path });
   }
+  return entries;
 }
 
 function isFile(path: string): boolean {

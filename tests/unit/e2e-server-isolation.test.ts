@@ -29,14 +29,23 @@ const servers = (
   env: (server.env ?? {}) as Record<string, string>,
 }));
 /**
- * The Studio servers: the ones that run `next start`. Selected by COMMAND, not
- * by the presence of an environment variable — filtering on STUDIO_DATA_DIR
- * would have excluded from both checks below exactly the entry that forgot it,
- * kept the count at 12, and left a server writing the developer's real
- * `.studio/` — which is gitignored, so the tree guard could not see it either.
+ * The two support processes, named exactly. Everything else in `webServer` is
+ * treated as a Studio server and has to prove its isolation.
+ *
+ * An ALLOWLIST because the alternative is fail-open, twice over now: matching
+ * `next start` would exclude an entry spelled `npm start` or
+ * `node .next/standalone/server.js` from every check below, exactly as
+ * matching on STUDIO_DATA_DIR excluded the entry that forgot it. An unknown
+ * command must be caught by this test, not waved through by it.
  */
-const studioServers = servers.filter((server) =>
-  server.command.includes("next start"),
+const SUPPORT_SCRIPTS = [
+  "e2e/support/fake-paypal.mjs",
+  "e2e/support/forward-sink.mjs",
+];
+
+const studioServers = servers.filter(
+  (server) =>
+    !SUPPORT_SCRIPTS.some((script) => server.command.includes(script)),
 );
 
 describe("e2e Studio servers", () => {
