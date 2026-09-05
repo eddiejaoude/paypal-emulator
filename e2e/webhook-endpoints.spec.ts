@@ -201,7 +201,13 @@ test.describe("Webhook endpoint management", () => {
       event_types: Array<{ name: string }>;
     };
     expect(updated.id).toBe(id);
-    expect(updated.event_types).toEqual([{ name: "CHECKOUT.ORDER.APPROVED" }]);
+    // Each event type carries PayPal's own published description.
+    expect(updated.event_types).toEqual([
+      {
+        name: "CHECKOUT.ORDER.APPROVED",
+        description: "A buyer approved a checkout order",
+      },
+    ]);
 
     // A patch against an id that names nothing is a 404, as it is at PayPal.
     const missing = await request.patch(

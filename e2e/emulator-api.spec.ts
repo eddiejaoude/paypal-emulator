@@ -108,7 +108,9 @@ test.describe("PayPal API emulator — OAuth", () => {
   test("every other endpoint 401s without a token PayPal issued", async ({
     request,
   }) => {
-    const expectAuthFailure = async (res: {
+    // No Authorization header at all: PayPal's REST envelope, and it carries
+    // no debug id — the gateway answers before the REST layer (issue #218).
+    const expectMissingHeader = async (res: {
       status(): number;
       json(): Promise<unknown>;
     }) => {
@@ -118,12 +120,26 @@ test.describe("PayPal API emulator — OAuth", () => {
       expect(body.message).toBe(
         "Authentication failed due to invalid authentication credentials or a missing Authorization header.",
       );
-      expect(body.debug_id).toBeTruthy();
+      expect(body.debug_id).toBeUndefined();
       expect(at(body.links ?? [], 0).rel).toBe("information_link");
     };
 
+    // A bearer token PayPal never minted is refused in OAuth 2.0's format
+    // instead — a client that only reads `name` finds nothing, which is the
+    // shape sandbox really answers.
+    const expectInvalidToken = async (res: {
+      status(): number;
+      json(): Promise<unknown>;
+    }) => {
+      expect(res.status()).toBe(401);
+      expect(await res.json()).toEqual({
+        error: "invalid_token",
+        error_description: "The token passed in was not found in the system",
+      });
+    };
+
     // No header at all
-    await expectAuthFailure(
+    await expectMissingHeader(
       await request.post(`${MOCK}/v2/checkout/orders`, {
         data: {
           intent: "CAPTURE",
@@ -132,21 +148,37 @@ test.describe("PayPal API emulator — OAuth", () => {
       }),
     );
     // A token this emulator never minted
-    await expectAuthFailure(
+    await expectInvalidToken(
       await request.get(`${MOCK}/v1/billing/plans`, {
         headers: { Authorization: "Bearer A21AA-MADE-UP-TOKEN" },
       }),
     );
-    // A token that has expired
+    // A token that has expired — indistinguishable from an unknown one, which
+    // is exactly how PayPal treats it.
     const expired = await mintToken(request, { expiresIn: 0 });
-    await expectAuthFailure(
+    await expectInvalidToken(
       await request.get(`${MOCK}/v1/billing/plans`, {
         headers: { Authorization: `Bearer ${expired}` },
       }),
     );
+    // Client credentials sent to a REST path instead of the token endpoint.
+    expect(
+      await (
+        await request.get(`${MOCK}/v1/billing/plans`, {
+          headers: { Authorization: "Basic Y2xpZW50OnNlY3JldA==" },
+        })
+      ).json(),
+    ).toEqual({
+      error: "invalid_client",
+      error_description: "Client Authentication failed",
+    });
     // Reads are authenticated too, and so are the routes that 404
-    await expectAuthFailure(await request.get(`${MOCK}/v1/catalogs/products`));
-    await expectAuthFailure(await request.post(`${MOCK}/v9/not/a/real/thing`));
+    await expectMissingHeader(
+      await request.get(`${MOCK}/v1/catalogs/products`),
+    );
+    await expectMissingHeader(
+      await request.post(`${MOCK}/v9/not/a/real/thing`),
+    );
   });
 
   test("the buyer approval link needs no token — the buyer has no credentials", async ({
@@ -771,12 +803,13 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
     expect(body.details?.map((d) => d.issue)).toEqual(["ITEM_TOTAL_MISMATCH"]);
   });
 
-  test("create offers the edit link, and PATCH answers 204 with no body", async ({
+  test("create offers the update link, and PATCH answers 204 with no body", async ({
     request,
   }) => {
     const order = await createOrder(request, { amount: "25.00" });
-    const edit = (order.links ?? []).find((l) => l.rel === "edit");
-    expect(edit?.href).toContain(`/v2/checkout/orders/${order.id}`);
+    // `update` is the rel sandbox answers with (issue #218 C).
+    const update = (order.links ?? []).find((l) => l.rel === "update");
+    expect(update?.href).toContain(`/v2/checkout/orders/${order.id}`);
 
     const res = await request.patch(`${MOCK}/v2/checkout/orders/${order.id}`, {
       headers: await authed(request),
