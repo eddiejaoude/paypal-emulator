@@ -61,6 +61,10 @@ export const normalizeTurbopackSourcePath = (sourcePath) =>
 /**
  * Which unpacked source paths count toward coverage. Every exclusion is
  * justified inline — no silent exemptions (see #73 §1.5).
+ *
+ * Takes exactly one argument on purpose: it is handed to monocart as
+ * `sourceFilter` and to Array#filter in the gate, both of which pass extra
+ * arguments that a second parameter would silently swallow.
  */
 export const isMeasuredSource = (sourcePath) => {
   const p = String(sourcePath).replace(/\\/g, "/");
@@ -76,12 +80,15 @@ export const isMeasuredSource = (sourcePath) => {
   if (p.includes("__nextjs-internal")) return false;
   // *.d.ts are type declarations — no executable lines to cover.
   if (p.endsWith(".d.ts")) return false;
-  // Turbopack names the compiled module of an MDX page `page.mdx.tsx` when it
-  // lands in a shared SSR chunk — every other docs page keeps the `.mdx` name
-  // the line above rejects. Same prose either way, and the one page that gets
-  // the `.tsx` name (app/docs/features) is prose for the same reason: whether
-  // an MDX file counts must not depend on which chunk it was bundled into.
-  if (p.endsWith(".mdx.tsx")) return false;
+  // Turbopack names the compiled module of an MDX page `<name>.mdx.tsx` when
+  // it lands in a shared SSR chunk; every other docs page keeps the `.mdx`
+  // name the line above rejects, which is how seventeen of eighteen docs pages
+  // were excluded and app/docs/features was measured, at 0%, for six lines of
+  // prose (#223). Whether prose counts must not depend on which chunk it was
+  // bundled into. Matched only when the `.mdx` beside it is a real file, so a
+  // hand-written `x.mdx.tsx` — code, whatever it is called — stays measured.
+  if (p.endsWith(".mdx.tsx") && fs.existsSync(p.slice(0, -".tsx".length)))
+    return false;
   // lib/mock.ts (~20KB) is pure seed-fixture data with no branches; counting it
   // would dilute the number without measuring any behaviour.
   if (p === "lib/mock.ts") return false;
@@ -146,6 +153,23 @@ export const parseLcov = (text) => {
   }
   return files;
 };
+
+/**
+ * The measured keys of a parsed report that name no file on disk.
+ *
+ * Every key comes from a source map, so one that resolves to nothing is a
+ * normalization failure rather than a deleted file — and it is worse than a
+ * missing row: the lines it carries are charged to a phantom, and the merge's
+ * `all` walk, which keys off DISK paths, cannot see that file as tested and
+ * injects the real path at 0% beside it. That is how one intercepted route
+ * (its coverage under `%40modal`) and one compiled MDX page were both counted
+ * twice and took `app/**` below its floor, with nothing in the report saying
+ * so (#223). Cheap to check, and the only thing that would have caught it.
+ *
+ * `exists` is injectable so the rule can be tested without a fixture tree.
+ */
+export const unresolvedSources = (files, exists = fs.existsSync) =>
+  [...files.keys()].filter((sourcePath) => !exists(sourcePath));
 
 /**
  * Line coverage percentage over the files whose path satisfies `predicate`

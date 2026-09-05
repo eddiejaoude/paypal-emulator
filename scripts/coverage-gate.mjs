@@ -15,7 +15,8 @@
 //
 // Exit codes:
 //   0  both gates pass
-//   1  a project floor regressed, or a measured dir has no floor
+//   1  a project floor regressed, a measured dir has no floor, or a measured
+//      key names no file on disk
 //   2  the patch gate failed (project floors OK)
 //   3  the merged lcov.info is missing (run the merge first)
 
@@ -25,6 +26,7 @@ import {
   parseLcov,
   linesPct,
   isMeasuredSource,
+  unresolvedSources,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
 
@@ -43,6 +45,24 @@ if (!fs.existsSync(LCOV)) {
 
 const floors = JSON.parse(fs.readFileSync(FLOORS, "utf8"));
 const files = parseLcov(fs.readFileSync(LCOV, "utf8"));
+
+// Before any percentage: every measured key must name a file. A key that
+// resolves to nothing is a source-path normalization failure, and it does not
+// merely add a row — the real file gets injected at 0% beside the phantom, so
+// one file is counted twice and the floors are computed over a population that
+// does not exist (#223). Fix the normalizer (scripts/coverage-common.mjs),
+// never the floor.
+const unresolved = unresolvedSources(files);
+if (unresolved.length) {
+  console.error(
+    `\u2717 ${unresolved.length} measured coverage key(s) name no file on ` +
+      `disk:\n${unresolved.map((p) => `    ${p}`).join("\n")}\n` +
+      `  These are source-map paths that normalizeTurbopackSourcePath did ` +
+      `not bring back to a repo-relative path, so their lines are charged to ` +
+      `a phantom and the real files are counted again at 0%.`,
+  );
+  process.exit(1);
+}
 
 const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
 
