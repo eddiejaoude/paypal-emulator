@@ -34,6 +34,10 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+# The sandbox contract suite's own credential pair (npm run test:contract).
+# Covered by `.env*` above and named anyway: a file that holds a live-capable
+# credential pair is worth being explicit about.
+.env.contract.local
 
 # vercel
 .vercel
