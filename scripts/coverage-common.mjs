@@ -19,13 +19,25 @@ import ts from "typescript";
 export const SOURCE_DIRS = ["lib", "app", "components"];
 
 /**
- * Turbopack percent-encodes the characters App Router file conventions put in
- * a path segment, so `app/dashboard/@modal/(...)approve/page.tsx` reaches the
- * source map as `app/dashboard/%40modal/(...)approve/page.tsx`. That key looks
- * measured — it passes `isMeasuredSource` — but it names no file on disk, so
- * the merge's `all` walk cannot see it as tested and injects the REAL path at
- * 0% beside it: one file, counted twice, once with its true coverage under a
- * phantom name and once as a wholly-uncovered file (#223).
+ * Finishes the decoding monocart starts, so a source path names a real file.
+ *
+ * Turbopack percent-encodes every character App Router file conventions put in
+ * a path segment — `@` of a parallel route, the parens of an intercepting
+ * route or a route group, the brackets of a dynamic segment. Monocart then
+ * runs the whole path through `decodeURI()` before this hook sees it
+ * (`normalizePathDir`, node_modules/monocart-coverage-reports/lib/utils/
+ * source-path.js:35), and `decodeURI` decodes `%5B %5D %28 %29` but leaves the
+ * RFC 2396 reserved set — `; / ? : @ & = + $ , #` — encoded. `@` is the only
+ * one of those App Router uses, which is why `[...path]` and `(...)approve`
+ * arrive decoded and `@modal` alone arrives as `%40modal`: not because the
+ * maps treat them differently (they carry `%5B...path%5D` too) but because
+ * `decodeURI` does.
+ *
+ * The consequence is not a cosmetic key. `app/dashboard/%40modal/…/page.tsx`
+ * still passes `isMeasuredSource`, so its lines are reported — under a name no
+ * file has, while the merge's `all` walk, which keys off DISK paths, cannot
+ * see that file as tested and injects the REAL path at 0% beside it. One file,
+ * counted twice (#223).
  *
  * Decoded per escape rather than with `decodeURIComponent`, which throws on a
  * lone `%`; and an escape that would decode to a separator or whitespace is
@@ -157,14 +169,23 @@ export const parseLcov = (text) => {
 /**
  * The measured keys of a parsed report that name no file on disk.
  *
- * Every key comes from a source map, so one that resolves to nothing is a
- * normalization failure rather than a deleted file — and it is worse than a
- * missing row: the lines it carries are charged to a phantom, and the merge's
- * `all` walk, which keys off DISK paths, cannot see that file as tested and
- * injects the real path at 0% beside it. That is how one intercepted route
- * (its coverage under `%40modal`) and one compiled MDX page were both counted
- * twice and took `app/**` below its floor, with nothing in the report saying
- * so (#223). Cheap to check, and the only thing that would have caught it.
+ * Every key comes from a source map, so one that resolves to nothing is worse
+ * than a missing row: the lines it carries are charged to a phantom, and the
+ * merge's `all` walk, which keys off DISK paths, cannot see that file as
+ * tested and injects the real path at 0% beside it. That is how one
+ * intercepted route (its coverage under `%40modal`) and one compiled MDX page
+ * were both counted twice and took `app/**` below its floor, with nothing in
+ * the report saying so (#223).
+ *
+ * Two causes, and the caller has to name both: a source path the normalizer
+ * did not bring back to a repo-relative one, or a report generated against a
+ * stale build — rename or delete a measured file, re-merge without rebuilding
+ * `.next` and re-running the e2e half, and its old path is still in the raw
+ * data. Both are real defects; only the first is the normalizer's.
+ *
+ * Asserts existence, NOT uniqueness: `fs.existsSync` is case-insensitive on
+ * macOS (`App/page.tsx` resolves) and true for directories, so a key passing
+ * this check names *a* file, not necessarily the right one.
  *
  * `exists` is injectable so the rule can be tested without a fixture tree.
  */

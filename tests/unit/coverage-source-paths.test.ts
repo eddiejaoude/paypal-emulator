@@ -10,10 +10,16 @@
  * and injected the true path at 0% beside it: one file, counted twice, and
  * `app/**` charged five uncovered lines for a route the e2e suite drives.
  *
- * Turbopack encodes App Router segment syntax generally, so the same trap is
- * set for parallel routes (`@slot`), intercepting routes (`(.)`, `(..)`,
- * `(...)`), route groups `(name)` and dynamic segments `[id]`, `[...path]`,
- * `[[...slug]]` — hence a decode over escapes rather than a rule about `@`.
+ * Turbopack encodes App Router segment syntax generally — parallel routes
+ * (`@slot`), intercepting routes (`(.)`, `(..)`, `(...)`), route groups
+ * `(name)`, dynamic segments `[id]`, `[...path]`, `[[...slug]]` — and monocart
+ * runs the path through `decodeURI()` before the `sourcePath` hook, which
+ * decodes `%5B %5D %28 %29` but leaves the RFC 2396 reserved set
+ * (`; / ? : @ & = + $ , #`) alone. `@` is the only one of those App Router
+ * uses, so `@modal` was the sole casualty — a property of `decodeURI`, not of
+ * the maps, which carry `%5B...path%5D` too. Hence a decode over escapes
+ * rather than a rule about `@`: the reserved set is the trap, and the next
+ * convention to land in it must not need this bug found again.
  *
  * The MDX rule is the same failure from the other side: `isMeasuredSource`
  * documents that .mdx doc pages are prose, not logic, but Turbopack names the
@@ -43,7 +49,10 @@ const APP_ROUTER_PATHS = [
   "app/docs/[[...slug]]/page.tsx",
 ];
 
-/** What Turbopack does to those paths: percent-encode the segment syntax. */
+/**
+ * What Turbopack does to those paths: percent-encode the segment syntax. The
+ * fix has to hold for all of it, not just the escapes `decodeURI` leaves.
+ */
 const encode = (path: string) =>
   path.replace(
     /[@()[\]]/g,
