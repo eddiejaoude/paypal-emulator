@@ -156,6 +156,7 @@ describe("the vendored slices", () => {
       ["GET", ["v2", "payments", "refunds", "REF-1"]],
       ["POST", ["v1", "billing", "subscriptions"]],
       ["GET", ["v1", "billing", "subscriptions", "I-1"]],
+      ["PATCH", ["v1", "billing", "subscriptions", "I-1"]],
       ["POST", ["v1", "billing", "subscriptions", "I-1", "suspend"]],
       ["POST", ["v1", "billing", "subscriptions", "I-1", "cancel"]],
       ["POST", ["v1", "billing", "subscriptions", "I-1", "activate"]],

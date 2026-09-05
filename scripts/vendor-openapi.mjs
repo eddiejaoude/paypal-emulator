@@ -127,6 +127,7 @@ const SLICES = [
       ["post", "/v1/billing/plans/{id}/update-pricing-schemes"],
       ["post", "/v1/billing/subscriptions"],
       ["get", "/v1/billing/subscriptions/{id}"],
+      ["patch", "/v1/billing/subscriptions/{id}"],
       ["post", "/v1/billing/subscriptions/{id}/revise"],
       ["post", "/v1/billing/subscriptions/{id}/suspend"],
       ["post", "/v1/billing/subscriptions/{id}/cancel"],

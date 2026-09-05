@@ -17,7 +17,10 @@
  */
 
 import { getMockPublicUrl } from "@/lib/env";
-import { canSubscriptionAction } from "@/lib/subscription-status";
+import {
+  canPatchSubscription,
+  canSubscriptionAction,
+} from "@/lib/subscription-status";
 import type {
   Invoice,
   PayoutBatch,
@@ -1321,11 +1324,13 @@ export interface SubscriptionInput {
  * Field set: https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_get
  * The status is passed through verbatim — an unrecognised one is never
  * coerced, because a status the emulator does not know is still the status the
- * caller has to handle. The lifecycle links come from the ONE table the
- * emulator's own guards and the Subscriptions page already read
- * (SUBSCRIPTION_ACTION_ALLOWED_FROM, lib/subscription-status.ts), so the
- * links can never offer an action the endpoint would refuse — a second copy
- * of that table here is the drift this module exists to remove.
+ * caller has to handle. The action links come from the ONE table each
+ * endpoint's own guard already reads (SUBSCRIPTION_ACTION_ALLOWED_FROM and
+ * SUBSCRIPTION_PATCH_ALLOWED_FROM, lib/subscription-status.ts), so the links
+ * can never offer an action the endpoint would refuse — a second copy of
+ * either table here is the drift this module exists to remove. The one
+ * exception is `edit` on an APPROVAL_PENDING subscription, which sandbox
+ * advertises and then refuses; the link block below says why.
  */
 export function buildSubscription(
   input: SubscriptionInput,
@@ -1362,6 +1367,16 @@ export function buildSubscription(
     links.push(
       selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
     );
+  }
+  // `edit` is the subscription's own PATCH, and it comes from that endpoint's
+  // status table (SUBSCRIPTION_PATCH_ALLOWED_FROM) rather than the lifecycle
+  // one — with the single exception PayPal itself makes: an APPROVAL_PENDING
+  // subscription is handed the link and still refused the call, which is what
+  // sandbox does on the create 201 and on the read (issue #220). Terminal and
+  // unrecognised statuses get no `edit`: a CANCELLED subscription's own
+  // BILLING.SUBSCRIPTION.CANCELLED resource carries `self` alone.
+  if (!approved || canPatchSubscription(status as SubscriptionStatus)) {
+    links.push(selfLink(href, "edit", "PATCH"));
   }
   // Before approval PayPal offers no lifecycle action at all — not even the
   // `cancel` its own status table allows, because it refuses that call while
