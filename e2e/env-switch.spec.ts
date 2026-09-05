@@ -9,10 +9,14 @@ import { approvedSubscription } from "./support/api";
  *
  * This runs against the credentialed server (project "switch", port 3998) so
  * the environment toggle is actually switchable. Switching itself never calls
- * PayPal — it just changes which file is active. The one exception is the
- * FIRST switch to a never-synced sandbox, which also runs the first sync; with
- * this server's dummy credentials that sync fails fast (401), which doubles as
- * coverage that a failed first sync leaves the switch intact.
+ * PayPal — it just changes which file is active. The calls this server does
+ * make go to its own fake PayPal, which answers 401 invalid_client to every
+ * token exchange: one per first-sync attempt (this sandbox never syncs
+ * successfully, so every forward switch attempts it again) and one per
+ * /dashboard render whose balance-card cache has lapsed — the flip
+ * invalidates that cache on its own, so a forward switch costs two. The
+ * failure is the point: it doubles as coverage that a failed first sync
+ * leaves the switch intact (#229).
  *
  * We assert on RENDERED content (the subscriber's email in the table), not on
  * events firing, so a regression that silently drops the row is caught.

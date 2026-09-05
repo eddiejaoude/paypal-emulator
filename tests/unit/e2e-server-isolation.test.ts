@@ -28,9 +28,16 @@ const servers = (
   ...server,
   env: (server.env ?? {}) as Record<string, string>,
 }));
-
-/** The Studio servers: the support processes (fakes, sink) have no data dir. */
-const studioServers = servers.filter((server) => server.env.STUDIO_DATA_DIR);
+/**
+ * The Studio servers: the ones that run `next start`. Selected by COMMAND, not
+ * by the presence of an environment variable — filtering on STUDIO_DATA_DIR
+ * would have excluded from both checks below exactly the entry that forgot it,
+ * kept the count at 12, and left a server writing the developer's real
+ * `.studio/` — which is gitignored, so the tree guard could not see it either.
+ */
+const studioServers = servers.filter((server) =>
+  server.command.includes("next start"),
+);
 
 describe("e2e Studio servers", () => {
   it("are the 12 the config and README describe", () => {
@@ -40,24 +47,33 @@ describe("e2e Studio servers", () => {
     expect(studioServers).toHaveLength(12);
   });
 
-  // Both catalog paths, together: the source file was isolated and the
-  // lockfile beside it was not, which is the whole of #229's first half.
-  it.each(["STUDIO_CATALOG_FILE", "STUDIO_CATALOG_LOCKFILE"])(
-    "each keep %s inside their own throwaway data dir",
-    (variable) => {
-      for (const server of studioServers) {
-        const dataDir = server.env.STUDIO_DATA_DIR;
-        expect(
-          server.env[variable],
-          `${server.url}: ${variable} must be set, or lib/catalog resolves the committed file`,
-        ).toBeDefined();
-        expect(
-          server.env[variable]?.startsWith(`${dataDir}/`),
-          `${server.url}: ${variable} is ${server.env[variable]}, outside ${dataDir}`,
-        ).toBe(true);
-      }
-    },
-  );
+  // All three throwaway paths together: the data dir the command wipes, the
+  // catalog source that was already isolated, and the lockfile beside it that
+  // was not — which is the whole of #229's first half.
+  it.each([
+    "STUDIO_DATA_DIR",
+    "STUDIO_CATALOG_FILE",
+    "STUDIO_CATALOG_LOCKFILE",
+  ])("each keep %s inside their own throwaway data dir", (variable) => {
+    for (const server of studioServers) {
+      // The dir the command wipes on boot is the only definition of "its
+      // own" that cannot be out of step with what the server actually uses.
+      const wiped = /rmSync\('([^']+)'/.exec(server.command)?.[1];
+      expect(
+        wiped,
+        `${server.url}: no wiped data dir in its command`,
+      ).toBeDefined();
+      const value = server.env[variable];
+      expect(
+        value,
+        `${server.url}: ${variable} must be set, or Studio falls back to a path in the developer's tree`,
+      ).toBeDefined();
+      expect(
+        value === wiped || value?.startsWith(`${wiped}/`),
+        `${server.url}: ${variable} is ${value}, outside ${wiped}`,
+      ).toBe(true);
+    }
+  });
 
   it("never let a credentialed server resolve the real PayPal API", () => {
     // lib/env.ts resolves api-m.sandbox.paypal.com for any non-offline server

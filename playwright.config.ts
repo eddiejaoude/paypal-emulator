@@ -153,13 +153,17 @@ function studioServer({ name, port, dataDir, env }: StudioServerSpec) {
       // whether or not `npm run tunnel:install` has been run (#185). Listed
       // first so a server that ever needs something else can override it.
       CLOUDFLARED_BIN: MISSING_CLOUDFLARED_BIN,
-      // The id lockfile, into the SAME throwaway dir as this server's
-      // STUDIO_CATALOG_FILE. Derived here rather than repeated per entry
-      // because the failure mode is silence: without it lib/catalog/lockfile.ts
-      // falls back to <cwd>/paypal.catalog.lock.json, so a sandbox apply during
-      // the suite writes the developer's working tree and nothing says so
-      // (#229). A 13th server cannot forget what it never types; the tree
-      // guard below is what proves the whole run stayed clean.
+      // The data dir, and the id lockfile inside it. Both derived from the one
+      // `dataDir` this entry declares — the dir the command wipes on boot —
+      // rather than repeated per entry, because the failure mode is silence.
+      // Without STUDIO_CATALOG_LOCKFILE, lib/catalog/lockfile.ts falls back to
+      // <cwd>/paypal.catalog.lock.json, so a sandbox apply during the suite
+      // writes the developer's working tree and nothing says so; without
+      // STUDIO_DATA_DIR it is worse, because the server then reads and writes
+      // the developer's real .studio/, which is gitignored and therefore
+      // invisible to the tree guard as well (#229). A 13th server cannot
+      // forget what it never types.
+      STUDIO_DATA_DIR: dataDir,
       STUDIO_CATALOG_LOCKFILE: `${dataDir}/paypal.catalog.lock.json`,
       ...env,
       // Each server writes its dump to its own sub-dir so they don't clobber.
@@ -317,15 +321,19 @@ export default defineConfig({
   // The JSON reporter feeds the CI "retried-but-passed" flake report; keep list
   // and html as before. clean-tree runs everywhere, CI or not: it is the
   // assertion that the run left the working tree alone, and it fails the run
-  // when it did not (e2e/support/clean-tree-reporter.ts, #229).
+  // when it did not (e2e/support/clean-tree-reporter.ts, #229). FIRST in both
+  // lists: the multiplexer calls `onEnd` in array order and each reporter sees
+  // what the previous ones left in the shared result, so listed last it would
+  // fail a run `json` had already serialised as passed and `list` had already
+  // printed green.
   reporter: process.env.CI
     ? [
+        ["./e2e/support/clean-tree-reporter.ts"],
         ["list"],
         ["html"],
         ["json", { outputFile: "playwright-report/results.json" }],
-        ["./e2e/support/clean-tree-reporter.ts"],
       ]
-    : [["list"], ["./e2e/support/clean-tree-reporter.ts"]],
+    : [["./e2e/support/clean-tree-reporter.ts"], ["list"]],
   use: {
     trace: "on-first-retry",
   },
@@ -368,7 +376,6 @@ export default defineConfig({
         PAYPAL_CLIENT_ID: "",
         PAYPAL_CLIENT_SECRET: "",
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-e2e",
         STUDIO_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
         // Catalog "Save" writes here (throwaway dir), never the real
         // paypal.catalog.ts the repo commits.
@@ -415,7 +422,6 @@ export default defineConfig({
         PAYPAL_CLIENT_SECRET: "test-client-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SWITCH_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-switch",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SWITCH_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-switch/paypal.catalog.generated.ts",
       },
@@ -439,7 +445,6 @@ export default defineConfig({
         PAYPAL_CLIENT_ID: "",
         PAYPAL_CLIENT_SECRET: "",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
-        STUDIO_DATA_DIR: ".studio-forward",
         STUDIO_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-forward/paypal.catalog.generated.ts",
       },
@@ -456,7 +461,6 @@ export default defineConfig({
         PAYPAL_CLIENT_SECRET: "",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
         STUDIO_FORWARD_UNVERIFIED: "true",
-        STUDIO_DATA_DIR: ".studio-bypass",
         STUDIO_MOCK_URL: `http://127.0.0.1:${BYPASS_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-bypass/paypal.catalog.generated.ts",
       },
@@ -484,7 +488,6 @@ export default defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
         STUDIO_TUNNEL_WEBHOOK_ID: "WH-E2E-TUNNEL",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
-        STUDIO_DATA_DIR: ".studio-tunnel",
         STUDIO_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-tunnel/paypal.catalog.generated.ts",
       },
@@ -505,7 +508,6 @@ export default defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
         STUDIO_TUNNEL_WEBHOOK_ID: "WH-LIVE-SHOULD-BE-IGNORED",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
-        STUDIO_DATA_DIR: ".studio-live-refused",
         STUDIO_MOCK_URL: `http://127.0.0.1:${LIVE_REFUSED_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-live-refused/paypal.catalog.generated.ts",
       },
@@ -535,7 +537,6 @@ export default defineConfig({
         PAYPAL_CLIENT_SECRET: "test-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-sandbox",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-sandbox/paypal.catalog.generated.ts",
       },
@@ -553,7 +554,6 @@ export default defineConfig({
         // Configured but dead, so the forward-target health check's
         // "unreachable" verdict is a real network outcome here.
         STUDIO_FORWARD_URL: DEAD_FORWARD_URL,
-        STUDIO_DATA_DIR: ".studio-destructive",
         STUDIO_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-destructive/paypal.catalog.generated.ts",
       },
@@ -572,7 +572,6 @@ export default defineConfig({
         PAYPAL_CLIENT_ID: "",
         PAYPAL_CLIENT_SECRET: "",
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-surfaces",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-surfaces/paypal.catalog.generated.ts",
       },
@@ -586,7 +585,6 @@ export default defineConfig({
         PAYPAL_CLIENT_ID: "",
         PAYPAL_CLIENT_SECRET: "",
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-visual",
         STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-visual/paypal.catalog.generated.ts",
         // A frozen clock, and the only server that has one: the seed writes
@@ -611,7 +609,6 @@ export default defineConfig({
         PAYPAL_CLIENT_SECRET: "test-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-cassette-record",
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
         STUDIO_CATALOG_FILE:
           ".studio-cassette-record/paypal.catalog.generated.ts",
@@ -629,7 +626,6 @@ export default defineConfig({
         PAYPAL_CLIENT_ID: "",
         PAYPAL_CLIENT_SECRET: "",
         STUDIO_FORWARD_URL: "",
-        STUDIO_DATA_DIR: ".studio-cassette-replay",
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_REPLAY_PORT}/api/mock`,
         STUDIO_CATALOG_FILE:
           ".studio-cassette-replay/paypal.catalog.generated.ts",

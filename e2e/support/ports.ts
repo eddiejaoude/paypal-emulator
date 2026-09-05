@@ -38,6 +38,10 @@
  *              BASE-9 fake — the only mode recording is allowed in.
  *   BASE-14    the offline Studio that REPLAYS them, with its own data dir so
  *              a cassette copied into it is the only thing it can answer from.
+ *   BASE-15    nothing — deliberately never bound, so the forward-target
+ *              health check's "unreachable" verdict is a refused connection.
+ *   BASE-16    the env-switch server's own fake PayPal, which answers 401
+ *              invalid_client to every token exchange.
  *
  * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
  * WHATWG blocked-port list is enforced by undici and by Chromium, so a

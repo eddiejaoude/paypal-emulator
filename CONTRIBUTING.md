@@ -373,6 +373,11 @@ change:
 npx next build && npx playwright test --project=visual --update-snapshots
 ```
 
+Rewriting tracked PNGs is the one thing a run is allowed to do to the working
+tree, so `--update-snapshots` is the one case the clean-tree reporter excuses:
+it excludes changes under `*-snapshots/` on such a run, says how many it
+excluded, and still fails the run for anything else it touched.
+
 If CI ever comes back on Linux, take the baselines there instead (the
 `mcr.microsoft.com/playwright` image matching `@playwright/test`'s version)
 and commit `*-linux.png` alongside — Playwright picks the file for the platform
