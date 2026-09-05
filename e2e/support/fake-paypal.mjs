@@ -20,6 +20,8 @@
  *                                                      requests received, in
  *                                                      order, with their query
  *   GET  /_mode                                      → read it (readiness probe)
+ *   GET  /_tokens                                    → how many token
+ *                                                      exchanges arrived
  *
  * A second instance of this server (a different FAKE_PAYPAL_PORT) stands in
  * for PayPal in the "sandbox" project, where the point is a REAL sync rather
@@ -60,13 +62,18 @@
  *        HANG (never answers, so the caller's own timeout is the only thing
  *        that ends the call).
  *
+ * The mode a spec never sets is the STARTING one: FAKE_PAYPAL_MODE picks it,
+ * so an instance can stand for a PayPal that refuses from the first request.
+ * That is how the env-switch server gets its 401 (#229) — no spec on it
+ * touches /_mode, and it must not have to.
+ *
  * Studio only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
  * which is loopback-only and refused in live mode (see lib/env.ts).
  */
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.FAKE_PAYPAL_PORT ?? 3993);
-let mode = "SUCCESS";
+let mode = process.env.FAKE_PAYPAL_MODE ?? "SUCCESS";
 /** What GET /v1/notifications/webhooks-events returns (poll mode). */
 let pollEvents = [];
 /** When set, that endpoint fails instead: {status, retryAfter}. */
@@ -86,6 +93,8 @@ let webhookEvents = [
 ];
 /** Every webhook PATCH body received, so specs can assert the JSON patch (#49). */
 const webhookPatches = [];
+/** Token exchanges received, readable at /_tokens — the outbound call COUNT. */
+let tokenRequests = 0;
 /** Authorizations handed out by /authorize, and which of them are voided. */
 const authorizations = new Map();
 /** Captures handed out by /capture, and which of them are refunded. */
@@ -328,6 +337,12 @@ createServer((req, res) => {
   if (req.method === "GET" && url === "/_webhook-patches") {
     return json(res, 200, webhookPatches);
   }
+  // How many token exchanges arrived. What Studio's PayPal traffic COSTS is a
+  // claim the docs make (once per sync attempt, once per uncached /dashboard
+  // render), and this is the only place it can be counted (#229).
+  if (req.method === "GET" && url === "/_tokens") {
+    return json(res, 200, { count: tokenRequests });
+  }
   // ── Canned sync answers (the "sandbox" project) ──────────────────────────
   if (req.method === "GET" && url === "/v1/reporting/transactions") {
     const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
@@ -447,6 +462,9 @@ createServer((req, res) => {
     }
 
     if (req.method === "POST" && url === "/v1/oauth2/token") {
+      // Counted before the mode is consulted: a refused exchange is still a
+      // request that left Studio, which is the thing being measured.
+      tokenRequests += 1;
       if (mode === "TOKEN_ERROR") {
         return json(res, 500, { error: "server_error" });
       }

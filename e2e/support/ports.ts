@@ -4,7 +4,9 @@
  * launches the servers) and the specs (which talk to the forward sink).
  *
  *   BASE       offline Studio — the bulk of the suite
- *   BASE-1     credentialed Studio — env-switch.spec.ts
+ *   BASE-1     credentialed Studio — env-switch.spec.ts. Its PayPal calls go
+ *              to a THIRD fake (BASE-16) that answers 401 invalid_client, so
+ *              the suite proves a failed first sync without dialling out.
  *   BASE-2     Studio with a forward target — webhook-forward-policy.spec.ts
  *   BASE-3     the same, plus STUDIO_FORWARD_UNVERIFIED=true — the bypass spec
  *   BASE-4     the forward sink every forwarding server delivers to
@@ -93,10 +95,19 @@ export const FAKE_PAYPAL_URL = `http://127.0.0.1:${FAKE_PAYPAL_PORT}`;
 export const SANDBOX_FAKE_PAYPAL_URL = `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`;
 
 /**
- * A forward target that is configured and never answers: the last port in the
- * series, deliberately left unbound, so /api/health/forward-target's
- * "unreachable" verdict comes from a refused connection rather than from a
- * URL `fetch` declined to dial.
+ * A forward target that is configured and never answers: a port in the series
+ * nothing ever binds, so /api/health/forward-target's "unreachable" verdict
+ * comes from a refused connection rather than from a URL `fetch` declined to
+ * dial.
  */
 export const DEAD_FORWARD_PORT = usablePort(15);
 export const DEAD_FORWARD_URL = `http://127.0.0.1:${DEAD_FORWARD_PORT}/hook`;
+
+/**
+ * The env-switch server's own fake PayPal, started in BAD_CREDENTIALS mode so
+ * the token exchange behind a first sync — and the one behind the Overview's
+ * balance card — gets PayPal's own 401 invalid_client without leaving the
+ * machine (#229). A third instance rather than a share: the other two answer
+ * SUCCESS, and their mode is driven by the tunnel and sandbox specs.
+ */
+export const SWITCH_FAKE_PAYPAL_PORT = usablePort(16);

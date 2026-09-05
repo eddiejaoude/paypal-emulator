@@ -12,8 +12,8 @@
  * Products are absent too: their ids are set explicitly on create, so they're
  * the same everywhere and derivable from the key.
  *
- * The path is overridable via STUDIO_CATALOG_LOCKFILE (the test suite points it
- * at a throwaway file).
+ * The path is overridable via STUDIO_CATALOG_LOCKFILE, relative to the
+ * working directory — which is how every test server keeps its own.
  */
 
 import "server-only";
@@ -36,8 +36,14 @@ export function emptyLockfile(): Lockfile {
 
 /**
  * Where the lockfile sits: beside the catalog in the repo root, unless
- * STUDIO_CATALOG_LOCKFILE moves it (the e2e servers point it at their own
- * data dir).
+ * STUDIO_CATALOG_LOCKFILE moves it.
+ *
+ * Every e2e server IS given that variable, pointed inside its own throwaway
+ * data dir — playwright.config.ts's `studioServer()` derives it from the same
+ * dir it wipes on boot, so a 13th server cannot forget it, and the run is
+ * failed if `git status` moves at all. Until #229 this sentence was a claim
+ * about a variable nobody set: an apply during a test run wrote the working
+ * tree's lockfile, and the claim had already been copied into .env.example.
  *
  * `turbopackIgnore` for the same reason as lib/env-flags.ts's `dataDir()`:
  * the path is read at runtime only, and a `process.cwd()` Turbopack cannot
