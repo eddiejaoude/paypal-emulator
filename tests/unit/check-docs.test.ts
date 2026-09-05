@@ -317,3 +317,160 @@ describe("check:docs — placeholders", () => {
     });
   });
 });
+
+describe("check:docs — the project tree", () => {
+  /** A README whose "Project structure" fence draws `rows`. */
+  const withTree = (rows: string[]) =>
+    readme([], ["```", "studio/", ...rows, "```"].join("\n"));
+
+  it("reports a path the tree draws that the repository does not have", () => {
+    const root = repo({
+      "README.md": withTree(["├── proxy.ts", "└── lib/", "    └── gone.ts"]),
+      "proxy.ts": "",
+      "lib/db.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "tree",
+      file: "README.md",
+      line: 15,
+    });
+    expect(problems[0].message).toContain("lib/gone.ts");
+  });
+
+  it("reports a file the tree draws as a directory", () => {
+    const root = repo({
+      "README.md": withTree(["└── proxy.ts/"]),
+      "proxy.ts": "",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
+    expect(problems[0].message).toContain("draws it as a directory");
+  });
+
+  it("accepts a tree whose every row resolves, nesting included", () => {
+    const root = repo({
+      "README.md": withTree([
+        "├── proxy.ts",
+        "├── lib/",
+        "│   ├── db.ts",
+        "│   └── emulator/",
+        "│       └── seed.ts",
+        "└── app/",
+        "    └── api/",
+      ]),
+      "proxy.ts": "",
+      "lib/db.ts": "",
+      "lib/emulator/seed.ts": "",
+      "app/api/mock/route.ts": "",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("leaves a fence that is not a tree alone", () => {
+    // Only rows with tree connectors are paths. A command block names files
+    // the reader will create, and reading those as claims about the tree
+    // would make every quick-start snippet a failure.
+    const root = repo({
+      "README.md": readme(
+        [],
+        ["```bash", "cp .env.example .env.local", "rm -rf .studio", "```"].join(
+          "\n",
+        ),
+      ),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — .env.example", () => {
+  it("reports a documented variable the example file never offers", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      ".env.example": "# Nothing to see here.\n",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-example",
+      file: "README.md",
+      line: 7,
+    });
+    expect(problems[0].message).toContain("PAYPAL_CLIENT_ID");
+  });
+
+  it("reports a variable the example file offers with no row of its own", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      ".env.example": "PAYPAL_CLIENT_ID=\nSTUDIO_MYSTERY=1\n",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-example",
+      file: ".env.example",
+      line: 2,
+    });
+    expect(problems[0].message).toContain("STUDIO_MYSTERY");
+  });
+
+  it("counts a commented-out variable as offered", () => {
+    // Most of the file is commented out on purpose — an unset variable is
+    // what makes Studio run offline — so a row is "offered" when the reader
+    // can find and uncomment it.
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      ".env.example": "# PAYPAL_CLIENT_ID=your_client_id\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("accepts the variables the allowlist keeps out of the example file", () => {
+    // STUDIO_URL is read by the catalog CLI and PAYPAL_CONTRACT_* from
+    // .env.contract.local: neither is copied to .env.local, and both carry a
+    // reason in the allowlist.
+    const root = repo({
+      "README.md": readme(["STUDIO_URL"]),
+      "scripts/catalog.mjs": "const u = process.env.STUDIO_URL;",
+      ".env.example": "# PAYPAL_CONTRACT_CLIENT_ID=\n",
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — the audited env surface", () => {
+  it("reads e2e/ and the root configs, not only lib, app and scripts", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
+      "playwright.config.ts": "const c = process.env.STUDIO_NEW_KNOB;",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems.map((p: { file: string }) => p.file).sort()).toEqual([
+      "e2e/support/ports.ts",
+      "playwright.config.ts",
+    ]);
+    expect(problems.every((p: { check: string }) => p.check === "env")).toBe(
+      true,
+    );
+  });
+});

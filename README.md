@@ -271,26 +271,27 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 
 ## Configuration
 
-| Variable                    | Required | Description                                                                                                               |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                     |
-| `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                               |
-| `PAYPAL_ENVIRONMENT`        | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                           |
-| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler               |
-| `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`     |
-| `STUDIO_ALLOW_LIVE`         | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                         |
-| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode  |
-| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                    |
-| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                 |
-| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build        |
-| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                              |
-| `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`            |
-| `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Defaults to `paypal.catalog.ts`                                                  |
-| `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Defaults to `paypal.catalog.lock.json`             |
-| `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`             |
-| `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                    |
-| `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs` |
-| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for |
+| Variable                    | Required | Description                                                                                                                  |
+| --------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                        |
+| `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                                  |
+| `PAYPAL_ENVIRONMENT`        | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                              |
+| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                  |
+| `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`        |
+| `STUDIO_ALLOW_LIVE`         | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                            |
+| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode     |
+| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                       |
+| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                    |
+| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build           |
+| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                                 |
+| `E2E_PORT`                  | No       | Base of the 16-port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio |
+| `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`               |
+| `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Defaults to `paypal.catalog.ts`                                                     |
+| `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Defaults to `paypal.catalog.lock.json`                |
+| `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`                |
+| `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                       |
+| `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs`    |
+| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for    |
 
 ---
 

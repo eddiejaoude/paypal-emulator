@@ -423,7 +423,9 @@ problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/` and `proxy.ts` has a row in the README Configuration table — and every row is still read                                                                                                                                                                       |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/`, `proxy.ts` or a root config has a row in the README Configuration table — and every row is still read                                                                                                                                                 |
+| `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
+| `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
 | `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
@@ -434,6 +436,13 @@ heading, and every link to it is found for you. `http://localhost:2999/…`
 examples are checked as Studio's own routes; other ports (like the reader's
 `http://localhost:3000/api/webhooks/paypal` handler) and all external URLs are
 left alone on purpose.
+
+The tree rule reads INSIDE a fence, which no other check does: a project
+tree is a claim about the repository, not an example to copy. It is the
+inverse of `docs-references.test.ts` below — that test reads the paths a doc
+writes in backticks, and a tree is the one place paths are written without
+them, which is exactly how the README's structure drifted far enough to need
+regenerating (#181).
 
 In Markdown, a placeholder wrapped in inline code — like `OWNER/REPO` in the
 table above — is a term being discussed and is ignored; the same text inside a
