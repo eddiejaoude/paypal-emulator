@@ -388,13 +388,16 @@ const orderSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(400);
-      // WHICH schema rule catches a two-letter code is the API's business —
-      // the emulator answers INVALID_STRING_LENGTH, because that is what
-      // PayPal's own published `currency_code` schema (minLength 3) implies,
-      // and INVALID_PARAMETER_SYNTAX is equally defensible. The contract an
-      // integration depends on is that the OFFENDING FIELD IS NAMED, so it
-      // can point the payer at the input to fix; the exact issue string is
-      // compared between the surfaces by the drift diff.
+      // WHICH schema rule catches a two-letter code is the API's business,
+      // and the emulator now answers INVALID_PARAMETER_VALUE for every
+      // refusal of a currency code, because that is what sandbox answered
+      // for `usd`, `USDD` and `"   "` on the subscription capture endpoint
+      // (#228). Whether Orders v2's runtime agrees is UNMEASURED — this is
+      // the one step in the suite that can settle it, and the drift diff on
+      // `error.details` is what will report the answer on the next
+      // credentialed run. Until then the shared assertion stays with what
+      // both surfaces owe: the OFFENDING FIELD IS NAMED, so a client can
+      // point the payer at the input to fix.
       expect(
         issues(exchange).map((detail) => detail.field ?? ""),
         "the offending field must be named, or a client cannot show the user " +
@@ -664,6 +667,78 @@ const billingSteps: ScenarioStep[] = [
       expect(issues(exchange)).toContainEqual({
         field: "/plan_id",
         issue: "MISSING_REQUIRED_PARAMETER",
+      });
+    },
+  },
+  // ─── The capture endpoint's validation layer ───────────────────────────
+  //
+  // `POST /v1/billing/subscriptions/{id}/capture` needs an ACTIVE
+  // subscription to DO anything, and sandbox approval is a browser flow on
+  // paypal.com, so this suite can never reach the capture itself: the
+  // subscription it creates is APPROVAL_PENDING, and every well-formed
+  // capture against one answers 404 INVALID_RESOURCE_ID at sandbox (the
+  // emulator answers 422 SUBSCRIPTION_STATUS_INVALID, which is why there is
+  // no step for the success path or for the status refusal).
+  //
+  // What IS reachable is the VALIDATION layer, on both surfaces, because
+  // both refuse a malformed body before they look the subscription up. That
+  // is how the #228 probe measured this endpoint at all, and the step below
+  // keeps one of its rows honest on every credentialed run.
+  //
+  // The rest of that probe, recorded rather than closed:
+  //
+  //   • `amount: "29.00"` is MALFORMED_REQUEST_JSON at sandbox and
+  //     `amount: ""` is INVALID_PARAMETER_VALUE — two answers to one
+  //     mistake, a string where an object belongs, split by whether the
+  //     string is empty. Sandbox's non-empty answer carries no `field` at
+  //     all: its deserialiser fails before field validation. The emulator
+  //     names the field and calls both INVALID_PARAMETER_SYNTAX, the answer
+  //     it gives every wrong-typed object. Reproducing the split would mean
+  //     renaming every object-typed field in the emulator from one
+  //     measurement of one field on one endpoint, and dropping the field
+  //     path a client uses to fix the request. What would close it: the same
+  //     probe over object-typed fields on several endpoints.
+  //   • `INVALID_CAPTURE_AMOUNT`, which sandbox sends ALONGSIDE
+  //     INVALID_PARAMETER_VALUE for a bad `amount.value`. The probe recorded
+  //     the name but not the `field` it carried, and the drift projection
+  //     compares `field` + `issue` pairs — so emitting it with a guessed
+  //     field would trade a missing detail for a wrong one. What would close
+  //     it: one probe that records the whole detail.
+  //   • The emulator refuses an ABSENT `note`, an absent `capture_type` and
+  //     `note: ""`, which sandbox's pre-lookup layer let through to resource
+  //     lookup (`{}` reported only `/amount MISSING_REQUIRED_PARAMETER`).
+  //     Those refusals are the published document's own `required` list and
+  //     `minLength: 1`, and whether sandbox applies them AFTER lookup could
+  //     not be probed — every request answered 404 first. The emulator holds
+  //     the document rather than dropping a refusal on the strength of a
+  //     404, and says so here instead of leaving it unexplained.
+  {
+    name: "capture a subscription with an over-long note",
+    request: (context) => ({
+      method: "POST",
+      path: `/v1/billing/subscriptions/${context.get("subscriptionId")}/capture`,
+      json: {
+        // 129 characters: one past the document's `maxLength: 128`.
+        note: "x".repeat(129),
+        capture_type: "OUTSTANDING_BALANCE",
+        amount: { currency_code: "USD", value: "1.00" },
+      },
+      requestId: context.requestId("subscription-capture-long-note"),
+    }),
+    expect: (exchange) => {
+      // Validation happens before lookup on both surfaces, so this is a 400
+      // even though the subscription is APPROVAL_PENDING — the one thing
+      // that makes this endpoint's vocabulary testable from here.
+      expect(exchange.status).toBe(400);
+      // MEASURED at sandbox (#228): an over-long string is
+      // INVALID_STRING_MAX_LENGTH, not the INVALID_STRING_LENGTH PayPal's
+      // published refund example carries. Asserted on both surfaces rather
+      // than left to the diff, because it is measured: if sandbox ever stops
+      // answering it, this step says so instead of the emulator quietly
+      // being right about a name nobody rechecked.
+      expect(issues(exchange)).toContainEqual({
+        field: "/note",
+        issue: "INVALID_STRING_MAX_LENGTH",
       });
     },
   },
