@@ -28,41 +28,55 @@ GitHub Actions is **off for this repository** — the monthly allowance is spent
 — so nothing runs on your pull request and no green check guards `main`. The
 workflows under `.github/workflows/` are kept for the month the allowance
 comes back; until then this list is the gate, it runs on your machine, and
-the **pre-push** hook in `.husky/` runs it for you:
+`.husky/pre-push` runs it for you:
 
 ```bash
 npm run format:check      # prettier
 npm run check:docs        # documentation drift (env table, .env.example, the project tree, links, anchors)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
-npm run test:unit         # Vitest: unit + component projects, WITH V8 coverage (coverage/unit)
+npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
+npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run build             # next build
 npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
-node scripts/flaky-report.mjs            # which specs failed and then passed on retry
-git fetch --no-tags --quiet origin main  # so the patch gate diffs against today's main
-npm run coverage:merge                   # both raw dumps → coverage/merged
-npm run coverage:gate -- origin/main     # the floors and the 80% patch gate
+git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+npm run coverage:merge                        # both raw dumps → coverage/merged
+npm run coverage:gate -- origin/main          # the floors and the 80% patch gate
 ```
 
-That is the same set `.github/workflows/ci.yml` defines, in the same order,
-and it costs about five minutes on an M4 Pro — four of them Playwright. The
+Those are the gates `.github/workflows/ci.yml` runs, in its order, and one
+pair CI has no need of: neither runner refuses a focused test locally —
+Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI` —
+so a stray `test.only` would let the e2e step pass on a handful of tests and
+an `it.only` would let the unit step pass on one, with a coverage "regression"
+at the last step as the only symptom. `--list` loads the config and every
+spec without starting a server, so that guard costs under a second. CI's
+`flaky-report` step is deliberately absent in the other direction: with
+`retries: 0` off CI a flake fails the push outright, and there is no fresh
+`playwright-report/results.json` for the report to read.
+
+A full run is about five minutes on an M4 Pro — four of them Playwright. The
 hook prints `[pre-push N/10]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal
-rather than something to scroll back for. `git push --no-verify` is the only
-bypass the repo offers, and it is for a branch you already know is broken,
-not a habit. (Husky's own `HUSKY=0` is a different thing again: set it and
-every hook is skipped for whatever command runs with it, `git commit`
-included.)
+rather than something to scroll back for. It also refuses rather than
+pretends: the gates measure the working tree, so a dirty tracked tree or a
+push of anything but HEAD is turned away with the reason, while a deletion, a
+tag and an already-up-to-date ref are waved through because there is nothing
+for the gates to speak for. The hook adds no bypass of its own — no `SKIP=`,
+no per-step opt-out. Git's `--no-verify` is for a WIP branch nobody will
+merge, and husky's `HUSKY=0` skips every hook for whatever command runs with
+it set.
 
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
 argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
 both halves of the gate — the floors and the patch percentage — measure
 locally with no PR and no token. The fetch above is part of that and not a
-formality: against a stale `origin/main`, the diff includes lines `main`
-already has, and the patch percentage it reports is measuring the wrong
-branch.
+formality: against a stale `origin/main` the diff includes lines `main`
+already has, and the explicit refspec is there because a bare
+`git fetch origin main` can exit 0 without writing `origin/main` at all, and
+the gate answers a missing base by skipping the patch half.
 
 One more thing the hook gets right for free and a hand-run does not:
 `coverage:merge` trusts whatever is sitting in `coverage/unit`, and a
@@ -375,7 +389,7 @@ throws in Safari.
 
 Both suites emit native V8 coverage; a single merged number is gated before a
 PR lands — there is no Codecov, and since GitHub Actions is disabled for this
-repository the gate is the last step of the pre-push hook (and a command you
+repository the gate is the last step of `.husky/pre-push` (and a command you
 can run yourself, below), not a runner step.
 
 ```bash
