@@ -166,6 +166,8 @@ const ALLOWLIST = {
       "Set by the coverage npm scripts, never by a user — next.config.ts, vitest.config.ts and the e2e fixture branch on it.",
     FAKE_PAYPAL_PORT:
       "Passed to the loopback PayPal stand-in by playwright.config.ts; derived from E2E_PORT.",
+    FAKE_PAYPAL_MODE:
+      "Passed to the loopback PayPal stand-in by playwright.config.ts, so the env-switch server's instance refuses from its first request; not a Studio setting.",
     SINK_PORT:
       "Passed to the forward sink by playwright.config.ts; derived from E2E_PORT.",
     STUDIO_FROZEN_NOW:

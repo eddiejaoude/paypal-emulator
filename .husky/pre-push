@@ -195,7 +195,7 @@ run npm run audit:prod
 # -------------------------------------------------------------- Playwright job
 # pretest:e2e:coverage rebuilds with COVERAGE=1 and clears coverage/e2e; the
 # run writes coverage/e2e/raw, which step 10 merges with the coverage/unit/raw
-# step 6 produced. On a busy machine E2E_PORT shifts the whole 16-port window
+# step 6 produced. On a busy machine E2E_PORT shifts the whole port window
 # (see e2e/support/ports.ts) — that is the knob, not skipping the suite.
 #
 # ci.yml has one more step here, `node scripts/flaky-report.mjs`, and it is

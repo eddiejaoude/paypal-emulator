@@ -398,6 +398,11 @@ change:
 npx next build && npx playwright test --project=visual --update-snapshots
 ```
 
+Rewriting tracked PNGs is the one thing a run is allowed to do to the working
+tree, so `--update-snapshots` is the one case the clean-tree reporter excuses:
+it excludes changes under `*-snapshots/` on such a run, says how many it
+excluded, and still fails the run for anything else it touched.
+
 If CI ever comes back on Linux, take the baselines there instead (the
 `mcr.microsoft.com/playwright` image matching `@playwright/test`'s version)
 and commit `*-linux.png` alongside — Playwright picks the file for the platform
@@ -576,19 +581,18 @@ on purpose: the point is to catch the copy, not the code.
   keep the webhook route fail-closed. Server-side modules that touch
   credentials import `server-only`.
 - **Tests double as docs.** New features need e2e coverage, and it must never
-  need real credentials or a PayPal account: the credentialed servers are
-  pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every
-  server has its own throwaway data directory. One exception is worth
-  knowing about: the `switch` server has dummy credentials and no
-  `STUDIO_PAYPAL_API_BASE`, so it does reach `api-m.sandbox.paypal.com` —
-  the token exchange behind each first-sync attempt (sandbox never syncs
-  there, so every forward switch tries again) and the one behind the
-  Overview's balance card, on any `/dashboard` render outside its 60-second
-  cache. All of them 401, and the spec asserts on the failed sync; #229
-  gives that server a stand-in. A new server you add should have the
-  override, a new component or browser hook needs a `tests/component/` test
-  as well, and anything that verifies or refuses needs the refusal tested —
-  see [Tests](#tests).
+  need real credentials or a PayPal account: every credentialed server is
+  pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every server
+  has its own throwaway data directory. Nothing in the suite leaves the
+  machine — the `switch` server was the last exception, and it now gets the
+  401 it used to get from `api-m.sandbox.paypal.com` from a fake of its own,
+  started in `BAD_CREDENTIALS` mode (#229). A server you add needs the
+  override too, and every path you hand it must point inside its data
+  directory: `tests/unit/e2e-server-isolation.test.ts` refuses one that
+  doesn't, and the run fails if `git status` moved while the suite ran. A new
+  component or browser hook needs a `tests/component/` test as well, and
+  anything that verifies or refuses needs the refusal tested — see
+  [Tests](#tests).
 - Match the existing code style — the linter and prettier settle formatting
   arguments.
 
