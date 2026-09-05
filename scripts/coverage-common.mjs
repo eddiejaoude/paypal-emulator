@@ -19,6 +19,38 @@ import ts from "typescript";
 export const SOURCE_DIRS = ["lib", "app", "components"];
 
 /**
+ * Finishes the decoding monocart starts, so a source path names a real file.
+ *
+ * Turbopack percent-encodes every character App Router file conventions put in
+ * a path segment — `@` of a parallel route, the parens of an intercepting
+ * route or a route group, the brackets of a dynamic segment. Monocart then
+ * runs the whole path through `decodeURI()` before this hook sees it
+ * (`normalizePathDir`, node_modules/monocart-coverage-reports/lib/utils/
+ * source-path.js:35), and `decodeURI` decodes `%5B %5D %28 %29` but leaves the
+ * RFC 2396 reserved set — `; / ? : @ & = + $ , #` — encoded. `@` is the only
+ * one of those App Router uses, which is why `[...path]` and `(...)approve`
+ * arrive decoded and `@modal` alone arrives as `%40modal`: not because the
+ * maps treat them differently (they carry `%5B...path%5D` too) but because
+ * `decodeURI` does.
+ *
+ * The consequence is not a cosmetic key. `app/dashboard/%40modal/…/page.tsx`
+ * still passes `isMeasuredSource`, so its lines are reported — under a name no
+ * file has, while the merge's `all` walk, which keys off DISK paths, cannot
+ * see that file as tested and injects the REAL path at 0% beside it. One file,
+ * counted twice (#223).
+ *
+ * Decoded per escape rather than with `decodeURIComponent`, which throws on a
+ * lone `%`; and an escape that would decode to a separator or whitespace is
+ * left alone, because inventing a path segment is worse than keeping the
+ * escape.
+ */
+const decodeSourceEscapes = (p) =>
+  p.replace(/%[0-9A-Fa-f]{2}/g, (escape) => {
+    const char = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
+    return /[/\\\s]/.test(char) ? escape : char;
+  });
+
+/**
  * Normalizes a source path that monocart derived from a Turbopack source map
  * back to a repo-relative one.
  *
@@ -36,11 +68,15 @@ export const SOURCE_DIRS = ["lib", "app", "components"];
  * (the e2e report and the merge, which re-reads the same raw source maps).
  */
 export const normalizeTurbopackSourcePath = (sourcePath) =>
-  String(sourcePath).replace(/^\[project\]\//, "");
+  decodeSourceEscapes(String(sourcePath).replace(/^\[project\]\//, ""));
 
 /**
  * Which unpacked source paths count toward coverage. Every exclusion is
  * justified inline — no silent exemptions (see #73 §1.5).
+ *
+ * Takes exactly one argument on purpose: it is handed to monocart as
+ * `sourceFilter` and to Array#filter in the gate, both of which pass extra
+ * arguments that a second parameter would silently swallow.
  */
 export const isMeasuredSource = (sourcePath) => {
   const p = String(sourcePath).replace(/\\/g, "/");
@@ -56,6 +92,15 @@ export const isMeasuredSource = (sourcePath) => {
   if (p.includes("__nextjs-internal")) return false;
   // *.d.ts are type declarations — no executable lines to cover.
   if (p.endsWith(".d.ts")) return false;
+  // Turbopack names the compiled module of an MDX page `<name>.mdx.tsx` when
+  // it lands in a shared SSR chunk; every other docs page keeps the `.mdx`
+  // name the line above rejects, which is how seventeen of eighteen docs pages
+  // were excluded and app/docs/features was measured, at 0%, for six lines of
+  // prose (#223). Whether prose counts must not depend on which chunk it was
+  // bundled into. Matched only when the `.mdx` beside it is a real file, so a
+  // hand-written `x.mdx.tsx` — code, whatever it is called — stays measured.
+  if (p.endsWith(".mdx.tsx") && fs.existsSync(p.slice(0, -".tsx".length)))
+    return false;
   // lib/mock.ts (~20KB) is pure seed-fixture data with no branches; counting it
   // would dilute the number without measuring any behaviour.
   if (p === "lib/mock.ts") return false;
@@ -120,6 +165,32 @@ export const parseLcov = (text) => {
   }
   return files;
 };
+
+/**
+ * The measured keys of a parsed report that name no file on disk.
+ *
+ * Every key comes from a source map, so one that resolves to nothing is worse
+ * than a missing row: the lines it carries are charged to a phantom, and the
+ * merge's `all` walk, which keys off DISK paths, cannot see that file as
+ * tested and injects the real path at 0% beside it. That is how one
+ * intercepted route (its coverage under `%40modal`) and one compiled MDX page
+ * were both counted twice and took `app/**` below its floor, with nothing in
+ * the report saying so (#223).
+ *
+ * Two causes, and the caller has to name both: a source path the normalizer
+ * did not bring back to a repo-relative one, or a report generated against a
+ * stale build — rename or delete a measured file, re-merge without rebuilding
+ * `.next` and re-running the e2e half, and its old path is still in the raw
+ * data. Both are real defects; only the first is the normalizer's.
+ *
+ * Asserts existence, NOT uniqueness: `fs.existsSync` is case-insensitive on
+ * macOS (`App/page.tsx` resolves) and true for directories, so a key passing
+ * this check names *a* file, not necessarily the right one.
+ *
+ * `exists` is injectable so the rule can be tested without a fixture tree.
+ */
+export const unresolvedSources = (files, exists = fs.existsSync) =>
+  [...files.keys()].filter((sourcePath) => !exists(sourcePath));
 
 /**
  * Line coverage percentage over the files whose path satisfies `predicate`

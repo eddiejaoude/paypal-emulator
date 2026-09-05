@@ -15,7 +15,8 @@
 //
 // Exit codes:
 //   0  both gates pass
-//   1  a project floor regressed, or a measured dir has no floor
+//   1  a project floor regressed, a measured dir has no floor, or a measured
+//      key names no file on disk
 //   2  the patch gate failed (project floors OK)
 //   3  the merged lcov.info is missing (run the merge first)
 
@@ -25,6 +26,7 @@ import {
   parseLcov,
   linesPct,
   isMeasuredSource,
+  unresolvedSources,
   SOURCE_DIRS,
 } from "./coverage-common.mjs";
 
@@ -43,6 +45,29 @@ if (!fs.existsSync(LCOV)) {
 
 const floors = JSON.parse(fs.readFileSync(FLOORS, "utf8"));
 const files = parseLcov(fs.readFileSync(LCOV, "utf8"));
+
+// Before any percentage: every measured key must name a file. A key that
+// resolves to nothing does not merely add a row — the real file gets injected
+// at 0% beside the phantom, so one file is counted twice and the floors are
+// computed over a population that does not exist (#223). Fix the report,
+// never the floor.
+const unresolved = unresolvedSources(files);
+if (unresolved.length) {
+  console.error(
+    `\u2717 ${unresolved.length} measured coverage key(s) name no file on ` +
+      `disk:\n${unresolved.map((p) => `    ${p}`).join("\n")}\n` +
+      `  Their lines are charged to a phantom and the real files are counted ` +
+      `again at 0%. Two causes:\n` +
+      `    • a source path normalizeTurbopackSourcePath ` +
+      `(scripts/coverage-common.mjs) did not bring back to a repo-relative ` +
+      `path — fix the normalizer;\n` +
+      `    • a report merged against a stale build: a measured file was ` +
+      `renamed or deleted and its old path is still in the raw data — re-run ` +
+      `\`npm run test:e2e:coverage\` (which rebuilds) and ` +
+      `\`npm run coverage:merge\`.`,
+  );
+  process.exit(1);
+}
 
 const sh = (cmd) => execSync(cmd, { encoding: "utf8" }).trim();
 
