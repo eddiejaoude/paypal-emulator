@@ -570,8 +570,9 @@ describe("buildResourcePayload — order approved", () => {
     const links = payload.links as Array<{ rel: string }>;
     // The next call is the one the order's INTENT allows: an AUTHORIZE order
     // is authorized, never captured directly (the emulator 422s that). An
-    // APPROVED order is still patchable, so it carries `edit` too (#43).
-    expect(links.map((l) => l.rel)).toEqual(["self", "edit", "authorize"]);
+    // APPROVED order is still patchable, so it carries the PATCH link too
+    // (#43) — `update`, which is the rel sandbox answers with (issue #218).
+    expect(links.map((l) => l.rel)).toEqual(["self", "update", "authorize"]);
   });
 
   it("defaults a from-scratch order to Orders v2's own CAPTURE intent", () => {

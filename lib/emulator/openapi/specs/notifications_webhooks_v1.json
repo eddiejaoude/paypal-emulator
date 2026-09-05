@@ -33,6 +33,19 @@
       }
     },
     "/v1/notifications/webhooks/{webhook_id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null
+      },
       "patch": {
         "parameters": [
           {

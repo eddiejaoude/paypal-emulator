@@ -171,7 +171,12 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
       event_types: Array<{ name: string }>;
     };
     expect(b.id).toBe(created.id);
-    expect(b.event_types).toEqual([{ name: "CHECKOUT.ORDER.APPROVED" }]);
+    expect(b.event_types).toEqual([
+      {
+        name: "CHECKOUT.ORDER.APPROVED",
+        description: "A buyer approved a checkout order",
+      },
+    ]);
 
     // The stored endpoint agrees — a caller's next list sees the new state.
     const list = await store.getSyncedWebhookEndpoints();

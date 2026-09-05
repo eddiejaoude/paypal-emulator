@@ -814,12 +814,13 @@ export async function replacePlans(plans: BillingPlan[]): Promise<void> {
       `DELETE FROM synced_plans`,
       ...plans.map((p) => ({
         sql: `INSERT INTO synced_plans
-                (id, name, description, price, currency,
+                (id, product_id, name, description, price, currency,
                  interval_unit, interval_count, subscribers, status,
                  trial_price, trial_days, created_at, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           p.id,
+          p.productId ?? null,
           p.name,
           p.description,
           p.price,
@@ -843,14 +844,15 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   const db = await getDb();
   // Negative LIMIT = unbounded; see getSyncedPayments.
   const result = await db.execute({
-    sql: `SELECT id, name, description, price, currency, interval_unit,
-                 interval_count, subscribers, status, trial_price, trial_days,
-                 created_at
+    sql: `SELECT id, product_id, name, description, price, currency,
+                 interval_unit, interval_count, subscribers, status,
+                 trial_price, trial_days, created_at
           FROM synced_plans ORDER BY created_at DESC LIMIT ?`,
     args: [limit ?? -1],
   });
   return result.rows.map((row): BillingPlan => ({
     id: String(row.id),
+    ...(row.product_id ? { productId: String(row.product_id) } : {}),
     name: String(row.name),
     description: String(row.description),
     price: Number(row.price),
@@ -874,12 +876,13 @@ export async function insertPlan(plan: BillingPlan): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `INSERT OR REPLACE INTO synced_plans
-            (id, name, description, price, currency,
+            (id, product_id, name, description, price, currency,
              interval_unit, interval_count, subscribers, status,
              trial_price, trial_days, created_at, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       plan.id,
+      plan.productId ?? null,
       plan.name,
       plan.description,
       plan.price,

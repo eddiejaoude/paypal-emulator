@@ -60,8 +60,8 @@ import {
   oneOf,
   required,
   requiredList,
-  validate,
-  validationFailure,
+  validateOrdersV2,
+  ordersV2ValidationFailure,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
@@ -437,7 +437,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // integration then ships to sandbox and watches 400.
   const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
   const namesCard = asObject(body.payment_source).card !== undefined;
-  const refusal = validate([
+  const refusal = validateOrdersV2([
     required(
       "/intent",
       body.intent,
@@ -523,7 +523,10 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
       amount: order.amount,
       currency,
       createTime: order.createdAt,
-      updateTime: order.createdAt,
+      // No `update_time`: nothing has happened to this order yet, and PayPal
+      // stamps one only once something has (issue #218 C). An order that
+      // reads back with an update time it never earned teaches a client to
+      // treat "unchanged since create" as impossible.
       unit: detail,
       ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
     }),
@@ -593,6 +596,15 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
   // integration that added tracking reads it back here (handlers/tracking.ts).
   const trackers = await getTrackersForOrder(order.id);
 
+  // What the buyer's approval, a capture or an authorization changed — and
+  // therefore whether this order has a `payer` and an `update_time` at all.
+  // A CREATED order has neither on sandbox: PayPal learns who the payer is
+  // when they approve, and stamps an update time when something happens
+  // (issue #218 C). The emulator knows the buyer's email from the moment the
+  // order is created (offline there is no paypal.com to learn it at), so
+  // withholding it until approval is what keeps the read honest.
+  const changed = wireStatus !== "CREATED";
+
   return {
     status: 200,
     body: buildOrder({
@@ -601,9 +613,14 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
       intent: order.intent,
       amount: order.amount,
       currency: order.currency,
-      payerEmail: order.customer,
+      ...(changed ? { payerEmail: order.customer } : {}),
       createTime: order.createdAt,
-      updateTime: nowIso(),
+      // The emulator keeps no per-order change clock — Studio's payment row
+      // has one column for a time and it holds the create — so the read
+      // reports "now" for an order that HAS changed. The shape is right and
+      // the instant is not; a client must not compare two reads' update
+      // times, which PayPal does not promise either.
+      ...(changed ? { updateTime: nowIso() } : {}),
       unit: getPurchaseUnit(order.id),
       ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
       ...(captureStatus
@@ -786,7 +803,7 @@ function resolveTarget(
   }
   if (NEVER_PATCHABLE[path]) {
     return {
-      refusal: validationFailure(
+      refusal: ordersV2ValidationFailure(
         invalid("FIELD_NOT_PATCHABLE", path, "Field cannot be patched."),
       ),
     };
@@ -860,7 +877,7 @@ function applyOperation(
   const operation = asObject(raw);
   const where = `operation ${index + 1}`;
 
-  const opRefusal = validate([
+  const opRefusal = validateOrdersV2([
     required("op", operation.op, `The operation is required (${where}).`),
     oneOf(
       "op",
@@ -893,7 +910,7 @@ function applyOperation(
 
   const allowed: readonly PatchOp[] = PATCHABLE[target];
   if (!allowed.includes(op)) {
-    return validationFailure(
+    return ordersV2ValidationFailure(
       invalid(
         "INVALID_PATCH_OPERATION",
         "op",
@@ -955,7 +972,7 @@ function applyOperation(
           ? "Cannot remove a property that's not present, use add."
           : null;
   if (violation) {
-    return validationFailure(
+    return ordersV2ValidationFailure(
       invalid(
         "INVALID_PATCH_OPERATION",
         "op",
@@ -1143,7 +1160,7 @@ export async function handlePatchOrder(
   }
 
   if (!Array.isArray(body)) {
-    return validationFailure(
+    return ordersV2ValidationFailure(
       invalid(
         "MALFORMED_REQUEST_JSON",
         undefined,
@@ -1168,7 +1185,7 @@ export async function handlePatchOrder(
   // an integration that patches its way to a breakdown that does not add up
   // must hear about it here rather than at capture.
   const at = unitAddress(draft.unit);
-  const refusal = validate([
+  const refusal = validateOrdersV2([
     ...purchaseUnitDetails(draft.unit),
     ...shippingDetails(draft.unit, at),
   ]);

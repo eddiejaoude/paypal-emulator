@@ -379,12 +379,13 @@ describe("POST /v2/checkout/orders — request validation", () => {
     expect(order.status).toBe("CREATED");
     expect(order.intent).toBe("CAPTURE");
     const links = order.links as Array<{ rel: string; href: string }>;
-    // `edit` is PayPal's rel for the PATCH link (issue #43); it appears while
-    // the order is still patchable, between approve and capture.
+    // `update` is PayPal's rel for the PATCH link — the rel sandbox answers
+    // with (issue #218 C, which corrected the `edit` of #43). It appears
+    // while the order is still patchable, between approve and capture.
     expect(links.map((l) => l.rel)).toEqual([
       "self",
       "approve",
-      "edit",
+      "update",
       "capture",
     ]);
     expect(at(links, 1).href).toContain(`token=${order.id}`);
@@ -1575,8 +1576,12 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
         ])
       ).status,
     ).toBe(204);
+    // The patched email, plus the account's own merchant id — every purchase
+    // unit carries both on sandbox, and offline there is one account whose id
+    // a named payee could resolve to (issue #218 C).
     expect((await readUnit(id)).payee).toEqual({
       email_address: "merchant@business.example.com",
+      merchant_id: "STUDMERCHANT2",
     });
 
     // Replacing intent with the same value is a no-op PayPal accepts …

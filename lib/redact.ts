@@ -17,7 +17,8 @@
 export const MASK = "••••••••";
 
 /**
- * Keys whose value is a credential wherever it turns up in a recorded body.
+ * Keys whose value is a credential — or a person — wherever it turns up in a
+ * recorded body.
  *
  * `number` is deliberately absent: it is only a secret inside a card object
  * (payment_source.card.number), and masking every `number` would gut the log.
@@ -27,6 +28,16 @@ export const MASK = "••••••••";
  * (`bic` in payment_source.ideal — see lib/emulator/openapi/specs/
  * checkout_orders_v2.json, components.schemas.ideal_request.properties.bic)
  * stays visible: it names the institution the payer picked, not the account.
+ *
+ * The two phone keys are here because a `GET /v1/billing/plans` element
+ * carries the MERCHANT's own contact number, in PayPal's `phone` shape:
+ * `payee.display_data.business_phone.{country_code,national_number}` (issue
+ * #218 — the first credentialed contract run printed one). `business_phone`
+ * masks the object whole rather than leaving a bare `country_code` behind,
+ * and `national_number` masks the digits wherever else PayPal puts them
+ * (`phone.phone_number.national_number` on a payer, a subscriber, an
+ * invoice recipient). Neither name means anything but a telephone number in
+ * a PayPal payload, so neither needs the `card` guard `number` has.
  */
 const SECRET_KEYS: Record<string, true> = {
   access_token: true,
@@ -39,6 +50,8 @@ const SECRET_KEYS: Record<string, true> = {
   account_number: true,
   routing_number: true,
   iban: true,
+  business_phone: true,
+  national_number: true,
 };
 
 /**
@@ -106,9 +119,14 @@ function maskFormBody(body: string): string {
  * `"access_token": "abc"` in text no parser claimed (truncated, mixed). Kept
  * in step with SECRET_KEYS by hand — a key that only one of the two knows is
  * a key that leaks out of the path the other does not cover.
+ *
+ * `business_phone` is the one SECRET_KEYS entry deliberately absent here: its
+ * value is an OBJECT, and this rule can only rewrite a `"key": "string"`
+ * pair. The digits inside it are `national_number`, which is listed — so the
+ * value that leaks is masked on this path too.
  */
 const SECRET_JSON_PAIR =
-  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban)"\s*:\s*)"[^"]*"/gi;
+  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*"/gi;
 
 /** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
 const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;

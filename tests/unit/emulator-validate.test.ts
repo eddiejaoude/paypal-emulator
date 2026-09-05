@@ -8,6 +8,7 @@ import {
   required,
   requiredList,
   validate,
+  validateOrdersV2,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 
@@ -22,7 +23,12 @@ interface InvalidRequestBody {
   message: string;
   debug_id: string;
   details: ValidationDetail[];
-  links: Array<{ href: string; rel: string; method: string }>;
+  links: Array<{
+    href: string;
+    rel: string;
+    method?: string;
+    encType?: string;
+  }>;
 }
 
 function bodyOf(details: Array<ValidationDetail | null>): InvalidRequestBody {
@@ -52,11 +58,29 @@ describe("validate", () => {
       "Request is not well-formed, syntactically incorrect, or violates schema.",
     );
     expect(body.debug_id).toMatch(/^mock-/);
+    // Which decoration the link carries goes by API family, not by status:
+    // `validate` speaks for the v1 families, which send `method` (issue #218,
+    // run two), and Orders v2 has its own builder below.
     expect(body.links).toEqual([
       {
         href: "https://developer.paypal.com/api/rest/responses/#error-INVALID_REQUEST",
         rel: "information_link",
         method: "GET",
+      },
+    ]);
+  });
+
+  it("decorates Orders v2's own 400 with encType instead of the method", () => {
+    // The one family PayPal answers differently — both credentialed runs
+    // agree, and the shipment-tracking routes hang off an order too.
+    const body = validateOrdersV2([
+      required("/purchase_units", undefined, "The units."),
+    ])!.body as InvalidRequestBody;
+    expect(body.links).toEqual([
+      {
+        href: "https://developer.paypal.com/api/rest/responses/#error-INVALID_REQUEST",
+        rel: "information_link",
+        encType: "application/json",
       },
     ]);
   });

@@ -140,6 +140,7 @@ const SLICES = [
       ["post", "/v1/catalogs/products"],
       ["get", "/v1/catalogs/products"],
       ["get", "/v1/catalogs/products/{product_id}"],
+      ["patch", "/v1/catalogs/products/{product_id}"],
     ],
   },
   {
@@ -179,6 +180,7 @@ const SLICES = [
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
+      ["get", "/v1/notifications/webhooks/{webhook_id}"],
       ["patch", "/v1/notifications/webhooks/{webhook_id}"],
       ["delete", "/v1/notifications/webhooks/{webhook_id}"],
       ["get", "/v1/notifications/webhooks-events/{event_id}"],

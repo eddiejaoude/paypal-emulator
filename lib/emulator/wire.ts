@@ -24,6 +24,7 @@ import type {
   PayoutItem,
   SubscriptionStatus,
   VaultToken,
+  WebhookEventType,
 } from "@/types";
 
 export interface EmulatorResponse {
@@ -90,15 +91,38 @@ export function selfLink(href: string, rel = "self", method = "GET") {
 const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
 
 /**
+ * How PayPal decorates the `information_link` on an error envelope — its own
+ * inconsistency, mapped by two credentialed runs of the contract suite
+ * (issue #218). The split is by API FAMILY, not by status:
+ *
+ *   • `encType` — Orders v2's `400 INVALID_REQUEST`, and only that: it
+ *     carries `"encType": "application/json"` and no `method`.
+ *   • `method`  — everything else PayPal answered. Orders v2's own 404 and
+ *     422, and EVERY v1 error including the 400s from
+ *     `POST /v1/catalogs/products`, `POST /v1/billing/plans` and
+ *     `POST /v1/billing/subscriptions`, carry `"method": "GET"`.
+ *   • `none`    — the gateway's own 401 `AUTHENTICATION_FAILURE`, which
+ *     never reaches the REST layer, carries neither.
+ *
+ * Named rather than inlined so a reader of any one envelope can see that the
+ * difference is PayPal's and not this emulator's.
+ */
+export type LinkDecoration = "method" | "encType" | "none";
+
+/**
  * The `information_link` PayPal attaches to an error body. Real responses
  * point at the per-API anchor for the issue; the emulator points at the
  * shared error reference, which documents the same names.
  */
-export function informationLink(issue: string) {
+export function informationLink(
+  issue: string,
+  decoration: LinkDecoration = "method",
+) {
   return {
     href: `${ERROR_DOCS}#error-${issue}`,
     rel: "information_link",
-    method: "GET",
+    ...(decoration === "method" ? { method: "GET" } : {}),
+    ...(decoration === "encType" ? { encType: "application/json" } : {}),
   };
 }
 
@@ -123,6 +147,38 @@ export function notFound(
       debug_id: debugId(),
       details: [{ issue: "INVALID_RESOURCE_ID", description }],
       links: [informationLink("INVALID_RESOURCE_ID")],
+    },
+  };
+}
+
+/**
+ * The 404 the LEGACY v1 gateway answers, which is what Webhooks v1 sends for
+ * an endpoint or event id it does not hold — observed on sandbox in the first
+ * credentialed contract run (issue #218 B.2):
+ *
+ *   { "name": "INVALID_RESOURCE_ID", "message": "Resource id is invalid",
+ *     "debug_id": …, "information_link": …, "details": [], "links": [] }
+ *
+ * Three things differ from `notFound` above, and all three matter to a client:
+ * the ISSUE name is the envelope `name` (there is no `RESOURCE_NOT_FOUND`
+ * wrapper), `information_link` is a bare STRING rather than a member of
+ * `links[]`, and `details[]` is present but EMPTY — so a handler that reads
+ * `details[0].issue` finds nothing and has to branch on `name`.
+ *
+ * The message is PayPal's, verbatim: unlike `notFound`, this envelope does
+ * not name the id that was wrong, and inventing a better sentence here would
+ * be inventing a shape.
+ */
+export function legacyNotFound(): EmulatorResponse {
+  return {
+    status: 404,
+    body: {
+      name: "INVALID_RESOURCE_ID",
+      message: "Resource id is invalid",
+      debug_id: debugId(),
+      information_link: informationLink("INVALID_RESOURCE_ID").href,
+      details: [],
+      links: [],
     },
   };
 }
@@ -239,6 +295,49 @@ export function serverError(reason?: string): EmulatorResponse {
 // Every field set below is copied from PayPal's own reference or from the
 // webhook callback samples in its OpenAPI specifications; each builder names
 // the document it came from.
+
+// ─── The merchant every emulated resource belongs to ─────────────────────────
+//
+// Real PayPal copies these out of the account behind the credentials: the
+// payee on every purchase unit, the invoicer on every invoice, the payee a
+// plan is billed to. Offline there is no account, so Studio has ONE stand-in
+// merchant, stated here rather than in each builder — an integration that
+// reads `purchase_units[0].payee.merchant_id` offline must find the same
+// value on every read, exactly as a real account id is stable.
+
+/** The merchant's email — what PayPal reports as `payee.email_address`. */
+export const MERCHANT_EMAIL = "merchant@business.example.com";
+
+/** The account's display name, as an invoice's `invoicer` carries it. */
+export const MERCHANT_BUSINESS_NAME = "PayPal Studio Merchant";
+
+/**
+ * The merchant's PayPal account id. Thirteen characters of PayPal's own
+ * account-id alphabet — `^[2-9A-HJ-NP-Z]{13}$`, which excludes the four
+ * characters a human misreads (0/O, 1/I); see `account_id` in
+ * lib/emulator/openapi/specs/checkout_orders_v2.json. Fixed rather than
+ * derived so it survives a database reset, and readable so nobody mistakes
+ * it for a real account.
+ */
+export const MERCHANT_ID = "STUDMERCHANT2";
+
+/**
+ * The merchant's contact number, in PayPal's `phone` shape — what a
+ * `GET /v1/billing/plans` element carries as
+ * `payee.display_data.business_phone`.
+ *
+ * A reserved fictional number (Ofcom's 020 7946 09xx range) for the same
+ * reason the emails are `example.com` addresses: it can never reach anyone.
+ * `tests/unit/contract-redaction.test.ts` plants THIS constant (it imports
+ * it) in the plan body it asserts on, so the emulator produces the shape that
+ * leaked in the first credentialed contract run and the gate is pinned
+ * against the same bytes — neither side can drift from the other (issue
+ * #218 A).
+ */
+export const MERCHANT_PHONE = {
+  country_code: "44",
+  national_number: "2079460958",
+} as const;
 
 /** PayPal's money shape: a three-letter code and a two-decimal string. */
 export interface Money {
@@ -851,10 +950,11 @@ export interface OrderInput {
  * The link set follows the order's state, so it only ever offers a call the
  * emulator implements AND the order will accept: `approve` while the buyer
  * has not, `payer-action` while a card order waits on a 3D Secure challenge,
- * `edit` (PayPal's rel for the PATCH — not `update`; see the
- * `orders_create_simple` example in its own OpenAPI specification) while the
- * order is still patchable, then `capture` or `authorize` per the order's own
- * intent.
+ * `update` (PayPal's rel for the PATCH — sandbox answers `update`, while the
+ * `orders_create_simple` example in PayPal's own OpenAPI specification says
+ * `edit`; the first credentialed contract run settled it, issue #218 C) while
+ * the order is still patchable, then `capture` or `authorize` per the order's
+ * own intent.
  */
 export function buildOrder(input: OrderInput): Record<string, unknown> {
   const {
@@ -894,7 +994,7 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
   }
   if (status === "CREATED" || status === "APPROVED") {
     links.push(
-      selfLink(href, "edit", "PATCH"),
+      selfLink(href, "update", "PATCH"),
       intent === "AUTHORIZE"
         ? selfLink(`${href}/authorize`, "authorize", "POST")
         : selfLink(`${href}/capture`, "capture", "POST"),
@@ -924,7 +1024,17 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
                 ...(unit?.breakdown ? { breakdown: unit.breakdown } : {}),
               },
             }),
-        ...(unit?.payee ? { payee: unit.payee } : {}),
+        // EVERY purchase unit carries a payee on sandbox — the account the
+        // money is going to, which a marketplace integration reads to check
+        // it is charging on behalf of the right seller. The emulator has one
+        // merchant, so a `payee` the caller named wins on the fields it set
+        // and the account's own id fills the rest: offline there is no second
+        // account whose merchant id could be looked up (issue #218 C).
+        payee: {
+          email_address: MERCHANT_EMAIL,
+          merchant_id: MERCHANT_ID,
+          ...unit?.payee,
+        },
         ...(unit?.description ? { description: unit.description } : {}),
         ...(unit?.custom_id ? { custom_id: unit.custom_id } : {}),
         ...(unit?.invoice_id ? { invoice_id: unit.invoice_id } : {}),
@@ -1183,6 +1293,14 @@ export interface SubscriptionInput {
   /** Unpaid balance a failed cycle left behind; 0 when paid up. */
   outstandingBalance?: number;
   /**
+   * This subscription is being READ (`GET /v1/billing/subscriptions/{id}`)
+   * rather than answered from its create. PayPal sends `status_update_time`
+   * on the create of a subscription still awaiting approval and omits it
+   * from the read — its own inconsistency, and the only thing this flag
+   * changes (issue #218, run two).
+   */
+  read?: boolean;
+  /**
    * The values a PATCH overrode. Each is echoed exactly where PayPal reports
    * it: `quantity` and `shipping_amount` and `custom_id` on the subscription,
    * `shipping_address` inside `subscriber`.
@@ -1227,19 +1345,32 @@ export function buildSubscription(
     statusChangeNote,
     outstandingBalance = 0,
     overrides = {},
+    read = false,
   } = input;
   const statusUpdateTime = input.statusUpdateTime ?? updateTime;
   const href = `${getMockPublicUrl()}/v1/billing/subscriptions/${id}`;
 
+  // Nothing has been paid, and nobody has approved: PayPal reports a
+  // pre-approval subscription as a stub (issue #218, run two). No
+  // `billing_info` — the emulator used to invent a `last_payment` for a
+  // subscription that had never billed — no `subscriber.payer_id` (PayPal
+  // learns the payer at approval) and no `update_time`.
+  const approved = status !== "APPROVAL_PENDING";
+
   const links: Link[] = [selfLink(href)];
-  if (status === "APPROVAL_PENDING") {
+  if (!approved) {
     links.push(
       selfLink(`${getMockPublicUrl()}/approve?token=${id}`, "approve", "GET"),
     );
   }
-  for (const action of SUBSCRIPTION_ACTIONS) {
-    if (canSubscriptionAction(status as SubscriptionStatus, action)) {
-      links.push(selfLink(`${href}/${action}`, action, "POST"));
+  // Before approval PayPal offers no lifecycle action at all — not even the
+  // `cancel` its own status table allows, because it refuses that call while
+  // approval is pending. The link set is the truthful one.
+  if (approved) {
+    for (const action of SUBSCRIPTION_ACTIONS) {
+      if (canSubscriptionAction(status as SubscriptionStatus, action)) {
+        links.push(selfLink(`${href}/${action}`, action, "POST"));
+      }
     }
   }
 
@@ -1252,7 +1383,10 @@ export function buildSubscription(
     // Only present when something explained the status: PayPal omits the
     // note rather than sending an empty one.
     ...(statusChangeNote ? { status_change_note: statusChangeNote } : {}),
-    status_update_time: statusUpdateTime,
+    // On a CREATE but not on a READ while approval is pending — PayPal's own
+    // inconsistency, mirrored the way the plan's `listed` and the webhook
+    // endpoint's `read` flags mirror theirs.
+    ...(approved || !read ? { status_update_time: statusUpdateTime } : {}),
     start_time: startTime,
     // A patched quantity replaces the default of one unit.
     quantity: overrides.quantity ?? "1",
@@ -1263,21 +1397,31 @@ export function buildSubscription(
     subscriber: {
       email_address: email,
       name: { given_name: "Test", surname: "Subscriber" },
-      payer_id: payerIdFor(email),
+      // Which PayPal system holds the payer's account. Present from the
+      // create, unlike the payer id, which only exists once they approve.
+      tenant: "PAYPAL",
+      ...(approved ? { payer_id: payerIdFor(email) } : {}),
       // Stored exactly as the patch delivered it — PayPal's shipping_detail
       // object, which the emulator echoes and never reads inside.
       ...(overrides.shippingAddress
         ? { shipping_address: overrides.shippingAddress }
         : {}),
     },
-    billing_info: {
-      outstanding_balance: money(outstandingBalance, currency),
-      failed_payments_count: failedPaymentsCount,
-      ...(nextBillingTime ? { next_billing_time: nextBillingTime } : {}),
-      last_payment: { amount: money(amount, currency), time: statusUpdateTime },
-    },
+    ...(approved
+      ? {
+          billing_info: {
+            outstanding_balance: money(outstandingBalance, currency),
+            failed_payments_count: failedPaymentsCount,
+            ...(nextBillingTime ? { next_billing_time: nextBillingTime } : {}),
+            last_payment: {
+              amount: money(amount, currency),
+              time: statusUpdateTime,
+            },
+          },
+        }
+      : {}),
     create_time: createTime,
-    update_time: updateTime,
+    ...(approved ? { update_time: updateTime } : {}),
     links,
   };
 }
@@ -1403,15 +1547,34 @@ export interface PlanInput {
   name: string;
   description?: string;
   status: string;
+  /** The plan's own currency, for the setup fee PayPal defaults to zero. */
+  currency: string;
   billingCycles: Array<Record<string, unknown>>;
   createTime: string;
   updateTime?: string;
+  /**
+   * This plan is an ELEMENT of `GET /v1/billing/plans`, which PayPal
+   * decorates with two fields the single-plan read does not carry: the
+   * plan's `version`, and the account's `payee`. Its own inconsistency,
+   * observed in one run (issue #218 C) and mirrored rather than smoothed
+   * over — an integration that reads `payee` out of a list and then re-reads
+   * the plan finds it gone, and must cope offline too.
+   */
+  listed?: boolean;
 }
 
 /**
- * A Subscriptions v1 plan — the create 201 and each entry of
+ * A Subscriptions v1 plan — the create 201 (with `Prefer:
+ * return=representation`), `GET /v1/billing/plans/{id}`, and each entry of
  * `GET /v1/billing/plans`.
  * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get
+ *
+ * The link set is PayPal's own oddity: on a create and a single read it is
+ * `self GET`, `edit PATCH`, and then `self` AGAIN as a POST — the deactivate
+ * call, which PayPal labels `self` rather than `deactivate`. Mirrored,
+ * because a client that picks a link by `rel` alone gets the wrong one at
+ * PayPal too and has to match on the method. A list element carries the read
+ * alone. Every plan link carries `encType`, unlike an order's.
  */
 export function buildPlan(input: PlanInput): Record<string, unknown> {
   const {
@@ -1420,26 +1583,101 @@ export function buildPlan(input: PlanInput): Record<string, unknown> {
     name,
     description,
     status,
+    currency,
     billingCycles,
     createTime,
     updateTime = createTime,
+    listed = false,
   } = input;
+  const href = `${getMockPublicUrl()}/v1/billing/plans/${id}`;
+  const json = { encType: "application/json" };
 
   return {
     id,
+    // A list element carries the plan's own `version`; the single-plan read
+    // observed on sandbox did not, so only the list one is mirrored.
+    ...(listed ? { version: FIRST_VERSION } : {}),
     ...(productId ? { product_id: productId } : {}),
     name,
-    ...(description === undefined ? {} : { description }),
     status,
-    billing_cycles: billingCycles,
+    ...(description === undefined ? {} : { description }),
+    // LICENSED (access sold per subscriber, no quantity) is PayPal's default
+    // and the only usage type Studio's plan model has — a create that asks
+    // for QUANTITY-based billing is not honoured offline, and a `quantity`
+    // on the subscription would be refused, which is what
+    // `quantity_supported: false` tells a client.
+    usage_type: "LICENSED",
+    billing_cycles: billingCycles.map(pricingSchemeOf(createTime, updateTime)),
     payment_preferences: {
+      // PREPAID: the subscriber pays for the cycle before it runs, which is
+      // what every plan created through this API is.
+      service_type: "PREPAID",
       auto_bill_outstanding: true,
+      // PayPal defaults an unset setup fee to zero rather than omitting it.
+      setup_fee: money(0, currency),
       setup_fee_failure_action: "CONTINUE",
       payment_failure_threshold: 3,
     },
+    quantity_supported: false,
+    ...(listed
+      ? {
+          payee: {
+            merchant_id: MERCHANT_ID,
+            display_data: {
+              business_email: MERCHANT_EMAIL,
+              business_phone: MERCHANT_PHONE,
+            },
+          },
+        }
+      : {}),
     create_time: createTime,
     update_time: updateTime,
-    links: [selfLink(`${getMockPublicUrl()}/v1/billing/plans/${id}`)],
+    // A list element offers the read and nothing else; the create and the
+    // single read offer the edit PATCH and PayPal's POST-shaped `self` (the
+    // deactivate call, which it labels `self` rather than `deactivate`).
+    links: listed
+      ? [{ ...selfLink(href), ...json }]
+      : [
+          { ...selfLink(href), ...json },
+          { ...selfLink(href, "edit", "PATCH"), ...json },
+          { ...selfLink(`${href}/deactivate`, "self", "POST"), ...json },
+        ],
+  };
+}
+
+/**
+ * The version a plan and its pricing schemes carry. PayPal increments a
+ * plan's on every patch and a scheme's on every `update-pricing-schemes`
+ * call; the emulator stores one name, one description and one price per plan
+ * and keeps no history of any of them, so everything it emits is the first
+ * version. An integration that watches the number for a change sees none
+ * offline — the one thing this cannot teach.
+ */
+const FIRST_VERSION = 1;
+
+/**
+ * Stamp a billing cycle's pricing scheme with the metadata PayPal keeps on
+ * it — a scheme is a versioned resource of its own there, and an integration
+ * reading `pricing_scheme.version` to detect a price change must find it
+ * offline. Applied here rather than in `buildBillingCycles` so the cycles a
+ * CREATE echoes back carry it too, exactly as sandbox's do.
+ */
+function pricingSchemeOf(
+  createTime: string,
+  updateTime: string,
+): (cycle: Record<string, unknown>) => Record<string, unknown> {
+  return (cycle) => {
+    const scheme = cycle.pricing_scheme;
+    if (!scheme || typeof scheme !== "object") return cycle;
+    return {
+      ...cycle,
+      pricing_scheme: {
+        version: FIRST_VERSION,
+        ...(scheme as Record<string, unknown>),
+        create_time: createTime,
+        update_time: updateTime,
+      },
+    };
   };
 }
 
@@ -1459,6 +1697,10 @@ export interface ProductInput {
  * A catalog product — the create 201 and each entry of
  * `GET /v1/catalogs/products`.
  * https://developer.paypal.com/docs/api/catalog-products/v1/#products_get
+ *
+ * Two links, as sandbox sends: the product's own read, and the `edit` PATCH
+ * that changes its description or category. The emulator serves both — a
+ * link to a route it did not route was the drift this file exists to stop.
  */
 export function buildProduct(input: ProductInput): Record<string, unknown> {
   const {
@@ -1470,6 +1712,7 @@ export function buildProduct(input: ProductInput): Record<string, unknown> {
     createTime,
     updateTime = createTime,
   } = input;
+  const href = `${getMockPublicUrl()}/v1/catalogs/products/${id}`;
 
   return {
     id,
@@ -1479,7 +1722,7 @@ export function buildProduct(input: ProductInput): Record<string, unknown> {
     ...(category ? { category } : {}),
     create_time: createTime,
     update_time: updateTime,
-    links: [selfLink(`${getMockPublicUrl()}/v1/catalogs/products/${id}`)],
+    links: [selfLink(href), selfLink(href, "edit", "PATCH")],
   };
 }
 
@@ -1812,28 +2055,133 @@ export function buildDispute(input: DisputeInput): Record<string, unknown> {
 
 // ─── Webhooks v1: endpoints and the event envelope ───────────────────────────
 
+/**
+ * What PayPal says each event an endpoint is subscribed to means, keyed by
+ * the name — the `description` its Webhooks v1 responses decorate
+ * `event_types[]` with, and what Studio's UI would otherwise have to invent.
+ *
+ * Every sentence is PayPal's, copied from the Trigger column of
+ * https://developer.paypal.com/api/rest/webhooks/event-names/ — punctuation
+ * included, which is why CHECKOUT.ORDER.APPROVED has no full stop. Two of
+ * them (`PAYMENT.CAPTURE.COMPLETED`, `BILLING.SUBSCRIPTION.ACTIVATED`) were
+ * confirmed byte-for-byte against sandbox in the first credentialed contract
+ * run (issue #218).
+ *
+ * Where PayPal publishes one name under two tables with different wording,
+ * the BILLING.SUBSCRIPTION.* family follows the "billing agreement" phrasing
+ * of its deprecated table rather than the "subscription" phrasing of the
+ * Subscriptions one: that is the wording sandbox actually answered for
+ * ACTIVATED, so it is evidently what the API's own catalogue holds. The two
+ * names that table does not list keep the Subscriptions wording, which is
+ * the only one published for them.
+ *
+ * A name PayPal publishes no sentence for is deliberately ABSENT rather than
+ * described by Studio — see CHECKOUT.PAYMENT-APPROVAL.REVERSED below.
+ * `tests/unit/emulator-wire.test.ts` holds this map to every name in
+ * `WEBHOOK_EVENTS`, so a new event type cannot be added without a decision.
+ */
+export const WEBHOOK_EVENT_DESCRIPTIONS: Partial<
+  Record<WebhookEventType, string>
+> = {
+  "PAYMENT.CAPTURE.COMPLETED": "A payment capture completes.",
+  "PAYMENT.CAPTURE.DECLINED": "A payment capture is declined.",
+  "PAYMENT.CAPTURE.DENIED": "A payment capture is denied.",
+  "PAYMENT.CAPTURE.REFUNDED": "A merchant refunds a payment capture.",
+  "PAYMENT.CAPTURE.REVERSED": "PayPal reverses a payment capture.",
+  "PAYMENT.CAPTURE.PENDING":
+    "The state of a payment capture changes to pending.",
+  "CHECKOUT.ORDER.APPROVED": "A buyer approved a checkout order",
+  // CHECKOUT.PAYMENT-APPROVAL.REVERSED is absent on purpose: what PayPal
+  // publishes for it is a paragraph of guidance ("A problem occurred after
+  // the buyer approved the order but before you captured the payment. Refer
+  // to Handle uncaptured payments…"), not the one-sentence trigger every
+  // other row carries, and a catalogue description cannot be a doc
+  // cross-reference. Trimming it here would be Studio inventing PayPal's
+  // wording, which is the drift this table exists to avoid.
+  "PAYMENT.AUTHORIZATION.CREATED":
+    "A payment authorization is created, approved, executed, or a future payment authorization is created.",
+  "PAYMENT.AUTHORIZATION.VOIDED": "A payment authorization is voided.",
+  "BILLING.SUBSCRIPTION.CREATED": "A billing agreement is created.",
+  "BILLING.SUBSCRIPTION.UPDATED": "A billing agreement is updated.",
+  "BILLING.SUBSCRIPTION.ACTIVATED": "A billing agreement is activated.",
+  "BILLING.SUBSCRIPTION.EXPIRED": "A subscription expires.",
+  "BILLING.SUBSCRIPTION.CANCELLED": "A billing agreement is canceled.",
+  "BILLING.SUBSCRIPTION.SUSPENDED": "A billing agreement is suspended.",
+  "BILLING.SUBSCRIPTION.PAYMENT.FAILED": "Payment failed on subscription.",
+  "PAYMENT.SALE.COMPLETED": "A sale completes.",
+  "PAYMENT.SALE.REFUNDED": "A merchant refunds a sale.",
+  "PAYMENT.SALE.REVERSED": "PayPal reverses a sale.",
+  "CUSTOMER.DISPUTE.CREATED": "A dispute is created.",
+  "CUSTOMER.DISPUTE.UPDATED": "A dispute is updated.",
+  "CUSTOMER.DISPUTE.RESOLVED": "A dispute is resolved.",
+  "INVOICING.INVOICE.CREATED": "An invoice is created.",
+  "INVOICING.INVOICE.UPDATED": "An invoice is updated.",
+  "INVOICING.INVOICE.PAID":
+    "An invoice is paid, partially paid, or payment is made and is pending.",
+  "INVOICING.INVOICE.CANCELLED": "A merchant or customer cancels an invoice.",
+  "PAYMENT.PAYOUTSBATCH.PROCESSING":
+    "The state of a batch payout payment changes to processing.",
+  "PAYMENT.PAYOUTSBATCH.SUCCESS":
+    "A batch payout payment completes successfully.",
+  "PAYMENT.PAYOUTSBATCH.DENIED": "A batch payout payment is denied.",
+  "PAYMENT.PAYOUTS-ITEM.SUCCEEDED": "A payouts item succeeds.",
+  "PAYMENT.PAYOUTS-ITEM.FAILED": "A payouts item fails.",
+  "PAYMENT.PAYOUTS-ITEM.BLOCKED": "A payouts item is blocked.",
+  "PAYMENT.PAYOUTS-ITEM.UNCLAIMED": "A payouts item is unclaimed.",
+  "PAYMENT.PAYOUTS-ITEM.CANCELED": "A payouts item is canceled.",
+  "VAULT.PAYMENT-TOKEN.CREATED":
+    "A payment token is created to save a payment method.",
+  "VAULT.PAYMENT-TOKEN.DELETED":
+    "A payment token is deleted. The payer's payment method is no longer saved to the PayPal vault.",
+};
+
 export interface WebhookEndpointInput {
   id: string;
   url: string;
   events: string[];
-  createTime: string;
+  /**
+   * This endpoint is being READ — `GET /v1/notifications/webhooks` or
+   * `GET /v1/notifications/webhooks/{id}`, the two responses in which PayPal
+   * decorates each `event_types[]` entry with its `status`. The create and
+   * the PATCH omit it (issue #218, both runs), so a client that reads
+   * `status` back from a create is wrong offline for the same reason it is
+   * wrong at PayPal.
+   */
+  read?: boolean;
 }
 
 /**
- * A registered webhook endpoint — the create 201 and each entry of
+ * A registered webhook endpoint — the create 201, `GET
+ * /v1/notifications/webhooks/{id}`, the patch 200, and each entry of
  * `GET /v1/notifications/webhooks`.
  * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_get
- * No `links`: PayPal's self link is `GET /v1/notifications/webhooks/{id}`,
- * which this emulator does not serve.
+ *
+ * No `create_time`: PayPal does not report when an endpoint was registered,
+ * so neither does this. Studio still stores its own (the Webhooks page shows
+ * it), which is exactly why it must not be put on the wire — an integration
+ * reading `create_time` offline would find nothing there in sandbox.
  */
 export function buildWebhookEndpoint(
   input: WebhookEndpointInput,
 ): Record<string, unknown> {
+  const href = `${getMockPublicUrl()}/v1/notifications/webhooks/${input.id}`;
   return {
     id: input.id,
     url: input.url,
-    event_types: input.events.map((name) => ({ name })),
-    create_time: input.createTime,
+    event_types: input.events.map((name) => ({
+      name,
+      ...(WEBHOOK_EVENT_DESCRIPTIONS[name as WebhookEventType]
+        ? { description: WEBHOOK_EVENT_DESCRIPTIONS[name as WebhookEventType] }
+        : {}),
+      // ENABLED is the only status an endpoint PayPal holds can have: a
+      // subscription it is not delivering is a subscription it has removed.
+      ...(input.read ? { status: "ENABLED" } : {}),
+    })),
+    links: [
+      selfLink(href),
+      selfLink(href, "update", "PATCH"),
+      selfLink(href, "delete", "DELETE"),
+    ],
   };
 }
 
@@ -2019,15 +2367,6 @@ export function invoiceWireInput(invoice: Invoice): InvoiceInput {
 }
 
 /**
- * The merchant identity every emulated invoice is issued by. Real PayPal
- * copies the invoicer out of the account's own profile; offline there is no
- * account, so this is Studio's stand-in — and it is stated once, here, rather
- * than in each handler.
- */
-const INVOICER_EMAIL = "merchant@business.example.com";
-const INVOICER_BUSINESS_NAME = "PayPal Studio Merchant";
-
-/**
  * An Invoicing v2 invoice — the create 201, `GET /v2/invoicing/invoices/{id}`,
  * each entry of the list, and the `resource` of every INVOICING.INVOICE.*
  * event.
@@ -2097,9 +2436,11 @@ export function buildInvoice(input: InvoiceInput): Record<string, unknown> {
         ...(cancelTime ? { cancel_time: cancelTime } : {}),
       },
     },
+    // Real PayPal copies the invoicer out of the account's own profile, which
+    // offline is the one stand-in merchant declared at the top of this file.
     invoicer: {
-      email_address: INVOICER_EMAIL,
-      business_name: INVOICER_BUSINESS_NAME,
+      email_address: MERCHANT_EMAIL,
+      business_name: MERCHANT_BUSINESS_NAME,
     },
     primary_recipients: [
       {

@@ -391,6 +391,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       // Synced billing plans (used by Subscriptions page)
       `CREATE TABLE IF NOT EXISTS synced_plans (
         id             TEXT PRIMARY KEY,
+        product_id     TEXT,
         name           TEXT NOT NULL,
         description    TEXT NOT NULL DEFAULT '',
         price          REAL NOT NULL,
@@ -712,6 +713,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   );
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_price REAL`);
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN trial_days INTEGER`);
+  await addColumn(`ALTER TABLE synced_plans ADD COLUMN product_id TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN status_reason TEXT`);
   await addColumn(

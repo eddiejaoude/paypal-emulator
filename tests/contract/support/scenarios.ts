@@ -178,6 +178,13 @@ function orderBody(intent: "CAPTURE" | "AUTHORIZE"): Record<string, unknown> {
  * the full resource, it is what Studio's own client sends when it needs the
  * fields (lib/paypal-api.ts), and the emulator ignores it — so with it set,
  * both surfaces answer the same shape and the comparison is about content.
+ *
+ * Sent on EVERY create this suite makes, not just the orders: the first
+ * credentialed run failed "create a subscription" on `plan_id` being absent,
+ * because sandbox answered the minimal representation (`id`, `status`,
+ * `create_time`, `links`) and the step read a field only the full one
+ * carries. Products, plans and subscriptions all document `Prefer` (issue
+ * #218 B.1).
  */
 const REPRESENTATION = { prefer: "return=representation" };
 
@@ -229,22 +236,21 @@ const oauthSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(401);
-      // Two shapes are documented for a 401 on the REST surface: PayPal's own
-      // AUTHENTICATION_FAILURE envelope, and the gateway's OAuth-style
-      // `invalid_token`. Either satisfies the contract "the caller is told,
-      // machine-readably, that the token is the problem"; which one arrived
-      // is what the drift diff prints.
-      const body = object(exchange);
-      const named =
-        body.name === "AUTHENTICATION_FAILURE" ||
-        body.error === "invalid_token";
-      expect(
-        named,
-        `a 401 must name the failure; got ${JSON.stringify({
-          name: body.name,
-          error: body.error,
-        })}`,
-      ).toBe(true);
+      // A bearer token PayPal never minted is refused by the GATEWAY, before
+      // the REST surface sees it, so the answer is OAuth 2.0's error format
+      // and not PayPal's own AUTHENTICATION_FAILURE envelope. Probed without
+      // credentials and recorded on issue #218 B.3, all four cases:
+      //   no Authorization header  → AUTHENTICATION_FAILURE (no debug_id)
+      //   Bearer <not a jwt>       → invalid_token, "Token signature
+      //                              verification failed"
+      //   Bearer <well-formed>     → invalid_token, "The token passed in was
+      //                              not found in the system"
+      //   Basic <anything>         → invalid_client
+      // Only `error` is asserted: the DESCRIPTION distinguishes a malformed
+      // token from an unknown one, and an offline token is neither a JWT nor
+      // known, so pinning it would pin PayPal's phrasing rather than the
+      // contract a client branches on.
+      expect(text(exchange, "error")).toBe("invalid_token");
     },
   },
 ];
@@ -439,6 +445,7 @@ const billingSteps: ScenarioStep[] = [
         category: "SOFTWARE",
       },
       requestId: context.requestId("product-create"),
+      headers: REPRESENTATION,
     }),
     expect: (exchange, context) => {
       expect(exchange.status).toBe(201);
@@ -494,6 +501,7 @@ const billingSteps: ScenarioStep[] = [
         },
       },
       requestId: context.requestId("plan-create"),
+      headers: REPRESENTATION,
     }),
     expect: (exchange, context) => {
       expect(exchange.status).toBe(201);
@@ -594,6 +602,7 @@ const billingSteps: ScenarioStep[] = [
         },
       },
       requestId: context.requestId("subscription-create"),
+      headers: REPRESENTATION,
     }),
     expect: (exchange, context) => {
       expect(exchange.status).toBe(201);
@@ -622,6 +631,22 @@ const billingSteps: ScenarioStep[] = [
         tolerate: [422],
       });
     },
+    // The one link sandbox offers that the emulator does not: `edit PATCH`.
+    // Emitting it would advertise `PATCH /v1/billing/subscriptions/{id}`,
+    // which the emulator does not route — and a link to a 404 is the drift
+    // the link rule in tests/unit/emulator-wire.test.ts exists to stop, so
+    // the honest answer is to record the difference until the route exists.
+    // Serving it is #220; when that lands, delete this entry.
+    knownDrift: [
+      {
+        field: "links",
+        note:
+          "sandbox offers `edit PATCH` on a subscription; the emulator " +
+          "serves no PATCH /v1/billing/subscriptions/{id} and will not " +
+          "advertise a route it would answer 404 to. Tracked as #220 — " +
+          "remove this entry with that route.",
+      },
+    ],
   },
   {
     name: "read the subscription back",
@@ -634,6 +659,17 @@ const billingSteps: ScenarioStep[] = [
       expect(text(exchange, "id")).toBe(context.get("subscriptionId"));
       expect(text(exchange, "status")).toBe("APPROVAL_PENDING");
     },
+    // Same missing `edit PATCH` link as the create above — see #220.
+    knownDrift: [
+      {
+        field: "links",
+        note:
+          "sandbox offers `edit PATCH` on a subscription; the emulator " +
+          "serves no PATCH /v1/billing/subscriptions/{id} and will not " +
+          "advertise a route it would answer 404 to. Tracked as #220 — " +
+          "remove this entry with that route.",
+      },
+    ],
   },
   {
     name: "create a subscription with no plan_id",
@@ -750,10 +786,6 @@ const webhookSteps: ScenarioStep[] = [
   },
   {
     name: "read one webhook endpoint",
-    sandboxOnly:
-      "the emulator serves no GET for a single endpoint — buildWebhookEndpoint " +
-      "in lib/emulator/wire.ts documents the omission, and the router has no " +
-      "such route",
     request: (context) => ({
       method: "GET",
       path: `/v1/notifications/webhooks/${context.get("webhookId")}`,
@@ -761,6 +793,9 @@ const webhookSteps: ScenarioStep[] = [
     expect: (exchange, context) => {
       expect(exchange.status).toBe(200);
       expect(text(exchange, "id")).toBe(context.get("webhookId"));
+      // The endpoint's own self link, which is this very call — the emulator
+      // now serves it (issue #218 C), so both surfaces answer it.
+      expect(linkRels(exchange)).toContain("self");
     },
   },
   {
@@ -883,8 +918,16 @@ const webhookSteps: ScenarioStep[] = [
     }),
     expect: (exchange) => {
       // The 404 an integration's retry hits after a successful delete.
+      //
+      // Webhooks v1 answers the LEGACY gateway envelope here, not the
+      // Orders-v2-style `RESOURCE_NOT_FOUND` the rest of this suite sees:
+      // `{ name: "INVALID_RESOURCE_ID", message: "Resource id is invalid",
+      // debug_id, information_link, details: [], links: [] }` — the name an
+      // integration branches on is the ISSUE name, and `details[]` is empty
+      // (issue #218 B.2, observed on sandbox).
       expect(exchange.status).toBe(404);
-      expect(text(exchange, "name")).toBe("RESOURCE_NOT_FOUND");
+      expect(text(exchange, "name")).toBe("INVALID_RESOURCE_ID");
+      expectDebugId(exchange);
     },
   },
 ];

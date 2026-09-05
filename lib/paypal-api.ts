@@ -581,6 +581,9 @@ export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
 
       return {
         id: p.id,
+        // Only when PayPal reported one — the same rule the catalog's own
+        // mapper follows: an absent product is unknown, not "no product".
+        ...(p.product_id ? { productId: p.product_id } : {}),
         name: p.name,
         description: p.description ?? "",
         price,

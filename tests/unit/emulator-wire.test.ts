@@ -16,7 +16,7 @@ import {
   canSubscriptionAction,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
 } from "@/lib/subscription-status";
-import { SUBSCRIPTION_STATUSES } from "@/types";
+import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import {
   authorizationIdFor,
   buildAuthorization,
@@ -50,6 +50,7 @@ import {
   paypalFee,
   refundIdFor,
   sellerProtection,
+  WEBHOOK_EVENT_DESCRIPTIONS,
   type Link,
 } from "@/lib/emulator/wire";
 import { at, key } from "../support/at";
@@ -320,10 +321,12 @@ describe("buildRefund", () => {
 // ─── Order ───────────────────────────────────────────────────────────────────
 
 describe("buildOrder", () => {
-  // The PATCH link's rel is `edit`, not `update`: that is what PayPal's own
-  // `orders_create_simple` / `orders_get` examples carry, so an integration
-  // that follows links.find(rel === "edit") offline finds it in sandbox too.
-  it("offers approve, the edit link, then the call the order's intent allows", () => {
+  // The PATCH link's rel is `update`, not `edit`: sandbox answers `update`
+  // (the first credentialed contract run, issue #218 C), while PayPal's own
+  // `orders_create_simple` example says `edit`. The live answer wins — an
+  // integration that follows links.find(rel === "update") offline has to find
+  // it in sandbox too.
+  it("offers approve, the update link, then the call the order's intent allows", () => {
     const created = pin(
       "order-created",
       buildOrder({
@@ -335,18 +338,26 @@ describe("buildOrder", () => {
         createTime: NOW,
       }),
     );
-    expect(rels(created)).toEqual(["self", "approve", "edit", "capture"]);
+    expect(rels(created)).toEqual(["self", "approve", "update", "capture"]);
     expect(links(created)[2]).toEqual({
       href: `${BASE}/v2/checkout/orders/ORD-ORD001`,
-      rel: "edit",
+      rel: "update",
       method: "PATCH",
     });
+    // Every purchase unit names the account the money is going to, as
+    // sandbox's do.
     expect(created.purchase_units).toEqual([
       {
         reference_id: "default",
         amount: { currency_code: "EUR", value: "42.50" },
+        payee: {
+          email_address: "merchant@business.example.com",
+          merchant_id: "STUDMERCHANT2",
+        },
       },
     ]);
+    // A freshly created order has no update time: nothing has happened to it.
+    expect(created.update_time).toBeUndefined();
 
     const authorizeIntent = pin(
       "order-authorize",
@@ -360,7 +371,7 @@ describe("buildOrder", () => {
       }),
     );
     // Still patchable after approval — PayPal patches CREATED or APPROVED.
-    expect(rels(authorizeIntent)).toEqual(["self", "edit", "authorize"]);
+    expect(rels(authorizeIntent)).toEqual(["self", "update", "authorize"]);
 
     const completed = pin(
       "order-completed",
@@ -463,13 +474,20 @@ describe("buildSubscription", () => {
     // Derived from the table the emulator's own guards and the Subscriptions
     // page read, not a second copy of it: if #5's policy changes, this moves
     // with it, and a link that offers a refused action fails here.
+    //
+    // The one exception is APPROVAL_PENDING, which offers the approve link and
+    // NO action: PayPal refuses every lifecycle call until the buyer has
+    // approved, so the link set says so (issue #218, run two).
     for (const status of SUBSCRIPTION_STATUSES) {
+      const pending = status === "APPROVAL_PENDING";
       const expected = [
         "self",
-        ...(status === "APPROVAL_PENDING" ? ["approve"] : []),
-        ...(["suspend", "activate", "cancel"] as const).filter((action) =>
-          canSubscriptionAction(status, action),
-        ),
+        ...(pending ? ["approve"] : []),
+        ...(pending
+          ? []
+          : (["suspend", "activate", "cancel"] as const).filter((action) =>
+              canSubscriptionAction(status, action),
+            )),
       ];
       expect(
         rels(
@@ -517,25 +535,25 @@ describe("buildSubscription", () => {
 // ─── Plan, product, sale, webhook endpoint ───────────────────────────────────
 
 describe("buildPlan / buildBillingCycles", () => {
+  const planInput = {
+    id: "P-PLAN001",
+    productId: "PROD-1",
+    name: "Pro",
+    description: "Monthly",
+    status: "ACTIVE",
+    currency: "USD",
+    billingCycles: buildBillingCycles({
+      price: 29,
+      currency: "USD",
+      interval: "MONTH",
+      intervalCount: 1,
+      trial: { price: 0, days: 7 },
+    }),
+    createTime: NOW,
+  };
+
   it("carries the documented field set, trial cycle first", () => {
-    const plan = pin(
-      "plan",
-      buildPlan({
-        id: "P-PLAN001",
-        productId: "PROD-1",
-        name: "Pro",
-        description: "Monthly",
-        status: "ACTIVE",
-        billingCycles: buildBillingCycles({
-          price: 29,
-          currency: "USD",
-          interval: "MONTH",
-          intervalCount: 1,
-          trial: { price: 0, days: 7 },
-        }),
-        createTime: NOW,
-      }),
-    );
+    const plan = pin("plan", buildPlan(planInput));
     expect(Object.keys(plan).sort()).toEqual([
       "billing_cycles",
       "create_time",
@@ -545,22 +563,81 @@ describe("buildPlan / buildBillingCycles", () => {
       "name",
       "payment_preferences",
       "product_id",
+      "quantity_supported",
       "status",
       "update_time",
+      "usage_type",
     ]);
     const cycles = plan.billing_cycles as Array<Record<string, unknown>>;
     expect(cycles.map((c) => [c.tenure_type, c.sequence])).toEqual([
       ["TRIAL", 1],
       ["REGULAR", 2],
     ]);
+    // A pricing scheme is a versioned resource of its own at PayPal, and an
+    // integration watching `version` for a price change has to find it.
     expect(at(cycles, 1).pricing_scheme).toEqual({
+      version: 1,
       fixed_price: { currency_code: "USD", value: "29.00" },
+      create_time: NOW,
+      update_time: NOW,
+    });
+    // PayPal defaults an unset setup fee to zero rather than omitting it,
+    // and every plan it holds is prepaid and licensed per subscriber.
+    expect(plan.payment_preferences).toEqual({
+      service_type: "PREPAID",
+      auto_bill_outstanding: true,
+      setup_fee: { currency_code: "USD", value: "0.00" },
+      setup_fee_failure_action: "CONTINUE",
+      payment_failure_threshold: 3,
+    });
+    expect(plan.usage_type).toBe("LICENSED");
+    expect(plan.quantity_supported).toBe(false);
+  });
+
+  it("offers self, edit, and PayPal's own POST-shaped self (deactivate)", () => {
+    const plan = buildPlan(planInput);
+    // The third link reuses `rel: "self"` for the deactivate POST — PayPal's
+    // quirk, mirrored, so a client that matches on rel alone is wrong in the
+    // same way offline and in sandbox. Every plan link carries `encType`.
+    expect(links(plan)).toEqual([
+      {
+        href: `${BASE}/v1/billing/plans/P-PLAN001`,
+        rel: "self",
+        method: "GET",
+        encType: "application/json",
+      },
+      {
+        href: `${BASE}/v1/billing/plans/P-PLAN001`,
+        rel: "edit",
+        method: "PATCH",
+        encType: "application/json",
+      },
+      {
+        href: `${BASE}/v1/billing/plans/P-PLAN001/deactivate`,
+        rel: "self",
+        method: "POST",
+        encType: "application/json",
+      },
+    ]);
+  });
+
+  it("decorates a LIST element with the version and the account's payee", () => {
+    // PayPal sends these two on the list only — its own inconsistency, and
+    // the reason the merchant phone has to survive redaction (issue #218).
+    const listed = buildPlan({ ...planInput, listed: true });
+    expect(listed.version).toBe(1);
+    expect(listed.payee).toEqual({
+      merchant_id: "STUDMERCHANT2",
+      display_data: {
+        business_email: "merchant@business.example.com",
+        business_phone: { country_code: "44", national_number: "2079460958" },
+      },
     });
   });
 });
 
 describe("buildProduct", () => {
-  it("carries the documented field set", () => {
+  it("carries the documented field set, and the edit link", () => {
     const product = pin(
       "product",
       buildProduct({
@@ -582,6 +659,7 @@ describe("buildProduct", () => {
       "type",
       "update_time",
     ]);
+    expect(rels(product)).toEqual(["self", "edit"]);
   });
 });
 
@@ -706,22 +784,70 @@ describe("buildSubscriptionTransaction / buildSubscriptionTransactions", () => {
 });
 
 describe("buildWebhookEndpoint", () => {
-  it("carries the documented field set", () => {
-    const endpoint = pin(
-      "webhook-endpoint",
-      buildWebhookEndpoint({
-        id: "WH-MOCK-EP-1",
-        url: "https://app.example.com/hooks",
-        events: ["PAYMENT.CAPTURE.COMPLETED"],
-        createTime: NOW,
-      }),
-    );
+  const input = {
+    id: "WH-MOCK-EP-1",
+    url: "https://app.example.com/hooks",
+    events: ["PAYMENT.CAPTURE.COMPLETED"],
+  };
+  const href = `${BASE}/v1/notifications/webhooks/WH-MOCK-EP-1`;
+
+  it("carries the documented field set — no create_time, and three links", () => {
+    // PayPal reports no `create_time` for an endpoint. Studio stores its own
+    // for the Webhooks page, which is exactly why it must not be on the wire.
+    const endpoint = pin("webhook-endpoint", buildWebhookEndpoint(input));
     expect(endpoint).toEqual({
       id: "WH-MOCK-EP-1",
       url: "https://app.example.com/hooks",
-      event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
-      create_time: NOW,
+      event_types: [
+        {
+          name: "PAYMENT.CAPTURE.COMPLETED",
+          // PayPal's own sentence, confirmed against sandbox.
+          description: "A payment capture completes.",
+        },
+      ],
+      links: [
+        { href, rel: "self", method: "GET" },
+        { href, rel: "update", method: "PATCH" },
+        { href, rel: "delete", method: "DELETE" },
+      ],
     });
+  });
+
+  it("adds each event's status on a READ — the list and the single GET", () => {
+    // PayPal decorates `event_types[]` with `status` on both reads, and on
+    // neither the create nor the PATCH (issue #218) — mirrored, quirk and all.
+    expect(buildWebhookEndpoint({ ...input, read: true }).event_types).toEqual([
+      {
+        name: "PAYMENT.CAPTURE.COMPLETED",
+        description: "A payment capture completes.",
+        status: "ENABLED",
+      },
+    ]);
+  });
+
+  it("leaves an event PayPal publishes no description for undescribed", () => {
+    // `*` is a subscription to everything, not an event name, and
+    // CHECKOUT.PAYMENT-APPROVAL.REVERSED is the one name in WEBHOOK_EVENTS
+    // whose published text is guidance rather than a trigger sentence.
+    // Studio does not write PayPal's prose for it.
+    const types = buildWebhookEndpoint({
+      ...input,
+      events: ["*", WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED],
+    }).event_types;
+    expect(types).toEqual([
+      { name: "*" },
+      { name: WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED },
+    ]);
+  });
+
+  it("describes every event type Studio knows, or says why not", () => {
+    // The map is PayPal's wording, not Studio's, so a name added to
+    // WEBHOOK_EVENTS must come with a decision: the published sentence, or a
+    // documented absence. This is the gate that forces one.
+    const undescribed = Object.values(WEBHOOK_EVENTS).filter(
+      (name) => WEBHOOK_EVENT_DESCRIPTIONS[name] === undefined,
+    );
+    expect(undescribed).toEqual([WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED]);
   });
 });
 
@@ -1143,7 +1269,9 @@ const SERVED = [
   /^\/v1\/billing\/subscriptions\/[^/]+\/(suspend|activate|cancel)$/,
   /^\/v1\/billing\/subscriptions\/[^/]+\/transactions\?start_time=[^&]+&end_time=[^&]+$/,
   /^\/v1\/billing\/plans\/[^/]+$/,
+  /^\/v1\/billing\/plans\/[^/]+\/(activate|deactivate)$/,
   /^\/v1\/catalogs\/products\/[^/]+$/,
+  /^\/v1\/notifications\/webhooks\/[^/]+$/,
   /^\/v1\/customer\/disputes\/[^/]+$/,
   /^\/v1\/customer\/disputes\/[^/]+\/(accept-claim|provide-evidence|send-message|make-offer|accept-offer|escalate)$/,
   /^\/v2\/checkout\/orders\/[^/]+\/trackers\/[^/]+$/,

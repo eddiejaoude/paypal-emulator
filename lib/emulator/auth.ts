@@ -22,7 +22,6 @@
  */
 
 import {
-  debugId,
   informationLink,
   randomId,
   type EmulatorResponse,
@@ -129,9 +128,14 @@ export function basicCredentials(
 }
 
 /**
- * PayPal's 401 for a missing, unknown or expired bearer token — the exact
- * body a real call gets, so a client's auth-error branch is exercised
- * offline.
+ * PayPal's 401 for a call carrying NO `Authorization` header at all.
+ *
+ * Probed against sandbox without credentials (issue #218 B.3): no `debug_id`,
+ * and the `information_link` carries neither `method` nor `encType`. Both
+ * omissions are the point — this answer comes from the gateway, which has no
+ * REST request to correlate and no API document to link into, so an emulator
+ * that stamped a debug id here would teach a client to quote one in a support
+ * ticket that PayPal never issued.
  */
 export function authenticationFailure(): EmulatorResponse {
   return {
@@ -140,10 +144,41 @@ export function authenticationFailure(): EmulatorResponse {
       name: "AUTHENTICATION_FAILURE",
       message:
         "Authentication failed due to invalid authentication credentials or a missing Authorization header.",
-      debug_id: debugId(),
-      links: [informationLink("AUTHENTICATION_FAILURE")],
+      links: [informationLink("AUTHENTICATION_FAILURE", "none")],
     },
   };
+}
+
+/**
+ * The 401 a REST call earns from the shape of its `Authorization` header —
+ * PayPal distinguishes three cases, and so does this (issue #218 B.3):
+ *
+ *   • no header          → `AUTHENTICATION_FAILURE`, PayPal's REST envelope.
+ *   • `Bearer <unknown>` → OAuth 2.0's `invalid_token`. The gateway rejects
+ *     the token before the REST surface sees the call, so the answer is not
+ *     a PayPal error envelope at all — a client that only branches on `name`
+ *     reads `undefined` here, which is exactly the bug this teaches.
+ *   • `Basic …`          → `invalid_client`. Client credentials belong to the
+ *     token endpoint; sending them to a REST path is the commonest
+ *     first-integration mistake, and PayPal names it.
+ *
+ * PayPal's two `invalid_token` descriptions distinguish a value that is not a
+ * JWT ("Token signature verification failed") from a well-formed one it does
+ * not know ("The token passed in was not found in the system"). Offline
+ * tokens are not JWTs, so the emulator cannot tell those apart and always
+ * sends the second — the description a client should never branch on anyway.
+ */
+export function restAuthFailure(headers: Headers): EmulatorResponse {
+  const raw = (headers.get("authorization") ?? "").trim();
+  if (raw === "") return authenticationFailure();
+  if (/^Basic\b/i.test(raw)) {
+    return oauthError(401, "invalid_client", "Client Authentication failed");
+  }
+  return oauthError(
+    401,
+    "invalid_token",
+    "The token passed in was not found in the system",
+  );
 }
 
 /**
