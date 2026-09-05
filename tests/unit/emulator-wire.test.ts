@@ -13,8 +13,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  canPatchSubscription,
   canSubscriptionAction,
   SUBSCRIPTION_ACTION_ALLOWED_FROM,
+  SUBSCRIPTION_PATCH_ALLOWED_FROM,
 } from "@/lib/subscription-status";
 import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import {
@@ -479,15 +481,16 @@ describe("buildSubscription", () => {
     // NO action: PayPal refuses every lifecycle call until the buyer has
     // approved, so the link set says so (issue #218, run two).
     //
-    // `edit` is not a lifecycle action and is not derived from the table —
-    // sandbox advertises the PATCH on every subscription, pending included
-    // (issue #220).
+    // `edit` is not a lifecycle action, so it comes from the PATCH endpoint's
+    // own table — plus APPROVAL_PENDING, the one status sandbox advertises it
+    // on and still refuses (issue #220). A terminal subscription gets no
+    // `edit`, because the PATCH would refuse it.
     for (const status of SUBSCRIPTION_STATUSES) {
       const pending = status === "APPROVAL_PENDING";
       const expected = [
         "self",
         ...(pending ? ["approve"] : []),
-        "edit",
+        ...(pending || canPatchSubscription(status) ? ["edit"] : []),
         ...(pending
           ? []
           : (["suspend", "activate", "cancel"] as const).filter((action) =>
@@ -513,13 +516,15 @@ describe("buildSubscription", () => {
       ).toEqual(expected);
     }
 
-    // …and the table itself still says what PayPal's lifecycle says, so the
-    // derivation above cannot pass by agreeing with an empty policy.
+    // …and the tables themselves still say what PayPal's lifecycle and patch
+    // guards say, so the derivations above cannot pass by agreeing with an
+    // empty policy.
     expect(SUBSCRIPTION_ACTION_ALLOWED_FROM).toEqual({
       suspend: ["ACTIVE"],
       activate: ["SUSPENDED"],
       cancel: ["APPROVAL_PENDING", "APPROVED", "ACTIVE", "SUSPENDED"],
     });
+    expect(SUBSCRIPTION_PATCH_ALLOWED_FROM).toEqual(["ACTIVE", "SUSPENDED"]);
   });
 
   it("passes an unrecognised status through verbatim", () => {
@@ -533,7 +538,7 @@ describe("buildSubscription", () => {
       createTime: NOW,
     });
     expect(odd.status).toBe("SOMETHING_NEW");
-    expect(rels(odd)).toEqual(["self", "edit"]);
+    expect(rels(odd)).toEqual(["self"]);
   });
 });
 

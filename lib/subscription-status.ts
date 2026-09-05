@@ -1,6 +1,7 @@
 /**
  * The subscription status model: one parser for every boundary, one table of
- * which lifecycle action each status allows, and one set of words for each.
+ * which lifecycle action each status allows, one of which statuses a patch
+ * accepts, and one set of words for each.
  *
  * PayPal documents six statuses (see SUBSCRIPTION_STATUSES in types/index)
  * and will add more without asking. Three boundaries carry a status into
@@ -92,6 +93,29 @@ export function canSubscriptionAction(
   return (
     SUBSCRIPTION_ACTION_ALLOWED_FROM[action] as readonly string[]
   ).includes(status);
+}
+
+/**
+ * Which statuses `PATCH /v1/billing/subscriptions/{id}` accepts: "Updates a
+ * subscription which could be in ACTIVE or SUSPENDED status"
+ * (https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_patch).
+ * Not a lifecycle action — it overrides plan-level attributes rather than
+ * moving the subscription through the state machine — so it sits beside that
+ * table rather than in it.
+ *
+ * The emulator enforces this (lib/emulator/handlers/subscriptions.ts) and
+ * `buildSubscription` offers the `edit` link from it, with the one exception
+ * PayPal itself makes: an APPROVAL_PENDING subscription is advertised the
+ * link and still refused the call.
+ */
+export const SUBSCRIPTION_PATCH_ALLOWED_FROM: readonly DocumentedSubscriptionStatus[] =
+  ["ACTIVE", "SUSPENDED"];
+
+/** Can this status be patched? */
+export function canPatchSubscription(status: SubscriptionStatus): boolean {
+  return (SUBSCRIPTION_PATCH_ALLOWED_FROM as readonly string[]).includes(
+    status,
+  );
 }
 
 /**

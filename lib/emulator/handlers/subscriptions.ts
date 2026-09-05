@@ -23,7 +23,10 @@ import { nextSaleSequence, recordedSales } from "@/lib/emulator/sales";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
 import { rememberPendingRevise } from "@/lib/emulator/revise-context";
 import { getMockPublicUrl } from "@/lib/env";
-import { SUBSCRIPTION_ACTION_ALLOWED_FROM } from "@/lib/subscription-status";
+import {
+  canPatchSubscription,
+  SUBSCRIPTION_ACTION_ALLOWED_FROM,
+} from "@/lib/subscription-status";
 import {
   AMOUNT_VALUE,
   CURRENCY_CODE,
@@ -49,14 +52,14 @@ import type { Subscriber, SubscriptionOverrides } from "@/types";
 import { nowIso } from "@/lib/now";
 
 /**
- * The statuses each endpoint PayPal guards by status accepts, in PayPal's own
- * words (the 422 descriptions of `subscriptions.capture-422` and
- * `subscriptions.patch-422`): a capture may collect from a subscription that
- * has ended or is paused — that is the point of an outstanding balance — while
- * a patch may only change one that is still running or resumable.
+ * Which statuses a capture accepts, in PayPal's own words (the 422
+ * description of `subscriptions.capture-422`): a capture may collect from a
+ * subscription that has ended or is paused — that is the point of an
+ * outstanding balance. The patch's own table lives beside the lifecycle one
+ * in lib/subscription-status.ts, because `buildSubscription` reads it too to
+ * decide whether to offer the `edit` link.
  */
 const CAPTURE_ALLOWED_FROM = ["ACTIVE", "SUSPENDED", "EXPIRED"] as const;
-const PATCH_ALLOWED_FROM = ["ACTIVE", "SUSPENDED"] as const;
 
 /**
  * The JSON-patch paths a subscription accepts, with the operations PayPal
@@ -574,7 +577,7 @@ export async function handlePatchSubscription(
   const sub = await getSubscriberById(id);
   if (!sub) return notFound(`Subscription ${id} not found`);
 
-  if (!(PATCH_ALLOWED_FROM as readonly string[]).includes(sub.status)) {
+  if (!canPatchSubscription(sub.status)) {
     return unprocessable(
       "SUBSCRIPTION_STATUS_INVALID",
       "Invalid subscription status for patch action; subscription status " +
