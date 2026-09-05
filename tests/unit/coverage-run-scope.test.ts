@@ -12,14 +12,15 @@
  *     nothing;
  *   • the floor lives in the provider's `onEnd`, so it only runs when coverage
  *     does — which means the floor now depends on the `test:unit` npm script
- *     setting the variable, and on every hook going through that script rather
- *     than calling vitest itself.
+ *     setting the variable, and on every caller going through that script
+ *     rather than calling vitest itself.
  *
- * The second one is the one that rots silently: a hook calling `npx vitest run`
- * would keep passing while enforcing nothing. It is asserted here from both
- * sides — the real hook files, and synthetic scripts that must be flagged, so
- * the detector is watched failing rather than trusted (CONTRIBUTING.md →
- * "Negative tests for every gate").
+ * The second one is the one that rots silently: a hook, or ci.yml's
+ * `coverage-unit` step, calling `npx vitest run` would keep passing while
+ * enforcing nothing and uploading a report with no floor behind it. It is
+ * asserted here from both sides — the real files, and synthetic scripts that
+ * must be flagged, so the detector is watched failing rather than trusted
+ * (CONTRIBUTING.md → "Negative tests for every gate").
  *
  * Decisions and paths only. Nothing here asserts a printf string.
  */
@@ -43,8 +44,9 @@ async function coverageEnabledWith(value: string | undefined) {
 }
 
 /**
- * The lines of a shell script that invoke vitest directly, comments and blanks
- * dropped. A hook must have none: `npm run test:unit` is what carries
+ * The lines of a hook script — or of a workflow, whose comments start the same
+ * way — that invoke vitest directly, comments and blanks dropped. A caller
+ * that wants coverage must have none: `npm run test:unit` is what carries
  * COVERAGE=1, and a direct call silently loses the floor.
  */
 function directVitestCalls(script: string): string[] {
@@ -137,13 +139,18 @@ describe("the test:unit script", () => {
   });
 });
 
-describe("the hooks that are believed to enforce the unit floor", () => {
-  // Read-only: these files belong to #170/#232. What matters here is that they
-  // reach vitest through the script that turns coverage on.
-  it.each(["pre-commit", "pre-push"])(
-    ".husky/%s runs the unit suite through npm run test:unit",
-    (hook) => {
-      const script = readFileSync(`.husky/${hook}`, "utf8");
+describe("the places that invoke the unit suite for its coverage", () => {
+  // Read-only: these files belong to #170/#232 and to CI. What matters here is
+  // that each reaches vitest through the script that turns coverage on, since
+  // that is now where the provider — and so the floor — is switched on.
+  //
+  // ci.yml is in the list because its `coverage-unit` artefact is what the
+  // merge job downloads: a run that stopped producing coverage there would
+  // fail the merged gate from the other side of the workflow.
+  it.each([".husky/pre-commit", ".husky/pre-push", ".github/workflows/ci.yml"])(
+    "%s runs the unit suite through npm run test:unit",
+    (file) => {
+      const script = readFileSync(file, "utf8");
       expect(script).toMatch(/npm run test:unit\b/);
       expect(directVitestCalls(script)).toEqual([]);
     },
