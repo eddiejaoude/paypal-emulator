@@ -215,9 +215,15 @@ async function buildTemplate(): Promise<void> {
   for (const dir of [template, repoDir, logDir])
     mkdirSync(dir, { recursive: true });
   // The probe, the init and the verification happen inside initSandboxRepo,
-  // under CHILD_ENV — the same env every git call below uses. There is no way
-  // to init this directory without the probe, which is the point: an
-  // unscrubbed env re-initialised a real worktree's gitdir once.
+  // under CHILD_ENV — the same env every git call below uses, so the probe
+  // reads the environment of the write it guards. An unscrubbed env
+  // re-initialised a real worktree's gitdir once; this is that fix.
+  //
+  // The guarantee is that initSandboxRepo cannot init without probing — NOT
+  // that this file cannot init at all: a raw `git(template, "init")` here
+  // would bypass the probe and no test would notice. What still protects a
+  // real repository in that case is CHILD_ENV, one layer down. Two
+  // independent bypasses deep, not airtight.
   initSandboxRepo(template, CHILD_ENV);
   writeFileSync(join(template, "tracked.txt"), "first\n");
   await git(template, "add", "tracked.txt");
@@ -515,9 +521,14 @@ describe("git sandbox: this spec cannot reach a real repository", () => {
   });
 
   it("refuses to init a directory a repository already answers for", () => {
-    // This checkout is such a directory: `git rev-parse --absolute-git-dir`
-    // answers there, and `git init` would re-initialise a real repository.
-    expect(() => initSandboxRepo(ROOT, CHILD_ENV)).toThrow(/already answers/);
+    // A subdirectory of the sandbox's own template repository, NOT this
+    // checkout. The distinction is the point: on the failing path this case
+    // exists to watch — the probe broken — `initSandboxRepo` would run
+    // `git init` here, and a test that reaches into the real repository while
+    // proving it cannot is #232's originating incident in miniature.
+    const inside = join(template, "nested");
+    mkdirSync(inside, { recursive: true });
+    expect(() => initSandboxRepo(inside, CHILD_ENV)).toThrow(/already answers/);
   });
 
   it("refuses to init under an environment that redirects git, before writing", () => {
@@ -564,23 +575,46 @@ function commandsIn(text: string): string[] {
   return found;
 }
 
-/** Commands per job, read from the workflow's `run:` steps (block scalars too). */
+/**
+ * Commands per job, read from the workflow's `run:` steps — inline, and block
+ * scalars (`run: |`). Both continuation rules are keyed on the COLUMN of
+ * `run:`, not on the line's leading whitespace: for `- run: |` those differ by
+ * two, and sibling keys of the same step (`env:`, `if:`) sit at exactly the
+ * `run:` column, so the looser measure would swallow them into the block.
+ *
+ * Anything this parser cannot read THROWS. It exists to not miss a command, so
+ * a shape it silently drops is worse than no parser: that is how the census
+ * this repo learned the lesson from came back clean on a file it never looked
+ * at.
+ */
 function workflowCommands(yaml: string): Map<string, string[]> {
   const byJob = new Map<string, string[]>();
   let inJobs = false;
   let job: string[] | undefined;
-  // Set while inside a `run: |` block, to the indent of the `run:` line: every
-  // deeper-indented line after it is part of that one command.
-  let blockIndent: number | null = null;
+  // Column of the `run:` whose value continues below — a block scalar's lines
+  // are collected, a plain scalar's are refused.
+  let block: number | null = null;
+  let plain: { column: number; value: string } | null = null;
   for (const text of yaml.split("\n")) {
     const indent = text.length - text.trimStart().length;
-    if (blockIndent !== null) {
+    if (text.trim() !== "" && plain !== null) {
+      // A deeper-indented line after `run: <command>` is that scalar
+      // continuing, and YAML folds it into the command. Refused rather than
+      // guessed at: `run: npm run x` + a continuation line is a command this
+      // parser would otherwise report as `npm run x` alone.
+      if (indent > plain.column)
+        throw new Error(
+          `multi-line plain run: scalar in ${CI_WORKFLOW} (${JSON.stringify(plain.value)} continued by ${JSON.stringify(text.trim())}) — use a block scalar`,
+        );
+      plain = null;
+    }
+    if (block !== null) {
       if (text.trim() === "") continue;
-      if (indent > blockIndent) {
+      if (indent > block) {
         job?.push(...commandsIn(text));
         continue;
       }
-      blockIndent = null;
+      block = null;
     }
     if (/^jobs:\s*$/.test(text)) {
       inJobs = true;
@@ -602,19 +636,18 @@ function workflowCommands(yaml: string): Map<string, string[]> {
     if (!job) continue;
     const inline = text.match(/^\s*(?:-\s+)?run:\s*(.*)$/)?.[1]?.trim();
     if (inline === undefined) continue;
-    // `run: |` / `run: >` (or nothing) means the command is on the lines below.
-    // A block header this parser does not recognise THROWS rather than being
-    // skipped: `run: |  # note` and `run: |2-` are legal YAML, and a parser
-    // that quietly drops what it cannot read is how a census comes back clean
-    // on a file it never looked at.
-    if (inline === "") blockIndent = indent;
+    const column = text.indexOf("run:");
+    if (inline === "") block = column;
     else if (inline.startsWith("|") || inline.startsWith(">")) {
       if (!/^[|>][-+]?\d*[-+]?(\s*#.*)?$/.test(inline))
         throw new Error(
           `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)}`,
         );
-      blockIndent = indent;
-    } else job.push(...commandsIn(inline));
+      block = column;
+    } else {
+      job.push(...commandsIn(inline));
+      plain = { column, value: inline };
+    }
   }
   return byJob;
 }
@@ -644,7 +677,9 @@ describe("pre-push parity: every gate ci.yml runs", () => {
     // visual-gate` in a job of its own — would otherwise walk straight past
     // parity, which is exactly the drift parity exists to catch. Adding a job
     // to ci.yml must force a decision here: gate it locally, or name it.
-    expect([...jobs.keys()]).toEqual([...GATED_JOBS]);
+    // Sorted both sides: a job REORDER is a harmless edit, and a tripwire
+    // that fires on one is a tripwire someone deletes.
+    expect([...jobs.keys()].sort()).toEqual([...GATED_JOBS].sort());
     for (const job of GATED_JOBS) {
       // And a parser that silently stopped matching would make the parity
       // assertion below pass on an empty list.
