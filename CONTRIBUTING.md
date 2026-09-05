@@ -84,14 +84,35 @@ already has, and the explicit refspec is there because a bare
 `git fetch origin main` can exit 0 without writing `origin/main` at all, and
 the gate answers a missing base by skipping the patch half.
 
-One more thing the hook gets right for free and a hand-run does not:
-`coverage:merge` trusts whatever is sitting in `coverage/unit`, and a
-partial `npx vitest run <file>` rewrites that directory with a report of
-just the file you ran. Merge that against a full e2e report and the gate
-prints a plausible percentage computed from the wrong population, with
-nothing to say it did. So run the whole `npm run test:unit` before the
-gate — which is exactly what the hook does, in order, every time, and why
-its numbers can be trusted when a hand-run's cannot.
+`coverage:merge` trusts whatever is sitting in `coverage/unit`, which used to
+make the hand-run list above a trap: a partial `npx vitest run <file>` rewrote
+that directory with a report of just the file you ran, and the gate then
+printed a plausible percentage computed from the wrong population with nothing
+to say it did. Coverage is opt-in now — `vitest.config.ts` enables the provider
+only under `COVERAGE=1`, which the `test:unit` script sets, exactly as
+`test:e2e:coverage` does — so a scoped `npx vitest run <file>` measures
+nothing, writes nothing, and says on the way out which floor it did not
+enforce (#231). Run `npm run test:unit` before the gate: that is the run whose
+numbers it reads, and running it in order every time is why the hook's numbers
+can be trusted.
+
+Three edges worth knowing rather than rediscovering.
+
+- **`npm run test:unit -- tests/unit/foo.test.ts` still writes a subset.** The
+  script supplies `COVERAGE=1` and npm appends your filter, so the provider
+  runs over the files you named — complete with a "bump the floor" nudge
+  computed from them. Same for an explicit `npx vitest run --coverage <file>`.
+  Use `npx vitest run <file>` while iterating, which measures nothing, and
+  finish with a full `npm run test:unit` before the gate.
+- **A full run that FAILS a test writes no report at all.** Vitest cleans
+  `coverage/unit` at startup and skips report generation on failure, leaving
+  only its `.cache` there. The run stays quiet about the floor, because the
+  failures are the thing to read.
+- **`coverage:merge` refuses a half with no dumps.** It names the empty one and
+  the command that writes it, and exits 1. That check is this repo's, not
+  monocart's: monocart skips a missing `inputDir` with a log line and reports
+  the survivor, which is how a wiped unit half once produced a percentage over
+  the e2e half alone and exited 0.
 
 The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
 `eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
@@ -151,9 +172,13 @@ npx vitest run --project component            # just the jsdom project
 npx vitest run tests/component/toast.test.tsx # one file
 ```
 
-Each of those narrowed runs also rewrites `coverage/unit` with a report of
-what it ran, so finish with a full `npm run test:unit` before touching the
-coverage gate — see [Before you open a PR](#before-you-open-a-pr).
+None of those narrowed runs touches `coverage/unit`, and none of them enforces
+the unit floor: both need `COVERAGE=1`, which `npm run test:unit` sets, and a
+run without it says so on the way out. Narrowing through the script instead —
+`npm run test:unit -- tests/component/toast.test.tsx` — does measure, and
+writes a subset report. Either way, finish with a full `npm run test:unit`
+before touching the coverage gate — see
+[Before you open a PR](#before-you-open-a-pr).
 
 A fourth layer is **opt-in and needs credentials**: the PayPal sandbox
 contract suite (`tests/contract/`, `npm run test:contract`). It is not in
@@ -399,7 +424,7 @@ repository the gate is the last step of `.husky/pre-push` (and a command you
 can run yourself, below), not a runner step.
 
 ```bash
-npm run test:unit           # unit coverage  → coverage/unit  (raw + lcov + text-summary)
+npm run test:unit           # unit coverage  → coverage/unit  (COVERAGE=1 vitest run: raw + lcov + text-summary)
 npm run test:e2e:coverage   # e2e coverage   → coverage/e2e   (COVERAGE=1 build + servers + browser)
 npm run coverage:merge      # merge both raw → coverage/merged (v8 html + lcov)
 npm run coverage:gate -- origin/main  # the floors + 80% patch gate on coverage/merged
@@ -432,7 +457,8 @@ uncovered — so the patch gate fails the author of the component instead.
 
 `coverage-floors.json` holds the minimum line percentages:
 
-- `unit.lines` — the unit suite alone (enforced by `npm run test:unit`).
+- `unit.lines` — the unit suite alone, enforced in `vitest.config.ts`'s `onEnd`
+  and therefore by any run with coverage on, which means `npm run test:unit`.
 - `total.lines`, and one floor per scope — `lib/**`, `app/**` and
   `components/**` — on the merged report (enforced by the gate). The three
   scopes exist because a single average hides a whole layer: the client state

@@ -7,17 +7,58 @@
 
 import { CoverageReport } from "monocart-coverage-reports";
 import {
+  emptyRawInputs,
   isMeasuredSource,
   normalizeTurbopackSourcePath,
   untestedAll,
 } from "./coverage-common.mjs";
+
+/** The two halves, and the command that writes each. Both are required. */
+const INPUTS = [
+  { dir: "coverage/unit/raw", command: "npm run test:unit" },
+  { dir: "coverage/e2e/raw", command: "npm run test:e2e:coverage" },
+];
+
+// Refused BEFORE generate(), because monocart does not refuse: a missing
+// inputDir is skipped with an "Input coverage not exists" log line and the
+// report is produced from the surviving half — measured here as exit 0 and a
+// plausible 87.65% over the e2e half alone with coverage/unit/raw moved away.
+// Since a failing `npm run test:unit` clears coverage/unit and writes nothing,
+// that state is reachable by running the gate's own commands in order, and the
+// number it printed was the wrong-population number #231 exists to stop. The
+// check below is the "Nothing to merge" rule this script already had, applied
+// per half, which is what it should always have meant.
+const empty = emptyRawInputs(INPUTS.map((input) => input.dir));
+
+if (empty.length > 0) {
+  const byDir = new Map(INPUTS.map((input) => [input.dir, input.command]));
+  console.error(
+    "\u2717 Nothing to merge: a merged report needs BOTH halves, and " +
+      `${empty.length} of ${INPUTS.length} carry no V8 dumps.`,
+  );
+  for (const half of empty) {
+    console.error(
+      `  ${half.dir}: ${half.json} json file(s), 0 coverage-*.json — ` +
+        `run \`${byDir.get(half.dir)}\`.` +
+        (half.json > 0
+          ? " (Files are there but none is a dump: if monocart's raw naming" +
+            " changed, this check needs updating rather than the suite re-running.)"
+          : ""),
+    );
+  }
+  console.error(
+    "  Merging one half would report a percentage over the wrong population" +
+      " and exit 0 (#231).",
+  );
+  process.exit(1);
+}
 
 const report = new CoverageReport({
   name: "Studio merged coverage",
   baseDir: process.cwd(),
   outputDir: "coverage/merged",
   // The two raw dirs written by the unit provider and coverage-e2e.mjs.
-  inputDir: ["coverage/unit/raw", "coverage/e2e/raw"],
+  inputDir: INPUTS.map((input) => input.dir),
   // The raw source maps are re-read here, so the client chunks' Turbopack
   // source names need the same normalization the e2e report applies (#93).
   sourcePath: normalizeTurbopackSourcePath,
@@ -30,10 +71,13 @@ const report = new CoverageReport({
 
 const results = await report.generate();
 
+// Reached only when both halves held dumps and monocart still produced
+// nothing, so the raw data is unreadable rather than missing — a different
+// fault from the one above, and worth saying so.
 if (!results) {
   console.error(
-    "\u2717 Nothing to merge. Expected raw data in coverage/unit/raw and " +
-      "coverage/e2e/raw — run `npm run test:unit` and `npm run test:e2e:coverage` first.",
+    "\u2717 Nothing to merge: both raw directories hold coverage-*.json dumps, " +
+      "yet monocart produced no report — the raw data is unreadable, not absent.",
   );
   process.exit(1);
 }

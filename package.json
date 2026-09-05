@@ -18,7 +18,7 @@
     "pretest": "npm run build",
     "test": "playwright test",
     "test:ui": "playwright test --ui",
-    "test:unit": "vitest run",
+    "test:unit": "COVERAGE=1 vitest run",
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "pretest:e2e:coverage": "node -e \"fs.rmSync('.coverage',{recursive:true,force:true});fs.rmSync('coverage/e2e',{recursive:true,force:true})\" && COVERAGE=1 next build",
     "test:e2e:coverage": "COVERAGE=1 playwright test && node scripts/coverage-e2e.mjs",

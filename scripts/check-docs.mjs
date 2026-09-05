@@ -160,8 +160,10 @@ const ALLOWLIST = {
     COVERAGE_PR_IS_FORK:
       "Set by CI for fork PRs, where the gate cannot comment; not a Studio setting.",
     CI: "Set by the runner; playwright.config.ts reads it for retries and reporters.",
+    VITEST_WORKER_ID:
+      "Set by vitest inside a test worker; vitest.config.ts reads it so the notice for a run with no coverage (and so no unit floor) is armed in the main process only.",
     COVERAGE:
-      "Set by the coverage npm scripts, never by a user — next.config.ts and the e2e fixture branch on it.",
+      "Set by the coverage npm scripts, never by a user — next.config.ts, vitest.config.ts and the e2e fixture branch on it.",
     FAKE_PAYPAL_PORT:
       "Passed to the loopback PayPal stand-in by playwright.config.ts; derived from E2E_PORT.",
     SINK_PORT:
