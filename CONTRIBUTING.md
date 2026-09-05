@@ -24,20 +24,48 @@ sample dataset and serves the emulator at `/api/mock`.
 
 ## Before you open a PR
 
-Run the same checks CI runs:
+GitHub Actions is **off for this repository** — the monthly allowance is spent
+— so nothing runs on your pull request and no green check guards `main`. The
+workflows under `.github/workflows/` are kept for the month the allowance
+comes back; until then this list is the gate, it runs on your machine, and
+the **pre-push** hook in `.husky/` runs it for you:
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (links, env table, placeholders)
+npm run check:docs        # documentation drift (env table, .env.example, the project tree, links, anchors)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npm run test:unit         # Vitest: unit + component projects, WITH V8 coverage (coverage/unit)
 npm run build             # next build
-npm test                  # Playwright e2e suite (offline, port 3999, throwaway DB)
+npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
+npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
+node scripts/flaky-report.mjs         # which specs failed and then passed on retry
+npm run coverage:merge                # both raw dumps → coverage/merged
+npm run coverage:gate -- origin/main  # the floors and the 80% patch gate
 ```
 
-The pre-commit hook runs `format:check`, `lint`, `typecheck` and `test:unit`
-automatically (the unit suite is a couple of seconds).
+That is the same set `.github/workflows/ci.yml` defines, in the same order,
+and it costs about five minutes on an M4 Pro — four of them Playwright. The
+hook prints `[pre-push N/10]` before each step and aborts the push on the
+first failure, so the thing that broke is the last line on your terminal
+rather than something to scroll back for. `git push --no-verify` is the only
+way past it: deliberate, for a branch you already know is broken, not a
+habit.
+
+The patch gate needs a base to diff against, which a runner reads from
+`GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
+argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
+both halves of the gate — the floors and the patch percentage — measure
+locally with no PR and no token.
+
+The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
+`eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
+and `test:unit`. Those two cannot be narrowed to a file list — `tsc` checks
+the program, and a staged edit breaks its importers — and the unit suite is a
+couple of seconds. Whole-tree `format:check` and `lint` were taken back out
+of it: they cost seconds on every commit and reported files the commit never
+touched. The expensive run belongs where the code leaves your machine, which
+is the push.
 
 ## Indexed reads (`noUncheckedIndexedAccess`)
 
@@ -328,13 +356,14 @@ throws in Safari.
 
 Both suites emit native V8 coverage; a single merged number is gated before a
 PR lands — there is no Codecov, and since GitHub Actions is disabled for this
-repository the gate is a command you run (below), not a runner step.
+repository the gate is the last step of the pre-push hook (and a command you
+can run yourself, below), not a runner step.
 
 ```bash
 npm run test:unit           # unit coverage  → coverage/unit  (raw + lcov + text-summary)
 npm run test:e2e:coverage   # e2e coverage   → coverage/e2e   (COVERAGE=1 build + servers + browser)
 npm run coverage:merge      # merge both raw → coverage/merged (v8 html + lcov)
-npm run coverage:gate       # enforce the floors + 80% patch gate on coverage/merged
+npm run coverage:gate -- origin/main  # the floors + 80% patch gate on coverage/merged
 ```
 
 `test:e2e:coverage` builds with `productionBrowserSourceMaps` on, runs each Next
@@ -365,7 +394,11 @@ uncovered — so the patch gate fails the author of the component instead.
 `coverage-floors.json` holds the minimum line percentages:
 
 - `unit.lines` — the unit suite alone (enforced by `npm run test:unit`).
-- `total.lines` and `lib/**.lines` — the merged report (enforced by the gate).
+- `total.lines`, and one floor per scope — `lib/**`, `app/**` and
+  `components/**` — on the merged report (enforced by the gate). The three
+  scopes exist because a single average hides a whole layer: the client state
+  machines under `components/**` can rot for a while without moving `total`
+  by a point.
 
 **Floors only ever ratchet up.** A PR that improves coverage past `floor + 1`
 prints "bump the floor" and should raise the number; a PR may never lower a
@@ -385,7 +418,7 @@ GitHub runner; locally it prints the same table to the terminal.
 
 `npm run check:docs` (`scripts/check-docs.mjs`) is the documentation drift
 gate — no network, no crawler, no deployment, just the working tree. It is the
-`checks` job's third command, beside prettier and eslint, and prints every
+`checks` job's second command, straight after prettier, and prints every
 problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
@@ -449,9 +482,11 @@ on purpose: the point is to catch the copy, not the code.
   internet-facing: keep the `proxy.ts` allowlist to exactly one route, and
   keep the webhook route fail-closed. Server-side modules that touch
   credentials import `server-only`.
-- **Tests double as docs.** New features need e2e coverage; the suite runs
-  fully offline against `.studio-e2e/` and must never require credentials,
-  network, or a PayPal account. A new component or browser hook needs a
+- **Tests double as docs.** New features need e2e coverage, and it must never
+  need real credentials, the network, or a PayPal account: the servers that
+  are not offline are credentialed against a loopback fake
+  (`e2e/support/fake-paypal.mjs`), and every one of them has its own
+  throwaway data directory. A new component or browser hook needs a
   `tests/component/` test as well, and anything that verifies or refuses
   needs the refusal tested — see [Tests](#tests).
 - Match the existing code style — the linter and prettier settle formatting
@@ -462,8 +497,9 @@ on purpose: the point is to catch the copy, not the code.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the gates above (format, lint, typecheck, check:docs, unit,
-build, e2e) are green on the commit being tagged.
+tagging `main` once the whole pre-push gate — the ten steps under
+[Before you open a PR](#before-you-open-a-pr) — is green on the commit being
+tagged.
 
 ## Code of Conduct
 
