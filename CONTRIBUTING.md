@@ -51,9 +51,9 @@ hook prints `[pre-push N/10]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal
 rather than something to scroll back for. `git push --no-verify` is the only
 bypass the repo offers, and it is for a branch you already know is broken,
-not a habit. (Husky's own `HUSKY=0` disables every hook in the shell that
-sets it, which is a different thing: not a bypass for one push, but hooks
-off until you unset it.)
+not a habit. (Husky's own `HUSKY=0` is a different thing again: set it and
+every hook is skipped for whatever command runs with it, `git commit`
+included.)
 
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
@@ -468,12 +468,19 @@ with the same box characters — out of it; a tree rooted anywhere else needs
 an `ALLOWLIST.tree` entry naming that root, and says so when it fails.
 
 A counted claim is the other half of the same lesson: this PR replaced a
-stale list of four action names with a count of the modules in
+stale list of four action names with a count of the Server Action modules in
 `app/actions/`, and a count goes stale exactly as a list does. So the rule
 is: enforce the number here, or write the sentence without one. Both are
-honest; a number nothing checks is not. (The examples in this section are
-deliberately written without digits — a claim is a claim wherever it is
-written, and these are illustrations.)
+honest; a number nothing checks is not.
+
+The counter has to measure what the sentence claims, too. "Server Action
+modules" counts the files opening with `"use server"`, not the files in the
+directory — `app/actions/result.ts` is the shared result helper under
+`server-only` — and the docs-page count reads page files, so a metadata
+route added under `/docs` cannot inflate it. A checked number that quietly
+counts something else is worse than an unchecked one: it looks defended.
+(The examples in this section are deliberately written without digits — a
+claim is a claim wherever it is written, and these are illustrations.)
 
 In Markdown, a placeholder wrapped in inline code — like `OWNER/REPO` in the
 table above — is a term being discussed and is ignored; the same text inside a
@@ -527,12 +534,15 @@ on purpose: the point is to catch the copy, not the code.
   pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every
   server has its own throwaway data directory. One exception is worth
   knowing about: the `switch` server has dummy credentials and no
-  `STUDIO_PAYPAL_API_BASE`, so its first switch really does reach
-  `api-m.sandbox.paypal.com` for one token request and asserts on the 401
-  (#229 gives it a stand-in). A new server you add should have the override,
-  and a new component or browser hook needs a `tests/component/` test as
-  well; anything that verifies or refuses needs the refusal tested — see
-  [Tests](#tests).
+  `STUDIO_PAYPAL_API_BASE`, so it does reach `api-m.sandbox.paypal.com` —
+  the token exchange behind each first-sync attempt (sandbox never syncs
+  there, so every forward switch tries again) and the one behind the
+  Overview's balance card, on any `/dashboard` render outside its 60-second
+  cache. All of them 401, and the spec asserts on the failed sync; #229
+  gives that server a stand-in. A new server you add should have the
+  override, a new component or browser hook needs a `tests/component/` test
+  as well, and anything that verifies or refuses needs the refusal tested —
+  see [Tests](#tests).
 - Match the existing code style — the linter and prettier settle formatting
   arguments.
 

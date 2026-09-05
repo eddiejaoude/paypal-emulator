@@ -98,6 +98,25 @@ describe("check:docs — env table", () => {
 
     expect(problemsOf(root)).toEqual([]);
   });
+
+  it("reads code, not comments that discuss a variable", () => {
+    // e2e/support/cloudflared.ts explains the upstream package's own
+    // `process.env.CLOUDFLARED_BIN`. Documenting that in Studio's
+    // Configuration table would be a lie in the other direction, so a
+    // comment is prose about a variable and not a read of it.
+    const root = repo({
+      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "e2e/support/thing.ts": [
+        "/**",
+        " * The package reads process.env.SOMEBODY_ELSES_KNOB itself.",
+        " */",
+        "// and process.env.NOR_THIS_ONE",
+        "const a = process.env.PAYPAL_CLIENT_ID;",
+      ].join("\n"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
 });
 
 describe("check:docs — links, routes and anchors", () => {
@@ -430,14 +449,17 @@ describe("check:docs — the project tree", () => {
 });
 
 describe("check:docs — counted claims", () => {
+  const action = (name: string) =>
+    `"use server";\n\nexport async function ${name}() {}\n`;
+
   it("reports a number the tree no longer answers", () => {
     const root = repo({
       "README.md": readme(
         [],
         "The tree has 3 Server Action modules, one per page's mutations.",
       ),
-      "app/actions/sync.ts": "",
-      "app/actions/order.ts": "",
+      "app/actions/sync.ts": action("syncAll"),
+      "app/actions/order.ts": action("createOrder"),
     });
 
     const problems = problemsOf(root);
@@ -454,8 +476,36 @@ describe("check:docs — counted claims", () => {
   it("accepts the number the tree does answer", () => {
     const root = repo({
       "README.md": readme([], "Two of them: 2 Server Action modules."),
-      "app/actions/sync.ts": "",
-      "app/actions/order.ts": "",
+      "app/actions/sync.ts": action("syncAll"),
+      "app/actions/order.ts": action("createOrder"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("counts the modules carrying the directive, not the files beside them", () => {
+    // app/actions/result.ts is the shared result helper under
+    // `server-only`: it lives there and is not a Server Action, so a number
+    // that counted it would not mean what the sentence says.
+    const root = repo({
+      "README.md": readme([], "One action: 1 Server Action modules."),
+      "app/actions/sync.ts": action("syncAll"),
+      "app/actions/result.ts":
+        'import "server-only";\n\nexport type ActionResult = { ok: boolean };\n',
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
+  it("counts the pages under app/docs, and not a metadata route beside them", () => {
+    const root = repo({
+      "README.md": readme([], "The docs are an index plus 2 pages."),
+      "app/docs/page.mdx": "# Docs\n",
+      "app/docs/webhooks/page.mdx": "# Webhooks\n",
+      "app/docs/modes/page.mdx": "# Modes\n",
+      // Answers /docs/icon, so the route table holds it — but nobody reads
+      // it as a page.
+      "app/docs/icon.tsx": "export default function Icon() {}\n",
     });
 
     expect(problemsOf(root)).toEqual([]);

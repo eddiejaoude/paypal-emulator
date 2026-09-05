@@ -41,9 +41,8 @@
  * 2999 — `http://localhost:3000/api/webhooks/paypal` is the reader's app, not
  * a route of ours.
  */
-
+import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, resolve, dirname, relative, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
@@ -77,26 +76,33 @@ const ENV_SURFACE = "lib/, app/, scripts/, e2e/ or a root config";
 /**
  * Numbers the docs state about the tree, and how to count them for real.
  *
- * A count rots exactly like the file list it replaced — "23 Server Action
- * modules" is true until someone adds the twenty-fourth — so a number the
- * docs keep is a number the tree has to answer. Either enforce it here or
- * write prose that does not carry it.
+ * A count rots exactly like the file list it replaced — a module count is
+ * true until someone adds the next module — so a number the docs keep is a
+ * number the tree has to answer. Either enforce it here or write prose that
+ * does not carry it. And each count must measure what the sentence claims:
+ * "Server Action modules" is the files carrying the directive, not every
+ * file in the directory.
  */
 const COUNTED_CLAIMS = [
   {
     pattern: /(\d+) Server Action modules/,
-    what: "modules in app/actions",
+    what: "Server Action modules in app/actions",
     count: ({ root }) =>
-      filesUnder(root, ["app/actions"]).filter((f) => CODE_EXT.has(extname(f)))
-        .length,
+      filesUnder(root, ["app/actions"]).filter(
+        (f) => CODE_EXT.has(extname(f)) && isServerActionModule(f),
+      ).length,
   },
   {
     pattern: /an index plus (\d+) pages/,
     what: "pages under app/docs beside the index",
     // The route table already knows them, so this counts what the `routes`
-    // check resolves rather than walking app/docs a second way.
+    // check resolves rather than walking app/docs a second way — narrowed to
+    // page files, because a metadata route (an `icon.tsx`, say) answers a URL
+    // there too and is not a page anybody reads.
     count: ({ routes }) =>
-      routes.filter((r) => r.path.startsWith("/docs/")).length,
+      routes.filter(
+        (r) => r.path.startsWith("/docs/") && PAGE_FILE.test(basename(r.file)),
+      ).length,
   },
 ];
 
@@ -249,6 +255,35 @@ function filesUnder(root, roots) {
     else out.push(abs);
   }
   return out;
+}
+
+/**
+ * Whether a module opens with the `"use server"` directive, which is what
+ * makes it a Server Action module rather than a helper living beside them:
+ * app/actions/result.ts is `server-only` and exports the shared result type,
+ * and counting it as an action would make the README's number mean something
+ * other than what it says.
+ *
+ * Only the module-level position counts. Leading comments and blank lines
+ * are skipped; a directive found after the first real statement is inside a
+ * function, which is a different thing entirely.
+ */
+function isServerActionModule(abs) {
+  let inBlockComment = false;
+  for (const raw of readFileSync(abs, "utf8").split("\n")) {
+    const line = raw.trim();
+    if (inBlockComment) {
+      if (line.includes("*/")) inBlockComment = false;
+      continue;
+    }
+    if (line === "" || line.startsWith("//")) continue;
+    if (line.startsWith("/*")) {
+      if (!line.includes("*/")) inBlockComment = true;
+      continue;
+    }
+    return /^["']use server["'];?$/.test(line);
+  }
+  return false;
 }
 
 const CODE_EXT = new Set([
