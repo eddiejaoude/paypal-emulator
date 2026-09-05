@@ -19,6 +19,26 @@ import ts from "typescript";
 export const SOURCE_DIRS = ["lib", "app", "components"];
 
 /**
+ * Turbopack percent-encodes the characters App Router file conventions put in
+ * a path segment, so `app/dashboard/@modal/(...)approve/page.tsx` reaches the
+ * source map as `app/dashboard/%40modal/(...)approve/page.tsx`. That key looks
+ * measured — it passes `isMeasuredSource` — but it names no file on disk, so
+ * the merge's `all` walk cannot see it as tested and injects the REAL path at
+ * 0% beside it: one file, counted twice, once with its true coverage under a
+ * phantom name and once as a wholly-uncovered file (#223).
+ *
+ * Decoded per escape rather than with `decodeURIComponent`, which throws on a
+ * lone `%`; and an escape that would decode to a separator or whitespace is
+ * left alone, because inventing a path segment is worse than keeping the
+ * escape.
+ */
+const decodeSourceEscapes = (p) =>
+  p.replace(/%[0-9A-Fa-f]{2}/g, (escape) => {
+    const char = String.fromCharCode(Number.parseInt(escape.slice(1), 16));
+    return /[/\\\s]/.test(char) ? escape : char;
+  });
+
+/**
  * Normalizes a source path that monocart derived from a Turbopack source map
  * back to a repo-relative one.
  *
@@ -36,7 +56,7 @@ export const SOURCE_DIRS = ["lib", "app", "components"];
  * (the e2e report and the merge, which re-reads the same raw source maps).
  */
 export const normalizeTurbopackSourcePath = (sourcePath) =>
-  String(sourcePath).replace(/^\[project\]\//, "");
+  decodeSourceEscapes(String(sourcePath).replace(/^\[project\]\//, ""));
 
 /**
  * Which unpacked source paths count toward coverage. Every exclusion is
@@ -56,6 +76,12 @@ export const isMeasuredSource = (sourcePath) => {
   if (p.includes("__nextjs-internal")) return false;
   // *.d.ts are type declarations — no executable lines to cover.
   if (p.endsWith(".d.ts")) return false;
+  // Turbopack names the compiled module of an MDX page `page.mdx.tsx` when it
+  // lands in a shared SSR chunk — every other docs page keeps the `.mdx` name
+  // the line above rejects. Same prose either way, and the one page that gets
+  // the `.tsx` name (app/docs/features) is prose for the same reason: whether
+  // an MDX file counts must not depend on which chunk it was bundled into.
+  if (p.endsWith(".mdx.tsx")) return false;
   // lib/mock.ts (~20KB) is pure seed-fixture data with no branches; counting it
   // would dilute the number without measuring any behaviour.
   if (p === "lib/mock.ts") return false;
