@@ -60,8 +60,8 @@ import {
   oneOf,
   required,
   requiredList,
-  validate,
-  validationFailure,
+  validateOrdersV2,
+  ordersV2ValidationFailure,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
@@ -437,7 +437,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   // integration then ships to sandbox and watches 400.
   const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
   const namesCard = asObject(body.payment_source).card !== undefined;
-  const refusal = validate([
+  const refusal = validateOrdersV2([
     required(
       "/intent",
       body.intent,
@@ -803,7 +803,7 @@ function resolveTarget(
   }
   if (NEVER_PATCHABLE[path]) {
     return {
-      refusal: validationFailure(
+      refusal: ordersV2ValidationFailure(
         invalid("FIELD_NOT_PATCHABLE", path, "Field cannot be patched."),
       ),
     };
@@ -877,7 +877,7 @@ function applyOperation(
   const operation = asObject(raw);
   const where = `operation ${index + 1}`;
 
-  const opRefusal = validate([
+  const opRefusal = validateOrdersV2([
     required("op", operation.op, `The operation is required (${where}).`),
     oneOf(
       "op",
@@ -910,7 +910,7 @@ function applyOperation(
 
   const allowed: readonly PatchOp[] = PATCHABLE[target];
   if (!allowed.includes(op)) {
-    return validationFailure(
+    return ordersV2ValidationFailure(
       invalid(
         "INVALID_PATCH_OPERATION",
         "op",
@@ -972,7 +972,7 @@ function applyOperation(
           ? "Cannot remove a property that's not present, use add."
           : null;
   if (violation) {
-    return validationFailure(
+    return ordersV2ValidationFailure(
       invalid(
         "INVALID_PATCH_OPERATION",
         "op",
@@ -1160,7 +1160,7 @@ export async function handlePatchOrder(
   }
 
   if (!Array.isArray(body)) {
-    return validationFailure(
+    return ordersV2ValidationFailure(
       invalid(
         "MALFORMED_REQUEST_JSON",
         undefined,
@@ -1185,7 +1185,7 @@ export async function handlePatchOrder(
   // an integration that patches its way to a breakdown that does not add up
   // must hear about it here rather than at capture.
   const at = unitAddress(draft.unit);
-  const refusal = validate([
+  const refusal = validateOrdersV2([
     ...purchaseUnitDetails(draft.unit),
     ...shippingDetails(draft.unit, at),
   ]);

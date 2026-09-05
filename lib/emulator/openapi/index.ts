@@ -231,5 +231,13 @@ export function specValidationFailure(
   body: Json,
   query: URLSearchParams,
 ): EmulatorResponse | null {
-  return validationError(specViolations(method, segments, body, query));
+  // Orders v2's 400 is the one PayPal decorates with `encType`; every v1
+  // family sends `method` (issue #218). The matched operation names the
+  // family, so nothing here has to guess.
+  const operation = findOperation(method, segments);
+  const ordersV2 = operation?.id.includes("/v2/checkout/orders") === true;
+  return validationError(
+    specViolations(method, segments, body, query),
+    ordersV2 ? "encType" : "method",
+  );
 }

@@ -474,13 +474,20 @@ describe("buildSubscription", () => {
     // Derived from the table the emulator's own guards and the Subscriptions
     // page read, not a second copy of it: if #5's policy changes, this moves
     // with it, and a link that offers a refused action fails here.
+    //
+    // The one exception is APPROVAL_PENDING, which offers the approve link and
+    // NO action: PayPal refuses every lifecycle call until the buyer has
+    // approved, so the link set says so (issue #218, run two).
     for (const status of SUBSCRIPTION_STATUSES) {
+      const pending = status === "APPROVAL_PENDING";
       const expected = [
         "self",
-        ...(status === "APPROVAL_PENDING" ? ["approve"] : []),
-        ...(["suspend", "activate", "cancel"] as const).filter((action) =>
-          canSubscriptionAction(status, action),
-        ),
+        ...(pending ? ["approve"] : []),
+        ...(pending
+          ? []
+          : (["suspend", "activate", "cancel"] as const).filter((action) =>
+              canSubscriptionAction(status, action),
+            )),
       ];
       expect(
         rels(
@@ -806,12 +813,10 @@ describe("buildWebhookEndpoint", () => {
     });
   });
 
-  it("adds each event's status on the LIST only", () => {
-    // PayPal decorates `event_types[]` with `status` in the list response and
-    // nowhere else (issue #218 C) — mirrored, quirk and all.
-    expect(
-      buildWebhookEndpoint({ ...input, listed: true }).event_types,
-    ).toEqual([
+  it("adds each event's status on a READ — the list and the single GET", () => {
+    // PayPal decorates `event_types[]` with `status` on both reads, and on
+    // neither the create nor the PATCH (issue #218) — mirrored, quirk and all.
+    expect(buildWebhookEndpoint({ ...input, read: true }).event_types).toEqual([
       {
         name: "PAYMENT.CAPTURE.COMPLETED",
         description: "A payment capture completes.",

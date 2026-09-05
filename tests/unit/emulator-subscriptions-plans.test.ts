@@ -156,19 +156,26 @@ describe("POST /v1/billing/subscriptions", () => {
     expect(payload.plan_id).toBe(planId);
     expect(String(payload.id)).toMatch(/^I-/);
     const links = payload.links as Array<{ rel: string }>;
-    // PayPal's link set follows the lifecycle: an APPROVAL_PENDING
-    // subscription can be approved or cancelled, and nothing else.
-    expect(links.map((l) => l.rel)).toEqual(["self", "approve", "cancel"]);
-    // The documented fields a poller reads, all of them now present.
+    // PayPal's link set follows the lifecycle, and before approval it offers
+    // no lifecycle ACTION at all — not even the `cancel` its own status table
+    // allows, because it refuses that call while approval is pending (issue
+    // #218, run two).
+    expect(links.map((l) => l.rel)).toEqual(["self", "approve"]);
+    // The documented fields a poller reads. `status_update_time` is on the
+    // create and absent from the read of a pending subscription — PayPal's
+    // inconsistency, mirrored.
     expect(payload.status_update_time).toBeTruthy();
     expect(payload.start_time).toBeTruthy();
     expect(payload.plan_overridden).toBe(false);
+    // Before approval PayPal knows which system holds the payer's account and
+    // not who they are: `tenant` is there, `payer_id` is not, and there is no
+    // `billing_info` at all — nothing has billed (issue #218, run two).
+    expect(payload.subscriber).toMatchObject({ tenant: "PAYPAL" });
     expect(
       (payload.subscriber as Record<string, unknown>).payer_id,
-    ).toBeTruthy();
-    expect(payload.billing_info).toMatchObject({
-      outstanding_balance: { currency_code: "USD", value: "0.00" },
-    });
+    ).toBeUndefined();
+    expect(payload.billing_info).toBeUndefined();
+    expect(payload.update_time).toBeUndefined();
 
     // The stored row carries the plan's real price and name, not a placeholder.
     expect(await store.getSubscriberById(String(payload.id))).toMatchObject({

@@ -25,7 +25,7 @@ import {
   captureFor,
   captureStatusFor,
 } from "@/lib/emulator/handlers/payment-objects";
-import { oneOf, required, validate } from "@/lib/emulator/validate";
+import { oneOf, required, validateOrdersV2 } from "@/lib/emulator/validate";
 import {
   asObject,
   buildOrder,
@@ -49,7 +49,7 @@ import { nowIso } from "@/lib/now";
  * https://developer.paypal.com/docs/api/orders/v2/#definition-shipment_tracker
  */
 function trackerRequestErrors(body: Json) {
-  return validate([
+  return validateOrdersV2([
     required("/capture_id", body.capture_id, "The PayPal capture ID."),
     required(
       "/tracking_number",
@@ -206,7 +206,7 @@ export async function handlePatchTracker(
   const patches = Array.isArray(body)
     ? body.map((patch) => asObject(patch))
     : [];
-  const invalid = validate([
+  const invalid = validateOrdersV2([
     required(
       "/",
       patches.length ? "present" : undefined,

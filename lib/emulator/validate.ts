@@ -16,6 +16,7 @@ import {
   debugId,
   informationLink,
   type EmulatorResponse,
+  type LinkDecoration,
 } from "@/lib/emulator/wire";
 
 /**
@@ -176,6 +177,7 @@ export function matches(
  */
 export function validationError(
   details: ValidationDetail[],
+  decoration: LinkDecoration = "method",
 ): EmulatorResponse | null {
   const seen: Record<string, true> = {};
   const unique = details.filter((d) => {
@@ -186,11 +188,14 @@ export function validationError(
   });
   if (unique.length === 0) return null;
 
-  return invalidRequest(unique);
+  return invalidRequest(unique, decoration);
 }
 
 /** The envelope itself, around details that are already unique. */
-function invalidRequest(details: ValidationDetail[]): EmulatorResponse {
+function invalidRequest(
+  details: ValidationDetail[],
+  decoration: LinkDecoration,
+): EmulatorResponse {
   return {
     status: 400,
     body: {
@@ -199,11 +204,11 @@ function invalidRequest(details: ValidationDetail[]): EmulatorResponse {
         "Request is not well-formed, syntactically incorrect, or violates schema.",
       debug_id: debugId(),
       details,
-      // A 400's information_link carries `encType` and NO `method` — the 404
-      // and the 422 carry the method instead. PayPal's inconsistency, seen in
-      // one run (issue #218 C); `LinkDecoration` in lib/emulator/wire.ts
-      // documents all three.
-      links: [informationLink("INVALID_REQUEST", "encType")],
+      // Which decoration the link carries is PayPal's own inconsistency, and
+      // it goes by API FAMILY: Orders v2's 400 sends `encType`, every v1 400
+      // sends `method` (issue #218, both runs). `LinkDecoration` in
+      // lib/emulator/wire.ts documents the map.
+      links: [informationLink("INVALID_REQUEST", decoration)],
     },
   };
 }
@@ -218,7 +223,31 @@ function invalidRequest(details: ValidationDetail[]): EmulatorResponse {
  * away, so this is its non-null form, and a handler can return it directly.
  */
 export function validationFailure(detail: ValidationDetail): EmulatorResponse {
-  return invalidRequest([detail]);
+  return invalidRequest([detail], "method");
+}
+
+/**
+ * The same two refusals for ORDERS V2, whose 400 is the one PayPal decorates
+ * the information link with `encType` instead of `method` — including the
+ * shipment-tracking routes, which hang off an order.
+ *
+ * Payments v2 (captures, authorizations, refunds) deliberately stays with
+ * `method`: its 400 was never observed, and guessing that `/v2/` alone
+ * decides would be inventing a shape.
+ */
+export function validateOrdersV2(
+  details: Array<ValidationDetail | null>,
+): EmulatorResponse | null {
+  return validationError(
+    details.filter((d): d is ValidationDetail => d !== null),
+    "encType",
+  );
+}
+
+export function ordersV2ValidationFailure(
+  detail: ValidationDetail,
+): EmulatorResponse {
+  return invalidRequest([detail], "encType");
 }
 
 /**

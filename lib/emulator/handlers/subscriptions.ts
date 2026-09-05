@@ -88,7 +88,10 @@ const RFC3339 =
  * the create 201, the GET, and (via lib/emulator/events.ts) the
  * BILLING.SUBSCRIPTION.* resource.
  */
-function subscriptionWire(sub: Subscriber): Record<string, unknown> {
+function subscriptionWire(
+  sub: Subscriber,
+  options: { read?: boolean } = {},
+): Record<string, unknown> {
   // The row keeps a date ("2026-04-01") or Studio's "—" for "not scheduled";
   // PayPal's next_billing_time is a timestamp, and absent when there is none.
   const nextBilling = Date.parse(sub.nextBillingDate);
@@ -104,6 +107,7 @@ function subscriptionWire(sub: Subscriber): Record<string, unknown> {
 
   return buildSubscription({
     id: sub.id,
+    ...(options.read ? { read: true } : {}),
     planId: sub.planId,
     status: sub.status,
     email: sub.email,
@@ -197,7 +201,9 @@ export async function handleGetSubscription(
   const sub = subscribers.find((s) => s.id === id);
   if (!sub) return notFound(`Subscription ${id} not found`);
 
-  return { status: 200, body: subscriptionWire(sub) };
+  // A read, which PayPal answers without the `status_update_time` its own
+  // create carries while approval is pending.
+  return { status: 200, body: subscriptionWire(sub, { read: true }) };
 }
 
 /**

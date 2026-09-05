@@ -17,6 +17,7 @@ import {
   redactHeaders,
   redactValue,
 } from "../contract/support/redact";
+import { MERCHANT_EMAIL, MERCHANT_PHONE } from "@/lib/emulator/wire";
 
 const ACCESS_TOKEN =
   "A21AAJ00CONTRACTSUITEtoken00000000000000000000000000000000000";
@@ -30,8 +31,12 @@ const PAYER_PHONE = "+44 7700 900123";
  * `business_phone` is not the word `phone`, which is how the first
  * credentialed contract run printed one (issue #218). Only a by-key gate
  * stops it, so this is the sentinel that proves there is one.
+ *
+ * The emulator's OWN constant, imported rather than copied: the emulator
+ * emits this number on every plan list element, so the value the gate is
+ * pinned against and the value that would leak cannot drift apart.
  */
-const MERCHANT_PHONE = "2079460958";
+const MERCHANT_NUMBER = MERCHANT_PHONE.national_number;
 
 describe("redactBody", () => {
   it("masks the OAuth token response by allow-list", () => {
@@ -94,17 +99,14 @@ describe("redactBody", () => {
       payee: {
         merchant_id: "2J6QB8YJQSJRJ",
         display_data: {
-          business_email: "merchant@business.example.com",
-          business_phone: {
-            country_code: "44",
-            national_number: MERCHANT_PHONE,
-          },
+          business_email: MERCHANT_EMAIL,
+          business_phone: MERCHANT_PHONE,
         },
       },
     });
 
-    expect(printed, `leaked ${MERCHANT_PHONE}`).not.toContain(MERCHANT_PHONE);
-    expect(printed).not.toContain("merchant@business.example.com");
+    expect(printed, `leaked ${MERCHANT_NUMBER}`).not.toContain(MERCHANT_NUMBER);
+    expect(printed).not.toContain(MERCHANT_EMAIL);
     // The plan is still identifiable — the point of printing the body at all.
     expect(printed).toContain("P-9M213850WN600325GNKN5RSQ");
     expect(printed).toContain("ACTIVE");

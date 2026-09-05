@@ -128,6 +128,8 @@ export async function handleGetWebhookEndpoint(
       id: endpoint.id,
       url: endpoint.url,
       events: endpoint.events,
+      // A read — PayPal reports each event type's status here and on the list.
+      read: true,
     }),
   };
 }
@@ -142,9 +144,9 @@ export async function handleListWebhookEndpoints(): Promise<EmulatorResponse> {
           id: e.id,
           url: e.url,
           events: e.events,
-          // The list is the one response whose `event_types[]` carry a
-          // `status` at PayPal.
-          listed: true,
+          // A read, like the single-endpoint GET: PayPal reports each event
+          // type's status on both, and on neither the create nor the PATCH.
+          read: true,
         }),
       ),
     },
