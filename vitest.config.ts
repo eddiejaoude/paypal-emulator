@@ -9,6 +9,78 @@ import {
 } from "./scripts/coverage-common.mjs";
 import floors from "./coverage-floors.json" with { type: "json" };
 
+/**
+ * Coverage is opt-in through COVERAGE=1, mirroring the e2e half
+ * (`test:e2e:coverage` already keys off the same variable). The `test:unit`
+ * npm script sets it, so every path that is meant to measure still does:
+ * `npm run test:unit`, `.husky/pre-commit`, and `.husky/pre-push` step 6
+ * (`npm run test:unit -- --allowOnly=false` — npm appends the flag to the
+ * script's own command, so the assignment stays in front of `vitest`). Those
+ * write the full `coverage/unit` and enforce the unit floor in `onEnd` below.
+ *
+ * What it buys: a scoped `npx vitest run <file>` loads no provider, so it
+ * neither cleans nor rewrites `coverage/unit`. Until now monocart rewrote
+ * raw/ and lcov.info with a report of just the files you ran, and
+ * `coverage:merge` trusts whatever is sitting in that directory — so a
+ * hand-run gate merged a subset unit half against a full e2e one and printed
+ * a percentage computed from the wrong population as a plausible number.
+ * The denominator comes from the merge's disk walk, so the damage was a false
+ * red and a bogus "bump the floor" nudge rather than a false pass; a check
+ * that answers confidently from the wrong data is the failure mode either way
+ * (#231).
+ *
+ * Not fixed by a completeness check in the gate, deliberately: the merge's
+ * `all` walk injects every source, including the large population only the
+ * e2e half exercises, so comparing the unit half's key set against it fires
+ * on a healthy run — and a gate that fires on correct runs is a gate people
+ * delete.
+ */
+const coverageEnabled = process.env.COVERAGE === "1";
+
+/**
+ * A run with no coverage is a run with no unit floor: the floor is checked in
+ * `onEnd` below, which is monocart's hook and never fires without a provider.
+ * That is the point of the change — a scoped run should be fast and must not
+ * touch the artefact — but it must not be SILENT, because the way this rots is
+ * a script, or a future hook, invoking vitest directly and losing the floor
+ * with no symptom at all (#231).
+ *
+ * So the notice reports what HAPPENED rather than predicting it from the
+ * environment: `onEnd` records that the floor was compared, and a process-exit
+ * handler speaks up when nothing did. Predicting from `coverageEnabled` would
+ * print a lie whenever the CLI overrides the config — `vitest run --coverage
+ * <file>` measures and checks the floor with COVERAGE unset — and a message
+ * that can be false is exactly the kind of check this repo is trying to stop
+ * shipping. It also covers the other direction (COVERAGE=1 with
+ * `--coverage.enabled=false`), which no env test would.
+ *
+ * On stderr, so a run piping stdout into a machine-readable reporter still
+ * shows it. Latched on the realm, not in module scope, because vite loads this
+ * config three times in one process (the root resolve plus each project) and
+ * every load is a fresh module instance. Not armed inside a worker: a test
+ * that imports this config (tests/unit/contract-suite-isolation.test.ts) would
+ * otherwise arm a handler in a process that generates no report and print the
+ * notice during a perfectly healthy full run.
+ */
+const realm = globalThis as {
+  __studioUnitFloorArmed?: boolean;
+  __studioUnitFloorChecked?: boolean;
+};
+
+if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
+  realm.__studioUnitFloorArmed = true;
+  process.on("exit", () => {
+    if (realm.__studioUnitFloorChecked) return;
+    console.warn(
+      `\n[vitest] No coverage was generated, so the ${floors.unit.lines}% unit line floor ` +
+        "was NOT checked by this run, and coverage/unit still holds whatever the " +
+        "last full run wrote.\n" +
+        "          Coverage is opt-in (COVERAGE=1) — `npm run test:unit` sets it, " +
+        "and its report is the one `npm run coverage:merge` reads.\n",
+    );
+  });
+}
+
 // Unit coverage measures the files the unit tests actually load. Never-loaded
 // files are injected at 0% once, in the merged report (see scripts/coverage-common.mjs)
 // — doing it here would corrupt the cross-suite merge.
@@ -29,6 +101,10 @@ const coverageReportOptions: CoverageReportOptions = {
   // (unit+e2e) floors are enforced by coverage-gate.mjs; this guards the fast
   // local / pre-commit run so a unit-coverage drop is caught before CI.
   onEnd: () => {
+    // Reaching here means a report was written and the floor is about to be
+    // compared, which is what the exit notice above asks about. Set before the
+    // comparison so a FAILING floor still counts as a floor that ran.
+    realm.__studioUnitFloorChecked = true;
     // Read the lcov we just wrote so the unit floor uses the exact same
     // line metric as the merged gate (coverage-gate.mjs) — monocart's own
     // summary counts physical V8 lines, which don't match lcov DA lines.
@@ -85,7 +161,7 @@ export default defineConfig({
       },
     ],
     coverage: {
-      enabled: true,
+      enabled: coverageEnabled,
       provider: "custom",
       customProviderModule: "vitest-monocart-coverage",
       // Scope vitest's own pre-run clean to the unit dir; without this it wipes
