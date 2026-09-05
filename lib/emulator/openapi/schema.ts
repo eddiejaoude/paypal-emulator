@@ -67,6 +67,13 @@ export interface Schema {
  * `MISSING_REQUIRED_PARAMETER` in production reads the same. Studio's own
  * teaching text lives on the rules that are Studio's (lib/emulator/validate.ts
  * and the per-API handlers), where it is not pretending to be PayPal's.
+ *
+ * The last two entries are the exception, and are labelled as such: the
+ * sandbox probe behind DOMAIN_ISSUES (issue #228) recorded `details[].issue`
+ * NAMES, not descriptions, so the wording of those two is Studio's. Nothing
+ * branches on a description — the contract suite compares `field` and `issue`
+ * — but a comment claiming PayPal's authorship for text nobody measured
+ * would be exactly the quiet infidelity that probe was run to find.
  */
 const DESCRIPTIONS: Record<string, string> = {
   MISSING_REQUIRED_PARAMETER: "A required field or parameter is missing.",
@@ -80,6 +87,49 @@ const DESCRIPTIONS: Record<string, string> = {
   INVALID_ARRAY_MAX_ITEMS:
     "The number of items in an array parameter is too large.",
   NOT_SUPPORTED: "This field is not currently supported.",
+  INVALID_STRING_MAX_LENGTH: "The value of a field is too long.",
+  INVALID_CAPTURE_TYPE: "The value of a field is invalid.",
+};
+
+/**
+ * The `issue` sandbox answers for a value that is not in its TYPE's domain,
+ * keyed by the vendored type the walker validated it against.
+ *
+ * This is the ONE place the pre-dispatch gate's domain vocabulary lives; the
+ * hand rules answer the same names from `currencyCode` and `moneyValue` in
+ * lib/emulator/validate.ts, so a field refused by either gate gets one name.
+ * Every row was measured against real sandbox on
+ * `POST /v1/billing/subscriptions/{id}/capture` (issue #228):
+ *
+ *   currency_code   `"usd"`, `"USDD"` and `"   "` are all
+ *                   INVALID_PARAMETER_VALUE. The published
+ *                   `minLength/maxLength: 3` is what caught `USDD`, and
+ *                   sandbox names no length: a code is a membership. This is
+ *                   repo-wide by construction — every money object in every
+ *                   vendored slice reaches its code through this one `$ref`.
+ *   money/value     `""`, `-29.00` and `29.000` are all
+ *                   INVALID_PARAMETER_VALUE, not the
+ *                   INVALID_PARAMETER_SYNTAX the schema's `pattern` implies.
+ *                   Keyed by the TYPE and not by the pattern on purpose:
+ *                   `percentage` in billing_subscriptions_v1.json carries the
+ *                   same pattern and is not money.
+ *   subscription_capture_request/capture_type
+ *                   `""` is INVALID_CAPTURE_TYPE — an endpoint-specific name
+ *                   a generic walker cannot derive. It lives here rather than
+ *                   in the handler because the request TYPE is what carries
+ *                   it: the walker stays generic, the name stays measured,
+ *                   and the handler grows no second copy of a refusal this
+ *                   gate already makes. A handler rule could not be reached
+ *                   anyway — the gate runs first, and returns.
+ *
+ * Each key is resolved against the vendored slices by
+ * tests/unit/emulator-openapi.test.ts, so a re-vendored document that renames
+ * a type fails loudly instead of silently dropping the name.
+ */
+export const DOMAIN_ISSUES: Record<string, ValidationIssue> = {
+  currency_code: "INVALID_PARAMETER_VALUE",
+  "money/value": "INVALID_PARAMETER_VALUE",
+  "subscription_capture_request/capture_type": "INVALID_CAPTURE_TYPE",
 };
 
 /** How PayPal echoes an offending value back in `details[].value`. */
@@ -222,18 +272,35 @@ interface Context {
   out: ValidationDetail[];
 }
 
-/** Walk `value` against `schema`, appending a detail per violation. */
+/**
+ * Walk `value` against `schema`, appending a detail per violation.
+ *
+ * `type` is the vendored TYPE this value is validated against, which is what
+ * DOMAIN_ISSUES is keyed by: a schema's own `$ref` name where it has one
+ * (`money`, `currency_code`), otherwise the enclosing type and the property
+ * that reached it (`subscription_capture_request/capture_type`). It is
+ * threaded rather than derived from `field`, because a field PATH is the
+ * request's shape (`/purchase_units/@reference_id=='default'/amount/value`)
+ * while a type is PayPal's own name for the thing being validated, and one
+ * type is reached by many paths.
+ */
 function walk(
   schema: Schema,
   value: unknown,
   field: string,
   context: Context,
+  type?: string,
 ): void {
   const resolved = deref(schema, context.schemas);
   const { out, schemas } = context;
+  const here =
+    schema.$ref === undefined
+      ? type
+      : schema.$ref.slice(schema.$ref.lastIndexOf("/") + 1);
+  const domain = here === undefined ? undefined : DOMAIN_ISSUES[here];
 
   for (const branch of resolved.allOf ?? []) {
-    walk(branch, value, field, context);
+    walk(branch, value, field, context, here);
   }
 
   if (resolved.not) {
@@ -256,7 +323,14 @@ function walk(
   }
 
   if (resolved.enum && value !== undefined && !resolved.enum.includes(value)) {
-    out.push(detail("INVALID_PARAMETER_VALUE", field, context.location, value));
+    out.push(
+      detail(
+        domain ?? "INVALID_PARAMETER_VALUE",
+        field,
+        context.location,
+        value,
+      ),
+    );
     return;
   }
 
@@ -295,7 +369,13 @@ function walk(
       )) {
         const present = fields[name];
         if (present === undefined || present === null) continue;
-        walk(property, present, `${field}/${name}`, context);
+        walk(
+          property,
+          present,
+          `${field}/${name}`,
+          context,
+          here === undefined ? name : `${here}/${name}`,
+        );
       }
       break;
     }
@@ -326,6 +406,7 @@ function walk(
           member,
           `${field}/${memberKey(resolved.items, member, index, schemas)}`,
           context,
+          here === undefined ? undefined : `${here}[]`,
         );
       });
       break;
@@ -335,24 +416,61 @@ function walk(
       if (value === undefined) break;
       if (typeof value !== "string") {
         out.push(
-          detail("INVALID_PARAMETER_SYNTAX", field, context.location, value),
+          detail(
+            domain ?? "INVALID_PARAMETER_SYNTAX",
+            field,
+            context.location,
+            value,
+          ),
+        );
+        break;
+      }
+      // Over-long is its OWN name at sandbox: a `note` past its documented
+      // 128 characters answers INVALID_STRING_MAX_LENGTH, not the
+      // INVALID_STRING_LENGTH PayPal's published `capture_refund_400_…`
+      // example shows (#228, measured). Under-long keeps the documented name
+      // for want of a measurement — sandbox's pre-lookup layer let every
+      // blank the probe sent through to resource lookup, so the one input
+      // that would have told us what it calls a too-SHORT string never
+      // earned a 400. Changing it on the strength of the max case would be
+      // inventing a name, which is what the vocabulary above exists to stop.
+      if (
+        resolved.maxLength !== undefined &&
+        value.length > resolved.maxLength
+      ) {
+        out.push(
+          detail(
+            domain ?? "INVALID_STRING_MAX_LENGTH",
+            field,
+            context.location,
+            value,
+          ),
         );
         break;
       }
       if (
-        (resolved.minLength !== undefined &&
-          value.length < resolved.minLength) ||
-        (resolved.maxLength !== undefined && value.length > resolved.maxLength)
+        resolved.minLength !== undefined &&
+        value.length < resolved.minLength
       ) {
         out.push(
-          detail("INVALID_STRING_LENGTH", field, context.location, value),
+          detail(
+            domain ?? "INVALID_STRING_LENGTH",
+            field,
+            context.location,
+            value,
+          ),
         );
         break;
       }
       const regex = resolved.pattern ? compiled(resolved.pattern) : null;
       if (regex && !regex.test(value)) {
         out.push(
-          detail("INVALID_PARAMETER_SYNTAX", field, context.location, value),
+          detail(
+            domain ?? "INVALID_PARAMETER_SYNTAX",
+            field,
+            context.location,
+            value,
+          ),
         );
       }
       break;

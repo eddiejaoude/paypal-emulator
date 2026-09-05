@@ -466,10 +466,13 @@ test.describe("PayPal API emulator — request validation", () => {
         purchase_units: [{ amount: { currency_code: "USDX", value: "1.00" } }],
       },
     });
+    // `USDX` breaks the document's `maxLength: 3`, and the NAME the caller
+    // reads is the one sandbox gives every refusal of a currency code
+    // (#228): a code is a domain, not a length.
     await expectInvalidRequest(badCurrency, [
       [
         "/purchase_units/@reference_id=='default'/amount/currency_code",
-        "INVALID_STRING_LENGTH",
+        "INVALID_PARAMETER_VALUE",
       ],
     ]);
 
@@ -553,6 +556,8 @@ test.describe("PayPal API emulator — request validation", () => {
     // LOOSER about the currency code than PayPal is (length 3, catch-all
     // pattern), so `usd` is caught by the emulator's own rule instead — and
     // the schema gate answers first, so each request shows one of them.
+    // Both answer INVALID_PARAMETER_VALUE, so a caller cannot tell which
+    // gate refused it (#228).
     const badAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
       data: {
@@ -565,7 +570,7 @@ test.describe("PayPal API emulator — request validation", () => {
     await expectInvalidRequest(badAmount, [
       [
         "/purchase_units/@reference_id=='default'/amount/value",
-        "INVALID_PARAMETER_SYNTAX",
+        "INVALID_PARAMETER_VALUE",
       ],
     ]);
 
@@ -579,7 +584,7 @@ test.describe("PayPal API emulator — request validation", () => {
     await expectInvalidRequest(badCurrency, [
       [
         "/purchase_units/@reference_id=='default'/amount/currency_code",
-        "INVALID_PARAMETER_SYNTAX",
+        "INVALID_PARAMETER_VALUE",
       ],
     ]);
 

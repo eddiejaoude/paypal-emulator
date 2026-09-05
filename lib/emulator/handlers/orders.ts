@@ -54,9 +54,10 @@ import {
 } from "@/lib/emulator/handlers/payment-objects";
 import {
   AMOUNT_VALUE,
-  CURRENCY_CODE,
+  currencyCode,
   invalid,
   matches,
+  moneyValue,
   oneOf,
   required,
   requiredList,
@@ -117,27 +118,16 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 
   const amount = asObject(unit.amount);
   return [
-    required(
-      `${at}/amount/value`,
-      amount.value,
-      "The order amount is required.",
-    ),
-    matches(
+    moneyValue(
       `${at}/amount/value`,
       amount.value,
       AMOUNT_VALUE,
-      'The value must be a numeric string with at most two decimal places, e.g. "25.00".',
+      'The order amount, as a numeric string with at most two decimal places, e.g. "25.00".',
     ),
-    required(
+    currencyCode(
       `${at}/amount/currency_code`,
       amount.currency_code,
-      "The three-character ISO-4217 currency code is required.",
-    ),
-    matches(
-      `${at}/amount/currency_code`,
-      amount.currency_code,
-      CURRENCY_CODE,
-      'The currency code must be three upper-case letters, e.g. "USD".',
+      'The three-character ISO-4217 currency code, e.g. "USD".',
     ),
     ...amountSyntaxDetails(unit, at),
   ];

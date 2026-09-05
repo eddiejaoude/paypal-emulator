@@ -23,7 +23,7 @@ import {
   specValidationFailure,
   specViolations,
 } from "@/lib/emulator/openapi";
-import { bodyViolations } from "@/lib/emulator/openapi/schema";
+import { bodyViolations, DOMAIN_ISSUES } from "@/lib/emulator/openapi/schema";
 import type { Schema } from "@/lib/emulator/openapi/schema";
 import type { ValidationDetail } from "@/lib/emulator/validate";
 import {
@@ -458,7 +458,13 @@ describe("Orders v2", () => {
     ]);
   });
 
-  it("holds a currency code to three characters, and addresses the unit by reference_id", () => {
+  it("names a currency code the DOMAIN's way, and addresses the unit by reference_id", () => {
+    // `USDX` breaks the published `maxLength: 3`, and sandbox does not say
+    // so: it answered INVALID_PARAMETER_VALUE for `USDD`, `usd` and `"   "`
+    // alike (#228, probed on the subscription capture endpoint). The name
+    // belongs to the TYPE, so it is the same here as it is there —
+    // DOMAIN_ISSUES in lib/emulator/openapi/schema.ts is the one place it is
+    // decided.
     expect(
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
@@ -474,13 +480,17 @@ describe("Orders v2", () => {
         field: "/purchase_units/@reference_id=='cart-1'/amount/currency_code",
         value: "USDX",
         location: "body",
-        issue: "INVALID_STRING_LENGTH",
-        description: "The value of a field is either too short or too long.",
+        issue: "INVALID_PARAMETER_VALUE",
+        description: "The value of a field is invalid.",
       },
     ]);
   });
 
-  it("reads a number where PayPal wants a string as a syntax error", () => {
+  it("reads a number where PayPal wants a money value as a value refusal", () => {
+    // A number is not a member of the money domain, so it earns the domain's
+    // name rather than the generic type-mismatch one — the same answer the
+    // hand rule `moneyValue` gives for the same input, which is what keeps
+    // one field from having two names depending on which gate saw it.
     expect(
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
@@ -489,7 +499,7 @@ describe("Orders v2", () => {
     ).toEqual([
       [
         "/purchase_units/@reference_id=='default'/amount/value",
-        "INVALID_PARAMETER_SYNTAX",
+        "INVALID_PARAMETER_VALUE",
       ],
     ]);
   });
@@ -555,11 +565,14 @@ describe("Payments v2", () => {
         description: "A required field or parameter is missing.",
       },
     ]);
+    // `money/value` is a domain on every slice that carries a money object,
+    // Payments v2 included: the decision is one table row, not one rule per
+    // API (#228).
     expect(
       violations("POST", path, {
         amount: { currency_code: "USD", value: "ten dollars" },
       }).map((d) => [d.field, d.issue]),
-    ).toEqual([["/amount/value", "INVALID_PARAMETER_SYNTAX"]]);
+    ).toEqual([["/amount/value", "INVALID_PARAMETER_VALUE"]]);
   });
 });
 
@@ -745,50 +758,68 @@ describe("Subscriptions v1", () => {
       capture_type: "OUTSTANDING_BALANCE",
       amount: { currency_code: "USD", value: "29.00" },
     };
-    // OUTSTANDING_BALANCE is the only capture type the document defines.
+    // OUTSTANDING_BALANCE is the only capture type the document defines, and
+    // INVALID_CAPTURE_TYPE is what sandbox calls anything else (#228,
+    // measured for `""`; every other non-member of the same field takes the
+    // same name, because the name belongs to the FIELD and not to the input
+    // that broke it).
     expect(
       violations("POST", capture, {
         ...charge,
         capture_type: "EVERYTHING",
       }).map((d) => [d.field, d.issue, d.value]),
-    ).toEqual([["/capture_type", "INVALID_PARAMETER_VALUE", "EVERYTHING"]]);
-    // `note` is minLength 1, maxLength 128 — a rule the hand-written
-    // `required` answered with MISSING_REQUIRED_PARAMETER for a blank note
-    // and did not answer at all for an over-long one.
+    ).toEqual([["/capture_type", "INVALID_CAPTURE_TYPE", "EVERYTHING"]]);
+    // `note` is minLength 1, maxLength 128. Over-length is MEASURED:
+    // sandbox answers INVALID_STRING_MAX_LENGTH, not the
+    // INVALID_STRING_LENGTH PayPal's published refund example shows.
+    expect(
+      violations("POST", capture, { ...charge, note: "x".repeat(129) }).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/note", "INVALID_STRING_MAX_LENGTH"]]);
+    // Under-length is NOT measured, and is a recorded divergence rather than
+    // a verified pin: sandbox's pre-lookup layer let `note: ""` through to
+    // resource lookup entirely, so it never named a too-short string here.
+    // The emulator holds the published `minLength: 1` and the name that
+    // document's own example carries; tests/contract/support/scenarios.ts
+    // records why, and what would settle it.
     expect(
       violations("POST", capture, { ...charge, note: "" }).map((d) => [
         d.field,
         d.issue,
       ]),
     ).toEqual([["/note", "INVALID_STRING_LENGTH"]]);
-    expect(
-      violations("POST", capture, { ...charge, note: "x".repeat(129) }).map(
-        (d) => [d.field, d.issue],
-      ),
-    ).toEqual([["/note", "INVALID_STRING_LENGTH"]]);
     expect(violations("POST", capture, charge)).toEqual([]);
 
-    // Present-but-blank, one row per value the hand-written `required`
-    // used to call MISSING and the document calls something else. Each is
-    // the document's own answer, and each is a decision rather than an
-    // accident, so each is pinned:
+    // Present-but-blank, one row per input the sandbox probe sent (#228).
+    // The first three now answer what sandbox answered; the two `amount`
+    // rows are the recorded divergences:
     //
-    //   `capture_type: ""`   the enum rejects it — the field IS there
-    //   `value: ""`, `"   "` `money.value` needs digits
-    //   `amount: ""`         a string where an object belongs
-    //   `note: "   "`        three characters, `^.*$`: the document TAKES
-    //                       it, so the capture goes through. That is the
-    //                       one move that loosens the emulator, and the
-    //                       looser answer is the published one.
+    //   `capture_type: ""`    INVALID_CAPTURE_TYPE — measured
+    //   `value: ""`, `"   "`  INVALID_PARAMETER_VALUE — measured for `""`
+    //   `amount: ""`          sandbox: INVALID_PARAMETER_VALUE
+    //   `amount: "29.00"`     sandbox: MALFORMED_REQUEST_JSON
+    //   `note: "   "`         three characters, `^.*$`: taken by both
+    //                         surfaces, so the capture goes through
+    //
+    // The two `amount` rows keep INVALID_PARAMETER_SYNTAX on purpose. They
+    // are one mistake — a string where an object belongs — that sandbox
+    // answers two ways depending on whether the string is empty, because a
+    // non-empty one fails its deserialiser before field validation and comes
+    // back with no `field` at all. Reproducing that split would mean naming
+    // every object-typed field in the emulator after one measurement of one
+    // field on one endpoint, and dropping the field path an integration uses
+    // to fix the request. Recorded in scenarios.ts instead; what would close
+    // it is a measured matrix over object-typed fields on several endpoints.
     for (const [payload, expected] of [
-      [{ capture_type: "" }, [["/capture_type", "INVALID_PARAMETER_VALUE"]]],
+      [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
         { amount: { currency_code: "USD", value: "" } },
-        [["/amount/value", "INVALID_PARAMETER_SYNTAX"]],
+        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
       ],
       [
         { amount: { currency_code: "USD", value: "   " } },
-        [["/amount/value", "INVALID_PARAMETER_SYNTAX"]],
+        [["/amount/value", "INVALID_PARAMETER_VALUE"]],
       ],
       [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
       [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
@@ -807,9 +838,8 @@ describe("Subscriptions v1", () => {
     // handler keeps exactly two money rules: `money.value`'s pattern accepts
     // a negative and a third decimal, and `currency_code` is three
     // characters of anything — `usd`, and whitespace too. The handler
-    // refuses all three; the gate refuses none of them, which is precisely
-    // why deleting its `required("/amount/currency_code")` could not also
-    // delete the ISO-4217 check.
+    // refuses all three, with the SAME names this gate would have used, so
+    // which gate caught a value never changes what the caller reads.
     expect(
       violations("POST", capture, {
         ...charge,
@@ -822,6 +852,32 @@ describe("Subscriptions v1", () => {
         amount: { currency_code: "   ", value: "29.00" },
       }),
     ).toEqual([]);
+  });
+
+  it("keys the domain table on types the vendored slices still define", () => {
+    // DOMAIN_ISSUES is the one place the measured names live, and it is keyed
+    // by PayPal's own type names. A re-vendored document that renames a type
+    // (or moves a property) would leave the table matching nothing and the
+    // emulator quietly back on the schema-shaped names — a check that has
+    // stopped checking. So every key is resolved here.
+    const resolves = (key: string): boolean =>
+      GATED_SPECS.some((spec) => {
+        const [type, ...properties] = key.split("/");
+        let schema: Schema | undefined = spec.components.schemas[type ?? ""];
+        for (const property of properties) {
+          schema = schema?.properties?.[property];
+        }
+        return schema !== undefined;
+      });
+
+    const keys = Object.keys(DOMAIN_ISSUES);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(resolves(key), `${key} names no vendored type`).toBe(true);
+    }
+    // And the negative: a key nothing defines does NOT resolve, so the
+    // assertion above can fail.
+    expect(resolves("money/valeu")).toBe(false);
   });
 
   it("gates the transaction list without taking over its window rules", () => {

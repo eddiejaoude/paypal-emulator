@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   AMOUNT_VALUE,
   conforms,
-  CURRENCY_CODE,
+  currencyCode,
   matches,
+  moneyValue,
   oneOf,
   required,
   requiredList,
@@ -11,6 +12,7 @@ import {
   validateOrdersV2,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
+import { MONEY_VALUE } from "@/lib/emulator/order-amount";
 
 /**
  * The 400 envelope integrations branch on. Every assertion here is a claim
@@ -131,25 +133,24 @@ describe("validate", () => {
   });
 
   it("reports a malformed value as INVALID_PARAMETER_SYNTAX", () => {
-    expect(matches("/amount/value", "12.345", AMOUNT_VALUE, "…")).toEqual({
-      field: "/amount/value",
-      value: "12.345",
+    // `matches` speaks for a FORMAT — a card number, an RFC-3339 instant, a
+    // URL. A currency code and a money value are domains, and answer
+    // INVALID_PARAMETER_VALUE from `currencyCode`/`moneyValue` below.
+    expect(
+      matches("/payment_source/card/number", "41111", /^\d{13,19}$/, "…"),
+    ).toEqual({
+      field: "/payment_source/card/number",
+      value: "41111",
       location: "body",
       issue: "INVALID_PARAMETER_SYNTAX",
       description: "…",
     });
     // A number where PayPal requires a string is a syntax error too.
-    expect(matches("/amount/value", 25, AMOUNT_VALUE, "…")?.issue).toBe(
-      "INVALID_PARAMETER_SYNTAX",
-    );
     expect(
-      matches("/amount/currency_code", "usd", CURRENCY_CODE, "…")?.issue,
+      matches("start_time", 20260101, /^\d{4}-\d{2}-\d{2}/, "…")?.issue,
     ).toBe("INVALID_PARAMETER_SYNTAX");
     expect(
-      matches("/amount/currency_code", "EURO", CURRENCY_CODE, "…")?.issue,
-    ).toBe("INVALID_PARAMETER_SYNTAX");
-    expect(
-      matches("/amount/currency_code", "EUR", CURRENCY_CODE, "…"),
+      matches("start_time", "2026-01-01", /^\d{4}-\d{2}-\d{2}/, "…"),
     ).toBeNull();
     expect(
       conforms(
@@ -199,5 +200,94 @@ describe("validate", () => {
     const first = bodyOf([required("/intent", undefined, "…")]);
     const second = bodyOf([required("/intent", undefined, "…")]);
     expect(first.debug_id).not.toBe(second.debug_id);
+  });
+});
+
+/**
+ * The DOMAIN rules, whose whole reason for existing is that sandbox answers
+ * one name for every way of failing a currency code or a money value
+ * (measured on `POST /v1/billing/subscriptions/{id}/capture`, issue #228),
+ * where `required` + `matches` answered three between them and skipped
+ * blanks entirely.
+ *
+ * The matrix is the point. `""` and `"   "` are what `matches` returned null
+ * for — leaving a code that is not a code to reach the store and come back a
+ * 422 CURRENCY_MISMATCH — and a number is what an SDK sends when it forgets
+ * to stringify.
+ */
+describe("currencyCode and moneyValue", () => {
+  it("reports an absent or null field as MISSING_REQUIRED_PARAMETER", () => {
+    for (const absent of [undefined, null]) {
+      expect(currencyCode("/amount/currency_code", absent, "…")).toEqual({
+        field: "/amount/currency_code",
+        location: "body",
+        issue: "MISSING_REQUIRED_PARAMETER",
+        description: "…",
+      });
+      expect(
+        moneyValue("/amount/value", absent, AMOUNT_VALUE, "…")?.issue,
+      ).toBe("MISSING_REQUIRED_PARAMETER");
+    }
+    // No `value` key on a missing field: there is nothing to echo.
+    expect(
+      "value" in (currencyCode("/amount/currency_code", undefined, "…") ?? {}),
+    ).toBe(false);
+  });
+
+  it("reports every present non-member as INVALID_PARAMETER_VALUE, echoing it", () => {
+    const refused: unknown[] = [
+      "",
+      "   ",
+      "usd",
+      "USDD",
+      "US",
+      "US1",
+      840,
+      true,
+      { code: "USD" },
+      ["USD"],
+    ];
+    for (const value of refused) {
+      expect(
+        currencyCode("/amount/currency_code", value, "…"),
+        JSON.stringify(value ?? null),
+      ).toEqual({
+        field: "/amount/currency_code",
+        value: String(value),
+        location: "body",
+        issue: "INVALID_PARAMETER_VALUE",
+        description: "…",
+      });
+    }
+    expect(currencyCode("/amount/currency_code", "USD", "…")).toBeNull();
+  });
+
+  it("names a money value the same way, against the caller's pattern", () => {
+    for (const value of ["", "   ", "-29.00", "29.000", "ten", 29, true]) {
+      expect(
+        moneyValue("/amount/value", value, AMOUNT_VALUE, "…")?.issue,
+        String(value),
+      ).toBe("INVALID_PARAMETER_VALUE");
+    }
+    expect(moneyValue("/amount/value", "29.00", AMOUNT_VALUE, "…")).toBeNull();
+    // The pattern stays the caller's: Orders v2's breakdown components take a
+    // negative value at 400 and refuse it at 422 instead, and the domain rule
+    // does not overrule that.
+    expect(moneyValue("/amount/value", "-29.00", MONEY_VALUE, "…")).toBeNull();
+  });
+
+  it("reports one detail per field, so a blank never reports twice", () => {
+    // The bug this shape prevents: `required` counts `""` as absent, so
+    // pairing it with a domain rule would answer one blank code with both
+    // MISSING_REQUIRED_PARAMETER and INVALID_PARAMETER_VALUE. The domain
+    // rule owns presence, so there is only ever one.
+    const body = bodyOf([
+      currencyCode("/amount/currency_code", "", "The code."),
+      moneyValue("/amount/value", "", AMOUNT_VALUE, "The value."),
+    ]);
+    expect(body.details.map((d) => [d.field, d.issue])).toEqual([
+      ["/amount/currency_code", "INVALID_PARAMETER_VALUE"],
+      ["/amount/value", "INVALID_PARAMETER_VALUE"],
+    ]);
   });
 });
