@@ -1,0 +1,270 @@
+/**
+ * Emulator drift detection — the part of this suite that produces a fix.
+ *
+ * Asserting that sandbox behaves as documented is worth something; telling a
+ * maintainer WHICH emulator surface has fallen behind PayPal, and in which
+ * field, is worth much more. So every contract step runs against both
+ * surfaces and the two answers are compared here.
+ *
+ * What is compared is a PROJECTION, not the bodies:
+ *
+ *   status          the HTTP status
+ *   keys            the set of top-level response keys
+ *   error.name      PayPal's error name (`VALIDATION_ERROR`, …)
+ *   error.details   the set of `field` + `issue` pairs, order-insensitive
+ *   links           the set of `rel` + `method` pairs, order-insensitive
+ *
+ * Those five are what an integration branches on. Ids, timestamps, amounts
+ * and hrefs are NOT compared: they differ by construction (a sandbox order id
+ * is not an emulator order id), and a suite that compared them would fail
+ * every run and be switched off within a week. They are normalised instead,
+ * and only appear in the printed context.
+ */
+
+import type { ContractExchange, Surface } from "./exchange";
+import { redactBody, redactValue } from "./redact";
+
+/** The five compared surfaces of one response. */
+export interface NormalisedExchange {
+  status: number;
+  /** Sorted top-level keys, or `["(array)"]` / `[]` for a non-object body. */
+  keys: string[];
+  /** `name` when the body is an error envelope, else null. */
+  errorName: string | null;
+  /** Sorted `field=… issue=…` strings from `details[]`. */
+  issues: string[];
+  /** Sorted `rel method` strings from `links[]`. */
+  links: string[];
+}
+
+/** A difference the maintainer has already seen, recorded on the step. */
+export interface KnownDrift {
+  /** One of the projection fields: "status", "keys", "error.name", … */
+  field: string;
+  /** Why it differs, and what would have to change to close it. */
+  note: string;
+}
+
+export interface DriftEntry {
+  field: string;
+  sandbox: string;
+  emulator: string;
+  /** True when the step declared this difference, with a reason. */
+  known: boolean;
+  note?: string;
+}
+
+function objectOf(body: unknown): Record<string, unknown> | null {
+  return typeof body === "object" && body !== null && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : null;
+}
+
+/** `links[]` as `rel method`, defaulting the method to HATEOAS's own GET. */
+function linkSet(body: Record<string, unknown> | null): string[] {
+  const links = body?.links;
+  if (!Array.isArray(links)) return [];
+  return links
+    .map((link) => {
+      const entry = objectOf(link);
+      const rel = typeof entry?.rel === "string" ? entry.rel : "(no rel)";
+      const method =
+        typeof entry?.method === "string" ? entry.method.toUpperCase() : "GET";
+      return `${rel} ${method}`;
+    })
+    .sort();
+}
+
+/** `details[]` as `field=… issue=…`, which is what a client branches on. */
+function issueSet(body: Record<string, unknown> | null): string[] {
+  const details = body?.details;
+  if (!Array.isArray(details)) return [];
+  return details
+    .map((detail) => {
+      const entry = objectOf(detail);
+      const issue = typeof entry?.issue === "string" ? entry.issue : "(none)";
+      const field = typeof entry?.field === "string" ? entry.field : null;
+      return field === null
+        ? `issue=${issue}`
+        : `field=${field} issue=${issue}`;
+    })
+    .sort();
+}
+
+export function normaliseExchange(
+  exchange: ContractExchange,
+): NormalisedExchange {
+  const body = objectOf(exchange.body);
+  const keys =
+    body !== null
+      ? Object.keys(body).sort()
+      : Array.isArray(exchange.body)
+        ? ["(array)"]
+        : [];
+  // PayPal's error envelopes are the bodies that carry `name` alongside
+  // `message`/`details`; a resource whose own field happens to be `name` (a
+  // catalog product) is not one, so both must be present.
+  const isError =
+    body !== null &&
+    typeof body.name === "string" &&
+    ("message" in body || "details" in body);
+
+  return {
+    status: exchange.status,
+    keys,
+    errorName: isError && typeof body.name === "string" ? body.name : null,
+    issues: issueSet(body),
+    links: linkSet(body),
+  };
+}
+
+/** `["a","b"]` vs `["b","c"]` → "only here: a" for each side. */
+function setDifference(mine: string[], theirs: string[]): string {
+  const missing = mine.filter((entry) => !theirs.includes(entry));
+  return missing.length === 0 ? "(nothing extra)" : missing.join(", ");
+}
+
+/**
+ * Every projected difference between the two answers, each marked known or
+ * new. An empty list means the surfaces agree on everything that matters.
+ */
+export function driftEntries(
+  sandbox: ContractExchange,
+  emulator: ContractExchange,
+  known: readonly KnownDrift[] = [],
+): DriftEntry[] {
+  const left = normaliseExchange(sandbox);
+  const right = normaliseExchange(emulator);
+  const entries: DriftEntry[] = [];
+
+  const add = (field: string, a: string, b: string): void => {
+    const match = known.find((entry) => entry.field === field);
+    entries.push({
+      field,
+      sandbox: a,
+      emulator: b,
+      known: match !== undefined,
+      ...(match ? { note: match.note } : {}),
+    });
+  };
+
+  if (left.status !== right.status) {
+    add("status", String(left.status), String(right.status));
+  }
+  if (left.errorName !== right.errorName) {
+    add(
+      "error.name",
+      redactValue(left.errorName ?? undefined),
+      redactValue(right.errorName ?? undefined),
+    );
+  }
+  if (left.issues.join("|") !== right.issues.join("|")) {
+    add(
+      "error.details",
+      `only sandbox: ${setDifference(left.issues, right.issues)}`,
+      `only emulator: ${setDifference(right.issues, left.issues)}`,
+    );
+  }
+  if (left.links.join("|") !== right.links.join("|")) {
+    add(
+      "links",
+      `only sandbox: ${setDifference(left.links, right.links)}`,
+      `only emulator: ${setDifference(right.links, left.links)}`,
+    );
+  }
+  if (left.keys.join("|") !== right.keys.join("|")) {
+    add(
+      "keys",
+      `only sandbox: ${setDifference(left.keys, right.keys)}`,
+      `only emulator: ${setDifference(right.keys, left.keys)}`,
+    );
+  }
+
+  return entries;
+}
+
+/** An id, a timestamp or an href — the values that differ by construction. */
+const NORMALISERS: ReadonlyArray<{ pattern: RegExp; replacement: string }> = [
+  {
+    pattern: /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/,
+    replacement: "<time>",
+  },
+  { pattern: /^https?:\/\/[^\s]+$/, replacement: "<url>" },
+  // PayPal's own id shapes: ORD-…, P-…, PROD-…, I-…, WH-…, plus the bare
+  // upper-case run an order id is.
+  {
+    pattern: /^(?:ORD|PROD|WH|P|I|CAP|AUTH|REFUND)-[A-Z0-9-]+$/,
+    replacement: "<id>",
+  },
+  { pattern: /^[0-9A-Z]{12,20}$/, replacement: "<id>" },
+];
+
+/**
+ * A body with the values that cannot match normalised away, so the printed
+ * context shows SHAPE. Recursive, and it keeps every key — a missing key is
+ * exactly what the reader is looking for.
+ */
+export function normaliseForPrinting(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normaliseForPrinting);
+  const object = objectOf(value);
+  if (object !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(object)) {
+      out[key] =
+        key === "debug_id" ? "<debug-id>" : normaliseForPrinting(child);
+    }
+    return out;
+  }
+  if (typeof value === "string") {
+    for (const { pattern, replacement } of NORMALISERS) {
+      if (pattern.test(value)) return replacement;
+    }
+  }
+  return value;
+}
+
+/**
+ * The failure message. It has to answer three questions without a follow-up
+ * round trip: which call, which surface is wrong, and what to change.
+ */
+export function formatDrift(
+  step: string,
+  sandbox: ContractExchange,
+  emulator: ContractExchange,
+  entries: readonly DriftEntry[],
+): string {
+  const lines = [
+    `Emulator drift — ${step}`,
+    `  ${sandbox.method} ${sandbox.path}`,
+    `  sandbox  → ${sandbox.status}` +
+      (sandbox.debugId ? ` (paypal debug id ${sandbox.debugId})` : ""),
+    `  emulator → ${emulator.status}`,
+    "",
+  ];
+  for (const entry of entries) {
+    lines.push(`  ${entry.field}${entry.known ? " (known)" : ""}`);
+    lines.push(`    sandbox : ${entry.sandbox}`);
+    lines.push(`    emulator: ${entry.emulator}`);
+    if (entry.note) lines.push(`    note    : ${entry.note}`);
+    lines.push("");
+  }
+  lines.push(
+    "  Normalised bodies (ids, timestamps, hrefs and debug ids replaced;",
+    "  credentials and payer fields redacted):",
+    redactedBody("sandbox", sandbox),
+    redactedBody("emulator", emulator),
+    "",
+    "  Fix the emulator (lib/emulator/…) so it answers what PayPal answers,",
+    "  or — if the difference is deliberate — record it as a knownDrift entry",
+    "  on the step in tests/contract/support/scenarios.ts, with the reason.",
+  );
+  return lines.join("\n");
+}
+
+function redactedBody(label: Surface, exchange: ContractExchange): string {
+  const text = redactBody(
+    exchange.path,
+    normaliseForPrinting(exchange.body),
+  ).split("\n");
+  return [`  --- ${label} ---`, ...text.map((line) => `  ${line}`)].join("\n");
+}

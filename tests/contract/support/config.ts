@@ -1,0 +1,270 @@
+/**
+ * The contract suite's configuration gate — credentials in, or a safe skip;
+ * a sandbox host, or a refusal before a single byte leaves the machine.
+ *
+ * Three rules, in this order, and every one of them is a unit test
+ * (tests/unit/contract-config.test.ts):
+ *
+ *  1. **Process environment wins.** `.env.contract.local` is a convenience for
+ *     a developer's machine; the GitHub Action injects repo secrets as real
+ *     environment variables. A value already in `process.env` is therefore
+ *     never overwritten by the file, so the Action needs no file at all and a
+ *     one-off `PAYPAL_CONTRACT_CLIENT_ID=… npm run test:contract` beats a
+ *     stale file.
+ *  2. **No credentials is a SKIP, not a failure.** Absent and empty-string are
+ *     the same thing: `PAYPAL_CONTRACT_CLIENT_SECRET=` in a half-filled file
+ *     means "not configured". The suite then reports skipped tests, prints
+ *     SETUP_INSTRUCTIONS and exits 0, so `npm run test:contract` is safe to
+ *     run (and to document) on a machine that has no sandbox app.
+ *  3. **A non-sandbox host is a hard error, thrown here.** The API base is
+ *     hard-coded; `PAYPAL_CONTRACT_API_BASE` exists only so a proxy or a
+ *     recorded stand-in can be pointed at (the same seam lib/env.ts offers
+ *     Studio itself), and it is validated BEFORE any client is constructed.
+ *     A live host — or any host that is not PayPal's sandbox — throws, which
+ *     is what makes "this suite cannot touch live" a checked claim rather than
+ *     an intention.
+ *
+ * Nothing here logs a credential. The values are read, length-checked and
+ * handed to the client; every message this module can print names variables
+ * and hosts only.
+ */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** The one API base the suite talks to. Not configurable, by design. */
+export const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
+
+/**
+ * The hosts an override may name. `api-m.` is the current REST host and
+ * `api.` its older alias; PayPal still answers both for sandbox, and a
+ * developer pasting either from the docs should not be told they are trying
+ * to reach production.
+ */
+export const ALLOWED_API_HOSTS: readonly string[] = [
+  "api-m.sandbox.paypal.com",
+  "api.sandbox.paypal.com",
+];
+
+export const CONTRACT_ENV_FILE = ".env.contract.local";
+export const CLIENT_ID_VAR = "PAYPAL_CONTRACT_CLIENT_ID";
+export const CLIENT_SECRET_VAR = "PAYPAL_CONTRACT_CLIENT_SECRET";
+export const API_BASE_VAR = "PAYPAL_CONTRACT_API_BASE";
+
+/**
+ * The prefix every resource this suite creates carries, so anything it leaves
+ * behind in the sandbox account is identifiable at a glance — products cannot
+ * be deleted through the API, so the name is the only cleanup a human has.
+ */
+export const RESOURCE_PREFIX = "studio-contract";
+
+/**
+ * What a developer with no sandbox app needs to know, printed by the skip.
+ * Long on purpose: the alternative is a skipped suite nobody knows how to
+ * turn on.
+ */
+export const SETUP_INSTRUCTIONS = `
+The PayPal sandbox contract suite was SKIPPED — no sandbox credentials.
+
+To run it:
+
+  1. Sign in at https://developer.paypal.com/dashboard and switch to Sandbox.
+  2. Create a NEW sandbox business account and a NEW REST app on it, used for
+     nothing else. This suite creates products, plans, subscriptions and
+     webhook endpoints; a throwaway app keeps that residue away from the
+     account you demo Studio with.
+  3. Write the app's credentials to ${CONTRACT_ENV_FILE} in the repo root
+     (gitignored — never commit it):
+
+       ${CLIENT_ID_VAR}=<the sandbox app's client id>
+       ${CLIENT_SECRET_VAR}=<the sandbox app's secret>
+
+  4. npm run test:contract
+
+Environment variables already set in the process take precedence over the
+file, which is how the manual "PayPal sandbox contract" GitHub Action runs it
+from repository secrets.
+
+The suite only ever calls ${SANDBOX_API_BASE}. Live credentials are refused:
+the API base is hard-coded, and an override naming a non-sandbox host fails
+before the first request. See CONTRIBUTING.md → "PayPal sandbox contract
+suite".
+`.trim();
+
+/** A configuration the suite refuses to run under. Never carries a value. */
+export class ContractConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ContractConfigError";
+  }
+}
+
+export interface ReadyContractConfig {
+  ready: true;
+  /** Always a sandbox origin, no trailing slash. */
+  apiBase: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface SkippedContractConfig {
+  ready: false;
+  /** Which variable is missing, for the skip line. Never a value. */
+  reason: string;
+}
+
+export type ContractConfig = ReadyContractConfig | SkippedContractConfig;
+
+/** The subset of an environment this module reads. */
+export type ContractEnv = Record<string, string | undefined>;
+
+/**
+ * `KEY=value` lines from a dotenv-style file. Deliberately minimal — no
+ * variable expansion, no multi-line values, no dependency: the file holds two
+ * opaque credentials, and a parser that interpolates is a parser that can
+ * mangle a secret containing `$`.
+ *
+ * Understood: blank lines, `#` comments, `export ` prefixes, and one pair of
+ * surrounding single or double quotes.
+ */
+export function parseEnvFile(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const withoutExport = line.startsWith("export ") ? line.slice(7) : line;
+    const eq = withoutExport.indexOf("=");
+    if (eq <= 0) continue;
+    const name = withoutExport.slice(0, eq).trim();
+    let value = withoutExport.slice(eq + 1).trim();
+    const quoted =
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'")));
+    if (quoted) value = value.slice(1, -1);
+    out[name] = value;
+  }
+  return out;
+}
+
+// Absent and present-but-empty are the same thing everywhere below:
+// `(value ?? "").trim() === ""`.
+
+/**
+ * The file's values UNDER the process environment: a variable the process
+ * already carries (a repo secret in CI, an inline override locally) wins, and
+ * a blank process value is treated as absent so an exported-but-empty shell
+ * variable cannot mask the file.
+ */
+export function mergeContractEnv(
+  processEnv: ContractEnv,
+  fileEnv: Record<string, string>,
+): ContractEnv {
+  const merged: ContractEnv = { ...processEnv };
+  for (const [name, value] of Object.entries(fileEnv)) {
+    if ((merged[name] ?? "").trim() === "") merged[name] = value;
+  }
+  return merged;
+}
+
+/**
+ * The validated API base, or a throw. Runs before any client exists, so a
+ * misconfigured run cannot make a request at all.
+ */
+function resolveApiBase(env: ContractEnv): string {
+  const override = (env[API_BASE_VAR] ?? "").trim();
+  if (override === "") return SANDBOX_API_BASE;
+
+  const raw = override.replace(/\/+$/, "");
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ContractConfigError(
+      `${API_BASE_VAR} is not a URL. The contract suite talks to ` +
+        `${SANDBOX_API_BASE} only; unset ${API_BASE_VAR} to use it.`,
+    );
+  }
+  if (!ALLOWED_API_HOSTS.includes(url.host)) {
+    throw new ContractConfigError(
+      `Refusing to run: ${API_BASE_VAR} points at "${url.host}", which is ` +
+        `not a PayPal sandbox host. This suite creates and deletes real ` +
+        `resources, so it may only talk to ` +
+        `${ALLOWED_API_HOSTS.join(" or ")}. No request was made. Unset ` +
+        `${API_BASE_VAR} to use ${SANDBOX_API_BASE}.`,
+    );
+  }
+  if (url.protocol !== "https:") {
+    throw new ContractConfigError(
+      `Refusing to run: ${API_BASE_VAR} uses ${url.protocol}//, and ` +
+        `credentials may only be sent over https. No request was made.`,
+    );
+  }
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/$/, "")}`;
+}
+
+/**
+ * The configuration for this run.
+ *
+ * Throws `ContractConfigError` for a configuration that must never reach the
+ * network; returns `{ ready: false }` for one that is merely absent.
+ *
+ * On the live-credential question: a sandbox client id and a live one are
+ * indistinguishable by inspection — both are 80-character opaque strings, and
+ * PayPal publishes no prefix or checksum that separates them. So the guard is
+ * the HOST: live credentials sent to `api-m.sandbox.paypal.com` earn a 401 and
+ * move no money. What IS detectable is the developer having declared live
+ * intent for Studio itself, and that is refused below rather than trusted to
+ * be about a different set of variables.
+ */
+export function resolveContractConfig(env: ContractEnv): ContractConfig {
+  if ((env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() === "live") {
+    throw new ContractConfigError(
+      "Refusing to run: PAYPAL_ENVIRONMENT=live is set in this environment. " +
+        "The contract suite is sandbox-only — run it in a shell that has not " +
+        "declared live intent. No request was made.",
+    );
+  }
+
+  // Validated first, and unconditionally: a live base with no credentials
+  // must still fail loudly rather than skip quietly, because the next thing
+  // the developer does is add the credentials.
+  const apiBase = resolveApiBase(env);
+
+  const clientId = (env[CLIENT_ID_VAR] ?? "").trim();
+  const clientSecret = (env[CLIENT_SECRET_VAR] ?? "").trim();
+  const missing = [
+    ...(clientId === "" ? [CLIENT_ID_VAR] : []),
+    ...(clientSecret === "" ? [CLIENT_SECRET_VAR] : []),
+  ];
+  if (missing.length > 0) {
+    return { ready: false, reason: `${missing.join(" and ")} not set` };
+  }
+
+  return { ready: true, apiBase, clientId, clientSecret };
+}
+
+/** `.env.contract.local`'s contents, or null when there is no such file. */
+export function readContractEnvFile(root: string): string | null {
+  try {
+    return readFileSync(join(root, CONTRACT_ENV_FILE), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the file, merge it under the process environment, and resolve. The one
+ * entry point the suite's setup and its GitHub Action path both use.
+ */
+export function loadContractConfig(
+  root: string,
+  processEnv: ContractEnv,
+): ContractConfig {
+  const text = readContractEnvFile(root);
+  const env = mergeContractEnv(
+    processEnv,
+    text === null ? {} : parseEnvFile(text),
+  );
+  return resolveContractConfig(env);
+}
