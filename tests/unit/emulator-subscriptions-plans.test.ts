@@ -523,14 +523,27 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     expect(missing.status).toBe(400);
     // Every missing field, not just the first — PayPal reports them together
     // so one round trip tells the caller everything to fix.
+    //
+    // These three come from the vendored `subscription_capture_request`
+    // rather than from a rule restated in the handler (issue #222), which
+    // is why `/amount` is reported once: the schema names the object that is
+    // missing, where the old hand-written rules also named
+    // `/amount/currency_code` and `/amount/value` — two children of an
+    // object the request never sent. The schema's answer is PayPal's.
     expect(details(missing).map((d) => d.field)).toEqual([
       "/note",
       "/capture_type",
       "/amount",
-      "/amount/currency_code",
-      "/amount/value",
     ]);
     expect(issue(missing)).toBe("MISSING_REQUIRED_PARAMETER");
+
+    // An `amount` that IS sent still has both of its fields named.
+    const emptyAmount = await capture(id, { ...CHARGE, amount: {} });
+    expect(emptyAmount.status).toBe(400);
+    expect(details(emptyAmount).map((d) => [d.field, d.issue])).toEqual([
+      ["/amount/currency_code", "MISSING_REQUIRED_PARAMETER"],
+      ["/amount/value", "MISSING_REQUIRED_PARAMETER"],
+    ]);
 
     // OUTSTANDING_BALANCE is the only capture type PayPal defines.
     const wrongType = await capture(id, {
@@ -543,14 +556,54 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
       issue: "INVALID_PARAMETER_VALUE",
     });
 
-    const badValue = await capture(id, {
-      ...CHARGE,
-      amount: { currency_code: "USD", value: "29.000" },
+    // A blank note is now the document's own `minLength: 1` — it used to be
+    // the handler's `required`, which read a blank string as absent.
+    const blankNote = await capture(id, { ...CHARGE, note: "" });
+    expect(blankNote.status).toBe(400);
+    expect(details(blankNote)[0]).toMatchObject({
+      field: "/note",
+      issue: "INVALID_STRING_LENGTH",
     });
-    expect(badValue.status).toBe(400);
-    expect(details(badValue)[0]).toMatchObject({
-      field: "/amount/value",
+  });
+
+  it("keeps the money rules the schema is too loose for", async () => {
+    // `money.value`'s published pattern accepts `-5` and `29.000`, and
+    // `currency_code` is three characters of anything, so these two refusals
+    // are the handler's own and have to stay there.
+    const id = await subscriptionOwing(29);
+    for (const value of ["29.000", "-29.00"]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status).toBe(400);
+      expect(details(res)[0]).toMatchObject({
+        field: "/amount/value",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
+    }
+
+    const lowerCase = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "usd", value: "29.00" },
+    });
+    expect(lowerCase.status).toBe(400);
+    expect(details(lowerCase)[0]).toMatchObject({
+      field: "/amount/currency_code",
       issue: "INVALID_PARAMETER_SYNTAX",
+    });
+
+    // Four characters is the schema's length rule, and it answers first now
+    // — INVALID_STRING_LENGTH, the issue PayPal's own documents use for a
+    // three-character code sent as `USA`.
+    const tooLong = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USDD", value: "29.00" },
+    });
+    expect(tooLong.status).toBe(400);
+    expect(details(tooLong)[0]).toMatchObject({
+      field: "/amount/currency_code",
+      issue: "INVALID_STRING_LENGTH",
     });
   });
 

@@ -58,6 +58,31 @@ const RAW = `https://raw.githubusercontent.com/paypal/paypal-rest-api-specificat
  *   GET  /approve           Studio's own buyer-approval leg. At real PayPal
  *                           this happens on paypal.com, so there is no
  *                           contract to validate against.
+ *   GET  /v1/notifications/certs/{id}
+ *                           The certificate the signature-verification
+ *                           chain reads. Webhooks Management publishes no
+ *                           such operation at all — the cert lives on
+ *                           api.paypal.com outside that document.
+ *   The five further dispute actions the router serves — provide-evidence,
+ *                           send-message, make-offer, accept-offer,
+ *                           escalate — are published, but Disputes v1 is
+ *                           ungated wholesale (`gate: false` below), so
+ *                           vendoring them would buy no validation.
+ *
+ * Not listed, and NOT a decision — routes PayPal publishes a contract for
+ * at this very commit, which nobody has vendored, so they are validated by
+ * their handlers alone:
+ *
+ *   PATCH /v2/checkout/orders/{id}, POST /v2/checkout/orders/{id}/track and
+ *   PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}
+ *                           all three are in checkout_orders_v2.json.
+ *   Invoicing v2, nine routes    → openapi/invoicing_v2.json
+ *   Payouts v1, four routes      → openapi/payments_payouts_batch_v1.json
+ *
+ * tests/unit/emulator-openapi.test.ts names each of them and asserts the
+ * gate really does skip it, so the operation count above cannot imply a
+ * coverage it does not have — which is exactly how the subscription capture
+ * and transaction list stayed ungated for as long as they did (issue #222).
  */
 const SLICES = [
   {
@@ -132,6 +157,8 @@ const SLICES = [
       ["post", "/v1/billing/subscriptions/{id}/suspend"],
       ["post", "/v1/billing/subscriptions/{id}/cancel"],
       ["post", "/v1/billing/subscriptions/{id}/activate"],
+      ["post", "/v1/billing/subscriptions/{id}/capture"],
+      ["get", "/v1/billing/subscriptions/{id}/transactions"],
     ],
   },
   {

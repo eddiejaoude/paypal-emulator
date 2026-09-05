@@ -253,6 +253,56 @@
           }
         }
       }
+    },
+    "/v1/billing/subscriptions/{id}/capture": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "schema": {
+            "$ref": "#/components/schemas/subscription_capture_request"
+          }
+        }
+      }
+    },
+    "/v1/billing/subscriptions/{id}/transactions": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start_time",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": null
+      }
     }
   },
   "components": {
@@ -971,6 +1021,28 @@
           }
         },
         "required": ["reason"]
+      },
+      "subscription_capture_request": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^.*$"
+          },
+          "capture_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24,
+            "pattern": "^[A-Z_]+$",
+            "enum": ["OUTSTANDING_BALANCE"]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/money"
+          }
+        },
+        "required": ["note", "capture_type", "amount"]
       },
       "subscription_request_post": {
         "type": "object",
