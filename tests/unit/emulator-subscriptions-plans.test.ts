@@ -624,9 +624,13 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     // …and nothing was charged.
     expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(29);
 
-    // Four characters is the schema's length rule, and it answers first now
-    // — INVALID_STRING_LENGTH, the issue PayPal's own documents use for a
-    // three-character code sent as `USA`.
+    // Four characters breaks the schema's length rule, and the gate answers
+    // first. The issue NAME here is known to diverge from sandbox, which
+    // answers INVALID_PARAMETER_VALUE for every currency_code refusal on
+    // this endpoint — `USDD`, `usd` and `"   "` alike (#228 carries the
+    // probe). This pins what the emulator does today rather than claiming
+    // it is what PayPal does: the 400 and the field path are right, the
+    // vocabulary is #228's to settle repo-wide.
     const tooLong = await capture(id, {
       ...CHARGE,
       amount: { currency_code: "USDD", value: "29.00" },
