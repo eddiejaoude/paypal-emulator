@@ -39,9 +39,10 @@ npm run test:unit         # Vitest: unit + component projects, WITH V8 coverage 
 npm run build             # next build
 npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
-node scripts/flaky-report.mjs         # which specs failed and then passed on retry
-npm run coverage:merge                # both raw dumps → coverage/merged
-npm run coverage:gate -- origin/main  # the floors and the 80% patch gate
+node scripts/flaky-report.mjs            # which specs failed and then passed on retry
+git fetch --no-tags --quiet origin main  # so the patch gate diffs against today's main
+npm run coverage:merge                   # both raw dumps → coverage/merged
+npm run coverage:gate -- origin/main     # the floors and the 80% patch gate
 ```
 
 That is the same set `.github/workflows/ci.yml` defines, in the same order,
@@ -49,14 +50,19 @@ and it costs about five minutes on an M4 Pro — four of them Playwright. The
 hook prints `[pre-push N/10]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal
 rather than something to scroll back for. `git push --no-verify` is the only
-way past it: deliberate, for a branch you already know is broken, not a
-habit.
+bypass the repo offers, and it is for a branch you already know is broken,
+not a habit. (Husky's own `HUSKY=0` disables every hook in the shell that
+sets it, which is a different thing: not a bypass for one push, but hooks
+off until you unset it.)
 
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
 argument instead (`scripts/coverage-gate.mjs` falls back to `argv[2]`), and
 both halves of the gate — the floors and the patch percentage — measure
-locally with no PR and no token.
+locally with no PR and no token. The fetch above is part of that and not a
+formality: against a stale `origin/main`, the diff includes lines `main`
+already has, and the patch percentage it reports is measuring the wrong
+branch.
 
 The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
 `eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
@@ -492,12 +498,16 @@ on purpose: the point is to catch the copy, not the code.
   keep the webhook route fail-closed. Server-side modules that touch
   credentials import `server-only`.
 - **Tests double as docs.** New features need e2e coverage, and it must never
-  need real credentials, the network, or a PayPal account: the servers that
-  are not offline are credentialed against a loopback fake
-  (`e2e/support/fake-paypal.mjs`), and every one of them has its own
-  throwaway data directory. A new component or browser hook needs a
-  `tests/component/` test as well, and anything that verifies or refuses
-  needs the refusal tested — see [Tests](#tests).
+  need real credentials or a PayPal account: the credentialed servers are
+  pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every
+  server has its own throwaway data directory. One exception is worth
+  knowing about: the `switch` server has dummy credentials and no
+  `STUDIO_PAYPAL_API_BASE`, so its first switch really does reach
+  `api-m.sandbox.paypal.com` for one token request and asserts on the 401
+  (#229 gives it a stand-in). A new server you add should have the override,
+  and a new component or browser hook needs a `tests/component/` test as
+  well; anything that verifies or refuses needs the refusal tested — see
+  [Tests](#tests).
 - Match the existing code style — the linter and prettier settle formatting
   arguments.
 
