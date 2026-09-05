@@ -30,6 +30,7 @@ import {
 import {
   AMOUNT_VALUE,
   CURRENCY_CODE,
+  invalid,
   matches,
   required,
   validate,
@@ -372,22 +373,36 @@ export async function handleSubscriptionAction(
  * What is left below is only what `subscription_capture_request` is LOOSER
  * about than PayPal's runtime, the way lib/emulator/openapi/index.ts
  * describes: `money.value`'s pattern accepts `-5` and `29.000`, and
- * `currency_code` is three characters of anything, so `usd` passes it. The
- * presence of `note`, `capture_type` and `amount`, the `OUTSTANDING_BALANCE`
- * enum and the note's length are the schema's now.
+ * `currency_code` is three characters of anything, so `usd` and `"   "`
+ * both pass it. The presence of `note`, `capture_type` and `amount`, the
+ * `OUTSTANDING_BALANCE` enum and the note's length are the schema's now.
  */
 export async function handleCaptureSubscription(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
   const amountObj = asObject(body.amount);
-  const invalid = validate([
-    matches(
-      "/amount/currency_code",
-      amountObj.currency_code,
-      CURRENCY_CODE,
-      "The three-character ISO-4217 currency code.",
-    ),
+  const currencyCode = amountObj.currency_code;
+  const refusal = validate([
+    // Spelled out rather than run through `matches`, because `conforms`
+    // returns null for a blank value BY DESIGN — it leaves an absent field
+    // to `required`, and `required` is the schema's job now. The schema
+    // takes `"   "` (three characters, catch-all pattern), so routing this
+    // rule through the blank check would let a code that is not a code
+    // reach the store and come back as a 422 CURRENCY_MISMATCH, which is
+    // not what PayPal says about `"   "`. It is the same wrong as `usd`,
+    // and it earns the same 400.
+    typeof currencyCode === "string" && !CURRENCY_CODE.test(currencyCode)
+      ? invalid(
+          "INVALID_PARAMETER_SYNTAX",
+          "/amount/currency_code",
+          "The three-character ISO-4217 currency code.",
+          currencyCode,
+        )
+      : null,
+    // `money.value` needs digits, so its own pattern refuses `""` and
+    // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
+    // `29.000`, which is all this rule is here for.
     matches(
       "/amount/value",
       amountObj.value,
@@ -395,7 +410,7 @@ export async function handleCaptureSubscription(
       "A money value with at most two decimal places.",
     ),
   ]);
-  if (invalid) return invalid;
+  if (refusal) return refusal;
 
   const sub = await getSubscriberById(id);
   if (!sub) return notFound(`Subscription ${id} not found`);

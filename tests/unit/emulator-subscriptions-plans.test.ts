@@ -564,6 +564,18 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
       field: "/note",
       issue: "INVALID_STRING_LENGTH",
     });
+
+    // A note of three spaces, on the other hand, satisfies `minLength: 1`
+    // and the `^.*$` pattern, so the document TAKES it and the charge goes
+    // through — where the handler's `required` used to read a blank string
+    // as absent and refuse. The one move here that makes the emulator
+    // looser, and it is looser in the direction PayPal published.
+    const spaces = await capture(id, { ...CHARGE, note: "   " });
+    expect(spaces.status).toBe(202);
+    // A full charge clears the balance, so the row carries none at all.
+    expect(
+      (await store.getSubscriberById(id))?.outstandingBalance,
+    ).toBeUndefined();
   });
 
   it("keeps the money rules the schema is too loose for", async () => {
@@ -592,6 +604,25 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
       field: "/amount/currency_code",
       issue: "INVALID_PARAMETER_SYNTAX",
     });
+
+    // Whitespace is the case that survives BOTH the gate and a rule
+    // written with `matches`: the schema takes any three characters, and
+    // `conforms` skips a blank value on purpose. Unrefused, the request
+    // reaches the store and answers 422 CURRENCY_MISMATCH — a currency
+    // answer to a request that never named a currency. It is the same
+    // wrong as `usd` and earns the same 400.
+    const blank = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "   ", value: "29.00" },
+    });
+    expect(blank.status).toBe(400);
+    expect(details(blank)[0]).toMatchObject({
+      field: "/amount/currency_code",
+      issue: "INVALID_PARAMETER_SYNTAX",
+      value: "   ",
+    });
+    // …and nothing was charged.
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(29);
 
     // Four characters is the schema's length rule, and it answers first now
     // — INVALID_STRING_LENGTH, the issue PayPal's own documents use for a
