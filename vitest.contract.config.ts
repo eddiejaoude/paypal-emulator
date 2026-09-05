@@ -35,6 +35,13 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     retry: 0,
+    // Vitest 4's default reporter prints console output from FAILING tests
+    // only, and everything this suite RECORDS rather than fails — a
+    // `knownDrift` entry, a `sandboxOnly` skip, a cleanup that could not undo
+    // itself — is a console.warn from a passing one. Without the verbose
+    // reporter a recorded difference is invisible on exactly the run where it
+    // matters: the green one.
+    reporters: ["verbose"],
     // One worker, one file at a time: Vitest 4's top-level pool options.
     fileParallelism: false,
     maxWorkers: 1,
