@@ -1,0 +1,89 @@
+# The machine of record (#170). GitHub Actions is disabled on this repo — the
+# monthly allowance is spent, so every workflow run dies in 2 seconds and #137
+# and #162-#167 merged with zero checks. Until Actions comes back, this hook IS
+# CI: it runs the same gates .github/workflows/ci.yml runs, in the same order,
+# and a failure aborts the push instead of landing on main unproven.
+#
+# It is slow on purpose (minutes, not seconds — the e2e suite is ~500 tests
+# over 16 servers, and the tree is built twice: once plain, once COVERAGE=1).
+# That is why this is pre-push and not pre-commit: you pay it once per branch
+# you publish, not once per commit. Every step announces itself before it
+# starts, so a long silence reads as "building" rather than as a hang.
+#
+# The only bypass is git's own `--no-verify`, deliberately: no SKIP=, no env
+# escape hatch, nothing this repo can set once and then forget about. Use it
+# for a WIP branch nobody will merge; anything heading for a PR runs the gate.
+step=0
+total=10
+started=$(date +%s)
+
+run() {
+	step=$((step + 1))
+	printf '\n\033[1m[pre-push %d/%d]\033[0m %s\n' "$step" "$total" "$*"
+	if ! "$@"; then
+		printf '\n\033[1m[pre-push]\033[0m FAILED at step %d/%d: %s\n' "$step" "$total" "$*"
+		printf '\033[1m[pre-push]\033[0m Push aborted. Fix it, or push a WIP branch with `git push --no-verify`.\n'
+		exit 1
+	fi
+}
+
+# ------------------------------------------------------------------ checks job
+# Whole-tree, exactly as CI runs them. pre-commit narrows format and lint to
+# the staged files, so a rename or a config change can leave the tree
+# unformatted while every commit passed. `build` stays in even though step 8
+# builds as well: that one is COVERAGE=1, a different compile
+# (productionBrowserSourceMaps), and the plain production build is what ships.
+run npm run format:check
+run npm run check:docs
+run npm run lint
+run npm run typecheck
+run npm run test:unit
+run npm run build
+run npm run audit:prod
+
+# -------------------------------------------------------------- Playwright job
+# pretest:e2e:coverage rebuilds with COVERAGE=1 and clears coverage/e2e; the
+# run writes coverage/e2e/raw, which step 10 merges with the coverage/unit/raw
+# step 5 produced. On a busy machine E2E_PORT shifts the whole 16-port window
+# (see e2e/support/ports.ts) — that is the knob, not skipping the suite.
+run npm run test:e2e:coverage
+
+# Reports the tests that only passed on retry, which CI's `retries: 2` would
+# otherwise hide. It never fails a build in CI either, and locally it has
+# nothing to report BY CONSTRUCTION rather than by breakage: with $CI unset
+# playwright.config.ts sets `retries: 0` and drops the json reporter, so no
+# result can be retried-but-passed and there is no playwright-report/
+# results.json to read — it prints "nothing to flag" and exits 0. That makes
+# this hook stricter than CI, not weaker: a flake fails the push outright.
+# The step stays in because the hook mirrors ci.yml step for step, and it
+# becomes live for anyone who runs the suite with CI=1.
+run node scripts/flaky-report.mjs
+
+# ------------------------------------------------------- merge & gate coverage
+# BOTH halves run here, project floors AND patch coverage. That was verified
+# against scripts/coverage-gate.mjs, not assumed:
+#   * the base ref falls back to argv[2] when GITHUB_BASE_REF is unset, so the
+#     patch gate measures fine off a PR once it is told what to diff against;
+#   * the PR-comment upsert returns early unless GITHUB_EVENT_NAME is
+#     "pull_request", so no GH_TOKEN and no `gh` auth are involved;
+#   * $GITHUB_STEP_SUMMARY is only appended to when set — the same markdown
+#     goes to stdout either way.
+# Nothing in this step is stubbed, skipped or ||-true'd locally.
+#
+# origin/main is refreshed and passed explicitly for the reason CI fetches the
+# base too: the gate diffs base...HEAD, and a stale base makes it measure lines
+# main already has. A failed fetch aborts — you cannot push offline either, so
+# there is nothing to salvage by carrying on with a base ref of unknown age.
+coverage_merge_and_gate() {
+	printf '  -> git fetch --no-tags origin main\n'
+	git fetch --no-tags --quiet origin main || return 1
+	printf '  -> npm run coverage:merge\n'
+	npm run coverage:merge || return 1
+	printf '  -> npm run coverage:gate -- origin/main\n'
+	npm run coverage:gate -- origin/main
+}
+run coverage_merge_and_gate
+
+elapsed=$(($(date +%s) - started))
+printf '\n\033[1m[pre-push]\033[0m All %d gates passed in %dm%02ds.\n' \
+	"$total" "$((elapsed / 60))" "$((elapsed % 60))"
