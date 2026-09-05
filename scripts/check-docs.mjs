@@ -264,23 +264,33 @@ function filesUnder(root, roots) {
  * and counting it as an action would make the README's number mean something
  * other than what it says.
  *
- * Only the module-level position counts. Leading comments and blank lines
- * are skipped; a directive found after the first real statement is inside a
- * function, which is a different thing entirely.
+ * Only the module-level position counts: comments and blank lines are
+ * skipped, wherever on the line they sit, and a directive found after the
+ * first real statement is inside a function, which is a different thing
+ * entirely. Comments are stripped rather than merely skipped because a
+ * miscount here would misdirect — the failure names a number, and the next
+ * author would write it down.
  */
 function isServerActionModule(abs) {
   let inBlockComment = false;
   for (const raw of readFileSync(abs, "utf8").split("\n")) {
-    const line = raw.trim();
+    let line = raw;
     if (inBlockComment) {
-      if (line.includes("*/")) inBlockComment = false;
-      continue;
+      const end = line.indexOf("*/");
+      if (end === -1) continue;
+      inBlockComment = false;
+      line = line.slice(end + 2);
     }
-    if (line === "" || line.startsWith("//")) continue;
-    if (line.startsWith("/*")) {
-      if (!line.includes("*/")) inBlockComment = true;
-      continue;
+    // A block comment that closes on this line says nothing; one that opens
+    // and does not close swallows the rest of it.
+    line = line.replace(/\/\*[\s\S]*?\*\//g, " ");
+    const opens = line.indexOf("/*");
+    if (opens !== -1) {
+      inBlockComment = true;
+      line = line.slice(0, opens);
     }
+    line = line.replace(/\/\/.*$/, "").trim();
+    if (line === "") continue;
     return /^["']use server["'];?$/.test(line);
   }
   return false;

@@ -497,6 +497,19 @@ describe("check:docs — counted claims", () => {
     expect(problemsOf(root)).toEqual([]);
   });
 
+  it("sees the directive through a comment on its own line", () => {
+    // A miscount here would MISDIRECT: the failure names a number, and the
+    // next author writes it down. So a trailing `// …` on the directive, or
+    // an inline block before it, must not hide it.
+    const root = repo({
+      "README.md": readme([], "Both count: 2 Server Action modules."),
+      "app/actions/sync.ts": '"use server"; // the sync actions\n',
+      "app/actions/order.ts": '/* eslint-disable */ "use server";\n',
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+
   it("counts the pages under app/docs, and not a metadata route beside them", () => {
     const root = repo({
       "README.md": readme([], "The docs are an index plus 2 pages."),
