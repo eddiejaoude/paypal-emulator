@@ -27,7 +27,7 @@ import {
  * validating against PayPal's published OpenAPI documents produces
  * (lib/emulator/openapi) — a length, an array bound, or a field the spec
  * refuses outright. `INVALID_CAPTURE_TYPE` is the one name that belongs to a
- * single request TYPE rather than to a shape; DOMAIN_ISSUES in
+ * single request TYPE rather than to a shape; TYPE_ISSUES in
  * lib/emulator/openapi/schema.ts says why it is not a handler's. The last
  * three belong to `PATCH /v2/checkout/orders/{id}`, whose request IS a
  * document edit, so "you cannot patch that field" and "that operation cannot

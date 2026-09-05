@@ -70,8 +70,9 @@ export interface Schema {
  * and the per-API handlers), where it is not pretending to be PayPal's.
  *
  * The last two entries are the exception, and are labelled as such: the
- * sandbox probe behind DOMAIN_ISSUES (issue #228) recorded `details[].issue`
- * NAMES, not descriptions, so the wording of those two is Studio's. Nothing
+ * sandbox probe behind DOMAIN_TYPES and TYPE_ISSUES (issue #228) recorded
+ * `details[].issue` NAMES, not descriptions, so the wording of those two is
+ * Studio's. Nothing
  * branches on a description — the contract suite compares `field` and `issue`
  * — but a comment claiming PayPal's authorship for text nobody measured
  * would be exactly the quiet infidelity that probe was run to find.
