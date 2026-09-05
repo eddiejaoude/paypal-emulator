@@ -1,8 +1,9 @@
 # The machine of record (#170). GitHub Actions is disabled on this repo — the
 # monthly allowance is spent, so every workflow run dies in 2 seconds and #137
-# and #162-#167 merged with zero checks. Until Actions comes back, this hook IS
-# CI: it runs the same gates .github/workflows/ci.yml runs, in the same order,
-# and a failure aborts the push instead of landing on main unproven.
+# and #162-#167 merged with zero checks. Until Actions comes back, this hook
+# stands in for CI: it runs the same gates .github/workflows/ci.yml runs, in
+# the same order, and a failure aborts the push instead of landing on main
+# unproven.
 #
 # It is slow on purpose (minutes, not seconds — the e2e suite is ~500 tests
 # over 16 servers, and the tree is built twice: once plain, once COVERAGE=1).
@@ -10,12 +11,26 @@
 # you publish, not once per commit. Every step announces itself before it
 # starts, so a long silence reads as "building" rather than as a hang.
 #
-# The only bypass is git's own `--no-verify`, deliberately: no SKIP=, no env
-# escape hatch, nothing this repo can set once and then forget about. Use it
-# for a WIP branch nobody will merge; anything heading for a PR runs the gate.
+# Bypasses: git's own `--no-verify`, and husky's `HUSKY=0` — .husky/_/h exits 0
+# on it, and sources ~/.config/husky/init.sh before that, so an `export HUSKY=0`
+# in a profile disables every hook in every repo. This file adds NO bypass of
+# its own: no SKIP=, no per-step opt-out, nothing this repo can set and forget.
+# Use `--no-verify` for a WIP branch nobody will merge; anything heading for a
+# PR runs the gate.
+#
+# What it does refuse to pretend it proved: see the preamble below. The gates
+# measure the WORKING TREE, while a push publishes a COMMIT, so a dirty tree or
+# a push of anything but HEAD is refused rather than green-lit.
 step=0
 total=10
 started=$(date +%s)
+head_sha=$(git rev-parse HEAD)
+
+refuse() {
+	printf '\n\033[1m[pre-push]\033[0m REFUSED: %s\n' "$1"
+	printf '\033[1m[pre-push]\033[0m %s\n' "$2"
+	exit 1
+}
 
 run() {
 	step=$((step + 1))
@@ -27,37 +42,172 @@ run() {
 	fi
 }
 
+# ------------------------------------------------------ what is actually pushed
+# git runs a pre-push hook as `pre-push <remote-name> <remote-url>` and feeds
+# it one line per ref on stdin:
+#
+#   <local-ref> <local-sha> <remote-ref> <remote-sha>
+#
+# Reading that answers three questions five minutes of gates otherwise get
+# wrong. A deletion (`git push --delete`, local-sha all zeros) and a ref already
+# at the sha being pushed prove nothing — running the suite for them is five
+# minutes of heat. And a push of something that is NOT HEAD (`git push origin
+# other-branch`, or a refspec like HEAD~1:main) would have the gates measure
+# the checked-out tree while git publishes a different commit, with step 10
+# diffing the wrong branch on top.
+#
+# The ARGUMENTS, not the stdin lines, say whether git is calling: `$#` is 2
+# under git (husky's _/h forwards "$@") and 0 for a hand-run
+# `bash .husky/pre-push`. That distinction has to come from somewhere other
+# than "did I read any lines", because an up-to-date push hands the hook an
+# EMPTY ref list — verified by probing a real `git push`, which is also how
+# this hook was caught gating HEAD for five minutes over a push that had
+# nothing in it. No ref lines while git is calling means nothing is being
+# pushed; no ARGUMENTS means nobody is pushing and HEAD is what to gate.
+pushing=0
+refs=0
+if [ "$#" -eq 0 ]; then
+	printf '\033[1m[pre-push]\033[0m No remote argument (run by hand) — gating HEAD %s.\n' \
+		"$(git rev-parse --short HEAD)"
+	pushing=1
+else
+	while read -r local_ref local_sha remote_ref remote_sha; do
+		refs=$((refs + 1))
+		case "$local_sha" in
+		*[!0]*) ;;
+		*)
+			printf '\033[1m[pre-push]\033[0m %s is being deleted — nothing to prove.\n' "$remote_ref"
+			continue
+			;;
+		esac
+		# A tag is the deletion case, not the unprovable one: nothing lands on a
+		# branch, so there is nothing for these gates to speak for. Keyed on
+		# remote_ref because that is where it lands. Without this an annotated
+		# tag (`refs/tags/v1 <tag-sha> refs/tags/v1 000…`) falls through to the
+		# HEAD check below and is REFUSED as "not HEAD" — the wrong reason for a
+		# valid operation — and `git push --follow-tags`, or the global
+		# push.followTags, sends the tag line ALONGSIDE the branch line, so a
+		# legitimate branch push would be refused too. A false refusal with a
+		# misleading reason is what teaches people --no-verify.
+		case "$remote_ref" in
+		refs/tags/*)
+			printf '\033[1m[pre-push]\033[0m %s is a tag — nothing lands on a branch, nothing to prove.\n' "$remote_ref"
+			continue
+			;;
+		esac
+		if [ "$local_sha" = "$remote_sha" ]; then
+			printf '\033[1m[pre-push]\033[0m %s is already at %s — nothing to prove.\n' \
+				"$remote_ref" "$(git rev-parse --short "$local_sha")"
+			continue
+		fi
+		if [ "$local_sha" != "$head_sha" ]; then
+			refuse \
+				"$local_ref ($(git rev-parse --short "$local_sha")) is not HEAD ($(git rev-parse --short HEAD))." \
+				"These gates measure the checked-out tree, so they cannot speak for that commit. Check it out and push from there."
+		fi
+		pushing=$((pushing + 1))
+	done
+	if [ "$refs" -eq 0 ]; then
+		printf '\033[1m[pre-push]\033[0m %s has nothing to push — no gates to run.\n' "$1"
+	fi
+fi
+
+if [ "$pushing" -eq 0 ]; then
+	printf '\n\033[1m[pre-push]\033[0m Nothing to prove — allowing the push without running the gates.\n'
+	exit 0
+fi
+
+# A tracked file modified or staged means the ten gates below measure a tree
+# that is not the commit being pushed: the push can be broken in exactly the
+# way the gates are there to catch, and the hook would still say "passed".
+# Refused, not warned.
+if ! git diff --quiet HEAD --; then
+	refuse \
+		"the working tree has uncommitted changes to tracked files." \
+		"These gates would measure that tree, not the commit being pushed. Commit or stash first (\`git status\`)."
+fi
+
+# Untracked files are a warning rather than a refusal: scratch notes are normal
+# and blocking every push over them is how a gate teaches people --no-verify.
+# The risk is named because it is real — committed code importing a file that
+# was never added builds here and nowhere else.
+untracked=$(git ls-files --others --exclude-standard)
+if [ -n "$untracked" ]; then
+	printf '\033[1m[pre-push]\033[0m Note: untracked files are NOT part of the pushed commit:\n'
+	printf '%s\n' "$untracked" | sed 's/^/    /'
+fi
+
+printf '\n\033[1m[pre-push]\033[0m Gating %s with %d steps (~5 min).\n' \
+	"$(git rev-parse --short HEAD)" "$total"
+
 # ------------------------------------------------------------------ checks job
 # Whole-tree, exactly as CI runs them. pre-commit narrows format and lint to
 # the staged files, so a rename or a config change can leave the tree
-# unformatted while every commit passed. `build` stays in even though step 8
+# unformatted while every commit passed. `build` stays in even though step 9
 # builds as well: that one is COVERAGE=1, a different compile
 # (productionBrowserSourceMaps), and the plain production build is what ships.
 run npm run format:check
 run npm run check:docs
 run npm run lint
 run npm run typecheck
-run npm run test:unit
+
+# A focused test is the one way a green suite means nothing, and neither runner
+# refuses one locally: playwright.config.ts:296 sets `forbidOnly` from $CI, and
+# vitest's `allowOnly` defaults to ON when $CI is unset. So a `test.only` made
+# the e2e step pass on a handful of tests and an `it.only` made the unit step
+# pass on one, and the only symptom was a coverage floor "regression" at step 10
+# that sends you hunting in the wrong place.
+#
+# Both halves are enforced by the RUNNERS, not by a pattern over the test
+# files. The first draft of this hook grepped for `.only`, and the seeded
+# `it.only` that was supposed to prove it walked straight through: the pattern
+# ended in `\b`, which this git's ERE does not implement, so the guard reported
+# "no focused tests" and the suite below passed on 2315 of 2324 tests. A guard
+# that can silently stop matching is worse than no guard, so there is no
+# pattern left to rot — playwright and vitest decide, and they are the two
+# programs that would have run the subset.
+#
+# `--list` loads the config and every spec, starts no servers and runs nothing:
+# 0.7s here rather than a 4-minute suite that proved a handful of tests. With no
+# `--project` filter it enumerates ALL of them — 497 tests in 63 files across
+# a11y, cassette, chromium, destructive, forward, forward-bypass, live-refused,
+# mobile, sandbox, switch, tunnel, visual and webkit, the same 497 the suite
+# runs — so a `.only` in a spec only one non-default project owns is caught
+# too (checked by seeding one in visual.spec.ts and in webkit-readonly.spec.ts).
+# It is a separate step because `test:e2e:coverage` ends in `&& node
+# scripts/coverage-e2e.mjs`, so an appended `--forbid-only` would land on the
+# wrong command. The unit half needs no separate step: `test:unit` is a single
+# command, so the flag appends onto it directly (step 6).
+#
+# Neither flag is put in playwright.config.ts / vitest's config on purpose: a
+# focused run is exactly what CI-gating those flags keeps allowed while you
+# iterate. It is this hook that claims CI parity, so it is this hook that pays.
+no_focused_e2e_tests() {
+	# stdout is the list of 497 tests; the refusal goes to stderr with file:line.
+	npx playwright test --forbid-only --list >/dev/null
+}
+run no_focused_e2e_tests
+
+run npm run test:unit -- --allowOnly=false
 run npm run build
 run npm run audit:prod
 
 # -------------------------------------------------------------- Playwright job
 # pretest:e2e:coverage rebuilds with COVERAGE=1 and clears coverage/e2e; the
 # run writes coverage/e2e/raw, which step 10 merges with the coverage/unit/raw
-# step 5 produced. On a busy machine E2E_PORT shifts the whole 16-port window
+# step 6 produced. On a busy machine E2E_PORT shifts the whole 16-port window
 # (see e2e/support/ports.ts) — that is the knob, not skipping the suite.
+#
+# ci.yml has one more step here, `node scripts/flaky-report.mjs`, and it is
+# deliberately NOT in this list. It reports tests that passed only on retry,
+# and off CI there can be none: playwright.config.ts sets `retries: 0` and
+# drops the json reporter when $CI is unset, so a flake fails the push outright
+# (stricter than CI) and there is no playwright-report/results.json to read.
+# Worse, the list reporter never clears that directory, so a results.json left
+# by an earlier CI=1 run would be re-read and reported as today's flakes. An
+# inert step that can only ever print stale data does not belong in a banner
+# that says ten gates passed.
 run npm run test:e2e:coverage
-
-# Reports the tests that only passed on retry, which CI's `retries: 2` would
-# otherwise hide. It never fails a build in CI either, and locally it has
-# nothing to report BY CONSTRUCTION rather than by breakage: with $CI unset
-# playwright.config.ts sets `retries: 0` and drops the json reporter, so no
-# result can be retried-but-passed and there is no playwright-report/
-# results.json to read — it prints "nothing to flag" and exits 0. That makes
-# this hook stricter than CI, not weaker: a flake fails the push outright.
-# The step stays in because the hook mirrors ci.yml step for step, and it
-# becomes live for anyone who runs the suite with CI=1.
-run node scripts/flaky-report.mjs
 
 # ------------------------------------------------------- merge & gate coverage
 # BOTH halves run here, project floors AND patch coverage. That was verified
@@ -70,13 +220,19 @@ run node scripts/flaky-report.mjs
 #     goes to stdout either way.
 # Nothing in this step is stubbed, skipped or ||-true'd locally.
 #
-# origin/main is refreshed and passed explicitly for the reason CI fetches the
-# base too: the gate diffs base...HEAD, and a stale base makes it measure lines
-# main already has. A failed fetch aborts — you cannot push offline either, so
-# there is nothing to salvage by carrying on with a base ref of unknown age.
+# The base is refreshed and passed explicitly for the reason CI fetches it too:
+# the gate diffs base...HEAD, and a stale base makes it measure lines main
+# already has. The refspec is explicit — `git fetch origin main` writes
+# FETCH_HEAD and exits 0 without creating refs/remotes/origin/main whenever the
+# remote's configured refspec does not cover main (a --single-branch clone),
+# and the gate answers a missing base by SKIPPING the patch half and exiting 0
+# on floors alone. Silently proving half of what it says it proved is the one
+# thing this step must not do, so the ref is fetched by name and then verified.
 coverage_merge_and_gate() {
-	printf '  -> git fetch --no-tags origin main\n'
-	git fetch --no-tags --quiet origin main || return 1
+	printf '  -> git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main\n'
+	git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main || return 1
+	printf '  -> git rev-parse --verify origin/main\n'
+	git rev-parse --verify --quiet origin/main >/dev/null || return 1
 	printf '  -> npm run coverage:merge\n'
 	npm run coverage:merge || return 1
 	printf '  -> npm run coverage:gate -- origin/main\n'
@@ -85,5 +241,5 @@ coverage_merge_and_gate() {
 run coverage_merge_and_gate
 
 elapsed=$(($(date +%s) - started))
-printf '\n\033[1m[pre-push]\033[0m All %d gates passed in %dm%02ds.\n' \
-	"$total" "$((elapsed / 60))" "$((elapsed % 60))"
+printf '\n\033[1m[pre-push]\033[0m All %d gates passed for %s in %dm%02ds.\n' \
+	"$total" "$(git rev-parse --short HEAD)" "$((elapsed / 60))" "$((elapsed % 60))"
