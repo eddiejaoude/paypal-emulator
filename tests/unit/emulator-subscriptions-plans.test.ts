@@ -523,14 +523,27 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
     expect(missing.status).toBe(400);
     // Every missing field, not just the first — PayPal reports them together
     // so one round trip tells the caller everything to fix.
+    //
+    // These three come from the vendored `subscription_capture_request`
+    // rather than from a rule restated in the handler (issue #222), which
+    // is why `/amount` is reported once: the schema names the object that is
+    // missing, where the old hand-written rules also named
+    // `/amount/currency_code` and `/amount/value` — two children of an
+    // object the request never sent. The schema's answer is PayPal's.
     expect(details(missing).map((d) => d.field)).toEqual([
       "/note",
       "/capture_type",
       "/amount",
-      "/amount/currency_code",
-      "/amount/value",
     ]);
     expect(issue(missing)).toBe("MISSING_REQUIRED_PARAMETER");
+
+    // An `amount` that IS sent still has both of its fields named.
+    const emptyAmount = await capture(id, { ...CHARGE, amount: {} });
+    expect(emptyAmount.status).toBe(400);
+    expect(details(emptyAmount).map((d) => [d.field, d.issue])).toEqual([
+      ["/amount/currency_code", "MISSING_REQUIRED_PARAMETER"],
+      ["/amount/value", "MISSING_REQUIRED_PARAMETER"],
+    ]);
 
     // OUTSTANDING_BALANCE is the only capture type PayPal defines.
     const wrongType = await capture(id, {
@@ -543,14 +556,89 @@ describe("POST /v1/billing/subscriptions/{id}/capture", () => {
       issue: "INVALID_PARAMETER_VALUE",
     });
 
-    const badValue = await capture(id, {
-      ...CHARGE,
-      amount: { currency_code: "USD", value: "29.000" },
+    // A blank note is now the document's own `minLength: 1` — it used to be
+    // the handler's `required`, which read a blank string as absent.
+    const blankNote = await capture(id, { ...CHARGE, note: "" });
+    expect(blankNote.status).toBe(400);
+    expect(details(blankNote)[0]).toMatchObject({
+      field: "/note",
+      issue: "INVALID_STRING_LENGTH",
     });
-    expect(badValue.status).toBe(400);
-    expect(details(badValue)[0]).toMatchObject({
-      field: "/amount/value",
+
+    // A note of three spaces, on the other hand, satisfies `minLength: 1`
+    // and the `^.*$` pattern, so the document TAKES it and the charge goes
+    // through — where the handler's `required` used to read a blank string
+    // as absent and refuse. The one move here that makes the emulator
+    // looser, and it is looser in the direction PayPal published.
+    const spaces = await capture(id, { ...CHARGE, note: "   " });
+    expect(spaces.status).toBe(202);
+    // A full charge clears the balance, so the row carries none at all.
+    expect(
+      (await store.getSubscriberById(id))?.outstandingBalance,
+    ).toBeUndefined();
+  });
+
+  it("keeps the money rules the schema is too loose for", async () => {
+    // `money.value`'s published pattern accepts `-5` and `29.000`, and
+    // `currency_code` is three characters of anything, so these two refusals
+    // are the handler's own and have to stay there.
+    const id = await subscriptionOwing(29);
+    for (const value of ["29.000", "-29.00"]) {
+      const res = await capture(id, {
+        ...CHARGE,
+        amount: { currency_code: "USD", value },
+      });
+      expect(res.status).toBe(400);
+      expect(details(res)[0]).toMatchObject({
+        field: "/amount/value",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
+    }
+
+    const lowerCase = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "usd", value: "29.00" },
+    });
+    expect(lowerCase.status).toBe(400);
+    expect(details(lowerCase)[0]).toMatchObject({
+      field: "/amount/currency_code",
       issue: "INVALID_PARAMETER_SYNTAX",
+    });
+
+    // Whitespace is the case that survives BOTH the gate and a rule
+    // written with `matches`: the schema takes any three characters, and
+    // `conforms` skips a blank value on purpose. Unrefused, the request
+    // reaches the store and answers 422 CURRENCY_MISMATCH — a currency
+    // answer to a request that never named a currency. It is the same
+    // wrong as `usd` and earns the same 400.
+    const blank = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "   ", value: "29.00" },
+    });
+    expect(blank.status).toBe(400);
+    expect(details(blank)[0]).toMatchObject({
+      field: "/amount/currency_code",
+      issue: "INVALID_PARAMETER_SYNTAX",
+      value: "   ",
+    });
+    // …and nothing was charged.
+    expect((await store.getSubscriberById(id))?.outstandingBalance).toBe(29);
+
+    // Four characters breaks the schema's length rule, and the gate answers
+    // first. The issue NAME here is known to diverge from sandbox, which
+    // answers INVALID_PARAMETER_VALUE for every currency_code refusal on
+    // this endpoint — `USDD`, `usd` and `"   "` alike (#228 carries the
+    // probe). This pins what the emulator does today rather than claiming
+    // it is what PayPal does: the 400 and the field path are right, the
+    // vocabulary is #228's to settle repo-wide.
+    const tooLong = await capture(id, {
+      ...CHARGE,
+      amount: { currency_code: "USDD", value: "29.00" },
+    });
+    expect(tooLong.status).toBe(400);
+    expect(details(tooLong)[0]).toMatchObject({
+      field: "/amount/currency_code",
+      issue: "INVALID_STRING_LENGTH",
     });
   });
 

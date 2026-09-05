@@ -142,7 +142,14 @@ describe("the vendored slices", () => {
   });
 
   it("cover every route the router serves, or say why not", () => {
-    // The router's own list, minus the two PayPal publishes no contract for.
+    // The router's own list, minus the two PayPal publishes no contract for
+    // (the token exchange and the approve leg, both named in the test below)
+    // and the four dispute routes, which are vendored but not gated. Every
+    // row here has to resolve to a vendored operation, and the count at the
+    // bottom is what stops a route being added to one list and not the
+    // other: two rows missing from BOTH lists still satisfied the bijection,
+    // which is how the capture and the transaction list went ungated
+    // (issue #222).
     const routed: Array<[string, string[]]> = [
       ["POST", ["v2", "checkout", "orders"]],
       ["GET", ["v2", "checkout", "orders", "ORD-1"]],
@@ -161,6 +168,8 @@ describe("the vendored slices", () => {
       ["POST", ["v1", "billing", "subscriptions", "I-1", "cancel"]],
       ["POST", ["v1", "billing", "subscriptions", "I-1", "activate"]],
       ["POST", ["v1", "billing", "subscriptions", "I-1", "revise"]],
+      ["POST", ["v1", "billing", "subscriptions", "I-1", "capture"]],
+      ["GET", ["v1", "billing", "subscriptions", "I-1", "transactions"]],
       ["GET", ["v1", "billing", "plans"]],
       ["POST", ["v1", "billing", "plans"]],
       ["GET", ["v1", "billing", "plans", "P-1"]],
@@ -197,24 +206,158 @@ describe("the vendored slices", () => {
     expect(ALL_OPERATIONS).toHaveLength(routed.length);
   });
 
-  it("leave the routes PayPal publishes no contract for alone", () => {
-    // The token exchange is form-encoded and undocumented as OpenAPI; the
-    // approve leg happens on paypal.com. Dispute routes are vendored but not
-    // gated, so they must not match either.
-    expect(findOperation("POST", ["v1", "oauth2", "token"])).toBeNull();
-    expect(findOperation("GET", ["approve"])).toBeNull();
-    expect(findOperation("GET", ["v1", "customer", "disputes"])).toBeNull();
-    expect(
-      findOperation("POST", [
-        "v1",
-        "customer",
-        "disputes",
-        "PP-D-1",
-        "adjudicate",
-      ]),
-    ).toBeNull();
-    expect(findOperation("POST", ["v9", "not", "a", "thing"])).toBeNull();
+  it("say why not, route by route, for everything the gate skips", () => {
+    // The other half of the census, and the half that used to be implied
+    // rather than checked (issue #222). `findOperation` returning null IS
+    // what ungated means: the request reaches its handler with nothing but
+    // that handler's own rules between it and the store. Every row carries
+    // the reason it is not gated, so a reader never has to guess whether an
+    // omission was a decision.
+    const ungated: Array<[string, string[], string]> = [
+      // ── No contract exists to validate against. ──────────────────────
+      ["POST", ["v1", "oauth2", "token"], "form-encoded; no OpenAPI document"],
+      [
+        "GET",
+        ["approve"],
+        "Studio's buyer-approval leg; PayPal's is paypal.com",
+      ],
+      [
+        "GET",
+        ["v1", "notifications", "certs", "CERT-1"],
+        "Studio serves the verification certificate; Webhooks Management publishes no such operation",
+      ],
+
+      // ── Disputes v1: vendored, gate deliberately off. That API answers
+      // validation with VALIDATION_ERROR, not INVALID_REQUEST (the slices'
+      // README says so at length, and handlers/disputes.ts sends it), so
+      // gating it would put the wrong envelope name on a real API. The
+      // four vendored operations: ─────────────────────────────────────────
+      ["GET", ["v1", "customer", "disputes"], "Disputes v1 is ungated"],
+      [
+        "GET",
+        ["v1", "customer", "disputes", "PP-D-1"],
+        "Disputes v1 is ungated",
+      ],
+      [
+        "POST",
+        ["v1", "customer", "disputes", "PP-D-1", "accept-claim"],
+        "Disputes v1 is ungated",
+      ],
+      [
+        "POST",
+        ["v1", "customer", "disputes", "PP-D-1", "adjudicate"],
+        "Disputes v1 is ungated",
+      ],
+      // …and the five further actions the router serves, which are
+      // published upstream but would buy no validation while the slice is
+      // `gate: false`, so they are not vendored either.
+      ...(
+        [
+          "provide-evidence",
+          "send-message",
+          "make-offer",
+          "accept-offer",
+          "escalate",
+        ] as const
+      ).map(
+        (action) =>
+          [
+            "POST",
+            ["v1", "customer", "disputes", "PP-D-1", action],
+            "Disputes v1 is ungated; published upstream, not vendored",
+          ] as [string, string[], string],
+      ),
+
+      // ── Published by PayPal at SPEC_COMMIT, served by the router, in no
+      // slice — so validated by their handlers alone. A gap, not a
+      // decision, tracked in #227. Listed one row per route, because a
+      // family named once is exactly the overstatement that let the
+      // subscription capture hide (issue #222). ────────────────────────────
+      [
+        "PATCH",
+        ["v2", "checkout", "orders", "ORD-1"],
+        "checkout_orders_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "POST",
+        ["v2", "checkout", "orders", "ORD-1", "track"],
+        "checkout_orders_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "PATCH",
+        ["v2", "checkout", "orders", "ORD-1", "trackers", "TRK-1"],
+        "checkout_orders_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "POST",
+        ["v2", "invoicing", "generate-next-invoice-number"],
+        "invoicing_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "POST",
+        ["v2", "invoicing", "invoices"],
+        "invoicing_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "GET",
+        ["v2", "invoicing", "invoices"],
+        "invoicing_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "GET",
+        ["v2", "invoicing", "invoices", "INV2-1"],
+        "invoicing_v2.json publishes it; blocked on #227",
+      ],
+      [
+        "PUT",
+        ["v2", "invoicing", "invoices", "INV2-1"],
+        "invoicing_v2.json publishes it; blocked on #227",
+      ],
+      ...(["send", "cancel", "payments", "generate-qr-code"] as const).map(
+        (action) =>
+          [
+            "POST",
+            ["v2", "invoicing", "invoices", "INV2-1", action],
+            "invoicing_v2.json publishes it; blocked on #227",
+          ] as [string, string[], string],
+      ),
+      [
+        "POST",
+        ["v1", "payments", "payouts"],
+        "payments_payouts_batch_v1.json publishes it; blocked on #227",
+      ],
+      [
+        "GET",
+        ["v1", "payments", "payouts", "PAYOUT-1"],
+        "payments_payouts_batch_v1.json publishes it; blocked on #227",
+      ],
+      [
+        "GET",
+        ["v1", "payments", "payouts-item", "ITEM-1"],
+        "payments_payouts_batch_v1.json publishes it; blocked on #227",
+      ],
+      [
+        "POST",
+        ["v1", "payments", "payouts-item", "ITEM-1", "cancel"],
+        "payments_payouts_batch_v1.json publishes it; blocked on #227",
+      ],
+    ];
+    // Every route `lib/emulator/handlers/router.ts` serves and the gate
+    // does not: 3 with no contract, 9 Disputes v1, 3 Orders v2, 9 Invoicing
+    // v2, 4 Payouts v1. Add a route to the router without vendoring it and
+    // this number is where it has to be recorded.
+    expect(ungated).toHaveLength(28);
+    for (const [method, segments, why] of ungated) {
+      expect(
+        findOperation(method, segments),
+        `${method} /${segments.join("/")} — ${why}`,
+      ).toBeNull();
+    }
+    // Ungated means the gate contributes nothing, not that it guesses.
     expect(violations("POST", ["v1", "oauth2", "token"], {})).toEqual([]);
+    // A path that is not PayPal's at all matches nothing either — the
+    // router answers it 404, and the gate must not 400 it first.
+    expect(findOperation("POST", ["v9", "not", "a", "thing"])).toBeNull();
   });
 });
 
@@ -570,6 +713,157 @@ describe("Subscriptions v1", () => {
     // A filter spelled out but left blank is a filter that was not applied.
     expect(
       violations("GET", plans, {}, new URLSearchParams({ page_size: "" })),
+    ).toEqual([]);
+  });
+
+  it("owns the capture's required fields, its enum and its note length", () => {
+    const capture = ["v1", "billing", "subscriptions", "I-1", "capture"];
+    // What handlers/subscriptions.ts used to restate by hand, field for
+    // field and issue for issue — except that a missing `amount` is now
+    // reported once, as itself, instead of also reporting the two children
+    // of an object that is not there (issue #222).
+    expect(
+      violations("POST", capture, {}).map((d) => [d.field, d.issue]),
+    ).toEqual([
+      ["/note", "MISSING_REQUIRED_PARAMETER"],
+      ["/capture_type", "MISSING_REQUIRED_PARAMETER"],
+      ["/amount", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+    expect(
+      violations("POST", capture, {
+        note: "Charging the failed cycle",
+        capture_type: "OUTSTANDING_BALANCE",
+        amount: {},
+      }).map((d) => [d.field, d.issue]),
+    ).toEqual([
+      ["/amount/currency_code", "MISSING_REQUIRED_PARAMETER"],
+      ["/amount/value", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+
+    const charge = {
+      note: "Charging the failed cycle",
+      capture_type: "OUTSTANDING_BALANCE",
+      amount: { currency_code: "USD", value: "29.00" },
+    };
+    // OUTSTANDING_BALANCE is the only capture type the document defines.
+    expect(
+      violations("POST", capture, {
+        ...charge,
+        capture_type: "EVERYTHING",
+      }).map((d) => [d.field, d.issue, d.value]),
+    ).toEqual([["/capture_type", "INVALID_PARAMETER_VALUE", "EVERYTHING"]]);
+    // `note` is minLength 1, maxLength 128 — a rule the hand-written
+    // `required` answered with MISSING_REQUIRED_PARAMETER for a blank note
+    // and did not answer at all for an over-long one.
+    expect(
+      violations("POST", capture, { ...charge, note: "" }).map((d) => [
+        d.field,
+        d.issue,
+      ]),
+    ).toEqual([["/note", "INVALID_STRING_LENGTH"]]);
+    expect(
+      violations("POST", capture, { ...charge, note: "x".repeat(129) }).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/note", "INVALID_STRING_LENGTH"]]);
+    expect(violations("POST", capture, charge)).toEqual([]);
+
+    // Present-but-blank, one row per value the hand-written `required`
+    // used to call MISSING and the document calls something else. Each is
+    // the document's own answer, and each is a decision rather than an
+    // accident, so each is pinned:
+    //
+    //   `capture_type: ""`   the enum rejects it — the field IS there
+    //   `value: ""`, `"   "` `money.value` needs digits
+    //   `amount: ""`         a string where an object belongs
+    //   `note: "   "`        three characters, `^.*$`: the document TAKES
+    //                       it, so the capture goes through. That is the
+    //                       one move that loosens the emulator, and the
+    //                       looser answer is the published one.
+    for (const [payload, expected] of [
+      [{ capture_type: "" }, [["/capture_type", "INVALID_PARAMETER_VALUE"]]],
+      [
+        { amount: { currency_code: "USD", value: "" } },
+        [["/amount/value", "INVALID_PARAMETER_SYNTAX"]],
+      ],
+      [
+        { amount: { currency_code: "USD", value: "   " } },
+        [["/amount/value", "INVALID_PARAMETER_SYNTAX"]],
+      ],
+      [{ amount: "" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
+      [{ amount: "29.00" }, [["/amount", "INVALID_PARAMETER_SYNTAX"]]],
+      [{ note: "   " }, []],
+    ] as Array<[Record<string, unknown>, Array<[string, string]>]>) {
+      expect(
+        violations("POST", capture, { ...charge, ...payload }).map((d) => [
+          d.field,
+          d.issue,
+        ]),
+        JSON.stringify(payload),
+      ).toEqual(expected);
+    }
+
+    // And what the document is LOOSER about than PayPal, which is why the
+    // handler keeps exactly two money rules: `money.value`'s pattern accepts
+    // a negative and a third decimal, and `currency_code` is three
+    // characters of anything — `usd`, and whitespace too. The handler
+    // refuses all three; the gate refuses none of them, which is precisely
+    // why deleting its `required("/amount/currency_code")` could not also
+    // delete the ISO-4217 check.
+    expect(
+      violations("POST", capture, {
+        ...charge,
+        amount: { currency_code: "usd", value: "-29.000" },
+      }),
+    ).toEqual([]);
+    expect(
+      violations("POST", capture, {
+        ...charge,
+        amount: { currency_code: "   ", value: "29.00" },
+      }),
+    ).toEqual([]);
+  });
+
+  it("gates the transaction list without taking over its window rules", () => {
+    const list = ["v1", "billing", "subscriptions", "I-1", "transactions"];
+    expect(findOperation("GET", list)?.id).toBe(
+      "GET /v1/billing/subscriptions/{id}/transactions",
+    );
+    // The document marks both parameters required, and the vendored slice
+    // records that…
+    expect(
+      findOperation("GET", list)
+        ?.parameters.filter((parameter) => parameter.in === "query")
+        .map((parameter) => [parameter.name, parameter.required === true]),
+    ).toEqual([
+      ["start_time", true],
+      ["end_time", true],
+    ]);
+    // …but the gate validates the parameter values it was GIVEN, so an
+    // absent window is not a violation here, and `parametersOf` drops the
+    // RFC-3339 `pattern` on purpose, so a bare date is not one either. Both
+    // 400s stay in handlers/subscriptions.ts, which is what
+    // tests/unit/emulator-subscriptions-plans.test.ts exercises.
+    expect(violations("GET", list)).toEqual([]);
+    expect(
+      violations(
+        "GET",
+        list,
+        {},
+        new URLSearchParams({ start_time: "2026-01-01", end_time: "2026-12" }),
+      ),
+    ).toEqual([]);
+    // A legal window is not refused by the newly added gate.
+    expect(
+      violations(
+        "GET",
+        list,
+        {},
+        new URLSearchParams({
+          start_time: "2020-01-01T00:00:00Z",
+          end_time: "2099-12-31T23:59:59Z",
+        }),
+      ),
     ).toEqual([]);
   });
 });

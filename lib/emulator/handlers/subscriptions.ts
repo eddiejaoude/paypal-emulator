@@ -30,8 +30,8 @@ import {
 import {
   AMOUNT_VALUE,
   CURRENCY_CODE,
+  invalid,
   matches,
-  oneOf,
   required,
   validate,
 } from "@/lib/emulator/validate";
@@ -359,7 +359,9 @@ export async function handleSubscriptionAction(
  * cycle it could not bill — so the endpoint has something real to charge.
  *
  * Real semantics, https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_capture:
- *   • `note`, `capture_type` and `amount` are all required (400)
+ *   • `note`, `capture_type` and `amount` are all required (400) — and since
+ *     the operation is vendored, that 400 comes from the schema itself,
+ *     pre-dispatch, rather than from a rule restated here
  *   • ACTIVE, SUSPENDED or EXPIRED only (422 SUBSCRIPTION_STATUS_INVALID)
  *   • nothing owed → 422 ZERO_OUTSTANDING_BALANCE
  *   • another currency → 422 CURRENCY_MISMATCH
@@ -367,34 +369,40 @@ export async function handleSubscriptionAction(
  *   • success → 202 Accepted, no body, and the money arrives as
  *     PAYMENT.SALE.COMPLETED (a v1 sale, like every other subscription
  *     payment) with the balance reduced by what was charged.
+ *
+ * What is left below is only what `subscription_capture_request` is LOOSER
+ * about than PayPal's runtime, the way lib/emulator/openapi/index.ts
+ * describes: `money.value`'s pattern accepts `-5` and `29.000`, and
+ * `currency_code` is three characters of anything, so `usd` and `"   "`
+ * both pass it. The presence of `note`, `capture_type` and `amount`, the
+ * `OUTSTANDING_BALANCE` enum and the note's length are the schema's now.
  */
 export async function handleCaptureSubscription(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
   const amountObj = asObject(body.amount);
-  const invalid = validate([
-    required("/note", body.note, "The reason or note for the charge."),
-    required("/capture_type", body.capture_type, "The type of capture."),
-    oneOf(
-      "/capture_type",
-      body.capture_type,
-      ["OUTSTANDING_BALANCE"],
-      "OUTSTANDING_BALANCE is the only capture type PayPal defines.",
-    ),
-    required("/amount", body.amount, "The amount of the outstanding balance."),
-    required(
-      "/amount/currency_code",
-      amountObj.currency_code,
-      "The three-character ISO-4217 currency code.",
-    ),
-    matches(
-      "/amount/currency_code",
-      amountObj.currency_code,
-      CURRENCY_CODE,
-      "The three-character ISO-4217 currency code.",
-    ),
-    required("/amount/value", amountObj.value, "The amount to charge."),
+  const currencyCode = amountObj.currency_code;
+  const refusal = validate([
+    // Spelled out rather than run through `matches`, because `conforms`
+    // returns null for a blank value BY DESIGN — it leaves an absent field
+    // to `required`, and `required` is the schema's job now. The schema
+    // takes `"   "` (three characters, catch-all pattern), so routing this
+    // rule through the blank check would let a code that is not a code
+    // reach the store and come back as a 422 CURRENCY_MISMATCH, which is
+    // not what PayPal says about `"   "`. It is the same wrong as `usd`,
+    // and it earns the same 400.
+    typeof currencyCode === "string" && !CURRENCY_CODE.test(currencyCode)
+      ? invalid(
+          "INVALID_PARAMETER_SYNTAX",
+          "/amount/currency_code",
+          "The three-character ISO-4217 currency code.",
+          currencyCode,
+        )
+      : null,
+    // `money.value` needs digits, so its own pattern refuses `""` and
+    // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
+    // `29.000`, which is all this rule is here for.
     matches(
       "/amount/value",
       amountObj.value,
@@ -402,7 +410,7 @@ export async function handleCaptureSubscription(
       "A money value with at most two decimal places.",
     ),
   ]);
-  if (invalid) return invalid;
+  if (refusal) return refusal;
 
   const sub = await getSubscriberById(id);
   if (!sub) return notFound(`Subscription ${id} not found`);
@@ -478,6 +486,20 @@ export async function handleCaptureSubscription(
  * `start_time` and `end_time` are REQUIRED query parameters, exactly like
  * production, and both are RFC-3339 timestamps.
  * https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_transactions
+ *
+ * Both rules stay here even though the operation is vendored, and for two
+ * different reasons:
+ *
+ *   • the RFC-3339 shape, because `parametersOf` drops `pattern` from every
+ *     parameter on purpose (scripts/vendor-openapi.mjs says why), so the
+ *     vendored parameter carries `type: string` and nothing else;
+ *   • the presence, because the pre-dispatch gate only validates parameter
+ *     values it was GIVEN — `specViolations` skips an absent parameter
+ *     rather than reading its `required` — so a request with no window at
+ *     all reaches this handler and is refused here.
+ *
+ * Which makes this the one gated operation whose 400s are still entirely
+ * hand-owned; tests/unit/emulator-openapi.test.ts records that.
  */
 export async function handleListSubscriptionTransactions(
   id: string,

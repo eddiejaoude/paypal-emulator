@@ -47,9 +47,18 @@ const RAW = `https://raw.githubusercontent.com/paypal/paypal-rest-api-specificat
 /**
  * The emulated surface, spec by spec: every (method, path template) that
  * `lib/emulator/handlers/router.ts` routes and PayPal publishes a contract
- * for. Adding a route to the router means adding it here — the vendored slice
- * is what makes it validated, and the operations test fails on a router
- * route that no vendored spec covers.
+ * for. Adding a route to the router means adding it here — the vendored
+ * slice is what makes it validated.
+ *
+ * Be precise about what guards that, because the imprecise version is what
+ * issue #222 was: `tests/unit/emulator-openapi.test.ts` holds TWO lists —
+ * the routes it expects to be gated and the routes it expects not to be —
+ * and checks each row against `findOperation` plus the total against
+ * `ALL_OPERATIONS`. It fails on a row that disagrees with the vendored
+ * slices. It CANNOT fail on a route added to the router and to neither
+ * list: that route simply nulls, silently. The lists are maintained by
+ * hand against this file and the router, and nothing but review keeps them
+ * honest.
  *
  * Not listed, deliberately:
  *   POST /v1/oauth2/token   PayPal publishes no OpenAPI document for the
@@ -58,6 +67,32 @@ const RAW = `https://raw.githubusercontent.com/paypal/paypal-rest-api-specificat
  *   GET  /approve           Studio's own buyer-approval leg. At real PayPal
  *                           this happens on paypal.com, so there is no
  *                           contract to validate against.
+ *   GET  /v1/notifications/certs/{id}
+ *                           The certificate the signature-verification
+ *                           chain reads. Webhooks Management publishes no
+ *                           such operation at all — the cert lives on
+ *                           api.paypal.com outside that document.
+ *   The five further dispute actions the router serves — provide-evidence,
+ *                           send-message, make-offer, accept-offer,
+ *                           escalate — are published, but Disputes v1 is
+ *                           ungated wholesale (`gate: false` below), so
+ *                           vendoring them would buy no validation.
+ *
+ * Not listed, and NOT a decision — routes PayPal publishes a contract for
+ * at this very commit, which nobody has vendored, so they are validated by
+ * their handlers alone. Tracked in #227, not blessed here:
+ *
+ *   PATCH /v2/checkout/orders/{id}, POST /v2/checkout/orders/{id}/track and
+ *   PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}
+ *                           all three are in checkout_orders_v2.json.
+ *   Invoicing v2, nine routes    → openapi/invoicing_v2.json
+ *   Payouts v1, four routes      → openapi/payments_payouts_batch_v1.json
+ *
+ * tests/unit/emulator-openapi.test.ts lists all 28 ungated routes one by
+ * one, with the reason on each row, so the operation count above cannot
+ * imply a coverage it does not have — which is exactly how the subscription
+ * capture and transaction list stayed ungated for as long as they did
+ * (issue #222).
  */
 const SLICES = [
   {
@@ -132,6 +167,8 @@ const SLICES = [
       ["post", "/v1/billing/subscriptions/{id}/suspend"],
       ["post", "/v1/billing/subscriptions/{id}/cancel"],
       ["post", "/v1/billing/subscriptions/{id}/activate"],
+      ["post", "/v1/billing/subscriptions/{id}/capture"],
+      ["get", "/v1/billing/subscriptions/{id}/transactions"],
     ],
   },
   {

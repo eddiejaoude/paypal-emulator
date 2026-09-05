@@ -197,11 +197,22 @@ export function specViolations(
         ? pathValue(operation, parameter.name, segments)
         : (query.get(parameter.name) ?? undefined);
 
-    // A query string that spells a filter out but leaves it blank
-    // (`?dispute_state=`) is a filter that was not applied — PayPal's
-    // documents say nothing about empty parameter values, and none of these
-    // parameters is required, so an empty one is treated as absent rather
-    // than as a value that fails its type.
+    // This gate validates the parameter values it was GIVEN. Presence is
+    // deliberately not its business: a parameter's `required` is recorded
+    // in the vendored slice — `start_time` and `end_time` on the
+    // subscription transaction list, `customer_id` on
+    // GET /v3/vault/payment-tokens — and it is the handler that refuses a
+    // request that omits one, because the handler is also where the
+    // parameter's other rules live (the RFC-3339 shape of a window, which
+    // `parametersOf` drops with every other `pattern`). Splitting one
+    // parameter's refusals across two gates would report the same field
+    // twice for two different reasons, so each parameter is owned end to
+    // end by one of them.
+    //
+    // An empty query value is absent for the same reason it is at PayPal:
+    // a filter spelled out but left blank (`?dispute_state=`) is a filter
+    // that was not applied, and PayPal's documents say nothing about empty
+    // parameter values.
     if (raw === undefined || (parameter.in === "query" && raw === "")) {
       continue;
     }
