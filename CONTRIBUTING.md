@@ -91,12 +91,18 @@ printed a plausible percentage computed from the wrong population with nothing
 to say it did. Coverage is opt-in now — `vitest.config.ts` enables the provider
 only under `COVERAGE=1`, which the `test:unit` script sets, exactly as
 `test:e2e:coverage` does — so a scoped run measures nothing, writes nothing,
-and prints the floor it did not enforce; what is on disk is always whatever the
-last full run produced (#231). Run `npm run test:unit` before the gate anyway:
-that is the run whose numbers it reads, and running it in order every time is
-why the hook's numbers can be trusted. One deliberate exception is left —
-`npx vitest run --coverage <file>` overrides the config and does write a subset
-report, so follow it with a full run before merging.
+and says on the way out which floor it did not enforce; what is on disk is
+whatever the last full run produced (#231). Run `npm run test:unit` before the
+gate anyway: that is the run whose numbers it reads, and running it in order
+every time is why the hook's numbers can be trusted.
+
+Two edges worth knowing rather than rediscovering. `npx vitest run --coverage
+<file>` overrides the config and does write a subset report, so follow it with
+a full run before merging. And a full run that FAILS a test writes no report at
+all: vitest cleans `coverage/unit` at startup and skips report generation on
+failure, leaving only its `.cache` there — so `coverage:merge` refuses with
+"Nothing to merge" instead of measuring a stale half, and the run stays quiet
+about the floor because the failures are the thing to read.
 
 The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
 `eslint --fix` over the staged files, re-staged afterwards), then `typecheck`

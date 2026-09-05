@@ -61,6 +61,14 @@ const coverageEnabled = process.env.COVERAGE === "1";
  * that imports this config (tests/unit/contract-suite-isolation.test.ts) would
  * otherwise arm a handler in a process that generates no report and print the
  * notice during a perfectly healthy full run.
+ *
+ * Silent when the run already failed. Vitest cleans the report directory at
+ * startup and skips report generation when a test fails, so a failing
+ * `npm run test:unit` leaves coverage/unit holding nothing but its `.cache`
+ * (measured, not assumed) — which makes the notice both noise beside the real
+ * failures and wrong about what is on disk. A failing suite has already told
+ * the developer everything, and `coverage:merge` refuses that state outright
+ * ("Nothing to merge") instead of measuring a stale half.
  */
 const realm = globalThis as {
   __studioUnitFloorArmed?: boolean;
@@ -69,8 +77,8 @@ const realm = globalThis as {
 
 if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
   realm.__studioUnitFloorArmed = true;
-  process.on("exit", () => {
-    if (realm.__studioUnitFloorChecked) return;
+  process.on("exit", (code) => {
+    if (code !== 0 || realm.__studioUnitFloorChecked) return;
     console.warn(
       `\n[vitest] No coverage was generated, so the ${floors.unit.lines}% unit line floor ` +
         "was NOT checked by this run, and coverage/unit still holds whatever the " +
