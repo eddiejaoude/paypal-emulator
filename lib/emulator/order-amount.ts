@@ -28,6 +28,7 @@ import {
   matches,
   moneyValue,
   required,
+  SHAPE_NAMED_ISSUES,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
@@ -114,11 +115,13 @@ function moneySyntax(
       amount.value,
       MONEY_VALUE,
       'The money amount, as a numeric string, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
     currencyCode(
       `${field}/currency_code`,
       amount.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
   ];
 }

@@ -175,16 +175,66 @@ export function matches(
 }
 
 /**
- * A field whose value must lie in a DOMAIN rather than merely have a shape.
+ * The `details[].issue` names ONE API FAMILY answers — the vocabulary, not
+ * the rules.
  *
- * Sandbox answers every refusal of one with INVALID_PARAMETER_VALUE,
- * whichever shape rule happens to catch it. Measured on
- * `POST /v1/billing/subscriptions/{id}/capture` (issue #228):
- * `/amount/currency_code` is INVALID_PARAMETER_VALUE for `"usd"` (case),
- * `"USDD"` (length) and `"   "` (blank) alike, and `/amount/value` is
- * INVALID_PARAMETER_VALUE for `""`, `-29.00` and `29.000`. A currency code
- * and a money value are MEMBERSHIP questions; which rule noticed is Studio's
- * implementation detail, and PayPal never reports it.
+ * PayPal's families are served by different validators, and this repo has
+ * measured them disagreeing twice over. Issue #218 found the 400's
+ * information link decorated `encType` on Orders v2 and `method` on every v1
+ * family, which `specValidationFailure` already routes per family. #228 found
+ * the same axis in the `issue` NAMES, in both directions:
+ *
+ *   Subscriptions v1  `/amount/currency_code` is INVALID_PARAMETER_VALUE for
+ *                     `"usd"` (case), `"USDD"` (length) and `"   "` (blank)
+ *                     alike, `/amount/value` is INVALID_PARAMETER_VALUE for
+ *                     `""`, `-29.00` and `29.000`, and a `note` past its 128
+ *                     characters is INVALID_STRING_MAX_LENGTH. Measured on
+ *                     `POST /v1/billing/subscriptions/{id}/capture`.
+ *   Orders v2         `currency_code: "US"` is INVALID_STRING_LENGTH — the
+ *                     SHAPE that caught it, not the domain it missed. Measured
+ *                     by this repo's own contract suite: the `create an order
+ *                     with a two-letter currency code` step compares the
+ *                     `field`+`issue` set exactly and carries no `knownDrift`,
+ *                     and PR #219's credentialed runs passed it 31/31 while
+ *                     the emulator emitted INVALID_STRING_LENGTH. A passing
+ *                     comparison is a measurement.
+ *
+ * So a domain is a fact about the FIELD, and the name a refusal earns is a
+ * fact about the family. `domain: null` says this family names the shape, and
+ * every unprobed family gets that — the shape names are what it answered
+ * before anyone measured anything, and the one family measured on this axis
+ * measured that way.
+ */
+export interface IssueVocabulary {
+  /**
+   * What this family calls a PRESENT value outside its field's domain,
+   * whichever shape rule noticed — or null where the shape's own name stands.
+   */
+  readonly domain: ValidationIssue | null;
+  /** What this family calls a string past its documented maximum. */
+  readonly tooLong: ValidationIssue;
+}
+
+/** Subscriptions v1, measured end to end on the capture endpoint (#228). */
+export const SUBSCRIPTIONS_V1_ISSUES: IssueVocabulary = {
+  domain: "INVALID_PARAMETER_VALUE",
+  tooLong: "INVALID_STRING_MAX_LENGTH",
+};
+
+/**
+ * Every other family: the rule that caught the value names the refusal.
+ * Measured for Orders v2 (above); unmeasured for the rest, which keep the
+ * names they have always answered rather than borrowing another family's.
+ */
+export const SHAPE_NAMED_ISSUES: IssueVocabulary = {
+  domain: null,
+  tooLong: "INVALID_STRING_LENGTH",
+};
+
+/**
+ * A field whose value must lie in a DOMAIN rather than merely have a shape:
+ * an ISO-4217 currency code, a money value. Whichever way a present value
+ * misses it, the refusal is one name — the family's, from `vocabulary`.
  *
  * Presence belongs to this rule too, so one field still reports once:
  * `required` counts `""` and `"   "` as absent and sandbox does not — it
@@ -192,25 +242,37 @@ export function matches(
  * `capture_type` with INVALID_CAPTURE_TYPE, value refusals rather than
  * missing-field ones. So absent (or null) is MISSING_REQUIRED_PARAMETER here
  * and everything present that is not in the domain — a blank, a number, an
- * object — is the value refusal. A caller hands the whole field to one of
- * these instead of pairing `required` with `matches`.
+ * object — is the family's refusal. A caller hands the whole field to one of
+ * these instead of pairing `required` with `matches`, which is what let
+ * `"   "` through both gates before #224.
  *
- * The pre-dispatch gate answers these same names for these same fields from
- * the same decision, recorded once: DOMAIN_ISSUES in
- * lib/emulator/openapi/schema.ts.
+ * A family that names the shape gets INVALID_PARAMETER_SYNTAX here, because
+ * that is the shape this rule checks: these values are wrong in FORMAT, and
+ * the length rules that would say otherwise belong to the pre-dispatch gate.
+ *
+ * That gate answers the same names for the same fields from the same
+ * vocabulary: DOMAIN_TYPES in lib/emulator/openapi/schema.ts says which
+ * vendored types are domains, and lib/emulator/openapi/index.ts gives each
+ * slice its family's names.
  */
 function inDomain(
   field: string,
   value: unknown,
   isValid: (value: string) => boolean,
   description: string,
+  vocabulary: IssueVocabulary,
 ): ValidationDetail | null {
   if (value === undefined || value === null) {
     return invalid("MISSING_REQUIRED_PARAMETER", field, description);
   }
   return typeof value === "string" && isValid(value)
     ? null
-    : invalid("INVALID_PARAMETER_VALUE", field, description, value);
+    : invalid(
+        vocabulary.domain ?? "INVALID_PARAMETER_SYNTAX",
+        field,
+        description,
+        value,
+      );
 }
 
 /** The ISO-4217 code a money object carries, as a domain. */
@@ -218,12 +280,14 @@ export function currencyCode(
   field: string,
   value: unknown,
   description: string,
+  vocabulary: IssueVocabulary,
 ): ValidationDetail | null {
   return inDomain(
     field,
     value,
     (text) => CURRENCY_CODE.test(text),
     description,
+    vocabulary,
   );
 }
 
@@ -239,8 +303,15 @@ export function moneyValue(
   value: unknown,
   pattern: RegExp,
   description: string,
+  vocabulary: IssueVocabulary,
 ): ValidationDetail | null {
-  return inDomain(field, value, (text) => pattern.test(text), description);
+  return inDomain(
+    field,
+    value,
+    (text) => pattern.test(text),
+    description,
+    vocabulary,
+  );
 }
 
 /**

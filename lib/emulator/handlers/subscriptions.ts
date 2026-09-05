@@ -33,6 +33,7 @@ import {
   matches,
   moneyValue,
   required,
+  SUBSCRIPTIONS_V1_ISSUES,
   validate,
 } from "@/lib/emulator/validate";
 import {
@@ -398,6 +399,7 @@ export async function handleCaptureSubscription(
       "/amount/currency_code",
       amountObj.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
+      SUBSCRIPTIONS_V1_ISSUES,
     ),
     // `money.value` needs digits, so its own pattern refuses `""` and
     // `"   "` pre-dispatch; what it does NOT refuse is `-29.00` and
@@ -407,6 +409,7 @@ export async function handleCaptureSubscription(
       amountObj.value,
       AMOUNT_VALUE,
       "A money value with at most two decimal places.",
+      SUBSCRIPTIONS_V1_ISSUES,
     ),
   ]);
   if (refusal) return refusal;

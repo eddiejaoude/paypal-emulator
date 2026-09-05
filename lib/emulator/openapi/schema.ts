@@ -20,6 +20,7 @@
  */
 
 import type {
+  IssueVocabulary,
   ValidationDetail,
   ValidationIssue,
 } from "@/lib/emulator/validate";
@@ -92,45 +93,53 @@ const DESCRIPTIONS: Record<string, string> = {
 };
 
 /**
- * The `issue` sandbox answers for a value that is not in its TYPE's domain,
- * keyed by the vendored type the walker validated it against.
+ * The vendored types whose value is a DOMAIN and not just a shape — a
+ * membership question, where PayPal's answer may not name the rule that
+ * caught it.
  *
- * This is the ONE place the pre-dispatch gate's domain vocabulary lives; the
- * hand rules answer the same names from `currencyCode` and `moneyValue` in
- * lib/emulator/validate.ts, so a field refused by either gate gets one name.
- * Every row was measured against real sandbox on
- * `POST /v1/billing/subscriptions/{id}/capture` (issue #228):
+ * Which types these are is a fact about the TYPES, so it lives here. What a
+ * refusal of one is CALLED is a fact about the API family, so it does not:
+ * `IssueVocabulary` in lib/emulator/validate.ts carries the names, and
+ * lib/emulator/openapi/index.ts gives each slice its family's. Subscriptions
+ * v1 answers INVALID_PARAMETER_VALUE for every way of missing one (#228,
+ * measured); Orders v2 answers the shape that caught it (`currency_code:
+ * "US"` is INVALID_STRING_LENGTH — measured by this repo's own contract
+ * suite, PR #219's runs), so on that family these types change nothing.
  *
- *   currency_code   `"usd"`, `"USDD"` and `"   "` are all
- *                   INVALID_PARAMETER_VALUE. The published
- *                   `minLength/maxLength: 3` is what caught `USDD`, and
- *                   sandbox names no length: a code is a membership. This is
- *                   repo-wide by construction — every money object in every
- *                   vendored slice reaches its code through this one `$ref`.
- *   money/value     `""`, `-29.00` and `29.000` are all
- *                   INVALID_PARAMETER_VALUE, not the
- *                   INVALID_PARAMETER_SYNTAX the schema's `pattern` implies.
- *                   Keyed by the TYPE and not by the pattern on purpose:
- *                   `percentage` in billing_subscriptions_v1.json carries the
- *                   same pattern and is not money.
- *   subscription_capture_request/capture_type
- *                   `""` is INVALID_CAPTURE_TYPE — an endpoint-specific name
- *                   a generic walker cannot derive. It lives here rather than
- *                   in the handler because the request TYPE is what carries
- *                   it: the walker stays generic, the name stays measured,
- *                   and the handler grows no second copy of a refusal this
- *                   gate already makes. A handler rule could not be reached
- *                   anyway — the gate runs first, and returns.
- *
- * Each key is resolved against the vendored slices by
- * tests/unit/emulator-openapi.test.ts, so a re-vendored document that renames
- * a type fails loudly instead of silently dropping the name.
+ * Keyed by the type and not by the pattern on purpose: `percentage` in
+ * billing_subscriptions_v1.json carries the SAME pattern as a money value
+ * and is not money. Every money object in every vendored slice reaches its
+ * code through one `$ref` (`#/components/schemas/currency_code`), so these
+ * two keys cover every gated slice that carries money.
  */
-export const DOMAIN_ISSUES: Record<string, ValidationIssue> = {
-  currency_code: "INVALID_PARAMETER_VALUE",
-  "money/value": "INVALID_PARAMETER_VALUE",
+const DOMAIN_TYPES: Record<string, true> = {
+  currency_code: true,
+  "money/value": true,
+};
+
+/**
+ * The `issue` a REQUEST TYPE's own field earns, where sandbox names it after
+ * the field rather than after the rule.
+ *
+ * `capture_type: ""` is INVALID_CAPTURE_TYPE at sandbox (#228, measured), and
+ * a generic walker cannot derive that. It lives here rather than in the
+ * handler because the request TYPE is what carries it — the key names the
+ * family too, so this needs no family scoping — and because a handler rule
+ * could never be reached: the gate runs first, and returns.
+ */
+const TYPE_ISSUES: Record<string, ValidationIssue> = {
   "subscription_capture_request/capture_type": "INVALID_CAPTURE_TYPE",
 };
+
+/**
+ * Every key of both tables, for the test that resolves them against the
+ * vendored slices — so a re-vendored document that renames a type fails
+ * loudly instead of silently dropping a measured name.
+ */
+export const DOMAIN_KEYS: readonly string[] = [
+  ...Object.keys(DOMAIN_TYPES),
+  ...Object.keys(TYPE_ISSUES),
+];
 
 /** How PayPal echoes an offending value back in `details[].value`. */
 function echo(value: unknown): string {
@@ -270,16 +279,18 @@ interface Context {
   schemas: Schemas;
   location: "body" | "query" | "path";
   out: ValidationDetail[];
+  /** The names this operation's API family answers. */
+  vocabulary: IssueVocabulary;
 }
 
 /**
  * Walk `value` against `schema`, appending a detail per violation.
  *
  * `type` is the vendored TYPE this value is validated against, which is what
- * DOMAIN_ISSUES is keyed by: a schema's own `$ref` name where it has one
- * (`money`, `currency_code`), otherwise the enclosing type and the property
- * that reached it (`subscription_capture_request/capture_type`). It is
- * threaded rather than derived from `field`, because a field PATH is the
+ * DOMAIN_TYPES and TYPE_ISSUES are keyed by: a schema's own `$ref` name where
+ * it has one (`money`, `currency_code`), otherwise the enclosing type and the
+ * property that reached it (`subscription_capture_request/capture_type`). It
+ * is threaded rather than derived from `field`, because a field PATH is the
  * request's shape (`/purchase_units/@reference_id=='default'/amount/value`)
  * while a type is PayPal's own name for the thing being validated, and one
  * type is reached by many paths.
@@ -292,12 +303,17 @@ function walk(
   type?: string,
 ): void {
   const resolved = deref(schema, context.schemas);
-  const { out, schemas } = context;
+  const { out, schemas, vocabulary } = context;
   const here =
     schema.$ref === undefined
       ? type
       : schema.$ref.slice(schema.$ref.lastIndexOf("/") + 1);
-  const domain = here === undefined ? undefined : DOMAIN_ISSUES[here];
+  // A domain refusal, where this family names the domain rather than the
+  // shape that caught it. `null`/undefined leaves every name below alone.
+  const domain =
+    here !== undefined && DOMAIN_TYPES[here] === true
+      ? (vocabulary.domain ?? undefined)
+      : undefined;
 
   for (const branch of resolved.allOf ?? []) {
     walk(branch, value, field, context, here);
@@ -325,7 +341,8 @@ function walk(
   if (resolved.enum && value !== undefined && !resolved.enum.includes(value)) {
     out.push(
       detail(
-        domain ?? "INVALID_PARAMETER_VALUE",
+        (here === undefined ? undefined : TYPE_ISSUES[here]) ??
+          "INVALID_PARAMETER_VALUE",
         field,
         context.location,
         value,
@@ -425,26 +442,25 @@ function walk(
         );
         break;
       }
-      // Over-long is its OWN name at sandbox: a `note` past its documented
-      // 128 characters answers INVALID_STRING_MAX_LENGTH, not the
-      // INVALID_STRING_LENGTH PayPal's published `capture_refund_400_…`
-      // example shows (#228, measured). Under-long keeps the documented name
-      // for want of a measurement — sandbox's pre-lookup layer let every
-      // blank the probe sent through to resource lookup, so the one input
-      // that would have told us what it calls a too-SHORT string never
-      // earned a 400. Changing it on the strength of the max case would be
-      // inventing a name, which is what the vocabulary above exists to stop.
+      // Over-long is its own name on the family that was measured for it: a
+      // `note` past its documented 128 characters answers
+      // INVALID_STRING_MAX_LENGTH on Subscriptions v1 (#228), where PayPal's
+      // published `capture_refund_400_…` example says INVALID_STRING_LENGTH.
+      // Every other family keeps the documented name — Orders v2 is measured
+      // answering the length vocabulary for a two-letter currency code, which
+      // is counter-evidence rather than silence, so one `note` on one v1
+      // family licenses nothing there.
+      //
+      // Under-long keeps INVALID_STRING_LENGTH everywhere: sandbox's
+      // pre-lookup layer let every blank the probe sent through to resource
+      // lookup, so the one input that would have named a too-SHORT string
+      // never earned a 400, and a symmetrical guess would be invented.
       if (
         resolved.maxLength !== undefined &&
         value.length > resolved.maxLength
       ) {
         out.push(
-          detail(
-            domain ?? "INVALID_STRING_MAX_LENGTH",
-            field,
-            context.location,
-            value,
-          ),
+          detail(domain ?? vocabulary.tooLong, field, context.location, value),
         );
         break;
       }
@@ -515,14 +531,19 @@ function walk(
 /**
  * Validate a request body against a slice's schema. `field` starts empty, so
  * every path reads as PayPal writes it: `/intent`, not `intent`.
+ *
+ * `vocabulary` is the operation's API family's — lib/emulator/openapi/index.ts
+ * picks it per slice, the way it already picks the 400's link decoration per
+ * family.
  */
 export function bodyViolations(
   schema: Schema,
   body: unknown,
   schemas: Schemas,
+  vocabulary: IssueVocabulary,
 ): ValidationDetail[] {
   const out: ValidationDetail[] = [];
-  walk(schema, body, "", { schemas, location: "body", out });
+  walk(schema, body, "", { schemas, location: "body", out, vocabulary });
   return out;
 }
 
@@ -538,10 +559,11 @@ export function parameterViolations(
   name: string,
   location: "query" | "path",
   schemas: Schemas,
+  vocabulary: IssueVocabulary,
 ): ValidationDetail[] {
   const resolved = deref(schema, schemas);
   const out: ValidationDetail[] = [];
-  const context: Context = { schemas, location, out };
+  const context: Context = { schemas, location, out, vocabulary };
 
   if (resolved.type === "integer" || resolved.type === "number") {
     const numeric = Number(raw);

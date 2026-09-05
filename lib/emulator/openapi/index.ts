@@ -32,7 +32,10 @@
  */
 
 import {
+  SHAPE_NAMED_ISSUES,
+  SUBSCRIPTIONS_V1_ISSUES,
   validationError,
+  type IssueVocabulary,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
 import {
@@ -99,7 +102,30 @@ export interface Operation {
   requestBody: { required?: boolean; schema: Schema } | null;
   /** The `$ref` table of the slice this operation came from. */
   schemas: Schemas;
+  /** The `details[].issue` names this operation's API family answers. */
+  issues: IssueVocabulary;
 }
+
+/**
+ * The issue vocabulary each slice's family answers, keyed by the slice's own
+ * `source` — the upstream path, which is the one field that names the family
+ * and cannot drift out of step with the file.
+ *
+ * Only Subscriptions v1 has been measured on this axis (#228, the capture
+ * endpoint). Orders v2 has been measured the OTHER way, by this repo's own
+ * contract suite: `create an order with a two-letter currency code` compares
+ * the `field`+`issue` set exactly, carries no `knownDrift`, and passed 31/31
+ * on PR #219's credentialed runs while the emulator answered
+ * INVALID_STRING_LENGTH. So a family absent from this table is not merely
+ * unprobed — for Orders v2 it is probed and disagrees, and for the rest the
+ * shape names are what they have always answered.
+ *
+ * tests/unit/emulator-openapi.test.ts resolves every key against the vendored
+ * slices, so a re-vendored document cannot leave a row pointing at nothing.
+ */
+export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
+  "openapi/billing_subscriptions_v1.json": SUBSCRIPTIONS_V1_ISSUES,
+};
 
 /**
  * Operations bucketed by method and segment count, which is all the
@@ -121,6 +147,7 @@ export const GATED_SPECS = VENDORED_SPECS.filter(
 );
 
 for (const spec of GATED_SPECS) {
+  const issues = FAMILY_ISSUES[spec.source] ?? SHAPE_NAMED_ISSUES;
   for (const [template, methods] of Object.entries(spec.paths)) {
     const segments = template.replace(/^\//, "").split("/");
     for (const [method, operation] of Object.entries(methods)) {
@@ -131,6 +158,7 @@ for (const spec of GATED_SPECS) {
         parameters: operation.parameters,
         requestBody: operation.requestBody,
         schemas: spec.components.schemas,
+        issues,
       });
     }
   }
@@ -187,7 +215,12 @@ export function specViolations(
 
   if (operation.requestBody) {
     details.push(
-      ...bodyViolations(operation.requestBody.schema, body, operation.schemas),
+      ...bodyViolations(
+        operation.requestBody.schema,
+        body,
+        operation.schemas,
+        operation.issues,
+      ),
     );
   }
 
@@ -224,6 +257,7 @@ export function specViolations(
         parameter.name,
         parameter.in,
         operation.schemas,
+        operation.issues,
       ),
     );
   }

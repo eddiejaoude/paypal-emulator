@@ -8,6 +8,8 @@ import {
   oneOf,
   required,
   requiredList,
+  SHAPE_NAMED_ISSUES,
+  SUBSCRIPTIONS_V1_ISSUES,
   validate,
   validateOrdersV2,
   type ValidationDetail,
@@ -204,86 +206,133 @@ describe("validate", () => {
 });
 
 /**
- * The DOMAIN rules, whose whole reason for existing is that sandbox answers
- * one name for every way of failing a currency code or a money value
- * (measured on `POST /v1/billing/subscriptions/{id}/capture`, issue #228),
- * where `required` + `matches` answered three between them and skipped
- * blanks entirely.
+ * The DOMAIN rules, whose whole reason for existing is that a currency code
+ * and a money value are wrong in one way as far as the caller is concerned,
+ * however they are wrong — and that the vocabulary for saying so belongs to
+ * the API FAMILY.
  *
- * The matrix is the point. `""` and `"   "` are what `matches` returned null
- * for — leaving a code that is not a code to reach the store and come back a
- * 422 CURRENCY_MISMATCH — and a number is what an SDK sends when it forgets
- * to stringify.
+ * Subscriptions v1 answers INVALID_PARAMETER_VALUE for all of it (measured on
+ * `POST /v1/billing/subscriptions/{id}/capture`, #228). Orders v2 answers the
+ * shape (measured by the contract suite, #219's runs: `currency_code: "US"`
+ * is INVALID_STRING_LENGTH), so on that family these rules keep
+ * INVALID_PARAMETER_SYNTAX — the shape they check.
+ *
+ * The matrix is the point either way. `""` and `"   "` are what
+ * `required` + `matches` let through between them — one calling a present
+ * blank absent, the other skipping it — which is how a code that is not a
+ * code reached the store and came back a 422 CURRENCY_MISMATCH before #224.
  */
 describe("currencyCode and moneyValue", () => {
   it("reports an absent or null field as MISSING_REQUIRED_PARAMETER", () => {
-    for (const absent of [undefined, null]) {
-      expect(currencyCode("/amount/currency_code", absent, "…")).toEqual({
-        field: "/amount/currency_code",
-        location: "body",
-        issue: "MISSING_REQUIRED_PARAMETER",
-        description: "…",
-      });
-      expect(
-        moneyValue("/amount/value", absent, AMOUNT_VALUE, "…")?.issue,
-      ).toBe("MISSING_REQUIRED_PARAMETER");
+    for (const vocabulary of [SUBSCRIPTIONS_V1_ISSUES, SHAPE_NAMED_ISSUES]) {
+      for (const absent of [undefined, null]) {
+        expect(
+          currencyCode("/amount/currency_code", absent, "…", vocabulary),
+        ).toEqual({
+          field: "/amount/currency_code",
+          location: "body",
+          issue: "MISSING_REQUIRED_PARAMETER",
+          description: "…",
+        });
+        expect(
+          moneyValue("/amount/value", absent, AMOUNT_VALUE, "…", vocabulary)
+            ?.issue,
+        ).toBe("MISSING_REQUIRED_PARAMETER");
+      }
     }
     // No `value` key on a missing field: there is nothing to echo.
     expect(
-      "value" in (currencyCode("/amount/currency_code", undefined, "…") ?? {}),
+      "value" in
+        (currencyCode(
+          "/amount/currency_code",
+          undefined,
+          "…",
+          SUBSCRIPTIONS_V1_ISSUES,
+        ) ?? {}),
     ).toBe(false);
   });
 
-  it("reports every present non-member as INVALID_PARAMETER_VALUE, echoing it", () => {
-    const refused: unknown[] = [
-      "",
-      "   ",
-      "usd",
-      "USDD",
-      "US",
-      "US1",
-      840,
-      true,
-      { code: "USD" },
-      ["USD"],
-    ];
-    for (const value of refused) {
+  // Every way of not being an ISO-4217 code, including the two an SDK
+  // produces by accident (a number, an unstringified object).
+  const NOT_A_CODE: unknown[] = [
+    "",
+    "   ",
+    "usd",
+    "USDD",
+    "US",
+    "US1",
+    840,
+    true,
+    { code: "USD" },
+    ["USD"],
+  ];
+
+  it("names every present non-member with the family's own name", () => {
+    for (const [vocabulary, issue] of [
+      [SUBSCRIPTIONS_V1_ISSUES, "INVALID_PARAMETER_VALUE"],
+      [SHAPE_NAMED_ISSUES, "INVALID_PARAMETER_SYNTAX"],
+    ] as const) {
+      for (const value of NOT_A_CODE) {
+        expect(
+          currencyCode("/amount/currency_code", value, "…", vocabulary),
+          `${issue}: ${JSON.stringify(value ?? null)}`,
+        ).toEqual({
+          field: "/amount/currency_code",
+          value: String(value),
+          location: "body",
+          issue,
+          description: "…",
+        });
+      }
       expect(
-        currencyCode("/amount/currency_code", value, "…"),
-        JSON.stringify(value ?? null),
-      ).toEqual({
-        field: "/amount/currency_code",
-        value: String(value),
-        location: "body",
-        issue: "INVALID_PARAMETER_VALUE",
-        description: "…",
-      });
+        currencyCode("/amount/currency_code", "USD", "…", vocabulary),
+      ).toBeNull();
     }
-    expect(currencyCode("/amount/currency_code", "USD", "…")).toBeNull();
   });
 
   it("names a money value the same way, against the caller's pattern", () => {
-    for (const value of ["", "   ", "-29.00", "29.000", "ten", 29, true]) {
+    for (const [vocabulary, issue] of [
+      [SUBSCRIPTIONS_V1_ISSUES, "INVALID_PARAMETER_VALUE"],
+      [SHAPE_NAMED_ISSUES, "INVALID_PARAMETER_SYNTAX"],
+    ] as const) {
+      for (const value of ["", "   ", "-29.00", "29.000", "ten", 29, true]) {
+        expect(
+          moneyValue("/amount/value", value, AMOUNT_VALUE, "…", vocabulary)
+            ?.issue,
+          `${issue}: ${String(value)}`,
+        ).toBe(issue);
+      }
       expect(
-        moneyValue("/amount/value", value, AMOUNT_VALUE, "…")?.issue,
-        String(value),
-      ).toBe("INVALID_PARAMETER_VALUE");
+        moneyValue("/amount/value", "29.00", AMOUNT_VALUE, "…", vocabulary),
+      ).toBeNull();
+      // The pattern stays the caller's: Orders v2's breakdown components take
+      // a negative value at 400 and refuse it at 422 instead, and the domain
+      // rule does not overrule that.
+      expect(
+        moneyValue("/amount/value", "-29.00", MONEY_VALUE, "…", vocabulary),
+      ).toBeNull();
     }
-    expect(moneyValue("/amount/value", "29.00", AMOUNT_VALUE, "…")).toBeNull();
-    // The pattern stays the caller's: Orders v2's breakdown components take a
-    // negative value at 400 and refuse it at 422 instead, and the domain rule
-    // does not overrule that.
-    expect(moneyValue("/amount/value", "-29.00", MONEY_VALUE, "…")).toBeNull();
   });
 
   it("reports one detail per field, so a blank never reports twice", () => {
     // The bug this shape prevents: `required` counts `""` as absent, so
     // pairing it with a domain rule would answer one blank code with both
-    // MISSING_REQUIRED_PARAMETER and INVALID_PARAMETER_VALUE. The domain
-    // rule owns presence, so there is only ever one.
+    // MISSING_REQUIRED_PARAMETER and the value refusal. The domain rule owns
+    // presence, so there is only ever one.
     const body = bodyOf([
-      currencyCode("/amount/currency_code", "", "The code."),
-      moneyValue("/amount/value", "", AMOUNT_VALUE, "The value."),
+      currencyCode(
+        "/amount/currency_code",
+        "",
+        "The code.",
+        SUBSCRIPTIONS_V1_ISSUES,
+      ),
+      moneyValue(
+        "/amount/value",
+        "",
+        AMOUNT_VALUE,
+        "The value.",
+        SUBSCRIPTIONS_V1_ISSUES,
+      ),
     ]);
     expect(body.details.map((d) => [d.field, d.issue])).toEqual([
       ["/amount/currency_code", "INVALID_PARAMETER_VALUE"],

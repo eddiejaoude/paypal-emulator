@@ -1760,13 +1760,12 @@ describe("catalog products", () => {
   });
 
   it("enforces PayPal's 6–50 character bound on a supplied id", async () => {
-    // The two bounds answer two names, and only one of them is measured.
-    // Too SHORT keeps INVALID_STRING_LENGTH, the name PayPal's own published
-    // 400 example carries; too LONG is INVALID_STRING_MAX_LENGTH, which is
-    // what sandbox answered for an over-long `note` (#228). Under-length was
-    // never observed at sandbox — its pre-lookup layer let every blank the
-    // probe sent through to resource lookup — so it keeps the documented
-    // name rather than a symmetrical guess.
+    // Catalog Products v1 has not been probed on this axis, so both bounds
+    // keep the name PayPal's own published 400 example carries. The
+    // INVALID_STRING_MAX_LENGTH measured for an over-long `note` (#228) is
+    // Subscriptions v1's, and one `note` on one family licenses nothing here
+    // — Orders v2 is measured answering the length vocabulary, which makes a
+    // family split evidence rather than caution.
     const short = await call("POST", ["v1", "catalogs", "products"], {
       type: "SERVICE",
       id: "TINY",
@@ -1786,7 +1785,7 @@ describe("catalog products", () => {
       name: "Too long",
     });
     expect(long.status).toBe(400);
-    expect(issue(long)).toBe("INVALID_STRING_MAX_LENGTH");
+    expect(issue(long)).toBe("INVALID_STRING_LENGTH");
   });
 });
 

@@ -44,6 +44,7 @@ import {
   moneyValue,
   oneOf,
   required,
+  SHAPE_NAMED_ISSUES,
   validate,
 } from "@/lib/emulator/validate";
 import {
@@ -651,6 +652,7 @@ export async function handleMakeOffer(
             amount.value,
             AMOUNT_VALUE,
             'The amount proposed to resolve the dispute, as a numeric string with at most two decimal places, e.g. "25.00".',
+            SHAPE_NAMED_ISSUES,
           ),
         ]),
   ]);

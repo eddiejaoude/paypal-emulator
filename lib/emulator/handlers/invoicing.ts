@@ -32,6 +32,7 @@ import {
   oneOf,
   required,
   requiredList,
+  SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
@@ -118,6 +119,7 @@ function itemDetails(
       unitAmount.value,
       AMOUNT_VALUE,
       'The unit amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
   ];
 }
@@ -140,6 +142,7 @@ function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
       "/detail/currency_code",
       detail.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
     requiredList(
       "/items",
@@ -494,6 +497,7 @@ export async function handleRecordInvoicePayment(
           requested,
           AMOUNT_VALUE,
           'The payment amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+          SHAPE_NAMED_ISSUES,
         ),
   ]);
   if (invalid) return invalid;

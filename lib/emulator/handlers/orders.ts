@@ -61,6 +61,7 @@ import {
   oneOf,
   required,
   requiredList,
+  SHAPE_NAMED_ISSUES,
   validateOrdersV2,
   ordersV2ValidationFailure,
   type ValidationDetail,
@@ -123,11 +124,13 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
       amount.value,
       AMOUNT_VALUE,
       'The order amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
     currencyCode(
       `${at}/amount/currency_code`,
       amount.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
     ...amountSyntaxDetails(unit, at),
   ];

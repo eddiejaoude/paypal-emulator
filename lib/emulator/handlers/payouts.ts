@@ -45,6 +45,7 @@ import {
   oneOf,
   required,
   requiredList,
+  SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
@@ -175,11 +176,13 @@ function payoutItemDetails(
       amount.value,
       AMOUNT_VALUE,
       'The payout amount, as a numeric string with at most two decimal places, e.g. "25.00".',
+      SHAPE_NAMED_ISSUES,
     ),
     currencyCode(
       `${at}/amount/currency`,
       amount.currency,
       'The three-character ISO-4217 currency code, e.g. "USD".',
+      SHAPE_NAMED_ISSUES,
     ),
     oneOf(
       `${at}/recipient_type`,

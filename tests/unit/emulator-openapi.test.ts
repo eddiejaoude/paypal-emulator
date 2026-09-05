@@ -17,15 +17,19 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_OPERATIONS,
+  FAMILY_ISSUES,
   GATED_SPECS,
   VENDORED_SPECS,
   findOperation,
   specValidationFailure,
   specViolations,
 } from "@/lib/emulator/openapi";
-import { bodyViolations, DOMAIN_ISSUES } from "@/lib/emulator/openapi/schema";
+import { bodyViolations, DOMAIN_KEYS } from "@/lib/emulator/openapi/schema";
 import type { Schema } from "@/lib/emulator/openapi/schema";
-import type { ValidationDetail } from "@/lib/emulator/validate";
+import {
+  SHAPE_NAMED_ISSUES,
+  type ValidationDetail,
+} from "@/lib/emulator/validate";
 import {
   SAMPLE_EVENTS,
   SAMPLE_PLANS,
@@ -458,13 +462,18 @@ describe("Orders v2", () => {
     ]);
   });
 
-  it("names a currency code the DOMAIN's way, and addresses the unit by reference_id", () => {
-    // `USDX` breaks the published `maxLength: 3`, and sandbox does not say
-    // so: it answered INVALID_PARAMETER_VALUE for `USDD`, `usd` and `"   "`
-    // alike (#228, probed on the subscription capture endpoint). The name
-    // belongs to the TYPE, so it is the same here as it is there —
-    // DOMAIN_ISSUES in lib/emulator/openapi/schema.ts is the one place it is
-    // decided.
+  it("holds a currency code to three characters, and addresses the unit by reference_id", () => {
+    // Orders v2 names the SHAPE that caught the value, and this is the one
+    // row in the emulator that is measured against real sandbox rather than
+    // inferred: the contract suite's `create an order with a two-letter
+    // currency code` step compares the `field`+`issue` set exactly, carries
+    // no `knownDrift`, and passed 31/31 on PR #219's credentialed runs with
+    // the emulator answering INVALID_STRING_LENGTH.
+    //
+    // Subscriptions v1 answers INVALID_PARAMETER_VALUE for the same mistake
+    // (#228). Two families, two validators, two vocabularies — which is why
+    // the names are scoped per slice in lib/emulator/openapi/index.ts and not
+    // per type.
     expect(
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
@@ -480,17 +489,13 @@ describe("Orders v2", () => {
         field: "/purchase_units/@reference_id=='cart-1'/amount/currency_code",
         value: "USDX",
         location: "body",
-        issue: "INVALID_PARAMETER_VALUE",
-        description: "The value of a field is invalid.",
+        issue: "INVALID_STRING_LENGTH",
+        description: "The value of a field is either too short or too long.",
       },
     ]);
   });
 
-  it("reads a number where PayPal wants a money value as a value refusal", () => {
-    // A number is not a member of the money domain, so it earns the domain's
-    // name rather than the generic type-mismatch one — the same answer the
-    // hand rule `moneyValue` gives for the same input, which is what keeps
-    // one field from having two names depending on which gate saw it.
+  it("reads a number where PayPal wants a string as a syntax error", () => {
     expect(
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
@@ -499,7 +504,7 @@ describe("Orders v2", () => {
     ).toEqual([
       [
         "/purchase_units/@reference_id=='default'/amount/value",
-        "INVALID_PARAMETER_VALUE",
+        "INVALID_PARAMETER_SYNTAX",
       ],
     ]);
   });
@@ -565,14 +570,15 @@ describe("Payments v2", () => {
         description: "A required field or parameter is missing.",
       },
     ]);
-    // `money/value` is a domain on every slice that carries a money object,
-    // Payments v2 included: the decision is one table row, not one rule per
-    // API (#228).
+    // Payments v2 has not been probed on this axis, so it keeps the name
+    // the schema's own `pattern` implies. The domain vocabulary is scoped to
+    // the family that was measured (#228 = Subscriptions v1), and Orders v2 —
+    // the only other family with a measurement — answers the shape too.
     expect(
       violations("POST", path, {
         amount: { currency_code: "USD", value: "ten dollars" },
       }).map((d) => [d.field, d.issue]),
-    ).toEqual([["/amount/value", "INVALID_PARAMETER_VALUE"]]);
+    ).toEqual([["/amount/value", "INVALID_PARAMETER_SYNTAX"]]);
   });
 });
 
@@ -854,13 +860,13 @@ describe("Subscriptions v1", () => {
     ).toEqual([]);
   });
 
-  it("keys the domain table on types the vendored slices still define", () => {
-    // DOMAIN_ISSUES is the one place the measured names live, and it is keyed
-    // by PayPal's own type names. A re-vendored document that renames a type
-    // (or moves a property) would leave the table matching nothing and the
-    // emulator quietly back on the schema-shaped names — a check that has
-    // stopped checking. So every key is resolved here.
-    const resolves = (key: string): boolean =>
+  it("keys the domain and family tables on things the slices still define", () => {
+    // Both tables are keyed on the vendored documents: DOMAIN_KEYS on PayPal's
+    // type names, FAMILY_ISSUES on a slice's `source`. A re-vendored document
+    // that renames a type — or a slice that moves — would leave a row matching
+    // nothing and the emulator quietly back on another family's names: a check
+    // that has stopped checking. So every key is resolved here.
+    const resolvesType = (key: string): boolean =>
       GATED_SPECS.some((spec) => {
         const [type, ...properties] = key.split("/");
         let schema: Schema | undefined = spec.components.schemas[type ?? ""];
@@ -870,14 +876,27 @@ describe("Subscriptions v1", () => {
         return schema !== undefined;
       });
 
-    const keys = Object.keys(DOMAIN_ISSUES);
-    expect(keys.length).toBeGreaterThan(0);
-    for (const key of keys) {
-      expect(resolves(key), `${key} names no vendored type`).toBe(true);
+    expect(DOMAIN_KEYS.length).toBeGreaterThan(0);
+    for (const key of DOMAIN_KEYS) {
+      expect(resolvesType(key), `${key} names no vendored type`).toBe(true);
     }
     // And the negative: a key nothing defines does NOT resolve, so the
     // assertion above can fail.
-    expect(resolves("money/valeu")).toBe(false);
+    expect(resolvesType("money/valeu")).toBe(false);
+
+    const sources = VENDORED_SPECS.map((spec) => spec.source);
+    expect(Object.keys(FAMILY_ISSUES).length).toBeGreaterThan(0);
+    for (const source of Object.keys(FAMILY_ISSUES)) {
+      expect(sources, `${source} names no vendored slice`).toContain(source);
+    }
+    // Every family that is NOT in the table answers the shape names, and the
+    // gate hands each operation its own — so a slice added without a measured
+    // vocabulary cannot silently inherit a measured one.
+    expect(
+      ALL_OPERATIONS.filter((operation) => operation.issues.domain !== null)
+        .map((operation) => operation.id.split(" ")[1]?.split("/")[2])
+        .every((family) => family === "billing"),
+    ).toBe(true);
   });
 
   it("gates the transaction list without taking over its window rules", () => {
@@ -1034,18 +1053,24 @@ describe("the walker itself", () => {
 
   it("reports a length, an array bound and a range with PayPal's issue names", () => {
     expect(
-      bodyViolations(root, { name: "x", tags: [], count: 9 }, schemas).map(
-        (d) => [d.field, d.issue],
-      ),
+      bodyViolations(
+        root,
+        { name: "x", tags: [], count: 9 },
+        schemas,
+        SHAPE_NAMED_ISSUES,
+      ).map((d) => [d.field, d.issue]),
     ).toEqual([
       ["/name", "INVALID_STRING_LENGTH"],
       ["/tags", "INVALID_ARRAY_MIN_ITEMS"],
       ["/count", "INVALID_PARAMETER_VALUE"],
     ]);
     expect(
-      bodyViolations(root, { name: "ok", tags: ["a", "b", "c"] }, schemas).map(
-        (d) => d.issue,
-      ),
+      bodyViolations(
+        root,
+        { name: "ok", tags: ["a", "b", "c"] },
+        schemas,
+        SHAPE_NAMED_ISSUES,
+      ).map((d) => d.issue),
     ).toEqual(["INVALID_ARRAY_MAX_ITEMS"]);
   });
 
@@ -1055,25 +1080,32 @@ describe("the walker itself", () => {
         root,
         { name: "ok", nested: { tags: ["a"] } },
         schemas,
+        SHAPE_NAMED_ISSUES,
       ).map((d) => d.field),
     ).toEqual(["/nested/name"]);
     expect(
-      bodyViolations(root, { name: "ok", tags: [1] }, schemas).map((d) => [
-        d.field,
-        d.issue,
-      ]),
+      bodyViolations(
+        root,
+        { name: "ok", tags: [1] },
+        schemas,
+        SHAPE_NAMED_ISSUES,
+      ).map((d) => [d.field, d.issue]),
     ).toEqual([["/tags/0", "INVALID_PARAMETER_SYNTAX"]]);
   });
 
   it("treats an explicit null as absent, the way PayPal's required check does", () => {
     expect(
-      bodyViolations(root, { name: null }, schemas).map((d) => d.issue),
+      bodyViolations(root, { name: null }, schemas, SHAPE_NAMED_ISSUES).map(
+        (d) => d.issue,
+      ),
     ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
   });
 
   it("refuses a body that is not an object at all", () => {
     expect(
-      bodyViolations(root, "not an object", schemas).map((d) => d.issue),
+      bodyViolations(root, "not an object", schemas, SHAPE_NAMED_ISSUES).map(
+        (d) => d.issue,
+      ),
     ).toEqual(["INVALID_PARAMETER_SYNTAX"]);
   });
 });
