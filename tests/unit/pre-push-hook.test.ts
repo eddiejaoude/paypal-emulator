@@ -39,23 +39,39 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import {
-  assertSandboxRepo,
-  assertUnclaimedDir,
-  gitSandboxEnv,
-} from "../support/git-sandbox";
+import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 
 const ROOT = resolve(__dirname, "../..");
 
-// The files under test. Both are overridable so the seeded-fault runs this
-// repo's standard demands — break the guard, watch it go red, restore it — can
-// be done against a scratch COPY instead of by editing the tracked hook. A
-// guard nobody has watched fail is not yet a guard; unset, these point at the
-// real thing.
-const HOOK =
-  process.env.PRE_PUSH_HOOK_UNDER_TEST ?? join(ROOT, ".husky/pre-push");
-const CI_WORKFLOW =
-  process.env.CI_WORKFLOW_UNDER_TEST ?? join(ROOT, ".github/workflows/ci.yml");
+/**
+ * The files under test, overridable so the seeded-fault runs this repo's
+ * standard demands — break the guard, watch it go red, restore it — can be
+ * done against a scratch COPY rather than by editing the tracked hook, which
+ * is how a break gets committed. Unset, these are the real files.
+ *
+ * The override is refused whenever npm is the caller ($npm_lifecycle_event is
+ * set by `npm run test:unit`, and by the hook's step 6): a stale export in
+ * somebody's profile would otherwise have all 44 hook runs prove a file the
+ * repo does not ship, silently, inside the gate. The seeded runs go through
+ * `npx vitest run` directly, which sets it to "npx" — hence the exact test
+ * for the one value npm scripts use.
+ */
+function fileUnderTest(variable: string, tracked: string): string {
+  const override = process.env[variable];
+  if (override === undefined) return join(ROOT, tracked);
+  if (process.env.npm_lifecycle_event === "test:unit")
+    throw new Error(
+      `${variable} is set (${override}) while running under npm run test:unit — the gate must test the tracked ${tracked}`,
+    );
+  console.warn(`[pre-push spec] ${variable} honoured: ${override}`);
+  return override;
+}
+
+const HOOK = fileUnderTest("PRE_PUSH_HOOK_UNDER_TEST", ".husky/pre-push");
+const CI_WORKFLOW = fileUnderTest(
+  "CI_WORKFLOW_UNDER_TEST",
+  ".github/workflows/ci.yml",
+);
 
 /**
  * Every command the hook runs, in order, with the step it belongs to. Step 10
@@ -114,10 +130,15 @@ const logDir = join(sandbox, "log");
 const repoDir = join(sandbox, "repo");
 const template = join(sandbox, "template");
 
-// The environment every child gets, and why it is scrubbed rather than
-// inherited: tests/support/git-sandbox.ts. Short version — this spec runs
-// inside the hooks it tests, git exports GIT_DIR to its hooks, and an
-// inherited GIT_DIR sends `git init` at the calling repository's gitdir.
+/**
+ * The one environment every git child gets — the same object the sandbox is
+ * probed and created under, so the probe cannot drift from the writes it
+ * guards. Why it is scrubbed rather than inherited:
+ * tests/support/git-sandbox.ts. Short version — this spec runs inside the
+ * hooks it tests, git exports GIT_DIR to a linked worktree's hooks, and an
+ * inherited GIT_DIR sends `git init` at the calling worktree's gitdir.
+ */
+const CHILD_ENV = gitSandboxEnv();
 
 async function exec(
   file: string,
@@ -135,7 +156,7 @@ async function exec(
   }>();
   const child = spawn(file, args, {
     cwd: opts.cwd,
-    env: opts.env ?? gitSandboxEnv(),
+    env: opts.env ?? CHILD_ENV,
     stdio: ["pipe", "pipe", "pipe"],
   });
   let stdout = "";
@@ -193,15 +214,11 @@ let parentSha = "";
 async function buildTemplate(): Promise<void> {
   for (const dir of [template, repoDir, logDir])
     mkdirSync(dir, { recursive: true });
-  // `git init` is itself a write, so the probe comes first: nothing may answer
-  // for this directory yet. The scrubbed environment should make that certain;
-  // it is checked because an unscrubbed one wrote to a real repository once.
-  assertUnclaimedDir(template);
-  await git(template, "init", "--quiet", "-b", "main");
-  assertSandboxRepo(template, {
-    toplevel: await git(template, "rev-parse", "--show-toplevel"),
-    gitDir: await git(template, "rev-parse", "--absolute-git-dir"),
-  });
+  // The probe, the init and the verification happen inside initSandboxRepo,
+  // under CHILD_ENV — the same env every git call below uses. There is no way
+  // to init this directory without the probe, which is the point: an
+  // unscrubbed env re-initialised a real worktree's gitdir once.
+  initSandboxRepo(template, CHILD_ENV);
   writeFileSync(join(template, "tracked.txt"), "first\n");
   await git(template, "add", "tracked.txt");
   await git(template, "commit", "--quiet", "-m", "first");
@@ -271,8 +288,14 @@ function headLine(): string {
   return refLine("refs/heads/main", headSha, "refs/heads/main", ZERO);
 }
 
-/** Git's own argv for the hook: remote name, remote URL. */
-const GIT_ARGS = ["origin", "git@github.com:eddiejaoude/paypal-dev-studio.git"];
+/**
+ * Git's own argv for the hook: remote name, remote URL. The URL is deliberately
+ * unreachable rather than the real `git@github.com:…` — the hook does not use
+ * `$2` today, and if an edit ever does, it must not be able to reach GitHub
+ * from inside the gate. The `origin` the hook's step 10 fetches is the scratch
+ * clone's own, which points at the local template.
+ */
+const GIT_ARGS = ["origin", "file:///nonexistent/paypal-dev-studio.git"];
 
 interface Preamble {
   name: string;
@@ -360,7 +383,7 @@ beforeAll(async () => {
   writeStubs();
   await buildTemplate();
   // Every hook run is independent (its own clone, its own log), so they all go
-  // at once: 46 five-minute gates, stubbed, in about a second.
+  // at once: 44 five-minute gates, stubbed, in about a second.
   const plan: [string, Invocation][] = [];
   for (const shell of SHELLS) {
     GATES.forEach((gate, index) =>
@@ -403,7 +426,10 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
           expect(run.log).not.toContain(later);
       });
 
-  it("runs all ten steps, in ci.yml's order, when every one passes", () => {
+  // "The hook's pinned order" — this asserts the GATES list above, which is
+  // the hook's own sequence. Nothing here enforces ci.yml's ordering; parity
+  // below only requires that every CI command is present.
+  it("runs all ten steps, in the hook's pinned order, when every one passes", () => {
     for (const shell of SHELLS) {
       const run = outcome(`pre:${shell}:a ref line at HEAD`);
       expect(run.code).toBe(0);
@@ -441,63 +467,84 @@ describe("pre-push preamble: what is actually being pushed", () => {
 
 describe("git sandbox: this spec cannot reach a real repository", () => {
   // Every case here is the guard from tests/support/git-sandbox.ts being
-  // watched failing. It has to be: this spec runs inside `pre-commit` and
-  // `pre-push`, where git exports GIT_DIR, and an inherited GIT_DIR made
-  // `git init` re-initialise the calling repository's gitdir — rewriting its
-  // config and moving its branch — before that scrub existed.
-  it("drops an inherited GIT_DIR instead of handing it to git", () => {
+  // watched failing, and it has to be watched: git exports an absolute
+  // GIT_DIR to the hooks of a LINKED WORKTREE (measured on git 2.55 — a plain
+  // checkout's pre-commit gets only a relative GIT_INDEX_FILE), this spec runs
+  // inside those hooks at step 6, and an inherited GIT_DIR made `git init`
+  // re-initialise the calling worktree's gitdir: scratch commits on its
+  // branch, and `core.bare = true` in the shared config.
+  it("drops every inherited GIT_* variable instead of handing it to git", () => {
+    // The four shapes git really exports, measured, plus the config pair that
+    // can set core.worktree or core.hooksPath behind the test's back.
     vi.stubEnv("GIT_DIR", "/somewhere/real/.git");
-    vi.stubEnv("GIT_INDEX_FILE", "/somewhere/real/.git/index.lock");
+    vi.stubEnv("GIT_INDEX_FILE", "/somewhere/real/.git/index");
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "core.hooksPath");
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "/somewhere/real/hooks");
+    vi.stubEnv("GIT_CONFIG_PARAMETERS", "'core.worktree'='/somewhere/real'");
     try {
       const env = gitSandboxEnv();
-      expect(env.GIT_DIR).toBeUndefined();
-      expect(env.GIT_INDEX_FILE).toBeUndefined();
+      for (const key of [
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_PARAMETERS",
+      ])
+        expect(env[key], `${key} survived the scrub`).toBeUndefined();
+      expect(env.GIT_CONFIG_GLOBAL).toBe("/dev/null");
     } finally {
       vi.unstubAllEnvs();
     }
   });
 
-  it("refuses to build an environment that redirects git, naming the variable", () => {
+  it("refuses a GIT_* override from the caller, naming it", () => {
     // Thrown before a git process exists, which is the only moment at which
-    // refusing still prevents the write.
+    // refusing still prevents a write. An allowlist, so the config-setting
+    // variables are covered without anyone having to enumerate them.
     expect(() => gitSandboxEnv({ GIT_DIR: "/somewhere/real/.git" })).toThrow(
       /GIT_DIR/,
     );
     expect(() => gitSandboxEnv({ GIT_WORK_TREE: "/somewhere/real" })).toThrow(
       /GIT_WORK_TREE/,
     );
-  });
-
-  it("refuses a gitdir outside the temp directory, work tree notwithstanding", () => {
-    // The exact shape of the incident: with GIT_DIR leaked and no
-    // GIT_WORK_TREE, git reports the CWD as the top level — so the work tree
-    // looks right while every object lands in the other repository's gitdir.
-    expect(() =>
-      assertSandboxRepo(sandbox, {
-        toplevel: sandbox,
-        gitDir: join(ROOT, ".git"),
-      }),
-    ).toThrow(/gitdir/);
-    expect(() =>
-      assertSandboxRepo(sandbox, {
-        toplevel: ROOT,
-        gitDir: join(ROOT, ".git"),
-      }),
-    ).toThrow(/work tree/);
-    expect(() =>
-      assertSandboxRepo(sandbox, {
-        toplevel: sandbox,
-        gitDir: join(sandbox, ".git"),
-      }),
-    ).not.toThrow();
+    expect(() => gitSandboxEnv({ GIT_CONFIG_GLOBAL: "/real/config" })).toThrow(
+      /GIT_CONFIG_GLOBAL/,
+    );
   });
 
   it("refuses to init a directory a repository already answers for", () => {
-    // This checkout is such a directory, which is what the probe is for: run
-    // in it, `git rev-parse --absolute-git-dir` answers, and `git init` there
-    // would rewrite a real repository's config.
-    expect(() => assertUnclaimedDir(ROOT)).toThrow(/already answers/);
-    expect(() => assertUnclaimedDir(sandbox)).not.toThrow();
+    // This checkout is such a directory: `git rev-parse --absolute-git-dir`
+    // answers there, and `git init` would re-initialise a real repository.
+    expect(() => initSandboxRepo(ROOT, CHILD_ENV)).toThrow(/already answers/);
+  });
+
+  it("refuses to init under an environment that redirects git, before writing", () => {
+    // The incident's exact shape, and the reason the probe must read the env
+    // the WRITE will use rather than one of its own: a virgin directory, a
+    // caller who bypassed gitSandboxEnv, and a GIT_DIR pointing at a real
+    // repository (the sandbox's own template, so nothing outside can be hurt).
+    const virgin = mkdtempSync(join(sandbox, "virgin-"));
+    const leaking = { ...CHILD_ENV, GIT_DIR: join(template, ".git") };
+    const templateHead = readFileSync(join(template, ".git/HEAD"), "utf8");
+
+    expect(() => initSandboxRepo(virgin, leaking)).toThrow(/already answers/);
+
+    // Nothing was written: no gitdir here, and the repository GIT_DIR pointed
+    // at is exactly as it was.
+    expect(existsSync(join(virgin, ".git"))).toBe(false);
+    expect(readFileSync(join(template, ".git/HEAD"), "utf8")).toBe(
+      templateHead,
+    );
+  });
+
+  it("creates a repository whose gitdir is inside the directory asked for", () => {
+    const fresh = mkdtempSync(join(sandbox, "fresh-"));
+    initSandboxRepo(fresh, CHILD_ENV);
+    expect(existsSync(join(fresh, ".git"))).toBe(true);
+    // And it is now claimed, so a second init is refused by the probe.
+    expect(() => initSandboxRepo(fresh, CHILD_ENV)).toThrow(/already answers/);
   });
 });
 
@@ -556,8 +603,18 @@ function workflowCommands(yaml: string): Map<string, string[]> {
     const inline = text.match(/^\s*(?:-\s+)?run:\s*(.*)$/)?.[1]?.trim();
     if (inline === undefined) continue;
     // `run: |` / `run: >` (or nothing) means the command is on the lines below.
-    if (inline === "" || /^[|>][-+]?\d*$/.test(inline)) blockIndent = indent;
-    else job.push(...commandsIn(inline));
+    // A block header this parser does not recognise THROWS rather than being
+    // skipped: `run: |  # note` and `run: |2-` are legal YAML, and a parser
+    // that quietly drops what it cannot read is how a census comes back clean
+    // on a file it never looked at.
+    if (inline === "") blockIndent = indent;
+    else if (inline.startsWith("|") || inline.startsWith(">")) {
+      if (!/^[|>][-+]?\d*[-+]?(\s*#.*)?$/.test(inline))
+        throw new Error(
+          `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)}`,
+        );
+      blockIndent = indent;
+    } else job.push(...commandsIn(inline));
   }
   return byJob;
 }
@@ -582,12 +639,19 @@ describe("pre-push parity: every gate ci.yml runs", () => {
   const jobs = workflowCommands(readFileSync(CI_WORKFLOW, "utf8"));
   const inCi = [...new Set(GATED_JOBS.flatMap((job) => jobs.get(job) ?? []))];
 
-  it("parses the three gating jobs out of the workflow", () => {
-    // Without this, a parser that silently stopped matching would make the
-    // parity assertion below pass on an empty list.
+  it("accounts for every job in the workflow, not just the ones it knows", () => {
+    // GATED_JOBS is an allowlist, so a FOURTH job — `- run: npm run
+    // visual-gate` in a job of its own — would otherwise walk straight past
+    // parity, which is exactly the drift parity exists to catch. Adding a job
+    // to ci.yml must force a decision here: gate it locally, or name it.
+    expect([...jobs.keys()]).toEqual([...GATED_JOBS]);
     for (const job of GATED_JOBS) {
-      expect(jobs.has(job), `${CI_WORKFLOW} has no job "${job}"`).toBe(true);
-      expect(jobs.get(job)!.length).toBeGreaterThan(0);
+      // And a parser that silently stopped matching would make the parity
+      // assertion below pass on an empty list.
+      expect(
+        jobs.get(job)!.length,
+        `no commands parsed for "${job}"`,
+      ).toBeGreaterThan(0);
     }
     expect(inCi.length).toBeGreaterThan(5);
   });
