@@ -237,14 +237,13 @@ Across two recent batches eleven defects were found and **not one surfaced
 from a suite going red on its own**: a coverage key that named no file, a
 patch gate that skipped in silence, two server filters that failed open. A
 guard that has stopped checking is precisely the thing a green suite cannot
-report, and "tests didn't catch it" only invites more tests of the same kind.
-The worked example is #225 (closing #170): its author seeded an `it.only` to
-prove the pre-push hook's first-draft `grep` guard, watched the guard report
-"no focused tests" while the suite below passed on 2315 of 2324 tests, found
-the pattern ended in a `\b` this git's ERE does not implement, and moved the
-enforcement to the runners instead. That reasoning is the comment above step 5
-of `.husky/pre-push`, which is where someone would otherwise simplify it back
-into a grep.
+report. The worked example is #225 (closing #170): its author seeded an
+`it.only` to prove the pre-push hook's first-draft `grep` guard, watched the
+guard report "no focused tests" while the suite below passed on 2315 of 2324
+tests, found the pattern ended in a `\b` this git's ERE does not implement,
+and moved the enforcement to the runners instead. That reasoning is the
+comment above step 5 of `.husky/pre-push`, which is where someone would
+otherwise simplify it back into a grep.
 
 The method has failure modes of its own, and they do not announce themselves,
 because a red test feels like proof.
@@ -263,7 +262,9 @@ because a red test feels like proof.
   created a _new_ file instead of rewriting the pre-seeded one. The run went
   red on an `appeared` line — which the line-only code that PR was replacing
   would have produced just as well. It demonstrated nothing, and looked like
-  success.
+  success. The same discipline applies to the sentence you write about a
+  mechanism: measure it, or you will be correcting it for the third time in
+  review.
 - **Read the failure as evidence about the seed**, not as confirmation that
   something went red. Ask what else could have produced exactly that output;
   if the answer is "several things", it is not yet a proof. The corrected seed
@@ -272,7 +273,10 @@ because a red test feels like proof.
   tells a good seed from a bad one without anyone's account of what they ran.
   That defence came out of review rather than from the author — and it was
   already sitting in output the author had produced and not read as evidence,
-  which is the recoverable version of this mistake.
+  which is the recoverable version of this mistake. A hang is failure output
+  too: a seed that took four minutes instead of going red was read as a result
+  rather than as flakiness, and the mutual recursion it exposed was in the fix
+  under test.
 - **Include a control.** "Nothing changed" is indistinguishable from "the path
   was never real". PR #236 proved a sandboxed `git init` no longer touches the
   real checkout by measuring its git config unchanged in mtime and size **and**
@@ -286,9 +290,8 @@ because a red test feels like proof.
   emulator chain broke earlier and the comparison was skipped with a
   `console.warn`. So cite one only with the thing that rules that out: a
   printed diff for that step, or the offline runner
-  (`tests/unit/contract-emulator.test.ts`) green at the same commit. That rule
-  lives where the steps do, at the top of
-  `tests/contract/support/scenarios.ts`.
+  (`tests/unit/contract-emulator.test.ts`) green at the same commit — the rule
+  is written at the top of `tests/contract/support/scenarios.ts`.
 - **Pin expectations against the file as it exists on the base.** A test
   carrying an assertion about another file's contents should be runnable
   against the base's copy of that file, and run that way whenever `main` has
