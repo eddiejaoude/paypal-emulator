@@ -8,11 +8,7 @@ import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { ToastProvider } from "@/components/ui/toast";
 import { isOffline } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
-import {
-  getDataSource,
-  hasStoredCredentials,
-  storedProfileCount,
-} from "@/lib/state-store";
+import { firstRunUnanswered, hasStoredCredentials } from "@/lib/state-store";
 import { listProfileSummaries } from "@/lib/credential-profiles";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
@@ -212,11 +208,12 @@ export default async function DashboardLayout({
   // Deleting the last profile does NOT land back here: a data source has been
   // chosen by then, so the layout falls back offline and nudges instead. A
   // first-run wizard thrown at someone mid-session would look like data loss.
-  if (
-    storedProfileCount() === 0 &&
-    (await getDataSource()) === null &&
-    !pinnedOfflineByEnv()
-  ) {
+  //
+  // The condition itself is `firstRunUnanswered()` in lib/state-store.ts, not
+  // spelled out here, because the offline seed has to ask the SAME question
+  // before it records a data source — a redirect from this line used to spend
+  // the gate it was firing (see that function).
+  if (firstRunUnanswered()) {
     redirect("/setup");
   }
 

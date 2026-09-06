@@ -191,7 +191,12 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(preview).toBeVisible();
 
     const json = (await preview.textContent()) ?? "";
-    expect(json).toContain('"schemaVersion": 1');
+    // Revision 2 (lib/diagnostics.ts): `studio.environment` — the literal
+    // PAYPAL_ENVIRONMENT — gave way to `offlinePinned` + `profileCount` when
+    // credentials became stored profiles, so a bundle still declaring 1 would
+    // be describing fields it no longer carries.
+    expect(json).toContain('"schemaVersion": 2');
+    expect(json).toContain('"profileCount"');
     expect(json).toContain('"config"');
     expect(json).toContain('"webhookDeliveries"');
 
@@ -252,7 +257,7 @@ test.describe("Settings & subscriptions pages", () => {
     const path = await download.path();
     const saved = readFileSync(path, "utf8");
     expect(saved.trim()).toBe(shown.trim());
-    expect(JSON.parse(saved).schemaVersion).toBe(1);
+    expect(JSON.parse(saved).schemaVersion).toBe(2);
   });
 });
 

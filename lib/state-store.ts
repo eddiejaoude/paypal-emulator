@@ -325,6 +325,29 @@ export function storedProfileCount(): number {
   return parsedProfiles().length;
 }
 
+/**
+ * True when the developer has not yet answered the first-run question: no
+ * stored sandbox to authenticate as, no data source on record, and nothing
+ * in the environment pinning offline. That triple is what sends a fresh
+ * clone to the wizard (app/dashboard/layout.tsx).
+ *
+ * It lives here, next to the two reads it is made of, because a SECOND place
+ * has to ask it — and ask it the same way. `seedOfflineData()` records
+ * `dataSource: "mock"` as provenance for the rows it writes, and the
+ * emulator seeds on its first request whether or not the dashboard was ever
+ * opened. On a fresh clone the two met: the Overview's balance card fetches
+ * the emulator, App Router renders a page in parallel with the layout that
+ * is redirecting it away, and so the one request that bounced the developer
+ * to the wizard also recorded "offline, sample data" on their behalf. The
+ * gate fired exactly once ever; a reload opened the dashboard and the wizard
+ * was gone. Two callers, one definition, so they cannot drift.
+ */
+export function firstRunUnanswered(): boolean {
+  if (pinnedOfflineByEnv()) return false;
+  if (parsedProfiles().length > 0) return false;
+  return readState().dataSource === null;
+}
+
 // ─── Studio-owned tunnel webhooks ─────────────────────────────────────────────
 //
 // Ids of the PayPal webhook endpoints Studio itself registered for its

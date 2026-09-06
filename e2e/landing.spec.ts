@@ -238,19 +238,25 @@ test.describe("Landing page locality claims", () => {
       "Poll mode calls PayPal on an interval",
       "Webhook traffic reaches you through a Cloudflare tunnel",
       "The database is a local SQLite file",
-      // Issue #171: saved credential profiles put a client id and secret in
-      // .studio/state.json, so ".env.local" alone was a false claim.
-      "credentials stay on your machine",
-      "Studio's data dir for saved profiles",
+      // Issue #171 put the client id and secret in .studio/state.json next to
+      // the .env.local pair, so ".env.local" alone was already a false claim.
+      // Phase 2 (#274) removed the env pair outright, which makes the state
+      // file the ONLY place a credential lives — so the page now names it,
+      // and the two-places wording it replaced ("credentials stay on your
+      // machine … Studio's data dir for saved profiles") is what would read
+      // as drift today.
+      "your sandbox credentials live in .studio/state.json",
+      "plaintext, 0600, on your machine only",
+      "There is no .env.local credential path",
     ]) {
       await expect(page.getByText(claim, { exact: false })).toBeVisible();
     }
 
-    // The superseded wording, asserted absent: the drift this test guards
-    // against is someone restoring the shorter, wrong sentence.
-    expect(await page.locator("body").innerText()).not.toContain(
-      "stay in your .env.local",
-    );
+    // The superseded wordings, asserted absent: the drift this test guards
+    // against is someone restoring a shorter, wrong sentence.
+    const body = await page.locator("body").innerText();
+    expect(body).not.toContain("stay in your .env.local");
+    expect(body).not.toContain("Studio's data dir for saved profiles");
 
     // The detail lives with the mode documentation, one click away.
     await page.getByRole("link", { name: "Modes, in detail →" }).click();

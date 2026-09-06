@@ -473,10 +473,15 @@ test.describe("Sandbox mode", () => {
     const panel = page.getByTestId("test-credentials");
 
     // A real exchange against the API base Studio is pointed at: what PayPal
-    // granted, not what the cache remembers.
+    // granted, not what the cache remembers. The card names the PROFILE the
+    // pair came from — this server's seeded "E2E sandbox"
+    // (e2e/support/reset-data-dir.mjs). It used to read ".env.local", the
+    // implicit profile the environment pair got; that profile is gone, so a
+    // card still saying so would be naming a credential source Studio no
+    // longer has.
     await panel.getByRole("button", { name: "Test credentials" }).click();
     await expect(
-      page.getByText(/\.env\.local works against sandbox/),
+      page.getByText(/E2E sandbox works against sandbox/),
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/for app APP-FAKE80W287665Y/)).toBeVisible();
 

@@ -48,8 +48,23 @@ interface StudioState {
   config: Record<string, string>;
 }
 
+/**
+ * The state on disk, or the empty state when there is no file — which is what
+ * a fresh clone really looks like. lib/state-store.ts returns exactly this
+ * default from its own missing-file catch, and reset-data-dir.mjs writes no
+ * state.json for a server with no seeded profile, so on the first case here
+ * the file does not exist at all. Reading it unconditionally passed only
+ * while the developer's own .env.local pair was leaking into this server and
+ * the legacy import was writing a profile on boot (see studioServer() in
+ * playwright.config.ts): an ENOENT here means the state file came back, not
+ * that the wizard is broken.
+ */
 function state(): StudioState {
-  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+  try {
+    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+  } catch {
+    return { dataSource: null, config: {} };
+  }
 }
 
 /** The profiles actually on disk — the only place a saved credential lives. */

@@ -87,18 +87,31 @@ describe("e2e Studio servers", () => {
   });
 
   it.each(["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_ENVIRONMENT"])(
-    "never configure a server with %s",
+    "blank %s on every Studio server, rather than leaving it unset",
     (variable) => {
       // None of the three decides anything any more: credentials are stored
-      // profiles and the mode is STUDIO_OFFLINE. Worse than useless, they are
-      // actively misleading — the pair would be adopted by the one-shot
-      // legacy import as an EXTRA profile on a server whose credential is
-      // supposed to be the seeded one, and PAYPAL_ENVIRONMENT is now only
-      // read by the boot refusal.
-      for (const server of servers) {
+      // profiles and the mode is STUDIO_OFFLINE. The requirement is NOT that
+      // the config leaves them out — that is the bug. `npx next start` loads
+      // .env.local, and Next's loadEnvConfig only fills variables that are
+      // ABSENT from process.env, so "unset here" means "whatever the
+      // contributor has in .env.local". Measured on a machine with a real
+      // pair: the legacy import adopted it as a profile called "Imported
+      // from .env.local" on every server, so servers declared as having zero
+      // profiles booted with one and the [setup] project's first-run gate
+      // never fired. Only a value present and falsy shuts that door.
+      for (const server of studioServers) {
         expect(
           server.env[variable],
-          `${server.url} still sets ${variable}`,
+          `${server.url} leaves ${variable} to .env.local`,
+        ).toBe("");
+      }
+      // The support scripts are plain node, not Next: they read no .env file
+      // and none of these variables, so for them the rule is the simple one
+      // — never handed a credential at all.
+      for (const server of servers.filter((s) => !studioServers.includes(s))) {
+        expect(
+          server.env[variable],
+          `${server.url} is handed ${variable}`,
         ).toBeUndefined();
       }
     },
