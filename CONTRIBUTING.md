@@ -664,21 +664,37 @@ on purpose: the point is to catch the copy, not the code.
   lifecycle rule you touch (`e2e/emulator-api.spec.ts`).
 - **One name per thing.** The server at `/api/mock` is the **emulator**, the
   seeded rows are **sample data**, and the mode is **offline** — in UI copy,
-  in the docs, and in identifiers. "Mock" survives where it is a contract
-  something outside this repo depends on, and that list is the whole list:
-  the `/api/mock` route path; `STUDIO_MOCK_URL`; the `dataSource` value
-  `"mock"` in `.studio/state.json` (it cannot live in a database — it decides
-  which database to open, see `lib/state-store.ts`); the `mock_load`
-  sync kind in the database (`sync_runs.kind`); PayPal's own
-  `PayPal-Mock-Response` header; the `studio-mock` client id and secret a
-  developer pastes into `.env` (`components/dashboard/connect-wizard.tsx`);
-  the `MOCKPAYER123` PayerID an app receives on approve; the `WH-MOCK-…`
-  transmission ids and the `x-studio-mock` header a handler branches on; and
-  the `fire_mock_webhook` MCP tool. Renaming any of those breaks somebody's
-  integration, not just our copy. No gate step rejects the wrong word —
-  `tests/unit/docs-references.test.ts` catches a doc quoting a label no
-  surface renders, which is drift, not vocabulary — so a new "mock data"
-  label is caught in review or not at all (#186).
+  in the docs, and in identifiers.
+
+  "Mock" stays wherever renaming it would change bytes that leave this
+  process: a URL, a header, a stored value, or an id that lands in somebody
+  else's logs or fixtures. **That test is the rule, not the list below** —
+  the list has been found incomplete twice, so check with
+  `git grep -niP mock` rather than trusting it. Contracts as of #186: the
+  `/api/mock` route path; `STUDIO_MOCK_URL`; the `dataSource` value `"mock"`
+  in `.studio/state.json` (it cannot live in a database — it decides which
+  database to open, see `lib/state-store.ts`); the `mock_load` sync kind
+  (`sync_runs.kind`); PayPal's own `PayPal-Mock-Response` header; the
+  `x-studio-mock: 1` forward marker a handler branches on; the `mock-`
+  prefixed `debug_id` the emulator mints (`lib/emulator/wire.ts`), which is
+  how a developer tells our error from PayPal's in a log; the `MOCK-RCV-`,
+  `MOCK-REQ-` and `WH-MOCK-` id prefixes (`lib/sample-ids.ts`,
+  `lib/webhook-store.ts`) plus the `MOCK-…` resource ids the emulator
+  fabricates, all of which end up in fixtures; the `MOCKPAYER123` PayerID an
+  app receives on approve; and the `fire_mock_webhook` MCP tool name.
+
+  `studio-mock` is the one that looks like a contract and is not. The token
+  handler accepts any non-empty id/secret pair
+  (`lib/emulator/handlers/oauth.ts`), so nothing enforces the name — it is a
+  suggested value in the Connect wizard's snippet, `README.md` and
+  `app/docs/page.mdx`. Renaming it breaks nobody; renaming it in one of those
+  three and not the others confuses everybody.
+
+  No gate step rejects the wrong word — `tests/unit/docs-references.test.ts`
+  catches a doc quoting a label no surface renders, which is drift, not
+  vocabulary — so a new "mock data" label is caught in review or not at all
+  (#186).
+
 - **Honest UI.** Errors surface; sample data is always visibly labeled
   (violet = offline everywhere); "live" is styled as the dangerous mode.
 - **Security posture.** Anything reachable through the tunnel is
