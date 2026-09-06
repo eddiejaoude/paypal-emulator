@@ -20,7 +20,7 @@ export interface ApiLogEntry {
   path: string;
   status: number;
   durationMs: number;
-  /** Where the request was forwarded: emulator | sandbox | live. */
+  /** Where the request was forwarded: emulator | sandbox | cassette. */
   target: string;
   /** PayPal's debug id (header or body), when present. */
   debugId?: string;

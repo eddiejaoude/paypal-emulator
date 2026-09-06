@@ -16,10 +16,10 @@ import { nowIso } from "@/lib/now";
 /**
  * LibSQL (SQLite) client for PayPal Studio — one database file PER environment.
  *
- * Each of offline / sandbox / live gets its own file in the data dir
- * (offline.db, sandbox.db, live.db), so switching modes just switches files and
- * never destroys anything. This matters because subscribers cannot be
- * re-fetched — PayPal has no list-subscribers API; they only accumulate from
+ * Each of offline / sandbox gets its own file in the data dir (offline.db,
+ * sandbox.db), so switching modes just switches files and never destroys
+ * anything. This matters because subscribers cannot be re-fetched — PayPal
+ * has no list-subscribers API; they only accumulate from
  * BILLING.SUBSCRIPTION.* webhook deliveries — so a shared file that got wiped
  * on a mode switch permanently lost real data.
  *
@@ -35,7 +35,7 @@ import { nowIso } from "@/lib/now";
 // see dataDir() in lib/state-store.
 const DATA_DIR = dataDir();
 
-const ALL_ENVS: DbEnv[] = ["offline", "sandbox", "live"];
+const ALL_ENVS: DbEnv[] = ["offline", "sandbox"];
 
 /** Absolute path to an environment's SQLite file. */
 function envDbPath(env: DbEnv): string {

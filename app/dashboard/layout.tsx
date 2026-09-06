@@ -6,7 +6,6 @@ import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { ToastProvider } from "@/components/ui/toast";
 import {
-  getEnvironment,
   hasCredentials,
   getClientId,
   hasSecret,
@@ -96,7 +95,7 @@ function DataSourceAlert({
               . You have credentials set. Open the sync menu (top-right) and
               click{" "}
               <span className="font-mono text-violet-200">Sync real data</span>{" "}
-              to load your live PayPal data.
+              to load your sandbox data.
             </>
           ) : (
             <>
@@ -154,7 +153,7 @@ function DataSourceAlert({
           </Link>{" "}
           to connect to the real API, then click{" "}
           <span className="font-mono">Sync</span> in the header to load your
-          live data.
+          sandbox data.
         </p>
       </div>
     );
@@ -194,7 +193,7 @@ function DataSourceAlert({
         <span className="font-semibold">Viewing sample data.</span> Your
         credentials are set — click{" "}
         <span className="font-mono text-blue-300">Sync</span> in the top-right
-        to pull your live PayPal transactions, plans, and webhooks.
+        to pull your sandbox transactions, plans, and webhooks.
       </p>
     </div>
   );
@@ -246,7 +245,6 @@ export default async function DashboardLayout({
   /** The @modal parallel slot — filled by intercepted routes (e.g. /approve). */
   modal: React.ReactNode;
 }) {
-  const environment = getEnvironment();
   const credentialsOk = hasCredentials();
   const offline = await isOffline();
 
@@ -266,15 +264,12 @@ export default async function DashboardLayout({
   // disagree with where reads and writes actually go. Pure env reads, so this
   // stays above the awaits and decides whether the sandbox probe runs at all.
   const forcedOfflineEnv = pinnedOfflineByEnv();
-  const isLiveEnv = environment === "live";
-  const envSwitchable = !forcedOfflineByEnv() && !isLiveEnv;
+  const envSwitchable = !forcedOfflineByEnv();
   const envLockReason = envSwitchable
     ? undefined
-    : isLiveEnv
-      ? "Studio is running in live via PAYPAL_ENVIRONMENT."
-      : forcedOfflineEnv
-        ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
-        : "Add sandbox credentials in Settings to enable Sandbox.";
+    : forcedOfflineEnv
+      ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
+      : "Add sandbox credentials in Settings to enable Sandbox.";
 
   // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The
@@ -341,7 +336,7 @@ export default async function DashboardLayout({
             Skip to main content
           </a>
           <Sidebar
-            environment={offline ? "offline" : environment}
+            environment={offline ? "offline" : "sandbox"}
             credSet={credSet}
             credTotal={credTotal}
             activityItems={activityItems}

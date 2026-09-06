@@ -477,7 +477,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Test Lab",
     summary:
-      "Fire API calls by hand — create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data. It names its target (offline emulator, PayPal sandbox, or live) before you press anything, and live writes stay disabled without the STUDIO_ALLOW_LIVE opt-in.",
+      "Fire API calls by hand — create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data. It names its target (offline emulator or PayPal sandbox) before you press anything.",
     href: "/dashboard/sandbox",
     area: "Tooling & automation",
   },
@@ -514,7 +514,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Environment switching",
     summary:
-      "Offline, sandbox, and live are one toggle apart; your integration code and its base URL do not change, and the badge, sync chip, and banners always agree on which mode you are in.",
+      "Offline and sandbox are one toggle apart; your integration code and its base URL do not change, and the badge, sync chip, and banners always agree on which mode you are in.",
     href: "/docs/modes",
     area: "Environments & operations",
   },
@@ -542,15 +542,8 @@ export const FEATURES: Feature[] = [
   {
     title: "Integration health checks",
     summary:
-      "Honest per-mode checks: offline asks whether the emulator answers; sandbox and live check that your credentials exchange for a token and that the critical webhook events are subscribed.",
+      "Honest per-mode checks: offline asks whether the emulator answers; sandbox checks that your credentials exchange for a token and that the critical webhook events are subscribed.",
     href: "/dashboard/health",
-    area: "Environments & operations",
-  },
-  {
-    title: "Live mode is double-gated",
-    summary:
-      "With PAYPAL_ENVIRONMENT=live, writes to the live API are refused unless STUDIO_ALLOW_LIVE=true is also set in the server's environment — a browser session can never grant it.",
-    href: "/docs/modes",
     area: "Environments & operations",
   },
   {
@@ -570,7 +563,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Credential profiles & token inspector",
     summary:
-      "Settings lists what the last OAuth exchanges granted — app_id, scopes and a live expiry countdown, never the token — runs a fresh exchange on demand and explains the failure, and switches between several sandbox apps without editing .env.local.",
+      "Settings lists what the last OAuth exchanges granted — app_id, scopes and a running expiry countdown, never the token — runs a fresh exchange on demand and explains the failure, and switches between several sandbox apps without editing .env.local.",
     href: "/dashboard/settings",
     area: "Environments & operations",
   },

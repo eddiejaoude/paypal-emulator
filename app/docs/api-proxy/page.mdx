@@ -9,7 +9,7 @@ When a real sandbox call fails, the first thing you need is exactly what your SD
 PAYPAL_API_BASE=http://localhost:2999/api/paypal
 ```
 
-Studio forwards each request to the current target — the **emulator** offline, **real PayPal** (sandbox or live) when credentials are set — so switching modes never touches your app's config again. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
+Studio forwards each request to the current target — the **emulator** offline, **PayPal's sandbox** when credentials are set — so switching modes never touches your app's config again. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
 
 ## What gets recorded
 
@@ -17,7 +17,7 @@ Every call lands on the **API Requests** page, newest first:
 
 - Method, path + query, colour-coded status — including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
 - Latency in milliseconds
-- A target badge: violet `emulator`, green `sandbox`, red `live` — so there's never ambiguity about where a response came from
+- A target badge: violet `emulator` or green `sandbox` — so there's never ambiguity about where a response came from
 - **PayPal's `debug_id`**, pulled from the response header or body
 - Expandable request/response bodies, pretty-printed, with copy buttons
 
@@ -44,10 +44,9 @@ Replaying through the proxy records the replay too — handy for bisecting a fai
 
 What the editor does about the credential is the whole trick: the recorded `Authorization` is a mask, so it is not shown and never sent. Studio mints a bearer token for the replay the same way it mints its own — through the emulator's token endpoint offline, through PayPal's with your credentials otherwise. A masked value you paste in yourself is dropped rather than forwarded, because `Bearer ••••••••` is not a credential and the 401 it earns would look like your request's fault.
 
-Two requests are refused rather than sent:
+One request is refused rather than sent:
 
 - **`POST /v1/oauth2/token`** — its credential is a Basic pair Studio never stores, so there is nothing to replay it with. The row says **Not replayable**.
-- **Any mutation in live mode without `STUDIO_ALLOW_LIVE=true`** — the same gate the proxy applies to your app applies to a replay, and the refusal is reported in the editor instead of as a 403 body.
 
 ## Exports — HAR and Postman
 

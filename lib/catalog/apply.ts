@@ -3,15 +3,14 @@
  * currently has, diff, and (for apply) reconcile the difference.
  *
  * Server-only: it exchanges a token and calls the PayPal API client, which
- * routes to the emulator offline and enforces the live-mutation gate. The pure
- * engine it drives (schema/diff/ids) stays framework-free and unit-tested.
+ * routes to the emulator offline. The pure engine it drives (schema/diff/ids)
+ * stays framework-free and unit-tested.
  *
  * Environments:
  *   offline — deterministic plan ids; the emulator honors them.
  *   sandbox — PayPal assigns plan ids; apply captures them in the lockfile
  *             (paypal.catalog.lock.json) so the resolver and drift can map
  *             logical keys to real ids.
- *   live    — not enabled (no revision flow / CI safeguards yet).
  *
  * Price, name and description apply in place (update-pricing-schemes / PATCH),
  * a plan PayPal no longer holds as ACTIVE is reactivated, and an immutable
@@ -45,7 +44,6 @@ import {
   type ResolveTargetId,
 } from "@/lib/catalog/diff";
 import { offlinePlanId } from "@/lib/catalog/ids";
-import { CatalogEnvError } from "@/lib/catalog/errors";
 import {
   readLockfile,
   writeLockfile,
@@ -55,20 +53,14 @@ import {
 } from "@/lib/catalog/lockfile";
 import { loadCatalogInput } from "@/lib/catalog/load";
 
-/** The environments catalog apply supports. */
-export type CatalogEnv = "offline" | "sandbox";
-
 /** Map a plan key + currency to its target id in the given environment. */
 function buildResolver(mode: StudioMode, lock: Lockfile): ResolveTargetId {
   if (mode === "offline") {
     return (planKey, currency) => offlinePlanId(planKey, currency);
   }
-  if (mode === "sandbox") {
-    // "" means "not recorded yet" → the diff treats it as a create.
-    return (planKey, currency) =>
-      getPlanId(lock, "sandbox", `${planKey}@${currency}`) ?? "";
-  }
-  throw new CatalogEnvError(mode);
+  // "" means "not recorded yet" → the diff treats it as a create.
+  return (planKey, currency) =>
+    getPlanId(lock, "sandbox", `${planKey}@${currency}`) ?? "";
 }
 
 async function loadDesired(): Promise<NormalizedCatalog> {
@@ -121,7 +113,6 @@ export interface CatalogPlanResult {
 /** Dry run — compute the diff without writing anything. */
 export async function planCatalog(): Promise<CatalogPlanResult> {
   const mode = await getMode();
-  if (mode === "live") throw new CatalogEnvError(mode);
   const lock = await readLockfile();
   const resolve = buildResolver(mode, lock);
   const token = await getPayPalToken();
@@ -164,7 +155,6 @@ export interface CatalogApplyResult {
  */
 export async function applyCatalog(): Promise<CatalogApplyResult> {
   const mode = await getMode();
-  if (mode === "live") throw new CatalogEnvError(mode);
   let lock = await readLockfile();
   const resolve = buildResolver(mode, lock);
   const token = await getPayPalToken();

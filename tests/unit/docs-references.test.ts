@@ -424,9 +424,9 @@ describe("command-palette verbs the docs name", () => {
   });
 
   it("keeps the documented mode rules true", () => {
-    // "Offline hides sync and poll mode … Sandbox and live hide the
-    // offline-only journeys … Apply catalog is not offered in live."
-    const actionsIn = (mode: "offline" | "sandbox" | "live") =>
+    // The rules the palette doc states: offline hides sync and poll mode,
+    // and sandbox hides the offline-only journeys.
+    const actionsIn = (mode: "offline" | "sandbox") =>
       new Set(commandActionsForMode(mode).map((def) => def.action));
 
     const offline = actionsIn("offline");
@@ -435,11 +435,9 @@ describe("command-palette verbs the docs name", () => {
     expect(offline.has("sandboxFireMockWebhook")).toBe(true);
     expect(offline.has("runJourneyAction")).toBe(true);
 
-    for (const mode of ["sandbox", "live"] as const) {
-      expect(actionsIn(mode).has("runJourneyAction"), mode).toBe(false);
-    }
-    expect(actionsIn("live").has("applyCatalogAction")).toBe(false);
-    expect(actionsIn("sandbox").has("applyCatalogAction")).toBe(true);
+    const sandbox = actionsIn("sandbox");
+    expect(sandbox.has("runJourneyAction")).toBe(false);
+    expect(sandbox.has("applyCatalogAction")).toBe(true);
   });
 });
 
@@ -467,11 +465,19 @@ const TEXT_ATTRIBUTE: Record<string, true> = {
 const TEXT_PROPERTY = /^(?:label|title|text|cta|heading|verb)s?$/i;
 const TEXT_BINDING = /(?:label|title|text|caption|cta|copy)s?$/i;
 
-/** Every tracked source that can render a label. */
+/**
+ * Every tracked source that can render a label.
+ *
+ * Filtered by `existsSync` because the population is the INDEX: a file
+ * deleted from the working tree but not yet staged is still tracked, and
+ * reading it would fail every run mid-removal — including runs that have
+ * nothing to do with the file that went.
+ */
 const UI_SOURCES = [...TRACKED_FILES].filter(
   (file) =>
     (file.startsWith("app/") || file.startsWith("components/")) &&
-    (file.endsWith(".ts") || file.endsWith(".tsx")),
+    (file.endsWith(".ts") || file.endsWith(".tsx")) &&
+    existsSync(join(ROOT, file)),
 );
 
 function renderedText(): Set<string> {

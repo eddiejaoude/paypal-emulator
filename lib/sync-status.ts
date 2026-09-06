@@ -20,7 +20,7 @@ export interface SyncStatus {
   globalStatus: "never" | "stale" | "recent";
   syncDays: number;
   /** Operating mode — "offline" means the data shown is the local sample set. */
-  mode: "offline" | "sandbox" | "live";
+  mode: "offline" | "sandbox";
   /** Whether PayPal credentials are present (drives the "Sync real data" copy). */
   hasCredentials: boolean;
   /**

@@ -8,7 +8,7 @@ import {
   classifyApprovalReturn,
   type ApprovalReturnParams,
 } from "@/lib/approval-return";
-import { getMode, isOffline, liveWritesEnabled } from "@/lib/env";
+import { isOffline } from "@/lib/env";
 
 /**
  * The buyer approval interstitial — what the emulator's approve link opens in
@@ -22,7 +22,7 @@ import { getMode, isOffline, liveWritesEnabled } from "@/lib/env";
  * by app/dashboard/@modal/(...)approve and renders the same ApprovalCard as
  * an overlay instead.
  *
- * In sandbox/live mode a REAL PayPal buyer is redirected here after approving
+ * In sandbox mode a REAL PayPal buyer is redirected here after approving
  * on paypal.com. classifyApprovalReturn reads the query PayPal appends
  * (subscription_id + ba_token, or token + PayerID) to tell that return from
  * the emulator flow; RealApprovalCard then fetches the resource and shows its
@@ -40,14 +40,6 @@ export default async function ApprovePage({
     ? ({ kind: "emulator" } as const)
     : classifyApprovalReturn(params);
 
-  // A read is always allowed; whether the buyer's next step (an order capture)
-  // can be taken FROM Studio is gated in live mode — computed on the server so
-  // no client can widen it.
-  const writesAllowed =
-    ret.kind === "real-order" && !ret.cancelled
-      ? (await getMode()) !== "live" || liveWritesEnabled()
-      : false;
-
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
       <div className="w-full max-w-md">
@@ -55,7 +47,7 @@ export default async function ApprovePage({
           {ret.kind === "emulator" ? (
             <ApprovalCard token={params.token} />
           ) : (
-            <RealApprovalCard ret={ret} writesAllowed={writesAllowed} />
+            <RealApprovalCard ret={ret} />
           )}
         </ApprovalChrome>
         {/* zinc-400, not zinc-500: at 12px on zinc-950 the latter is 4.12:1,

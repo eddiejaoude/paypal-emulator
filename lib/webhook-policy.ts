@@ -184,64 +184,35 @@ export function decideForward(input: {
   return { forward: false, blockReason, overridden: false };
 }
 
-/**
- * State of the development-only bypass.
- *
- * `requested` is what the environment asked for; `active` is what Studio
- * honours. They differ when a gate refused it — `blockedBy` says which.
- */
-export interface UnverifiedForwardOverride {
-  requested: boolean;
-  active: boolean;
-  blockedBy: "live-mode" | null;
-}
-
 /** The environment variable that requests the bypass. */
 export const UNVERIFIED_FORWARD_ENV = "STUDIO_FORWARD_UNVERIFIED";
 
 /**
- * Resolve the bypass from the environment.
+ * Whether the bypass is on, from the raw environment value.
  *
  * It exists for one narrow local-development job: exercising your handler's
  * own rejection path against payloads Studio has already judged untrustworthy.
- * Two properties keep it from becoming a foothold:
- *
- *   • It is an environment variable, so only whoever starts the process can
- *     set it — a browser session, or anything that reaches Studio's
- *     unauthenticated UI, can never turn it on (same rule as STUDIO_ALLOW_LIVE).
- *   • It is refused outright whenever Studio points at live PayPal. Forwarding
- *     forged events at production money movement is never a dev convenience.
+ * What keeps it from becoming a foothold is that it is an environment
+ * variable, so only whoever starts the process can set it — a browser
+ * session, or anything that reaches Studio's unauthenticated UI, can never
+ * turn it on.
  *
  * Studio itself only ever binds loopback (see the `dev`/`start` scripts and
  * SECURITY.md), which is what makes "development-only" meaningful here.
  */
-export function resolveUnverifiedForwardOverride(opts: {
-  /** Raw value of STUDIO_FORWARD_UNVERIFIED. */
-  flag: string | undefined;
-  /** PAYPAL_ENVIRONMENT, as resolved by getEnvironment(). */
-  environment: "sandbox" | "live";
-}): UnverifiedForwardOverride {
-  const requested = opts.flag === "true";
-  if (!requested) return { requested: false, active: false, blockedBy: null };
-  if (opts.environment === "live") {
-    return { requested: true, active: false, blockedBy: "live-mode" };
-  }
-  return { requested: true, active: true, blockedBy: null };
+export function resolveUnverifiedForwardOverride(
+  flag: string | undefined,
+): boolean {
+  return flag === "true";
 }
 
 /** One-line summary of the bypass state, for logs, health checks and the UI. */
-export function describeOverride(o: UnverifiedForwardOverride): string {
-  if (o.active) {
+export function describeOverride(active: boolean): string {
+  if (active) {
     return (
       `${UNVERIFIED_FORWARD_ENV}=true — deliveries that fail signature ` +
       `verification ARE being forwarded to your app. Development only: unset ` +
       `it to restore the fail-closed default.`
-    );
-  }
-  if (o.blockedBy === "live-mode") {
-    return (
-      `${UNVERIFIED_FORWARD_ENV}=true was ignored: Studio is pointed at live ` +
-      `PayPal, where forged deliveries are never forwarded.`
     );
   }
   return "Deliveries that fail signature verification are not forwarded.";

@@ -30,7 +30,7 @@ export interface TokenExchange {
   /** When the exchange happened (ISO, UTC). */
   at: string;
   status: number;
-  /** Where it went: emulator | sandbox | live. */
+  /** Where it went: emulator | sandbox. */
   target: string;
   /** PayPal's app id for the credentials that were exchanged. */
   appId: string | null;

@@ -56,10 +56,6 @@ function StatusBanner({
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
       text: `An immutable change needs a revision before it can be applied to ${target} (a later phase).`,
     },
-    "unsupported-env": {
-      cls: "border-amber-900/60 bg-amber-950/30 text-amber-400",
-      text: "Live apply isn't enabled — browse and export the catalog below.",
-    },
     invalid: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
       text: "The catalog file has a problem.",
@@ -123,8 +119,6 @@ function ChangeRow({ change }: { change: Change }) {
 export default async function CatalogPage() {
   const view = await loadCatalogView();
   const isOffline = view.mode === "offline";
-  // Apply is available for offline and sandbox; live is not enabled.
-  const canManage = view.mode !== "live";
   const hasError = view.status === "invalid" || view.status === "error";
 
   // Group the normalized (per-currency) plans back by logical plan for display.
@@ -139,8 +133,8 @@ export default async function CatalogPage() {
     (c) => c.kind !== "noop",
   );
 
-  // Which live resources this catalog manages (matched by target id), so the
-  // real environment data can flag catalog-managed vs pre-existing rows.
+  // Which existing resources this catalog manages (matched by target id), so
+  // the real environment data can flag catalog-managed vs pre-existing rows.
   const managedPlanIds = new Set(
     (view.diff?.changes ?? [])
       .filter((c) => c.resource === "plan")
@@ -166,9 +160,7 @@ export default async function CatalogPage() {
             .
           </p>
         </div>
-        {canManage && !hasError && (
-          <CatalogApply status={view.status} mode={view.mode} />
-        )}
+        {!hasError && <CatalogApply status={view.status} mode={view.mode} />}
       </div>
 
       {/* The catalog on this page is NOT the file on disk — say so loudly.
@@ -284,7 +276,7 @@ export default async function CatalogPage() {
           </section>
 
           {/* Changes (diff) */}
-          {canManage && actionable.length > 0 && (
+          {actionable.length > 0 && (
             <section>
               <SectionLabel className="mb-3">Changes on apply</SectionLabel>
               <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800 bg-zinc-900">
@@ -295,11 +287,11 @@ export default async function CatalogPage() {
             </section>
           )}
 
-          {/* Live in the environment — the real data pulled back */}
-          {canManage && view.live && (
+          {/* What the environment currently has — the real data pulled back */}
+          {view.live && (
             <section>
               <div className="mb-3 flex items-baseline gap-2">
-                <SectionLabel>Live in {view.mode}</SectionLabel>
+                <SectionLabel>Currently in {view.mode}</SectionLabel>
                 <span className="text-xs text-zinc-400">
                   {view.live.products.length} product
                   {view.live.products.length === 1 ? "" : "s"} ·{" "}

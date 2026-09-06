@@ -35,7 +35,6 @@ import {
   ReferenceSection,
   REFERENCE_ID,
 } from "@/components/dashboard/test-lab/reference";
-import type { WriteGate } from "@/components/dashboard/test-lab/live-gate";
 import { SectionLabel } from "@/components/ui/section-label";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -53,8 +52,6 @@ interface Props {
    * label with nothing behind it.
    */
   target: TestLabTarget;
-  /** The server's STUDIO_ALLOW_LIVE answer. Also never re-derived here. */
-  liveWritesAllowed: boolean;
   /** Preselect this event type in the webhook simulator (?simulate= links). */
   initialEventType?: string;
   /**
@@ -78,7 +75,6 @@ export function SandboxClient({
   payments,
   subscribers,
   target,
-  liveWritesAllowed,
   initialEventType,
   reference,
   referenceSummary,
@@ -86,13 +82,6 @@ export function SandboxClient({
   // One console for the whole page: the last call, whichever section fired it.
   const [entry, setEntry] = useState<ConsoleEntry | null>(null);
   const [referenceOpen, setReferenceOpen] = useState(false);
-
-  // Read off the server's two answers, once, and handed to every section —
-  // so "can this be pressed" has one derivation on the page.
-  const gate: WriteGate = {
-    blocked: target === "live" && !liveWritesAllowed,
-    confirmLive: target === "live" && liveWritesAllowed,
-  };
 
   // DOM order — the rail highlights the topmost visible one.
   const nav: NavItem[] = [
@@ -133,12 +122,10 @@ export function SandboxClient({
             and again beside the console, so it is not repeated a third time. */}
         <SectionLabel as="p">API Tester</SectionLabel>
         <OrdersSection
-          gate={gate}
           report={(result) => setEntry({ from: "Orders", result })}
         />
         <SubscriptionsSection
           plans={plans}
-          gate={gate}
           report={(result) => setEntry({ from: "Subscriptions", result })}
         />
         <WebhookSection
@@ -147,7 +134,6 @@ export function SandboxClient({
           payments={payments}
           subscribers={subscribers}
           initialEventType={initialEventType}
-          gate={gate}
           report={(result) => setEntry({ from: "Webhook Simulator", result })}
         />
         {/* Journeys are emulator-only: they generate simulated history */}
@@ -163,7 +149,6 @@ export function SandboxClient({
             endpoints={endpoints}
             events={events}
             initialEventType={initialEventType}
-            gate={gate}
             report={(result) =>
               setEntry({ from: "Endpoint reachability", result })
             }

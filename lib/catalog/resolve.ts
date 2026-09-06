@@ -6,8 +6,7 @@
  *   const id = await planId("pro-monthly", "USD");
  *
  * Offline the id is a pure function of the key (no lockfile, survives resets).
- * Sandbox reads the PayPal-assigned id from paypal.catalog.lock.json. Live is
- * not enabled yet and throws a directed error rather than guessing.
+ * Sandbox reads the PayPal-assigned id from paypal.catalog.lock.json.
  *
  * Server-side: resolution consults the current mode (which reads Studio's
  * persisted data source), so call it from Server Components / Actions.
@@ -28,13 +27,6 @@ export async function planId(
   const key = `${planKey}@${currency}`;
 
   if (mode === "offline") return offlinePlanId(planKey, currency);
-
-  if (mode === "live") {
-    throw new Error(
-      `planId("${planKey}", "${currency}") is not available in live — live ` +
-        `apply is not enabled. Use offline or sandbox.`,
-    );
-  }
 
   // Sandbox: the id was captured by `catalog:apply -- sandbox`.
   const id = getPlanId(await readLockfile(), "sandbox", key);

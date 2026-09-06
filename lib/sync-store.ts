@@ -5,8 +5,8 @@
  * Pattern:
  *   - lib/paypal.ts checks these tables first, falls back to mock if empty
  *   - Sync Server Actions call replace* functions to populate
- *   - each environment (offline / sandbox / live) has its own file, so
- *     switching modes swaps files instead of wiping shared state
+ *   - each environment (offline / sandbox) has its own file, so switching
+ *     modes swaps files instead of wiping shared state
  */
 
 import "server-only";

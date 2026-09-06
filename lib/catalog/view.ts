@@ -24,13 +24,7 @@ import { catalogErrorMessage, summarizeDiff } from "@/lib/catalog/present";
 import { loadCatalogInput, type CatalogSource } from "@/lib/catalog/load";
 
 export type CatalogStatus =
-  | "in-sync"
-  | "drift"
-  | "blocked"
-  | "never-applied"
-  | "unsupported-env"
-  | "invalid"
-  | "error";
+  "in-sync" | "drift" | "blocked" | "never-applied" | "invalid" | "error";
 
 export interface CatalogView {
   mode: StudioMode;
@@ -78,12 +72,6 @@ export async function loadCatalogView(): Promise<CatalogView> {
       status: "invalid",
       error: catalogErrorMessage(err).message,
     };
-  }
-
-  // Apply targets offline and sandbox; live is not enabled, so the page still
-  // browses the catalog and shows its code, with a note.
-  if (mode === "live") {
-    return { ...base, status: "unsupported-env", normalized };
   }
 
   // Reading sandbox state hits the real API — a network/credential failure

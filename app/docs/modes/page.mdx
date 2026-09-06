@@ -1,24 +1,22 @@
 # Modes
 
-Studio runs in one of three modes, and the whole UI is honest about which one you're in — the environment badge, sync chip, and per-page banners always agree.
+Studio runs in one of two modes, and the whole UI is honest about which one you're in — the environment badge, sync chip, and per-page banners always agree.
 
 | Mode                 | When                                                                | What it means                                                                                                |
 | -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | **Offline** (violet) | No credentials, `PAYPAL_ENVIRONMENT=offline`, or sample data loaded | The emulator serves everything; sample data fills every page; no PayPal account and no calls to PayPal, ever |
 | **Sandbox** (green)  | Credentials set, `PAYPAL_ENVIRONMENT=sandbox` (the default)         | Real API calls against PayPal's sandbox — simulated money                                                    |
-| **Live** (red)       | Credentials set, `PAYPAL_ENVIRONMENT=live`                          | Real money moves. Live is always styled as the dangerous mode — never reassuring green                       |
 
 ## What leaves your machine
 
 Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service behind it: no Studio account, no backend, no telemetry. What talks to the outside world is decided entirely by the mode you are in, and by whether you started a tunnel or poll mode.
 
-| Where you are                | Talks to                                   | What crosses the wire                                                                                                           |
-| ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Offline**                  | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
-| **Sandbox**                  | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token — like any integration                      |
-| **Live**                     | PayPal (`api-m.paypal.com`)                | The same, against your real account. Writes additionally require `STUDIO_ALLOW_LIVE=true`                                       |
-| **Tunnel** (sandbox/live)    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
-| **Poll mode** (sandbox/live) | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s) — outbound only, no public URL                   |
+| Where you are | Talks to                                   | What crosses the wire                                                                                                           |
+| ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Offline**   | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
+| **Sandbox**   | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token — like any integration                      |
+| **Tunnel**    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
+| **Poll mode** | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s) — outbound only, no public URL                   |
 
 And in **every** mode:
 
@@ -34,7 +32,7 @@ The threat model behind these statements is [SECURITY.md](https://github.com/edd
 # .env.local in Studio
 PAYPAL_CLIENT_ID=your_client_id        # leave blank to stay offline
 PAYPAL_CLIENT_SECRET=your_client_secret
-PAYPAL_ENVIRONMENT=sandbox             # offline | sandbox | live
+PAYPAL_ENVIRONMENT=sandbox             # offline | sandbox
 
 # Where Studio forwards received webhook events (your app's handler)
 STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
@@ -44,7 +42,7 @@ Get credentials at [developer.paypal.com/dashboard](https://developer.paypal.com
 
 ## One database file per environment
 
-Each mode keeps its own SQLite file in the data dir — `offline.db`, `sandbox.db`, and `live.db`. Switching modes just **switches files**, so it never destroys anything:
+Each mode keeps its own SQLite file in the data dir — `offline.db` and `sandbox.db`. Switching modes just **switches files**, so it never destroys anything:
 
 - **Offline → Sandbox** points Studio at `sandbox.db` and shows your last-synced sandbox state immediately (subscribers included). It does **not** re-sync — click **Sync** when you want to refresh it. The one exception is the **first ever** switch: when sandbox has never synced, the toggle reads **Switch & sync** and runs your first sync as part of the switch, so you land on your data instead of empty pages (and if that sync fails, you stay switched with the error shown).
 - **Sandbox → Offline** points Studio at `offline.db`, seeding the sample dataset only if that file is empty.
@@ -53,7 +51,7 @@ This matters most for **subscribers**: PayPal has no list-subscribers API, so th
 
 Because switching is non-destructive, the environment toggle is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings — it clears only the file for the mode you're currently in.
 
-Webhook deliveries are filed by what they **are**, not by what's on screen: a real delivery arriving through the tunnel is written to `sandbox.db` (or `live.db`) even if the UI happens to be in offline mode, so it's never misfiled.
+Webhook deliveries are filed by what they **are**, not by what's on screen: a real delivery arriving through the tunnel is written to `sandbox.db` even if the UI happens to be in offline mode, so it's never misfiled.
 
 What's shared across environments lives outside the database, in `.studio/state.json`: the active mode flag, shared settings such as the sync window, and the credential profiles added in Settings — client id and secret in plain text, which is why the file is written with mode 0600 and gitignored.
 
@@ -63,15 +61,12 @@ What's shared across environments lives outside the database, in `.studio/state.
 
 The **Test Lab** (`/dashboard/sandbox`) is the one page whose every control makes a call, so it names its target twice — in a card above the forms and on the chip beside the shared response console:
 
-| Target               | When                                          | What it means                                                                                                                                                     |
-| -------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Offline Emulator** | Studio resolved offline                       | Calls hit Studio's own emulator at `STUDIO_MOCK_URL` — no account                                                                                                 |
-| **PayPal Sandbox**   | `PAYPAL_ENVIRONMENT=sandbox` with credentials | Real calls against PayPal's sandbox — simulated money                                                                                                             |
-| **PayPal Live**      | `PAYPAL_ENVIRONMENT=live`                     | Your real account. Named as live even when a missing credential has parked Studio offline — a live-configured process is one pasted secret away from moving money |
+| Target               | When                                          | What it means                                                     |
+| -------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
+| **Offline Emulator** | Studio resolved offline                       | Calls hit Studio's own emulator at `STUDIO_MOCK_URL` — no account |
+| **PayPal Sandbox**   | `PAYPAL_ENVIRONMENT=sandbox` with credentials | Real calls against PayPal's sandbox — simulated money             |
 
-The tools follow the target rather than the page: magic amounts, the `PayPal-Request-Id` idempotency card and the scripted [journeys](/docs/journeys) render only for the emulator, PayPal's test cards and rejection triggers only on sandbox, and a live target gets neither.
-
-On a live target **every mutation control is disabled** unless the server-side `STUDIO_ALLOW_LIVE=true` opt-in is set — the same variable the live-mutation gate enforces on the request itself. The page reads the server's answer as a prop; nothing in the browser can grant it. With the opt-in set the controls unlock, and each money-moving one first names the exact resource and amount it is about to act on ("Capture order `5O190127TN364715T` on your live PayPal account?") and waits to be confirmed.
+The tools follow the target rather than the page: magic amounts, the `PayPal-Request-Id` idempotency card and the scripted [journeys](/docs/journeys) render only for the emulator, and PayPal's test cards and rejection triggers only on sandbox.
 
 ## Sample data implies offline
 
@@ -92,7 +87,7 @@ The Payments page lists two genuinely different PayPal objects, and Studio keeps
 | PayPal id           | Studio's `ORD-…` (the emulator mints it)                        | PayPal's `transaction_id` (not necessarily a capture id, and not unique)                                 |
 | Studio row key      | The same `ORD-…` — an Orders v2 id already identifies one thing | Derived from the immutable reporting fields: transaction id, event code, initiation date, reference pair |
 | `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`, and it gates the lifecycle | **None.** The reporting API does not report one                                                          |
-| Where it comes from | The offline emulator, as you build against it                   | A sync against your sandbox or live account (sample rows stand in offline)                               |
+| Where it comes from | The offline emulator, as you build against it                   | A sync against your sandbox account (sample rows stand in offline)                                       |
 
 Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. Studio stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data — the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all: its `transaction_id` is not guaranteed to identify a capture, so Studio never calls order or capture endpoints with one, and the server actions refuse it even when invoked directly.
 

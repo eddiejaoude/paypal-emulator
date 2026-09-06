@@ -17,7 +17,7 @@ test.describe("Connect wizard", () => {
 
     // Offline is what this server is, and the wizard must say so rather than
     // implying an account is already wired up.
-    await expect(page.getByText("Offline · emulator live")).toBeVisible();
+    await expect(page.getByText("Offline · emulator running")).toBeVisible();
 
     const tabs = page.getByRole("tablist", { name: "Connect steps" });
     const steps: Array<[string, string]> = [
@@ -116,10 +116,9 @@ test.describe("Sandbox Accounts page", () => {
       page.locator('a[href*="developer.paypal.com"]').first(),
     ).toBeVisible();
 
-    // Offline is not live, so the live-mode warning must not be here.
-    await expect(page.getByText(/accounts only exist in sandbox/i)).toHaveCount(
-      0,
-    );
+    // This server has no credentials, so the page has to say Studio cannot
+    // act as the sandbox app the accounts belong to.
+    await expect(page.getByText("No sandbox credentials")).toBeVisible();
   });
 
   test("the sidebar link reaches the page from the dashboard", async ({
@@ -127,7 +126,7 @@ test.describe("Sandbox Accounts page", () => {
   }) => {
     // accounts/loading.tsx is deliberately NOT asserted here: its comment
     // says it covers "a live PayPal API call server-side", but the page has
-    // no async work left (it only reads getEnvironment(), synchronously), so
+    // no async work left (it only reads hasCredentials(), synchronously), so
     // the skeleton has no reachable trigger — slowing the navigation down
     // delays the document rather than showing it. Flagged in the PR rather
     // than covered by a test that would pass without rendering it.

@@ -27,7 +27,6 @@ const env = vi.hoisted(() => ({
 
 vi.mock("@/lib/env", () => ({
   getApiBase: async () => env.API_BASE,
-  assertLiveMutationAllowed: async () => undefined,
   isOffline: async () => false,
   getApprovalReturnUrls: () => ({
     returnUrl: "http://localhost:2999/approve",

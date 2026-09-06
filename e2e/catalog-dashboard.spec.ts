@@ -75,14 +75,14 @@ test.describe("Catalog dashboard", () => {
     await ensureApplied(page);
   });
 
-  test("shows the real environment data (Live in offline) as first-class", async ({
+  test("shows the real environment data (Currently in offline) as first-class", async ({
     page,
   }) => {
     await page.goto("/dashboard/catalog");
     await ensureApplied(page);
 
-    // The live section pulls back what's actually in the emulator.
-    await expect(page.getByText(/Live in offline/)).toBeVisible();
+    // The section that pulls back what's actually in the emulator.
+    await expect(page.getByText(/Currently in offline/)).toBeVisible();
     // The applied plan id and product show up as real data.
     await expect(page.getByText(MONTHLY_USD).first()).toBeVisible();
     await expect(page.getByText("STUDIO_PRO").first()).toBeVisible();

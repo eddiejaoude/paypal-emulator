@@ -12,15 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import type { WebhookEndpoint } from "@/types";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
-import { MUTATIONS_BLOCKED_REASON } from "@/lib/test-lab";
 import { sandboxSimulateWebhook } from "@/app/actions/sandbox";
 import { Label, SandboxSection } from "@/components/dashboard/test-lab/section";
-import {
-  ConfirmPrompt,
-  LockedNotice,
-  useLiveConfirm,
-  type WriteGate,
-} from "@/components/dashboard/test-lab/live-gate";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 
 /**
@@ -35,21 +28,17 @@ export function EndpointPingSection({
   events,
   initialEventType,
   report,
-  gate,
 }: {
   endpoints: WebhookEndpoint[];
   events: readonly SimulatableEvent[];
   initialEventType?: string;
   report: Report;
-  gate: WriteGate;
 }) {
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
   );
   const [endpointId, setEndpointId] = useState(endpoints[0]?.id ?? "");
   const [pingPending, startPing] = useTransition();
-
-  const confirm = useLiveConfirm(gate.confirmLive);
 
   // Same reconciliation as the plan select: `endpoints[0]` seeds this once, so
   // deleting or re-registering an endpoint left the form holding an id PayPal
@@ -65,14 +54,9 @@ export function EndpointPingSection({
 
   function handlePing(e: React.FormEvent) {
     e.preventDefault();
-    const endpoint = endpoints.find((ep) => ep.id === endpointId);
-    confirm.request(
-      `Ask live PayPal to deliver a simulated ${eventType} to ${endpoint?.url ?? endpointId}?`,
-      () =>
-        startPing(async () => {
-          report(await sandboxSimulateWebhook(endpointId, eventType));
-        }),
-    );
+    startPing(async () => {
+      report(await sandboxSimulateWebhook(endpointId, eventType));
+    });
   }
 
   return (
@@ -114,9 +98,8 @@ export function EndpointPingSection({
           <Button
             type="submit"
             size="lg"
-            disabled={pingPending || gate.blocked}
-            title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
-            className={`font-medium ${gate.blocked ? "disabled:cursor-not-allowed" : ""}`}
+            disabled={pingPending}
+            className="font-medium"
           >
             {pingPending && (
               <svg
@@ -146,10 +129,6 @@ export function EndpointPingSection({
           </Button>
         </div>
       </form>
-      {gate.blocked && <LockedNotice />}
-      {confirm.pending && (
-        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
-      )}
     </SandboxSection>
   );
 }

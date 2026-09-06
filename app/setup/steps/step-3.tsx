@@ -91,11 +91,9 @@ function CredentialProbe({ clientId }: { clientId: string }) {
 export function Step3({
   clientId,
   clientSecret,
-  environment,
 }: {
   clientId: string;
   clientSecret: string;
-  environment: string;
 }) {
   // Trimmed: a pasted credential often carries a trailing newline, and
   // `PAYPAL_CLIENT_ID=AaBb… ` would ship that whitespace into .env.local —
@@ -104,7 +102,7 @@ export function Step3({
   const envContent = [
     `PAYPAL_CLIENT_ID=${clientId.trim() || "YOUR_CLIENT_ID"}`,
     `PAYPAL_CLIENT_SECRET=${clientSecret.trim() || "YOUR_CLIENT_SECRET"}`,
-    `PAYPAL_ENVIRONMENT=${environment}`,
+    "PAYPAL_ENVIRONMENT=sandbox",
   ].join("\n");
 
   const { state, copy } = useCopied(envContent);

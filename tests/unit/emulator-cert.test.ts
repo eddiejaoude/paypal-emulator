@@ -294,7 +294,7 @@ describe("isEmulatorCertUrl", () => {
     ).toBe(false);
     expect(
       signature.isEmulatorCertUrl(
-        "https://api-m.paypal.com/v1/notifications/certs/CERT-360caa42",
+        "https://api-m.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
       ),
     ).toBe(false);
     // A loopback URL that is not the cert route, and junk.

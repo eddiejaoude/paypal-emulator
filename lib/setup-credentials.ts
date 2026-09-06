@@ -70,7 +70,7 @@ export function clientIdFingerprint(id: string): string | null {
   return `${credential.length}:${credential.slice(0, 6)}:${credential.slice(-4)}`;
 }
 
-/** What the setup wizard's live probe should report. */
+/** What the setup wizard's credential probe should report. */
 export type ProbeVerdict = "detected" | "missing" | "mismatch";
 
 /**

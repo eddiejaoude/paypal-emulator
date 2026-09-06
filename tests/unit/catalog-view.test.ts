@@ -1,13 +1,11 @@
 /**
  * The Catalog page's data loader (#183): lib/catalog/view.ts turns "what does
- * this environment look like?" into one of seven statuses.
+ * this environment look like?" into one of six statuses.
  *
- * Three of the seven had no coverage at all, and each is the branch that keeps
+ * Two of the six had no coverage at all, and each is the branch that keeps
  * the page from crashing rather than the one that renders it:
  *   • `invalid` — paypal.catalog.ts is unusable, so there is no normalized
  *     catalog to diff. Reaching it in e2e needs a deliberately broken file.
- *   • `unsupported-env` — live mode, where apply is not enabled. No catalog
- *     spec runs against `live-refused`.
  *   • `error` — sandbox state could not be read (network, credentials).
  *     Errors in the catalog surface as DATA, not as a thrown render.
  *
@@ -22,7 +20,7 @@ import type { CatalogInput } from "@/lib/catalog/schema";
 import type { StudioMode } from "@/lib/env";
 import type * as EnvModule from "@/lib/env";
 import type * as SchemaModule from "@/lib/catalog/schema";
-import { CatalogEnvError, CatalogError } from "@/lib/catalog/errors";
+import { CatalogError } from "@/lib/catalog/errors";
 import { catalogToCode } from "@/lib/catalog/codegen";
 import { loadCatalogView } from "@/lib/catalog/view";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -197,29 +195,6 @@ describe("a catalog that cannot be normalized", () => {
   });
 });
 
-describe("live mode", () => {
-  it("browses the catalog instead of diffing it", async () => {
-    h.mode = "live";
-
-    const view = await loadCatalogView();
-
-    expect(view.status).toBe("unsupported-env");
-    expect(view.mode).toBe("live");
-    // The catalog and its normalization are still shown — only apply is off.
-    expect(view.normalized?.plans).toHaveLength(1);
-    expect(view.diff).toBeUndefined();
-    expect(view.live).toBeUndefined();
-  });
-
-  it("never reaches for the environment's state", async () => {
-    // planCatalog would refuse live anyway; not calling it means the page
-    // never spends a PayPal round trip to be told so.
-    h.mode = "live";
-    await loadCatalogView();
-    expect(h.planCalls.n).toBe(0);
-  });
-});
-
 describe("an environment that cannot be read", () => {
   it("surfaces the failure as data rather than crashing the page", async () => {
     h.planError = new Error("PayPal returned 500");
@@ -233,11 +208,14 @@ describe("an environment that cannot be read", () => {
     expect(view.diff).toBeUndefined();
   });
 
-  it("reports a refused environment with the refusal's own wording", async () => {
-    h.planError = new CatalogEnvError("live");
+  it("reports a catalog-authoring failure with its own wording", async () => {
+    // catalogErrorMessage classifies by class, so the case that matters is a
+    // CatalogError raised while reading the environment rather than while
+    // normalizing the file.
+    h.planError = new CatalogError("pro-monthly is absent from the lockfile.");
     const view = await loadCatalogView();
     expect(view.status).toBe("error");
-    expect(view.error).toContain("live apply is not enabled");
+    expect(view.error).toBe("pro-monthly is absent from the lockfile.");
   });
 
   it("reports a thrown non-error as its string form", async () => {

@@ -5,16 +5,13 @@ import {
   listSubscribers,
 } from "@/lib/paypal";
 import {
-  getEnvironment,
   hasCredentials,
   getForwardUrl,
   isOffline,
   getMockPublicUrl,
-  liveWritesEnabled,
 } from "@/lib/env";
 import { TRACKED_EVENTS } from "@/lib/coverage";
 import {
-  MUTATIONS_BLOCKED_REASON,
   resolveTestLabMode,
   TEST_LAB_TARGET_LABELS,
   type TestLabTarget,
@@ -124,12 +121,8 @@ const rejectionTriggers = [
  * contract offline, PayPal's card-testing tables on real sandbox. Rendered on
  * the server and handed to the client, which keeps them behind the collapsed
  * Reference row so 700px of documentation cannot bury the forms.
- *
- * Never rendered for a live target: magic amounts are the emulator's own
- * mechanism, and PayPal's test cards are declined by production. Guidance for
- * a mode you are not in is guidance that gets pasted into the wrong window.
  */
-function SandboxReference({ target }: { target: "emulator" | "sandbox" }) {
+function SandboxReference({ target }: { target: TestLabTarget }) {
   return target === "emulator" ? (
     <section>
       <SectionLabel className="mb-3">
@@ -317,12 +310,6 @@ const TARGET_TONE: Record<
     title: "text-amber-300",
     detail: "text-amber-500",
   },
-  live: {
-    box: "border-red-900/60 bg-red-950/30",
-    dot: "bg-red-400",
-    title: "text-red-300",
-    detail: "text-red-400",
-  },
 };
 
 /**
@@ -333,18 +320,9 @@ const TARGET_TONE: Record<
  */
 function TargetIndicator({
   target,
-  liveWritesAllowed,
-  parkedOffline,
   mockUrl,
 }: {
   target: TestLabTarget;
-  liveWritesAllowed: boolean;
-  /**
-   * Live is configured but a missing credential has parked Studio on the
-   * emulator. The card has to say so, or it contradicts the dashboard's own
-   * offline strip a hundred pixels above it.
-   */
-  parkedOffline: boolean;
   mockUrl: string;
 }) {
   const tone = TARGET_TONE[target];
@@ -376,31 +354,10 @@ function TargetIndicator({
               </Link>
               .
             </>
-          ) : target === "sandbox" ? (
+          ) : (
             <>
               Calls go to PayPal&apos;s sandbox API with your sandbox
               credentials. Transactions are simulated — no real money moves.
-            </>
-          ) : liveWritesAllowed ? (
-            <>
-              <code className="font-mono text-red-300">
-                STUDIO_ALLOW_LIVE=true
-              </code>{" "}
-              is set, so every action below writes to your real PayPal account
-              and moves real money. Money-moving controls name the exact
-              resource and amount and ask you to confirm first.
-            </>
-          ) : (
-            <>
-              {MUTATIONS_BLOCKED_REASON}{" "}
-              {parkedOffline
-                ? "Studio has no credentials either, so it is parked on the emulator and reads come from sample data — but nothing here may write while the environment says live."
-                : "Reads still work."}{" "}
-              Set{" "}
-              <code className="font-mono text-red-300">
-                PAYPAL_ENVIRONMENT=sandbox
-              </code>{" "}
-              in your .env for a lab you can actually press buttons in.
             </>
           )}
         </p>
@@ -420,17 +377,11 @@ export default async function SandboxPage({
   const initialEventType = SIMULATABLE_EVENTS.some((e) => e.value === simulate)
     ? simulate
     : undefined;
-  const env = getEnvironment();
   const hasCredits = hasCredentials();
   const offline = await isOffline();
-  // Where the forms point, and whether they may write there. Resolved HERE,
-  // on the server, from the process environment: the client is handed the
-  // answer and never recomputes it (lib/test-lab.ts).
-  const { target, liveWritesAllowed } = resolveTestLabMode({
-    environment: env,
-    offline,
-    allowLive: liveWritesEnabled(),
-  });
+  // Where the forms point. Resolved HERE, on the server: the client is handed
+  // the answer and never recomputes it (lib/test-lab.ts).
+  const { target } = resolveTestLabMode({ offline });
   const mockUrl = getMockPublicUrl();
   const forwardUrl = getForwardUrl();
 
@@ -443,10 +394,7 @@ export default async function SandboxPage({
 
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
 
-  // Magic amounts belong to the emulator and PayPal's test cards to sandbox;
-  // a live target gets neither, so it has no Reference row at all.
-  const reference =
-    target === "live" ? undefined : <SandboxReference target={target} />;
+  const reference = <SandboxReference target={target} />;
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
@@ -455,8 +403,8 @@ export default async function SandboxPage({
         <h1 className="text-xl font-semibold text-zinc-50">Test Lab</h1>
         <p className="mt-1 text-sm text-zinc-400">
           Fire API calls and simulate webhook events without leaving Studio —
-          against the offline emulator, PayPal&apos;s sandbox, or your live
-          account. Sandbox buyer and business logins live on the{" "}
+          against the offline emulator or PayPal&apos;s sandbox. Sandbox buyer
+          and business logins live on the{" "}
           <Link
             href="/dashboard/accounts"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
@@ -468,12 +416,7 @@ export default async function SandboxPage({
       </div>
 
       {/* Where the calls land — before any control that makes one. */}
-      <TargetIndicator
-        target={target}
-        liveWritesAllowed={liveWritesAllowed}
-        parkedOffline={offline}
-        mockUrl={mockUrl}
-      />
+      <TargetIndicator target={target} mockUrl={mockUrl} />
 
       {/* No credentials warning */}
       {!offline && !hasCredits && (
@@ -507,7 +450,6 @@ export default async function SandboxPage({
           payments={payments}
           subscribers={subscribers}
           target={target}
-          liveWritesAllowed={liveWritesAllowed}
           initialEventType={initialEventType}
           reference={reference}
           referenceSummary={

@@ -15,7 +15,7 @@
 
 export { planId, productId } from "@/lib/catalog/resolve";
 export { defineCatalog, type CatalogInput } from "@/lib/catalog/schema";
-export { CatalogError, CatalogEnvError } from "@/lib/catalog/errors";
+export { CatalogError } from "@/lib/catalog/errors";
 export {
   summarizeDiff,
   catalogErrorMessage,

@@ -117,8 +117,8 @@ export async function getWebhookEventDetail(
  * Delete a webhook endpoint from PayPal and remove it from the local cache.
  *
  * Guards:
- *  - Refuses to delete the currently-active tunnel webhook (would break live
- *    event delivery until the tunnel is restarted).
+ *  - Refuses to delete the currently-active tunnel webhook (would break
+ *    inbound event delivery until the tunnel is restarted).
  *  - Swallows 404 from PayPal (endpoint already gone — still cleans up SQLite).
  */
 export async function deleteWebhookEndpoint(

@@ -10,10 +10,7 @@
 import React, { useCallback, useState } from "react";
 import type { WebhookEventSummary, WebhookEndpoint } from "@/types";
 import type { DeleteWebhookResult } from "@/app/actions/webhook";
-import {
-  ForwardStatus,
-  type ForwardPolicyState,
-} from "@/components/dashboard/webhooks/forward-status";
+import { ForwardStatus } from "@/components/dashboard/webhooks/forward-status";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
 import { EndpointsSection } from "@/components/dashboard/webhooks/endpoints";
 import { EventFeed } from "@/components/dashboard/webhooks/event-feed";
@@ -126,7 +123,8 @@ interface Props {
      */
     seededSamples: number;
   };
-  forwardPolicy: ForwardPolicyState;
+  /** Resolved STUDIO_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
+  overrideActive: boolean;
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
   /** Event to preselect in the drawer (from ?event= deep links). */
@@ -142,7 +140,7 @@ export function WebhooksClient({
   endpoints,
   trackedEventTypes,
   stats,
-  forwardPolicy,
+  overrideActive,
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
@@ -180,7 +178,7 @@ export function WebhooksClient({
 
         <ForwardStatus
           heldForVerification={heldForVerification}
-          forwardPolicy={forwardPolicy}
+          overrideActive={overrideActive}
         />
 
         <CoverageStrip
@@ -219,7 +217,7 @@ export function WebhooksClient({
         <EventDrawer
           eventId={selectedId}
           onClose={closeDrawer}
-          overrideActive={forwardPolicy.overrideActive}
+          overrideActive={overrideActive}
         />
       )}
     </>

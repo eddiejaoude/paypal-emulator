@@ -8,7 +8,7 @@ import { useTimeout } from "@/lib/use-timeout";
 interface Props {
   eventCount: number;
   /** The environment whose database file the reset wipes. */
-  mode: "offline" | "sandbox" | "live";
+  mode: "offline" | "sandbox";
 }
 
 type State = "idle" | "confirming" | "loading" | "done";

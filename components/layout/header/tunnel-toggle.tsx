@@ -66,8 +66,8 @@ export function TunnelToggle({
   const [syncPhase, setSyncPhase] = useState<
     "idle" | "connecting" | "syncing" | "stopping"
   >("idle");
-  // The relay can start fine while the follow-up auto-sync fails (e.g. the
-  // live-escalation refusal, expired credentials). Surface that instead of
+  // The relay can start fine while the follow-up auto-sync fails (expired
+  // credentials, a PayPal outage). Surface that instead of
   // silently showing sample data as freshly synced.
   const [syncError, setSyncError] = useState<string | null>(null);
 

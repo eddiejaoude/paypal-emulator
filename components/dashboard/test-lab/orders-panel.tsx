@@ -10,7 +10,6 @@ import React, { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { MUTATIONS_BLOCKED_REASON } from "@/lib/test-lab";
 import {
   sandboxCreateOrder,
   sandboxCaptureOrder,
@@ -24,23 +23,11 @@ import {
   SubmitButton,
   SandboxSection,
 } from "@/components/dashboard/test-lab/section";
-import {
-  ConfirmPrompt,
-  LockedNotice,
-  useLiveConfirm,
-  type WriteGate,
-} from "@/components/dashboard/test-lab/live-gate";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
 import { SectionLabel } from "@/components/ui/section-label";
 
-export function OrdersSection({
-  report,
-  gate,
-}: {
-  report: Report;
-  gate: WriteGate;
-}) {
+export function OrdersSection({ report }: { report: Report }) {
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
   const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
     null,
@@ -61,71 +48,51 @@ export function OrdersSection({
   const [capturePending, startCapture] = useTransition();
   const [authPending, startAuth] = useTransition();
 
-  const confirm = useLiveConfirm(gate.confirmLive);
-
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    confirm.request(
-      `Create a real ${currency} ${amount} order (intent ${intent}) on your live PayPal account?`,
-      () =>
-        startCreate(async () => {
-          const res = await sandboxCreateOrder(amount, currency, intent);
-          setCreateResult(res);
-          report(res);
-          // Auto-fill the order ID for the next step
-          if (res.success && res.meta?.orderId) {
-            setCaptureOrderId(res.meta.orderId);
-            setCreatedIntent(intent);
-            setAuthorizationId("");
-            setCaptureResult(null);
-          }
-        }),
-    );
+    startCreate(async () => {
+      const res = await sandboxCreateOrder(amount, currency, intent);
+      setCreateResult(res);
+      report(res);
+      // Auto-fill the order ID for the next step
+      if (res.success && res.meta?.orderId) {
+        setCaptureOrderId(res.meta.orderId);
+        setCreatedIntent(intent);
+        setAuthorizationId("");
+        setCaptureResult(null);
+      }
+    });
   }
 
   function handleCapture(e: React.FormEvent) {
     e.preventDefault();
-    confirm.request(
-      `Capture order ${captureOrderId} on your live PayPal account? This charges the buyer for real.`,
-      () =>
-        startCapture(async () => {
-          const res = await sandboxCaptureOrder(captureOrderId);
-          setCaptureResult(res);
-          report(res);
-        }),
-    );
+    startCapture(async () => {
+      const res = await sandboxCaptureOrder(captureOrderId);
+      setCaptureResult(res);
+      report(res);
+    });
   }
 
   function handleAuthorize(e: React.FormEvent) {
     e.preventDefault();
-    confirm.request(
-      `Authorize order ${captureOrderId} on your live PayPal account? This reserves the buyer's funds for real.`,
-      () =>
-        startCapture(async () => {
-          const res = await sandboxAuthorizeOrder(captureOrderId);
-          setCaptureResult(res);
-          report(res);
-          if (res.success && res.meta?.authorizationId) {
-            setAuthorizationId(res.meta.authorizationId);
-          }
-        }),
-    );
+    startCapture(async () => {
+      const res = await sandboxAuthorizeOrder(captureOrderId);
+      setCaptureResult(res);
+      report(res);
+      if (res.success && res.meta?.authorizationId) {
+        setAuthorizationId(res.meta.authorizationId);
+      }
+    });
   }
 
   function runAuthorizationAction(action: "capture" | "void") {
-    confirm.request(
-      action === "capture"
-        ? `Capture authorization ${authorizationId} on your live PayPal account? This moves the reserved funds for real.`
-        : `Void authorization ${authorizationId} on your live PayPal account? This releases the reserved funds for real.`,
-      () =>
-        startAuth(async () => {
-          const res =
-            action === "capture"
-              ? await sandboxCaptureAuthorization(authorizationId)
-              : await sandboxVoidAuthorization(authorizationId);
-          report(res);
-        }),
-    );
+    startAuth(async () => {
+      const res =
+        action === "capture"
+          ? await sandboxCaptureAuthorization(authorizationId)
+          : await sandboxVoidAuthorization(authorizationId);
+      report(res);
+    });
   }
 
   return (
@@ -192,7 +159,6 @@ export function OrdersSection({
               pending={createPending}
               label="POST /v2/checkout/orders"
               pendingLabel="Creating order…"
-              locked={gate.blocked}
             />
             {createResult?.success &&
               createResult.meta?.approveUrl &&
@@ -253,7 +219,6 @@ export function OrdersSection({
             pendingLabel={
               createdIntent === "AUTHORIZE" ? "Authorizing…" : "Capturing…"
             }
-            locked={gate.blocked}
           />
         </form>
         {captureResult && !captureResult.success && (
@@ -290,8 +255,7 @@ export function OrdersSection({
                   variant="primary"
                   size="lg"
                   onClick={() => runAuthorizationAction("capture")}
-                  disabled={authPending || !authorizationId || gate.blocked}
-                  title={gate.blocked ? MUTATIONS_BLOCKED_REASON : undefined}
+                  disabled={authPending || !authorizationId}
                   className="font-medium"
                 >
                   {authPending ? "Working…" : "Capture authorization"}
@@ -299,12 +263,8 @@ export function OrdersSection({
                 <Button
                   size="lg"
                   onClick={() => runAuthorizationAction("void")}
-                  disabled={authPending || !authorizationId || gate.blocked}
-                  title={
-                    gate.blocked
-                      ? MUTATIONS_BLOCKED_REASON
-                      : "Release the reserved funds without charging"
-                  }
+                  disabled={authPending || !authorizationId}
+                  title="Release the reserved funds without charging"
                   className="font-medium"
                 >
                   Void authorization
@@ -318,10 +278,6 @@ export function OrdersSection({
             </div>
           </div>
         </>
-      )}
-      {gate.blocked && <LockedNotice />}
-      {confirm.pending && (
-        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
       )}
     </SandboxSection>
   );

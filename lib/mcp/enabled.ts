@@ -7,10 +7,8 @@ import { getConfig, setConfig } from "@/lib/state-store";
  *
  * Off by default and persisted in the shared state file, so the endpoint is
  * inert until the developer flips it on from the toolbar. The tools can drive
- * real sandbox state, so "opt-in" is the safe default — same spirit as the
- * live-mutation gate in lib/env.ts. (Live mutations stay blocked regardless:
- * assertLiveMutationAllowed still guards every write, and it can only be
- * relaxed with the STUDIO_ALLOW_LIVE env var, never from here.)
+ * real sandbox state — money moves in a sandbox account, subscriptions
+ * activate — so "opt-in" is the safe default.
  */
 const KEY = "mcp_enabled";
 

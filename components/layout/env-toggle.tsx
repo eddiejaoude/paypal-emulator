@@ -5,7 +5,7 @@ import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 
-type Mode = "offline" | "sandbox" | "live";
+type Mode = "offline" | "sandbox";
 
 interface Props {
   mode: Mode;
@@ -24,17 +24,14 @@ interface Props {
 const DOT: Record<Mode, string> = {
   offline: "bg-violet-400",
   sandbox: "bg-green-400",
-  live: "bg-red-400",
 };
 const TEXT: Record<Mode, string> = {
   offline: "text-violet-400",
   sandbox: "text-green-400",
-  live: "text-red-400",
 };
 const LABEL: Record<Mode, string> = {
   offline: "Offline",
   sandbox: "Sandbox",
-  live: "Live",
 };
 
 /**

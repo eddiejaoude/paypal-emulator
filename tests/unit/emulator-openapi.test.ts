@@ -1000,7 +1000,7 @@ describe("Webhooks v1", () => {
     expect(
       violations("POST", ["v1", "notifications", "verify-webhook-signature"], {
         auth_algo: "SHA256withRSA",
-        cert_url: "https://api-m.paypal.com/cert.pem",
+        cert_url: "https://api-m.sandbox.paypal.com/cert.pem",
         transmission_id: SAMPLE_EVENTS.captureCompleted,
         transmission_sig: "c2ln",
         transmission_time: "2026-05-01T09:00:00Z",

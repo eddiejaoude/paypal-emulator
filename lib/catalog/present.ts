@@ -21,7 +21,7 @@ import {
   type Change,
   type LivePlan,
 } from "@/lib/catalog/diff";
-import { CatalogError, CatalogEnvError } from "@/lib/catalog/errors";
+import { CatalogError } from "@/lib/catalog/errors";
 
 /**
  * What Apply reconciles, in words. Offline it's Studio's own emulator and
@@ -30,16 +30,12 @@ import { CatalogError, CatalogEnvError } from "@/lib/catalog/errors";
  * because "in sync" means nothing without naming what with.
  */
 export function catalogTargetLabel(mode: StudioMode): string {
-  if (mode === "offline") return "the offline emulator";
-  if (mode === "sandbox") return "your PayPal sandbox";
-  return "live PayPal";
+  return mode === "offline" ? "the offline emulator" : "your PayPal sandbox";
 }
 
 /** The Apply button's own label — short, and still names the target. */
 export function catalogApplyLabel(mode: StudioMode): string {
-  if (mode === "offline") return "Apply to offline emulator";
-  if (mode === "sandbox") return "Apply to sandbox";
-  return "Apply";
+  return mode === "offline" ? "Apply to offline emulator" : "Apply to sandbox";
 }
 
 /** The wire shape every catalog surface reports a diff as. */
@@ -81,20 +77,13 @@ export interface CatalogErrorMessage {
 /**
  * Classify anything thrown by the catalog engine.
  *
- * A problem in paypal.catalog.ts is the developer's to fix (400); an
- * unsupported environment is a refusal, not a fault (409); everything else —
- * a PayPal 4xx/5xx, a network failure — is a 500 carrying its own message.
+ * A problem in paypal.catalog.ts is the developer's to fix (400); everything
+ * else — a PayPal 4xx/5xx, a network failure — is a 500 carrying its own
+ * message.
  */
 export function catalogErrorMessage(err: unknown): CatalogErrorMessage {
   if (err instanceof CatalogError) {
     return { name: "CATALOG_INVALID", message: err.message, status: 400 };
-  }
-  if (err instanceof CatalogEnvError) {
-    return {
-      name: "CATALOG_ENV_UNSUPPORTED",
-      message: err.message,
-      status: 409,
-    };
   }
   return {
     name: "CATALOG_ERROR",

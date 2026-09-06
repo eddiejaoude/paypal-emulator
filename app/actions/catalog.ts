@@ -5,9 +5,6 @@
  * environment from the dashboard, and Save edits back to paypal.catalog.ts.
  * Apply is the same engine the CLI uses (lib/catalog/apply), so the button and
  * `npm run catalog:apply` do exactly the same thing.
- *
- * Apply targets offline and sandbox; applyCatalog throws for live and the
- * error is surfaced to the caller.
  */
 
 import { type ActionResult, refreshDashboard } from "@/app/actions/result";

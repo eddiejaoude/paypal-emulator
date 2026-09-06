@@ -44,9 +44,7 @@ vi.mock("@/lib/db", async (importOriginal) => ({
 vi.mock("@/lib/env", async (importOriginal) => ({
   ...(await importOriginal<typeof EnvModule>()),
   isOffline: async () => hoisted.offline,
-  getEnvironment: () => "sandbox",
   getApiBase: async () => "https://api-m.sandbox.paypal.com",
-  assertLiveMutationAllowed: async () => undefined,
 }));
 
 /** Position of `target` in the api_logs INSERT (lib/api-log-store). */

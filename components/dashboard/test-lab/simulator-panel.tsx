@@ -24,12 +24,6 @@ import {
   SubmitButton,
   SandboxSection,
 } from "@/components/dashboard/test-lab/section";
-import {
-  ConfirmPrompt,
-  LockedNotice,
-  useLiveConfirm,
-  type WriteGate,
-} from "@/components/dashboard/test-lab/live-gate";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
@@ -112,18 +106,6 @@ const DELIVERY_HINTS: Record<DeliveryMode, string> = {
     "Fires in the background after the delay, so your handler sees it long after the API call that caused it returned.",
 };
 
-/** How the confirmation prompt describes a delivery that is not normal. */
-function deliveryNote(delivery: MockDelivery): string {
-  if (delivery.mode === "duplicate") return " TWICE (the same event id)";
-  if (delivery.mode === "out-of-order") {
-    return ` and ${delivery.secondEventType}, in REVERSE order`;
-  }
-  if (delivery.mode === "delayed") {
-    return ` after a ${delivery.delaySeconds}s delay`;
-  }
-  return "";
-}
-
 // ─── Webhook simulator section ────────────────────────────────────────────────
 
 export function WebhookSection({
@@ -133,7 +115,6 @@ export function WebhookSection({
   subscribers,
   initialEventType,
   report,
-  gate,
 }: {
   events: readonly SimulatableEvent[];
   forwardUrl: string;
@@ -141,7 +122,6 @@ export function WebhookSection({
   subscribers: Subscriber[];
   initialEventType?: string;
   report: Report;
-  gate: WriteGate;
 }) {
   const [eventType, setEventType] = useState<string>(
     initialEventType ?? events[0]?.value ?? "",
@@ -174,8 +154,6 @@ export function WebhookSection({
     }
   }
 
-  const confirm = useLiveConfirm(gate.confirmLive);
-
   // ── Unhappy delivery ──────────────────────────────────────────────────────
   //
   // PayPal is at-least-once and unordered; Studio's simulator was neither, so
@@ -198,13 +176,9 @@ export function WebhookSection({
     const resource = resourceOptions.find(
       (o) => o.value === selectedResourceId,
     )?.data;
-    confirm.request(
-      `Deliver a fabricated ${eventType}${deliveryNote(delivery)} for ${resource?.id ?? "a mock resource"} to ${forwardUrl}, and move Studio's stored copy of it to match?`,
-      () =>
-        startMock(async () => {
-          report(await sandboxFireMockWebhook(eventType, resource, delivery));
-        }),
-    );
+    startMock(async () => {
+      report(await sandboxFireMockWebhook(eventType, resource, delivery));
+    });
   }
 
   return (
@@ -336,7 +310,6 @@ export function WebhookSection({
             pending={mockPending}
             label="Send mock event"
             pendingLabel="Sending…"
-            locked={gate.blocked}
           />
           {hasForward ? (
             <p className="mt-1.5 text-[11px] text-zinc-400">
@@ -351,19 +324,6 @@ export function WebhookSection({
           )}
         </div>
       </form>
-      {gate.blocked && (
-        <>
-          <LockedNotice />
-          <p className="text-[11px] text-zinc-400">
-            A simulated event also moves Studio&apos;s stored copy of the
-            resource it names — an invented capture on a real live payment — so
-            it is refused with the rest.
-          </p>
-        </>
-      )}
-      {confirm.pending && (
-        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
-      )}
     </SandboxSection>
   );
 }

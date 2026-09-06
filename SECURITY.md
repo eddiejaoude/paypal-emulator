@@ -19,13 +19,17 @@ machine, by mode" below. Understanding both helps you judge what matters:
   credentials. The `dev`/`start` scripts therefore bind to `127.0.0.1` —
   if you rebind to another interface, everyone on that network gets that
   access.
-- **Live mode is double-gated.** With `PAYPAL_ENVIRONMENT=live`, Studio still
-  refuses every write to the live PayPal API (orders, refunds, subscription
-  actions, webhook management — via the shared client and the recording
-  proxy) unless `STUDIO_ALLOW_LIVE=true` is also set in the server's
-  environment. A browser session can never grant this — only whoever runs
-  the process can. Reads (sync, health checks) work without it. Understand
-  that once both are set, Studio's actions move real money.
+- **Studio cannot be pointed at live PayPal.** There is no live mode to turn
+  on: `getApiBase()` resolves to the built-in emulator or to
+  `https://api-m.sandbox.paypal.com`, and its only override,
+  `STUDIO_PAYPAL_API_BASE`, is accepted for a loopback address alone.
+  Declaring live intent is treated as a configuration error rather than
+  quietly downgraded to sandbox: `PAYPAL_ENVIRONMENT=live`, or
+  `STUDIO_ALLOW_LIVE` set to any value at all (`false` included), refuses
+  startup with
+  `Refusing to start: PAYPAL_ENVIRONMENT=live is set. Studio never targets PayPal live: it runs against the PayPal sandbox or fully offline. Remove the variable and restart.`
+  A process that never resolves a live host cannot be talked into one by a
+  browser session, a tool call, or a pasted secret.
 - **The cloudflared binary is an opt-in, checksum-verified download.** Only
   `npm run tunnel:install` (or `CLOUDFLARED_AUTO_INSTALL=1 npm install`)
   installs one, and it writes nothing unless the download's SHA-256 matches
@@ -149,10 +153,10 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   loopback. The same bound `api_logs` has, for the same reason.
 - **The one bypass is development-only and loud.**
   `STUDIO_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
-  you can exercise your handler's own rejection path. Like `STUDIO_ALLOW_LIVE`
-  it is an environment variable — a browser session can never grant it — it is
-  **ignored outright in live mode**, every relayed reject is logged and
-  carries `x-studio-forward-override`, and while it is on the header chip, the
+  you can exercise your handler's own rejection path. It is an environment
+  variable — only whoever starts the process can set it, never a browser
+  session — every relayed reject is logged and carries
+  `x-studio-forward-override`, and while it is on the header chip, the
   Webhooks page and the health check all say so.
 - **Studio's local signing material is public by design, and never trusted
   off the internet.** Two schemes sign local deliveries, and neither is a
@@ -192,24 +196,22 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
 - **Local data lives in the data directory** — one SQLite file per
-  environment (`.studio/offline.db`, `.studio/sandbox.db`,
-  `.studio/live.db`). This is the case in every mode; there is no external
-  database and nothing is synced to a cloud. Treat the files like any other
-  local dev data — they can contain real sandbox or live transaction metadata
-  after a sync.
+  environment (`.studio/offline.db`, `.studio/sandbox.db`). This is the case
+  in every mode; there is no external database and nothing is synced to a
+  cloud. Treat the files like any other local dev data — after a sync they
+  hold your sandbox account's transaction metadata.
 
 ## What leaves your machine, by mode
 
 "Local" is a claim worth being precise about, because it is only
 unconditionally true of offline mode:
 
-| Where you are                | Talks to                                   | What crosses the wire                                                                                                           |
-| ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Offline**                  | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
-| **Sandbox**                  | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token                                             |
-| **Live**                     | PayPal (`api-m.paypal.com`)                | The same, against your real account, with writes gated on `STUDIO_ALLOW_LIVE`                                                   |
-| **Tunnel** (sandbox/live)    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
-| **Poll mode** (sandbox/live) | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` — outbound only, no public URL                                 |
+| Where you are | Talks to                                   | What crosses the wire                                                                                                           |
+| ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Offline**   | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
+| **Sandbox**   | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token                                             |
+| **Tunnel**    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
+| **Poll mode** | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` — outbound only, no public URL                                 |
 
 In every mode the database is local, credentials are read server-side only and
 sent nowhere but PayPal's API, and nothing is deployed. The same table is in
@@ -223,15 +225,15 @@ without them, no test can reach the case where PayPal answers `SUCCESS`,
 
 - `STUDIO_PAYPAL_API_BASE` points Studio's PayPal client at a local stand-in.
   It is accepted **only for a loopback address**, so it cannot redirect
-  credentialed calls to another host, and is **ignored in live mode**.
+  credentialed calls to another host.
 - `STUDIO_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
   verifies against, which normally only exists after a real tunnel
-  registration. It is **ignored in live mode**, and it only names an endpoint
-  id — every signature is still checked against whatever the API base answers.
+  registration. It only names an endpoint id — every signature is still
+  checked against whatever the API base answers.
 
-Like `STUDIO_ALLOW_LIVE`, both are environment variables: a browser session, or
-anything that reaches Studio's unauthenticated UI, can never set them. Neither
-skips verification; they only decide who is asked.
+Both are environment variables: a browser session, or anything that reaches
+Studio's unauthenticated UI, can never set them. Neither skips verification;
+they only decide who is asked.
 
 ## Reporting a vulnerability
 

@@ -12,14 +12,12 @@
  *     and replays the request once with a freshly-exchanged one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
  *     reused across retries, so a retried create can never double-create
- *   • the live-mode gate: mutations against api-m.paypal.com require the
- *     STUDIO_ALLOW_LIVE=true opt-in (see lib/env.ts)
  */
 
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { getApiBase, assertLiveMutationAllowed } from "@/lib/env";
+import { getApiBase } from "@/lib/env";
 import { sleep } from "@/lib/sleep";
 
 export type PayPalHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -138,15 +136,11 @@ const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 5_000;
 
 /**
- * Verification and auth never mutate account state, so they stay available in
- * live mode without the opt-in — blocking them would break reads entirely.
+ * The OAuth exchange. Named so the 401 re-authentication below can skip it:
+ * a 401 FROM the token endpoint means the credentials are wrong, and asking
+ * for another token with the same pair would only earn a second 401.
  */
 const TOKEN_PATH = "/v1/oauth2/token";
-
-export const LIVE_GATE_EXEMPT_PATHS = [
-  TOKEN_PATH,
-  "/v1/notifications/verify-webhook-signature",
-];
 
 /** The response's Retry-After in ms, when it carried a usable one. */
 function retryAfterMs(res: Response | null): number | null {
@@ -198,11 +192,8 @@ export async function paypalRequest<T = unknown>(
   const method = init.method ?? "GET";
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retries = init.retries ?? DEFAULT_RETRIES;
-
+  /** Path without its query string — matched against TOKEN_PATH below. */
   const bareTargetPath = path.split("?")[0] ?? path;
-  if (!LIVE_GATE_EXEMPT_PATHS.includes(bareTargetPath)) {
-    await assertLiveMutationAllowed(method);
-  }
 
   const headers: Record<string, string> = { ...init.headers };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;

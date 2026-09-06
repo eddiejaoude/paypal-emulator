@@ -44,7 +44,7 @@ let subscription: typeof SubscriptionActions;
 
 /**
  * Any network call means a guard failed. The trap catches the emulator
- * (127.0.0.1) as much as api-m.paypal.com — lib/paypal-api reaches both
+ * (127.0.0.1) as much as PayPal's sandbox host — lib/paypal-api reaches both
  * through fetch — so "nothing reached fetch" is the real assertion.
  */
 const fetchTrap = vi.fn(async () => {

@@ -139,7 +139,7 @@ export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 
 // Note: synthetic events (MOCK-RCV-* / WH-MOCK-*) no longer need a bulk purge.
 // With one database file per environment, offline artifacts live in offline.db
-// and never sit next to real sandbox/live data, so switching modes can't mix
+// and never sit next to real sandbox data, so switching modes can't mix
 // them. The factory reset in Settings (resetAllStudioData) still wipes an
 // environment wholesale; re-seeding only ever touches the samples.
 

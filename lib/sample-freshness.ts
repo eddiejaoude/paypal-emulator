@@ -45,7 +45,7 @@ import type { InValue } from "@libsql/client";
  *     the seeder wrote (see SAMPLE_ROW_MARKERS), so an emulator-created order,
  *     a real tunnel delivery or a request the developer's own app recorded is
  *     never touched. The offline gate in ensureOfflineSeed() is a second
- *     fence: nothing here can reach a synced sandbox or live database.
+ *     fence: nothing here can reach a synced sandbox database.
  *
  * The seeded deliveries are re-dated WHOLE — receipt time, forward-attempt
  * log, the `PayPal-Transmission-Time` header and every timestamp inside the

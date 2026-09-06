@@ -130,7 +130,7 @@ function NavRow({
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface SidebarProps {
-  environment?: "offline" | "sandbox" | "live";
+  environment?: "offline" | "sandbox";
   credSet?: number;
   credTotal?: number;
   activityItems?: ActivityItem[];

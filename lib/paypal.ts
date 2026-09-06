@@ -107,7 +107,6 @@ import {
 } from "@/lib/paypal-api";
 import {
   hasCredentials,
-  getEnvironment,
   hasForwardUrl,
   getForwardUrl,
   getMockBaseUrl,
@@ -1198,7 +1197,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
  * it could not authenticate.
  */
 async function forwardPolicyCheck(): Promise<HealthCheck> {
-  const override = getUnverifiedForwardOverride();
+  const overrideActive = getUnverifiedForwardOverride();
   const [blocked, held] = await Promise.all([
     countBlockedEvents().catch(() => 0),
     countPendingVerification().catch(() => 0),
@@ -1206,7 +1205,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
 
   // Held deliveries outrank everything else here: they are the state that
   // needs an operator, and PayPal is redelivering them meanwhile.
-  if (held > 0 && !override.active) {
+  if (held > 0 && !overrideActive) {
     return {
       id: "webhook-forward-policy",
       label: "Webhook deliveries awaiting verification",
@@ -1223,7 +1222,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
     };
   }
 
-  if (override.active) {
+  if (overrideActive) {
     return {
       id: "webhook-forward-policy",
       label: "Webhook forward policy — BYPASSED",
@@ -1231,21 +1230,9 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
         "By default Studio never forwards a delivery that fails signature " +
         "verification. An environment variable is currently lifting that.",
       status: "warn",
-      detail: describeOverride(override),
+      detail: describeOverride(overrideActive),
       fixUrl: "/docs/webhooks",
       fixLabel: "How the bypass works",
-    };
-  }
-
-  if (override.requested) {
-    return {
-      id: "webhook-forward-policy",
-      label: "Webhook forward policy (bypass refused)",
-      description:
-        "Deliveries that fail signature verification are stored but never " +
-        "forwarded to your app.",
-      status: "pass",
-      detail: describeOverride(override),
     };
   }
 
@@ -1294,7 +1281,6 @@ function forwardUrlCheck(): HealthCheck {
 export async function getHealthChecks(): Promise<HealthCheck[]> {
   const checks: HealthCheck[] = [];
   const credOk = hasCredentials();
-  const env = getEnvironment();
 
   if (await isOffline()) {
     // 1. Mode — why Studio is offline
@@ -1383,7 +1369,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are present in your environment.",
     status: credOk ? "pass" : "fail",
     detail: credOk
-      ? `Client ID detected · Environment: ${env}`
+      ? "Client ID detected · Environment: sandbox"
       : "Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to your .env file.",
     fixUrl: credOk ? undefined : "/dashboard/settings",
     fixLabel: credOk ? undefined : "Open Settings",
@@ -1392,19 +1378,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
   // 2. Environment
   checks.push({
     id: "environment",
-    label:
-      env === "sandbox"
-        ? "Sandbox environment active"
-        : "Live environment active",
+    label: "Sandbox environment active",
     description:
-      env === "sandbox"
-        ? "Confirms you are running against the sandbox API — safe for development."
-        : "You are running against the live PayPal API. Real money will be processed.",
-    status: env === "sandbox" ? "pass" : "warn",
-    detail:
-      env === "sandbox"
-        ? "PAYPAL_ENVIRONMENT=sandbox · Safe for development"
-        : "PAYPAL_ENVIRONMENT=live · Real transactions will be processed",
+      "Confirms you are running against the sandbox API — safe for development.",
+    status: "pass",
+    detail: "PayPal sandbox · Safe for development",
   });
 
   if (!credOk) return checks; // can't verify anything else without credentials

@@ -5,20 +5,14 @@
  * relays payloads it has already judged forged.
  */
 
-/** Resolved state of the fail-closed forward policy (see lib/webhook-policy). */
-export interface ForwardPolicyState {
-  overrideRequested: boolean;
-  overrideActive: boolean;
-  overrideBlockedBy: "live-mode" | null;
-}
-
 export function ForwardStatus({
   heldForVerification,
-  forwardPolicy,
+  overrideActive,
 }: {
   /** Deliveries Studio is holding until PayPal answers — not rejected. */
   heldForVerification: number;
-  forwardPolicy: ForwardPolicyState;
+  /** Resolved STUDIO_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
+  overrideActive: boolean;
 }) {
   return (
     <>
@@ -45,7 +39,7 @@ export function ForwardStatus({
 
       {/* The bypass is loud on purpose: while it is on, Studio relays
             payloads it has already judged forged. */}
-      {forwardPolicy.overrideActive && (
+      {overrideActive && (
         <div
           role="alert"
           data-testid="unverified-forward-banner"
@@ -60,21 +54,6 @@ export function ForwardStatus({
             <code className="mx-1 font-mono">x-studio-forward-override</code>
             so your handler can still refuse them. Unset the variable and
             restart Studio to restore the fail-closed default.
-          </p>
-        </div>
-      )}
-      {forwardPolicy.overrideRequested && !forwardPolicy.overrideActive && (
-        <div
-          role="alert"
-          data-testid="unverified-forward-refused"
-          className="rounded-lg border border-amber-800 bg-amber-950/40 px-4 py-3"
-        >
-          <p className="text-sm font-medium text-amber-300">
-            STUDIO_FORWARD_UNVERIFIED=true was ignored.
-          </p>
-          <p className="mt-1 text-xs text-amber-200/80">
-            Studio is pointed at live PayPal, where deliveries that fail
-            verification are never forwarded.
           </p>
         </div>
       )}

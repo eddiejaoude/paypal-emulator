@@ -83,15 +83,6 @@ describe("forwardTargetConfig", () => {
     }
   });
 
-  it("does not report the bypass when live mode has refused it", () => {
-    // STUDIO_FORWARD_UNVERIFIED is requested but blocked in live mode, and the
-    // chip must show what Studio HONOURS, not what was asked for.
-    vi.stubEnv("STUDIO_FORWARD_UNVERIFIED", "true");
-    vi.stubEnv("PAYPAL_ENVIRONMENT", "live");
-    vi.stubEnv("STUDIO_FORWARD_URL", "http://127.0.0.1:3001/hook");
-    expect(forwardTargetConfig().unverifiedBypass).toBe(false);
-  });
-
   it("treats any value other than true as no bypass", () => {
     vi.stubEnv("STUDIO_FORWARD_URL", "http://127.0.0.1:3001/hook");
     for (const flag of ["", "1", "TRUE", "yes"]) {

@@ -330,7 +330,11 @@ function responseForStorage(
   return { body: responseBody, encoding: "utf8" };
 }
 
-function appendEntry(name: string, entry: CassetteEntry, environment: string) {
+function appendEntry(
+  name: string,
+  entry: CassetteEntry,
+  environment: CassetteFile["environment"],
+) {
   const dir = cassetteDir();
   mkdirSync(dir, { recursive: true });
   const existing = readCassette(name);
@@ -360,8 +364,8 @@ export async function recordExchange(input: {
   headers: Record<string, string>;
   responseBytes: Uint8Array;
   responseContentType: string | null;
-  /** Which account the session is recorded against: sandbox | live. */
-  environment: string;
+  /** Which account the session is recorded against. Sandbox is the only one. */
+  environment: CassetteFile["environment"];
 }): Promise<RecordOutcome> {
   // Record mode with an unusable session — the config was cleared or edited by
   // hand — opens a FRESH cassette rather than dropping the exchange: neither

@@ -78,8 +78,8 @@ const NOT_AN_ID =
  *
  * 1. Offline mode. Every action ends up calling an emulator-only endpoint
  *    with an emulator-derived id, so outside offline mode there is nothing
- *    legitimate to do — refuse rather than aim a `CAP-`/`AUTH-` id at
- *    api-m.paypal.com.
+ *    legitimate to do — refuse rather than aim a `CAP-`/`AUTH-` id at the
+ *    real PayPal API.
  * 2. An Orders v2 order. A Transaction Search reporting row is refused: its
  *    id is PayPal's transaction_id, which is not guaranteed to identify a
  *    capture (Transaction Search reports many event types), so calling

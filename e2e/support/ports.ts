@@ -5,7 +5,7 @@
  *
  *   BASE       offline Studio — the bulk of the suite
  *   BASE-1     credentialed Studio — env-switch.spec.ts. Its PayPal calls go
- *              to a THIRD fake (BASE-16) that answers 401 invalid_client, so
+ *              to a THIRD fake (BASE-15) that answers 401 invalid_client, so
  *              the suite proves a failed first sync without dialling out.
  *   BASE-2     Studio with a forward target — webhook-forward-policy.spec.ts
  *   BASE-3     the same, plus STUDIO_FORWARD_UNVERIFIED=true — the bypass spec
@@ -14,33 +14,30 @@
  *              PayPal — the only way to exercise verification SUCCESS,
  *              FAILURE and "no answer" end-to-end
  *   BASE-6     that fake PayPal
- *   BASE-7     live-mode Studio with the bypass requested, to prove it is
- *              refused. Deliberately credential-less, so it is offline and
- *              can never reach production PayPal.
- *   BASE-8     Studio in SANDBOX mode — credentials present, PayPal calls
- *              routed to its OWN fake (BASE-9) so a real sync can be proven
+ *   BASE-7     Studio in SANDBOX mode — credentials present, PayPal calls
+ *              routed to its OWN fake (BASE-8) so a real sync can be proven
  *              end-to-end: rows written, dataSource flipped, per-type sync,
  *              and every non-offline refusal branch.
- *   BASE-9     that second fake PayPal. Separate from BASE-6 on purpose: the
+ *   BASE-8     that second fake PayPal. Separate from BASE-6 on purpose: the
  *              tunnel/poll specs drive that one's mode and event queue, and a
  *              sync project sharing it would be reading someone else's state.
- *   BASE-10    Studio with its own data dir for the DESTRUCTIVE actions
+ *   BASE-9     Studio with its own data dir for the DESTRUCTIVE actions
  *              (resetAllData, loadMockData, updateSyncDays), which are
  *              hostile to the shared single-worker database.
- *   BASE-11    Studio for the SURFACE audits — axe over every route, the
+ *   BASE-10    Studio for the SURFACE audits — axe over every route, the
  *              Pixel-7 mobile project and the WebKit project. Read-only, so
  *              they can share one server, and its own data dir keeps the one
  *              order the /approve audit creates out of everyone else's data.
- *   BASE-12    Studio for the VISUAL snapshots, alone on an untouched seed
+ *   BASE-11    Studio for the VISUAL snapshots, alone on an untouched seed
  *              and with a FROZEN clock (see playwright.config.ts) so every
  *              rendered timestamp is the same pixel on every run.
- *   BASE-13    Studio in SANDBOX mode that RECORDS cassettes, pointed at the
- *              BASE-9 fake — the only mode recording is allowed in.
- *   BASE-14    the offline Studio that REPLAYS them, with its own data dir so
+ *   BASE-12    Studio in SANDBOX mode that RECORDS cassettes, pointed at the
+ *              BASE-8 fake — the only mode recording is allowed in.
+ *   BASE-13    the offline Studio that REPLAYS them, with its own data dir so
  *              a cassette copied into it is the only thing it can answer from.
- *   BASE-15    nothing — deliberately never bound, so the forward-target
+ *   BASE-14    nothing — deliberately never bound, so the forward-target
  *              health check's "unreachable" verdict is a refused connection.
- *   BASE-16    the env-switch server's own fake PayPal, which answers 401
+ *   BASE-15    the env-switch server's own fake PayPal, which answers 401
  *              invalid_client to every token exchange.
  *
  * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
@@ -78,14 +75,13 @@ export const BYPASS_PORT = usablePort(3);
 export const SINK_PORT = usablePort(4);
 export const TUNNEL_PORT = usablePort(5);
 export const FAKE_PAYPAL_PORT = usablePort(6);
-export const LIVE_REFUSED_PORT = usablePort(7);
-export const SANDBOX_PORT = usablePort(8);
-export const SANDBOX_FAKE_PAYPAL_PORT = usablePort(9);
-export const DESTRUCTIVE_PORT = usablePort(10);
-export const SURFACES_PORT = usablePort(11);
-export const VISUAL_PORT = usablePort(12);
-export const CASSETTE_RECORD_PORT = usablePort(13);
-export const CASSETTE_REPLAY_PORT = usablePort(14);
+export const SANDBOX_PORT = usablePort(7);
+export const SANDBOX_FAKE_PAYPAL_PORT = usablePort(8);
+export const DESTRUCTIVE_PORT = usablePort(9);
+export const SURFACES_PORT = usablePort(10);
+export const VISUAL_PORT = usablePort(11);
+export const CASSETTE_RECORD_PORT = usablePort(12);
+export const CASSETTE_REPLAY_PORT = usablePort(13);
 
 /** Base URL of the sink; its inbox is readable at `${SINK_URL}/_received`. */
 export const SINK_URL = `http://127.0.0.1:${SINK_PORT}`;
@@ -104,7 +100,7 @@ export const SANDBOX_FAKE_PAYPAL_URL = `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_P
  * comes from a refused connection rather than from a URL `fetch` declined to
  * dial.
  */
-export const DEAD_FORWARD_PORT = usablePort(15);
+export const DEAD_FORWARD_PORT = usablePort(14);
 export const DEAD_FORWARD_URL = `http://127.0.0.1:${DEAD_FORWARD_PORT}/hook`;
 
 /**
@@ -114,4 +110,4 @@ export const DEAD_FORWARD_URL = `http://127.0.0.1:${DEAD_FORWARD_PORT}/hook`;
  * machine (#229). A third instance rather than a share: the other two answer
  * SUCCESS, and their mode is driven by the tunnel and sandbox specs.
  */
-export const SWITCH_FAKE_PAYPAL_PORT = usablePort(16);
+export const SWITCH_FAKE_PAYPAL_PORT = usablePort(15);

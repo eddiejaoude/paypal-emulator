@@ -9,7 +9,7 @@
  * Off by default: while disabled the endpoint answers a bare 404 to every verb,
  * so it reads as "not here" to anything probing it. The developer enables it
  * from the toolbar (lib/mcp/enabled). The tools drive real sandbox state, so
- * exposure is opt-in — and live mutations stay blocked regardless (lib/mcp/tools).
+ * exposure is opt-in.
  *
  * Three request gates before dispatch:
  *   • Host must be loopback — the npm scripts bind -H 127.0.0.1, but a custom

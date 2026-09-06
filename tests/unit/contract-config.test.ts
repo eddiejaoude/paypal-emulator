@@ -34,6 +34,16 @@ const CREDENTIALS = {
   [CLIENT_SECRET_VAR]: "ELtVxAjhT7cJimnz5-Nsx9k2reTKSVfErNQF-000000000000",
 };
 
+/**
+ * PayPal's live REST base, assembled from its labels rather than written out.
+ *
+ * The refusal has to be exercised against the host a mistake would actually
+ * reach, so this case cannot be softened to some other remote host — but the
+ * literal appears nowhere in the tree, and tests/unit/no-live-host.test.ts
+ * keeps it that way (#274).
+ */
+const LIVE_BASE = `https://${["api-m", "paypal", "com"].join(".")}`;
+
 describe("parseEnvFile", () => {
   it("reads the shapes a hand-written credentials file has", () => {
     expect(
@@ -135,9 +145,9 @@ describe("live endpoints", () => {
   }
 
   it.each([
-    "https://api-m.paypal.com",
+    LIVE_BASE,
     "https://api.paypal.com",
-    "https://api-m.paypal.com/v2/checkout",
+    `${LIVE_BASE}/v2/checkout`,
     "https://evil.example",
     "https://api-m.sandbox.paypal.com.evil.example",
   ])("refuses %s before making a request", (base) => {
@@ -161,9 +171,9 @@ describe("live endpoints", () => {
   it("refuses a live base even with no credentials", () => {
     // Otherwise the run would skip quietly and the developer would add
     // credentials to a suite already pointed at production.
-    expect(() =>
-      resolveContractConfig({ [API_BASE_VAR]: "https://api-m.paypal.com" }),
-    ).toThrow(ContractConfigError);
+    expect(() => resolveContractConfig({ [API_BASE_VAR]: LIVE_BASE })).toThrow(
+      ContractConfigError,
+    );
   });
 
   it("refuses a plain-http sandbox base", () => {

@@ -4,9 +4,9 @@
  * All functions accept a pre-fetched access token so token exchange
  * only happens once per syncAll() call.
  *
- * Transport (timeouts, retries, idempotency keys, normalized errors, the
- * live-mode mutation gate) lives in lib/paypal-http.ts — functions here only
- * describe endpoints and map responses.
+ * Transport (timeouts, retries, idempotency keys, normalized errors) lives in
+ * lib/paypal-http.ts — functions here only describe endpoints and map
+ * responses.
  *
  * API references:
  *   Transaction Search:  /v1/reporting/transactions
@@ -45,11 +45,11 @@ import { nowIso } from "@/lib/now";
  * Process-wide token cache. PayPal access tokens live 9 hours (expires_in
  * 32400), so re-exchanging credentials on every call just adds a PayPal
  * round-trip — noticeable on the webhook path, where it delays every forward.
- * Keyed by API base + client id + a hash of the secret, so switching
- * sandbox/live or editing EITHER credential never reuses a stale token (the
- * secret is only ever hashed — the cache key never carries it). Stored on
- * globalThis so dev-server HMR doesn't wipe it. Invalidated eagerly by
- * clearPayPalToken() when PayPal answers 401 to a bearer call.
+ * Keyed by API base + client id + a hash of the secret, so switching between
+ * the emulator and the sandbox, or editing EITHER credential, never reuses a
+ * stale token (the secret is only ever hashed — the cache key never carries
+ * it). Stored on globalThis so dev-server HMR doesn't wipe it. Invalidated
+ * eagerly by clearPayPalToken() when PayPal answers 401 to a bearer call.
  */
 interface TokenCacheEntry {
   token: string;
@@ -148,7 +148,8 @@ export async function getPayPalToken(): Promise<string> {
     if (err instanceof PayPalApiError && err.status === 401) {
       throw new Error(
         "PayPal rejected the credentials (401). Check PAYPAL_CLIENT_ID and " +
-          "PAYPAL_CLIENT_SECRET in .env.local (Sandbox vs Live tab matters), " +
+          "PAYPAL_CLIENT_SECRET in .env.local — Studio only accepts the pair " +
+          "from the Sandbox tab of the PayPal developer dashboard — " +
           `then restart Studio. PayPal response: ${err.rawBody()}`,
       );
     }
@@ -600,8 +601,8 @@ export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
 // ─── Catalog: products + plans (catalog-as-code) ─────────────────────────────
 //
 // Everything here goes through paypalRequest, so it routes to the emulator
-// offline (getApiBase) and is blocked against live without STUDIO_ALLOW_LIVE —
-// the same apply code works in all three modes.
+// offline and to the sandbox otherwise (getApiBase) — one apply path, both
+// modes.
 
 export interface CreateProductInput {
   /** Explicit product id (PayPal honors it on create; stable across envs). */
@@ -1107,9 +1108,9 @@ export interface PayPalOrderDetail {
 /**
  * Fetch one order by id (GET /v2/checkout/orders/{id}), or null when the id
  * names nothing — the read the buyer-approval page runs after a real PayPal
- * return so the approved order lands in the dashboard. A read, so it is never
- * blocked in live mode; still routed through getApiBase, so offline it would
- * hit the emulator (the caller guards against that).
+ * return so the approved order lands in the dashboard. Routed through
+ * getApiBase, so offline it would hit the emulator (the caller guards
+ * against that).
  */
 export async function fetchPayPalOrderById(
   token: string,
@@ -1599,10 +1600,10 @@ interface RawWebhookEventsPage {
 
 /**
  * The path+query of `links[rel="next"]`, or null when the list offered none.
- * PayPal returns an ABSOLUTE href (api-m.paypal.com …); paypalRequest builds
- * its URL from the configured API base, so only the path may be passed on —
- * handing it the absolute href would escape the base and, in offline mode,
- * bypass the emulator entirely.
+ * PayPal returns an ABSOLUTE href; paypalRequest builds its URL from the
+ * configured API base, so only the path may be passed on — handing it the
+ * absolute href would escape the base and, in offline mode, bypass the
+ * emulator entirely.
  */
 function nextWebhookEventsPage(
   links: RawWebhookEventsPage["links"],
@@ -1613,7 +1614,11 @@ function nextWebhookEventsPage(
     }
     if (typeof link.href !== "string" || !link.href) continue;
     try {
-      const url = new URL(link.href, "https://api-m.paypal.com");
+      // A base is required to parse a relative href and is then discarded —
+      // only pathname + search are read. Deliberately not a PayPal host: no
+      // request is ever made to it, and naming one here would put a
+      // production URL in the source for a string nobody dials.
+      const url = new URL(link.href, "https://placeholder.invalid");
       return `${url.pathname}${url.search}`;
     } catch {
       return null;

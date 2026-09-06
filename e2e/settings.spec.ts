@@ -33,7 +33,7 @@ test.describe("Settings & subscriptions pages", () => {
     // Neutral chips, not red "Missing" warnings, for the supported state
     await expect(page.getByText("Not set").first()).toBeVisible();
     await expect(page.getByText("Missing", { exact: true })).not.toBeVisible();
-    // Mode card shows offline (violet), never a green "live"
+    // Mode card names the mode this server is pinned to
     await expect(
       page.getByText("offline", { exact: true }).first(),
     ).toBeVisible();
@@ -119,9 +119,10 @@ test.describe("Settings & subscriptions pages", () => {
     ).toHaveCount(0);
   });
 
-  // The suite's Studio runs with PAYPAL_ENVIRONMENT=offline, which is exactly
-  // the value getEnvironment() cannot represent — so this is the case where a
-  // resolved-value display would silently print "sandbox" instead.
+  // The suite's Studio runs with PAYPAL_ENVIRONMENT=offline, and this row is
+  // the one surface that must print that literal rather than the resolved
+  // mode: the note beside it carries the resolved behaviour, and the snapshot
+  // below it is meant to be pasted straight back into .env.local.
   test("settings reports the process's PAYPAL_ENVIRONMENT verbatim", async ({
     page,
   }) => {

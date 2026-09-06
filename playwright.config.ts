@@ -10,7 +10,6 @@ import {
   DESTRUCTIVE_PORT,
   FAKE_PAYPAL_PORT,
   FORWARD_PORT,
-  LIVE_REFUSED_PORT,
   SANDBOX_FAKE_PAYPAL_PORT,
   SANDBOX_PORT,
   SINK_HOOK_URL,
@@ -23,7 +22,7 @@ import {
 } from "./e2e/support/ports";
 
 /**
- * E2E suite — 12 Studio servers, one per environment a spec needs. Ports are
+ * E2E suite — 11 Studio servers, one per environment a spec needs. Ports are
  * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts):
  *
  *   • port 3999 (project "chromium"): offline mode against a throwaway database
@@ -39,7 +38,7 @@ import {
  *     every forward switch tries again) plus the Overview's balance card,
  *     whose one-slot 60-second cache is keyed on the API base and so is
  *     invalidated by the mode flip itself — and any further uncached
- *     /dashboard render costs one. They all go to its own fake on 3983, which
+ *     /dashboard render costs one. They all go to its own fake on 3984, which
  *     answers 401 invalid_client to every one. The spec asserts the switch
  *     survives that failure; nothing here leaves the machine (#229).
  *     Its own data dir (.studio-switch) keeps it isolated.
@@ -57,38 +56,32 @@ import {
  *     3993. That is the only way to reach the registered-tunnel path, where
  *     verification actually returns SUCCESS / FAILURE / no answer at all.
  *
- *   • port 3992 (project "live-refused"): PAYPAL_ENVIRONMENT=live with the
- *     bypass requested, to prove live mode refuses it — and the Test Lab's
- *     live gate, which is the other thing only a live-configured server can
- *     show. No credentials, so it runs offline and can never reach production
- *     PayPal.
- *
- *   • port 3991 (project "sandbox"): credentials present and every PayPal call
- *     routed to its OWN fake on 3990, so syncAll's SUCCESS path is provable —
+ *   • port 3992 (project "sandbox"): credentials present and every PayPal call
+ *     routed to its OWN fake on 3991, so syncAll's SUCCESS path is provable —
  *     rows written, dataSource flipped to real — along with per-type sync and
  *     the non-offline refusal branches, all of which are dark on an offline
  *     server (#73 §2.4, §2.6). Its own fake, not the tunnel's: those specs
  *     drive that one's verification mode and event queue.
  *
- *   • port 3989 (project "destructive"): its own data dir for the actions that
+ *   • port 3990 (project "destructive"): its own data dir for the actions that
  *     are hostile to a shared database — resetAllData, loadMockData,
  *     updateSyncDays (#73 §2.4). Its STUDIO_FORWARD_URL points at a port
  *     nothing binds, which is also how the "unreachable" verdict of
  *     /api/health/forward-target gets proven.
  *
- *   • port 3988 (projects "a11y", "mobile", "webkit"): the surface audits.
+ *   • port 3989 (projects "a11y", "mobile", "webkit"): the surface audits.
  *     They only read, so one offline server serves all three — but not the
  *     shared one, because the /approve audit has to create an order and no
  *     other spec should meet it.
  *
- *   • port 3987 (project "visual"): the screenshot server, alone on an
+ *   • port 3988 (project "visual"): the screenshot server, alone on an
  *     untouched seed and running with a FROZEN clock so the dataset it
  *     renders is the same one, to the millisecond, on every run
  *     (e2e/support/frozen-clock.cjs).
  *
- *   • ports 3986 / 3985 (project "cassette"): the record-then-replay pair.
+ *   • ports 3987 / 3986 (project "cassette"): the record-then-replay pair.
  *     Recording is sandbox-only and replay offline-only, so the one spec
- *     needs both: it records against the sandbox project's fake on 3990,
+ *     needs both: it records against the sandbox project's fake on 3991,
  *     copies the cassette file across as a developer would commit it, and
  *     replays it on the offline server, which has its own data dir so the
  *     copied cassette is the only thing it can answer from.
@@ -97,7 +90,7 @@ import {
  * scripts), not inside a webServer command: Playwright boots webServers before
  * globalSetup, so the build cannot live in globalSetup, and keeping it out of
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
- * the build (#73 §1.6). All 12 Studio servers therefore share the one
+ * the build (#73 §1.6). All 11 Studio servers therefore share the one
  * pre-built .next and just wait for its BUILD_ID before `next start`.
  *
  * Tests share one stateful database per server and run in a single worker —
@@ -162,7 +155,7 @@ function studioServer({ name, port, dataDir, env }: StudioServerSpec) {
       // writes the developer's working tree and nothing says so; without
       // STUDIO_DATA_DIR it is worse, because the server then reads and writes
       // the developer's real .studio/, which is gitignored and therefore
-      // invisible to the tree guard as well (#229). A 13th server cannot
+      // invisible to the tree guard as well (#229). A 12th server cannot
       // forget what it never types.
       STUDIO_DATA_DIR: dataDir,
       STUDIO_CATALOG_LOCKFILE: `${dataDir}/paypal.catalog.lock.json`,
@@ -208,21 +201,14 @@ const dedicatedProjects = [
     testMatch: /webhook-tunnel-verification\.spec\.ts/,
   },
   {
-    name: "live-refused",
-    port: LIVE_REFUSED_PORT,
-    // test-lab-live rides this server for the same reason the bypass spec
-    // does: it is the only one where getEnvironment() reads "live".
-    testMatch: /(webhook-live-refused|test-lab-live)\.spec\.ts/,
-  },
-  {
     name: "sandbox",
     port: SANDBOX_PORT,
     // approval-real-return rides this server for the same reason the sync spec
     // does: it is the only one that is NOT offline, so /approve can classify a
     // real PayPal return and fetch the resource from the fake (#68).
     // catalog-lockfile-isolation rides it because a lockfile is only WRITTEN
-    // in sandbox mode — offline derives its plan ids and live is refused — so
-    // this is the one server on which the write path exists at all (#238).
+    // in sandbox mode — offline derives its plan ids instead — so this is the
+    // one server on which the write path exists at all (#238).
     testMatch:
       /(sandbox-mode|approval-real-return|catalog-lockfile-isolation)\.spec\.ts/,
   },
@@ -536,8 +522,8 @@ export default defineConfig({
       env: {
         // The registered-tunnel path: credentials present, a webhook id seeded,
         // and every PayPal call routed to the fake above. Both seams are
-        // environment-variable-only and inert in live mode (lib/env.ts,
-        // lib/tunnel.ts) — they open nothing that production would honour.
+        // environment-variable-only, and the API base one is loopback-only
+        // (lib/env.ts) — no value either of them can take reaches PayPal.
         PAYPAL_ENVIRONMENT: "sandbox",
         PAYPAL_CLIENT_ID: "e2e-tunnel-client",
         PAYPAL_CLIENT_SECRET: "e2e-tunnel-secret",
@@ -546,26 +532,6 @@ export default defineConfig({
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
         STUDIO_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-tunnel/paypal.catalog.generated.ts",
-      },
-    }),
-    studioServer({
-      name: "live-refused",
-      port: LIVE_REFUSED_PORT,
-      dataDir: ".studio-live-refused",
-      env: {
-        // Live mode with the bypass requested — which must be refused. No
-        // credentials on purpose: Studio therefore runs offline and cannot
-        // reach production PayPal, while getEnvironment() still reads "live",
-        // which is exactly the gate under test.
-        PAYPAL_ENVIRONMENT: "live",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
-        STUDIO_FORWARD_UNVERIFIED: "true",
-        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
-        STUDIO_TUNNEL_WEBHOOK_ID: "WH-LIVE-SHOULD-BE-IGNORED",
-        STUDIO_FORWARD_URL: SINK_HOOK_URL,
-        STUDIO_MOCK_URL: `http://127.0.0.1:${LIVE_REFUSED_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-live-refused/paypal.catalog.generated.ts",
       },
     }),
     {

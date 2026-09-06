@@ -444,11 +444,10 @@ export interface HealthCheck {
 }
 
 // Environment
-export type PayPalEnvironment = "sandbox" | "live";
-
 export interface AppCredentials {
   clientId: string;
-  environment: PayPalEnvironment;
+  /** Studio only ever authenticates against PayPal's sandbox. */
+  environment: "sandbox";
 }
 
 // Cloudflare tunnel state

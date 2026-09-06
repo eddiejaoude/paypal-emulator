@@ -289,86 +289,49 @@ describe("decideForward — every verification × origin × override cell, pinne
 describe("resolveUnverifiedForwardOverride", () => {
   it('is off unless the flag is exactly "true"', () => {
     for (const flag of [undefined, "", "false", "1", "yes", "TRUE"]) {
-      expect(
-        resolveUnverifiedForwardOverride({ flag, environment: "sandbox" }),
-      ).toEqual({ requested: false, active: false, blockedBy: null });
+      expect(resolveUnverifiedForwardOverride(flag)).toBe(false);
     }
   });
 
-  it("activates in sandbox when explicitly requested", () => {
-    expect(
-      resolveUnverifiedForwardOverride({
-        flag: "true",
-        environment: "sandbox",
-      }),
-    ).toEqual({ requested: true, active: true, blockedBy: null });
+  it("is on when explicitly requested", () => {
+    expect(resolveUnverifiedForwardOverride("true")).toBe(true);
   });
 
-  it("refuses to activate in live mode, and says so", () => {
-    const override = resolveUnverifiedForwardOverride({
-      flag: "true",
-      environment: "live",
-    });
-    expect(override).toEqual({
-      requested: true,
-      active: false,
-      blockedBy: "live-mode",
-    });
-    // A refused bypass must not silently look like an active one.
-    expect(
-      decideForward({
-        verification: "failed",
-        origin: "tunnel",
-        overrideActive: override.active,
-      }).forward,
-    ).toBe(false);
+  it("is the only thing that can lift a refusal", () => {
+    // The flag used to be refusable by the mode it ran in, so "requested"
+    // and "honoured" were two different facts and the UI had to say which
+    // one it was showing. There is one fact now: what the variable says is
+    // what the policy does, and a failed signature is forwarded on exactly
+    // that basis.
+    for (const flag of [undefined, "true"]) {
+      const active = resolveUnverifiedForwardOverride(flag);
+      expect(
+        decideForward({
+          verification: "failed",
+          origin: "tunnel",
+          overrideActive: active,
+        }).forward,
+      ).toBe(active);
+    }
   });
 });
 
 describe("describeOverride", () => {
-  it("names the variable in every state so the message is actionable", () => {
-    const states = [
-      resolveUnverifiedForwardOverride({
-        flag: "true",
-        environment: "sandbox",
-      }),
-      resolveUnverifiedForwardOverride({ flag: "true", environment: "live" }),
-    ];
-    for (const state of states) {
-      expect(describeOverride(state)).toContain(UNVERIFIED_FORWARD_ENV);
-    }
-    expect(
-      describeOverride(
-        resolveUnverifiedForwardOverride({
-          flag: undefined,
-          environment: "sandbox",
-        }),
-      ),
-    ).toMatch(/not forwarded/i);
-  });
   it("is the real environment variable name, not a placeholder", () => {
     // The docs, SECURITY.md and the health check all print this; a rename
     // here silently disconnects the flag from every instruction that names it.
     expect(UNVERIFIED_FORWARD_ENV).toBe("STUDIO_FORWARD_UNVERIFIED");
   });
 
-  it("says what is happening and what to do about it, in every state", () => {
-    const active = describeOverride(
-      resolveUnverifiedForwardOverride({
-        flag: "true",
-        environment: "sandbox",
-      }),
-    );
+  it("says what is happening and what to do about it, in both states", () => {
+    const active = describeOverride(true);
+    // Names the variable, so the operator can act on the message alone.
+    expect(active).toContain(UNVERIFIED_FORWARD_ENV);
     expect(active).toContain("ARE being forwarded to your app");
     expect(active).toContain("Development only");
     expect(active).toContain("unset it to restore the fail-closed default");
 
-    const refused = describeOverride(
-      resolveUnverifiedForwardOverride({ flag: "true", environment: "live" }),
-    );
-    expect(refused).toContain("was ignored");
-    expect(refused).toContain("pointed at live PayPal");
-    expect(refused).toContain("forged deliveries are never forwarded");
+    expect(describeOverride(false)).toMatch(/not forwarded/i);
   });
 });
 

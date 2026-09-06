@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * catalog-as-code CLI — a thin client to Studio's own /api/catalog route, so
- * there is one code path to PayPal (the live gate, retries, and the emulator
+ * there is one code path to PayPal (the lockfile, retries, and the emulator
  * all live server-side). Studio must be running.
  *
  *   npm run catalog:status -- offline    quick in-sync / drift summary

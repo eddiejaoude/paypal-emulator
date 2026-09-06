@@ -1,4 +1,4 @@
-import { getEnvironment } from "@/lib/env";
+import { hasCredentials } from "@/lib/env";
 import { IconExternal } from "@/components/ui/icons";
 import Link from "next/link";
 import { REJECTION_TRIGGERS, TEST_CARDS } from "@/lib/test-cards";
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: navLabel("accounts") };
 // account list; this page now says the honest thing and links to the portal.
 
 export default async function AccountsPage() {
-  const env = getEnvironment();
+  const credentialsOk = hasCredentials();
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -42,20 +42,24 @@ export default async function AccountsPage() {
         </p>
       </div>
 
-      {/* Live mode — accounts only exist in sandbox */}
-      {env === "live" && (
+      {/* The accounts below belong to a sandbox app. With no credentials
+          Studio cannot act as that app, so the page says so rather than
+          reading as a list the developer can already drive from here. */}
+      {!credentialsOk && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
           <div>
             <p className="text-sm font-medium text-amber-300">
-              Live environment active
+              No sandbox credentials
             </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Sandbox accounts only exist in the sandbox environment. Set{" "}
+              Sandbox accounts belong to a sandbox app. Add your sandbox{" "}
+              <code className="font-mono text-amber-400">PAYPAL_CLIENT_ID</code>{" "}
+              and{" "}
               <code className="font-mono text-amber-400">
-                PAYPAL_ENVIRONMENT=sandbox
+                PAYPAL_CLIENT_SECRET
               </code>{" "}
-              to use this page.
+              so Studio can act as that app.
             </p>
           </div>
         </div>

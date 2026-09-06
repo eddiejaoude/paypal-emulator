@@ -47,8 +47,14 @@ export interface CassetteEntry {
 export interface CassetteFile {
   version: number;
   createdAt: string;
-  /** The environment the session was recorded against: "sandbox" | "live". */
-  environment: string;
+  /**
+   * The account the session was recorded against. Only ever "sandbox": a
+   * cassette is worth having because it holds PayPal's own answers, so the
+   * proxy never records an emulator exchange (app/api/paypal/[...path]).
+   * Read back as a plain string in lib/cassette-store.ts — a file written by
+   * an older Studio is untrusted JSON, not a value this union can promise.
+   */
+  environment: "sandbox";
   entries: CassetteEntry[];
 }
 

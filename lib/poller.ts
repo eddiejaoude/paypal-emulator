@@ -24,8 +24,7 @@
  * would silently drop everything created while Studio was down. It only
  * advances once the whole window has been paged in (webhooks-events
  * paginates by HATEOAS `next`, see fetchPayPalWebhookEventsRaw), because
- * advancing on a partial page would strand every event behind it. Sandbox
- * and live keep separate watermarks — see CURSOR_KEY_PREFIX.
+ * advancing on a partial page would strand every event behind it.
  *
  * Failures back off exponentially from the configured interval up to
  * MAX_INTERVAL_MS, honouring a Retry-After when PayPal sent one, and reset
@@ -45,12 +44,7 @@
 
 import "server-only";
 
-import {
-  getEnvironment,
-  getForwardUrl,
-  hasCredentials,
-  isOffline,
-} from "@/lib/env";
+import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { getConfig, setConfig } from "@/lib/sync-store";
 import { getPayPalToken, fetchPayPalWebhookEventsRaw } from "@/lib/paypal-api";
@@ -105,17 +99,15 @@ const OVERLAP_MS = 60_000;
  */
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
 /**
- * Config key holding the watermark, so it survives a restart — suffixed with
- * the environment (`poll_cursor:sandbox`, `poll_cursor:live`).
+ * Config key holding the watermark, so it survives a restart.
  *
- * The two event streams have no relationship, so their watermarks must not
- * either: one shared key would let a week-old SANDBOX cursor resume under
- * live and replay up to MAX_LOOKBACK_MS of real events into the developer's
- * handler, when the first run in an environment is documented to begin
- * relaying now. The config store is shared across environments by design
- * (lib/state-store.ts), so the separation has to be in the key.
+ * The `:sandbox` suffix stays even though polling only ever reads the sandbox
+ * now: the config store is shared across environments by design
+ * (lib/state-store.ts), and a cursor written under this key by an earlier
+ * Studio must still resume the session it belongs to rather than start over
+ * from "now" and replay a window into the developer's handler.
  */
-const CURSOR_KEY_PREFIX = "poll_cursor";
+const CURSOR_KEY = "poll_cursor:sandbox";
 
 interface PollerGlobal {
   state: PollerState;
@@ -167,20 +159,17 @@ export function getPollerState(): PollerState {
 }
 
 /**
- * The watermark to resume from: this environment's persisted cursor, clamped
- * into [now − MAX_LOOKBACK_MS, now]. Both ends matter — an ancient cursor
- * asks for a window PayPal no longer serves, and one written by a skewed
- * clock (or corrupted to a huge number) would sit in the future and silently
- * skip every live event. With nothing stored for this environment, relaying
- * starts now.
+ * The watermark to resume from: the persisted cursor, clamped into
+ * [now − MAX_LOOKBACK_MS, now]. Both ends matter — an ancient cursor asks for
+ * a window PayPal no longer serves, and one written by a skewed clock (or
+ * corrupted to a huge number) would sit in the future and silently skip every
+ * event PayPal reports. With nothing stored, relaying starts now.
  */
 async function resumeCursorMs(): Promise<number> {
   const now = Date.now();
   let stored = 0;
   try {
-    stored = Number(
-      await getConfig(`${CURSOR_KEY_PREFIX}:${getEnvironment()}`, ""),
-    );
+    stored = Number(await getConfig(CURSOR_KEY, ""));
   } catch {
     // An unreadable state file must not stop the relay from starting.
     return now;
@@ -374,14 +363,11 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
     }
 
     // The whole window was consumed (every HATEOAS page, every event in
-    // them), so the watermark may move — and is persisted under this
-    // environment's key, so a restart resumes here instead of at "now".
+    // them), so the watermark may move — and is persisted, so a restart
+    // resumes here instead of at "now".
     g.newestSeenMs = newestMs;
     try {
-      await setConfig(
-        `${CURSOR_KEY_PREFIX}:${getEnvironment()}`,
-        String(newestMs),
-      );
+      await setConfig(CURSOR_KEY, String(newestMs));
     } catch {
       // Bookkeeping only: a lost cursor costs one window of re-fetching,
       // which dedup absorbs — never a delivery.

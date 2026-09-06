@@ -4,7 +4,9 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 > **Not affiliated with PayPal.** This is an independent open-source developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc. — it merely integrates with PayPal's public APIs.
 
-> **Runs on your machine.** Studio binds to `127.0.0.1` and has no authentication — do not expose it to a network. Nothing is deployed and there is no hosted service behind it: no Studio account, no backend, no telemetry, and the database is a local SQLite file in every mode. What talks to PayPal depends on the mode: **offline** makes no calls to PayPal at all, **sandbox** and **live** send your API data to PayPal, **tunnel mode** routes webhook traffic through Cloudflare, and **poll mode** calls PayPal on an interval — see [what leaves your machine](http://localhost:2999/docs/modes). Live mode is double-gated: writes to the live API additionally require `STUDIO_ALLOW_LIVE=true` (see [SECURITY.md](SECURITY.md) for the threat model).
+> **Runs on your machine.** Studio binds to `127.0.0.1` and has no authentication — do not expose it to a network. Nothing is deployed and there is no hosted service behind it: no Studio account, no backend, no telemetry, and the database is a local SQLite file in every mode. What talks to PayPal depends on the mode: **offline** makes no calls to PayPal at all, **sandbox** sends your API data to PayPal's sandbox, **tunnel mode** routes webhook traffic through Cloudflare, and **poll mode** calls PayPal on an interval — see [what leaves your machine](http://localhost:2999/docs/modes).
+
+> **Sandbox and offline only.** Studio has no live mode and cannot be pointed at production: every call resolves to PayPal's sandbox or to the built-in emulator. Declaring live intent — `PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything at all — refuses startup rather than being quietly downgraded (see [SECURITY.md](SECURITY.md) for the threat model).
 
 > **Works with zero setup.** Clone, `npm install`, `npm run dev`. With no credentials, Studio runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
 
@@ -75,7 +77,7 @@ Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-
 
 ### Recording API proxy
 
-Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to real PayPal (sandbox or live) with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Credentials are forwarded but never stored: Authorization header values are masked, and so is anything credential-bearing in a body — a minted `access_token`, a `client_secret`, a raw card number. Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
+Point your app at `PAYPAL_API_BASE=http://localhost:2999/api/paypal` and Studio becomes a recording proxy: one base URL that forwards to the emulator offline and to PayPal's sandbox with credentials — so switching modes never touches your app's config — while the **API Requests** page records every call: method, path, status, latency, request/response bodies, and PayPal's `debug_id` when things fail. Credentials are forwarded but never stored: Authorization header values are masked, and so is anything credential-bearing in a body — a minted `access_token`, a `client_secret`, a raw card number. Bodies cross as bytes, so a binary payload (a QR code PNG, dispute evidence) reaches PayPal intact and is recorded as a placeholder rather than mangled.
 
 ### Cassettes — record a sandbox session, replay it offline
 
@@ -89,7 +91,7 @@ The Test Lab's **Journeys** cards generate coherent multi-step histories with co
 
 Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and the emulator honours it like production: a retry with the same id returns the **original response** — no duplicate order, no duplicate webhook — marked with `x-studio-idempotent-replay: 1`. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
 
-> **Sample data implies offline.** Clicking **Load sample data** puts Studio in offline mode even when real credentials are set, so a demo never fires a real API call. Open the sync menu (top-right) and click **Sync real data** (with credentials present) to switch back to your live PayPal data. Syncing removes every sample record — including sample subscribers and events — and disables the emulator until you load sample data again.
+> **Sample data implies offline.** Clicking **Load sample data** puts Studio in offline mode even when real credentials are set, so a demo never fires a real API call. Open the sync menu (top-right) and click **Sync real data** (with credentials present) to switch back to your real PayPal data. Syncing removes every sample record — including sample subscribers and events — and disables the emulator until you load sample data again.
 
 **How offline mode reads at a glance:**
 
@@ -110,7 +112,7 @@ The Payments page lists two genuinely different PayPal objects. Studio keeps the
 | PayPal id           | Studio's `ORD-…` (minted by the emulator)                   | PayPal's `transaction_id` (not necessarily a capture id, and not unique)                                 |
 | Studio row key      | The same `ORD-…` — an Orders v2 id identifies one thing     | Derived from the immutable reporting fields: transaction id, event code, initiation date, reference pair |
 | `intent`            | **Real** — `CAPTURE` or `AUTHORIZE`; it gates the lifecycle | **None** — the reporting API does not report one                                                         |
-| Where it comes from | The offline emulator, as you build against it               | A sync against your sandbox or live account (sample rows stand in offline)                               |
+| Where it comes from | The offline emulator, as you build against it               | A sync against your sandbox account (sample rows stand in offline)                                       |
 
 Transaction Search returns no intent, so a synced row showing `CAPTURE` would be a value PayPal never sent. Studio stores `NULL` and the UI says **Transaction**. An order's intent, by contrast, is real data: the table shows `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all — its `transaction_id` is not guaranteed to identify a capture, so Studio never calls order or capture endpoints with one (the server actions refuse it too).
 
@@ -204,7 +206,7 @@ You can view and manage these at [developer.paypal.com/dashboard/accounts](https
 
 ### Syncing your data
 
-Click **Sync** in the header. Studio fetches your transactions, billing plans, and webhook endpoints from the PayPal API and writes them to a local SQLite database — one file per environment, so offline, sandbox and live data never mix: `.studio/offline.db`, `.studio/sandbox.db`, `.studio/live.db`. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhook events arrive.
+Click **Sync** in the header. Studio fetches your transactions, billing plans, and webhook endpoints from the PayPal API and writes them to a local SQLite database — one file per environment, so offline and sandbox data never mix: `.studio/offline.db` and `.studio/sandbox.db`. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhook events arrive.
 
 The database persists across restarts so the dashboard loads instantly. To reset:
 
@@ -249,7 +251,7 @@ No Cloudflare account needed. The tunnel URL changes on each restart (Quick Tunn
 
 **No tunnel possible?** Open the chevron next to **Enable tunnel** and pick **Poll PayPal**: Studio pulls new events from PayPal's API every few seconds and forwards them identically — no inbound connectivity needed (the chip shows orange while polling). Signature verification still works: forwards are Studio-signed, and the `/api/paypal` proxy answers `verify-webhook-signature` for them locally (real tamper-detection included) — so a handler that verifies through Studio's API base behaves identically to tunnel mode, with no dev-only branching. Duplicates are impossible: events are deduped durably by PayPal's event id (plus a cross-mode check against tunnel-received deliveries).
 
-Poll mode is built for busy windows and flaky ones. PayPal's webhooks-events list paginates by HATEOAS links only, so Studio follows `next` until the window is exhausted (up to 20 pages per pass, and it says so in the log rather than truncating quietly) before moving its watermark — a busier-than-one-page window is relayed in full, in creation order. That watermark is **persisted per environment**, so restarting Studio resumes where the last session stopped instead of skipping whatever arrived while it was down (clamped to PayPal's ~30-day event history) — and sandbox and live never share one, so flipping environments starts relaying from now rather than replaying the other stream's backlog. And a failing PayPal is not re-requested every tick: consecutive failures back the relay off exponentially from the configured interval up to a minute, honouring any `Retry-After` PayPal sent, resetting on the first success — the header chip shows the wait.
+Poll mode is built for busy windows and flaky ones. PayPal's webhooks-events list paginates by HATEOAS links only, so Studio follows `next` until the window is exhausted (up to 20 pages per pass, and it says so in the log rather than truncating quietly) before moving its watermark — a busier-than-one-page window is relayed in full, in creation order. That watermark is **persisted per environment**, so restarting Studio resumes where the last session stopped instead of skipping whatever arrived while it was down (clamped to PayPal's ~30-day event history). And a failing PayPal is not re-requested every tick: consecutive failures back the relay off exponentially from the configured interval up to a minute, honouring any `Retry-After` PayPal sent, resetting on the first success — the header chip shows the wait.
 
 The tunnel also **self-heals**: brief network drops are absorbed by cloudflared itself, and if the process dies outright (crash, machine sleep), Studio respawns it with backoff — up to 8 attempts over ~2 minutes — and re-registers the webhook on the fresh URL. The header chip shows an amber **"Tunnel reconnecting…"** state while this happens, and turns into a clear error if recovery gives up. Events PayPal sends during the downtime window don't reach Studio (they remain visible on PayPal's side).
 
@@ -265,7 +267,7 @@ The **Test Lab** page (`/dashboard/sandbox`) lets you make real API calls and te
 
 The **Webhooks** page includes a per-event-type coverage report: which of the must-handle event types Studio tracks (captures, pending settlements, refunds, reversals, denials, subscription lifecycle, plan changes, renewals, expiries, disputes) your handler has actually **accepted** (returned 2xx for), which it rejects, which were never forwarded, which Studio refused to forward (failed verification), and which it has never seen — each gap linking straight to the Test Lab simulator preseeded with that event type. Seeded sample events are excluded, so coverage reflects your real handler, not fixtures.
 
-> The Test Lab names its target — **Offline Emulator**, **PayPal Sandbox**, or **PayPal Live** — at the top of the page and beside its response console, so you can see where an action lands before you press it. Offline-only tools (magic amounts, the idempotency card, scripted scenarios) appear only offline, and PayPal's test-card guidance only on sandbox. With `PAYPAL_ENVIRONMENT=live`, every mutation control is disabled unless the server-side `STUDIO_ALLOW_LIVE=true` opt-in is set; with it set, each money-moving control names the exact resource and amount and asks you to confirm.
+> The Test Lab names its target — **Offline Emulator** or **PayPal Sandbox** — at the top of the page and beside its response console, so you can see where an action lands before you press it. Offline-only tools (magic amounts, the idempotency card, scripted scenarios) appear only offline, and PayPal's test-card guidance only on sandbox.
 
 ---
 
@@ -275,13 +277,13 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 | --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                                |
 | `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                                          |
-| `PAYPAL_ENVIRONMENT`        | No       | `offline`, `sandbox`, or `live`. Defaults to `offline` with no credentials, otherwise `sandbox`                                      |
+| `PAYPAL_ENVIRONMENT`        | No       | `offline` or `sandbox`. Defaults to `offline` with no credentials, otherwise `sandbox`. There is no live value                       |
 | `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                          |
 | `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`                |
-| `STUDIO_ALLOW_LIVE`         | No       | Live mode refuses every write to the live PayPal API unless this is `true`. Reads work without it                                    |
-| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default, ignored in live mode             |
-| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only, ignored in live mode                               |
-| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id. Ignored in live mode                                                            |
+| `STUDIO_ALLOW_LIVE`         | No       | Refuses startup if set — Studio never targets live                                                                                   |
+| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default                                   |
+| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only                                                     |
+| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id                                                                                  |
 | `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build                   |
 | `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000–60000)                                                                         |
 | `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio |
@@ -306,7 +308,7 @@ By area:
 - **Webhooks** — Cloudflare tunnel with auto-registration, poll mode, fail-closed forwarding, real signature verification offline, handler coverage, the event feed and payload tools, resend, endpoint management, and journeys
 - **Your integration, observed** — the overview dashboard, payments with timelines, orders and reporting transactions kept distinct, customers, the recording API proxy and its request inspector, `Cmd+K` search, and pagination
 - **Tooling & automation** — the MCP server, the Connect wizard, the mode-aware Test Lab, test cards and sandbox accounts, and these docs served locally
-- **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the live-mode double gate, the redacted diagnostic bundle, and reset
+- **Environments & operations** — environment switching, a local database per environment, sync and sync history, per-mode health checks, the redacted diagnostic bundle, and reset
 
 ---
 
@@ -318,7 +320,7 @@ Studio exposes every tool it has to AI coding agents (Claude Code, Cursor, …) 
 claude mcp add --transport http studio http://127.0.0.1:2999/api/mcp
 ```
 
-The agent can now drive the same things you drive from the dashboard — `sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply` — and read back what your integration did (`list_payments`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in Studio's own server, no extra process), mirrors Studio's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, is refused server-side from switching a live-configured Studio (`PAYPAL_ENVIRONMENT=live`) onto your live account, and keeps live-mode writes behind `STUDIO_ALLOW_LIVE`. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
+The agent can now drive the same things you drive from the dashboard — `sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply` — and read back what your integration did (`list_payments`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in Studio's own server, no extra process), mirrors Studio's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, and has only offline and sandbox to switch between — there is no live mode a tool call could reach. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
 
 ---
 
@@ -350,7 +352,7 @@ studio/
 │       ├── page.tsx             # Overview stats
 │       ├── @modal/              # Parallel slot: /approve intercepted as a dialog
 │       ├── activity/            # Full activity feed, paginated
-│       ├── connect/             # Point your app at Studio; go-live guide
+│       ├── connect/             # Point your app at Studio; offline → sandbox
 │       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
 │       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
@@ -392,7 +394,7 @@ studio/
 │   ├── catalog/                 # Catalog-as-code: load, diff, apply, codegen, lockfile
 │   ├── mcp/                     # The MCP server, its tools and their validation
 │   ├── db.ts                    # LibSQL (SQLite) singleton + schema
-│   ├── env.ts                   # Mode resolution (offline/sandbox/live) + config helpers
+│   ├── env.ts                   # Mode resolution (offline/sandbox) + config helpers
 │   ├── paypal.ts                # Data layer — reads SQLite after sync, falls back to mock
 │   ├── paypal-api.ts            # PayPal REST API client (real HTTP, used by sync + sandbox)
 │   ├── sync-store.ts            # SQLite read/write + sync_meta tracking
@@ -446,7 +448,7 @@ npm run check:docs        # documentation drift: env table + .env.example, the p
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 ```
 
-The e2e suite runs one Studio server per environment a spec needs, each on its own port and its own throwaway data directory (`.studio-e2e/`, `.studio-switch/`, `.studio-visual/`, …), so nothing it does touches your real `.studio/` data — nor your working tree: each server's catalog file and catalog lockfile are pointed inside that same throwaway directory, and a reporter compares `git status --porcelain` from before the run to after and fails the run if anything moved. Most specs run against the offline server on port 3999. Four more carry dummy credentials with every PayPal call routed to a loopback fake (`e2e/support/fake-paypal.mjs`) — the only way a successful sync, a registered tunnel webhook, cassette recording and a _failed_ first sync can each be proven. One runs `PAYPAL_ENVIRONMENT=live` with no credentials at all, to prove live mode refuses what it must. So the suite never reads your credentials and never leaves the machine: the environment-switch server used to be the exception, and it made more calls than anyone had counted — two token exchanges per forward switch (the first-sync attempt, plus the Overview's balance card, whose one-entry 60-second cache the mode flip invalidates) and one more per uncached `/dashboard` render. It now gets those same 401s from a fake of its own (#229). `playwright.config.ts` explains each server, and `E2E_PORT` shifts the whole port window when 3999 is busy.
+The e2e suite runs one Studio server per environment a spec needs, each on its own port and its own throwaway data directory (`.studio-e2e/`, `.studio-switch/`, `.studio-visual/`, …), so nothing it does touches your real `.studio/` data — nor your working tree: each server's catalog file and catalog lockfile are pointed inside that same throwaway directory, and a reporter compares `git status --porcelain` from before the run to after and fails the run if anything moved. Most specs run against the offline server on port 3999. Four more carry dummy credentials with every PayPal call routed to a loopback fake (`e2e/support/fake-paypal.mjs`) — the only way a successful sync, a registered tunnel webhook, cassette recording and a _failed_ first sync can each be proven. So the suite never reads your credentials and never leaves the machine: the environment-switch server used to be the exception, and it made more calls than anyone had counted — two token exchanges per forward switch (the first-sync attempt, plus the Overview's balance card, whose one-entry 60-second cache the mode flip invalidates) and one more per uncached `/dashboard` render. It now gets those same 401s from a fake of its own (#229). `playwright.config.ts` explains each server, and `E2E_PORT` shifts the whole port window when 3999 is busy.
 
 It covers the dashboard pages, the stateful emulator lifecycle (create → approve → capture → refund, including the real 422 error shapes and the subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook receive/replay/retry route, the tunnel host gate, the MCP endpoint (enable from the toolbar → initialize → tools/list → tools/call), and the surface audits: axe over every route the app ships, a Pixel 7 project, a WebKit project, and the frozen-clock visual baselines. Unit tests cover the PayPal Transaction Search status mapping, the per-currency revenue/refund/fee aggregates against a real temporary SQLite database, the order/transaction split (reporting rows carry no intent, reference id + type survive a round trip) and its in-place schema migration, and the MCP JSON-RPC protocol layer and tool-registry contract.
 
@@ -462,7 +464,7 @@ validation errors, products, plans, subscription create, webhook endpoint CRUD,
 against **PayPal's sandbox** and against the emulator, then fails with a diff
 naming the field that differs.
 
-It is **opt-in**: sandbox only (a live host is refused before any request is
+It is **opt-in**: sandbox only (any other host is refused before a request is
 made), no schedule, never part of `npm test` or `npm run test:unit`, and it
 skips with setup instructions when no credentials are configured. Its emulator
 half runs on every change inside the ordinary unit suite. Setup, cost/safety

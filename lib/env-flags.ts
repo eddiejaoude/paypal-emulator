@@ -10,12 +10,13 @@
  * carries the fence, and pulling it in twice from a plain leaf buys nothing.
  *
  * NOT where every `process.env` read gathers — this file holds the flags the
- * two "must agree" modules share, and nothing more. Direct reads also live in
- * lib/env.ts, poller.ts:133, tunnel.ts:94, catalog/lockfile.ts:40,
- * catalog/save.ts:26, e2e-only.ts:26 and db.ts:77, each next to the one
- * module that cares. Nothing is lost by that: check:docs audits the README
- * Configuration table against every `process.env.<NAME>` under lib/, app/,
- * scripts/ and proxy.ts (scripts/check-docs.mjs), so a variable read
+ * two "must agree" modules share, plus the live-intent refusal (which the
+ * root instrumentation.ts needs before any server-only module may be
+ * imported). Direct reads also live in lib/env.ts, poller.ts, tunnel.ts,
+ * catalog/lockfile.ts, catalog/save.ts, e2e-only.ts and db.ts, each next to
+ * the one module that cares. Nothing is lost by that: check:docs audits the
+ * README Configuration table against every `process.env.<NAME>` under lib/,
+ * app/, scripts/ and proxy.ts (scripts/check-docs.mjs), so a variable read
  * anywhere in the app is still audited.
  */
 
@@ -67,9 +68,47 @@ export function pinnedOfflineByEnv(): boolean {
   return process.env.PAYPAL_ENVIRONMENT === "offline";
 }
 
-/** True when PAYPAL_ENVIRONMENT selects the live account. */
-export function isLiveEnv(): boolean {
-  return process.env.PAYPAL_ENVIRONMENT === "live";
+/**
+ * Exact user-facing tail of the boot refusal. Docs and tests quote it
+ * verbatim, so it is a constant rather than an inline string.
+ */
+export const LIVE_REFUSAL_MESSAGE =
+  "Studio never targets PayPal live: it runs against the PayPal sandbox or " +
+  "fully offline. Remove the variable and restart.";
+
+/**
+ * The environment variable that declares live intent, formatted for the
+ * refusal, or null when nothing does.
+ *
+ * PAYPAL_ENVIRONMENT wins when both are present: it is the variable that
+ * would have chosen the account, so it is the one worth naming.
+ *
+ * STUDIO_ALLOW_LIVE counts however it is set — including `false`, including
+ * empty. It only ever existed to unlock live writes, so a process still
+ * carrying it was configured against an environment Studio no longer has;
+ * quietly resolving that process to sandbox is exactly how a developer ends
+ * up believing a live gate is still watching one that is gone.
+ */
+export function liveIntentDeclared(): string | null {
+  if (process.env.PAYPAL_ENVIRONMENT === "live") {
+    return "PAYPAL_ENVIRONMENT=live";
+  }
+  if (process.env.STUDIO_ALLOW_LIVE !== undefined) return "STUDIO_ALLOW_LIVE";
+  return null;
+}
+
+/**
+ * Refuse the boot when the environment declares live intent. Wired into the
+ * root instrumentation.ts `register()`, which runs before the server accepts
+ * a request — the refusal has to be a startup failure, because a warning on
+ * a variable nobody reads any more is indistinguishable from being ignored.
+ */
+export function assertNoLiveIntent(): void {
+  const declared = liveIntentDeclared();
+  if (!declared) return;
+  throw new Error(
+    `Refusing to start: ${declared} is set. ${LIVE_REFUSAL_MESSAGE}`,
+  );
 }
 
 /**

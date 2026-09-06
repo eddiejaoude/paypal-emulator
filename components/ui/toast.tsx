@@ -153,7 +153,7 @@ export interface ActionDetail {
    * the event it fired. Only ever built from an id the action itself owns —
    * the toast never guesses a route — and only set when the destination
    * really holds the resource (offline actions write Studio's own tables; a
-   * live one has nothing local to link to).
+   * sandbox one has nothing local to link to).
    */
   href?: string;
   /** Link text for {@link ActionDetail.href}. Defaults to "View". */

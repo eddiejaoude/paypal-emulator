@@ -2,18 +2,19 @@ import { describe, it, expect } from "vitest";
 import config from "@/playwright.config";
 
 /**
- * The two isolation guarantees the e2e suite states, asserted against the
- * config that has to keep them (#229).
+ * The isolation guarantees the e2e suite states, asserted against the config
+ * that has to keep them (#229, #274).
  *
- * Both were false for a year and nothing noticed, because both are claims
- * about environment variables in a 600-line config: `STUDIO_CATALOG_LOCKFILE`
- * was set on no server, so every one of them resolved the working tree's
- * `paypal.catalog.lock.json`; and the `switch` server had credentials with no
- * `STUDIO_PAYPAL_API_BASE`, so it dialled `api-m.sandbox.paypal.com` for real.
- * A prose comment is what propagated the first claim into `.env.example`.
+ * Two of them were false for a year and nothing noticed, because both are
+ * claims about environment variables in a 600-line config:
+ * `STUDIO_CATALOG_LOCKFILE` was set on no server, so every one of them
+ * resolved the working tree's `paypal.catalog.lock.json`; and the `switch`
+ * server had credentials with no `STUDIO_PAYPAL_API_BASE`, so it dialled
+ * `api-m.sandbox.paypal.com` for real. A prose comment is what propagated the
+ * first claim into `.env.example`.
  *
- * These are structural, so they cost no server and cannot rot: a 13th server
- * that forgets either one fails here rather than on a developer's machine.
+ * These are structural, so they cost no server and cannot rot: a 12th server
+ * that forgets any of them fails here rather than on a developer's machine.
  * The behavioural half — that a whole run really does leave the tree alone —
  * is e2e/support/clean-tree-reporter.ts.
  */
@@ -49,11 +50,30 @@ const studioServers = servers.filter(
 );
 
 describe("e2e Studio servers", () => {
-  it("are the 12 the config and README describe", () => {
-    // A 13th is fine — but playwright.config.ts's header, README's e2e
+  it("are the 11 the config and README describe", () => {
+    // A 12th is fine — but playwright.config.ts's header, README's e2e
     // paragraph and e2e/support/ports.ts's map all count them, so adding one
     // is a documentation change too.
-    expect(studioServers).toHaveLength(12);
+    expect(studioServers).toHaveLength(11);
+  });
+
+  it("never declare live intent", () => {
+    // One server used to: the live-refused project ran
+    // PAYPAL_ENVIRONMENT=live to exercise the gates Studio put in front of
+    // it. Those gates are gone and the variable now refuses the boot
+    // outright (lib/env-flags.ts), so an entry that reintroduced either
+    // variable would not fail as "live mode misbehaved" — it would fail as a
+    // webServer that never came up, with the reason buried in its log.
+    for (const server of servers) {
+      expect(
+        server.env.PAYPAL_ENVIRONMENT,
+        `${server.url} declares live intent`,
+      ).not.toBe("live");
+      expect(
+        server.env.STUDIO_ALLOW_LIVE,
+        `${server.url} sets STUDIO_ALLOW_LIVE`,
+      ).toBeUndefined();
+    }
   });
 
   // All three throwaway paths together: the data dir the command wipes, the
