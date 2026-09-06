@@ -71,8 +71,8 @@ const RAW = `https://raw.githubusercontent.com/paypal/paypal-rest-api-specificat
  *   GET  /v1/notifications/certs/{id}
  *                           The certificate the signature-verification
  *                           chain reads. Webhooks Management publishes no
- *                           such operation at all — the cert lives on
- *                           api.paypal.com outside that document.
+ *                           such operation at all — the cert is served from
+ *                           PayPal's REST host outside that document.
  *   The five further dispute actions the router serves — provide-evidence,
  *                           send-message, make-offer, accept-offer,
  *                           escalate — are published, but Disputes v1 is

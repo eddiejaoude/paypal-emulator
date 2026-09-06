@@ -11,9 +11,13 @@
  * or the "Reset all data" button leaves ghosts behind.
  *
  * Real SQLite in a temp dir; the guarantees are about SQL, so they are
- * asserted in SQL. Nothing is mocked.
+ * asserted in SQL. Nothing is mocked. The one exception is the reset's
+ * deletion of a pre-#274 `live.db`, which is a file on disk rather than a
+ * table — asserted on the disk, for the same reason.
  */
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type {
@@ -25,7 +29,7 @@ import type {
 } from "@/types";
 import { at } from "../support/at";
 
-tempDataDir("writers", {
+const dataDir = tempDataDir("writers", {
   environment: "offline",
   credentials: false,
 });
@@ -551,5 +555,31 @@ describe("resetAllStudioData", () => {
     await store.resetAllStudioData();
     await store.resetAllStudioData();
     expect(await store.getSubscribers()).toEqual([]);
+  });
+
+  it("deletes a live.db left behind by a Studio that still had live mode", async () => {
+    // The file a machine upgrading past #274 is left holding: live is no
+    // longer in ALL_ENVS, so no query can empty it and no surface can even
+    // report it — a real account's transaction metadata and subscriber
+    // emails sitting behind a button that says "delete everything". The
+    // sidecars go too: the files are opened WAL, so a delete that took only
+    // live.db would leave its write-ahead log holding rows.
+    const orphaned = ["live.db", "live.db-wal", "live.db-shm"].map((name) =>
+      join(dataDir, name),
+    );
+    for (const path of orphaned) writeFileSync(path, "leftover live rows");
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    await store.resetAllStudioData();
+
+    for (const path of orphaned) expect(existsSync(path)).toBe(false);
+    // Announced rather than silent: the developer is told a file they may
+    // still have believed in is gone, which is the half a doc sentence
+    // alone could not deliver.
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("live.db"));
+    info.mockRestore();
+
+    // The environment Studio does have is emptied, not deleted.
+    expect(existsSync(join(dataDir, "offline.db"))).toBe(true);
   });
 });

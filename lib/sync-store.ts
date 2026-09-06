@@ -12,7 +12,7 @@
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { getDb } from "./db";
+import { getDb, removeOrphanedEnvDbs } from "./db";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
@@ -1711,6 +1711,13 @@ export async function getSyncRunTotals(): Promise<{
  * settings in state.json (sync window, data source) are left intact. After a
  * reset, offline mode self-heals by reseeding the sample dataset on the next
  * page load; a real environment returns to the never-synced state.
+ *
+ * The one file it deletes outright rather than emptying is a `live.db` left
+ * by a Studio that still had live mode: nothing can open it any more, so
+ * there are no tables to wipe, and leaving REAL-account rows behind a button
+ * labelled "delete everything" is the one outcome this reset must not have.
+ * Runs whichever environment is active, because the leftover belongs to
+ * neither.
  */
 export async function resetAllStudioData(): Promise<void> {
   const db = await getDb();
@@ -1732,4 +1739,11 @@ export async function resetAllStudioData(): Promise<void> {
     ],
     "write",
   );
+  const orphaned = removeOrphanedEnvDbs();
+  if (orphaned.length) {
+    console.info(
+      `[studio] Reset also deleted ${orphaned.join(", ")} from the data ` +
+        "directory: Studio has no live mode, so nothing can read those files.",
+    );
+  }
 }

@@ -1,0 +1,161 @@
+/**
+ * The PayPal transport cannot be talked off its configured base
+ * (lib/paypal-http.ts, `paypalRequest`).
+ *
+ * The base used to be joined to the path by plain string concatenation, and
+ * one caller passes a path derived from PayPal's own response body:
+ * `nextWebhookEventsPage` (lib/paypal-api.ts) hands on the pathname of a
+ * `links[rel="next"]` href. For a NON-SPECIAL scheme the WHATWG parser leaves
+ * the pathname with no leading slash — `mailto:evil.example/v1/x` parses to
+ * pathname `evil.example/v1/x` — so the concatenation produced
+ * `https://api-m.sandbox.paypal.com` + `evil.example/v1/x`: a request to a
+ * subdomain of `comevil.example`, a domain anyone can register and get a
+ * certificate for, carrying the sandbox `Authorization: Bearer` header, once
+ * per page for up to 20 pagination pages (#274 security review, finding 1).
+ *
+ * The guard belongs to the transport rather than to that one caller, so it is
+ * asserted here: every path, wherever it came from, must resolve inside the
+ * base. And the assertion that matters most is the negative one — `fetch` was
+ * never called — because a refusal that still made the request would leak the
+ * bearer token whatever it did with the answer afterwards.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  json,
+  recordFetch,
+  type RecordedCall,
+} from "../support/fetch-recorder";
+
+const env = vi.hoisted(() => ({
+  API_BASE: "https://api-m.sandbox.paypal.com",
+}));
+
+/**
+ * lib/env is stubbed rather than driven through a data directory: the subject
+ * is the join, and the base is its input — a test that had to persist a mode
+ * to choose one would be testing mode resolution instead. The offline base
+ * carries a path prefix, which is a case of its own below, so the stub is
+ * writable.
+ */
+vi.mock("@/lib/env", () => ({
+  getApiBase: async () => env.API_BASE,
+  isOffline: async () => false,
+  getApprovalReturnUrls: () => ({
+    returnUrl: "http://localhost:2999/approve",
+    cancelUrl: "http://localhost:2999/approve?cancelled=1",
+  }),
+}));
+
+import { paypalRequest } from "@/lib/paypal-http";
+
+const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
+/** The emulator's base — the one that carries a path of its own. */
+const EMULATOR_BASE = "http://127.0.0.1:2999/api/mock";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  env.API_BASE = SANDBOX_BASE;
+});
+
+/** Records every request and answers each with an empty 200. */
+function recordAll(): RecordedCall[] {
+  return recordFetch(() => json(200, {}));
+}
+
+describe("a path that would leave the API base", () => {
+  it.each([
+    // What `mailto:evil.example/v1/x` and `urn:evil.example/v1/x` reduce to
+    // once the pathname is taken: the host the concatenation used to absorb.
+    "evil.example/v1/x",
+    // A leading dot and a userinfo `@` are the same escape wearing different
+    // clothes: `…paypal.com.evil.example` and `…paypal.com@evil.example`.
+    ".evil.example/v1/x",
+    "@evil.example/v1/x",
+  ])("is refused without a request being made: %s", async (path) => {
+    const calls = recordAll();
+
+    await expect(paypalRequest(path, { token: "TOKEN" })).rejects.toThrow(
+      `Refusing a PayPal request to "${path}": it does not resolve inside ` +
+        `the configured PayPal API base (${SANDBOX_BASE}).`,
+    );
+    // The whole point: no bearer token left the process.
+    expect(calls).toEqual([]);
+  });
+
+  it("is refused when the join does not parse as a URL at all", async () => {
+    const calls = recordAll();
+
+    // An authority the parser rejects is no more dialable than one naming
+    // somebody else, so it takes the same refusal rather than an unhandled
+    // TypeError from `new URL`.
+    await expect(
+      paypalRequest("[not-an-authority]/v1/x", { token: "TOKEN" }),
+    ).rejects.toThrow("does not resolve inside the configured PayPal API base");
+    expect(calls).toEqual([]);
+  });
+
+  it("cannot climb out of the emulator's path prefix", async () => {
+    env.API_BASE = EMULATOR_BASE;
+    const calls = recordAll();
+
+    // Offline, the base carries `/api/mock`. `../` is normalised away by the
+    // parser, leaving Studio's own routes on the same loopback origin — the
+    // emulator bypassed, an origin check alone would have allowed it.
+    await expect(
+      paypalRequest("/../api/studio/reset", { token: "TOKEN" }),
+    ).rejects.toThrow("does not resolve inside the configured PayPal API base");
+    // And the same-origin variant of the non-special-scheme case: a sibling
+    // of the prefix rather than a path under it (`/api/mockevil.example/…`).
+    await expect(
+      paypalRequest("evil.example/v1/x", { token: "TOKEN" }),
+    ).rejects.toThrow("does not resolve inside the configured PayPal API base");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("a path that stays on the base", () => {
+  it("dials the base, and refuses to follow a redirect off it", async () => {
+    const calls = recordAll();
+
+    await paypalRequest("/v1/notifications/webhooks-events?page_size=50", {
+      token: "TOKEN",
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      `${SANDBOX_BASE}/v1/notifications/webhooks-events?page_size=50`,
+    ]);
+    // `fetch` follows redirects by default, and a 307 from a loopback
+    // stand-in would move a credentialed call to whatever host it named.
+    // Undici strips Authorization cross-origin, so this is defence in depth
+    // rather than a live hole — but a redirect Studio did not ask for should
+    // fail loudly instead of being followed quietly (#274 security review,
+    // residual risk).
+    expect(calls[0]?.init.redirect).toBe("error");
+  });
+
+  it("keeps the emulator's path prefix", async () => {
+    env.API_BASE = EMULATOR_BASE;
+    const calls = recordAll();
+
+    await paypalRequest("/v2/checkout/orders", { token: "TOKEN" });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      `${EMULATOR_BASE}/v2/checkout/orders`,
+    ]);
+  });
+
+  it("reads a scheme-relative-looking path as a path, not an authority", async () => {
+    const calls = recordAll();
+
+    await paypalRequest("//evil.example/v1/x", { token: "TOKEN" });
+
+    // The base already carries the authority, so `//…` concatenated onto it
+    // is a (useless) path on PayPal's own host rather than a new host — the
+    // one shape in the review's escape table that the join was always safe
+    // against. Pinned because it reads like an escape, so the next reader
+    // will wonder why the refusal above does not fire on it.
+    expect(calls.map((call) => new URL(call.url).host)).toEqual([
+      new URL(SANDBOX_BASE).host,
+    ]);
+  });
+});

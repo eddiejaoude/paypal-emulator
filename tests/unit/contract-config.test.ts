@@ -44,6 +44,14 @@ const CREDENTIALS = {
  */
 const LIVE_BASE = `https://${["api-m", "paypal", "com"].join(".")}`;
 
+/**
+ * The same live API under PayPal's bare `api` label — a base a developer
+ * copying from an older integration guide would arrive with. Assembled for
+ * the reason above; tests/unit/no-live-host.test.ts scans for this spelling
+ * too since the #274 review.
+ */
+const LIVE_BASE_ALIAS = `https://${["api", "paypal", "com"].join(".")}`;
+
 describe("parseEnvFile", () => {
   it("reads the shapes a hand-written credentials file has", () => {
     expect(
@@ -146,7 +154,7 @@ describe("live endpoints", () => {
 
   it.each([
     LIVE_BASE,
-    "https://api.paypal.com",
+    LIVE_BASE_ALIAS,
     `${LIVE_BASE}/v2/checkout`,
     "https://evil.example",
     "https://api-m.sandbox.paypal.com.evil.example",

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import type * as DbModule from "@/lib/db";
-import type * as EnvModule from "@/lib/env";
-import { POST } from "@/app/api/paypal/[...path]/route";
+import { tempDataDir } from "../support/temp-data-dir";
 
 /**
  * The recording proxy (app/api/paypal/[...path]/route.ts) against a stubbed
@@ -12,16 +11,36 @@ import { POST } from "@/app/api/paypal/[...path]/route";
  * pointed at a loopback fake, so no suite covers the real base — what
  * actually lands in the api_logs row, that binary bodies cross unmangled,
  * and the upstream deadline.
+ *
+ * lib/env is NOT mocked, deliberately. Stubbing `getApiBase` to the sandbox
+ * literal made every URL assertion below a reading of the stub: the file
+ * claimed to prove where a credentialed call goes and proved only what the
+ * mock was told to say (#274 review). Credentials and PAYPAL_ENVIRONMENT=sandbox
+ * in a throwaway data directory put the real resolution on the non-offline
+ * branch instead, so `getApiBase()` runs its own code and the expected URL
+ * is the one Studio would really dial.
  */
+tempDataDir("proxy-route", {
+  environment: "sandbox",
+  credentials: true,
+  noForwardUrl: true,
+});
+
+/**
+ * The one seam that could still move the base out from under the assertions:
+ * a loopback STUDIO_PAYPAL_API_BASE exported in the developer's shell would
+ * be honoured by the real `getApiBase()`. Cleared for the same reason
+ * tempDataDir clears STUDIO_FORWARD_URL — a test must not read the
+ * environment it was launched from.
+ */
+delete process.env.STUDIO_PAYPAL_API_BASE;
+
+/** The one base a non-offline Studio resolves with no override set. */
+const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 
 const hoisted = vi.hoisted(() => ({
   /** Statements addApiLog handed the (fake) database. */
   executed: [] as { sql: string; args: unknown[] }[],
-  /**
-   * The one base a non-offline Studio can resolve. In `hoisted` because the
-   * mock factory below runs before this file's own bindings exist.
-   */
-  sandboxBase: "https://api-m.sandbox.paypal.com",
 }));
 
 vi.mock("@/lib/db", async (importOriginal) => ({
@@ -32,14 +51,6 @@ vi.mock("@/lib/db", async (importOriginal) => ({
       return { rows: [] };
     },
   }),
-}));
-
-vi.mock("@/lib/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof EnvModule>()),
-  // Not offline, so the route resolves the PayPal base and the "sandbox"
-  // target rather than the emulator's.
-  isOffline: async () => false,
-  getApiBase: async () => hoisted.sandboxBase,
 }));
 
 /** Positional args of the api_logs INSERT, in column order. */
@@ -75,6 +86,17 @@ function proxyRequest(path: string, init: RequestInit = {}): Request {
   });
 }
 
+/**
+ * The route module, imported per call rather than at the top of the file:
+ * lib/state-store resolves `.studio` at module load, so a static import
+ * would be evaluated before `tempDataDir` above had redirected it and the
+ * mode would be read from the developer's own data directory.
+ */
+async function post(request: Request): Promise<Response> {
+  const { POST } = await import("@/app/api/paypal/[...path]/route");
+  return POST(request);
+}
+
 let fetchMock: Mock;
 
 beforeEach(() => {
@@ -96,7 +118,7 @@ describe("forwarding to PayPal's sandbox", () => {
       }),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/checkout/orders", {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ intent: "CAPTURE" }),
@@ -105,7 +127,7 @@ describe("forwarding to PayPal's sandbox", () => {
 
     expect(res.status).toBe(201);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      `${hoisted.sandboxBase}/v2/checkout/orders`,
+      `${SANDBOX_BASE}/v2/checkout/orders`,
     );
     // The Requests page names where the call went, and "sandbox" is the only
     // non-offline answer there is.
@@ -123,7 +145,7 @@ describe("forwarding to PayPal's sandbox", () => {
       }),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v1/notifications/verify-webhook-signature", {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ transmission_id: "8b2fd090-real-paypal" }),
@@ -133,7 +155,7 @@ describe("forwarding to PayPal's sandbox", () => {
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      `${hoisted.sandboxBase}/v1/notifications/verify-webhook-signature`,
+      `${SANDBOX_BASE}/v1/notifications/verify-webhook-signature`,
     );
     expect(loggedTarget()).toBe("sandbox");
   });
@@ -146,7 +168,7 @@ describe("forwarding to PayPal's sandbox", () => {
       }),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v1/oauth2/token", {
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: "grant_type=client_credentials",
@@ -172,7 +194,7 @@ describe("what gets recorded", () => {
       ),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v1/oauth2/token", {
         headers: {
           "content-type": "application/x-www-form-urlencoded",
@@ -206,7 +228,7 @@ describe("what gets recorded", () => {
       }),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/invoicing/invoices/INV-1/generate-qr-code", {
         headers: { "content-type": "image/png" },
         body: png,
@@ -225,7 +247,7 @@ describe("what gets recorded", () => {
 
 describe("limits", () => {
   it("answers 413 for a request body over the cap", async () => {
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/checkout/orders", {
         headers: { "content-type": "application/json" },
         body: "x".repeat(1_100_000),
@@ -248,7 +270,7 @@ describe("limits", () => {
       ),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/checkout/orders", {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ intent: "CAPTURE" }),

@@ -273,7 +273,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   RESOURCE_NOT_FOUND: {
     meaning: "No resource exists with that id.",
     cause:
-      "A typo'd or stale id — or the right id in the wrong environment (sandbox ids don't exist in live, and offline ids vanish on a data reset).",
+      "A typo'd or stale id, or the right id in the wrong environment (offline ids vanish on a data reset, and a sandbox id means nothing in another account's sandbox).",
     fix: "Verify the id and the environment it was created in. Offline, re-create the resource after a reset.",
     docsUrl: RESPONSES_DOCS,
   },

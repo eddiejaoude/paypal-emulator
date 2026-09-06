@@ -12,6 +12,8 @@
  *     and replays the request once with a freshly-exchanged one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
  *     reused across retries, so a retried create can never double-create
+ *   • one base: the URL is built from getApiBase() and refused unless it
+ *     resolves inside that base, and a redirect is an error rather than a hop
  */
 
 import "server-only";
@@ -149,6 +151,61 @@ function retryAfterMs(res: Response | null): number | null {
 }
 
 /**
+ * Join the configured API base and a request path so the request can never
+ * leave that base — neither its host nor the path prefix it was configured
+ * with.
+ *
+ * Plain concatenation did not guarantee that. `nextWebhookEventsPage`
+ * (lib/paypal-api.ts) passes on the path of a PayPal-supplied
+ * `links[rel="next"]` href, and for a NON-SPECIAL scheme the WHATWG parser
+ * leaves a pathname with no leading slash: `mailto:evil.example/v1/x` parses
+ * to pathname `evil.example/v1/x`, and `${base}${path}` turned that into a
+ * request to `https://api-m.sandbox.paypal.comevil.example/v1/x` — a
+ * subdomain of `comevil.example`, which anyone can register and get a
+ * certificate for — carrying the sandbox `Authorization: Bearer` header, once
+ * per page for up to 20 pagination pages.
+ *
+ * So the joined string is PARSED and measured against the base: same origin,
+ * and still under the base's own pathname. The check is unconditional, which
+ * is the point — it makes "the base cannot be escaped" a property of the
+ * transport rather than a convention every caller has to remember. That
+ * catches the rest of the family too: a userinfo `@host`, a scheme-relative
+ * `//host`, an authority the parser rejects outright, and — because the
+ * offline base carries a path (`http://127.0.0.1:2999/api/mock`) — a `../`
+ * that the parser normalises away, which would have left the emulator behind
+ * and hit Studio's own routes on loopback instead.
+ */
+function apiRequestUrl(base: string, path: string): string {
+  const baseUrl = new URL(base);
+  // Compared on a SEGMENT boundary, not as a raw string prefix: with the
+  // emulator base `/api/mock`, a pathname of `/api/mockevil.example/v1/x`
+  // (the non-special-scheme case above) shares the prefix while naming a
+  // different resource entirely.
+  const basePrefix = baseUrl.pathname.endsWith("/")
+    ? baseUrl.pathname
+    : `${baseUrl.pathname}/`;
+  let joined: URL | null = null;
+  try {
+    joined = new URL(`${base}${path}`);
+  } catch {
+    // Same refusal as an escaped base below: an authority the parser rejects
+    // is no more dialable than one naming somebody else.
+  }
+  if (
+    !joined ||
+    joined.origin !== baseUrl.origin ||
+    (joined.pathname !== baseUrl.pathname &&
+      !joined.pathname.startsWith(basePrefix))
+  ) {
+    throw new Error(
+      `Refusing a PayPal request to "${path}": it does not resolve inside ` +
+        `the configured PayPal API base (${base}).`,
+    );
+  }
+  return joined.href;
+}
+
+/**
  * Exponential backoff for one attempt, capped at MAX_RETRY_DELAY_MS.
  *
  * The cap belongs to THIS schedule only. A Retry-After PayPal sent is an
@@ -220,7 +277,8 @@ export async function paypalRequest<T = unknown>(
     headers["PayPal-Request-Id"] = init.requestId;
   }
 
-  const url = `${await getApiBase()}${path}`;
+  const base = await getApiBase();
+  const url = apiRequestUrl(base, path);
 
   let lastError: PayPalApiError | null = null;
 
@@ -236,6 +294,15 @@ export async function paypalRequest<T = unknown>(
           body,
           cache: "no-store",
           signal: controller.signal,
+          // A redirect is a FAILURE, not a hop. None of these endpoints
+          // redirects — PayPal's REST API answers directly, and so do the
+          // offline emulator and the loopback STUDIO_PAYPAL_API_BASE
+          // stand-in — so a 3xx here means something is answering for the
+          // configured base that should not be. Following it would move the
+          // request off the host apiRequestUrl() just pinned; undici drops
+          // the Authorization header cross-origin, so the hop would arrive
+          // unauthenticated and fail confusingly instead of loudly.
+          redirect: "error",
         });
       } finally {
         clearTimeout(timer);

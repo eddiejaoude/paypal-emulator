@@ -88,9 +88,19 @@ export const LIVE_REFUSAL_MESSAGE =
  * carrying it was configured against an environment Studio no longer has;
  * quietly resolving that process to sandbox is exactly how a developer ends
  * up believing a live gate is still watching one that is gone.
+ *
+ * PAYPAL_ENVIRONMENT is TRIMMED and LOWERCASED first, and the refusal names
+ * the canonical `live` whatever was typed. An exact `=== "live"` let
+ * `PAYPAL_ENVIRONMENT=LIVE` (or `Live`, or a quoted `" live "` — dotenv keeps
+ * whitespace inside quotes) sail past this check: the server started,
+ * envForDataSource mapped it to sandbox.db, and Settings called it "not a
+ * recognised value". That is the silent downgrade to sandbox this whole
+ * refusal exists to prevent, and the contract suite already normalises the
+ * same way (tests/contract/support/config.ts), so an unnormalised compare
+ * here made Studio's two refusals disagree about the same variable.
  */
 export function liveIntentDeclared(): string | null {
-  if (process.env.PAYPAL_ENVIRONMENT === "live") {
+  if ((process.env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() === "live") {
     return "PAYPAL_ENVIRONMENT=live";
   }
   if (process.env.STUDIO_ALLOW_LIVE !== undefined) return "STUDIO_ALLOW_LIVE";
@@ -99,9 +109,11 @@ export function liveIntentDeclared(): string | null {
 
 /**
  * Refuse the boot when the environment declares live intent. Wired into the
- * root instrumentation.ts `register()`, which runs before the server accepts
- * a request — the refusal has to be a startup failure, because a warning on
- * a variable nobody reads any more is indistinguishable from being ignored.
+ * root instrumentation.ts `register()`, which Next runs at startup in
+ * `next dev` and on the first request in `next start` — either way before any
+ * app code serves that request (see instrumentation.ts for the trace). The
+ * refusal has to fail the process, because a warning on a variable nobody
+ * reads any more is indistinguishable from being ignored.
  */
 export function assertNoLiveIntent(): void {
   const declared = liveIntentDeclared();

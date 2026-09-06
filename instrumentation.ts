@@ -1,7 +1,22 @@
 /**
- * Startup instrumentation — the one hook Next.js runs before the server
- * accepts a request (`register`, see node_modules/next/dist/docs/01-app/
- * 03-api-reference/03-file-conventions/instrumentation.md).
+ * Startup instrumentation — Next.js runs `register()` once per server
+ * instance (see node_modules/next/dist/docs/01-app/03-api-reference/
+ * 03-file-conventions/instrumentation.md).
+ *
+ * WHEN it runs differs by command, and the refusal below depends on it:
+ *   • `next dev` — eagerly, while the dev server prepares, before it listens;
+ *   • `next start` — lazily, on the FIRST request: production skips the eager
+ *     prepare (next.js "We shouldn't prepare the server in production"), so
+ *     the process prints `✓ Ready` first and the hook fires from
+ *     BaseServer.handleRequest → prepare() → runInstrumentationHookIfAvailable;
+ *   • `next build` — not at all (NEXT_PHASE is the production-build phase).
+ *
+ * The control still holds in all three: nothing app-side serves before
+ * prepare() resolves — route handlers, Server Actions, pages and proxy.ts all
+ * sit behind it, and the router serves only public/ and /_next/static without
+ * it — so no request can reach PayPal from a process this hook has not
+ * cleared. Under `next start` the refusal is therefore "before the first
+ * request is answered", not "before the port is bound".
  *
  * Its only job here is the live-intent refusal. Studio targets PayPal's
  * sandbox or its own offline emulator and nothing else, so a process started
@@ -36,8 +51,9 @@ export async function register(): Promise<void> {
       assertNoLiveIntent();
     } catch (err) {
       console.error(`[studio] ${err instanceof Error ? err.message : err}`);
-      // The Node.js server instance owns the process and reaches this before
-      // any request is served, so exiting here is the refusal.
+      // Reached before any route handler, page, Server Action or proxy.ts
+      // runs, because all of them are behind the same prepare() this hook is
+      // part of. Exiting is the refusal.
       process.exit(1);
     }
   }

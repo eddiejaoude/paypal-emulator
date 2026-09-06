@@ -49,13 +49,15 @@ Each mode keeps its own SQLite file in the data dir — `offline.db` and `sandbo
 
 This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Keeping sandbox data in its own file means a round trip (Sandbox → Offline → Sandbox) leaves it untouched.
 
-Because switching is non-destructive, the environment toggle is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings — it clears only the file for the mode you're currently in.
+Because switching is non-destructive, the environment toggle is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings — it clears only the file for the mode you're currently in (plus a leftover `live.db`, see below).
 
 Webhook deliveries are filed by what they **are**, not by what's on screen: a real delivery arriving through the tunnel is written to `sandbox.db` even if the UI happens to be in offline mode, so it's never misfiled.
 
 What's shared across environments lives outside the database, in `.studio/state.json`: the active mode flag, shared settings such as the sync window, and the credential profiles added in Settings — client id and secret in plain text, which is why the file is written with mode 0600 and gitignored.
 
 > Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost.
+
+> A Studio old enough to have had **live mode** also left a `live.db` behind. This version can never open it, so it is neither adopted nor read nor shown anywhere, but a live sync had already filled it with production transaction metadata and subscriber emails. Invisible is not gone, so **Reset all data** deletes `live.db` with its `-wal` and `-shm` sidecars whichever mode you are in, and names the file in the server log; `rm .studio/live.db*` does the same job by hand.
 
 ## The Test Lab is mode-aware
 

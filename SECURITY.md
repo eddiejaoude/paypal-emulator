@@ -24,10 +24,17 @@ machine, by mode" below. Understanding both helps you judge what matters:
   `https://api-m.sandbox.paypal.com`, and its only override,
   `STUDIO_PAYPAL_API_BASE`, is accepted for a loopback address alone.
   Declaring live intent is treated as a configuration error rather than
-  quietly downgraded to sandbox: `PAYPAL_ENVIRONMENT=live`, or
-  `STUDIO_ALLOW_LIVE` set to any value at all (`false` included), refuses
-  startup with
+  quietly downgraded to sandbox: `PAYPAL_ENVIRONMENT=live` (any casing, any
+  surrounding whitespace: `LIVE` and a quoted `" live "` are the same
+  declaration), or `STUDIO_ALLOW_LIVE` set to any value at all (`false`
+  included), fails the process with
   `Refusing to start: PAYPAL_ENVIRONMENT=live is set. Studio never targets PayPal live: it runs against the PayPal sandbox or fully offline. Remove the variable and restart.`
+  Under `npm run dev` that happens while the server starts. Under
+  `next start` Next runs the instrumentation hook on the first request
+  instead, so such a process prints its ready banner and then dies on that
+  request rather than at boot. Either way no page, route, Server Action or
+  middleware of a live-declaring process ever runs, because none of them is
+  reachable until the hook has resolved.
   A process that never resolves a live host cannot be talked into one by a
   browser session, a tool call, or a pasted secret.
 - **The cloudflared binary is an opt-in, checksum-verified download.** Only
@@ -200,6 +207,16 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   in every mode; there is no external database and nothing is synced to a
   cloud. Treat the files like any other local dev data — after a sync they
   hold your sandbox account's transaction metadata.
+- **A pre-live-removal machine has one more file, and it holds real-account
+  data.** A Studio that still had live mode wrote `.studio/live.db`, and a
+  live sync filled it with your production transaction metadata and
+  subscriber emails. This version can never open that file: it is not in the
+  environment list, so nothing reads it, writes it or shows it. Because
+  invisible is not the same as gone, **Reset all data** deletes
+  `.studio/live.db` and its `-wal` and `-shm` sidecars, whichever mode you
+  are in, and names the file in the server log; `rm .studio/live.db*`
+  does the same job by hand. A machine that never ran live mode has no such
+  file.
 
 ## What leaves your machine, by mode
 

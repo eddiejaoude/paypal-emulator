@@ -523,6 +523,47 @@ describe("windows, pagination and the persisted cursor", () => {
     warn.mockRestore();
   });
 
+  it.each([
+    "mailto:evil.example/v1/notifications/webhooks-events",
+    "urn:evil.example/v1/x",
+    "data:text/plain,evil.example/v1/x",
+  ])(
+    "stops paginating rather than pass on a next href that leaves the base: %s",
+    async (href) => {
+      // A non-special scheme keeps the rest of the href in the pathname with
+      // NO leading slash, so `evil.example/v1/x` used to be concatenated
+      // straight onto the API base and dialled as
+      // `api-m.sandbox.paypal.comevil.example` — a registrable host, handed
+      // the sandbox bearer token once per page (#274 security review). The
+      // href comes from the response body of whatever host Studio is
+      // configured to talk to, which is the only reason this is Low.
+      hoisted.paypalRequest.mockImplementation(async () => ({
+        status: 200,
+        data: {
+          events: windowEvents(1),
+          count: 1,
+          links: [{ rel: "next", href }],
+        },
+        rawText: "",
+        debugId: null,
+      }));
+      await useRealFetcher();
+
+      await startPolling();
+      await flush();
+
+      // One request, built by Studio: pagination ended instead of following
+      // the href. A regression here loops to the 20-page cap on the same
+      // poisoned link, so the count is the assertion that fails.
+      const paths = hoisted.paypalRequest.mock.calls.map((c) => String(c[0]));
+      expect(paths).toHaveLength(1);
+      expect(paths[0]?.startsWith("/v1/notifications/webhooks-events?")).toBe(
+        true,
+      );
+      expect(paths.join()).not.toContain("evil.example");
+    },
+  );
+
   it("resumes from the persisted cursor after a restart", async () => {
     serveHateoasPages(windowEvents(1));
     await useRealFetcher();

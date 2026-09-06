@@ -29,10 +29,30 @@ function errorBody(name: string, message: string, status: number) {
   return NextResponse.json({ name, message }, { status });
 }
 
-/** Reject when the CLI's `env` argument doesn't match Studio's running mode. */
-async function envMismatch(
+/**
+ * The environments the CLI may ask for. Studio has no live mode (#274), and
+ * `live` used to be a real target here, so a stale `catalog:apply -- live`
+ * has to be told that rather than be measured against the running mode: the
+ * mismatch answer below reads "restart Studio in live mode", which is now
+ * advice to do something that refuses to boot.
+ */
+const TARGETABLE_ENVS = ["offline", "sandbox"];
+
+/**
+ * Reject an env the CLI cannot target at all, then one that doesn't match
+ * Studio's running mode.
+ */
+async function envRefusal(
   requested: string | null,
 ): Promise<NextResponse | null> {
+  if (requested && !TARGETABLE_ENVS.includes(requested)) {
+    return errorBody(
+      "CATALOG_ENV_UNKNOWN",
+      `Unknown environment "${requested}". Studio has no live mode: ` +
+        `target offline or sandbox.`,
+      400,
+    );
+  }
   const mode = await getMode();
   if (requested && requested !== mode) {
     return errorBody(
@@ -54,8 +74,8 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   if (forbidden) return forbidden;
 
   const requested = new URL(req.url).searchParams.get("env");
-  const mismatch = await envMismatch(requested);
-  if (mismatch) return mismatch;
+  const refused = await envRefusal(requested);
+  if (refused) return refused;
 
   try {
     const { mode, diff } = await planCatalog();
@@ -80,8 +100,8 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   } catch {
     // No/invalid body — treat env as unspecified (targets the current mode).
   }
-  const mismatch = await envMismatch(requested);
-  if (mismatch) return mismatch;
+  const refused = await envRefusal(requested);
+  if (refused) return refused;
 
   try {
     if (action === "plan") {

@@ -62,10 +62,21 @@ afterEach(() => {
 });
 
 describe("liveIntentDeclared", () => {
-  it("names PAYPAL_ENVIRONMENT with its value", () => {
-    env({ PAYPAL_ENVIRONMENT: "live" });
-    expect(liveIntentDeclared()).toBe("PAYPAL_ENVIRONMENT=live");
-  });
+  it.each(["live", "LIVE", "Live", " live ", "\tLIVE\n"])(
+    "names PAYPAL_ENVIRONMENT=%o as live intent, canonically",
+    (value) => {
+      env({ PAYPAL_ENVIRONMENT: value });
+      // The comparison is normalised, and the answer is the canonical
+      // spelling whatever was typed. An exact `=== "live"` let
+      // PAYPAL_ENVIRONMENT=LIVE — and a quoted `" live "`, since dotenv
+      // keeps whitespace inside quotes — start the server, which then
+      // resolved sandbox.db and printed "not a recognised value" in
+      // Settings: the silent downgrade this whole refusal exists to prevent
+      // (#274 review). Reporting `live` rather than the operator's spelling
+      // is what keeps the refusal one sentence docs can quote.
+      expect(liveIntentDeclared()).toBe("PAYPAL_ENVIRONMENT=live");
+    },
+  );
 
   it.each(["true", "1", "yes", "false", "0", ""])(
     "names STUDIO_ALLOW_LIVE when it is set to %o",
@@ -100,12 +111,18 @@ describe("liveIntentDeclared", () => {
 });
 
 describe("assertNoLiveIntent", () => {
-  it("refuses PAYPAL_ENVIRONMENT=live with the whole refusal", () => {
-    env({ PAYPAL_ENVIRONMENT: "live" });
-    expect(() => assertNoLiveIntent()).toThrow(
-      `Refusing to start: PAYPAL_ENVIRONMENT=live is set. ${LIVE_REFUSAL_MESSAGE}`,
-    );
-  });
+  it.each(["live", "LIVE", "Live", " live "])(
+    "refuses PAYPAL_ENVIRONMENT=%o with the whole refusal",
+    (value) => {
+      env({ PAYPAL_ENVIRONMENT: value });
+      // Byte-identical for every spelling: the refusal is quoted verbatim in
+      // SECURITY.md, so a message that echoed the operator's casing would
+      // put four variants of one sentence in the docs' way.
+      expect(() => assertNoLiveIntent()).toThrow(
+        `Refusing to start: PAYPAL_ENVIRONMENT=live is set. ${LIVE_REFUSAL_MESSAGE}`,
+      );
+    },
+  );
 
   it.each(["true", "1", "false", "0", ""])(
     "refuses STUDIO_ALLOW_LIVE=%o",
@@ -218,7 +235,11 @@ describe("getApiBase", () => {
   it.each([
     // PayPal's own live authority under its other name — a host that is not
     // the sandbox is refused for being remote, not for being recognised.
-    "https://api.paypal.com",
+    // Assembled from its labels, not written out: the literal appears
+    // nowhere in the tree and tests/unit/no-live-host.test.ts keeps it that
+    // way, so a case that exercises the real host cannot reintroduce it as
+    // a string the next reader copies (#274).
+    `https://${["api", "paypal", "com"].join(".")}`,
     // The suffix trick: the sandbox host as a LABEL of somebody else's domain.
     "https://api-m.sandbox.paypal.com.evil.example",
     "http://169.254.169.254",
@@ -242,12 +263,16 @@ describe("getApiBase", () => {
     );
   });
 
-  it.each(["sandbox", undefined])(
+  it.each(["sandbox", undefined, "live", "LIVE"])(
     "resolves the sandbox host with PAYPAL_ENVIRONMENT=%o",
     async (environment) => {
       // The former live branch read PAYPAL_ENVIRONMENT to choose between two
       // PayPal hosts. Its replacement reads nothing at all, so there is no
-      // value left to type that changes the answer.
+      // value left to type that changes the answer — `live` included, which
+      // is the only one worth typing: a vitest process never runs
+      // instrumentation's `register()`, so this is the one place the
+      // defence-in-depth claim can be made at all. A process that DID
+      // declare live intent and somehow started still resolves the sandbox.
       vi.stubEnv("PAYPAL_ENVIRONMENT", environment);
       const env = await loadEnv();
       expect(await env.getApiBase()).toBe(SANDBOX);

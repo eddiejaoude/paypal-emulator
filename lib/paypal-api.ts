@@ -1599,11 +1599,26 @@ interface RawWebhookEventsPage {
 }
 
 /**
- * The path+query of `links[rel="next"]`, or null when the list offered none.
+ * The path+query of `links[rel="next"]`, or null when the list offered none
+ * (or offered one that cannot be a path on the API base).
+ *
  * PayPal returns an ABSOLUTE href; paypalRequest builds its URL from the
  * configured API base, so only the path may be passed on — handing it the
  * absolute href would escape the base and, in offline mode, bypass the
  * emulator entirely.
+ *
+ * A pathname that does not start with `/` is REFUSED rather than returned.
+ * For an http(s) href the parser always yields a leading slash, but a
+ * non-special scheme keeps the rest of the href in the pathname verbatim:
+ * `mailto:evil.example/v1/x` (equally `urn:`, `data:`, `x:`) parses to
+ * pathname `evil.example/v1/x`, which the base then absorbed into its own
+ * authority — the poller dialled
+ * `https://api-m.sandbox.paypal.comevil.example/v1/x`, a host anyone can
+ * register, with the sandbox bearer token attached, once per page for up to
+ * MAX_PAGES pages. paypalRequest now refuses that join outright
+ * (apiRequestUrl in lib/paypal-http.ts); this check keeps the intent legible
+ * where the untrusted href is read, and stops pagination cleanly instead of
+ * throwing mid-window.
  */
 function nextWebhookEventsPage(
   links: RawWebhookEventsPage["links"],
@@ -1619,6 +1634,7 @@ function nextWebhookEventsPage(
       // request is ever made to it, and naming one here would put a
       // production URL in the source for a string nobody dials.
       const url = new URL(link.href, "https://placeholder.invalid");
+      if (!url.pathname.startsWith("/")) return null;
       return `${url.pathname}${url.search}`;
     } catch {
       return null;

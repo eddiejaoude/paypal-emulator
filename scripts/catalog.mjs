@@ -202,6 +202,16 @@ async function cmdApply(env) {
   );
 }
 
+/**
+ * The environments this CLI can target, and the command that runs each.
+ * Checked here rather than left to the route's 400: `live` was a real target
+ * before live mode was removed, so a stale command line in a shell history
+ * or a Makefile has to fail with a sentence a developer can act on instead of
+ * a round-tripped HTTP error body.
+ */
+const TARGET_ENVS = ["offline", "sandbox"];
+const COMMANDS = { status: cmdStatus, plan: cmdPlan, apply: cmdApply };
+
 async function main() {
   const command = process.argv[2];
   const env = process.argv[3] ?? "offline";
@@ -209,18 +219,23 @@ async function main() {
     usage();
     process.exit(command ? 0 : 1);
   }
-  switch (command) {
-    case "status":
-      return cmdStatus(env);
-    case "plan":
-      return cmdPlan(env);
-    case "apply":
-      return cmdApply(env);
-    default:
-      console.error(red(`Unknown command "${command}".\n`));
-      usage();
-      process.exit(1);
+  const run = COMMANDS[command];
+  if (!run) {
+    console.error(red(`Unknown command "${command}".\n`));
+    usage();
+    process.exit(1);
   }
+  if (!TARGET_ENVS.includes(env)) {
+    console.error(
+      red(
+        `Unknown environment "${env}". Studio has no live mode: ` +
+          `target offline or sandbox.\n`,
+      ),
+    );
+    usage();
+    process.exit(1);
+  }
+  return run(env);
 }
 
 main().catch((err) => {
