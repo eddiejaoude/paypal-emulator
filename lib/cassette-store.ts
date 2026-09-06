@@ -149,7 +149,11 @@ export interface CassetteSummary {
   environment: string;
 }
 
-/** Cassette file names, oldest first — the name is the recording instant. */
+/**
+ * Cassette file names, oldest first: the name STARTS with the recording
+ * instant, and a second session in that same instant carries a `_NNN` suffix
+ * that sorts after the unsuffixed name — so a plain sort is still chronological.
+ */
 function cassetteNames(): string[] {
   try {
     return readdirSync(cassetteDir()).filter(isCassetteFileName).sort();
