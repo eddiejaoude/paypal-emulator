@@ -680,8 +680,17 @@ type Pending =
  *   (js-yaml: "can not read an implicit mapping pair"), and closing the block
  *   and walking on dropped that line's command in silence whenever the block
  *   already had content (review of #241).
+ * - A comment is not structure. `/^\S/` alone read a COLUMN-0 comment as a
+ *   top-level key and left `jobs:` there, dropping every later step and every
+ *   later job in silence — and a column-0 comment block above a top-level key
+ *   is `ci.yml`'s own house style, so this was not a hypothetical shape but
+ *   the one the file is written in. Comments are now skipped before that test
+ *   (delta review of #241).
  *
- * What it still does not do, after #241:
+ * What it still does not do. Two review rounds each turned up a shape nobody
+ * had listed — a `\`-joined block line, then a column-0 comment leaving
+ * `jobs:` — so read this as the gaps that are KNOWN, not as a proof there are
+ * none left:
  *
  * - It reads `jobs.<job>.steps[].run` and nothing else. A command reached
  *   through `uses:` — a composite action, a reusable workflow — is invisible
@@ -692,17 +701,32 @@ type Pending =
  *   compared against the hook.
  * - `${{ }}` is not resolved, so a script name assembled from an expression is
  *   not seen.
- * - Full-line `#` comments inside a block are stripped, which is the fix for
- *   #241's third gap; a trailing `# npm run x` after a real command on the
- *   same line is still collected, and fails parity loudly rather than quietly.
+ * - A trailing `# npm run x` AFTER a real command on the same line is still
+ *   collected, and fails parity loudly rather than quietly. Only full-line
+ *   `#` comments are stripped.
  * - It only recognises a step's key spelled bare and in block style, so three
- *   valid, GitHub-loadable shapes are still skipped SILENTLY — on the base as
- *   well as here. A flow-mapping step (`- { run: npm run lint }`), a quoted
- *   key (`"run": npm run lint`) and a space before the colon (`run : npm run
- *   lint`) each parse to `npm run lint` in js-yaml and to nothing here. They
- *   are the parser's remaining silent gap; nothing in `ci.yml` uses them, and
- *   refusing them by shape is a separate change from #241's three (found by
- *   the review of #241, and named in that PR's `## Not fixed`).
+ *   valid, GitHub-loadable shapes are skipped SILENTLY — on the base as well
+ *   as here: a flow-mapping step (`- { run: npm run lint }`), a quoted key
+ *   (`"run": npm run lint`) and a space before the colon (`run : npm run
+ *   lint`), each of which js-yaml reads as `npm run lint` and this reads as
+ *   nothing. Nothing in `ci.yml` uses them; refusing them by shape is a
+ *   key-spelling change rather than one of #241's block-scalar gaps.
+ *
+ * And two places where it is deliberately WRONG in the loud direction, which
+ * is the trade this repo prefers — but only if written down:
+ *
+ * - The `\` refusal is `/\\\s*$/`, which is broader than a shell line join.
+ *   Verified in `sh -e` and `bash -e`: a doubled `npm run x \\`, a backslash
+ *   followed by trailing whitespace, and a backslash ending a single-quoted
+ *   argument are each TWO commands or one unjoined command — no join at all —
+ *   and this parser throws on all three. Three shapes that would have run
+ *   fine, refused.
+ * - The closer predicate accepts a bare key, a sequence item or a comment, so
+ *   it throws on three closers that are valid YAML: a quoted key (`"env":`),
+ *   a space before the colon (`env :`) and an explicit key (`? env`) — all
+ *   three of which js-yaml places happily. (A `...` document-end marker is
+ *   also refused, but js-yaml rejects that there too, so that one is not a
+ *   false throw.) Valid YAML called invalid, on shapes no workflow uses.
  * - It is a line scanner, not a YAML parser: quoting, anchors, aliases and
  *   flow style are not resolved. The shapes it does claim were checked against
  *   js-yaml's own parse of the same bytes (recorded in #241's PR; js-yaml is
@@ -755,6 +779,13 @@ function workflowCommands(yaml: string): Map<string, string[]> {
         if (pending.kind === "map") continue;
         if (pending.kind === "block") {
           pending.content += 1;
+          // A step commented out inside the block is not a command the runner
+          // runs. Collected, it fails parity by the name of something somebody
+          // deliberately disabled (#241). Stripped FIRST, before the `\` check
+          // below: a commented-out line is not a line join either, and taking
+          // the parser down over one is the very complaint that made this
+          // strip a fix (delta review of #241).
+          if (/^\s*#/.test(text)) continue;
           // A line ending in `\` is continued by the next one — `sh -e` and
           // `bash -e` both run `npm run \` + `j-gate` as `npm run j-gate`
           // (verified). So a literal block is NOT always one command per line,
@@ -765,10 +796,7 @@ function workflowCommands(yaml: string): Map<string, string[]> {
             throw new Error(
               `line continuation (trailing \\) in a run: block in ${CI_WORKFLOW}: ${JSON.stringify(text.trim())} — the shell joins it with the next line, so no line-wise scan can read the command`,
             );
-          // A step commented out inside the block is not a command the runner
-          // runs. Collected, it fails parity by the name of something somebody
-          // deliberately disabled (#241).
-          if (!/^\s*#/.test(text)) job?.push(...commandsIn(text));
+          job?.push(...commandsIn(text));
           continue;
         }
         // A deeper line under a plain `run:` is that scalar continuing, and
@@ -802,6 +830,13 @@ function workflowCommands(yaml: string): Map<string, string[]> {
       continue;
     }
     if (!inJobs) continue;
+    // A comment is not structure: it neither opens a job nor leaves `jobs:`.
+    // Tested at column 0 because that is `ci.yml`'s own house style for the
+    // block above a top-level key, and `/^\S/` alone read one as a top-level
+    // key — dropping every later step AND every later job in silence, which
+    // is exactly the escape this parser exists to prevent (delta review
+    // of #241).
+    if (/^\s*#/.test(text)) continue;
     if (/^\S/.test(text)) {
       // Back to a top-level key: out of `jobs:`.
       inJobs = false;
@@ -1000,6 +1035,20 @@ describe("ci.yml parity parser: the shapes it reads, and the shapes it refuses",
       "npm run gate-a",
       "npm run gate-b",
     ]);
+
+    // And the strip runs BEFORE the `\` refusal: a commented-out line that
+    // happens to end in a backslash is still just a comment, and taking the
+    // parser down over one is the complaint this strip exists to answer. The
+    // real `\` join is still refused — the case below this one.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - run: |",
+        "          npm run gate-a",
+        "          # npm run gate-b \\",
+        "          npm run gate-c",
+      ),
+    ).toEqual(["npm run gate-a", "npm run gate-c"]);
   });
 
   it("does not mistake an all-comment block for an empty one, and still reads a trailing comment", () => {
@@ -1163,6 +1212,47 @@ describe("ci.yml parity parser: the shapes it reads, and the shapes it refuses",
     expect(
       parseChecks("    steps:", "      - run: |", "          npm run lint"),
     ).toEqual(["npm run lint"]);
+  });
+
+  it("does not leave `jobs:` at a column-0 comment, the style ci.yml is written in", () => {
+    // Found by the delta review of #241, and the worst of the lot: `/^\S/`
+    // read a column-0 comment as a top-level key, so `inJobs` went false and
+    // EVERY later step and later job vanished — silently, and green. A `npm
+    // run` added under one of `ci.yml`'s own column-0 comment blocks escaped
+    // parity entirely, which is the single thing this parser exists to stop.
+    const withComment = (indent: string) =>
+      [
+        "jobs:",
+        "  checks:",
+        "    steps:",
+        "      - run: npm run format:check",
+        `${indent}# a house-style note`,
+        "      - run: npm run added-later",
+        "  e2e:",
+        "    steps:",
+        "      - run: npm run also-added",
+        "",
+      ].join("\n");
+
+    // Column 0 — the shape ci.yml uses above its top-level keys.
+    const flush = workflowCommands(withComment(""));
+    expect(flush.get("checks")).toEqual([
+      "npm run format:check",
+      "npm run added-later",
+    ]);
+    // The whole job disappeared before the fix, not just a step.
+    expect(flush.get("e2e")).toEqual(["npm run also-added"]);
+    expect([...flush.keys()]).toEqual(["checks", "e2e"]);
+
+    // Control: the same comment indented inside the step list, which always
+    // worked — so the assertions above turn on the comment's COLUMN and
+    // nothing else.
+    const indented = workflowCommands(withComment("      "));
+    expect(indented.get("checks")).toEqual([
+      "npm run format:check",
+      "npm run added-later",
+    ]);
+    expect(indented.get("e2e")).toEqual(["npm run also-added"]);
   });
 });
 
