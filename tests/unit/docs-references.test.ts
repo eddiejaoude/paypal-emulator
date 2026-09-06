@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -88,31 +88,41 @@ const ROOT = resolve(__dirname, "../..");
  * exit 0. (A zero-byte index FILE is the exception — `fatal: index file
  * smaller than expected`, exit 128 — as is a directory.)
  */
-const TRACKED_FILES = new Set(
-  execFileSync("git", ["ls-files"], {
+/**
+ * The ONLY way this file may read git: one scrubbed call site, so that a read
+ * added later either goes through here or is visibly the odd one out. That is
+ * the whole of #233 — a single `execFileSync` that inherited its environment.
+ */
+function git(...args: string[]): string[] {
+  return execFileSync("git", args, {
     cwd: ROOT,
     encoding: "utf8",
     env: gitSandboxEnv(),
   })
     .split("\n")
-    .filter(Boolean),
-);
+    .filter(Boolean);
+}
+
+const TRACKED_FILES = new Set(git("ls-files"));
 
 /**
- * What to do about a population that cannot be this repository's. Since the
- * call above is scrubbed, an inherited variable is NOT among the causes; the
- * reachable ones are a corrupted index in the discovered gitdir (#232 got
- * there by a leaked `git add` with a worktree's gitdir in `GIT_DIR`), a rename
- * of a file named here, or a sparse checkout.
+ * What to do about a population that cannot be this repository's. The call
+ * above is scrubbed, so an inherited variable is NOT among the causes, and
+ * this says what to run rather than naming a culprit the evidence does not
+ * single out — the same mistake in miniature as pointing at `GIT_INDEX_FILE`
+ * from inside a scrubbed call.
  */
 function refuseWrongIndex(problem: string): never {
   throw new Error(
-    `${problem} — so ${TRACKED_FILES.size} entries from \`git ls-files\` are ` +
-      `not this repository's tracked set, and every guard in this file would ` +
-      `audit the wrong population (#233). This call already scrubs \`GIT_*\`, ` +
-      `so run \`git rev-parse --absolute-git-dir\` and \`git ls-files | wc -l\` ` +
-      `in this worktree: a gutted index in the gitdir git discovers is the ` +
-      `known cause (#232), a rename or a sparse checkout the others.`,
+    `${problem}, so the ${TRACKED_FILES.size} entries \`git ls-files\` ` +
+      `returned are not this repository's tracked set and every guard in this ` +
+      `file would audit the wrong population (#233). This call already scrubs ` +
+      `\`GIT_*\`, so no inherited variable can be the cause: run ` +
+      `\`git rev-parse --absolute-git-dir\` and \`git ls-files | wc -l\` to ` +
+      `see which repository answered. Candidates, none of them assumed here: ` +
+      `a leaked write that re-initialised or gutted that gitdir (#232), a ` +
+      `rename that missed a path named in this file, a sparse checkout, or a ` +
+      `staged deletion.`,
   );
 }
 
@@ -123,32 +133,39 @@ const SELF = "tests/unit/docs-references.test.ts";
 if (!TRACKED_FILES.has(SELF)) refuseWrongIndex(`${SELF} is not in the index`);
 
 /**
- * And it has to contain every docs page that exists on DISK — the reference
- * has to be something the index cannot move, or an index that happens to hold
- * this one file satisfies the check above while still hiding the other 600.
- * `no docs pages found` was #233's own second symptom, so this is the missing
- * population made loud at the source instead of three assertions downstream.
+ * And it has to contain every docs page that `HEAD` has and the working tree
+ * still has, because the check above is satisfied by an index holding this one
+ * file while hiding the other six hundred — and `no docs pages found` was
+ * #233's own second symptom. This is that missing population made loud at the
+ * source instead of three assertions downstream.
  *
- * A page on disk that git does not track is the other reading of this, and it
- * is worth stopping for too: the guards define "exists" as the index, so an
- * unstaged new page is one this file silently does not audit.
+ * The reference is `HEAD` INTERSECT disk, and each half earns its place. A
+ * wrong index moves neither, so nothing F3 asked for is given up: an index
+ * carrying only this spec still fails, because `HEAD` has seventeen pages it
+ * does not. Taking `HEAD` alone would fire on a staged deletion; taking disk
+ * alone would fire on a docs page a contributor has written but not staged,
+ * which is work this guard has no business blocking, and a guard that blocks
+ * unrelated work is one that gets bypassed with `HUSKY=0`.
+ *
+ * What this cannot see, and the self check has to: an index gutted by a leaked
+ * write that ALSO moved the branch (#232 did both), because then `HEAD` has no
+ * docs pages either.
  */
-const DOCS_PAGES_ON_DISK = readdirSync(join(ROOT, "app/docs"), {
-  recursive: true,
-  encoding: "utf8",
-})
-  .map((entry) => `app/docs/${entry.split(sep).join("/")}`)
-  .filter((entry) => entry.endsWith("/page.mdx"));
-const UNTRACKED_DOCS_PAGES = DOCS_PAGES_ON_DISK.filter(
+const DOCS_PAGES_IN_HEAD = git("ls-tree", "-r", "--name-only", "HEAD").filter(
+  (file) => file.startsWith("app/docs/") && file.endsWith("/page.mdx"),
+);
+const EXPECTED_DOCS_PAGES = DOCS_PAGES_IN_HEAD.filter((page) =>
+  existsSync(join(ROOT, page)),
+);
+const MISSING_DOCS_PAGES = EXPECTED_DOCS_PAGES.filter(
   (page) => !TRACKED_FILES.has(page),
 );
-if (UNTRACKED_DOCS_PAGES.length > 0)
+if (MISSING_DOCS_PAGES.length > 0)
   refuseWrongIndex(
-    `${UNTRACKED_DOCS_PAGES.length} of ${DOCS_PAGES_ON_DISK.length} docs ` +
-      `pages on disk are not in the index ` +
-      `(${UNTRACKED_DOCS_PAGES.slice(0, 3).join(", ")}` +
-      `${UNTRACKED_DOCS_PAGES.length > 3 ? ", …" : ""}); \`git add\` them if ` +
-      `you have just written them`,
+    `the index is missing ${MISSING_DOCS_PAGES.length} of the ` +
+      `${EXPECTED_DOCS_PAGES.length} docs pages HEAD and the working tree ` +
+      `both have (${MISSING_DOCS_PAGES.slice(0, 3).join(", ")}` +
+      `${MISSING_DOCS_PAGES.length > 3 ? ", …" : ""})`,
   );
 
 /** Repo docs plus every in-app docs page. */
