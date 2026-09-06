@@ -7,7 +7,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { readFileSync, rmSync } from "node:fs";
 import { defineCatalog } from "@/lib/catalog/schema";
 import { catalogToCode } from "@/lib/catalog/codegen";
-import { tokenizeTs } from "@/lib/catalog/highlight";
+import { tokenizeTs } from "@/lib/highlight";
 import { diffLines } from "@/lib/catalog/diff-lines";
 
 const SAMPLE = defineCatalog({
