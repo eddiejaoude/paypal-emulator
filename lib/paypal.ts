@@ -8,7 +8,7 @@
  *   1. Developer opens Studio for the first time → mock data (no SQLite rows)
  *   2. Developer enters credentials + clicks Sync → syncAll() fills SQLite
  *   3. These functions detect filled tables → return real data
- *   4. Developer clicks "Load mock data" in Settings → tables cleared → mock again
+ *   4. Developer clicks "Load sample data" in Settings → tables cleared → samples again
  *
  * Real PayPal API calls live in lib/paypal-api.ts (used by sync Server Actions).
  * lib/sync-store.ts handles all SQLite read/write for synced data.
