@@ -44,7 +44,6 @@ import {
   moneyValue,
   oneOf,
   required,
-  requiredList,
   SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
@@ -158,6 +157,25 @@ export function payoutItemResource(item: PayoutItem) {
 
 // ─── Validation ──────────────────────────────────────────────────────────────
 
+/**
+ * The rules on one `items[]` entry that the vendored slice leaves behind.
+ *
+ * `payout_item_request` requires `amount` and `receiver`, and `currency`
+ * requires both of its own fields, so the gate answers every absence. Each
+ * rule here is a place the document is looser than PayPal:
+ *
+ *   • `receiver` — `minLength: 0` and `pattern: ^.*$`, so a blank receiver
+ *     and a receiver of three spaces both satisfy the document. Money with
+ *     nobody to send it to is not a payout.
+ *   • `amount.value` / `amount.currency` — `currency` types both as bare
+ *     strings with no pattern and no length at all, so `usd`, `-5` and
+ *     `12.345` all pass. PayPal takes none of them.
+ *   • `recipient_type` — the document types it a string of at most 13
+ *     characters and publishes NO enum for it here, so the three values
+ *     PayPal names in prose are ours to check. A value over 13 characters
+ *     is INVALID_STRING_LENGTH from the gate before this rule sees it;
+ *     a shorter wrong one is INVALID_PARAMETER_VALUE from here.
+ */
 function payoutItemDetails(
   raw: unknown,
   index: number,
@@ -252,15 +270,20 @@ export async function handleCreatePayout(
   const header = asObject(body.sender_batch_header);
   const items = Array.isArray(body.items) ? body.items : [];
   const invalid = validate([
+    // `create_payout_request` requires `sender_batch_header` but says nothing
+    // about what is IN it — `sender_batch_id` is optional there, with
+    // `minLength: 0` and `pattern: ^.*$` — so the field the whole 30-day
+    // idempotency rule hangs on is ours to require, blanks included.
+    //
+    // `/items` is not: the document requires it and types it `minItems: 1`,
+    // so an absent list is MISSING_REQUIRED_PARAMETER and an empty one is
+    // INVALID_ARRAY_MIN_ITEMS from the gate. That second name is a change —
+    // this rule called an empty list a missing one — and it is the name
+    // PayPal publishes for the rule that caught it.
     required(
       "/sender_batch_header/sender_batch_id",
       header.sender_batch_id,
       "A sender_batch_id is required — it is what makes a payout request idempotent for 30 days.",
-    ),
-    requiredList(
-      "/items",
-      body.items,
-      "A payout must carry at least one item.",
     ),
     ...items.flatMap(payoutItemDetails),
   ]);

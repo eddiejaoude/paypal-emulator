@@ -94,6 +94,14 @@ const DESCRIPTIONS: Record<string, string> = {
 };
 
 /**
+ * The one description that is not keyed by issue, because the refusal it
+ * belongs to is not about a field: app/api/mock/[...path]/route.ts sends this
+ * exact text for a body it could not parse, and `bodyViolations` sends it for
+ * a body that parsed into the wrong JSON type.
+ */
+const MALFORMED_BODY = "The request JSON is not well formed.";
+
+/**
  * The vendored types whose value is a DOMAIN and not just a shape — a
  * membership question, where PayPal's answer may not name the rule that
  * caught it.
@@ -536,6 +544,17 @@ function walk(
  * `vocabulary` is the operation's API family's — lib/emulator/openapi/index.ts
  * picks it per slice, the way it already picks the 400's link decoration per
  * family.
+ *
+ * A body that is not the JSON TYPE the document declares — an object where
+ * `patch_request` says array — is `MALFORMED_REQUEST_JSON` with no `field`,
+ * not a field violation. There is no field to point at: the pointer would be
+ * the empty string, which is not something PayPal writes, and PayPal's own
+ * `MALFORMED_REQUEST_JSON` example carries no `field` at all
+ * (lib/emulator/validate.ts says so on the type). This is the answer
+ * lib/emulator/handlers/orders.ts already gave for a patch body that is not
+ * an array; before #227 the walker gave `INVALID_PARAMETER_SYNTAX` with
+ * `field: ""` on the two patch routes that were already gated, so the three
+ * of them now agree, on the name PayPal publishes.
  */
 export function bodyViolations(
   schema: Schema,
@@ -543,6 +562,25 @@ export function bodyViolations(
   schemas: Schemas,
   vocabulary: IssueVocabulary,
 ): ValidationDetail[] {
+  const declared = deref(schema, schemas).type;
+  if (body !== undefined && (declared === "array" || declared === "object")) {
+    const sent =
+      body === null || typeof body !== "object"
+        ? "scalar"
+        : Array.isArray(body)
+          ? "array"
+          : "object";
+    if (sent !== declared) {
+      return [
+        {
+          location: "body",
+          issue: "MALFORMED_REQUEST_JSON",
+          description: MALFORMED_BODY,
+        },
+      ];
+    }
+  }
+
   const out: ValidationDetail[] = [];
   walk(schema, body, "", { schemas, location: "body", out, vocabulary });
   return out;

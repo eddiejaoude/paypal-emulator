@@ -655,9 +655,12 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
 // Issue names and wording:
 //   https://developer.paypal.com/api/orders/v2/error-messages
 
-/** PayPal's `op` enum, verbatim. */
-const PATCH_OPS = ["add", "remove", "replace", "move", "copy", "test"] as const;
-type PatchOp = (typeof PATCH_OPS)[number];
+/**
+ * PayPal's `op` enum, verbatim — and, since #227, a type only. The vendored
+ * `patch` schema carries the same six values, so the gate is what refuses an
+ * `op` outside them and this file needs the names for `PATCHABLE` alone.
+ */
+type PatchOp = "add" | "remove" | "replace" | "move" | "copy" | "test";
 
 /**
  * Every path PATCH accepts, with the operations PayPal's patchable-attributes
@@ -860,6 +863,14 @@ function resolveTarget(
  * Patch is atomic, so the first refusal ends the whole request and nothing is
  * written — which is why the draft is a copy and the store is only touched
  * once every operation has been applied.
+ *
+ * `op` is not checked here. `patch_request` is now vendored, and `patch`
+ * requires `op` with an `enum` of exactly the six `PATCH_OPS` below, so the
+ * gate refuses a missing one MISSING_REQUIRED_PARAMETER and any other value
+ * — `""` and `"   "` with them — INVALID_PARAMETER_VALUE, at `/0/op` rather
+ * than at `op` with the operation's number in prose. It reports every bad
+ * operation in one 400 where this loop stopped at the first, and the pointer
+ * says which one, which is what the prose was for.
  */
 function applyOperation(
   draft: PatchDraft,
@@ -869,17 +880,6 @@ function applyOperation(
 ): EmulatorResponse | null {
   const operation = asObject(raw);
   const where = `operation ${index + 1}`;
-
-  const opRefusal = validateOrdersV2([
-    required("op", operation.op, `The operation is required (${where}).`),
-    oneOf(
-      "op",
-      operation.op,
-      PATCH_OPS,
-      `The operation must be one of ${PATCH_OPS.join(", ")} (${where}).`,
-    ),
-  ]);
-  if (opRefusal) return opRefusal;
   const op = operation.op as PatchOp;
 
   if (operation.path === undefined || operation.path === "") {
@@ -1131,8 +1131,12 @@ function shippingIssues(unit: Json, at: string): UnprocessableDetail[] {
  * patched amount landing in Studio's payment row so the capture, a re-read
  * and the PAYMENT.CAPTURE.COMPLETED resource all report the new figure.
  *
- * The request body is an ARRAY — the one endpoint where that is true, and the
- * route hands the parsed JSON through untouched.
+ * The request body is an ARRAY, and since #227 the vendored `patch_request`
+ * says so: a body that is not one earns the gate's `MALFORMED_REQUEST_JSON`
+ * before this function is reached, which is the same refusal this function
+ * used to build by hand. The narrowing below is a precondition, not a rule —
+ * it throws, because reaching it means the gate was bypassed and a 500 is
+ * the honest answer to that.
  */
 export async function handlePatchOrder(
   id: string,
@@ -1153,15 +1157,11 @@ export async function handlePatchOrder(
   }
 
   if (!Array.isArray(body)) {
-    return ordersV2ValidationFailure(
-      invalid(
-        "MALFORMED_REQUEST_JSON",
-        undefined,
-        "The request JSON is not well formed — a patch request is an ARRAY " +
-          'of operations, e.g. [{ "op": "replace", "path": ' +
-          '"/purchase_units/@reference_id==\'default\'/amount", "value": ' +
-          '{ "currency_code": "USD", "value": "30.00" } }].',
-      ),
+    throw new TypeError(
+      "handlePatchOrder was given a body that is not an array of operations. " +
+        "PATCH /v2/checkout/orders/{id} is gated on patch_request, which " +
+        "refuses that with MALFORMED_REQUEST_JSON before dispatch — see " +
+        "lib/emulator/openapi/schema.ts.",
     );
   }
   // An empty patch changes nothing, which PayPal's own `minItems: 0` allows.

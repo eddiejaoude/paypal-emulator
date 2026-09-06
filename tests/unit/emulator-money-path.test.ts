@@ -1567,21 +1567,26 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
   it("requires an op, a path, and a value where the operation needs one", async () => {
     const id = await createOrder("25.00");
 
+    // `op` is the vendored `patch` schema's since #227, so the field is the
+    // JSON pointer into the request — the array index included — where the
+    // handler said `op` and put the operation's number in the description.
+    // Every bad operation is reported, not just the first.
     const noOp = await patch(id, [{ path: `${AT}/description`, value: "x" }]);
     expect(noOp.status).toBe(400);
     expect(details(noOp)[0]).toMatchObject({
-      field: "op",
+      field: "/0/op",
       issue: "MISSING_REQUIRED_PARAMETER",
     });
 
     const badOp = await patch(id, [
       { op: "increment", path: `${AT}/description`, value: "x" },
+      { op: "   ", path: `${AT}/description`, value: "x" },
     ]);
     expect(badOp.status).toBe(400);
-    expect(details(badOp)[0]).toMatchObject({
-      field: "op",
-      issue: "INVALID_PARAMETER_VALUE",
-    });
+    expect(details(badOp).map((d) => [d.field, d.issue])).toEqual([
+      ["/0/op", "INVALID_PARAMETER_VALUE"],
+      ["/1/op", "INVALID_PARAMETER_VALUE"],
+    ]);
 
     const noPath = await patch(id, [{ op: "replace", value: "x" }]);
     expect(noPath.status).toBe(422);

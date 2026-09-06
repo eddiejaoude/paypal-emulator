@@ -829,14 +829,29 @@ export interface InvoiceItem {
 
 /**
  * A payment recorded against an invoice — one entry of
- * `payments.transactions[]`. `method` is PayPal's payment_method enum.
+ * `payments.transactions[]`.
+ *
+ * `method` is PayPal's whole `payment_method` enum, as
+ * lib/emulator/openapi/specs/invoicing_v2.json carries it. It listed five of
+ * the eight until #227 vendored that slice: `CREDIT_CARD`, `DEBIT_CARD` and
+ * `OTHER` are values PayPal accepts and Studio answered 400 for, which is the
+ * offline/sandbox disagreement this emulator exists to prevent, in the
+ * direction that is harder to notice.
  * https://developer.paypal.com/docs/api/invoicing/v2/#definition-payment_detail
  */
 export interface InvoicePayment {
   /** The payment's own id — `payment_id`, PayPal's transaction reference. */
   id: string;
   type: "PAYPAL" | "EXTERNAL";
-  method: "PAYPAL" | "BANK_TRANSFER" | "CASH" | "CHECK" | "WIRE_TRANSFER";
+  method:
+    | "BANK_TRANSFER"
+    | "CASH"
+    | "CHECK"
+    | "CREDIT_CARD"
+    | "DEBIT_CARD"
+    | "PAYPAL"
+    | "WIRE_TRANSFER"
+    | "OTHER";
   amount: number;
   /** `payment_date` — a date with no time, exactly as PayPal reports it. */
   date: string;

@@ -10,14 +10,16 @@ request against, sliced out of PayPal's published OpenAPI documents.
 
 | Slice                       | Upstream document                        | API version | Operations |   Bytes | Upstream SHA-256    |
 | --------------------------- | ---------------------------------------- | ----------- | ---------: | ------: | ------------------- |
-| `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          4 | 106,231 | `14db0b9e0d7440e3…` |
-| `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,618 | `ecd8bc60e133bd4b…` |
-| `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,929 | `ef9d5dd5d81fba9d…` |
-| `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,302 | `32a729f6373cf2f2…` |
-| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,122 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,756 | `4702a4c2601a087c…` |
-| `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,812 | `acac6fb026868e36…` |
+| `checkout_orders_v2`        | `openapi/checkout_orders_v2.json`        | 2.32        |          7 | 137,242 | `14db0b9e0d7440e3…` |
+| `payments_payment_v2`       | `openapi/payments_payment_v2.json`       | 2.12        |          6 |   9,446 | `ecd8bc60e133bd4b…` |
+| `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  32,613 | `ef9d5dd5d81fba9d…` |
+| `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,098 | `32a729f6373cf2f2…` |
+| `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          4 |   3,060 | `a72134c1a48d800f…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,510 | `4702a4c2601a087c…` |
+| `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,126 | `acac6fb026868e36…` |
 | `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     931 | `40f2af0c02c204dd…` |
+| `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  32,021 | `b38ec179b0a904ee…` |
+| `payments_payouts_batch_v1` | `openapi/payments_payouts_batch_v1.json` | 1.9         |          4 |   7,511 | `2a86549e2e7e42e9…` |
 
 Refresh with `node scripts/vendor-openapi.mjs` after bumping `SPEC_COMMIT`
 in that script, then read the diff: a newly `required` field becomes a 400
@@ -58,13 +60,35 @@ written by hand.
   `invalidRequest: null`. Every 400 response in that document returns the
   generic `error` schema, whose `name` is free text, described as "The
   request failed due to a validation error" — not the `error_400` component
-  the other five pin `INVALID_REQUEST` with. PayPal answers dispute
+  the other seven pin `INVALID_REQUEST` with. PayPal answers dispute
   validation with `VALIDATION_ERROR`, which
   `lib/emulator/handlers/disputes.ts` returns, so the pre-dispatch gate
   leaves dispute requests to their handlers rather than putting the wrong
   envelope name on a real API. `POST /v1/customer/disputes/{id}/accept-claim`
   has no body schema here for a second reason: PayPal publishes only
   `multipart/form-data` for it.
+
+  Payouts v1's two 400s reference that same generic `error` schema and its
+  slice IS gated, which looks like the same call made twice in opposite
+  directions until you read the descriptions: both Payouts 400s are
+  described "Request is not well-formed, syntactically incorrect, or
+  violates schema." — the `error_400` text — and
+  `lib/emulator/handlers/payouts.ts` already answers exactly that pair, so
+  gating it moves which layer refuses and not what the refusal is called.
+
+- **`order_tracker_request.capture_id`'s width and prefix.** It keeps
+  `required` and `type` and loses `minLength: 1`, `maxLength: 50` and
+  `^[a-zA-Z0-9]*$`, for the reason parameter patterns go: the emulator's
+  own capture ids are `CAP-8F3K2P`, and a document that refuses the id the
+  emulator just minted would make tracking unreachable. Presence and blank
+  values stay with `lib/emulator/handlers/tracking.ts`.
+- **`qr_config.action`'s pattern.** PayPal writes it `(?i)^(pay|details)$`
+  — a PCRE inline flag, which ECMA-262 has no spelling for, so
+  `new RegExp` refuses it. It is dropped by name in the vendor script
+  instead of shipped, because a pattern the walker cannot compile is a rule
+  that looks enforced and is not; the refresh fails on any other one.
+  Case-insensitive `pay`/`details` stays with
+  `lib/emulator/handlers/invoicing.ts`.
 - **`format`, `default`, `readOnly`, `deprecated`, `uniqueItems`.**
   PayPal's `format` values are internal type names
   (`ppaas_common_currency_code_v2`), not JSON-Schema formats, and carry no

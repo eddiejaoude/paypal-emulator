@@ -113,15 +113,97 @@ describe("POST /v2/invoicing/invoices", () => {
   });
 
   it("refuses an under-specified invoice with one detail per problem", async () => {
-    const invalid = await call("POST", ["v2", "invoicing", "invoices"], {});
-    expect(invalid.status).toBe(400);
-    const fields = (
-      body(invalid).details as Array<{ field: string; issue: string }>
-    ).map((d) => d.field);
-    expect(body(invalid).name).toBe("INVALID_REQUEST");
-    expect(fields).toContain("/detail/currency_code");
-    expect(fields).toContain("/items");
-    expect(fields).toContain("/primary_recipients");
+    // `invoice` requires exactly one field, so this is all the vendored
+    // slice has to say about `{}` (#227) — and it says it before the
+    // handler runs.
+    const empty = await call("POST", ["v2", "invoicing", "invoices"], {});
+    expect(empty.status).toBe(400);
+    expect(body(empty).name).toBe("INVALID_REQUEST");
+    expect(
+      (body(empty).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/detail", "MISSING_REQUIRED_PARAMETER"]]);
+
+    // With a `detail` present, the currency it requires is the gate's too.
+    const noCurrency = await call("POST", ["v2", "invoicing", "invoices"], {
+      detail: {},
+    });
+    expect(
+      (body(noCurrency).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/detail/currency_code", "MISSING_REQUIRED_PARAMETER"]]);
+
+    // And then the four rules that are still this handler's, because the
+    // document permits an invoice with no items, nobody to bill, and a
+    // lower-case currency code (`minLength: 3, maxLength: 3`, no pattern).
+    const permitted = await call("POST", ["v2", "invoicing", "invoices"], {
+      detail: { currency_code: "usd" },
+      items: [],
+      primary_recipients: [],
+    });
+    expect(permitted.status).toBe(400);
+    expect(
+      (body(permitted).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([
+      ["/detail/currency_code", "INVALID_PARAMETER_SYNTAX"],
+      ["/items", "MISSING_REQUIRED_PARAMETER"],
+      ["/primary_recipients", "MISSING_REQUIRED_PARAMETER"],
+      [
+        "/primary_recipients/0/billing_info/email_address",
+        "MISSING_REQUIRED_PARAMETER",
+      ],
+    ]);
+  });
+
+  it("refuses a blank item name, which the document's own pattern allows", async () => {
+    // `item.name` is `pattern: ^[\S\s]*$` with `minLength: 0`, so the gate
+    // has nothing to say about `""` or `"   "` — the trap PR #224 hit, and
+    // the reason this rule is not deleted along with `quantity`'s.
+    for (const blank of ["", "   "]) {
+      const refused = await call("POST", ["v2", "invoicing", "invoices"], {
+        ...createBody(),
+        items: [
+          {
+            name: blank,
+            quantity: "1",
+            unit_amount: { currency_code: "USD", value: "1.00" },
+          },
+        ],
+      });
+      expect(refused.status, JSON.stringify(blank)).toBe(400);
+      expect(
+        body(refused).details as Array<{ field: string; issue: string }>,
+        JSON.stringify(blank),
+      ).toMatchObject([
+        { field: "/items/0/name", issue: "MISSING_REQUIRED_PARAMETER" },
+      ]);
+    }
+
+    // `quantity` is the gate's now, for every one of the same inputs plus
+    // the JSON number the document does not take.
+    for (const quantity of ["", "   ", 2]) {
+      const refused = await call("POST", ["v2", "invoicing", "invoices"], {
+        ...createBody(),
+        items: [
+          {
+            name: "Support plan",
+            quantity,
+            unit_amount: { currency_code: "USD", value: "1.00" },
+          },
+        ],
+      });
+      expect(refused.status, JSON.stringify(quantity)).toBe(400);
+      expect(
+        body(refused).details as Array<{ field: string; issue: string }>,
+        JSON.stringify(quantity),
+      ).toMatchObject([
+        { field: "/items/0/quantity", issue: "INVALID_PARAMETER_SYNTAX" },
+      ]);
+    }
   });
 
   it("hands out the next number, and honours one the caller chose", async () => {
@@ -169,7 +251,10 @@ describe("the invoice lifecycle", () => {
     const partial = await call(
       "POST",
       ["v2", "invoicing", "invoices", id, "payments"],
-      { method: "BANK_TRANSFER", amount: { value: "200.00" } },
+      {
+        method: "BANK_TRANSFER",
+        amount: { currency_code: "USD", value: "200.00" },
+      },
     );
     expect(partial.status).toBe(200);
     expect(Object.keys(body(partial))).toEqual(["payment_id"]);
@@ -224,7 +309,7 @@ describe("the invoice lifecycle", () => {
     const over = await call(
       "POST",
       ["v2", "invoicing", "invoices", id, "payments"],
-      { method: "CASH", amount: { value: "600.00" } },
+      { method: "CASH", amount: { currency_code: "USD", value: "600.00" } },
     );
     expect(over.status).toBe(422);
     expect(
@@ -240,6 +325,9 @@ describe("the invoice lifecycle", () => {
   // it used to fall through a blank-skipping `matches` to `Number("") === 0`
   // and answer a business 422 INVALID_PAYMENT_AMOUNT; a present value that is
   // not a money value is a 400 now, before the invoice is ever consulted.
+  //
+  // `currency_code` beside it is #227's: `money` requires both of its fields,
+  // so an `amount` carrying only a `value` is refused by the vendored slice.
   it("takes an omitted amount as the whole balance, and refuses a blank one", async () => {
     const id = await draft();
     await call("POST", ["v2", "invoicing", "invoices", id, "send"]);
@@ -247,11 +335,21 @@ describe("the invoice lifecycle", () => {
     const blank = await call(
       "POST",
       ["v2", "invoicing", "invoices", id, "payments"],
-      { method: "CASH", amount: { value: "" } },
+      { method: "CASH", amount: { currency_code: "USD", value: "" } },
     );
     expect(blank.status).toBe(400);
     expect(body(blank).details).toMatchObject([
       { field: "/amount/value", issue: "INVALID_PARAMETER_SYNTAX" },
+    ]);
+
+    const noCurrency = await call(
+      "POST",
+      ["v2", "invoicing", "invoices", id, "payments"],
+      { method: "CASH", amount: { value: "10.00" } },
+    );
+    expect(noCurrency.status).toBe(400);
+    expect(body(noCurrency).details).toMatchObject([
+      { field: "/amount/currency_code", issue: "MISSING_REQUIRED_PARAMETER" },
     ]);
     // Refused before the invoice was touched.
     expect((await store.getInvoiceById(id))?.paidAmount).toBe(0);

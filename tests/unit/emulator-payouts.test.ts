@@ -110,17 +110,70 @@ describe("POST /v1/payments/payouts", () => {
   });
 
   it("refuses an under-specified batch with one detail per problem", async () => {
+    // `create_payout_request` requires `sender_batch_header` and `items`, and
+    // `payout_item_request` requires `receiver` and `amount`, so the vendored
+    // slice answers all of this before the handler runs (#227).
     const invalid = await call("POST", ["v1", "payments", "payouts"], {
       items: [{ amount: { currency: "usd" } }],
     });
     expect(invalid.status).toBe(400);
-    const fields = (body(invalid).details as Array<{ field: string }>).map(
-      (d) => d.field,
-    );
-    expect(fields).toContain("/sender_batch_header/sender_batch_id");
-    expect(fields).toContain("/items/0/receiver");
-    expect(fields).toContain("/items/0/amount/value");
-    expect(fields).toContain("/items/0/amount/currency");
+    expect(body(invalid).name).toBe("INVALID_REQUEST");
+    expect(
+      (body(invalid).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([
+      ["/sender_batch_header", "MISSING_REQUIRED_PARAMETER"],
+      ["/items/0/receiver", "MISSING_REQUIRED_PARAMETER"],
+      ["/items/0/amount/value", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+
+    // An empty `items` is INVALID_ARRAY_MIN_ITEMS and not a missing field:
+    // the document types the list `minItems: 1`.
+    const noItems = await call("POST", ["v1", "payments", "payouts"], {
+      sender_batch_header: { sender_batch_id: "spec-empty-items" },
+      items: [],
+    });
+    expect(noItems.status).toBe(400);
+    expect(
+      (body(noItems).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/items", "INVALID_ARRAY_MIN_ITEMS"]]);
+  });
+
+  it("refuses what the document permits and PayPal does not", async () => {
+    // The gap the handler still owns. Every field here satisfies the vendored
+    // slice — `sender_batch_id` is optional inside a required header,
+    // `receiver` is `minLength: 0` with `pattern: ^.*$`, and `currency` and
+    // `value` are bare strings — and none of it is a payout PayPal would
+    // take. A blank is the case a deleted `required()` would have lost
+    // silently (PR #224).
+    for (const blank of ["", "   "]) {
+      const refused = await call("POST", ["v1", "payments", "payouts"], {
+        sender_batch_header: { sender_batch_id: blank },
+        items: [
+          {
+            receiver: blank,
+            recipient_type: "POST",
+            amount: { currency: "usd", value: "-5" },
+          },
+        ],
+      });
+      expect(refused.status, JSON.stringify(blank)).toBe(400);
+      expect(
+        (body(refused).details as Array<{ field: string; issue: string }>).map(
+          (d) => [d.field, d.issue],
+        ),
+        JSON.stringify(blank),
+      ).toEqual([
+        ["/sender_batch_header/sender_batch_id", "MISSING_REQUIRED_PARAMETER"],
+        ["/items/0/receiver", "MISSING_REQUIRED_PARAMETER"],
+        ["/items/0/amount/value", "INVALID_PARAMETER_SYNTAX"],
+        ["/items/0/amount/currency", "INVALID_PARAMETER_SYNTAX"],
+        ["/items/0/recipient_type", "INVALID_PARAMETER_VALUE"],
+      ]);
+    }
   });
 
   it("refuses a duplicate sender_batch_id and links to the original", async () => {

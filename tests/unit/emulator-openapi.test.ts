@@ -53,7 +53,7 @@ const PINNED_COMMIT = "90e8041ffe02d80c452d2b476bedd59a8d219bdc";
 
 describe("the vendored slices", () => {
   it("all come from one pinned upstream commit", () => {
-    expect(VENDORED_SPECS).toHaveLength(8);
+    expect(VENDORED_SPECS).toHaveLength(10);
     for (const spec of VENDORED_SPECS) {
       expect(spec.commit, spec.source).toBe(PINNED_COMMIT);
     }
@@ -69,7 +69,7 @@ describe("the vendored slices", () => {
           "Request is not well-formed, syntactically incorrect, or violates schema.",
       });
     }
-    expect(GATED_SPECS).toHaveLength(7);
+    expect(GATED_SPECS).toHaveLength(9);
     expect(
       VENDORED_SPECS.filter((spec) => spec.invalidRequest === null).map(
         (spec) => spec.source,
@@ -159,6 +159,9 @@ describe("the vendored slices", () => {
       ["GET", ["v2", "checkout", "orders", "ORD-1"]],
       ["POST", ["v2", "checkout", "orders", "ORD-1", "capture"]],
       ["POST", ["v2", "checkout", "orders", "ORD-1", "authorize"]],
+      ["PATCH", ["v2", "checkout", "orders", "ORD-1"]],
+      ["POST", ["v2", "checkout", "orders", "ORD-1", "track"]],
+      ["PATCH", ["v2", "checkout", "orders", "ORD-1", "trackers", "TRK-1"]],
       ["POST", ["v2", "payments", "captures", "CAP-1", "refund"]],
       ["POST", ["v2", "payments", "authorizations", "AUTH-1", "capture"]],
       ["POST", ["v2", "payments", "authorizations", "AUTH-1", "void"]],
@@ -200,6 +203,19 @@ describe("the vendored slices", () => {
       ["GET", ["v3", "vault", "payment-tokens", "VT-1"]],
       ["DELETE", ["v3", "vault", "payment-tokens", "VT-1"]],
       ["GET", ["v1", "reporting", "balances"]],
+      ["POST", ["v2", "invoicing", "generate-next-invoice-number"]],
+      ["POST", ["v2", "invoicing", "invoices"]],
+      ["GET", ["v2", "invoicing", "invoices"]],
+      ["GET", ["v2", "invoicing", "invoices", "INV2-1"]],
+      ["PUT", ["v2", "invoicing", "invoices", "INV2-1"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "send"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "cancel"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "payments"]],
+      ["POST", ["v2", "invoicing", "invoices", "INV2-1", "generate-qr-code"]],
+      ["POST", ["v1", "payments", "payouts"]],
+      ["GET", ["v1", "payments", "payouts", "PAYOUT-1"]],
+      ["GET", ["v1", "payments", "payouts-item", "ITEM-1"]],
+      ["POST", ["v1", "payments", "payouts-item", "ITEM-1", "cancel"]],
     ];
     for (const [method, segments] of routed) {
       expect(
@@ -271,86 +287,16 @@ describe("the vendored slices", () => {
             "Disputes v1 is ungated; published upstream, not vendored",
           ] as [string, string[], string],
       ),
-
-      // ── Published by PayPal at SPEC_COMMIT, served by the router, in no
-      // slice — so validated by their handlers alone. A gap, not a
-      // decision, tracked in #227. Listed one row per route, because a
-      // family named once is exactly the overstatement that let the
-      // subscription capture hide (issue #222). ────────────────────────────
-      [
-        "PATCH",
-        ["v2", "checkout", "orders", "ORD-1"],
-        "checkout_orders_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "POST",
-        ["v2", "checkout", "orders", "ORD-1", "track"],
-        "checkout_orders_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "PATCH",
-        ["v2", "checkout", "orders", "ORD-1", "trackers", "TRK-1"],
-        "checkout_orders_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "POST",
-        ["v2", "invoicing", "generate-next-invoice-number"],
-        "invoicing_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "POST",
-        ["v2", "invoicing", "invoices"],
-        "invoicing_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "GET",
-        ["v2", "invoicing", "invoices"],
-        "invoicing_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "GET",
-        ["v2", "invoicing", "invoices", "INV2-1"],
-        "invoicing_v2.json publishes it; blocked on #227",
-      ],
-      [
-        "PUT",
-        ["v2", "invoicing", "invoices", "INV2-1"],
-        "invoicing_v2.json publishes it; blocked on #227",
-      ],
-      ...(["send", "cancel", "payments", "generate-qr-code"] as const).map(
-        (action) =>
-          [
-            "POST",
-            ["v2", "invoicing", "invoices", "INV2-1", action],
-            "invoicing_v2.json publishes it; blocked on #227",
-          ] as [string, string[], string],
-      ),
-      [
-        "POST",
-        ["v1", "payments", "payouts"],
-        "payments_payouts_batch_v1.json publishes it; blocked on #227",
-      ],
-      [
-        "GET",
-        ["v1", "payments", "payouts", "PAYOUT-1"],
-        "payments_payouts_batch_v1.json publishes it; blocked on #227",
-      ],
-      [
-        "GET",
-        ["v1", "payments", "payouts-item", "ITEM-1"],
-        "payments_payouts_batch_v1.json publishes it; blocked on #227",
-      ],
-      [
-        "POST",
-        ["v1", "payments", "payouts-item", "ITEM-1", "cancel"],
-        "payments_payouts_batch_v1.json publishes it; blocked on #227",
-      ],
     ];
-    // Every route `lib/emulator/handlers/router.ts` serves and the gate
-    // does not: 3 with no contract, 9 Disputes v1, 3 Orders v2, 9 Invoicing
-    // v2, 4 Payouts v1. Add a route to the router without vendoring it and
-    // this number is where it has to be recorded.
-    expect(ungated).toHaveLength(28);
+    // Every route `lib/emulator/handlers/router.ts` serves and the gate does
+    // not: 3 with no contract and 9 Disputes v1. Add a route to the router
+    // without vendoring it and this number is where it has to be recorded.
+    //
+    // The other sixteen rows that used to be here — PATCH order, the two
+    // tracking routes, nine Invoicing v2 and four Payouts v1, each reading
+    // "publishes it; blocked on #227" — are in the `routed` list above now.
+    // #227 vendored the three slices they belong to.
+    expect(ungated).toHaveLength(12);
     for (const [method, segments, why] of ungated) {
       expect(
         findOperation(method, segments),
@@ -1101,11 +1047,29 @@ describe("the walker itself", () => {
     ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
   });
 
-  it("refuses a body that is not an object at all", () => {
+  it("calls a body of the wrong JSON type malformed, with no field", () => {
+    // Not a field violation: there is no field to point at, and the pointer
+    // would be the empty string, which PayPal never writes. Its own
+    // MALFORMED_REQUEST_JSON example carries no `field` either. The two
+    // patch routes that were gated before #227 answered
+    // INVALID_PARAMETER_SYNTAX with `field: ""` here; all three patch routes
+    // now answer this.
+    for (const body of ["not an object", 7, null, [{ name: "ok" }]]) {
+      expect(
+        bodyViolations(root, body, schemas, SHAPE_NAMED_ISSUES),
+        JSON.stringify(body),
+      ).toEqual([
+        {
+          location: "body",
+          issue: "MALFORMED_REQUEST_JSON",
+          description: "The request JSON is not well formed.",
+        },
+      ]);
+    }
+    // An object still walks: the wrong-type check is about the body's own
+    // type, not about the fields in it.
     expect(
-      bodyViolations(root, "not an object", schemas, SHAPE_NAMED_ISSUES).map(
-        (d) => d.issue,
-      ),
-    ).toEqual(["INVALID_PARAMETER_SYNTAX"]);
+      bodyViolations(root, {}, schemas, SHAPE_NAMED_ISSUES).map((d) => d.issue),
+    ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
   });
 });

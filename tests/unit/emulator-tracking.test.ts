@@ -197,10 +197,13 @@ describe("POST /v2/checkout/orders/{id}/track", () => {
     );
     expect(res.status).toBe(400);
     expect(body(res).name).toBe("INVALID_REQUEST");
+    // The vendored `order_tracker_request` answers all three (#227), in the
+    // order the document composes them: `shipment_tracker` first, then the
+    // request's own `capture_id`.
     expect(body(res).details).toMatchObject([
-      { field: "/capture_id" },
-      { field: "/tracking_number" },
-      { field: "/carrier" },
+      { field: "/tracking_number", issue: "MISSING_REQUIRED_PARAMETER" },
+      { field: "/carrier", issue: "MISSING_REQUIRED_PARAMETER" },
+      { field: "/capture_id", issue: "MISSING_REQUIRED_PARAMETER" },
     ]);
 
     // OTHER without a name is the documented pair rule.
@@ -217,6 +220,83 @@ describe("POST /v2/checkout/orders/{id}/track", () => {
     expect(body(other).details).toMatchObject([
       { field: "/carrier_name_other" },
     ]);
+
+    // A carrier PayPal does not publish, which the vendored 1,413-value enum
+    // is what refuses — this handler deliberately did not check the list
+    // before #227.
+    const unknownCarrier = await call(
+      "POST",
+      ["v2", "checkout", "orders", order.id, "track"],
+      {
+        capture_id: "CAP-TRK002",
+        tracking_number: "1",
+        carrier: "STUDIO_INVENTED_CARRIER",
+      },
+    );
+    expect(unknownCarrier.status).toBe(400);
+    expect(body(unknownCarrier).details).toMatchObject([
+      { field: "/carrier", issue: "INVALID_PARAMETER_VALUE" },
+    ]);
+  });
+
+  it("refuses a blank capture id and a blank tracking number", async () => {
+    // One field at a time, because the two are refused by different layers
+    // and a request that blanks both only ever shows the first.
+    //
+    // `capture_id` loses its `minLength: 1` along with the
+    // `^[a-zA-Z0-9]*$` that would refuse `CAP-8F3K2P`, so nothing in the
+    // slice sees a blank one. `tracking_number` keeps `minLength: 1` and its
+    // pattern is the catch-all `^[\S\s]*$`, so `""` is the gate's and
+    // `"   "` is not — PR #224's trap, in the one place a deleted
+    // `required()` would have opened it.
+    const order = await capturedOrder("ORD-TRK007");
+    const track = (payload: Record<string, unknown>) =>
+      call("POST", ["v2", "checkout", "orders", order.id, "track"], payload);
+    const detailsOf = (res: EmulatorResponse) =>
+      (body(res).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      );
+
+    for (const blank of ["", "   "]) {
+      const captureId = await track({
+        capture_id: blank,
+        tracking_number: "1Z999",
+        carrier: "FEDEX",
+      });
+      expect(captureId.status, JSON.stringify(blank)).toBe(400);
+      expect(detailsOf(captureId), JSON.stringify(blank)).toEqual([
+        ["/capture_id", "MISSING_REQUIRED_PARAMETER"],
+      ]);
+    }
+
+    const emptyNumber = await track({
+      capture_id: "CAP-TRK007",
+      tracking_number: "",
+      carrier: "FEDEX",
+    });
+    expect(emptyNumber.status).toBe(400);
+    expect(detailsOf(emptyNumber)).toEqual([
+      ["/tracking_number", "INVALID_STRING_LENGTH"],
+    ]);
+
+    const spacesNumber = await track({
+      capture_id: "CAP-TRK007",
+      tracking_number: "   ",
+      carrier: "FEDEX",
+    });
+    expect(spacesNumber.status).toBe(400);
+    expect(detailsOf(spacesNumber)).toEqual([
+      ["/tracking_number", "MISSING_REQUIRED_PARAMETER"],
+    ]);
+
+    // The control: the capture id the emulator itself mints is accepted,
+    // dash and all, which is why the document's pattern is relaxed.
+    const ok = await track({
+      capture_id: "CAP-TRK007",
+      tracking_number: "1Z999",
+      carrier: "UPS",
+    });
+    expect(ok.status).toBe(201);
   });
 
   it("refuses a capture that is not this order's, and an uncaptured order", async () => {

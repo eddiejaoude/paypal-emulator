@@ -49,7 +49,7 @@ import {
 } from "@/lib/emulator/wire";
 import { qrPng } from "@/lib/qr";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Invoice, InvoiceItem } from "@/types";
+import type { Invoice, InvoiceItem, InvoicePayment } from "@/types";
 import { nowIso } from "@/lib/now";
 
 /**
@@ -99,7 +99,23 @@ function invoiceResource(invoice: Invoice) {
 
 // ─── Validation ──────────────────────────────────────────────────────────────
 
-/** The rules PayPal applies to one `items[]` entry. */
+/**
+ * The rules on one `items[]` entry that the vendored slice does not already
+ * apply. `item` requires `name`, `quantity` and `unit_amount`, so absence is
+ * the gate's; what is left is where the document is looser than PayPal:
+ *
+ *   • `name` — `pattern: ^[\S\s]*$` with `minLength: 0`, so `""` and `"   "`
+ *     are both names to the schema. An invoice line with no name is not a
+ *     line, so this rule stays and is now the only thing that says so.
+ *   • `unit_amount.value` — the schema's money pattern takes `-5` and
+ *     `12.345`; PayPal takes neither (see lib/emulator/openapi's header).
+ *
+ * `quantity` is gone: the document types it a STRING matching
+ * `\d+(.\d{1,5})?$`, which refuses a blank, a run of spaces and a JSON
+ * number alike — INVALID_PARAMETER_SYNTAX rather than the
+ * MISSING_REQUIRED_PARAMETER this rule used to answer for a blank one, and
+ * a value refusal is what a present-but-unusable value earns.
+ */
 function itemDetails(
   raw: unknown,
   index: number,
@@ -109,11 +125,6 @@ function itemDetails(
   const unitAmount = asObject(item.unit_amount);
   return [
     required(`${at}/name`, item.name, "Every invoice item needs a name."),
-    required(
-      `${at}/quantity`,
-      item.quantity,
-      "Every invoice item needs a quantity.",
-    ),
     moneyValue(
       `${at}/unit_amount/value`,
       unitAmount.value,
@@ -128,6 +139,14 @@ function itemDetails(
  * The whole create/update contract in one place: both endpoints take the same
  * invoice body, so a PUT that would be refused by production is refused here
  * for the same reasons.
+ *
+ * Every rule below outlives the vendored slice. `invoice` requires exactly
+ * one field — `detail` — and `detail` requires exactly one, `currency_code`;
+ * `item_list` and `recipient_info_list` are both `minItems: 0`, and
+ * `recipient_info` requires nothing at all. So the document permits an
+ * invoice with no items and nobody to bill, which PayPal does not, and the
+ * currency it does require is `minLength: 3, maxLength: 3` with no pattern —
+ * `usd` passes it. These four are that gap.
  */
 function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
   const detail = asObject(body.detail);
@@ -438,17 +457,6 @@ export async function handleCancelInvoice(
   return { status: 204, body: null };
 }
 
-/** PayPal's payment_method enum, for the record-payment body. */
-const PAYMENT_METHODS = [
-  "PAYPAL",
-  "BANK_TRANSFER",
-  "CASH",
-  "CHECK",
-  "WIRE_TRANSFER",
-] as const;
-
-const PAYMENT_TYPES = ["PAYPAL", "EXTERNAL"] as const;
-
 /**
  * Record a payment against a sent invoice. 200 with `{ payment_id }` — the
  * reference PayPal answers with, NOT the invoice — and
@@ -460,6 +468,14 @@ const PAYMENT_TYPES = ["PAYPAL", "EXTERNAL"] as const;
  * over the balance is refused rather than clamped: PayPal documents that it
  * "cannot exceed the amount due", and silently accepting it would let an
  * integration over-collect offline and then fail against sandbox.
+ *
+ * `method` and `type` are not checked here any more. `payment_detail`
+ * requires `method` and both fields are `$ref`s to enums the vendored slice
+ * carries, so the gate answers a missing one MISSING_REQUIRED_PARAMETER and
+ * every present value outside the enum — `""` and `"   "` included —
+ * INVALID_PARAMETER_VALUE. That is a value refusal where these rules gave a
+ * missing-field one for a blank, and it is the enum PayPal publishes rather
+ * than the five-of-eight subset this file used to carry.
  */
 export async function handleRecordInvoicePayment(
   id: string,
@@ -470,23 +486,6 @@ export async function handleRecordInvoicePayment(
 
   const requested = asObject(body.amount).value;
   const invalid = validate([
-    required(
-      "/method",
-      body.method,
-      "The payment method the invoicer received the money through is required.",
-    ),
-    oneOf(
-      "/method",
-      body.method,
-      PAYMENT_METHODS,
-      `The method must be one of ${PAYMENT_METHODS.join(", ")}.`,
-    ),
-    oneOf(
-      "/type",
-      body.type,
-      PAYMENT_TYPES,
-      "The type must be PAYPAL or EXTERNAL.",
-    ),
     // An omitted amount marks the whole balance paid, so this field is
     // OPTIONAL here and the domain rule — which reports an absent value as
     // MISSING_REQUIRED_PARAMETER — only speaks when one was sent.
@@ -534,7 +533,7 @@ export async function handleRecordInvoicePayment(
   const paid = await recordInvoicePayment(invoice, {
     id: paymentId,
     type,
-    method: body.method as (typeof PAYMENT_METHODS)[number],
+    method: body.method as InvoicePayment["method"],
     amount,
     date:
       typeof body.payment_date === "string" && body.payment_date.trim()
@@ -550,17 +549,22 @@ export async function handleRecordInvoicePayment(
   return { status: 200, body: { payment_id: paymentId } };
 }
 
-/** The documented bounds on the QR code image PayPal renders. */
-const QR_MIN_PIXELS = 150;
-const QR_MAX_PIXELS = 500;
-
 /**
  * PayPal's own `qr_config` defaults: a 500-pixel code of the `pay` URL.
  * https://developer.paypal.com/docs/api/invoicing/v2/#definition-qr_config
  */
 const QR_DEFAULT_PIXELS = 500;
 
-/** The two URL types PayPal will encode, lower-cased as its pattern is. */
+/**
+ * The two URL types PayPal will encode.
+ *
+ * This is the one `qr_config` rule that is still ours. PayPal spells the
+ * pattern `(?i)^(pay|details)$` — a PCRE inline flag ECMA-262 cannot
+ * compile — so the vendored slice drops it by name rather than ship a rule
+ * the walker would silently ignore (scripts/vendor-openapi.mjs, and the
+ * slices' README under "Deliberate omissions"). The case-insensitivity is
+ * the `toLowerCase()` below.
+ */
 const QR_ACTIONS = ["pay", "details"] as const;
 
 /**
@@ -588,36 +592,15 @@ export async function handleGenerateInvoiceQrCode(
   const invoice = await getInvoiceById(id);
   if (!invoice) return notFound(`Invoice ${id} not found`);
 
-  const inRange = (value: unknown) => {
-    if (value === undefined || value === null) return true;
-    const pixels = Number(value);
-    return (
-      Number.isInteger(pixels) &&
-      pixels >= QR_MIN_PIXELS &&
-      pixels <= QR_MAX_PIXELS
-    );
-  };
+  // `width` and `height` are gone from this list: `qr_config` types both
+  // `integer` with `minimum: 150, maximum: 500`, so the gate answers a
+  // string INVALID_PARAMETER_SYNTAX and an out-of-range number
+  // INVALID_PARAMETER_VALUE — where this rule answered
+  // INVALID_PARAMETER_VALUE for both, and accepted the string `"200"` that
+  // the document does not.
   const action =
     typeof body.action === "string" ? body.action.toLowerCase() : body.action;
   const invalid = validate([
-    inRange(body.width)
-      ? null
-      : {
-          field: "/width",
-          value: String(body.width),
-          location: "body",
-          issue: "INVALID_PARAMETER_VALUE",
-          description: `The width must be an integer from ${QR_MIN_PIXELS} to ${QR_MAX_PIXELS}.`,
-        },
-    inRange(body.height)
-      ? null
-      : {
-          field: "/height",
-          value: String(body.height),
-          location: "body",
-          issue: "INVALID_PARAMETER_VALUE",
-          description: `The height must be an integer from ${QR_MIN_PIXELS} to ${QR_MAX_PIXELS}.`,
-        },
     oneOf(
       "/action",
       action,
