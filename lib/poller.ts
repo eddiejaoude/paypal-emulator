@@ -44,7 +44,9 @@
 
 import "server-only";
 
-import { getForwardUrl, hasCredentials, isOffline } from "@/lib/env";
+import { getForwardUrl, isOffline } from "@/lib/env";
+import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
+import { hasStoredCredentials } from "@/lib/state-store";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { getConfig, setConfig } from "@/lib/sync-store";
 import { getPayPalToken, fetchPayPalWebhookEventsRaw } from "@/lib/paypal-api";
@@ -187,20 +189,19 @@ async function resumeCursorMs(): Promise<number> {
  * relaying begins now: older events are history, to be inspected via sync,
  * exactly like starting a tunnel.
  *
- * Refuses offline (emulator events already flow locally) and without
- * credentials; the refusal lands in lastError for the UI.
+ * Refuses offline (emulator events already flow locally) and with no stored
+ * sandbox profile; the refusal lands in lastError for the UI.
  */
 export async function startPolling(): Promise<PollerState> {
   const g = getGlobal();
   if (g.state.active) return getPollerState();
 
-  if (!hasCredentials()) {
-    g.state = {
-      ...idleState(),
-      lastError:
-        "Polling needs PayPal credentials — add PAYPAL_CLIENT_ID and " +
-        "PAYPAL_CLIENT_SECRET to .env.local first.",
-    };
+  // Polling asks PayPal for its own event history, so it needs a credential
+  // pair. Since credentials live in profiles rather than the environment,
+  // this is the same refusal every other sandbox-only operation gives — one
+  // string, so the fix the developer reads is the same wherever they hit it.
+  if (!hasStoredCredentials()) {
+    g.state = { ...idleState(), lastError: NO_SANDBOX_CREDENTIALS_MESSAGE };
     return getPollerState();
   }
   if (await isOffline()) {

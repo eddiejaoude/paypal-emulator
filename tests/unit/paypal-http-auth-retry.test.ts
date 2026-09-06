@@ -34,6 +34,21 @@ vi.mock("@/lib/env", () => ({
   }),
 }));
 
+// The pair now comes from the active stored profile, which would mean a real
+// state file on disk. This file is about what the HTTP client does with a
+// 401, not about where the credential came from, so the profile store is
+// stubbed at its one entry point.
+vi.mock("@/lib/credential-profiles", () => ({
+  NO_SANDBOX_CREDENTIALS_MESSAGE:
+    "No sandbox credentials: add a sandbox with + in the header.",
+  resolveCredentials: async () => ({
+    profileId: "auth-retry",
+    label: "Auth retry",
+    clientId: "client-id",
+    secret: "client-secret",
+  }),
+}));
+
 import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
 import { clearPayPalToken, getPayPalToken } from "@/lib/paypal-api";
 
@@ -53,8 +68,6 @@ function tokenReply(calls: RecordedCall[]): Response {
 }
 
 beforeEach(() => {
-  process.env.PAYPAL_CLIENT_ID = "client-id";
-  process.env.PAYPAL_CLIENT_SECRET = "client-secret";
   clearPayPalToken();
 });
 

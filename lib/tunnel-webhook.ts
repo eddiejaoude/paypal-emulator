@@ -8,7 +8,8 @@
 
 import "server-only";
 
-import { hasCredentials, isOffline } from "@/lib/env";
+import { isOffline } from "@/lib/env";
+import { hasStoredCredentials } from "@/lib/state-store";
 import {
   getPayPalToken,
   fetchPayPalWebhookEndpoints,
@@ -71,13 +72,14 @@ async function deleteStaleTunnelWebhooks(
  * reported the tunnel endpoint as missing events it was in fact receiving.
  *
  * Returns the webhook id, or null when registration doesn't apply (offline
- * mode has no PayPal to register with, and without credentials nothing can
- * be registered). Throws when PayPal refuses the registration.
+ * mode has no PayPal to register with, and with no stored sandbox profile
+ * there are no credentials to register under). Throws when PayPal refuses
+ * the registration.
  */
 export async function registerTunnelWebhook(
   url: string,
 ): Promise<string | null> {
-  if (!hasCredentials() || (await isOffline())) return null;
+  if (!hasStoredCredentials() || (await isOffline())) return null;
 
   const token = await getPayPalToken();
   await deleteStaleTunnelWebhooks(token, url).catch(() => undefined);
@@ -100,7 +102,7 @@ export async function registerTunnelWebhook(
 export async function unregisterTunnelWebhook(
   webhookId: string,
 ): Promise<void> {
-  if (!hasCredentials()) return;
+  if (!hasStoredCredentials()) return;
   const token = await getPayPalToken();
   await deletePayPalWebhookEndpoint(token, webhookId);
   await removeOwnedTunnelWebhookId(webhookId);

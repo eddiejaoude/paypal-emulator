@@ -4,12 +4,8 @@ import {
   listPayments,
   listSubscribers,
 } from "@/lib/paypal";
-import {
-  hasCredentials,
-  getForwardUrl,
-  isOffline,
-  getMockPublicUrl,
-} from "@/lib/env";
+import { getForwardUrl, isOffline, getMockPublicUrl } from "@/lib/env";
+import { hasStoredCredentials } from "@/lib/state-store";
 import { TRACKED_EVENTS } from "@/lib/coverage";
 import {
   resolveTestLabMode,
@@ -377,7 +373,7 @@ export default async function SandboxPage({
   const initialEventType = SIMULATABLE_EVENTS.some((e) => e.value === simulate)
     ? simulate
     : undefined;
-  const hasCredits = hasCredentials();
+  const hasCredits = hasStoredCredentials();
   const offline = await isOffline();
   // Where the forms point. Resolved HERE, on the server: the client is handed
   // the answer and never recomputes it (lib/test-lab.ts).
@@ -418,22 +414,18 @@ export default async function SandboxPage({
       {/* Where the calls land — before any control that makes one. */}
       <TargetIndicator target={target} mockUrl={mockUrl} />
 
-      {/* No credentials warning */}
+      {/* No sandbox warning */}
       {!offline && !hasCredits && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/30 px-5 py-4">
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-400" />
           <div>
             <p className="text-sm font-medium text-amber-300">
-              Credentials required
+              A sandbox is required
             </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Add{" "}
-              <code className="font-mono text-amber-400">PAYPAL_CLIENT_ID</code>{" "}
-              and{" "}
-              <code className="font-mono text-amber-400">
-                PAYPAL_CLIENT_SECRET
-              </code>{" "}
-              to your .env to use the API tester.
+              Add a sandbox with{" "}
+              <span className="font-mono text-amber-400">+</span> in the header
+              to use the API tester against PayPal.
             </p>
           </div>
         </div>
@@ -459,7 +451,7 @@ export default async function SandboxPage({
           }
         />
       ) : (
-        // No credentials and not offline: no calls to make, so the lookup
+        // No stored sandbox and not offline: no calls to make, so the lookup
         // tables are the whole page and stand on their own.
         reference
       )}

@@ -30,7 +30,9 @@ import "server-only";
 
 import { getDb } from "@/lib/db";
 import { getHealthChecks } from "@/lib/paypal";
-import { getMode, getRawEnvironmentSetting } from "@/lib/env";
+import { getMode } from "@/lib/env";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import { storedProfileCount } from "@/lib/state-store";
 import { getSyncRuns, type SyncRun } from "@/lib/sync-store";
 import { getApiLogs, type ApiLogEntry } from "@/lib/api-log-store";
 import { getEvents, type ReceivedEventSummary } from "@/lib/webhook-store";
@@ -45,8 +47,17 @@ import { scrub } from "@/lib/scrub";
 // file they download have to be the same size every time, and "how much of my
 // history did I just hand over?" must be answerable from this file alone.
 
-/** Bundle format revision. Bump when a field's meaning changes. */
-export const BUNDLE_SCHEMA_VERSION = 1;
+/**
+ * Bundle format revision. Bump when a field's meaning changes.
+ *
+ * 2: `studio.environment` (the literal PAYPAL_ENVIRONMENT) gave way to
+ * `studio.offlinePinned` + `studio.profileCount`. Credentials moved into
+ * stored profiles, so "which environment was declared" stopped being a
+ * question the process could answer, and "is offline pinned, and how many
+ * sandboxes are saved" is what actually explains the mode a reader is
+ * looking at.
+ */
+export const BUNDLE_SCHEMA_VERSION = 2;
 
 /** Sync/mock-load runs included, newest first. */
 export const SYNC_RUN_LIMIT = 20;
@@ -67,11 +78,19 @@ export const FORWARD_ATTEMPT_LIMIT = 10;
  * Every environment variable Studio reads, in one list. The bundle reports
  * PRESENCE only — `true`/`false`, never a character of the value — so this
  * list can name a secret without the bundle carrying one.
+ *
+ * PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET are no longer how Studio is given
+ * credentials, but they are still read once on boot by the legacy import, and
+ * PAYPAL_ENVIRONMENT is still read by the live-intent boot refusal. Their
+ * presence flags stay because they explain what a process did before the
+ * reader started looking: an unexpected "Imported from .env.local" profile,
+ * or a boot that refused.
  */
 export const DIAGNOSTIC_ENV_VARS = [
   "PAYPAL_CLIENT_ID",
   "PAYPAL_CLIENT_SECRET",
   "PAYPAL_ENVIRONMENT",
+  "STUDIO_OFFLINE",
   "PAYPAL_API_BASE",
   "STUDIO_FORWARD_URL",
   "STUDIO_FORWARD_UNVERIFIED",
@@ -118,8 +137,10 @@ const SYNC_COUNT_KEYS = [
 export interface BundleStudio {
   version: string;
   mode: string;
-  /** The literal PAYPAL_ENVIRONMENT the process was started with, or null. */
-  environment: string | null;
+  /** True when STUDIO_OFFLINE=1 pinned offline mode for this process. */
+  offlinePinned: boolean;
+  /** How many sandbox profiles are stored. Never a label, never a secret. */
+  profileCount: number;
   nodeVersion: string;
   platform: string;
 }
@@ -185,7 +206,8 @@ export interface DiagnosticSources {
   generatedAt: string;
   version: string;
   mode: string;
-  environment: string | null;
+  offlinePinned: boolean;
+  profileCount: number;
   nodeVersion: string;
   platform: string;
   /** Raw environment values. Only their presence survives. */
@@ -241,7 +263,8 @@ export function redactBundle(sources: DiagnosticSources): DiagnosticBundle {
     studio: {
       version: scrub(sources.version),
       mode: scrub(sources.mode),
-      environment: scrubOrNull(sources.environment),
+      offlinePinned: sources.offlinePinned === true,
+      profileCount: num(sources.profileCount),
       nodeVersion: scrub(sources.nodeVersion),
       platform: scrub(sources.platform),
     },
@@ -347,7 +370,8 @@ export async function collectDiagnostics(): Promise<DiagnosticBundle> {
     generatedAt: nowIso(),
     version: pkg.version,
     mode,
-    environment: getRawEnvironmentSetting(),
+    offlinePinned: pinnedOfflineByEnv(),
+    profileCount: storedProfileCount(),
     nodeVersion: process.version,
     platform: `${process.platform}-${process.arch}`,
     env: process.env,

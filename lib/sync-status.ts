@@ -10,8 +10,8 @@
  */
 
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
-import { clientIdFingerprint } from "@/lib/setup-credentials";
-import { getMode, hasCredentials, getClientId } from "@/lib/env";
+import { getMode } from "@/lib/env";
+import { storedProfileCount } from "@/lib/state-store";
 import { getAllSyncMeta, getConfig } from "@/lib/sync-store";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
 
@@ -21,15 +21,11 @@ export interface SyncStatus {
   syncDays: number;
   /** Operating mode — "offline" means the data shown is the local sample set. */
   mode: "offline" | "sandbox";
-  /** Whether PayPal credentials are present (drives the "Sync real data" copy). */
-  hasCredentials: boolean;
   /**
-   * Fingerprint of the client id this server booted with — length plus a
-   * first-six / last-four window, never the id itself. The setup wizard
-   * compares it with what was typed so it can tell "Studio picked up your
-   * credentials" from "Studio has someone else's".
+   * Whether any sandbox profile is stored — credentials live in profiles now,
+   * so this is what decides whether "Sync real data" is offered at all.
    */
-  clientIdFingerprint: string | null;
+  hasProfiles: boolean;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
@@ -81,8 +77,9 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // stale or junk value used to reach the header chip as "last NaN days".
       syncDays: parseSyncDays(syncDaysStr),
       mode,
-      hasCredentials: hasCredentials(),
-      clientIdFingerprint: clientIdFingerprint(getClientId()),
+      // Synchronous: readState() is mtime-cached, so counting profiles costs
+      // no await and cannot race the reads above.
+      hasProfiles: storedProfileCount() > 0,
     };
   } catch {
     return {
@@ -90,8 +87,7 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       globalStatus: "never",
       syncDays: DEFAULT_SYNC_DAYS,
       mode: "offline",
-      hasCredentials: false,
-      clientIdFingerprint: null,
+      hasProfiles: false,
     };
   }
 }

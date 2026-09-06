@@ -20,7 +20,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getApiBase, isOffline, getApprovalReturnUrls } from "@/lib/env";
-import { ENV_PROFILE_ID, resolveCredentials } from "@/lib/credential-profiles";
+import {
+  NO_SANDBOX_CREDENTIALS_MESSAGE,
+  resolveCredentials,
+} from "@/lib/credential-profiles";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -95,27 +98,23 @@ export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
  * the exchange rot. The cache keys on the API base, so the offline token and
  * a sandbox one never stand in for each other.
  *
- * Online, the credentials come from the ACTIVE profile
- * (lib/credential-profiles.ts), which is `.env.local` unless the developer
- * switched to another sandbox app in Settings. The cache key already carries
- * the client id and a hash of the secret, so a profile switch invalidates it
- * for free.
+ * Online, the credentials come from the ACTIVE stored profile
+ * (lib/credential-profiles.ts). The cache key carries the client id and a
+ * hash of the secret, so a profile switch invalidates it for free.
  *
- * Throws if credentials are missing in a non-offline mode, or the request
- * fails.
+ * With no stored profile at all this REFUSES, naming the button that fixes
+ * it. It must not quietly fall through to the emulator pair — that would
+ * authenticate a sandbox call as the offline placeholder and report PayPal's
+ * 401 as the problem — and it must not send the empty pair the old
+ * `.env.local` fallback produced, which turned "you have not added a sandbox
+ * yet" into an indistinguishable authentication failure.
  */
 export async function getPayPalToken(): Promise<string> {
   const offline = await isOffline();
   const active = offline ? null : await resolveCredentials();
+  if (!offline && !active) throw new Error(NO_SANDBOX_CREDENTIALS_MESSAGE);
   const clientId = active ? active.clientId : OFFLINE_CLIENT_ID;
   const secret = active ? active.secret : OFFLINE_CLIENT_SECRET;
-  if (!clientId || !secret) {
-    throw new Error(
-      active && active.profileId !== ENV_PROFILE_ID
-        ? `Credential profile "${active.label}" is missing a client ID or secret`
-        : "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required to sync",
-    );
-  }
 
   const apiBase = await getApiBase();
   // The secret is part of the identity of a token but must never be written
@@ -145,12 +144,15 @@ export async function getPayPalToken(): Promise<string> {
   } catch (err) {
     // 401 here is almost always bad credentials, not a transient failure —
     // translate it instead of surfacing PayPal's raw invalid_client JSON.
+    // It names the PROFILE, not `.env.local`: the variables are gone, and a
+    // 401 on a stored pair is fixed by re-adding the sandbox in the header,
+    // not by editing a file and restarting.
     if (err instanceof PayPalApiError && err.status === 401) {
       throw new Error(
-        "PayPal rejected the credentials (401). Check PAYPAL_CLIENT_ID and " +
-          "PAYPAL_CLIENT_SECRET in .env.local — Studio only accepts the pair " +
-          "from the Sandbox tab of the PayPal developer dashboard — " +
-          `then restart Studio. PayPal response: ${err.rawBody()}`,
+        `PayPal refused the credentials in "${active?.label ?? "the offline emulator"}" (401). ` +
+          "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
+          "not the Live tab. Add the sandbox again with + in the header. " +
+          `PayPal response: ${err.rawBody()}`,
       );
     }
     throw err;

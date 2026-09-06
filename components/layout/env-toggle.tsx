@@ -9,7 +9,7 @@ type Mode = "offline" | "sandbox";
 
 interface Props {
   mode: Mode;
-  /** True when the UI may flip Offline ⇄ Sandbox (creds set, not env-forced). */
+  /** True when the UI may flip Offline ⇄ Sandbox (a sandbox is stored, not env-pinned). */
   switchable: boolean;
   /** Why the toggle is locked, shown as a tooltip when not switchable. */
   lockReason?: string;
@@ -42,7 +42,7 @@ const LABEL: Record<Mode, string> = {
  * data; neither wipes the other. The FIRST switch to a never-synced Sandbox
  * also runs the first sync, so one click lands on real data rather than empty
  * dashboards — and a failed first sync leaves the switch intact with an
- * inline error. When the mode is pinned (no credentials, or PAYPAL_ENVIRONMENT
+ * inline error. When the mode is pinned (no stored sandbox, or STUDIO_OFFLINE
  * forces it), it stays a read-only badge with a tooltip.
  *
  * Each switch confirms itself with a toast carrying an Undo, which flips

@@ -16,7 +16,7 @@ import type * as PayPalHttpModule from "@/lib/paypal-http";
 import { at, key } from "../support/at";
 
 const hoisted = vi.hoisted(() => ({
-  hasCredentials: vi.fn(() => true),
+  hasStoredCredentials: vi.fn(() => true),
   isOffline: vi.fn(async () => false),
   getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
@@ -63,14 +63,24 @@ const hoisted = vi.hoisted(() => ({
   processWebhookEvent: vi.fn(async (_type: string, _body: string) => undefined),
   emit: vi.fn(),
 }));
-
 vi.mock("@/lib/env", () => ({
-  hasCredentials: hoisted.hasCredentials,
   isOffline: hoisted.isOffline,
   getForwardUrl: hoisted.getForwardUrl,
   // The real lib/paypal-api and lib/paypal-http (imported for the pagination
   // and Retry-After tests) pull this in at module load.
   getApiBase: hoisted.getApiBase,
+}));
+// "Can Studio go online at all?" is a state read now, not an env read. Only
+// `hasStoredCredentials` is exercised; the rest are here because the real
+// lib/credential-profiles — which is where the refusal message the poller
+// prints comes from — imports them at module load.
+vi.mock("@/lib/state-store", () => ({
+  hasStoredCredentials: hoisted.hasStoredCredentials,
+  activeProfileIdSync: vi.fn(() => null),
+  readCredentialProfiles: vi.fn(() => []),
+  setConfig: vi.fn(async () => undefined),
+  ACTIVE_PROFILE_KEY: "active_credential_profile",
+  CREDENTIAL_PROFILES_KEY: "credential_profiles",
 }));
 // Everything but the transport is real, so the poller narrows on the same
 // PayPalApiError class the tests construct.
@@ -110,6 +120,10 @@ vi.mock("@/lib/event-bus", () => ({
 }));
 
 import { getPollerState, startPolling, stopPolling } from "@/lib/poller";
+// The real constant, not a copy: the message the poller shows and the one
+// the header "+" button's empty state shows are required to be the same
+// string, and a copy here would let them drift apart silently.
+import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 // The transport is stubbed above, but the error class is the real one, so a
 // 429 raised here is exactly what the poller narrows on.
 import { PayPalApiError } from "@/lib/paypal-http";
@@ -135,7 +149,7 @@ function envelope(id: string, offsetMs = 1_000) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
-  hoisted.hasCredentials.mockReturnValue(true);
+  hoisted.hasStoredCredentials.mockReturnValue(true);
   hoisted.isOffline.mockResolvedValue(false);
   hoisted.getForwardUrl.mockReturnValue("http://localhost:3000/hook");
   hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValue([]);
@@ -163,11 +177,13 @@ afterEach(() => {
 });
 
 describe("start guards", () => {
-  it("refuses to start without credentials", async () => {
-    hoisted.hasCredentials.mockReturnValue(false);
+  it("refuses to start with no sandbox profile saved", async () => {
+    hoisted.hasStoredCredentials.mockReturnValue(false);
     const state = await startPolling();
     expect(state.active).toBe(false);
-    expect(state.lastError).toMatch(/PAYPAL_CLIENT_ID/);
+    // The one shared refusal, verbatim: the poller must not invent its own
+    // wording for "there is nothing to authenticate as".
+    expect(state.lastError).toBe(NO_SANDBOX_CREDENTIALS_MESSAGE);
     expect(hoisted.fetchPayPalWebhookEventsRaw).not.toHaveBeenCalled();
   });
 

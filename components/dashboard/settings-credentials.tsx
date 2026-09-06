@@ -2,7 +2,7 @@
 
 /**
  * The Settings credentials card: what the last token exchanges said, a button
- * that runs one now, and the profile switcher.
+ * that runs one now, and the sandbox profile list.
  *
  * Three questions a 401 makes a developer ask, answered in one place —
  * which app am I authenticated as (`app_id`), what may that token do
@@ -12,13 +12,18 @@
  * The countdown only runs after mount. The server renders the absolute
  * expiry; a relative "8h 59m left" computed during SSR is a different string
  * by the time React hydrates, which is a text mismatch in every engine.
+ *
+ * Adding a sandbox here renders the SAME component the first-run wizard and
+ * the header's "+" render. It used to be this card's own form, which is how
+ * Settings ended up as the only place that could add a profile without
+ * proving the credentials first.
  */
 
 import { useEffect, useState } from "react";
 
 import {
+  dismissLegacyImport,
   removeCredentialProfile,
-  saveCredentialProfile,
   switchCredentialProfile,
   testCredentials,
   type TestCredentialsResult,
@@ -28,16 +33,20 @@ import { describeExpiry, shortScope } from "@/lib/token-exchange";
 import type { TokenExchange } from "@/lib/token-exchange";
 import { fmtDateTimeFull } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
+import { InlineError } from "@/components/ui/inline-error";
 import { useServerAction } from "@/components/ui/use-server-action";
 
 interface Props {
-  /** `.env.local` first, then the stored profiles. */
+  /** Every stored sandbox profile, in the order they were added. */
   profiles: CredentialProfileSummary[];
   /** The most recent recorded token exchanges, newest first. */
   exchanges: TokenExchange[];
-  /** Whether `.env.local` carries a usable pair — profiles cannot change it. */
-  envConfigured: boolean;
+  /**
+   * True while the "we imported your .env.local pair" notice still has to be
+   * shown. Read server-side; the flag is what stops it reappearing forever.
+   */
+  legacyImportPending: boolean;
   /** The mode a credential test would run against. */
   mode: "offline" | "sandbox";
 }
@@ -45,14 +54,69 @@ interface Props {
 export function CredentialsSection({
   profiles,
   exchanges,
-  envConfigured,
+  legacyImportPending,
   mode,
 }: Props) {
   return (
     <div className="flex flex-col gap-4">
+      {legacyImportPending && <LegacyImportNotice />}
       <TokenInspector exchanges={exchanges} />
       <TestCredentialsPanel mode={mode} />
-      <ProfileSwitcher profiles={profiles} envConfigured={envConfigured} />
+      <ProfileSwitcher profiles={profiles} />
+    </div>
+  );
+}
+
+// ─── Legacy .env.local import ────────────────────────────────────────────────
+
+/**
+ * Shown once, after Studio has moved an old `PAYPAL_CLIENT_ID` /
+ * `PAYPAL_CLIENT_SECRET` pair out of the process environment and into a
+ * profile.
+ *
+ * It exists to ask for the deletion, not to announce the import: Studio stops
+ * reading those two variables in this release, so a developer who never comes
+ * here is left with a live secret in a file nothing consults — and the next
+ * person to read that file will reasonably assume it is still wired up.
+ *
+ * Dismissal is persisted server-side; `dismissed` only spares the developer
+ * the wait for the revalidation to come back.
+ */
+function LegacyImportNotice() {
+  const [dismissed, setDismissed] = useState(false);
+  const { run, isPending, error } = useServerAction({
+    fallbackError: "Dismissing the notice failed.",
+  });
+
+  if (dismissed) return null;
+
+  return (
+    <div className="rounded-lg border border-blue-900/40 bg-blue-950/20 px-4 py-3.5">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-blue-300">
+            Your .env.local credentials were imported
+          </p>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            They are a stored sandbox profile now, listed below. Delete the
+            PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET lines from .env.local:
+            Studio no longer reads them, so what is left there is a secret in a
+            file for nothing.
+          </p>
+        </div>
+        <Button
+          onClick={() =>
+            run(() => dismissLegacyImport(), {
+              onSuccess: () => setDismissed(true),
+            })
+          }
+          disabled={isPending}
+          className="flex-shrink-0"
+        >
+          Done
+        </Button>
+      </div>
+      {error && <InlineError role="alert">{error}</InlineError>}
     </div>
   );
 }
@@ -269,34 +333,14 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
   );
 }
 
-// ─── Credential profiles ─────────────────────────────────────────────────────
+// ─── Sandbox profiles ────────────────────────────────────────────────────────
 
 function ProfileSwitcher({
   profiles,
-  envConfigured,
 }: {
   profiles: CredentialProfileSummary[];
-  envConfigured: boolean;
 }) {
   const [adding, setAdding] = useState(false);
-  const [label, setLabel] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [secret, setSecret] = useState("");
-  const { run, isPending, error, setError } = useServerAction({
-    fallbackError: "Saving the profile failed.",
-  });
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    run(() => saveCredentialProfile({ label, clientId, secret }), {
-      onSuccess: () => {
-        setLabel("");
-        setClientId("");
-        setSecret("");
-        setAdding(false);
-      },
-    });
-  }
 
   return (
     <div
@@ -305,27 +349,24 @@ function ProfileSwitcher({
     >
       <div className="flex items-start justify-between gap-4 px-4 py-3">
         <div>
-          <p className="text-xs font-medium text-zinc-300">
-            Credential profiles
-          </p>
+          <p className="text-xs font-medium text-zinc-300">Sandbox profiles</p>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Several sandbox apps, switchable without editing .env.local. Their
-            secrets are stored in Studio&apos;s data directory, not in
-            .env.local.
+            Every sandbox app Studio can authenticate as. Secrets are stored in
+            Studio&apos;s own data directory, and PayPal has to accept a set of
+            credentials before Studio keeps them.
           </p>
         </div>
         {!adding && (
           <Button onClick={() => setAdding(true)} className="flex-shrink-0">
-            Add profile
+            Add sandbox
           </Button>
         )}
       </div>
 
-      {!envConfigured && (
+      {profiles.length === 0 && !adding && (
         <p className="px-4 py-2.5 text-xs text-amber-300">
-          .env.local has no credentials, so Studio stays offline and every call
-          goes to the emulator. A profile chooses WHICH app Studio authenticates
-          as; it cannot bring Studio online on its own.
+          No sandbox stored, so every call goes to the built-in emulator. Add
+          one to reach PayPal&apos;s sandbox.
         </p>
       )}
 
@@ -334,70 +375,44 @@ function ProfileSwitcher({
       ))}
 
       {adding && (
-        <form onSubmit={submit} className="px-4 py-3">
-          <label className="block text-xs text-zinc-400">
-            Name
-            <Input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Marketplace sandbox"
-              aria-label="Profile name"
-              required
-              autoFocus
-            />
-          </label>
-          <label className="mt-2 block text-xs text-zinc-400">
-            Client ID
-            <Input
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              placeholder="AeA1QIZ…"
-              aria-label="Profile client ID"
-              required
-            />
-          </label>
-          <label className="mt-2 block text-xs text-zinc-400">
-            Secret
-            <Input
-              type="password"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              placeholder="EL1tVxAj…"
-              aria-label="Profile secret"
-              required
-            />
-          </label>
-          {error && (
-            <p className="mt-2 text-[11px] text-red-400" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="mt-3 flex items-center gap-2">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={isPending}
-              className="font-medium"
-            >
-              {isPending ? "Saving…" : "Save profile"}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setAdding(false);
-                setError(null);
-              }}
-              className="border border-zinc-800"
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
+        <div className="px-4 py-4">
+          {/* The same component the first-run wizard and the header's "+"
+              render. `activateAsDataSource` is deliberately NOT set here: a
+              developer adding a second sandbox from Settings has already made
+              the offline/sandbox choice, and moving them out from under it
+              would be a surprise the wizard's first save has earned and this
+              one has not. */}
+          <CredentialProfileForm
+            dense
+            onSaved={() => setAdding(false)}
+            footer={
+              <Button
+                variant="ghost"
+                onClick={() => setAdding(false)}
+                className="border border-zinc-800"
+              >
+                Cancel
+              </Button>
+            }
+          />
+        </div>
       )}
     </div>
   );
 }
 
+/**
+ * One profile. Everything PayPal and the developer can say about which app
+ * this is, because "which app am I authenticated as" is the question that
+ * sends people to this card: the label and the notes are theirs, the masked
+ * client id and the `app_id` are PayPal's, and the verified line says whether
+ * Studio has ever actually got a token with it.
+ *
+ * "never" verified is not a failure — a profile imported from the old
+ * `.env.local` pair was already a working pair, so it is stored without a test
+ * exchange — but it is not a success either, and amber is the honest colour
+ * for that.
+ */
 function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
   const { run, isPending, error } = useServerAction({
     fallbackError: "Switching profile failed.",
@@ -406,10 +421,10 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
   return (
     <div
       // Addressable by the profile it shows: which one is ACTIVE is the whole
-      // state of this card, and ".env.local" appears in the prose above it
-      // too, so a test needs the row rather than the words.
+      // state of this card, and a label is the developer's own free text, so
+      // a test needs the row rather than the words.
       data-profile-id={profile.id}
-      className="flex items-center justify-between gap-3 px-4 py-3"
+      className="flex items-start justify-between gap-3 px-4 py-3"
     >
       <div className="min-w-0">
         <p className="flex items-center gap-2 text-xs font-medium text-zinc-300">
@@ -423,6 +438,38 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
         <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
           {profile.maskedClientId}
         </p>
+        <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+          <dt className="text-zinc-400">App ID</dt>
+          <dd className="truncate font-mono text-zinc-300">
+            {profile.appId ?? "not reported"}
+          </dd>
+          <dt className="text-zinc-400">Verified</dt>
+          <dd
+            className={
+              profile.lastTestOk && profile.lastTestedAt
+                ? "text-green-400"
+                : "text-amber-400"
+            }
+          >
+            {profile.lastTestedAt
+              ? `${profile.lastTestOk ? "yes" : "failed"}, ${fmtDateTimeFull(
+                  profile.lastTestedAt,
+                )}`
+              : "never"}
+          </dd>
+          {profile.accountEmail && (
+            <>
+              <dt className="text-zinc-400">Account</dt>
+              <dd className="truncate text-zinc-300">{profile.accountEmail}</dd>
+            </>
+          )}
+          {profile.notes && (
+            <>
+              <dt className="text-zinc-400">Notes</dt>
+              <dd className="text-zinc-300">{profile.notes}</dd>
+            </>
+          )}
+        </dl>
         {error && (
           <p className="mt-1 text-[11px] text-red-400" role="alert">
             {error}
@@ -434,22 +481,20 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
           <Button
             onClick={() => run(() => switchCredentialProfile(profile.id))}
             disabled={isPending}
-            aria-label={`Use credential profile ${profile.label}`}
+            aria-label={`Use sandbox profile ${profile.label}`}
           >
             Use
           </Button>
         )}
-        {!profile.isEnv && (
-          <Button
-            variant="ghost"
-            onClick={() => run(() => removeCredentialProfile(profile.id))}
-            disabled={isPending}
-            aria-label={`Delete credential profile ${profile.label}`}
-            className="border border-zinc-800 hover:bg-red-950 hover:text-red-400"
-          >
-            Delete
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          onClick={() => run(() => removeCredentialProfile(profile.id))}
+          disabled={isPending}
+          aria-label={`Delete sandbox profile ${profile.label}`}
+          className="border border-zinc-800 hover:bg-red-950 hover:text-red-400"
+        >
+          Delete
+        </Button>
       </div>
     </div>
   );

@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { IconStudioMark } from "@/components/ui/icons";
+import { loadMockData } from "@/app/actions/sync";
 import { Step0 } from "@/app/setup/steps/step-0";
 import { Step1 } from "@/app/setup/steps/step-1";
 import { Step2 } from "@/app/setup/steps/step-2";
 import { Step3 } from "@/app/setup/steps/step-3";
-import { credentialLooksPlausible } from "@/lib/setup-credentials";
 
 const TOTAL_STEPS = 4;
 
@@ -35,24 +35,55 @@ function StepIndicator({ current }: { current: number }) {
   );
 }
 
+/**
+ * The escape hatch, on every step.
+ *
+ * Studio is usable with no network and no PayPal account, and the dashboard
+ * refuses to open until the developer has either added a sandbox or SAID they
+ * want offline — so this control is the other half of that gate, not a
+ * footnote. A plain link to /dashboard would not do: it leaves the data source
+ * unchosen, the gate fires again, and the developer bounces straight back to
+ * this page. It has to be the action that records the choice.
+ *
+ * `loadMockData` is the existing offline switch (it also seeds the sample set
+ * when offline.db is empty, which is what makes the dashboard it lands on
+ * populated rather than fourteen empty tables).
+ */
+function StartOffline() {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <Button
+        variant="link"
+        size="none"
+        disabled={pending}
+        onClick={() =>
+          startTransition(async () => {
+            await loadMockData();
+            router.push("/dashboard");
+          })
+        }
+      >
+        {pending ? "Loading sample data…" : "Start offline instead"}
+      </Button>
+      <p className="text-center text-xs text-zinc-400">
+        No PayPal account needed. The dashboard runs against Studio&apos;s
+        built-in emulator with sample data.
+      </p>
+    </div>
+  );
+}
+
 // ─── Main wizard ─────────────────────────────────────────────────────────────
 
 export default function SetupPage() {
   const [step, setStep] = useState(0);
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setClientSecret] = useState("");
-
-  // Step 2 is the only gated step: a Client ID or Secret that cannot be one
-  // (too short, or broken by whitespace) would otherwise sail through to a
-  // .env snippet that reads `PAYPAL_CLIENT_ID=x`.
-  function canProceed() {
-    if (step === 2)
-      return (
-        credentialLooksPlausible(clientId) &&
-        credentialLooksPlausible(clientSecret)
-      );
-    return true;
-  }
+  // Set by the add-profile form on step 2 and read by the success screen. The
+  // profile itself is already stored server-side by then; this is only what
+  // the last step has to SHOW.
+  const [appId, setAppId] = useState<string | null>(null);
 
   return (
     // The wizard IS the page, so the page's one landmark is this column
@@ -82,15 +113,20 @@ export default function SetupPage() {
           {step === 1 && <Step1 />}
           {step === 2 && (
             <Step2
-              clientId={clientId}
-              setClientId={setClientId}
-              clientSecret={clientSecret}
-              setClientSecret={setClientSecret}
+              // Saving is the whole of step 2, so it is also what advances the
+              // wizard: there is no Continue button to press afterwards.
+              onSaved={(result) => {
+                setAppId(result.appId);
+                setStep(3);
+              }}
+              footer={
+                <div className="border-t border-zinc-800 pt-4">
+                  <StartOffline />
+                </div>
+              }
             />
           )}
-          {step === 3 && (
-            <Step3 clientId={clientId} clientSecret={clientSecret} />
-          )}
+          {step === 3 && <Step3 appId={appId} />}
 
           {/* Navigation */}
           <div className="mt-8 flex items-center justify-between">
@@ -98,7 +134,9 @@ export default function SetupPage() {
               variant="ghost"
               size="lg"
               onClick={() => setStep((s) => Math.max(0, s - 1))}
-              disabled={step === 0}
+              // Hidden on the last step too: the sandbox is already saved by
+              // then, so "Back" would offer to add it again.
+              disabled={step === 0 || step === TOTAL_STEPS - 1}
               className="rounded-md disabled:pointer-events-none disabled:opacity-0!"
             >
               Back
@@ -106,40 +144,40 @@ export default function SetupPage() {
 
             {/* The wizard's one CTA keeps its solid light treatment — the only
                 one in Studio, and the whole point of the page. `!` because it
-                must beat the ghost variant's own text colour. */}
-            {step < TOTAL_STEPS - 1 ? (
+                must beat the ghost variant's own text colour. Step 2 has no
+                CTA here: its form's own submit is the action. */}
+            {step < 2 && (
               <Button
                 variant="ghost"
                 size="none"
                 onClick={() => setStep((s) => s + 1)}
-                disabled={!canProceed()}
-                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200 disabled:cursor-not-allowed! disabled:opacity-40!"
+                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200"
               >
                 Continue
               </Button>
-            ) : (
+            )}
+            {step === TOTAL_STEPS - 1 && (
               <ButtonLink
-                href="/"
+                href="/dashboard"
                 variant="ghost"
                 size="none"
                 className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200"
               >
-                Go to Dashboard
+                Go to dashboard
               </ButtonLink>
             )}
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs text-zinc-400">
-          Prefer to look around first?{" "}
-          <Link
-            href="/dashboard"
-            className="text-zinc-400 underline underline-offset-2 hover:text-zinc-300"
-          >
-            Go straight to the dashboard
-          </Link>{" "}
-          — it runs offline with sample data until you add credentials.
-        </p>
+        {/* The offline escape lives INSIDE the card on step 2, under the
+            form's submit row, so it is the visible alternative to the button
+            the developer is stuck on. Everywhere else it sits below the
+            card. */}
+        {step !== 2 && (
+          <div className="mt-5">
+            <StartOffline />
+          </div>
+        )}
       </div>
     </main>
   );

@@ -11,6 +11,10 @@ import { createClient } from "@libsql/client";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
+import {
+  clearStoredProfiles,
+  restoreStoredProfile,
+} from "../support/credential-profiles";
 
 const dir = tempDataDir("migrate", { environment: null, credentials: true });
 const LEGACY = join(dir, "events.db");
@@ -81,25 +85,19 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
 });
 
 describe("envForDataSource — data source → database file mapping", () => {
-  const save = { ...process.env };
-  afterAll(() => {
-    process.env.PAYPAL_CLIENT_ID = save.PAYPAL_CLIENT_ID;
-    process.env.PAYPAL_CLIENT_SECRET = save.PAYPAL_CLIENT_SECRET;
-    if (save.PAYPAL_ENVIRONMENT === undefined)
-      delete process.env.PAYPAL_ENVIRONMENT;
-    else process.env.PAYPAL_ENVIRONMENT = save.PAYPAL_ENVIRONMENT;
+  afterAll(async () => {
+    delete process.env.STUDIO_OFFLINE;
+    await restoreStoredProfile();
   });
 
-  it("maps mock → offline and real → sandbox, never live, and honours the no-creds case", async () => {
+  it("maps mock → offline, real → sandbox, and honours the no-profile case", async () => {
     const { envForDataSource } = await import("@/lib/state-store");
 
-    // Credentials present, environment defaults to sandbox.
-    process.env.PAYPAL_CLIENT_ID = "id";
-    process.env.PAYPAL_CLIENT_SECRET = "secret";
-    delete process.env.PAYPAL_ENVIRONMENT;
+    // A stored profile and no offline pin: sandbox is reachable.
+    await restoreStoredProfile();
     expect(envForDataSource("mock")).toBe("offline");
     expect(envForDataSource("real")).toBe("sandbox");
-    expect(envForDataSource(null)).toBe("sandbox"); // creds, never chose mock
+    expect(envForDataSource(null)).toBe("sandbox"); // a profile, never chose mock
 
     // A live-declaring process: `assertNoLiveIntent` refuses that boot, but
     // a vitest process never runs the instrumentation hook and neither does
@@ -111,11 +109,18 @@ describe("envForDataSource — data source → database file mapping", () => {
     expect(envForDataSource("real")).toBe("sandbox");
     expect(envForDataSource("mock")).toBe("offline"); // mock always offline
     expect(envForDataSource(null)).toBe("sandbox");
-
-    // No credentials → always offline, whatever the data source says.
     delete process.env.PAYPAL_ENVIRONMENT;
-    process.env.PAYPAL_CLIENT_ID = "";
-    process.env.PAYPAL_CLIENT_SECRET = "";
+
+    // STUDIO_OFFLINE pins offline over a perfectly usable profile — the one
+    // input that replaced PAYPAL_ENVIRONMENT=offline.
+    process.env.STUDIO_OFFLINE = "1";
+    expect(envForDataSource("real")).toBe("offline");
+    expect(envForDataSource(null)).toBe("offline");
+    delete process.env.STUDIO_OFFLINE;
+
+    // No stored profile → always offline, whatever the data source says.
+    // There is no `.env.local` pair left to fall back to.
+    await clearStoredProfiles();
     expect(envForDataSource("real")).toBe("offline");
     expect(envForDataSource(null)).toBe("offline");
   });

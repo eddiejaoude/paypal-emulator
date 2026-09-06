@@ -84,7 +84,7 @@ const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
     mode: "Every mode",
     detail:
-      "The database is a local SQLite file, and credentials stay on your machine — .env.local, or Studio's data dir for saved profiles.",
+      "The database is a local SQLite file, and your sandbox credentials live in .studio/state.json — plaintext, 0600, on your machine only. There is no .env.local credential path.",
   },
 ];
 

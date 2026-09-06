@@ -12,6 +12,8 @@ import {
   FORWARD_PORT,
   SANDBOX_FAKE_PAYPAL_PORT,
   SANDBOX_PORT,
+  SETUP_FAKE_PAYPAL_PORT,
+  SETUP_PORT,
   SINK_HOOK_URL,
   SINK_PORT,
   SURFACES_PORT,
@@ -22,7 +24,7 @@ import {
 } from "./e2e/support/ports";
 
 /**
- * E2E suite — 11 Studio servers, one per environment a spec needs. Ports are
+ * E2E suite — 12 Studio servers, one per environment a spec needs. Ports are
  * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts):
  *
  *   • port 3999 (project "chromium"): offline mode against a throwaway database
@@ -86,11 +88,18 @@ import {
  *     replays it on the offline server, which has its own data dir so the
  *     copied cassette is the only thing it can answer from.
  *
+ *   • ports 3983 / 3982 (project "setup"): the ONBOARDING pair. This Studio
+ *     boots with zero stored profiles and nothing pinning offline, which is
+ *     the only state the first-run gate fires in — every other server here is
+ *     deliberately past it. Its own fake PayPal answers the wizard's token
+ *     exchange, so "PayPal accepted these credentials" and "PayPal refused
+ *     them" are both reachable without a real sandbox app.
+ *
  * `next build` runs once as a pre-step (the `pretest` / `test:e2e:coverage` npm
  * scripts), not inside a webServer command: Playwright boots webServers before
  * globalSetup, so the build cannot live in globalSetup, and keeping it out of
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
- * the build (#73 §1.6). All 11 Studio servers therefore share the one
+ * the build (#73 §1.6). All 12 Studio servers therefore share the one
  * pre-built .next and just wait for its BUILD_ID before `next start`.
  *
  * Tests share one stateful database per server and run in a single worker —
@@ -118,6 +127,19 @@ type StudioServerSpec = {
   port: number;
   /** throwaway data dir, wiped on boot */
   dataDir: string;
+  /**
+   * The credential pair to seed into that dir as a stored profile, for a
+   * server that has to be able to reach PayPal. Omitted means zero profiles:
+   * combine with STUDIO_OFFLINE=1 for an offline server, or omit that too on
+   * the one server whose subject is the first-run gate.
+   */
+  profile?: { clientId: string; secret: string };
+  /**
+   * Leave the ".env.local credentials were imported" notice pending in that
+   * dir, so the Settings notice and its dismissal are reachable. Needs
+   * `profile`.
+   */
+  legacyNotice?: boolean;
   /** the server's exact environment (kept verbatim per entry) */
   env: Record<string, string>;
 };
@@ -127,11 +149,25 @@ type StudioServerSpec = {
  * wiped HERE, not in globalSetup — Playwright boots web servers before
  * globalSetup runs, and deleting the SQLite file under a live connection poisons
  * every later write (SQLITE_READONLY_DBMOVED).
+ *
+ * The same step seeds the credential profile, because that is where a
+ * credential lives now: PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET stopped being
+ * read in Phase 2, so a server given only those would boot with zero profiles
+ * and redirect every spec to /setup.
  */
-function studioServer({ name, port, dataDir, env }: StudioServerSpec) {
+function studioServer({
+  name,
+  port,
+  dataDir,
+  profile,
+  legacyNotice,
+  env,
+}: StudioServerSpec) {
+  const seed = profile ? ` ${profile.clientId} ${profile.secret}` : "";
+  const notice = legacyNotice ? " --legacy-notice" : "";
   return {
     command:
-      `node -e "fs.rmSync('${dataDir}',{recursive:true,force:true})" && ` +
+      `node e2e/support/reset-data-dir.mjs ${dataDir}${seed}${notice} && ` +
       `${WAIT_FOR_BUILD} && npx next start -p ${port}`,
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
@@ -171,15 +207,21 @@ function studioServer({ name, port, dataDir, env }: StudioServerSpec) {
  * everything they don't claim, so its testIgnore is DERIVED from their
  * testMatch — one source of truth, no hand-maintained duplicate regex.
  *
- * setup-probe-mismatch rides the "switch" server: it needs a server holding
- * credentials that are NOT the ones typed into the wizard, which is exactly that
- * server's dummy id.
+ * "setup" is the only server that boots with NO stored profile and nothing
+ * pinning offline, which is the exact state the first-run gate fires in.
+ * Every other server is deliberately past that gate, so the onboarding flow
+ * is unreachable from all of them.
  */
 const dedicatedProjects = [
   {
     name: "switch",
     port: SWITCH_PORT,
-    testMatch: /(env-switch|setup-probe-mismatch)\.spec\.ts/,
+    testMatch: /env-switch\.spec\.ts/,
+  },
+  {
+    name: "setup",
+    port: SETUP_PORT,
+    testMatch: /setup\.spec\.ts/,
   },
   {
     name: "forward",
@@ -209,8 +251,10 @@ const dedicatedProjects = [
     // catalog-lockfile-isolation rides it because a lockfile is only WRITTEN
     // in sandbox mode — offline derives its plan ids instead — so this is the
     // one server on which the write path exists at all (#238).
+    // credential-profiles rides it because saving a profile runs a real
+    // sandbox token exchange, and this server's fake is what answers it.
     testMatch:
-      /(sandbox-mode|approval-real-return|catalog-lockfile-isolation)\.spec\.ts/,
+      /(sandbox-mode|approval-real-return|catalog-lockfile-isolation|credential-profiles)\.spec\.ts/,
   },
   {
     name: "destructive",
@@ -413,10 +457,10 @@ export default defineConfig({
       port: PORT,
       dataDir: ".studio-e2e",
       env: {
-        // Force offline mode no matter what .env.local contains.
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        // Force offline mode no matter what .env.local contains. With no
+        // profile seeded this server also has zero credentials, so the pin is
+        // belt and braces — and it is what keeps the first-run gate quiet.
+        STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
         // Catalog "Save" writes here (throwaway dir), never the real
@@ -447,9 +491,12 @@ export default defineConfig({
       name: "switch",
       port: SWITCH_PORT,
       dataDir: ".studio-switch",
+      // Dummy credentials, stored as the one profile in this server's data
+      // dir — that is what makes the environment toggle switchable now that
+      // nothing reads the environment pair.
+      profile: { clientId: "test-client-id", secret: "test-client-secret" },
       env: {
-        // Dummy credentials — enough to make the toggle switchable — with
-        // every PayPal call routed to the refusing fake above. TWO paths on
+        // Every PayPal call is routed to the refusing fake above. TWO paths on
         // this server reach a token exchange, not one: each first-sync attempt
         // (sandbox never syncs successfully here, so every forward switch
         // tries again) and the Overview's balance card. Measured at the fake,
@@ -459,13 +506,38 @@ export default defineConfig({
         // get the 401 they got from real PayPal before, which is what
         // env-switch.spec.ts asserts the switch survives — the failed sync is
         // the subject, and it must stay failed (#229).
-        PAYPAL_ENVIRONMENT: "sandbox",
-        PAYPAL_CLIENT_ID: "test-client-id",
-        PAYPAL_CLIENT_SECRET: "test-client-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SWITCH_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SWITCH_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-switch/paypal.catalog.generated.ts",
+      },
+    }),
+    {
+      // The onboarding server's PayPal. Starts in SUCCESS mode: the wizard's
+      // "Add sandbox" runs a real token exchange, and setup.spec.ts flips
+      // this to BAD_CREDENTIALS for the one case that proves a refused pair
+      // persists nothing.
+      command: `node e2e/support/fake-paypal.mjs`,
+      url: `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}/_mode`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { FAKE_PAYPAL_PORT: String(SETUP_FAKE_PAYPAL_PORT) },
+    },
+    studioServer({
+      name: "setup",
+      port: SETUP_PORT,
+      dataDir: ".studio-setup",
+      // No `profile` and no STUDIO_OFFLINE, deliberately: zero stored
+      // profiles with no data source chosen is the ONE state the first-run
+      // gate fires in, and this is the only server in the suite that is in
+      // it. Everything the wizard then does — the save, the offline escape —
+      // moves this server out of that state, which is why setup.spec.ts is
+      // serial and why nothing else runs here.
+      env: {
+        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}`,
+        STUDIO_FORWARD_URL: "",
+        STUDIO_MOCK_URL: `http://127.0.0.1:${SETUP_PORT}/api/mock`,
+        STUDIO_CATALOG_FILE: ".studio-setup/paypal.catalog.generated.ts",
       },
     }),
     {
@@ -483,9 +555,7 @@ export default defineConfig({
       dataDir: ".studio-forward",
       env: {
         // Fail-closed by default: no STUDIO_FORWARD_UNVERIFIED here.
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
         STUDIO_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-forward/paypal.catalog.generated.ts",
@@ -498,9 +568,7 @@ export default defineConfig({
       env: {
         // The development bypass, switched on — so the escape hatch and its
         // warnings are tested, not just described.
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
         STUDIO_FORWARD_UNVERIFIED: "true",
         STUDIO_MOCK_URL: `http://127.0.0.1:${BYPASS_PORT}/api/mock`,
@@ -519,14 +587,12 @@ export default defineConfig({
       name: "tunnel",
       port: TUNNEL_PORT,
       dataDir: ".studio-tunnel",
+      profile: { clientId: "e2e-tunnel-client", secret: "e2e-tunnel-secret" },
       env: {
         // The registered-tunnel path: credentials present, a webhook id seeded,
         // and every PayPal call routed to the fake above. Both seams are
         // environment-variable-only, and the API base one is loopback-only
         // (lib/env.ts) — no value either of them can take reaches PayPal.
-        PAYPAL_ENVIRONMENT: "sandbox",
-        PAYPAL_CLIENT_ID: "e2e-tunnel-client",
-        PAYPAL_CLIENT_SECRET: "e2e-tunnel-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
         STUDIO_TUNNEL_WEBHOOK_ID: "WH-E2E-TUNNEL",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
@@ -548,15 +614,17 @@ export default defineConfig({
       name: "sandbox",
       port: SANDBOX_PORT,
       dataDir: ".studio-sandbox",
+      profile: { clientId: "test-client-id", secret: "test-secret" },
+      // The upgrade notice, left pending: credential-profiles.spec.ts is
+      // where it gets read and dismissed, and this is the one server with a
+      // PayPal that can answer the profile form's token exchange.
+      legacyNotice: true,
       env: {
         // A Studio that is genuinely NOT offline: credentials present, mode
         // sandbox, and every PayPal call answered by the fake above with
         // canned data. That is what makes a successful sync — rows written and
         // dataSource flipped to "real" — provable, and what turns each
         // action's non-offline refusal branch into a reachable path.
-        PAYPAL_ENVIRONMENT: "sandbox",
-        PAYPAL_CLIENT_ID: "test-client-id",
-        PAYPAL_CLIENT_SECRET: "test-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
@@ -570,9 +638,7 @@ export default defineConfig({
       env: {
         // Offline and alone: resetAllData wipes every table, so it needs a
         // database no other spec is standing on.
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_OFFLINE: "1",
         // Configured but dead, so the forward-target health check's
         // "unreachable" verdict is a real network outcome here.
         STUDIO_FORWARD_URL: DEAD_FORWARD_URL,
@@ -590,9 +656,7 @@ export default defineConfig({
         // creates one order — which is why they are not on the shared
         // offline server, where that order would appear mid-suite in
         // somebody else's table.
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-surfaces/paypal.catalog.generated.ts",
@@ -603,9 +667,7 @@ export default defineConfig({
       port: VISUAL_PORT,
       dataDir: ".studio-visual",
       env: {
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
         STUDIO_CATALOG_FILE: ".studio-visual/paypal.catalog.generated.ts",
@@ -622,13 +684,11 @@ export default defineConfig({
       name: "cassette-record",
       port: CASSETTE_RECORD_PORT,
       dataDir: ".studio-cassette-record",
+      profile: { clientId: "test-client-id", secret: "test-secret" },
       env: {
         // Sandbox, on the BASE-9 fake: the only mode cassette recording is
         // allowed in, and the fake is what makes a recorded create → capture →
         // refund session reproducible.
-        PAYPAL_ENVIRONMENT: "sandbox",
-        PAYPAL_CLIENT_ID: "test-client-id",
-        PAYPAL_CLIENT_SECRET: "test-secret",
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
@@ -644,9 +704,7 @@ export default defineConfig({
         // Offline, and alone on its data dir: the cassette the spec copies in
         // is the only recording it can answer from, so a hit, a fall-through
         // to the emulator and a strict miss are each unambiguous.
-        PAYPAL_ENVIRONMENT: "offline",
-        PAYPAL_CLIENT_ID: "",
-        PAYPAL_CLIENT_SECRET: "",
+        STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_REPLAY_PORT}/api/mock`,
         STUDIO_CATALOG_FILE:

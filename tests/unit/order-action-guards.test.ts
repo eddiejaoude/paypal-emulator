@@ -14,6 +14,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import {
+  clearStoredProfiles,
+  restoreStoredProfile,
+} from "../support/credential-profiles";
 
 // revalidatePath needs a Next request context; the guard must reject long
 // before it runs, so stub it rather than boot a server.
@@ -180,18 +184,11 @@ describe("order actions refuse an amount they cannot send", () => {
  * for a row that is unambiguously an Orders v2 order.
  */
 describe("order actions refuse outside offline mode", () => {
-  const saved = {
-    env: process.env.PAYPAL_ENVIRONMENT,
-    id: process.env.PAYPAL_CLIENT_ID,
-    secret: process.env.PAYPAL_CLIENT_SECRET,
-  };
-
   beforeAll(async () => {
-    // Credentials + a non-offline environment is exactly what puts Studio in
-    // sandbox mode (lib/state-store.ts envForDataSource).
-    process.env.PAYPAL_ENVIRONMENT = "sandbox";
-    process.env.PAYPAL_CLIENT_ID = "test-client-id";
-    process.env.PAYPAL_CLIENT_SECRET = "test-secret";
+    // A stored profile with the offline pin lifted is exactly what puts
+    // Studio in sandbox mode (lib/state-store.ts envForDataSource).
+    delete process.env.STUDIO_OFFLINE;
+    await restoreStoredProfile();
     // Seed the same order into the now-active sandbox.db, so a missing mode
     // gate would sail past requireOrder and reach fetch rather than fail with
     // a not-found. That makes "no PayPal request attempted" the assertion.
@@ -208,12 +205,9 @@ describe("order actions refuse outside offline mode", () => {
     });
   });
 
-  afterAll(() => {
-    process.env.PAYPAL_ENVIRONMENT = saved.env;
-    if (saved.id === undefined) delete process.env.PAYPAL_CLIENT_ID;
-    else process.env.PAYPAL_CLIENT_ID = saved.id;
-    if (saved.secret === undefined) delete process.env.PAYPAL_CLIENT_SECRET;
-    else process.env.PAYPAL_CLIENT_SECRET = saved.secret;
+  afterAll(async () => {
+    await clearStoredProfiles();
+    process.env.STUDIO_OFFLINE = "1";
   });
 
   it.each(ACTIONS)("%s refuses in sandbox mode", async (_name, call) => {

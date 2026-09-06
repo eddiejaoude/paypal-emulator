@@ -22,11 +22,11 @@
  * which is about what happens when the developer's own processing throws.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import {
-  tempDataDir,
-  TEST_CLIENT_ID,
-  TEST_CLIENT_SECRET,
-} from "../support/temp-data-dir";
+  clearStoredProfiles,
+  restoreStoredProfile,
+} from "../support/credential-profiles";
 import {
   deliveryRequest,
   eventBody,
@@ -83,9 +83,9 @@ beforeEach(async () => {
   // getPayPalToken caches on globalThis, which outlives this file — a token
   // cached elsewhere would skip the exchange these tests stage.
   (await openPayPalApi()).clearPayPalToken();
-  process.env.PAYPAL_ENVIRONMENT = "sandbox";
-  process.env.PAYPAL_CLIENT_ID = TEST_CLIENT_ID;
-  process.env.PAYPAL_CLIENT_SECRET = TEST_CLIENT_SECRET;
+  // A previous test may have emptied the profile list to prove the
+  // no-credentials refusal; every other case needs it back.
+  await restoreStoredProfile();
   process.env.STUDIO_FORWARD_URL = FORWARD_URL;
   delete process.env.STUDIO_FORWARD_UNVERIFIED;
   // Every refusal writes a line to the server log. Its wording is asserted
@@ -885,8 +885,7 @@ describe("reverifyDelivery", () => {
     // were removed). Re-verification asks PayPal directly, so there is
     // nothing to ask with — and the credential check is also what puts
     // Studio in offline mode, so the row has to be one offline mode can see.
-    delete process.env.PAYPAL_CLIENT_ID;
-    delete process.env.PAYPAL_CLIENT_SECRET;
+    await clearStoredProfiles();
     const { addEvent } = await openStore();
     const { eventId, transmissionId } = ids("offline-held");
     await addEvent({
@@ -909,7 +908,7 @@ describe("reverifyDelivery", () => {
     expect(res.status).toBe(409);
     const body = (await res.json()) as PipelineAnswer;
     expect(body.name).toBe("STUDIO_REVERIFY_NEEDS_PAYPAL");
-    expect(body.message).toContain("credentials");
+    expect(body.message).toContain("saved sandbox profile");
     expect(router.calls).toHaveLength(0);
   });
 

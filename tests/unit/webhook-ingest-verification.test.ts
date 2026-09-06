@@ -20,11 +20,11 @@
  * test is not mocked.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { tempDataDir } from "../support/temp-data-dir";
 import {
-  tempDataDir,
-  TEST_CLIENT_ID,
-  TEST_CLIENT_SECRET,
-} from "../support/temp-data-dir";
+  clearStoredProfiles,
+  restoreStoredProfile,
+} from "../support/credential-profiles";
 import {
   deliveryRequest,
   eventBody,
@@ -63,8 +63,9 @@ beforeEach(async () => {
   // token cached elsewhere would let the exchange these tests stage be
   // skipped entirely.
   (await openPayPalApi()).clearPayPalToken();
-  process.env.PAYPAL_CLIENT_ID = TEST_CLIENT_ID;
-  process.env.PAYPAL_CLIENT_SECRET = TEST_CLIENT_SECRET;
+  // A previous test may have emptied the profile list to prove the
+  // no-credentials refusal; every other case needs it back.
+  await restoreStoredProfile();
 });
 
 afterEach(() => {
@@ -155,8 +156,9 @@ describe("resolveVerification — a delivery off the tunnel", () => {
   });
 
   it("is unverified without asking when Studio has no credentials", async () => {
-    delete process.env.PAYPAL_CLIENT_ID;
-    delete process.env.PAYPAL_CLIENT_SECRET;
+    // No stored profile is the whole of "no credentials" now — the env pair
+    // stopped being one in Phase 2.
+    await clearStoredProfiles();
     expect(await ask({})).toBe("unverified");
     expect(router.calls).toHaveLength(0);
   });

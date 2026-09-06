@@ -10,7 +10,6 @@ import {
   fetchClient,
   forwardEnv,
   sandboxAppEnv,
-  sandboxStudioEnv,
   sdkInit,
   serverAction,
   webhookHandler,
@@ -42,7 +41,6 @@ const SNIPPETS: Record<string, [string, "ts" | "bash"]> = {
   forwardEnv: [forwardEnv("http://localhost:3000/api/webhooks/paypal"), "bash"],
   webhookHandler: [webhookHandler, "ts"],
   sandboxAppEnv: [sandboxAppEnv, "bash"],
-  sandboxStudioEnv: [sandboxStudioEnv, "bash"],
 };
 
 /**

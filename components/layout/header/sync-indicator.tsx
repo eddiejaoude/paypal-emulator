@@ -139,7 +139,9 @@ export function SyncIndicator({
   // It gets its own distinct (non-green) treatment so it's never mistaken for
   // a fresh sync of real data.
   const offline = status.mode === "offline";
-  const hasCreds = status.hasCredentials;
+  // A stored sandbox profile is what makes "Sync real data" possible now:
+  // there is no env credential pair to fall back on.
+  const hasProfiles = status.hasProfiles;
 
   // Sync freshness IS the chip's colour, so the state picks the variant:
   // violet for "these are samples, not real data", then red / amber / green
@@ -162,9 +164,9 @@ export function SyncIndicator({
           new Date(b.lastSynced!).getTime() - new Date(a.lastSynced!).getTime(),
       )[0]?.lastSynced ?? null;
 
-  // In offline mode the full-sync action either pulls real data (credentials
-  // present) or just reloads the samples.
-  const offlineActionLabel = hasCreds ? "Sync real data" : "Reload samples";
+  // In offline mode the full-sync action either pulls real data (a sandbox
+  // profile is stored) or just reloads the samples.
+  const offlineActionLabel = hasProfiles ? "Sync real data" : "Reload samples";
 
   const chipLabel =
     syncing === "all"
@@ -236,11 +238,11 @@ export function SyncIndicator({
               </p>
             </div>
             <Button
-              variant={offline && hasCreds ? "ok" : "primary"}
+              variant={offline && hasProfiles ? "ok" : "primary"}
               onClick={handleSyncAll}
               disabled={!!syncing}
               title={
-                offline && hasCreds
+                offline && hasProfiles
                   ? "Pull your real PayPal data and leave offline mode"
                   : offline
                     ? "Reload the offline sample dataset"

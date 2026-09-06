@@ -39,7 +39,9 @@ import {
   type SyncRunCounts,
 } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
-import { forcedOfflineByEnv } from "@/lib/env";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import { hasStoredCredentials } from "@/lib/state-store";
+import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 import { nowIso } from "@/lib/now";
@@ -70,14 +72,22 @@ export async function syncAll(): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
   const startedAt = nowIso();
 
-  // No reachable PayPal account (no credentials) → reload the sample dataset
-  // and stay offline. "Sync" here just refreshes the samples: webhook
-  // deliveries Studio received are left alone (see seedOfflineData).
-  if (forcedOfflineByEnv()) {
+  // The operator pinned offline (STUDIO_OFFLINE=1), so there is no real
+  // account to reach whatever is stored: "sync" here just refreshes the
+  // samples, and webhook deliveries Studio received are left alone (see
+  // seedOfflineData).
+  if (pinnedOfflineByEnv()) {
     await seedOfflineData();
     refreshDashboard({ broadcast: true });
     return { success: true, counts: {} };
   }
+
+  // No stored sandbox profile is a different case, and it used to be folded
+  // into the one above: syncing reseeded the samples and reported success, so
+  // an agent (or a developer) asking for real data got sample data and a
+  // green tick. Refuse instead — and with the same sentence every other
+  // sandbox-only surface uses, so the fix is stated once.
+  if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
 
   // Credentials are present. Pulling real data is the exit from mock mode, so
   // flip the source to "real" BEFORE calling PayPal — otherwise getApiBase and
@@ -168,12 +178,14 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
   const startedAt = nowIso();
 
-  // No credentials → just refresh the offline samples.
-  if (forcedOfflineByEnv()) {
+  // Offline pinned by the operator → just refresh the offline samples. No
+  // stored profile refuses, for the reason spelled out in syncAll.
+  if (pinnedOfflineByEnv()) {
     await seedOfflineData();
     refreshDashboard({ broadcast: true });
     return { success: true, counts: { [type]: 0 } as SyncResult["counts"] };
   }
+  if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
 
   // Pulling real data exits mock mode (see syncAll). Flip first so the API
   // client resolves to PayPal, not the emulator; revert on failure.
@@ -307,17 +319,21 @@ export async function loadMockData(): Promise<void> {
  * so the last-synced sandbox state (subscribers included) shows immediately.
  * Syncing is the caller's move: the EnvToggle runs syncAll() itself right
  * after this when sandbox has never synced (so the first switch lands on
- * data), and otherwise leaves refreshing to the header's Sync button. Returns
- * an error if no sandbox credentials are configured (the toggle is locked in
- * that case anyway).
+ * data), and otherwise leaves refreshing to the header's Sync button.
+ *
+ * Refuses when there is no stored sandbox profile, and separately when the
+ * operator pinned offline: those used to share one message, which told a
+ * developer running with STUDIO_OFFLINE=1 to add credentials they already
+ * had. Each refusal now names the thing that actually has to change.
  */
 export async function switchToSandbox(): Promise<SyncResult> {
-  if (forcedOfflineByEnv()) {
-    return {
-      success: false,
-      error: "Add sandbox credentials in Settings to switch to Sandbox.",
-    };
+  if (pinnedOfflineByEnv()) {
+    return fail(
+      "STUDIO_OFFLINE=1 pins offline mode — remove it from your environment " +
+        "and restart Studio to use the sandbox.",
+    );
   }
+  if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
   await setDataSource("real");
   refreshDashboard({ broadcast: true });
   return { success: true };

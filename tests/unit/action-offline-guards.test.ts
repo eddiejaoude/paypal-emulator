@@ -17,12 +17,13 @@
  *      step. These assertions are what stops the wordings drifting back
  *      together — or apart.
  *
- * Sandbox mode is the refusing mode: credentials present with
- * PAYPAL_ENVIRONMENT=sandbox is exactly what lib/state-store's
- * envForDataSource resolves to "sandbox".
+ * Sandbox mode is the refusing mode: a stored credential profile and no
+ * STUDIO_OFFLINE pin is exactly what lib/state-store's envForDataSource
+ * resolves to "sandbox".
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { clearStoredProfiles } from "../support/credential-profiles";
 import type * as ApprovalActions from "@/app/actions/approval";
 import type * as DisputeActions from "@/app/actions/dispute";
 import type * as SubscriptionActions from "@/app/actions/subscription";
@@ -169,16 +170,16 @@ describe("approveSubscriber refuses outside offline mode", () => {
 // unexercised in the unit suite, and the offline e2e projects never see the
 // refusal branches. Between the two halves every path is covered.
 //
-// Flipping the env is enough to move modes: forcedOfflineByEnv() reads
-// process.env on every call, and each mode has its own file in the same temp
-// data dir. This block runs last on purpose — the flip is one-way here.
+// Moving modes is a state edit now, not an env flip: deleting the stored
+// profile leaves Studio nothing to authenticate as, which is the whole of
+// `envForDataSource` returning "offline". Each mode has its own file in the
+// same temp data dir. This block runs last on purpose — the flip is one-way
+// here.
 describe("subscription actions offline", () => {
   let store: typeof SyncStore;
 
   beforeAll(async () => {
-    process.env.PAYPAL_ENVIRONMENT = "offline";
-    delete process.env.PAYPAL_CLIENT_ID;
-    delete process.env.PAYPAL_CLIENT_SECRET;
+    await clearStoredProfiles();
     store = await import("@/lib/sync-store");
     await store.upsertSubscriber({
       id: "I-TT0001",

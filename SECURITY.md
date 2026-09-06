@@ -45,14 +45,28 @@ machine, by mode" below. Understanding both helps you judge what matters:
   `scripts/postinstall.cjs` — which npm runs last — deletes any binary it
   cannot match to a verified install of the pinned release. Everything except
   the tunnel works without the binary.
-- **Credentials stay on your machine.** The pair in `.env.local` is read
-  server-side only (`server-only` guards enforce this), never sent to the
-  browser (only masked values render), and never leaves your machine except in
-  requests to PayPal's API — Studio never rewrites your env file. Credential
-  profiles added in Settings are the one thing stored elsewhere: their client
-  id and secret are written in plain text to Studio's data directory
-  (`.studio/state.json`), which is gitignored and created with mode 0600, so
-  only your account can read it. Deleting the profile removes them.
+- **Credentials stay on your machine, in plaintext, at mode 0600.** Studio's
+  PayPal credentials live in sandbox profiles, and a profile's client id and
+  secret are written **unencrypted** to Studio's data directory
+  (`.studio/state.json`), which is gitignored and created with mode 0600 by a
+  write-then-rename, so only your account can read it. There is no keychain
+  and no encryption, and that is deliberate: this is exactly the posture of
+  the `.env.local` file profiles replaced — a plaintext file readable by your
+  own account — and reversible obfuscation would only make the storage look
+  safer than it is. Nothing weaker than the old arrangement, and nothing
+  claimed that isn't true. The pair is read server-side only (`server-only`
+  guards enforce this), never sent to the browser (only masked values render),
+  and never leaves your machine except in requests to PayPal's API. Deleting
+  the profile removes it. Studio never writes to your `.env.local`; a legacy
+  pair still in there is imported once as a profile and then never read again.
+- **A profile must authenticate against PayPal's sandbox before it can be
+  saved.** Adding a sandbox runs a real `POST /v1/oauth2/token` against
+  `api-m.sandbox.paypal.com` — never the current mode's base, which offline is
+  Studio's own emulator and would accept anything — and nothing is persisted
+  unless PayPal issues a token. Live credentials earn `invalid_client` there,
+  so they are refused with a sandbox-only message rather than stored and left
+  to fail later. A stored profile is therefore a pair PayPal itself has
+  accepted at least once.
 - **Recorded traffic is redacted before it is stored.** Everything the
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
   `redactForStorage()` (`lib/redact.ts`) first: Authorization values,
@@ -275,7 +289,8 @@ otherwise.
 ## Out of scope
 
 - Anything requiring an attacker who already has code execution or shell
-  access on your machine (they can read `.env.local` directly).
+  access on your machine (they can read `.studio/state.json` directly, and
+  0600 does not stop your own account).
 - Denial of service against your own local instance.
 - Vulnerabilities in PayPal's own APIs or in cloudflared itself (report
   upstream).

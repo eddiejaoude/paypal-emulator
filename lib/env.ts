@@ -1,9 +1,6 @@
 import "server-only";
 
 import { resolveDbEnv } from "@/lib/state-store";
-import { rawEnvironment } from "@/lib/env-flags";
-import { maskClientId } from "@/lib/credential-profiles";
-export { forcedOfflineByEnv, hasCredentials } from "@/lib/env-flags";
 import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
@@ -40,19 +37,6 @@ export async function isOffline(): Promise<boolean> {
 /** Resolve the current operating mode. Also names the active database file. */
 export async function getMode(): Promise<StudioMode> {
   return resolveDbEnv();
-}
-
-/**
- * The literal PAYPAL_ENVIRONMENT value the process was started with, or null
- * when it is unset (or set to an empty string, which configures nothing).
- *
- * Display surfaces must report this rather than getMode(): the mode answers
- * "which database and API base is in use", so it reads "offline" for an
- * uncredentialed process whatever the variable says, and "sandbox" for an
- * unset variable and for a typo alike. Never use this for routing.
- */
-export function getRawEnvironmentSetting(): string | null {
-  return rawEnvironment();
 }
 
 /**
@@ -193,31 +177,6 @@ export function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
   warned.add(key);
   console.warn(message);
-}
-
-/**
- * Returns a masked version of the `.env.local` client ID for display. The
- * masking itself lives in lib/credential-profiles.ts, so a profile's client
- * id and the environment's are shown the same way on the same card.
- */
-export function getMaskedClientId(): string {
-  return maskClientId(process.env.PAYPAL_CLIENT_ID ?? "");
-}
-
-/** Returns whether the secret is set — never exposes any characters. */
-export function hasSecret(): boolean {
-  return !!process.env.PAYPAL_CLIENT_SECRET;
-}
-
-/** Returns a fully masked placeholder for the client secret display. */
-export function getMaskedSecret(): string {
-  const s = process.env.PAYPAL_CLIENT_SECRET ?? "";
-  return s.length > 0 ? "••••••••••••••••••••••••" : "";
-}
-
-/** Returns the raw client ID (for non-sensitive contexts like setup confirmation). */
-export function getClientId(): string {
-  return process.env.PAYPAL_CLIENT_ID ?? "";
 }
 
 /**

@@ -77,7 +77,8 @@ export function TunnelDetails({
             </p>
           ) : (
             <p className="mt-0.5 text-xs text-zinc-400">
-              Not registered — add PayPal credentials to auto-register on start.
+              Not registered. Add a sandbox with + in the header to
+              auto-register on start.
             </p>
           )}
         </div>

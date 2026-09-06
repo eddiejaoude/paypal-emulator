@@ -1,16 +1,19 @@
 /**
  * The helpers behind #49's four online surfaces, tested where they decide
  * something: what a recorded token exchange says, what a countdown reads,
- * which Transaction Search filters are safe to send PayPal, and how a
- * credential profile resolves.
+ * which Transaction Search filters are safe to send PayPal, and which
+ * credential the next PayPal call will authenticate with.
  *
  * The profile tests drive the REAL state store against a throwaway data dir,
  * because the whole point of a profile is that it lives in the data directory
- * rather than in `.env.local` — a mocked store would prove nothing about the
- * promise the Settings card makes.
+ * — a mocked store would prove nothing about the promise the Settings card
+ * makes. What is asserted here is RESOLUTION: which of the stored profiles
+ * wins, and what happens to that answer when the list changes underneath it.
+ * How the list is persisted and normalised is
+ * tests/unit/credential-profile-store.test.ts.
  */
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { at } from "../support/at";
 
 import {
@@ -23,7 +26,15 @@ import {
   noTransactionFilters,
   parseTransactionFilters,
 } from "@/lib/transaction-filters";
-import { tempDataDir, TEST_CLIENT_ID } from "../support/temp-data-dir";
+import {
+  tempDataDir,
+  TEST_CLIENT_ID,
+  TEST_PROFILE_ID,
+} from "../support/temp-data-dir";
+import {
+  clearStoredProfiles,
+  restoreStoredProfile,
+} from "../support/credential-profiles";
 
 // lib/state-store resolves its file path at module load, so the data dir has
 // to be set before credential-profiles is imported — hence the deferred
@@ -32,7 +43,6 @@ tempDataDir("online-tooling", { environment: "sandbox", credentials: true });
 const {
   addCredentialProfile,
   deleteCredentialProfile,
-  ENV_PROFILE_ID,
   listProfileSummaries,
   resolveCredentials,
   setActiveCredentialProfile,
@@ -164,39 +174,69 @@ describe("the token inspector", () => {
   });
 });
 
-describe("credential profiles", () => {
-  it("resolves .env.local until a profile is selected, and back after it is deleted", async () => {
-    const initial = await resolveCredentials();
-    expect(initial.profileId).toBe(ENV_PROFILE_ID);
-    expect(initial.clientId).toBe(TEST_CLIENT_ID);
+describe("which credential the next PayPal call uses", () => {
+  // Each case starts from the one seeded profile: these tests add, switch and
+  // delete, and a leftover list would make the next one prove something else.
+  beforeEach(restoreStoredProfile);
 
-    const added = await addCredentialProfile({
-      label: "Marketplace sandbox",
-      clientId: "marketplace-client-id-9876",
-      secret: "marketplace-secret",
-    });
-    expect(added).toEqual({ id: "marketplace-sandbox" });
+  it("resolves the one stored profile, and nothing at all once it is gone", async () => {
+    const only = await resolveCredentials();
+    expect(only?.profileId).toBe(TEST_PROFILE_ID);
+    expect(only?.clientId).toBe(TEST_CLIENT_ID);
+
+    // The `.env.local` pair used to answer here. It does not exist as a
+    // credential any more, so an empty profile list resolves to nothing —
+    // callers must see null and say "add a sandbox", not authenticate as a
+    // half-configured process.
+    await clearStoredProfiles();
+    expect(await resolveCredentials()).toBeNull();
+  });
+
+  it("switches cleanly between two profiles", async () => {
+    expect(
+      await addCredentialProfile({
+        label: "Marketplace sandbox",
+        clientId: "marketplace-client-id-9876",
+        secret: "marketplace-secret",
+      }),
+    ).toEqual({ id: "marketplace-sandbox" });
 
     expect(await setActiveCredentialProfile("marketplace-sandbox")).toBe(true);
     const active = await resolveCredentials();
-    expect(active.clientId).toBe("marketplace-client-id-9876");
-    expect(active.secret).toBe("marketplace-secret");
+    expect(active?.profileId).toBe("marketplace-sandbox");
+    expect(active?.clientId).toBe("marketplace-client-id-9876");
+    expect(active?.secret).toBe("marketplace-secret");
+
+    // …and back, with no residue from the first switch.
+    expect(await setActiveCredentialProfile(TEST_PROFILE_ID)).toBe(true);
+    expect((await resolveCredentials())?.clientId).toBe(TEST_CLIENT_ID);
 
     // The summary the UI receives carries no secret, and masks the id.
-    const summaries = await listProfileSummaries();
-    const envSummary = at(summaries, 0);
-    const profileSummary = at(summaries, 1);
-    expect(envSummary.isEnv).toBe(true);
-    expect(envSummary.active).toBe(false);
-    expect(profileSummary.active).toBe(true);
-    expect(profileSummary.maskedClientId).toBe("market••••••••9876");
-    expect(JSON.stringify(profileSummary)).not.toContain("marketplace-secret");
+    const marketplace = at(
+      (await listProfileSummaries()).filter(
+        (s) => s.id === "marketplace-sandbox",
+      ),
+      0,
+    );
+    expect(marketplace.maskedClientId).toBe("market••••••••9876");
+    expect(JSON.stringify(marketplace)).not.toContain("marketplace-secret");
+  });
 
-    // Deleting the ACTIVE profile must not leave the selection dangling.
-    await deleteCredentialProfile("marketplace-sandbox");
+  it("falls back to the first remaining profile when the active one is deleted", async () => {
+    await addCredentialProfile({
+      label: "Second app",
+      clientId: "second-client-id-4321",
+      secret: "second-secret",
+    });
+    expect(await setActiveCredentialProfile("second-app")).toBe(true);
+    expect((await resolveCredentials())?.profileId).toBe("second-app");
+
+    // Deleting the ACTIVE profile must not leave the selection dangling: the
+    // old answer for that was `.env.local`, and there is no `.env.local`.
+    await deleteCredentialProfile("second-app");
     const afterDelete = await resolveCredentials();
-    expect(afterDelete.profileId).toBe(ENV_PROFILE_ID);
-    expect(afterDelete.clientId).toBe(TEST_CLIENT_ID);
+    expect(afterDelete?.profileId).toBe(TEST_PROFILE_ID);
+    expect(afterDelete?.clientId).toBe(TEST_CLIENT_ID);
   });
 
   it("refuses an unnamed or half-filled profile, and an unknown selection", async () => {
@@ -211,27 +251,7 @@ describe("credential profiles", () => {
       }),
     ).toEqual({ error: "Both a client ID and a secret are required." });
     expect(await setActiveCredentialProfile("nope")).toBe(false);
-  });
-
-  it("never mints the reserved `env` id, and never collides", async () => {
-    const reserved = await addCredentialProfile({
-      label: "env",
-      clientId: "a",
-      secret: "b",
-    });
-    const first = await addCredentialProfile({
-      label: "Second app",
-      clientId: "a",
-      secret: "b",
-    });
-    const second = await addCredentialProfile({
-      label: "Second app",
-      clientId: "c",
-      secret: "d",
-    });
-
-    expect(reserved).toEqual({ id: "env-profile" });
-    expect(first).toEqual({ id: "second-app" });
-    expect(second).toEqual({ id: "second-app-2" });
+    // A refused selection leaves the previous one alone.
+    expect((await resolveCredentials())?.profileId).toBe(TEST_PROFILE_ID);
   });
 });

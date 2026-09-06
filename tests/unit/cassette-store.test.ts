@@ -25,6 +25,7 @@ import type * as CassetteStore from "@/lib/cassette-store";
 import type * as CassetteActions from "@/app/actions/cassette";
 import type * as StateStore from "@/lib/state-store";
 import { tempDataDir } from "../support/temp-data-dir";
+import { clearStoredProfiles } from "../support/credential-profiles";
 import { at } from "../support/at";
 
 /**
@@ -640,10 +641,9 @@ describe("the mode gate", () => {
   });
 
   it("refuses record once the process is offline", async () => {
-    // The other side of the gate: same action, same call, no credentials.
-    delete process.env.PAYPAL_CLIENT_ID;
-    delete process.env.PAYPAL_CLIENT_SECRET;
-    process.env.PAYPAL_ENVIRONMENT = "offline";
+    // The other side of the gate: same action, same call, no stored profile —
+    // which is the whole of "Studio cannot go online" now.
+    await clearStoredProfiles();
     const result = await actions.updateCassetteMode("record");
     expect(result.success).toBe(false);
     expect(result.error).toContain("Switch Studio to Sandbox");

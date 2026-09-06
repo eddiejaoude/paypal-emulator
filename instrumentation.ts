@@ -18,12 +18,18 @@
  * cleared. Under `next start` the refusal is therefore "before the first
  * request is answered", not "before the port is bound".
  *
- * Its only job here is the live-intent refusal. Studio targets PayPal's
- * sandbox or its own offline emulator and nothing else, so a process started
- * with the variables that used to select production must not run: reading
- * them as "sandbox" would leave a developer believing a gate is watching that
- * no longer exists, and a console warning is indistinguishable from being
+ * Two jobs. First the live-intent refusal: Studio targets PayPal's sandbox or
+ * its own offline emulator and nothing else, so a process started with the
+ * variables that used to select production must not run — reading them as
+ * "sandbox" would leave a developer believing a gate is watching that no
+ * longer exists, and a console warning is indistinguishable from being
  * ignored.
+ *
+ * Then the one-time import of the `.env.local` credential pair
+ * (lib/legacy-credential-import.ts). It belongs here because it has to happen
+ * before the first request decides whether to send the developer to the
+ * first-run wizard, and it runs AFTER the refusal because a process declaring
+ * live intent must die without having touched any state.
  *
  * The message is printed and the process exited rather than left to the
  * thrown error alone: Next wraps a register() rejection in its own
@@ -56,5 +62,11 @@ export async function register(): Promise<void> {
       // part of. Exiting is the refusal.
       process.exit(1);
     }
+
+    // Same reason for the dynamic import, more so: this one reaches the state
+    // file and the SQLite client through lib/credential-profiles.
+    const { importLegacyEnvCredentials } =
+      await import("@/lib/legacy-credential-import");
+    await importLegacyEnvCredentials();
   }
 }

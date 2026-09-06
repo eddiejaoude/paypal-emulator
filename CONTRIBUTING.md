@@ -22,6 +22,12 @@ npm run dev          # http://localhost:2999 — works with no credentials
 No PayPal account is needed for most development: offline mode seeds a full
 sample dataset and serves the emulator at `/api/mock`.
 
+A first run with an empty data directory lands on the setup wizard rather than
+the dashboard, because Studio holds no credentials until you give it some.
+Click **Start offline instead** to get the sample dataset, or export
+`STUDIO_OFFLINE=1` to pin offline and skip the wizard for good — that is also
+what the test servers and CI do.
+
 ## Before you open a PR
 
 GitHub Actions is **off for this repository** — the monthly allowance is spent

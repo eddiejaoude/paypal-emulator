@@ -1,17 +1,5 @@
 import Link from "next/link";
-import {
-  hasCredentials,
-  hasSecret,
-  getMaskedClientId,
-  getMaskedSecret,
-  getRawEnvironmentSetting,
-  getMode,
-  getApiBase,
-  getClientId,
-  getForwardUrl,
-  hasForwardUrl,
-  type StudioMode,
-} from "@/lib/env";
+import { getMode, getApiBase, getForwardUrl, hasForwardUrl } from "@/lib/env";
 import { CopyButton } from "@/components/ui/copy-button";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
@@ -30,8 +18,10 @@ import { CassetteSettings } from "@/components/dashboard/settings-cassette";
 import { cassetteSettings } from "@/lib/cassette-store";
 import { CredentialsSection } from "@/components/dashboard/settings-credentials";
 import { listProfileSummaries } from "@/lib/credential-profiles";
+import { legacyImportNoticePending } from "@/lib/legacy-credential-import";
 import { recentTokenExchanges } from "@/lib/token-inspector";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
+import { fmtDateTimeFull } from "@/lib/format";
 import { IconCheck, IconWizard } from "@/app/dashboard/settings/icons";
 
 import type { Metadata } from "next";
@@ -105,44 +95,6 @@ function CredentialRow({
   );
 }
 
-/**
- * What the literal PAYPAL_ENVIRONMENT value means at runtime.
- *
- * The row prints the raw value, so the resolved behaviour has to sit next to
- * it: `offline` is not a value the PayPal client can target (it pins the
- * built-in emulator), and anything unset or unrecognised falls back to sandbox
- * rather than failing.
- *
- * The mode resolver gets the last word, so the note has to defer to it too:
- * without credentials there is nothing to call, and loading sample data parks
- * Studio offline even when credentials are present. Naming PayPal's sandbox
- * while every request goes to the emulator would be the same class of lie
- * this row exists to remove — and would contradict the Mode card above it.
- */
-function environmentNote(
-  raw: string | null,
-  mode: StudioMode,
-  apiBase: string,
-  credentialsOk: boolean,
-): string {
-  if (raw === "offline") return `Offline → the built-in emulator at ${apiBase}`;
-
-  const target =
-    raw === null
-      ? "Unset → sandbox"
-      : raw === "sandbox"
-        ? "PayPal's sandbox"
-        : "Not a recognised value → sandbox";
-
-  if (mode === "offline") {
-    const why = credentialsOk
-      ? "sample data is loaded"
-      : "no credentials are set";
-    return `${target} — but ${why}, so Studio is offline: emulator at ${apiBase}`;
-  }
-  return `${target}. API base: ${apiBase}`;
-}
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default async function SettingsPage() {
@@ -155,6 +107,7 @@ export default async function SettingsPage() {
     chaos,
     profiles,
     tokenExchanges,
+    legacyImportPending,
   ] = await Promise.all([
     getEventCount().catch(() => 0),
     getConfig("sync_days", "7").catch(() => "7"),
@@ -168,29 +121,23 @@ export default async function SettingsPage() {
     getChaosSettings().catch(() => CHAOS_OFF),
     listProfileSummaries().catch(() => []),
     recentTokenExchanges().catch(() => []),
+    legacyImportNoticePending().catch(() => false),
   ]);
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
-  const credentialsOk = hasCredentials();
-  const rawEnvironment = getRawEnvironmentSetting();
   const mode = await getMode();
   const apiBase = await getApiBase();
-  const maskedId = getMaskedClientId();
-  const maskedSecret = getMaskedSecret();
-  const rawId = getClientId();
   const forwardUrl = getForwardUrl();
   const forwardSet = hasForwardUrl();
+  const activeProfile = profiles.find((p) => p.active) ?? null;
 
-  const envSnapshot = [
-    `PAYPAL_CLIENT_ID=${maskedId || "<not set>"}`,
-    `PAYPAL_CLIENT_SECRET=${maskedSecret || "<not set>"}`,
-    `PAYPAL_ENVIRONMENT=${rawEnvironment ?? "<not set>"}`,
-    `STUDIO_FORWARD_URL=${forwardUrl || "<not set — optional>"}`,
-  ].join("\n");
-
+  // Placeholders, not values. Studio reads no credentials from the process
+  // environment any more, so `$PAYPAL_CLIENT_ID` would expand to nothing in
+  // the developer's shell and the 401 that followed would read as PayPal's
+  // fault rather than an empty variable's.
   const curlSnippet =
     `curl -X POST ${apiBase}/v1/oauth2/token \\\n` +
-    `  -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \\\n` +
+    `  -u "<client id>:<secret>" \\\n` +
     `  -d "grant_type=client_credentials"`;
 
   const resources = [
@@ -255,72 +202,65 @@ export default async function SettingsPage() {
         </Link>
       </div>
 
-      {/* ── Credentials banner ─────────────────────────────────────────── */}
-      {/* No credentials at all is a fully supported state (offline mode), so
-          it gets the violet offline framing — not a red/amber warning that
-          contradicts the offline banner one screen up. Amber is reserved for
-          a genuinely broken half-configured state. */}
-      {!credentialsOk &&
-        (!rawId && !hasSecret() ? (
-          <div className="flex items-start gap-2.5 rounded-lg border border-violet-900/40 bg-violet-950/20 px-4 py-3">
-            <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
-            <div>
-              <p className="text-xs font-medium text-violet-300">
-                Offline mode — no credentials needed
-              </p>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Studio is running against the built-in emulator. Add
-                PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to .env.local to
-                connect to PayPal&apos;s sandbox.{" "}
-                <Link href="/setup" className="text-violet-400 hover:underline">
-                  Run the setup wizard →
-                </Link>
-              </p>
-            </div>
+      {/* ── No-sandbox banner ──────────────────────────────────────────── */}
+      {/* No sandbox at all is a fully supported state (offline mode), so it
+          gets the violet offline framing rather than a warning that
+          contradicts the offline banner one screen up. There is no
+          half-configured state left to warn about: a profile is stored whole
+          or not at all, and only after PayPal has accepted it. */}
+      {profiles.length === 0 && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-violet-900/40 bg-violet-950/20 px-4 py-3">
+          <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
+          <div>
+            <p className="text-xs font-medium text-violet-300">
+              Offline mode, no sandbox needed
+            </p>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Studio is running against the built-in emulator. Add a sandbox app
+              below to connect to PayPal&apos;s sandbox.{" "}
+              <Link href="/setup" className="text-violet-400 hover:underline">
+                Run the setup wizard →
+              </Link>
+            </p>
           </div>
-        ) : (
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-900/40 bg-amber-950/20 px-4 py-3">
-            <span className="mt-0.5 text-amber-400">
-              <IconWarn size={12} />
-            </span>
-            <div>
-              <p className="text-xs font-medium text-amber-300">
-                Credentials incomplete
-              </p>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Only one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is set, so
-                Studio stays offline. Complete both to go online.{" "}
-                <Link href="/setup" className="text-amber-400 hover:underline">
-                  Run the setup wizard →
-                </Link>
-              </p>
-            </div>
-          </div>
-        ))}
+        </div>
+      )}
 
       {/* ── Status bar ────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
-          <p className="text-xs text-zinc-400">Client ID</p>
-          <p className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
-            {maskedId || "—"}
+          <p className="text-xs text-zinc-400">Active sandbox</p>
+          <p className="mt-2 truncate text-sm font-semibold text-zinc-100">
+            {activeProfile?.label ?? "None"}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">First 6 · last 4 chars</p>
+          <p className="mt-1 truncate font-mono text-xs text-zinc-400">
+            {activeProfile?.maskedClientId ?? "Offline emulator"}
+          </p>
         </Card>
         <Card>
-          <p className="text-xs text-zinc-400">Client Secret</p>
+          <p className="text-xs text-zinc-400">Verified</p>
           <p
-            className={`mt-2 font-mono text-sm font-semibold ${
-              hasSecret()
+            className={`mt-2 text-sm font-semibold ${
+              activeProfile?.lastTestOk && activeProfile.lastTestedAt
                 ? "text-green-400"
-                : rawId
-                  ? "text-red-400"
+                : activeProfile
+                  ? "text-amber-400"
                   : "text-zinc-400"
             }`}
           >
-            {hasSecret() ? "Configured" : "Not set"}
+            {!activeProfile
+              ? "No sandbox"
+              : activeProfile.lastTestedAt
+                ? activeProfile.lastTestOk
+                  ? "Yes"
+                  : "Failed"
+                : "Never"}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">Never displayed</p>
+          <p className="mt-1 truncate text-xs text-zinc-400">
+            {activeProfile?.lastTestedAt
+              ? fmtDateTimeFull(activeProfile.lastTestedAt)
+              : "PayPal has not issued a token for it yet"}
+          </p>
         </Card>
         <Card>
           <p className="text-xs text-zinc-400">Mode</p>
@@ -339,41 +279,15 @@ export default async function SettingsPage() {
 
       {/* ── Two-column main content ────────────────────────────────────── */}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
-        {/* Left column — credentials detail + env snapshot + webhook config */}
+        {/* Left column — environment detail + webhook config */}
         <div className="flex flex-col gap-6 lg:col-span-3">
-          {/* Credentials detail */}
+          {/* Environment detail */}
           <section>
             <SectionLabel
-              title="Credentials"
-              description="Read from the current process environment — restart the dev server after any changes."
+              title="Environment"
+              description="What Studio still reads from the process environment. Credentials are not on this list any more: they live in the sandbox profiles below."
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-              <CredentialRow
-                label="PAYPAL_CLIENT_ID"
-                value={maskedId || "—"}
-                configured={!!rawId}
-                note="First 6 and last 4 characters shown"
-                neutralWhenMissing={!rawId && !hasSecret()}
-              />
-              <CredentialRow
-                label="PAYPAL_CLIENT_SECRET"
-                value={hasSecret() ? maskedSecret : "—"}
-                configured={hasSecret()}
-                note="Never displayed — only presence is checked"
-                neutralWhenMissing={!rawId && !hasSecret()}
-              />
-              <CredentialRow
-                label="PAYPAL_ENVIRONMENT"
-                value={rawEnvironment ?? "<not set>"}
-                configured={rawEnvironment !== null}
-                note={environmentNote(
-                  rawEnvironment,
-                  mode,
-                  apiBase,
-                  credentialsOk,
-                )}
-                neutralWhenMissing
-              />
               <CredentialRow
                 label="STUDIO_FORWARD_URL"
                 value={forwardUrl || "—"}
@@ -388,30 +302,11 @@ export default async function SettingsPage() {
             </div>
           </section>
 
-          {/* .env.local snapshot */}
-          <section>
-            <SectionLabel
-              title=".env.local snapshot"
-              description="Your current config with secrets masked. Safe to paste in a GitHub issue or Slack."
-            />
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-              <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-                <span className="font-mono text-xs text-zinc-400">
-                  .env.local
-                </span>
-                <CopyButton text={envSnapshot} label="Copy" size="md" />
-              </div>
-              <pre className="px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 select-all">
-                {envSnapshot}
-              </pre>
-            </div>
-          </section>
-
           {/* Test credentials */}
           <section>
             <SectionLabel
-              title="Test your credentials"
-              description="Run this in your terminal to confirm your keys can exchange for an access token."
+              title="The same call, by hand"
+              description="What Studio does when it adds a sandbox: paste your own Client ID and Secret in to confirm PayPal accepts them outside Studio too."
             />
             <div className="rounded-lg border border-zinc-800 bg-zinc-900">
               <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
@@ -429,7 +324,9 @@ export default async function SettingsPage() {
                   <span className="font-mono text-zinc-400">
                     {'{"access_token":"..."}'}
                   </span>
-                  . A 401 means your credentials are wrong.
+                  . A 401 with <span className="font-mono">invalid_client</span>{" "}
+                  usually means the credentials came from the Live tab, which
+                  Studio has no use for.
                 </p>
               </div>
             </div>
@@ -588,16 +485,16 @@ export default async function SettingsPage() {
             <ChaosSettingsForm initial={chaos} />
           </section>
 
-          {/* Credentials: token inspector, credential test, profiles */}
+          {/* Sandbox profiles: token inspector, credential test, the list */}
           <section>
             <SectionLabel
-              title="Credentials & profiles"
+              title="Sandbox profiles"
               description="What the last token exchanges granted, a test that runs one now, and the sandbox apps Studio can switch between."
             />
             <CredentialsSection
               profiles={profiles}
               exchanges={tokenExchanges}
-              envConfigured={credentialsOk}
+              legacyImportPending={legacyImportPending}
               mode={mode}
             />
           </section>

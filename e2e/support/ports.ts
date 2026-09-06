@@ -39,6 +39,13 @@
  *              health check's "unreachable" verdict is a refused connection.
  *   BASE-15    the env-switch server's own fake PayPal, which answers 401
  *              invalid_client to every token exchange.
+ *   BASE-16    Studio with NO stored profile and nothing pinning offline —
+ *              the only server on which the first-run gate fires, so the
+ *              onboarding wizard can be driven end to end (setup.spec.ts).
+ *   BASE-17    that server's own fake PayPal. The wizard's save runs a real
+ *              sandbox token exchange, and this is what answers it: SUCCESS
+ *              by default, flipped to BAD_CREDENTIALS by the spec that
+ *              proves a refused pair persists nothing.
  *
  * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
  * WHATWG blocked-port list is enforced by undici and by Chromium, so a
@@ -111,3 +118,12 @@ export const DEAD_FORWARD_URL = `http://127.0.0.1:${DEAD_FORWARD_PORT}/hook`;
  * SUCCESS, and their mode is driven by the tunnel and sandbox specs.
  */
 export const SWITCH_FAKE_PAYPAL_PORT = usablePort(15);
+
+/**
+ * The onboarding server, and the PayPal its wizard proves credentials
+ * against. Its data dir starts with no profile at all, which is the whole
+ * point: every other Studio the suite launches is past the first-run gate.
+ */
+export const SETUP_PORT = usablePort(16);
+export const SETUP_FAKE_PAYPAL_PORT = usablePort(17);
+export const SETUP_FAKE_PAYPAL_URL = `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}`;

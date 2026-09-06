@@ -1,7 +1,8 @@
-import Link from "next/link";
-
 /**
- * Step 1 of the wizard: what Studio is, and the offline door out of it.
+ * Step 1 of the wizard: what Studio is, and a pointer at the offline door out
+ * of it. The door itself is the wizard's own "Start offline instead" control,
+ * on every step: it has to RECORD the choice (the dashboard bounces an
+ * unchosen data source straight back here), which a plain link cannot do.
  */
 
 export function Step0() {
@@ -57,27 +58,20 @@ export function Step0() {
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-violet-900/40 bg-violet-950/20 px-4 py-3.5">
-        <div>
-          <p className="text-sm font-medium text-violet-200">
-            No PayPal account? Start offline.
-          </p>
-          <p className="mt-0.5 text-xs text-violet-300/70">
-            The dashboard runs fully offline against a built-in PayPal emulator
-            with sample data — build first, add credentials later.
-          </p>
-        </div>
-        <Link
-          href="/dashboard"
-          className="flex-shrink-0 rounded-md border border-violet-800/60 bg-violet-950/40 px-4 py-2 text-sm font-medium text-violet-200 transition-colors hover:bg-violet-900/40"
-        >
-          Continue offline →
-        </Link>
+      <div className="rounded-lg border border-violet-900/40 bg-violet-950/20 px-4 py-3.5">
+        <p className="text-sm font-medium text-violet-200">
+          No PayPal account? Start offline.
+        </p>
+        <p className="mt-0.5 text-xs text-violet-300/70">
+          The dashboard runs fully offline against a built-in PayPal emulator
+          with sample data. Build first, add a sandbox app later. Use{" "}
+          <span className="font-medium">Start offline instead</span>, below.
+        </p>
       </div>
 
       <p className="text-xs text-zinc-400">
-        Setting up credentials takes about 2 minutes and needs a PayPal
-        Developer account.
+        Adding a sandbox app takes about 2 minutes and needs a PayPal Developer
+        account.
       </p>
     </div>
   );

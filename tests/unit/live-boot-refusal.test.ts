@@ -280,7 +280,9 @@ describe("getApiBase", () => {
   );
 
   it("resolves the emulator, never a PayPal host, when pinned offline", async () => {
-    vi.stubEnv("PAYPAL_ENVIRONMENT", "offline");
+    // STUDIO_OFFLINE=1 is the pin now; PAYPAL_ENVIRONMENT=offline does
+    // nothing, which is why the stub below is the one that has to work.
+    vi.stubEnv("STUDIO_OFFLINE", "1");
     const env = await loadEnv();
     const { hostname } = new URL(await env.getApiBase());
     expect(["127.0.0.1", "localhost", "[::1]"]).toContain(hostname);

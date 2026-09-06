@@ -561,9 +561,9 @@ export const FEATURES: Feature[] = [
     area: "Environments & operations",
   },
   {
-    title: "Credential profiles & token inspector",
+    title: "Sandbox profiles & token inspector",
     summary:
-      "Settings lists what the last OAuth exchanges granted — app_id, scopes and a running expiry countdown, never the token — runs a fresh exchange on demand and explains the failure, and switches between several sandbox apps without editing .env.local.",
+      "Sandbox credentials live in the dashboard, not in a file the process has to restart to read: add a sandbox and PayPal's own token exchange proves the pair before it is stored, then switch between several sandbox apps from the header. Settings lists what the last exchanges granted — app_id, scopes and a running expiry countdown, never the token — and explains a failure.",
     href: "/dashboard/settings",
     area: "Environments & operations",
   },

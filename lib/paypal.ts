@@ -106,7 +106,6 @@ import {
   type AccountBalance,
 } from "@/lib/paypal-api";
 import {
-  hasCredentials,
   hasForwardUrl,
   getForwardUrl,
   getMockBaseUrl,
@@ -116,6 +115,9 @@ import {
   getApiBase,
   getMode,
 } from "@/lib/env";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import { hasStoredCredentials } from "@/lib/state-store";
+import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
 import { WEBHOOK_EVENTS } from "@/types";
 
@@ -1276,11 +1278,11 @@ function forwardUrlCheck(): HealthCheck {
  * Offline gets its own honest set: the emulator's reachability is measured
  * for real, and no check pretends to have talked to PayPal. (Previously the
  * offline fake token made "PayPal API authentication" pass in 0ms and the
- * environment check claimed PAYPAL_ENVIRONMENT=sandbox.)
+ * mode check claimed the sandbox was active.)
  */
 export async function getHealthChecks(): Promise<HealthCheck[]> {
   const checks: HealthCheck[] = [];
-  const credOk = hasCredentials();
+  const credOk = hasStoredCredentials();
 
   if (await isOffline()) {
     // 1. Mode — why Studio is offline
@@ -1290,10 +1292,14 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       description:
         "Studio is serving the built-in PayPal emulator with sample data. No real API calls are made.",
       status: "pass",
-      detail: !credOk
-        ? "No credentials configured — offline is the default"
-        : process.env.PAYPAL_ENVIRONMENT === "offline"
-          ? "PAYPAL_ENVIRONMENT=offline is set"
+      // The operator's pin is reported first when it is set: it is the one
+      // reason adding a sandbox profile will NOT move Studio online, so a
+      // developer who sees "no profile saved" instead would fix the wrong
+      // thing and be surprised.
+      detail: pinnedOfflineByEnv()
+        ? "STUDIO_OFFLINE=1 pins offline mode"
+        : !credOk
+          ? "No sandbox profile saved — offline is the default"
           : "Sample data is loaded — open the sync menu and click “Sync real data” to go online",
     });
 
@@ -1340,14 +1346,14 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     checks.push({
       id: "credentials",
       label: credOk
-        ? "Credentials present (not used offline)"
-        : "No credentials (not needed offline)",
+        ? "Sandbox profile saved (not used offline)"
+        : "No sandbox profile (not needed offline)",
       description:
-        "Offline mode needs no PayPal account. Credentials only matter when you switch to real data.",
+        "Offline mode needs no PayPal account. A saved sandbox profile only matters when you switch to real data.",
       status: credOk ? "pass" : "warn",
       detail: credOk
-        ? "Open the sync menu and click “Sync real data” to use them."
-        : "Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to .env.local to use PayPal's sandbox.",
+        ? "Open the sync menu and click “Sync real data” to use it."
+        : NO_SANDBOX_CREDENTIALS_MESSAGE,
       fixUrl: credOk ? undefined : "/dashboard/settings",
       fixLabel: credOk ? undefined : "Open Settings",
     });
@@ -1364,13 +1370,13 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
   // 1. Credentials
   checks.push({
     id: "credentials",
-    label: "Credentials configured",
+    label: "Sandbox profile configured",
     description:
-      "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are present in your environment.",
+      "A saved sandbox profile supplies the client id and secret Studio exchanges for a token.",
     status: credOk ? "pass" : "fail",
     detail: credOk
-      ? "Client ID detected · Environment: sandbox"
-      : "Add PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET to your .env file.",
+      ? "Active sandbox profile detected · Environment: sandbox"
+      : NO_SANDBOX_CREDENTIALS_MESSAGE,
     fixUrl: credOk ? undefined : "/dashboard/settings",
     fixLabel: credOk ? undefined : "Open Settings",
   });
@@ -1385,7 +1391,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     detail: "PayPal sandbox · Safe for development",
   });
 
-  if (!credOk) return checks; // can't verify anything else without credentials
+  if (!credOk) return checks; // nothing else can be verified without a profile
 
   // 3. OAuth token / API reachability
   let tokenOk = false;

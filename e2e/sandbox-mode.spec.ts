@@ -53,8 +53,7 @@ interface SyncStatus {
   globalStatus: "never" | "stale" | "recent";
   syncDays: number;
   mode: string;
-  hasCredentials: boolean;
-  clientIdFingerprint: string | null;
+  hasProfiles: boolean;
 }
 
 async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
@@ -100,11 +99,12 @@ test.describe("Sandbox mode", () => {
 
     const status = await syncStatus(request);
     expect(status.mode).toBe("sandbox");
-    expect(status.hasCredentials).toBe(true);
-    // A fingerprint, not the id: the setup wizard compares it to what was
-    // typed, so it has to be present and it has to be a window, not the key.
-    expect(status.clientIdFingerprint).toBeTruthy();
-    expect(status.clientIdFingerprint).not.toContain("test-client-id");
+    expect(status.hasProfiles).toBe(true);
+    // The status crosses to the browser, so nothing derived from the
+    // credential may ride along with it — the client-id fingerprint that used
+    // to is gone with the probe it fed.
+    expect(JSON.stringify(status)).not.toContain("test-client-id");
+    expect(JSON.stringify(status)).not.toContain("test-secret");
     expect(status.globalStatus).toBe("never");
     expect(status.meta.every((m) => m.lastSynced === null)).toBe(true);
   });

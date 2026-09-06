@@ -163,7 +163,7 @@ jobs:
   drift:
     runs-on: ubuntu-latest
     env:
-      PAYPAL_ENVIRONMENT: offline # emulator only — no credentials in CI
+      STUDIO_OFFLINE: 1 # emulator only — no credentials, and no first-run wizard
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -179,7 +179,7 @@ jobs:
       - run: npm run catalog:status -- offline
 ```
 
-Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. Point the same two commands at `sandbox` (with credentials in secrets) to gate on real sandbox drift instead.
+Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. To gate on real sandbox drift instead, drop `STUDIO_OFFLINE` and add a sandbox profile to the Studio the workflow starts — credentials come from the dashboard now, so a CI run needs a step that posts them rather than two environment variables.
 
 ## Not yet
 

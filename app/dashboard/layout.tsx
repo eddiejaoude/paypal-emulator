@@ -1,18 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Sidebar } from "@/components/layout/sidebar";
+import { redirect } from "next/navigation";
+import { Sidebar, type CredentialState } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { ToastProvider } from "@/components/ui/toast";
-import {
-  hasCredentials,
-  getClientId,
-  hasSecret,
-  isOffline,
-  forcedOfflineByEnv,
-} from "@/lib/env";
+import { isOffline } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import {
+  getDataSource,
+  hasStoredCredentials,
+  storedProfileCount,
+} from "@/lib/state-store";
+import { listProfileSummaries } from "@/lib/credential-profiles";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
@@ -26,7 +27,7 @@ import { getChaosSettings } from "@/lib/emulator/chaos";
 
 // ─── Data source alert ────────────────────────────────────────────────────────
 
-type DataSourceState = "offline" | "no-credentials" | "never-synced" | "synced";
+type DataSourceState = "offline" | "no-profiles" | "never-synced" | "synced";
 
 /** Accessible name of the strip's landmark, whatever state it is in. */
 const STRIP_LANDMARK = "Data source";
@@ -36,9 +37,16 @@ const STRIP_LANDMARK = "Data source";
  * looking at sample data.
  *
  * States:
- *   no-credentials — prompt to add Client ID + Secret in Settings
- *   never-synced   — credentials set, prompt to click Sync in the header
- *   synced         — real data loaded, nothing shown
+ *   offline      — sample data, with a stored sandbox to switch to
+ *   no-profiles  — sample data and nowhere else to go: nudge at the header "+"
+ *   never-synced — a sandbox is selected, prompt to click Sync in the header
+ *   synced       — real data loaded, nothing shown
+ *
+ * `no-profiles` is only reachable AFTER a data source has been chosen: with
+ * nothing stored and nothing chosen the layout sends the developer to the
+ * first-run wizard instead. So this strip covers "I chose offline" and "I
+ * deleted my last sandbox" — neither of which should throw a first-run wizard
+ * at someone already working.
  *
  * Each state's strip is a named landmark (#134). It sits between the header
  * and `<main>` — deliberately, so it stays pinned above the scrolling
@@ -47,16 +55,14 @@ const STRIP_LANDMARK = "Data source";
  * `role="region"` rather than an `<aside>`, because the e2e suite addresses
  * the rail as `page.locator("aside")`.
  */
-function DataSourceAlert({
-  state,
-  hasCreds,
-}: {
-  state: DataSourceState;
-  hasCreds: boolean;
-}) {
+function DataSourceAlert({ state }: { state: DataSourceState }) {
   if (state === "synced") return null;
 
-  if (state === "offline") {
+  // Both offline states share one strip: with no stored sandbox there is
+  // nothing for Studio to authenticate as, so the mode resolver parks it
+  // offline regardless of what the data source says. Only the closing
+  // sentence differs — where to go next.
+  if (state === "offline" || state === "no-profiles") {
     return (
       <div
         role="region"
@@ -90,70 +96,16 @@ function DataSourceAlert({
           >
             Connect
           </Link>
-          {hasCreds ? (
-            <>
-              . You have credentials set. Open the sync menu (top-right) and
-              click{" "}
-              <span className="font-mono text-violet-200">Sync real data</span>{" "}
-              to load your sandbox data.
-            </>
+          {state === "no-profiles" ? (
+            <>. Add a sandbox with + in the header.</>
           ) : (
             <>
-              , or add real credentials in{" "}
-              <Link
-                href="/dashboard/settings"
-                className="underline underline-offset-2 transition-colors hover:text-violet-200"
-              >
-                Settings
-              </Link>{" "}
-              to use PayPal&apos;s sandbox.
+              . Your sandbox is stored, so open the sync menu (top-right) and
+              click{" "}
+              <span className="font-mono text-violet-200">Sync real data</span>{" "}
+              to load its data.
             </>
           )}
-        </p>
-      </div>
-    );
-  }
-
-  if (state === "no-credentials") {
-    return (
-      <div
-        role="region"
-        aria-label={STRIP_LANDMARK}
-        className="flex items-center gap-3 border-b border-amber-900/30 bg-amber-950/20 px-5 py-2.5"
-      >
-        {/* Warning icon */}
-        <svg
-          width="13"
-          height="13"
-          viewBox="0 0 16 16"
-          fill="none"
-          aria-hidden
-          className="flex-shrink-0 text-amber-400"
-        >
-          <path
-            d="M8 2L14.5 13H1.5L8 2Z"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M8 6v3M8 11v.5"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        </svg>
-        <p className="text-xs text-amber-300/90">
-          <span className="font-semibold">Viewing sample data.</span> Add your{" "}
-          <Link
-            href="/dashboard/settings"
-            className="underline underline-offset-2 transition-colors hover:text-amber-200"
-          >
-            PayPal Client ID and Secret
-          </Link>{" "}
-          to connect to the real API, then click{" "}
-          <span className="font-mono">Sync</span> in the header to load your
-          sandbox data.
         </p>
       </div>
     );
@@ -190,8 +142,8 @@ function DataSourceAlert({
         />
       </svg>
       <p className="text-xs text-blue-300/90">
-        <span className="font-semibold">Viewing sample data.</span> Your
-        credentials are set — click{" "}
+        <span className="font-semibold">Viewing sample data.</span> Your sandbox
+        is selected, so click{" "}
         <span className="font-mono text-blue-300">Sync</span> in the top-right
         to pull your sandbox transactions, plans, and webhooks.
       </p>
@@ -245,31 +197,47 @@ export default async function DashboardLayout({
   /** The @modal parallel slot — filled by intercepted routes (e.g. /approve). */
   modal: React.ReactNode;
 }) {
-  const credentialsOk = hasCredentials();
+  // ── First-run gate ────────────────────────────────────────────────────────
+  //
+  // Credentials are profiles now, so a fresh clone has nothing to
+  // authenticate with AND nothing on record saying the developer is happy
+  // looking at sample data. Until one of those two is true there is no
+  // dashboard worth rendering, so the pair sends them to the wizard.
+  //
+  // Deliberately in the dashboard layout rather than middleware: /api/mock,
+  // /api/paypal, the webhook receiver and the MCP endpoint have to keep
+  // serving through onboarding. An app already pointed at the emulator does
+  // not stop working because the dashboard has not been set up yet.
+  //
+  // Deleting the last profile does NOT land back here: a data source has been
+  // chosen by then, so the layout falls back offline and nudges instead. A
+  // first-run wizard thrown at someone mid-session would look like data loss.
+  if (
+    storedProfileCount() === 0 &&
+    (await getDataSource()) === null &&
+    !pinnedOfflineByEnv()
+  ) {
+    redirect("/setup");
+  }
+
   const offline = await isOffline();
 
   // Offline: make sure the sample dataset is loaded so every page is populated
   // and the emulator has data to serve. Idempotent — only seeds when empty.
   if (offline) await ensureOfflineSeed();
 
-  // Only the two real credentials count — PAYPAL_ENVIRONMENT is always set
-  // and the forward URL is optional, so including them made the fraction
-  // meaningless (a red "1/4" in fully-supported offline mode).
-  const credSet = [!!getClientId(), hasSecret()].filter(Boolean).length;
-  const credTotal = 2;
-
-  // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when the
-  // mode isn't pinned. Switchability is derived from forcedOfflineByEnv() —
-  // the SAME rule the database-file resolver uses — so the toggle can never
-  // disagree with where reads and writes actually go. Pure env reads, so this
-  // stays above the awaits and decides whether the sandbox probe runs at all.
+  // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when
+  // there is a stored sandbox to switch TO and nothing pinning offline — the
+  // SAME pair the database-file resolver uses, so the toggle can never
+  // disagree with where reads and writes actually go. Both are sync reads, so
+  // this stays above the awaits and decides whether the sandbox probe runs.
   const forcedOfflineEnv = pinnedOfflineByEnv();
-  const envSwitchable = !forcedOfflineByEnv();
+  const envSwitchable = !forcedOfflineEnv && hasStoredCredentials();
   const envLockReason = envSwitchable
     ? undefined
     : forcedOfflineEnv
-      ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
-      : "Add sandbox credentials in Settings to enable Sandbox.";
+      ? "STUDIO_OFFLINE=1 pins offline mode. Remove it to switch."
+      : "Add a sandbox with + in the header.";
 
   // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The
@@ -277,7 +245,7 @@ export default async function DashboardLayout({
   // first paint and after a revalidate; the client re-fetches the same
   // builder via /api/studio/activity on every `paypal:synced` event.
   //
-  // Six INDEPENDENT reads, so they run together (#24): sequenced, the
+  // Seven INDEPENDENT reads, so they run together (#24): sequenced, the
   // layout paid the sum of them on every navigation and every refresh, and
   // nothing here reads what another one writes. Only the offline/seed pair
   // above has to come first — the seed is what the others then read.
@@ -288,6 +256,7 @@ export default async function DashboardLayout({
     mcpEnabled,
     sandboxNeverSynced,
     chaos,
+    profiles,
   ] = await Promise.all([
     buildSyncStatus(),
     getActivityItems(),
@@ -301,20 +270,39 @@ export default async function DashboardLayout({
     // (#94), so a setting that makes every emulated call fail is visible on
     // the very first paint rather than after a client fetch.
     getChaosSettings(),
+    // Summaries only. This is the shape that crosses to the client — it
+    // carries a masked client id and no secret at all, which is why the
+    // switcher can be a Client Component.
+    listProfileSummaries(),
   ]);
 
-  const neverSynced =
-    offline || credentialsOk
-      ? syncStatus.meta.every((m) => !m.lastSynced)
-      : true;
+  // What the rail's credential badge says. A fraction of two environment
+  // variables used to answer this; with credentials in profiles the only
+  // question worth a badge is whether the app Studio authenticates as has
+  // ever exchanged a token successfully. A profile imported from the old
+  // .env.local pair has not — and that is precisely the case a green tick
+  // would have hidden.
+  const activeProfile = profiles.find((p) => p.active) ?? null;
+  const credentialState: CredentialState =
+    profiles.length === 0
+      ? "none"
+      : activeProfile?.lastTestOk
+        ? "verified"
+        : "unverified";
 
-  const dataSourceState: DataSourceState = offline
-    ? "offline"
-    : !credentialsOk
-      ? "no-credentials"
-      : neverSynced
-        ? "never-synced"
-        : "synced";
+  const neverSynced = syncStatus.meta.every((m) => !m.lastSynced);
+
+  // Zero profiles wins over the offline strip: "add a sandbox" is the only
+  // useful thing to say, and it is true whether the developer chose offline
+  // or just deleted their last one.
+  const dataSourceState: DataSourceState =
+    profiles.length === 0
+      ? "no-profiles"
+      : offline
+        ? "offline"
+        : neverSynced
+          ? "never-synced"
+          : "synced";
 
   return (
     // One toast host for the whole dashboard: every row action below reports
@@ -337,8 +325,8 @@ export default async function DashboardLayout({
           </a>
           <Sidebar
             environment={offline ? "offline" : "sandbox"}
-            credSet={credSet}
-            credTotal={credTotal}
+            credentialState={credentialState}
+            activeProfileLabel={activeProfile?.label ?? null}
             activityItems={activityItems}
             activityUnseen={activityUnseen}
             envSwitchable={envSwitchable}
@@ -366,7 +354,7 @@ export default async function DashboardLayout({
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
             />
-            <DataSourceAlert state={dataSourceState} hasCreds={credentialsOk} />
+            <DataSourceAlert state={dataSourceState} />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the
                 sequential-navigation start point and activeElement stays

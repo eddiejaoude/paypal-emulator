@@ -3,9 +3,9 @@ import { type NextRequest, NextResponse } from "next/server";
 import {
   getForwardUrl,
   getUnverifiedForwardOverride,
-  hasCredentials,
   isOffline,
 } from "@/lib/env";
+import { hasStoredCredentials } from "@/lib/state-store";
 import {
   addEventIfNew,
   addAttempt,
@@ -162,11 +162,12 @@ export async function resolveVerification(opts: {
 }): Promise<EventVerification> {
   if (opts.origin === "tunnel") {
     // Needs the id of the endpoint PayPal delivered to — the tunnel's
-    // auto-registered webhook. Without credentials or while offline there is
-    // no way to ask PayPal, and no retry will change that, so the delivery is
-    // terminally unverified (and unrelayed) rather than held.
+    // auto-registered webhook. With no stored sandbox profile, or while
+    // offline, there is no way to ask PayPal, and no retry will change that,
+    // so the delivery is terminally unverified (and unrelayed) rather than
+    // held.
     if (!opts.tunnelWebhookId) return "unverified";
-    if (!hasCredentials() || (await isOffline())) return "unverified";
+    if (!hasStoredCredentials() || (await isOffline())) return "unverified";
     let status;
     try {
       const token = await getPayPalToken();
@@ -747,12 +748,12 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
       { verification: event.verification ?? "unverified" },
     );
   }
-  if (!hasCredentials() || (await isOffline())) {
+  if (!hasStoredCredentials() || (await isOffline())) {
     return jsonError(
       409,
       "STUDIO_REVERIFY_NEEDS_PAYPAL",
-      "Re-verification asks PayPal directly, so it needs credentials and " +
-        "an online mode.",
+      "Re-verification asks PayPal directly, so it needs a saved sandbox " +
+        "profile and an online mode.",
       { verification: event.verification },
     );
   }

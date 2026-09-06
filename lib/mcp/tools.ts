@@ -18,8 +18,9 @@
  * tunnel/poller equivalents) to turn a failed action into an isError result.
  *
  * Safety: nothing here can escalate Studio into sandbox it isn't already
- * configured for. `set_mode`/`sync` need credentials, and switching to
- * sandbox is refused server-side without them (app/actions/sync.ts).
+ * configured for. `set_mode`/`sync` need a stored sandbox profile, and both
+ * are refused server-side without one (app/actions/sync.ts) with the same
+ * message a browser gets.
  * Production PayPal is not reachable by any tool call: a process configured
  * for it never starts (lib/env-flags.ts assertNoLiveIntent).
  */
@@ -116,21 +117,34 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_status",
     description:
-      "Studio's current mode (offline/sandbox), whether credentials are " +
-      "present, the webhook forward URL, and whether the tunnel or poller is " +
-      "running. Call this first to understand what data reads will reflect.",
+      "Studio's current mode (offline/sandbox), which sandbox profile it is " +
+      "authenticating as, the webhook forward URL, and whether the tunnel or " +
+      "poller is running. Call this first to understand what data reads will " +
+      "reflect.",
     inputSchema: NO_ARGS,
     handler: async () => {
       const env = await import("@/lib/env");
+      const { listProfileSummaries } =
+        await import("@/lib/credential-profiles");
       const { getTunnelState } = await import("@/lib/tunnel");
       const { getPollerState } = await import("@/lib/poller");
       const mode = await env.getMode();
+      const profiles = await listProfileSummaries();
+      const active = profiles.find((p) => p.active) ?? null;
       const tunnel = getTunnelState();
       const poller = getPollerState();
       return {
         mode,
         offline: mode === "offline",
-        hasCredentials: env.hasCredentials(),
+        // The active profile's LABEL, not an environment value: "which
+        // sandbox app am I acting as" is the question an agent actually has,
+        // and two sandbox apps are indistinguishable from the mode alone.
+        // null means nothing is stored — the state every sandbox-only tool
+        // refuses on, so an agent can see the refusal coming.
+        profileCount: profiles.length,
+        activeProfile: active
+          ? { label: active.label, appId: active.appId }
+          : null,
         forwardUrl: env.getForwardUrl() || null,
         tunnel: {
           active: tunnel.active,
@@ -226,7 +240,7 @@ export const TOOLS: McpTool[] = [
     name: "get_health",
     description:
       "Run Studio's integration health checks against the current mode " +
-      "(credentials, API reachability, webhook endpoints, forward target).",
+      "(sandbox profile, API reachability, webhook endpoints, forward target).",
     inputSchema: NO_ARGS,
     handler: async () => {
       const { getHealthChecks } = await import("@/lib/paypal");
@@ -267,10 +281,10 @@ export const TOOLS: McpTool[] = [
     name: "sync",
     description:
       "Pull real PayPal data into Studio's local mirror so reads reflect real " +
-      "sandbox state. If Studio is parked offline but credentials are present, " +
-      "this LEAVES offline mode and calls the real PayPal API — pass " +
-      "exitOffline:true to confirm. With no credentials (or " +
-      "PAYPAL_ENVIRONMENT=offline) it just reseeds the sample data. Omit `type` " +
+      "sandbox state. If Studio is parked offline but a sandbox profile is " +
+      "stored, this LEAVES offline mode and calls the real PayPal API — pass " +
+      "exitOffline:true to confirm. With STUDIO_OFFLINE=1 it just reseeds the " +
+      "sample data; with no stored sandbox profile it refuses. Omit `type` " +
       "to sync everything, or pass one of " +
       "transactions | plans | webhook_endpoints | webhook_events.",
     inputSchema: object({
@@ -283,18 +297,25 @@ export const TOOLS: McpTool[] = [
         type: "boolean",
         description:
           "Confirm leaving offline mode to hit real PayPal (required when " +
-          "Studio is parked offline with credentials present).",
+          "Studio is parked offline with a sandbox profile stored).",
       },
     }),
     handler: async (args) => {
       const sync = await import("@/app/actions/sync");
-      const env = await import("@/lib/env");
-      const { getDataSource } = await import("@/lib/state-store");
+      const { pinnedOfflineByEnv } = await import("@/lib/env-flags");
+      const { getDataSource, hasStoredCredentials } =
+        await import("@/lib/state-store");
 
-      // Refuse a surprise exit from offline-by-choice: credentials present,
-      // parked on the sample data, and the agent didn't opt in.
+      // Refuse a surprise exit from offline-by-choice: a sandbox profile is
+      // stored, offline is a choice rather than an operator pin, Studio is
+      // parked on the sample data, and the agent didn't opt in. With no
+      // profile there is nothing to exit TO, so the action's own refusal
+      // (the shared add-a-sandbox message) is the honest answer instead of
+      // a confirmation prompt for a call that cannot succeed.
       const offlineByChoice =
-        !env.forcedOfflineByEnv() && (await getDataSource()) === "mock";
+        hasStoredCredentials() &&
+        !pinnedOfflineByEnv() &&
+        (await getDataSource()) === "mock";
       if (offlineByChoice && args.exitOffline !== true) {
         throw new Error(
           "Studio is parked in offline mode. Syncing will leave offline and " +
@@ -313,8 +334,10 @@ export const TOOLS: McpTool[] = [
     name: "set_mode",
     description:
       "Switch Studio between 'offline' (built-in emulator + samples) and " +
-      "'sandbox' (real credentials). Non-destructive. Switching to sandbox " +
-      "needs PAYPAL_CLIENT_ID/SECRET. Studio has no production mode.",
+      "'sandbox' (a stored sandbox profile's credentials). Non-destructive. " +
+      "Switching to sandbox needs at least one saved sandbox profile — " +
+      "without one it refuses and tells you to add a sandbox. Studio has no " +
+      "production mode.",
     inputSchema: object(
       {
         mode: {
