@@ -662,8 +662,18 @@ on purpose: the point is to catch the copy, not the code.
   `422 ORDER_NOT_APPROVED`, the emulator must too. Never add happy-path
   shortcuts that production would refuse — and add an e2e test for every
   lifecycle rule you touch (`e2e/emulator-api.spec.ts`).
+- **One name per thing.** The server at `/api/mock` is the **emulator**, the
+  seeded rows are **sample data**, and the mode is **offline** — in UI copy,
+  in the docs, and in identifiers. "Mock" survives only where it is a
+  contract someone outside this repo depends on: the `/api/mock` route path,
+  `STUDIO_MOCK_URL`, the `dataSource` value `"mock"` and the `mock_load` sync
+  kind in the database, and PayPal's own `PayPal-Mock-Response` header. No
+  gate step rejects the wrong word — `tests/unit/docs-references.test.ts`
+  catches a doc quoting a label no surface renders, which is drift, not
+  vocabulary — so a new "mock data" label is caught in review or not at all
+  (#186).
 - **Honest UI.** Errors surface; sample data is always visibly labeled
-  (violet = offline/mock everywhere); "live" is styled as the dangerous mode.
+  (violet = offline everywhere); "live" is styled as the dangerous mode.
 - **Security posture.** Anything reachable through the tunnel is
   internet-facing: keep the `proxy.ts` allowlist to exactly one route, and
   keep the webhook route fail-closed. Server-side modules that touch
