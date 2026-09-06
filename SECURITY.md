@@ -228,13 +228,25 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   no external database and nothing is synced to a cloud. Treat the files like
   any other local dev data — after a sync they hold that sandbox account's
   transaction metadata, and its subscribers' email addresses. Deleting a
-  profile keeps its file unless you tick **Also delete its data**; **Reset all
-  data** deletes the files of profiles that no longer exist.
+  profile keeps its file unless you tick **Also delete its data**, and
+  re-adding the same name later mints a NEW profile id, so a kept file is
+  never handed to a different PayPal account: it stays at
+  `.studio/sandbox.<profileId>.db` under the old id until you delete it or
+  rename it yourself. **Reset all data** deletes the current environment's
+  file plus the files of profiles that no longer exist, and its confirmation
+  names each one before you click. The one exception is a `state.json` Studio
+  cannot read: it then cannot tell an orphaned sandbox file from a live one,
+  so it deletes none of them and says so in the server log.
 - **A machine upgraded from a single-sandbox Studio may still hold a
-  `.studio/sandbox.db`.** The one-shot `.env.local` credential import renames
-  it to the imported profile's file. It refuses to overwrite an existing one,
-  so if both names are present the old file stays until you move or delete it,
-  and the server log names it.
+  `.studio/sandbox.db`.** Nothing in this version opens that name, so it is
+  adopted (renamed) where the owner is certain: by the one-shot `.env.local`
+  credential import, for the profile it just created, and otherwise on boot
+  when exactly one sandbox profile is stored and has no file of its own.
+  Where the owner is not certain — no stored profile, several of them, or a
+  target file that already exists — the file is left exactly where it is and
+  the server log names it on every boot, with the stored profile ids, so you
+  can rename it to the profile it belongs to or delete it. Nothing is ever
+  overwritten to recover it.
 - **A pre-live-removal machine has one more file, and it holds real-account
   data.** A Studio that still had live mode wrote `.studio/live.db`, and a
   live sync filled it with your production transaction metadata and

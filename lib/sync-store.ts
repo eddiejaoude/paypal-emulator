@@ -1721,7 +1721,9 @@ export async function getSyncRunTotals(): Promise<{
  * "delete everything" is the one outcome this reset must not have. Runs
  * whichever environment is active, because the leftovers belong to none of
  * them. The files of profiles that still EXIST are untouched — that is the
- * per-environment scoping above, not an oversight.
+ * per-environment scoping above, not an oversight. So is every sandbox file
+ * when state.json cannot say which profiles exist: the sweep then refuses to
+ * guess and says so (removeOrphanedEnvDbs in lib/db.ts).
  */
 export async function resetAllStudioData(): Promise<void> {
   const db = await getDb();
@@ -1743,7 +1745,7 @@ export async function resetAllStudioData(): Promise<void> {
     ],
     "write",
   );
-  const orphaned = removeOrphanedEnvDbs();
+  const orphaned = await removeOrphanedEnvDbs();
   if (orphaned.length) {
     console.info(
       `[studio] Reset also deleted ${orphaned.join(", ")} from the data ` +

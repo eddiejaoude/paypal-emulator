@@ -11,7 +11,7 @@
  *   1. Rows are keyed by PayPal's globally-unique EVENT id (WH-…) via
  *      addEventIfNew — re-fetching the same event across polls and across
  *      Studio restarts is a durable, DB-enforced no-op.
- *   2. A watermark (persisted per environment as `poll_cursor:<env>`,
+ *   2. A watermark (persisted per PROFILE as `poll_cursor:sandbox:<id>`,
  *      advancing with the newest create_time of a FULLY consumed window)
  *      bounds each fetch, re-requesting a 60s overlap so clock skew can't
  *      drop events; the overlap is absorbed by layer 1.
@@ -39,14 +39,22 @@
  *
  * Concurrency mirrors lib/tunnel.ts: a generation counter bumped on every
  * start/stop invalidates in-flight polls, and the next poll is scheduled
- * only after the previous one completes — polls never overlap.
+ * only after the previous one completes — polls never overlap. A profile
+ * switch bumps it too (`reanchorPolling`): the tick in flight belongs to the
+ * profile whose token it fetched, so it keeps writing to that profile's
+ * database file and is not allowed to move the new profile's watermark.
  */
 
 import "server-only";
 
 import { getForwardUrl, isOffline } from "@/lib/env";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
-import { hasStoredCredentials } from "@/lib/state-store";
+import {
+  activeProfileIdSync,
+  hasStoredCredentials,
+  resolveDbEnv,
+} from "@/lib/state-store";
+import { withDbEnv } from "@/lib/db";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { getConfig, setConfig } from "@/lib/sync-store";
 import { getPayPalToken, fetchPayPalWebhookEventsRaw } from "@/lib/paypal-api";
@@ -101,15 +109,24 @@ const OVERLAP_MS = 60_000;
  */
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
 /**
- * Config key holding the watermark, so it survives a restart.
+ * Config key holding the watermark, so it survives a restart — one key PER
+ * PROFILE.
  *
- * The `:sandbox` suffix stays even though polling only ever reads the sandbox
- * now: the config store is shared across environments by design
- * (lib/state-store.ts), and a cursor written under this key by an earlier
- * Studio must still resume the session it belongs to rather than start over
- * from "now" and replay a window into the developer's handler.
+ * The config store is shared across environments by design
+ * (lib/state-store.ts), so a single key made the watermark shared too: after
+ * a profile switch the relay resumed from the OTHER app's newest event and
+ * silently skipped everything of the new app's that was older than it. The
+ * `:sandbox` middle stays for the flat key an earlier Studio wrote, which is
+ * still read once as the fallback below — a session that resumed from "now"
+ * instead would replay nothing and drop whatever arrived while Studio was
+ * down.
  */
-const CURSOR_KEY = "poll_cursor:sandbox";
+function cursorKey(profileId: string | null): string {
+  return profileId ? `poll_cursor:sandbox:${profileId}` : "poll_cursor:sandbox";
+}
+
+/** The pre-per-profile key, read when a profile has no cursor of its own. */
+const LEGACY_CURSOR_KEY = "poll_cursor:sandbox";
 
 interface PollerGlobal {
   state: PollerState;
@@ -167,11 +184,12 @@ export function getPollerState(): PollerState {
  * corrupted to a huge number) would sit in the future and silently skip every
  * event PayPal reports. With nothing stored, relaying starts now.
  */
-async function resumeCursorMs(): Promise<number> {
+async function resumeCursorMs(key: string): Promise<number> {
   const now = Date.now();
   let stored = 0;
   try {
-    stored = Number(await getConfig(CURSOR_KEY, ""));
+    const own = await getConfig(key, "");
+    stored = Number(own || (await getConfig(LEGACY_CURSOR_KEY, "")));
   } catch {
     // An unreadable state file must not stop the relay from starting.
     return now;
@@ -216,7 +234,7 @@ export async function startPolling(): Promise<PollerState> {
 
   const generation = ++g.generation;
   g.state = { ...idleState(), active: true };
-  g.newestSeenMs = await resumeCursorMs();
+  g.newestSeenMs = await resumeCursorMs(cursorKey(activeProfileIdSync()));
 
   void pollLoop(g, generation);
   return getPollerState();
@@ -233,6 +251,31 @@ export function stopPolling(): void {
   g.state = idleState();
 }
 
+/**
+ * Re-anchor the relay on the newly active profile, and leave it alone when it
+ * is not running.
+ *
+ * Called by every activation path (`activateProfile` in
+ * app/actions/credentials.ts). Two things are per profile and neither
+ * followed a switch on its own: the watermark, which is why B's events older
+ * than A's newest were silently skipped, and the token the loop fetches. The
+ * generation bump is what makes the in-flight tick harmless — it fetched with
+ * the OLD profile's token and pinned its writes to that profile's database
+ * (see pollOnce), so it may finish those writes, but it must not move the new
+ * profile's watermark or schedule the next tick.
+ */
+export async function reanchorPolling(): Promise<void> {
+  const g = getGlobal();
+  if (!g.state.active) return;
+  const generation = ++g.generation;
+  if (g.timer !== null) {
+    clearTimeout(g.timer);
+    g.timer = null;
+  }
+  g.newestSeenMs = await resumeCursorMs(cursorKey(activeProfileIdSync()));
+  void pollLoop(g, generation);
+}
+
 async function pollLoop(g: PollerGlobal, generation: number): Promise<void> {
   if (generation !== g.generation) return;
   await pollOnce(g, generation);
@@ -246,7 +289,30 @@ async function pollLoop(g: PollerGlobal, generation: number): Promise<void> {
   }, delayMs);
 }
 
+/**
+ * One tick, with the profile it belongs to PINNED for its whole duration.
+ *
+ * The database file and the cursor key are resolved once, here, before the
+ * token is fetched — and every write inside `pollTick` targets that file
+ * whatever the developer switches to while the tick runs (`withDbEnv` is
+ * AsyncLocalStorage, so the pin survives the awaits and the deferred work
+ * created inside it). Unpinned, each write re-resolved the ACTIVE profile:
+ * clicking "Use" on another profile mid-tick filed profile A's events, and
+ * the subscribers derived from them, into profile B's file — rows that
+ * arrive only by webhook, mixed into an account they do not belong to with
+ * nothing left able to separate them.
+ */
 async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
+  const env = resolveDbEnv();
+  const key = cursorKey(activeProfileIdSync());
+  return withDbEnv(env, () => pollTick(g, generation, key));
+}
+
+async function pollTick(
+  g: PollerGlobal,
+  generation: number,
+  cursorConfigKey: string,
+): Promise<void> {
   try {
     const token = await getPayPalToken();
     // The window is fixed for the whole tick: every page is measured against
@@ -368,7 +434,7 @@ async function pollOnce(g: PollerGlobal, generation: number): Promise<void> {
     // resumes here instead of at "now".
     g.newestSeenMs = newestMs;
     try {
-      await setConfig(CURSOR_KEY, String(newestMs));
+      await setConfig(cursorConfigKey, String(newestMs));
     } catch {
       // Bookkeeping only: a lost cursor costs one window of re-fetching,
       // which dedup absorbs — never a delivery.

@@ -14,12 +14,13 @@
  * Real SQLite in a temp dir, two seeded profiles, and the REAL route handler
  * for the delivery case — the routing decision being tested is the route's.
  */
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import {
   sandboxDbFile,
+  SECOND_CLIENT_ID,
   SECOND_PROFILE_ID,
   tempDataDir,
   TEST_PROFILE_ID,
@@ -28,9 +29,11 @@ import {
   eventBody,
   paypalHeaders,
   routeFetch,
+  tokenForClient,
   type FetchRouter,
 } from "../support/webhook-ingest-harness";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
+import { at } from "../support/at";
 import { withRowKey } from "@/lib/payment-key";
 import type { DbEnv } from "@/lib/state-store";
 
@@ -135,6 +138,12 @@ describe("a tunnel delivery while a different profile is active", () => {
     const { setTunnelWebhookId } = await import("@/lib/tunnel");
     // The endpoint lives in the SECOND profile's PayPal app…
     setTunnelWebhookId("WH-OWNED-BY-SECOND", SECOND_PROFILE_ID);
+    // …which is a fact PayPal knows too: the fake refuses to verify that
+    // endpoint for any other app's token, so "verified" below is only
+    // reachable by asking as the owner. Without this the fake said SUCCESS to
+    // whatever bearer arrived, and ingest verifying the owner's webhook_id
+    // with the ACTIVE profile's token looked indistinguishable from correct.
+    router.ownWebhook("WH-OWNED-BY-SECOND", SECOND_CLIENT_ID);
     // …while Studio is authenticating (and rendering) as the first.
     const { activeProfileIdSync } = await import("@/lib/state-store");
     expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
@@ -159,10 +168,24 @@ describe("a tunnel delivery while a different profile is active", () => {
     expect(res.status).toBe(200);
   });
 
-  it("verified the delivery against PayPal, so it is a real one", () => {
-    expect(
-      router.to("/v1/notifications/verify-webhook-signature"),
-    ).toHaveLength(1);
+  it("verified the delivery with the OWNING app's token", () => {
+    const verify = router.to("/v1/notifications/verify-webhook-signature");
+    expect(verify).toHaveLength(1);
+    // The endpoint belongs to the second profile's app, so only its token
+    // can be used to ask about it. Asking as the active profile is what
+    // PayPal answers FAILURE to, which would file a real delivery as failed
+    // and never forward it.
+    expect(at(verify, 0).headers.authorization).toBe(
+      `Bearer ${tokenForClient(SECOND_CLIENT_ID)}`,
+    );
+  });
+
+  it("recorded it as verified, not as a signature failure", async () => {
+    const { withDbEnv } = await openDb();
+    const { getEvents } = await openWebhookStore();
+
+    const [event] = await withDbEnv(SECOND, () => getEvents());
+    expect(event?.verification).toBe("verified");
   });
 
   it("files it in the OWNING profile's database file", async () => {
@@ -185,43 +208,60 @@ describe("a tunnel delivery while a different profile is active", () => {
   });
 });
 
-describe("the factory reset's sweep of unreachable files", () => {
-  it("deletes a sandbox file whose profile is gone, and keeps the stored ones", async () => {
-    const { removeOrphanedEnvDbs } = await openDb();
+describe("writing through the mode, with no env pinned", () => {
+  // Everything above pins the env explicitly, which is what a delivery does.
+  // A page render and a sync do not: they call getDb(), and the file comes
+  // out of resolveDbEnv() → the ACTIVE profile. That resolution is the one
+  // link the explicit tests cannot exercise, and a regression in it would
+  // send every write to one file while every assertion still passed.
+  async function activate(profileId: string): Promise<void> {
+    const { ACTIVE_PROFILE_KEY, setConfig, activeProfileIdSync } =
+      await import("@/lib/state-store");
+    await setConfig(ACTIVE_PROFILE_KEY, profileId);
+    expect(activeProfileIdSync()).toBe(profileId);
+  }
 
-    // A file left by a profile the developer deleted (delete keeps the data
-    // by default), plus the pre-live-removal leftover, plus WAL sidecars —
-    // each holding rows behind a button that says "delete everything".
-    for (const name of [
-      sandboxDbFile("deleted-profile"),
-      `${sandboxDbFile("deleted-profile")}-wal`,
-      "live.db",
-    ]) {
-      writeFileSync(join(dir, name), "leftover rows");
-    }
+  afterAll(() => activate(TEST_PROFILE_ID));
 
-    const removed = removeOrphanedEnvDbs();
-    expect(removed.sort()).toEqual([
-      "live.db",
-      sandboxDbFile("deleted-profile"),
+  it("follows the active profile from one file to the other", async () => {
+    const store = await openStore();
+    const { withDbEnv } = await openDb();
+
+    await activate(TEST_PROFILE_ID);
+    await store.replacePayments([payment("UNPINNED-FIRST")]);
+    await activate(SECOND_PROFILE_ID);
+    await store.replacePayments([payment("UNPINNED-SECOND")]);
+
+    // Read back with the env pinned, so the assertion names the FILE rather
+    // than repeating whatever the resolver just did.
+    const [first, second] = await Promise.all([
+      withDbEnv(FIRST, () => store.getSyncedPayments()),
+      withDbEnv(SECOND, () => store.getSyncedPayments()),
     ]);
-    expect(existsSync(join(dir, sandboxDbFile("deleted-profile")))).toBe(false);
-    expect(
-      existsSync(join(dir, `${sandboxDbFile("deleted-profile")}-wal`)),
-    ).toBe(false);
-    expect(existsSync(join(dir, "live.db"))).toBe(false);
-
-    // The profiles that still exist keep theirs. Runs last in this file
-    // because it is the one case that deletes anything.
-    expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
-    expect(existsSync(join(dir, sandboxDbFile(SECOND_PROFILE_ID)))).toBe(true);
+    expect(first.map((p) => p.id)).toEqual([payment("UNPINNED-FIRST").id]);
+    expect(second.map((p) => p.id)).toEqual([payment("UNPINNED-SECOND").id]);
   });
 
-  it("treats a profile list Studio cannot parse as no profiles at all", async () => {
+  it("resolves offline once no stored profile can be selected", async () => {
+    const { resolveDbEnv } = await import("@/lib/state-store");
+    const { envDbPath } = await openDb();
+    await setStoredProfiles([]);
+
+    // No profile, no sandbox file: the resolver's fallback has to be a file
+    // that exists for every install rather than `sandbox.null.db`.
+    expect(resolveDbEnv()).toBe("offline");
+    expect(envDbPath(resolveDbEnv())).toBe(join(dir, "offline.db"));
+
+    await setStoredProfiles([
+      testProfile({ id: TEST_PROFILE_ID }),
+      testProfile({ id: SECOND_PROFILE_ID, label: "Second sandbox" }),
+    ]);
+  });
+
+  it("keeps a profile id that would escape the data directory out of the list", async () => {
     const { readCredentialProfiles } = await import("@/lib/state-store");
-    // An id that would escape the data directory is not a profile: the id
-    // names a file, so `../../evil` would point a database at an arbitrary
-    // path. One parser, one rule (normaliseProfile).
+    // The id NAMES a file, so `../../evil` would point a database at an
+    // arbitrary path. One parser, one rule (normaliseProfile).
     await setStoredProfiles([
       testProfile({ id: "../../evil" }),
       testProfile({ id: "ok-profile" }),
@@ -230,7 +270,7 @@ describe("the factory reset's sweep of unreachable files", () => {
 
     await setStoredProfiles([
       testProfile({ id: TEST_PROFILE_ID }),
-      testProfile({ id: SECOND_PROFILE_ID }),
+      testProfile({ id: SECOND_PROFILE_ID, label: "Second sandbox" }),
     ]);
   });
 });

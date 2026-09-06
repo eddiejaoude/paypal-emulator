@@ -78,6 +78,15 @@ export const SECOND_PROFILE_ID = "test-two";
 /** The label of that second profile. */
 export const SECOND_PROFILE_LABEL = "Second sandbox";
 
+/**
+ * The SECOND profile's pair. A different app, which is the point: a test that
+ * cares whose token or whose file a write used cannot tell two profiles apart
+ * while they share credentials — and the webhook fake now answers by app
+ * (see `tokenForClient` in webhook-ingest-harness).
+ */
+export const SECOND_CLIENT_ID = `${TEST_CLIENT_ID}-two`;
+export const SECOND_CLIENT_SECRET = `${TEST_CLIENT_SECRET}-two`;
+
 /** The database file basename a profile's data lives in (see lib/db.ts). */
 export function sandboxDbFile(profileId: string): string {
   return `sandbox.${profileId}.db`;
@@ -106,8 +115,8 @@ function seedProfiles(dir: string, count: 1 | 2): void {
     ...profile,
     id: SECOND_PROFILE_ID,
     label: SECOND_PROFILE_LABEL,
-    clientId: `${TEST_CLIENT_ID}-two`,
-    secret: `${TEST_CLIENT_SECRET}-two`,
+    clientId: SECOND_CLIENT_ID,
+    secret: SECOND_CLIENT_SECRET,
   };
   const profiles = count === 2 ? [profile, second] : [profile];
   const state = {

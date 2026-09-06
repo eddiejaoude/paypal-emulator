@@ -42,6 +42,7 @@ import {
   setConfig,
   UNREADABLE_PROFILE_LIST_MESSAGE,
 } from "@/lib/state-store";
+import { listSandboxDbProfileIds } from "@/lib/db";
 import { ADD_SANDBOX_HINT, MAX_PROFILE_LABEL } from "@/lib/setup-credentials";
 import { nowIso } from "@/lib/now";
 
@@ -105,8 +106,15 @@ export function maskClientId(clientId: string): string {
 }
 
 /**
- * A stable, readable id for a new profile: the label, slugged, with a short
+ * A stable, readable id for a new profile: the label, slugged, with a numeric
  * suffix so two profiles called "Marketplace" never collide.
+ *
+ * `taken` must hold every id that OWNS SOMETHING, not just the ids of stored
+ * profiles — see `addCredentialProfile` below, which unions the stored ids
+ * with the ids of the sandbox database files on disk. Compared lowercased,
+ * because the ids name files and macOS and Windows treat `Acme` and `acme` as
+ * one name (lib/state-store's `collidingIds` refuses a stored list that does
+ * the same thing).
  */
 function nextProfileId(label: string, taken: ReadonlySet<string>): string {
   const base =
@@ -227,7 +235,18 @@ export async function addCredentialProfile(input: {
     // put a sentence, so it gets one instead.
     return { error: UNREADABLE_PROFILE_LIST_MESSAGE };
   }
-  const id = nextProfileId(label, new Set(profiles.map((p) => p.id)));
+  // Every id with a FILE counts as taken, not just every id with a profile.
+  // A delete keeps the database by default, so the stored list alone frees
+  // the slug while the data is still there: the next "Marketplace" reused
+  // `marketplace`, opened the deleted account's `sandbox.marketplace.db`, and
+  // showed one PayPal app another app's subscribers — rows that only arrive
+  // by webhook and cannot be re-fetched to tell them apart afterwards.
+  const taken = new Set(
+    [...profiles.map((p) => p.id), ...listSandboxDbProfileIds()].map((id) =>
+      id.toLowerCase(),
+    ),
+  );
+  const id = nextProfileId(label, taken);
   profiles.push({
     id,
     label,
@@ -294,23 +313,38 @@ export async function recordCredentialTest(
 }
 
 /**
- * Delete a profile. Deleting the ACTIVE one clears the selection, which
+ * Delete a profile, and RETURN the entry that was removed — or null when the
+ * id named nothing. Deleting the ACTIVE one clears the selection, which
  * `activeProfileIdSync` reads as "the first remaining profile" — or as "none"
  * when that was the last one. The data source is deliberately left alone by
  * the caller; see removeCredentialProfile in app/actions/credentials.ts.
+ *
+ * The return value is what makes the "delete its data too" branch safe. That
+ * caller used to pass the id it was GIVEN to `deleteProfileDb`, whether or
+ * not it named a profile, and `sandbox.` + `/../offline` + `.db` joins to the
+ * offline environment's file: a delete for a profile that did not exist
+ * destroyed a database that did. Handing back the stored profile means the
+ * only id that can reach a filesystem path is one that passed
+ * `PROFILE_ID_SHAPE` on its way into the list.
  *
  * "Was it active?" is asked BEFORE the list is written. Asked after, the
  * answer could never be yes — `activeProfileIdSync` only ever returns an id
  * that is still in the stored list — so the selection was left dangling on
  * disk and this comment described something the code did not do.
  */
-export async function deleteCredentialProfile(id: string): Promise<void> {
+export async function deleteCredentialProfile(
+  id: string,
+): Promise<CredentialProfile | null> {
   const profiles = readCredentialProfilesForWrite();
-  const remaining = profiles.filter((p) => p.id !== id);
-  if (remaining.length === profiles.length) return;
+  const removed = profiles.find((p) => p.id === id) ?? null;
+  if (!removed) return null;
   const wasActive = activeProfileIdSync() === id;
-  await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(remaining));
+  await setConfig(
+    CREDENTIAL_PROFILES_KEY,
+    JSON.stringify(profiles.filter((p) => p.id !== id)),
+  );
   if (wasActive) await setConfig(ACTIVE_PROFILE_KEY, "");
+  return removed;
 }
 
 /**

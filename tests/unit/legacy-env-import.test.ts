@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sandboxDbFile, tempDataDir } from "../support/temp-data-dir";
+import { setStoredProfiles, testProfile } from "../support/credential-profiles";
 
 const dir = tempDataDir("legacy-env-import", {
   environment: null,
@@ -29,6 +30,7 @@ const { ACTIVE_PROFILE_KEY, CREDENTIAL_PROFILES_KEY, getConfig, setConfig } =
 const { deleteCredentialProfile, listProfileSummaries, resolveCredentials } =
   await import("@/lib/credential-profiles");
 const {
+  adoptStrandedSandboxDb,
   dismissLegacyImportNotice,
   importLegacyEnvCredentials,
   LEGACY_IMPORT_PROFILE_LABEL,
@@ -194,32 +196,92 @@ describe("the sandbox.db an older Studio synced", () => {
     );
   });
 
-  it("never clobbers an existing target, and says so", async () => {
-    // Whatever is already at the target belongs to a profile in use, and its
-    // rows are as unrecoverable as the legacy file's — so the older file
-    // waits for a human rather than overwriting the newer one.
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-
+  it("adopts it for the NEW profile rather than the deleted one's file", async () => {
     // Import once to create the profile, then give it a file…
     await importLegacyEnvCredentials();
-    const [imported] = await listProfileSummaries();
-    const target = join(dir, sandboxDbFile(imported?.id ?? ""));
-    writeFileSync(target, "the profile's own rows");
+    const [first] = await listProfileSummaries();
+    const kept = join(dir, sandboxDbFile(first?.id ?? ""));
+    writeFileSync(kept, "the profile's own rows");
 
-    // …and re-run the one-shot import with a sandbox.db present, which is
-    // the state a developer reaches by deleting the profile and restarting.
+    // …then delete the profile, keeping its data, and re-run the one-shot
+    // import: the state a developer reaches by removing the imported profile
+    // and restarting.
     await setConfig("legacy_env_import_done", "");
     await setConfig(CREDENTIAL_PROFILES_KEY, "[]");
     writeFileSync(legacy, "old sandbox rows");
     await importLegacyEnvCredentials();
 
-    expect(readFileSync(target, "utf8")).toBe("the profile's own rows");
-    expect(existsSync(legacy)).toBe(true);
+    const [second] = await listProfileSummaries();
+    // A new id, because the kept file's id counts as taken: handing that file
+    // to a re-import would be handing one account's subscribers to another.
+    expect(second?.id).not.toBe(first?.id);
+    expect(readFileSync(kept, "utf8")).toBe("the profile's own rows");
+    // The legacy file goes to the profile that was just created, which is the
+    // only profile those credentials can belong to.
+    const adopted = join(dir, sandboxDbFile(second?.id ?? ""));
+    expect(readFileSync(adopted, "utf8")).toBe("old sandbox rows");
+    expect(existsSync(legacy)).toBe(false);
+
+    rmSync(kept, { force: true });
+    rmSync(adopted, { force: true });
+  });
+
+  it("adopts a stranded one for the sole stored profile", async () => {
+    // Stored profiles existed before the per-profile layout, so a machine can
+    // hold a profile in state.json, nothing left to import, and a full
+    // sandbox.db that nothing adopts, nothing enumerates and no reset sweeps:
+    // the profile renders empty over a file full of subscribers, and not one
+    // line of log used to mention it.
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await importLegacyEnvCredentials();
+    const [only] = await listProfileSummaries();
+    expect(only?.id).toBeTruthy();
+    // Arriving AFTER the import, so this is the case no import will run for.
+    writeFileSync(legacy, "stranded sandbox rows");
+    writeFileSync(`${legacy}-wal`, "stranded sandbox wal");
+
+    await adoptStrandedSandboxDb();
+
+    // With exactly one stored profile the owner is not a guess: there is
+    // nothing else the file could belong to.
+    const adopted = join(dir, sandboxDbFile(only?.id ?? ""));
+    expect(readFileSync(adopted, "utf8")).toBe("stranded sandbox rows");
+    expect(readFileSync(`${adopted}-wal`, "utf8")).toBe("stranded sandbox wal");
+    expect(existsSync(legacy)).toBe(false);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("Adopted the pre-per-profile sandbox.db"),
+    );
+
+    log.mockRestore();
+    rmSync(adopted, { force: true });
+    rmSync(`${adopted}-wal`, { force: true });
+  });
+
+  it("leaves a stranded one in place, and names it, when the owner is a guess", async () => {
+    // Two stored profiles: Studio cannot know which account synced the file,
+    // and overwriting either one's data to recover it is not a trade it may
+    // make on its own. Naming a file it will not touch is the honest answer,
+    // and it says it on every boot, because a rename by hand is what fixes
+    // it.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await setStoredProfiles([
+      testProfile({ id: "one", label: "One" }),
+      testProfile({ id: "two", label: "Two" }),
+    ]);
+    writeFileSync(legacy, "old sandbox rows");
+
+    await adoptStrandedSandboxDb();
+
+    expect(readFileSync(legacy, "utf8")).toBe("old sandbox rows");
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("left sandbox.db in place"),
+      expect.stringContaining("is left over from a Studio that kept one"),
+    );
+    // The ids are in the sentence, so the developer knows what to rename it
+    // to without reading the docs.
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Stored profile ids: one, two."),
     );
 
     warn.mockRestore();
-    rmSync(target, { force: true });
   });
 });

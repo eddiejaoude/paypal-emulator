@@ -437,8 +437,15 @@ function storedText(value: unknown): string | null {
  * would point Studio's SQLite client outside the data directory, and an id
  * carrying a separator would silently create a file nothing can enumerate.
  * An entry that cannot name a file is not a profile.
+ *
+ * Exported because the parse is no longer the only gate: `envDbFile` in
+ * lib/db.ts tests it too. It has to, because the ids that reach it do not all
+ * come from the parse — `removeCredentialProfile` took an id straight off the
+ * request, and `/../offline` joined onto `sandbox.` + `.db` resolved to
+ * `offline.db`, so asking to delete a profile that did not exist deleted the
+ * offline environment's database instead.
  */
-const PROFILE_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const PROFILE_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
  * One entry of the stored list, or null when it cannot be a profile.
@@ -484,17 +491,55 @@ function normaliseProfile(entry: unknown): CredentialProfile | null {
 // shared array without copying it.
 let profileCache: { raw: string; profiles: CredentialProfile[] } | null = null;
 
-// Set by the parse below when the stored text is not a readable list. The
+// Set by the parse below when the stored text cannot be acted on: not JSON,
+// not an array, or a list whose ids name one file (`collidingIds`). The
 // read-only questions answer "no profiles" from that, because they run inside
 // the database-file resolver where a throw takes the whole app down; the
-// WRITERS must not, which is what readCredentialProfilesForWrite is for.
+// WRITERS must not, which is what readCredentialProfilesForWrite is for, and
+// neither may anything that reads an ABSENT profile as permission to delete
+// its file — see profileListAuthoritative.
 let profilesUnreadable = false;
+
+// The stored text an id collision was already reported for. parsedProfiles
+// runs on every query and does not cache an unreadable list, so without this
+// one hand-edited file would print its sentence on every database call;
+// keying it on the text means a later, different collision is still reported.
+let idCollisionReported: string | null = null;
+
+/**
+ * Two ids that name ONE file, or null when every id is distinct.
+ *
+ * Compared lowercased, not literally: macOS and Windows filesystems are
+ * case-insensitive, so `Acme` and `acme` are one `sandbox.<id>.db` inode
+ * while lib/db.ts's connection cache — keyed by the basename it was asked
+ * for — holds a separate client for each. Two clients writing one file is
+ * the shared-database case the per-profile layout exists to make
+ * unrepresentable, arrived at from the other end.
+ */
+function collidingIds(
+  profiles: readonly CredentialProfile[],
+): [string, string] | null {
+  const seen = new Map<string, string>();
+  for (const profile of profiles) {
+    const key = profile.id.toLowerCase();
+    const first = seen.get(key);
+    if (first !== undefined) return [first, profile.id];
+    seen.set(key, profile.id);
+  }
+  return null;
+}
 
 /**
  * The parsed list, shared and READ-ONLY. Malformed, partial or truncated
  * state degrades to "no profiles" — this runs on the boot path and inside the
  * database-file resolver, where a throw would take the whole app down over a
  * hand-edited JSON file.
+ *
+ * A list whose ids collide case-insensitively is treated as unreadable rather
+ * than as the profiles it lists: acting on it would open one database file
+ * through two clients (see `collidingIds`). Unreadable is the right state for
+ * it — the read-only questions fall back to offline, and every writer refuses
+ * instead of serialising a list Studio cannot act on.
  */
 function parsedProfiles(): readonly CredentialProfile[] {
   const raw = readState().config[CREDENTIAL_PROFILES_KEY];
@@ -515,6 +560,22 @@ function parsedProfiles(): readonly CredentialProfile[] {
   const profiles = parsed
     .map(normaliseProfile)
     .filter((p): p is CredentialProfile => p !== null);
+  const collision = collidingIds(profiles);
+  if (collision) {
+    profilesUnreadable = true;
+    if (idCollisionReported !== raw) {
+      idCollisionReported = raw;
+      console.error(
+        `[studio] ${STATE_FILE} lists two sandbox profiles whose ids differ ` +
+          `only by case ("${collision[0]}" and "${collision[1]}"). On a ` +
+          "case-insensitive filesystem both name one sandbox database file, " +
+          "so two connections would overwrite each other's rows. Studio is " +
+          "treating the list as unreadable. Rename one id in state.json to " +
+          "fix it.",
+      );
+    }
+    return [];
+  }
   profileCache = { raw, profiles };
   return profiles;
 }
@@ -551,6 +612,35 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
   const profiles = [...parsedProfiles()];
   if (profilesUnreadable) throw new Error(UNREADABLE_PROFILE_LIST_MESSAGE);
   return profiles;
+}
+
+/**
+ * True when state.json can be TRUSTED to say which profiles exist — the list
+ * parsed cleanly AND the file it came from is there.
+ *
+ * For callers that act on the ABSENCE of a profile, where "no profiles" and
+ * "the list could not be read" are opposite instructions. The orphan sweep
+ * (`removeOrphanedEnvDbs` in lib/db.ts) is the one that matters: it deletes
+ * every `sandbox.<id>.db` whose id is not in the list, so reading a
+ * hand-broken `credential_profiles` as "no profiles" made "Reset all data"
+ * delete every sandbox account's subscribers — rows no PayPal API can hand
+ * back — while the confirm strip promised the other environments were
+ * untouched.
+ *
+ * The missing-file half is not the same question as `profilesUnreadable`: a
+ * data dir with no state.json at all (STUDIO_DATA_DIR pointed at a restored
+ * or foreign directory) parses to the empty state with nothing malformed
+ * about it, and the database files sitting next to it are exactly the ones
+ * that must not be swept.
+ *
+ * `readCredentialProfilesForWrite` stays the guard for callers that REPLACE
+ * the list; this is the guard for callers that read absence as permission to
+ * destroy.
+ */
+export function profileListAuthoritative(): boolean {
+  // parsedProfiles() is what sets profilesUnreadable, so it has to run first.
+  parsedProfiles();
+  return !profilesUnreadable && existsSync(STATE_FILE);
 }
 
 /**

@@ -9,11 +9,26 @@ interface Props {
   eventCount: number;
   /** The environment whose database file the reset wipes. */
   mode: "offline" | "sandbox";
+  /**
+   * What the reset deletes BESIDES the current environment's own file, from
+   * `listOrphanedEnvDbs()`: `files` are the basenames nothing in this Studio
+   * can open any more (a pre-removal `live.db`, the file of a deleted
+   * profile), and `sandboxSwept` says whether the sandbox half of that sweep
+   * can run at all.
+   *
+   * The strip names them because it is the last thing read before a click
+   * that cannot be undone. It used to promise that "other environments are
+   * untouched" while the very same call swept files, and in the state where
+   * the profile list is unreadable that promise sat above the deletion of
+   * every sandbox account's subscribers — rows that arrive only by webhook,
+   * which PayPal has no API to hand back.
+   */
+  orphaned: { files: string[]; sandboxSwept: boolean };
 }
 
 type State = "idle" | "confirming" | "loading" | "done";
 
-export function ResetButton({ eventCount, mode }: Props) {
+export function ResetButton({ eventCount, mode, orphaned }: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -86,8 +101,23 @@ export function ResetButton({ eventCount, mode }: Props) {
             , and sync history. It cannot be undone.
           </p>
           <p className="mt-1 text-xs text-red-300/70">
-            Each environment has its own database file, so other environments
-            and shared settings (sync window, mode) are untouched.
+            Each sandbox profile has its own database file, so the profiles you
+            are not in and shared settings (sync window, mode) keep their data.
+            {orphaned.files.length > 0 && (
+              <>
+                {" "}
+                It also deletes{" "}
+                {orphaned.files.length === 1
+                  ? "one file"
+                  : `${orphaned.files.length} files`}{" "}
+                in the data directory that nothing in Studio can open any more:{" "}
+                <span className="font-mono">{orphaned.files.join(", ")}</span>.
+              </>
+            )}
+            {!orphaned.sandboxSwept &&
+              " Studio cannot read the profile list in state.json, so it" +
+                " cannot tell which sandbox files are orphaned: every" +
+                " profile's database file is left exactly where it is."}
             {mode === "offline" &&
               " The sample dataset reloads automatically afterwards."}
           </p>
@@ -123,7 +153,10 @@ export function ResetButton({ eventCount, mode }: Props) {
             {eventCount > 0
               ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`
               : "webhook events"}
-            , and sync history. Other environments are kept.
+            , and sync history. Other sandbox profiles keep their own database
+            files.
+            {orphaned.files.length > 0 &&
+              " Files nothing in Studio can open any more are deleted too."}
           </p>
         </div>
         <Button

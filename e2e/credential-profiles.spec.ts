@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 
@@ -45,6 +45,15 @@ const SEEDED_LABEL = "E2E sandbox";
 const ADDED_LABEL = "Second sandbox app";
 const ADDED_CLIENT_ID = `AeSecondApp${"0".repeat(65)}4242`;
 const ADDED_SECRET = `ESecondSecretMustNotRender${"0".repeat(50)}9999`;
+
+/**
+ * The id the FIRST profile added under that label gets: the label, slugged.
+ * A second one gets `-2`, because a profile id names a database file and
+ * deleting a profile keeps that file — so an id whose file is still on disk
+ * is taken, stored profile or not. Re-using it would hand one PayPal
+ * account's subscribers to another (see lib/credential-profiles).
+ */
+const ADDED_ID = "second-sandbox-app";
 
 interface StoredProfile {
   id: string;
@@ -178,6 +187,7 @@ test.describe("Sandbox profiles", () => {
     // Activating it opened its own SQLite file, which is the whole point of
     // per-profile databases: two sandbox apps never share a dataset.
     const addedDb = profileDbPath(storedIdFor(ADDED_LABEL));
+    expect(storedIdFor(ADDED_LABEL)).toBe(ADDED_ID);
     await expect
       .poll(() => existsSync(addedDb), { timeout: 15_000 })
       .toBe(true);
@@ -237,16 +247,27 @@ test.describe("Sandbox profiles", () => {
     // typed into — the form clears itself on success.
     await expect(page.locator("body")).not.toContainText(ADDED_SECRET);
 
-    // Leave the server as found, data dir included: this is the one delete
-    // that ticks "also delete its data", so the file the previous case
-    // deliberately kept goes with the profile that re-claimed it.
-    const addedDb = profileDbPath(storedIdFor(ADDED_LABEL));
+    // Re-adding the label did NOT re-claim the file the previous case kept:
+    // that file belongs to the account added there, and handing it to a
+    // different PayPal app would mix two accounts' subscribers with nothing
+    // on screen to say so. A new id, and therefore a new file.
+    const reAddedId = storedIdFor(ADDED_LABEL);
+    expect(reAddedId).not.toBe(ADDED_ID);
+    const addedDb = profileDbPath(reAddedId);
+    expect(addedDb).not.toBe(profileDbPath(ADDED_ID));
+
+    // Leave the server as found, data dir included: this delete is the one
+    // that ticks "also delete its data", and the kept file from the previous
+    // case has no profile to delete it through any more, so it goes by hand.
     await deleteProfile(profiles, ADDED_LABEL, { deleteData: true });
     await expect(
       profiles.locator("[data-profile-id]").filter({ hasText: ADDED_LABEL }),
     ).toHaveCount(0, { timeout: 15_000 });
     expect(storedProfiles().map((p) => p.label)).toEqual([SEEDED_LABEL]);
     expect(existsSync(addedDb)).toBe(false);
+    for (const suffix of ["", "-wal", "-shm"]) {
+      rmSync(`${profileDbPath(ADDED_ID)}${suffix}`, { force: true });
+    }
   });
 
   test("the delete confirmation defaults to keeping the data, and Cancel keeps everything", async ({

@@ -39,7 +39,17 @@ export interface RegisteredTunnelWebhook {
 /**
  * Quick Tunnel URLs are ephemeral, so endpoints registered in previous
  * sessions are dead weight — and PayPal caps webhooks at 10 per app, so
- * leftovers eventually make every new registration fail.
+ * leftovers eventually make every new registration fail. Deletes those, and
+ * returns the id of an owned endpoint that is ALREADY registered at the
+ * current URL, for the caller to adopt instead of creating a second one.
+ *
+ * That adoption is the retry path for an endpoint Studio could not delete.
+ * The old code skipped a same-URL endpoint and then created another for the
+ * same URL, which PayPal refuses as a duplicate — so after a failed release
+ * (the tunnel URL has not changed; only the profile has), switching back to
+ * the app that still holds the endpoint could not re-register at all until
+ * the tunnel was restarted, and the live endpoint kept answering deliveries
+ * that Studio no longer recognised.
  *
  * Only endpoints Studio itself registered (tracked by id in the state file)
  * are swept. A *.trycloudflare.com URL is NOT proof of ownership — a
@@ -54,21 +64,25 @@ export interface RegisteredTunnelWebhook {
  * the only record that they are Studio's to clean up, leaking them against
  * the other app's cap for good.
  */
-async function deleteStaleTunnelWebhooks(
+async function reconcileTunnelWebhooks(
   token: string,
   currentUrl: string,
   profileId: string,
-): Promise<void> {
+): Promise<string | null> {
   const owned = (await getOwnedTunnelWebhooks()).filter(
     (entry) => entry.profileId === null || entry.profileId === profileId,
   );
-  if (owned.length === 0) return;
+  if (owned.length === 0) return null;
 
   const ownedIds = new Set(owned.map((entry) => entry.id));
   const endpoints = await fetchPayPalWebhookEndpoints(token);
+  let adoptable: string | null = null;
   for (const ep of endpoints) {
     if (!ownedIds.has(ep.id)) continue;
-    if (ep.url.startsWith(currentUrl)) continue;
+    if (ep.url.startsWith(currentUrl)) {
+      adoptable = ep.id;
+      continue;
+    }
     await deletePayPalWebhookEndpoint(token, ep.id)
       .then(() => removeOwnedTunnelWebhook(ep.id))
       .catch(() => undefined);
@@ -79,6 +93,7 @@ async function deleteStaleTunnelWebhooks(
   for (const entry of owned) {
     if (!knownIds.has(entry.id)) await removeOwnedTunnelWebhook(entry.id);
   }
+  return adoptable;
 }
 
 /**
@@ -108,7 +123,12 @@ export async function registerTunnelWebhook(
   if (!profileId || (await isOffline())) return null;
 
   const token = await getPayPalToken();
-  await deleteStaleTunnelWebhooks(token, url, profileId).catch(() => undefined);
+  const adoptable = await reconcileTunnelWebhooks(token, url, profileId).catch(
+    () => null,
+  );
+  // An endpoint of this app's, already pointing here and already owned: reuse
+  // it. Creating a second one for the same URL is what PayPal refuses.
+  if (adoptable) return { id: adoptable, profileId };
 
   const endpoint = await createPayPalWebhookEndpoint(
     token,

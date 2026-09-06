@@ -48,19 +48,32 @@ import {
   readLockfile,
   writeLockfile,
   getPlanId,
+  sandboxSlot,
   setPlanId,
   type Lockfile,
 } from "@/lib/catalog/lockfile";
+import { activeProfileIdSync } from "@/lib/state-store";
 import { loadCatalogInput } from "@/lib/catalog/load";
 
-/** Map a plan key + currency to its target id in the given environment. */
-function buildResolver(mode: StudioMode, lock: Lockfile): ResolveTargetId {
+/**
+ * Map a plan key + currency to its target id in the given environment.
+ *
+ * `slot` is the ACTIVE profile's lockfile slot, not a shared "sandbox" one:
+ * plan ids belong to the PayPal app that assigned them, so resolving another
+ * profile's ids under this profile's token is how an apply came to recreate
+ * and overwrite them (see `sandboxSlot`).
+ */
+function buildResolver(
+  mode: StudioMode,
+  lock: Lockfile,
+  slot: string,
+): ResolveTargetId {
   if (mode === "offline") {
     return (planKey, currency) => offlinePlanId(planKey, currency);
   }
   // "" means "not recorded yet" → the diff treats it as a create.
   return (planKey, currency) =>
-    getPlanId(lock, "sandbox", `${planKey}@${currency}`) ?? "";
+    getPlanId(lock, slot, `${planKey}@${currency}`) ?? "";
 }
 
 async function loadDesired(): Promise<NormalizedCatalog> {
@@ -85,6 +98,7 @@ async function loadLive(token: string): Promise<LiveState> {
 async function reconcileLockedPlans(
   mode: StudioMode,
   lock: Lockfile,
+  slot: string,
   desired: NormalizedCatalog,
   live: LiveState,
   token: string,
@@ -92,7 +106,7 @@ async function reconcileLockedPlans(
   if (mode !== "sandbox") return;
   const listed = new Set(live.plans.map((p) => p.id));
   const unlisted = desired.plans
-    .map((p) => getPlanId(lock, "sandbox", p.key))
+    .map((p) => getPlanId(lock, slot, p.key))
     .filter((id): id is string => Boolean(id) && !listed.has(id!));
   if (unlisted.length === 0) return;
   const fetched = await Promise.all(
@@ -114,11 +128,12 @@ export interface CatalogPlanResult {
 export async function planCatalog(): Promise<CatalogPlanResult> {
   const mode = await getMode();
   const lock = await readLockfile();
-  const resolve = buildResolver(mode, lock);
+  const slot = sandboxSlot(activeProfileIdSync());
+  const resolve = buildResolver(mode, lock, slot);
   const token = await getPayPalToken();
   const desired = await loadDesired();
   const live = await loadLive(token);
-  await reconcileLockedPlans(mode, lock, desired, live, token);
+  await reconcileLockedPlans(mode, lock, slot, desired, live, token);
   return { mode, diff: diffCatalog(desired, live, resolve), live };
 }
 
@@ -156,11 +171,14 @@ export interface CatalogApplyResult {
 export async function applyCatalog(): Promise<CatalogApplyResult> {
   const mode = await getMode();
   let lock = await readLockfile();
-  const resolve = buildResolver(mode, lock);
+  // One slot for the whole apply: the profile that is active as it starts is
+  // the app every id below will have been assigned by.
+  const slot = sandboxSlot(activeProfileIdSync());
+  const resolve = buildResolver(mode, lock, slot);
   const token = await getPayPalToken();
   const desired = await loadDesired();
   const live = await loadLive(token);
-  await reconcileLockedPlans(mode, lock, desired, live, token);
+  await reconcileLockedPlans(mode, lock, slot, desired, live, token);
   const diff = diffCatalog(desired, live, resolve);
 
   // A single immutable change blocks the whole apply — better to reconcile
@@ -224,12 +242,13 @@ export async function applyCatalog(): Promise<CatalogApplyResult> {
         `catalog:plan:${plan.key}`,
       );
       applied.push({ action: "create-plan", key: plan.key, id });
-      // Record the PayPal-assigned id for sandbox (offline is deterministic).
-      // Persisted IMMEDIATELY, not at the end: if a later create fails, the
-      // ids PayPal already assigned must not be lost — an unrecorded id means
-      // the next apply re-creates that plan as a permanent duplicate.
+      // Record the PayPal-assigned id under the ACTIVE profile's slot for
+      // sandbox (offline is deterministic). Persisted IMMEDIATELY, not at the
+      // end: if a later create fails, the ids PayPal already assigned must not
+      // be lost — an unrecorded id means the next apply re-creates that plan
+      // as a permanent duplicate.
       if (mode === "sandbox") {
-        lock = setPlanId(lock, "sandbox", plan.key, id);
+        lock = setPlanId(lock, slot, plan.key, id);
         await writeLockfile(lock);
       }
     } else if (change.kind === "plan-activate") {

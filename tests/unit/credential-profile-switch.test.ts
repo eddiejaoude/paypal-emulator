@@ -1,24 +1,20 @@
 /**
  * Switching and deleting a sandbox profile, now that each profile owns a
- * database file and a PayPal app (#274 phase 3).
+ * database file (#274 phase 3).
  *
- * Two rules are asserted here rather than described, because both are
- * ordering rules whose breakage is silent:
+ * The rule asserted here rather than described: deleting a profile KEEPS its
+ * database file unless the developer asks for it to go. The rows in it —
+ * subscribers above all — arrived by webhook and cannot be re-fetched from
+ * PayPal, so the default has to be "keep" and a mis-click has to be
+ * survivable. Asserted on the filesystem, sidecars included, because a
+ * "profile deleted" toast looks identical either way.
  *
- *   • The tunnel's webhook registration is released while the OLD profile is
- *     still active and re-registered once the NEW one is, because only the
- *     owning app's token can delete its endpoint. Get the order wrong and
- *     PayPal keeps delivering to an endpoint registered under credentials
- *     Studio has moved on from — deliveries that are then filed against the
- *     profile the developer just left (app/api/webhooks/paypal/route.ts).
- *   • Deleting a profile keeps its database file unless the developer asks
- *     for it to go. The rows in it arrived by webhook and cannot be
- *     re-fetched, so the default has to be "keep" and a mis-click has to be
- *     survivable.
- *
- * lib/tunnel is mocked so the ORDER is observable (each half records which
- * profile was active when it ran); the real release/claim pair is exercised
- * against a live fake tunnel in tunnel-reconnect.test.ts.
+ * lib/tunnel is NOT mocked and no tunnel is up, so the handover wrapper every
+ * activation runs through does nothing here. That half — released under the
+ * old app, claimed under the new one, and skipped when neither owns the
+ * registration — is asserted against a live fake tunnel in
+ * profile-tunnel-handover.test.ts, where the PayPal seams are the only fakes
+ * and the ordering therefore comes from the code.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
@@ -45,31 +41,6 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
-const hoisted = vi.hoisted(() => ({
-  /** The tunnel URL `releaseTunnelWebhook` reports, or null for "no tunnel". */
-  tunnelUrl: null as string | null,
-  /** Which profile was active as each half ran, in call order. */
-  calls: [] as { half: "release" | "claim"; activeProfileId: string | null }[],
-}));
-
-vi.mock("@/lib/tunnel", () => ({
-  releaseTunnelWebhook: async () => {
-    const { activeProfileIdSync } = await import("@/lib/state-store");
-    hoisted.calls.push({
-      half: "release",
-      activeProfileId: activeProfileIdSync(),
-    });
-    return hoisted.tunnelUrl;
-  },
-  claimTunnelWebhook: async () => {
-    const { activeProfileIdSync } = await import("@/lib/state-store");
-    hoisted.calls.push({
-      half: "claim",
-      activeProfileId: activeProfileIdSync(),
-    });
-  },
-}));
-
 // Deferred: lib/state-store and lib/db resolve their paths at module load.
 const { activeProfileIdSync } = await import("@/lib/state-store");
 const { removeCredentialProfile, switchCredentialProfile } =
@@ -77,8 +48,6 @@ const { removeCredentialProfile, switchCredentialProfile } =
 const { getDbForEnv } = await import("@/lib/db");
 
 beforeEach(async () => {
-  hoisted.calls.length = 0;
-  hoisted.tunnelUrl = null;
   await setStoredProfiles([
     testProfile({ id: TEST_PROFILE_ID }),
     testProfile({ id: SECOND_PROFILE_ID, label: "Second sandbox" }),
@@ -88,40 +57,23 @@ beforeEach(async () => {
 });
 
 describe("switchCredentialProfile", () => {
-  it("moves the tunnel registration across the switch, in that order", async () => {
-    hoisted.tunnelUrl = "https://one.trycloudflare.com";
-
+  it("activates the profile it names", async () => {
     const result = await switchCredentialProfile(SECOND_PROFILE_ID);
 
     expect(result).toEqual({ success: true, profileId: SECOND_PROFILE_ID });
     expect(activeProfileIdSync()).toBe(SECOND_PROFILE_ID);
-    // The teardown ran as the OLD app (the only token that can delete its
-    // endpoint) and the registration as the NEW one.
-    expect(hoisted.calls).toEqual([
-      { half: "release", activeProfileId: TEST_PROFILE_ID },
-      { half: "claim", activeProfileId: SECOND_PROFILE_ID },
-    ]);
   });
 
-  it("registers nothing when no tunnel is up", async () => {
-    await switchCredentialProfile(SECOND_PROFILE_ID);
-
-    expect(hoisted.calls.map((c) => c.half)).toEqual(["release"]);
-  });
-
-  it("puts the registration back when the id names nothing", async () => {
-    hoisted.tunnelUrl = "https://one.trycloudflare.com";
-
+  it("refuses an id that names nothing, and switches nothing", async () => {
     const result = await switchCredentialProfile("never-added");
 
-    expect(result).toMatchObject({ success: false });
-    // Nothing switched, so the tunnel is left registered where it was rather
-    // than silently deaf.
+    expect(result).toMatchObject({
+      success: false,
+      error: 'No credential profile named "never-added".',
+    });
+    // The developer is left authenticating as whoever they already were,
+    // rather than as nobody.
     expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
-    expect(hoisted.calls).toEqual([
-      { half: "release", activeProfileId: TEST_PROFILE_ID },
-      { half: "claim", activeProfileId: TEST_PROFILE_ID },
-    ]);
   });
 });
 

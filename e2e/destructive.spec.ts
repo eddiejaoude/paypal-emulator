@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
@@ -21,8 +21,11 @@ import { at } from "@/tests/support/at";
  * @action loadMockData
  */
 
+/** This server's data dir — its own, which is why it may delete everything. */
+const DATA_DIR = ".studio-destructive";
+
 /** This server's state file — where the data source and config actually live. */
-const STATE_FILE = ".studio-destructive/state.json";
+const STATE_FILE = `${DATA_DIR}/state.json`;
 
 interface StudioState {
   dataSource: "mock" | "real" | null;
@@ -142,6 +145,40 @@ test.describe("Reset all data", () => {
     // the promise ("The sample dataset reloads automatically afterwards").
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
+  });
+
+  test("the confirm names the leftover file it sweeps, and sweeps it", async ({
+    page,
+  }) => {
+    // What a data dir accumulates: the file of a profile deleted with its
+    // data kept. No page reads it and no reset used to empty it, so the
+    // sweep is part of what "delete everything" means — which makes it part
+    // of what the confirmation has to SAY. The strip used to promise that
+    // other environments were untouched while this very click removed them.
+    const orphan = `${DATA_DIR}/sandbox.ghost-profile.db`;
+    writeFileSync(orphan, "rows of a profile that is gone");
+    writeFileSync(`${orphan}-wal`, "and its write-ahead log");
+
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Reset all data" }).click();
+
+    const confirm = page
+      .getByRole("alert")
+      .filter({ hasText: /permanently delete/ });
+    await expect(confirm).toContainText("sandbox.ghost-profile.db");
+    await expect(confirm).not.toContainText("other environments");
+
+    await page
+      .getByRole("button", { name: "Yes, delete offline data" })
+      .click();
+    await expect(page.getByText("Offline data cleared.")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Named and then actually removed, sidecar included: a write-ahead log
+    // left behind still holds rows.
+    expect(existsSync(orphan)).toBe(false);
+    expect(existsSync(`${orphan}-wal`)).toBe(false);
   });
 });
 

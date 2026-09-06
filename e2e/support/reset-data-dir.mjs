@@ -29,6 +29,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SEEDED_PROFILE_ID, SEEDED_PROFILE_LABEL } from "./seeded-profile.mjs";
 
 const args = process.argv.slice(2);
 const legacyNotice = args.includes("--legacy-notice");
@@ -46,8 +47,8 @@ if (!clientId || !secret) process.exit(0);
 mkdirSync(dataDir, { recursive: true });
 
 const profile = {
-  id: "e2e",
-  label: "E2E sandbox",
+  id: SEEDED_PROFILE_ID,
+  label: SEEDED_PROFILE_LABEL,
   clientId,
   secret,
   createdAt: "2026-01-01T00:00:00.000Z",

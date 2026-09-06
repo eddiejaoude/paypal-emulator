@@ -81,6 +81,17 @@ vi.mock("@/lib/state-store", () => ({
   setConfig: vi.fn(async () => undefined),
   ACTIVE_PROFILE_KEY: "active_credential_profile",
   CREDENTIAL_PROFILES_KEY: "credential_profiles",
+  // A poll tick resolves its environment ONCE and writes every row of that
+  // tick into it: the events it stores belong to the profile whose token
+  // fetched them, not to whichever profile is active by the time the write
+  // lands. Mocked to a fixed value here because this file mocks the stores
+  // away entirely — the file-level proof is in sync-env-pinning.test.ts.
+  resolveDbEnv: vi.fn(() => "offline"),
+}));
+// The env pin is a real AsyncLocalStorage in lib/db; here it only has to run
+// the callback, since no store this file mocks reads a database.
+vi.mock("@/lib/db", () => ({
+  withDbEnv: <T>(_env: unknown, fn: () => T): T => fn(),
 }));
 // Everything but the transport is real, so the poller narrows on the same
 // PayPalApiError class the tests construct.

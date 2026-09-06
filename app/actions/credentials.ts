@@ -34,9 +34,13 @@ import {
   SANDBOX_ONLY_REFUSAL_MESSAGE,
   setActiveCredentialProfile,
 } from "@/lib/credential-profiles";
-import { deleteProfileDb } from "@/lib/db";
+import { deleteProfileDb, envDbPath } from "@/lib/db";
 import { dismissLegacyImportNotice } from "@/lib/legacy-credential-import";
-import { claimTunnelWebhook, releaseTunnelWebhook } from "@/lib/tunnel";
+import {
+  type ProfileActivation,
+  withTunnelWebhookHandover,
+} from "@/lib/tunnel";
+import { reanchorPolling } from "@/lib/poller";
 import { getApiBaseOverride, getMode, isOffline } from "@/lib/env";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import {
@@ -375,41 +379,37 @@ export async function saveCredentialProfile(input: {
   });
 
   // A newly added app is the one the developer wants to be, so it becomes
-  // active either way. The cached token belongs to whoever came before.
-  await setActiveCredentialProfile(outcome.id);
-  if (input.activateAsDataSource) await setDataSource("real");
-  clearPayPalToken();
+  // active either way — and an activation is never just a state write, which
+  // is what `activateProfile` is for. This path used to do the token half
+  // alone: with a tunnel up under the previous app, adding a sandbox through
+  // the form left the PayPal endpoint registered under that app, so its
+  // deliveries were filed against ITS database file and verified with the NEW
+  // profile's token — refused every time, recorded unverified, never
+  // forwarded — while the header showed the tunnel active with no error.
+  await activateProfile({ activating: outcome.id }, async () => {
+    await setActiveCredentialProfile(outcome.id);
+    if (input.activateAsDataSource) await setDataSource("real");
+  });
 
   refreshDashboard({ broadcast: true });
   return { success: true, profileId: outcome.id, appId };
 }
 
 /**
- * Switch the app Studio authenticates as. The cached token belongs to the
- * PREVIOUS credentials, so it is dropped here rather than left to expire —
- * otherwise the next call would still be made as the old app for up to nine
- * hours, which is precisely the confusion profiles exist to remove.
- *
- * The tunnel's PayPal webhook moves with the switch, in that order: released
- * while the old profile can still authorise the delete, re-registered under
- * the new app once it is active. A registration left behind belongs to the
- * old app, which keeps delivering to it — and those deliveries are filed
- * against the profile that owns the endpoint (app/api/webhooks/paypal), so
- * the developer would sit in front of a switched Studio watching events land
- * in the file they just switched away from.
+ * Switch the app Studio authenticates as. Everything that has to move with
+ * the switch moves inside `activateProfile` — the tunnel's PayPal
+ * registration, the cached token and the poll watermark.
  */
 export async function switchCredentialProfile(
   id: string,
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
-  const tunnelUrl = await releaseTunnelWebhook();
-  if (!(await setActiveCredentialProfile(id))) {
-    // Nothing was switched, so put the registration back where it was.
-    if (tunnelUrl) await claimTunnelWebhook(tunnelUrl);
-    return fail(`No credential profile named "${id}".`);
-  }
-  clearPayPalToken();
-  if (tunnelUrl) await claimTunnelWebhook(tunnelUrl);
+  const switched = await activateProfile({ activating: id }, () =>
+    setActiveCredentialProfile(id),
+  );
+  // A refused switch changed nothing; the handover has already put the
+  // registration back under the profile that is still active.
+  if (!switched) return fail(`No credential profile named "${id}".`);
   refreshDashboard({ broadcast: true });
   return { success: true, profileId: id };
 }
@@ -419,10 +419,13 @@ export async function switchCredentialProfile(
  *
  * `deleteData` defaults to keeping the file. The rows in it — subscribers
  * above all — arrived by webhook and cannot be re-fetched from PayPal, so a
- * mis-click on a Delete button is not consent to destroy them. Re-adding the
- * same sandbox app gives a new profile id and therefore a new file, so the
- * kept one is reachable by hand (`.studio/sandbox.<id>.db`) rather than
- * automatically; that is the trade the checkbox makes explicit.
+ * mis-click on a Delete button is not consent to destroy them. The kept file
+ * is reachable by hand (`.studio/sandbox.<id>.db`) rather than
+ * automatically: re-adding the same sandbox app mints a DIFFERENT id, because
+ * ids are minted against the files on disk as well as the stored profiles
+ * (`addCredentialProfile`). It has to be that way round — while the slug was
+ * free again, the second "Marketplace" reopened the first one's database and
+ * showed a new PayPal app the previous account's subscribers.
  *
  * The data source is deliberately NOT touched, even when this deletes the
  * last one. Returning it to null would make the first-run gate
@@ -431,22 +434,81 @@ export async function switchCredentialProfile(
  * already reports offline (lib/state-store's `envForDataSource`), so Studio
  * falls back to the emulator and the layout banner asks for a sandbox.
  *
- * The tunnel registration goes the same way as on a switch, and for the same
- * reason: it can only be deleted with the credentials that are about to be
- * forgotten.
+ * Only the id that came BACK from `deleteCredentialProfile` reaches the
+ * filesystem. The id this action is given used to go straight to
+ * `deleteProfileDb`, existing profile or not, and `sandbox.` + `/../offline`
+ * + `.db` joins to `offline.db` — so a delete for a profile that did not
+ * exist destroyed the offline environment's database instead.
  */
 export async function removeCredentialProfile(
   id: string,
   options: { deleteData?: boolean } = {},
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
-  const tunnelUrl = await releaseTunnelWebhook();
-  await deleteCredentialProfile(id);
-  if (options.deleteData) deleteProfileDb(id);
-  clearPayPalToken();
-  if (tunnelUrl) await claimTunnelWebhook(tunnelUrl);
+  const removed = await activateProfile({ removing: id }, async () => {
+    const gone = await deleteCredentialProfile(id);
+    if (gone && options.deleteData) {
+      // Last, and inside the activation: the unlink is the one fallible
+      // destructive step here, and it must not be able to strand the
+      // recoverable ones. It ran BEFORE the tunnel was re-claimed, so a
+      // Windows EBUSY (a handle still open on the file) threw out of this
+      // action with the profile already deleted, the endpoint already
+      // released, and nothing left to re-register it.
+      try {
+        await deleteProfileDb(gone.id);
+      } catch (err) {
+        console.warn(
+          `[studio] Deleted the profile "${gone.id}" but could not delete ` +
+            `its database file: ${
+              err instanceof Error ? err.message : String(err)
+            }. ${envDbPath({
+              sandbox: gone.id,
+            })} is still there; remove it by hand if you meant its data to go.`,
+        );
+      }
+    }
+    return gone;
+  });
   refreshDashboard({ broadcast: true });
-  return { success: true, profileId: id };
+  return { success: true, profileId: removed?.id ?? id };
+}
+
+/**
+ * Every path that changes WHICH sandbox app Studio authenticates as goes
+ * through here. Three things have to happen around such a change, and a call
+ * site that remembers two of them is a bug that hides for a whole session:
+ *
+ *   • the tunnel's PayPal registration moves to the newly active app
+ *     (`withTunnelWebhookHandover`, which also decides when moving it would
+ *     be pointless churn);
+ *   • the cached token is dropped — it belongs to the app that was active
+ *     before, and it is good for up to nine hours, so the next PayPal call
+ *     would still be made as the old app: exactly the confusion profiles
+ *     exist to remove;
+ *   • the poll relay is re-anchored, because its watermark is per process
+ *     and per profile (`reanchorPolling`).
+ *
+ * That is not hypothetical tidiness. `saveCredentialProfile` activates the
+ * app it just stored and did the token drop only, so adding a sandbox while a
+ * tunnel was up left every delivery unverifiable and unforwarded until the
+ * developer restarted the tunnel.
+ *
+ * The two last steps run in a `finally` for the same reason the handover
+ * claims in one: a change that threw half way through is exactly when a
+ * stale token and a stale watermark are most harmful.
+ */
+async function activateProfile<T>(
+  change: ProfileActivation,
+  apply: () => Promise<T>,
+): Promise<T> {
+  return withTunnelWebhookHandover(change, async () => {
+    try {
+      return await apply();
+    } finally {
+      clearPayPalToken();
+      await reanchorPolling();
+    }
+  });
 }
 
 /**
