@@ -711,6 +711,12 @@ type Pending =
  *   lint`), each of which js-yaml reads as `npm run lint` and this reads as
  *   nothing. Nothing in `ci.yml` uses them; refusing them by shape is a
  *   key-spelling change rather than one of #241's block-scalar gaps.
+ * - The structural rule the closer predicate applies is applied ONLY at a
+ *   value's close. A line that is invalid YAML while nothing is pending —
+ *   `-run:` with no space, a non-key line under `uses:` — is simply ignored,
+ *   so this parser calls a file readable that js-yaml rejects. Found by the
+ *   review of #241 and tracked as #253, rather than widening that PR a fifth
+ *   time; recorded here so the list stays true in the meantime.
  *
  * And two places where it is deliberately WRONG in the loud direction, which
  * is the trade this repo prefers — but only if written down:
@@ -722,11 +728,14 @@ type Pending =
  *   and this parser throws on all three. Three shapes that would have run
  *   fine, refused.
  * - The closer predicate accepts a bare key, a sequence item or a comment, so
- *   it throws on three closers that are valid YAML: a quoted key (`"env":`),
- *   a space before the colon (`env :`) and an explicit key (`? env`) — all
- *   three of which js-yaml places happily. (A `...` document-end marker is
- *   also refused, but js-yaml rejects that there too, so that one is not a
- *   false throw.) Valid YAML called invalid, on shapes no workflow uses.
+ *   it throws on four closers that are valid YAML: a quoted key (`"env":`), a
+ *   space before the colon (`env :`), an explicit key (`? env`) — all three of
+ *   which js-yaml places happily — and a `...` document-end marker, which
+ *   js-yaml LOADS when it is the file's last line and rejects only when
+ *   content follows it. So the `...` refusal is a false throw in the terminal
+ *   position and the right answer in the other; four, not the three an earlier
+ *   draft of this note claimed. Valid YAML called invalid, on shapes no
+ *   workflow uses.
  * - It is a line scanner, not a YAML parser: quoting, anchors, aliases and
  *   flow style are not resolved. The shapes it does claim were checked against
  *   js-yaml's own parse of the same bytes (recorded in #241's PR; js-yaml is
