@@ -81,7 +81,7 @@ async function openSyncPanel(page: Page): Promise<void> {
   // time once something has synced.
   const chip = page
     .getByRole("button", {
-      name: /^(Sync|Syncing…|Mock data|Never|Just now|\d+[mhd] ago)$/,
+      name: /^(Sync|Syncing…|Sample data|Never|Just now|\d+[mhd] ago)$/,
     })
     .first();
   await expect(chip).toBeVisible();
@@ -637,16 +637,18 @@ test.describe("Sandbox mode", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
 
-    const restore = page.getByRole("button", { name: "Load mock data" });
+    const restore = page.getByRole("button", { name: "Load sample data" });
     await expect(restore).toBeEnabled();
     await restore.click();
     // Destructive-sounding, so it confirms first and says what it clears.
     await expect(
       page.getByText(/This will clear all synced PayPal data/),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Yes, restore mock data" }).click();
+    await page
+      .getByRole("button", { name: "Yes, restore sample data" })
+      .click();
 
-    await expect(page.getByText(/Mock data restored/)).toBeVisible({
+    await expect(page.getByText(/Sample data restored/)).toBeVisible({
       timeout: 30_000,
     });
     const afterMock = JSON.parse(

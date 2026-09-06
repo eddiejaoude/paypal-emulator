@@ -462,7 +462,7 @@ function useActivity(
 
   // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
   // SSE listener dispatches it for every sync + received webhook, and the
-  // "Load mock data" action dispatches it directly — so this single listener
+  // "Load sample data" action dispatches it directly — so this single listener
   // keeps the sidebar in step without a full page reload. Nothing is fetched
   // on MOUNT: the layout already rendered these items (#94), and this is the
   // same builder behind /api/studio/activity.

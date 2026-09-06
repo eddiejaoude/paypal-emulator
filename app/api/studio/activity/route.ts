@@ -12,7 +12,7 @@ export interface ActivityFeedResponse {
 
 /**
  * Activity feed endpoint — the sidebar re-fetches this whenever a
- * `paypal:synced` event fires (after a sync or a mock-data load), so the feed
+ * `paypal:synced` event fires (after a sync or a sample-data load), so the feed
  * stays in step with the dashboard without a full page reload.
  *
  * Returns the unseen count alongside the items rather than from a second

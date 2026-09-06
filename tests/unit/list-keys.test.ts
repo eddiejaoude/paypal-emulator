@@ -9,7 +9,7 @@
  * previous occupant's DOM node for it. What the keys must guarantee is
  * therefore: same row, same key regardless of position; different rows,
  * different keys — including rows that are byte-for-byte identical, which
- * mock data and a same-millisecond double delivery both produce.
+ * sample data and a same-millisecond double delivery both produce.
  */
 import { describe, expect, it } from "vitest";
 import {

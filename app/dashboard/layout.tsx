@@ -25,16 +25,16 @@ import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 import { getChaosSettings } from "@/lib/emulator/chaos";
 
-// ─── Mock data alert ──────────────────────────────────────────────────────────
+// ─── Data source alert ────────────────────────────────────────────────────────
 
-type MockState = "offline" | "no-credentials" | "never-synced" | "synced";
+type DataSourceState = "offline" | "no-credentials" | "never-synced" | "synced";
 
 /** Accessible name of the strip's landmark, whatever state it is in. */
 const STRIP_LANDMARK = "Data source";
 
 /**
  * Thin alert strip shown on every dashboard page while the developer is
- * looking at sample/mock data.
+ * looking at sample data.
  *
  * States:
  *   no-credentials — prompt to add Client ID + Secret in Settings
@@ -48,11 +48,11 @@ const STRIP_LANDMARK = "Data source";
  * `role="region"` rather than an `<aside>`, because the e2e suite addresses
  * the rail as `page.locator("aside")`.
  */
-function MockDataAlert({
+function DataSourceAlert({
   state,
   hasCreds,
 }: {
-  state: MockState;
+  state: DataSourceState;
   hasCreds: boolean;
 }) {
   if (state === "synced") return null;
@@ -145,7 +145,7 @@ function MockDataAlert({
           />
         </svg>
         <p className="text-xs text-amber-300/90">
-          <span className="font-semibold">Viewing mock data.</span> Add your{" "}
+          <span className="font-semibold">Viewing sample data.</span> Add your{" "}
           <Link
             href="/dashboard/settings"
             className="underline underline-offset-2 transition-colors hover:text-amber-200"
@@ -191,7 +191,7 @@ function MockDataAlert({
         />
       </svg>
       <p className="text-xs text-blue-300/90">
-        <span className="font-semibold">Viewing mock data.</span> Your
+        <span className="font-semibold">Viewing sample data.</span> Your
         credentials are set — click{" "}
         <span className="font-mono text-blue-300">Sync</span> in the top-right
         to pull your live PayPal transactions, plans, and webhooks.
@@ -276,7 +276,7 @@ export default async function DashboardLayout({
         ? "PAYPAL_ENVIRONMENT=offline pins offline mode — remove it to switch."
         : "Add sandbox credentials in Settings to enable Sandbox.";
 
-  // The header's sync chip renders the sync status, and the mock-data alert
+  // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The
   // activity feed is built server-side so the sidebar shows current data on
   // first paint and after a revalidate; the client re-fetches the same
@@ -313,7 +313,7 @@ export default async function DashboardLayout({
       ? syncStatus.meta.every((m) => !m.lastSynced)
       : true;
 
-  const mockState: MockState = offline
+  const dataSourceState: DataSourceState = offline
     ? "offline"
     : !credentialsOk
       ? "no-credentials"
@@ -358,7 +358,7 @@ export default async function DashboardLayout({
                 them repainting a chip that had already guessed wrong (#94).
                 Free to read: the tunnel and poller snapshots are in-process,
                 and the sync status and the MCP flag are two of the parallel
-                reads above — the sync status is the one the mock-data alert
+                reads above — the sync status is the one the data-source alert
                 needs anyway. The forward target is env only — its
                 reachability probe stays client-side, because dialling a dead
                 dev server here would hold this layout (and with it the whole
@@ -371,7 +371,7 @@ export default async function DashboardLayout({
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
             />
-            <MockDataAlert state={mockState} hasCreds={credentialsOk} />
+            <DataSourceAlert state={dataSourceState} hasCreds={credentialsOk} />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the
                 sequential-navigation start point and activeElement stays

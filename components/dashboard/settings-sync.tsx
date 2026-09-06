@@ -18,7 +18,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   >("idle");
   const [mockError, setMockError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  // Two independent confirmations, so two timers: a mock-data load must not
+  // Two independent confirmations, so two timers: a sample-data load must not
   // strand "Saved ✓" on screen, or the other way round.
   const scheduleSavedReset = useTimeout();
   const scheduleMockReset = useTimeout();
@@ -110,7 +110,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
         </p>
       </div>
 
-      {/* Load mock data */}
+      {/* Load sample data */}
       <div className="px-4 py-4">
         {mockState === "done" ? (
           <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-3 py-2.5">
@@ -130,15 +130,13 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
                 strokeLinejoin="round"
               />
             </svg>
-            <p className="text-xs text-green-400">
-              Mock data restored. Dashboard is showing sample data.
-            </p>
+            <p className="text-xs text-green-400">Sample data restored.</p>
           </div>
         ) : mockState === "confirming" ? (
           <div className="rounded-md border border-amber-900/40 bg-amber-950/20 px-3 py-3">
             <p className="text-xs text-amber-300">
               This will clear all synced PayPal data. Pages will return to
-              showing mock/sample data until you sync again.
+              showing sample data until you sync again.
             </p>
             <div className="mt-3 flex items-center gap-2">
               <Button onClick={() => setMockState("idle")}>Cancel</Button>
@@ -147,7 +145,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
                 onClick={handleLoadMock}
                 className="font-medium"
               >
-                Yes, restore mock data
+                Yes, restore sample data
               </Button>
             </div>
           </div>
@@ -155,7 +153,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-zinc-300">
-                Restore mock data
+                Restore sample data
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {hasSyncedData
@@ -168,7 +166,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               disabled={!hasSyncedData || mockState === "loading"}
               className="flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {mockState === "loading" ? "Clearing…" : "Load mock data"}
+              {mockState === "loading" ? "Clearing…" : "Load sample data"}
             </Button>
           </div>
         )}

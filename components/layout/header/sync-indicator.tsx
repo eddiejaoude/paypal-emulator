@@ -210,7 +210,7 @@ export function SyncIndicator({
     syncing === "all"
       ? "Syncing…"
       : offline
-        ? "Mock data"
+        ? "Sample data"
         : globalStatus === "never"
           ? "Sync"
           : fmtRelativeTime(mostRecent);

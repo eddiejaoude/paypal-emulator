@@ -93,7 +93,7 @@ Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and 
 
 **How offline mode reads at a glance:**
 
-- The environment badge and sync chip turn **violet** and read **Offline** / **Mock data**, so sample data is never mistaken for a fresh sync of real data. Per-type syncs are paused.
+- The environment badge and sync chip turn **violet** and read **Offline** / **Sample data**, so sample data is never mistaken for a fresh sync of real data. Per-type syncs are paused.
 - The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
 - The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production) and provides a drop-in fetch client for talking to the emulator offline.
 
@@ -179,7 +179,7 @@ STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
 npm run dev
 ```
 
-Open [localhost:2999](http://localhost:2999) — the landing page opens, with the dashboard one click away (or go straight to [localhost:2999/dashboard](http://localhost:2999/dashboard)). You'll see mock data on first load — click **Sync** in the header to pull your real PayPal data.
+Open [localhost:2999](http://localhost:2999) — the landing page opens, with the dashboard one click away (or go straight to [localhost:2999/dashboard](http://localhost:2999/dashboard)). You'll see sample data on first load — click **Sync** in the header to pull your real PayPal data.
 
 ---
 

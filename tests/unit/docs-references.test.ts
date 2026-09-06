@@ -451,7 +451,7 @@ describe("command-palette verbs the docs name", () => {
  * which is a paragraph's subject, not a control), so it would have passed the
  * "Click **Tunnel** in the header" this rule exists to catch (#177). What is
  * collected instead is text in a rendering position: JSX children, a string
- * inside a JSX expression (`{busy ? "Clearing…" : "Load mock data"}`), a
+ * inside a JSX expression (`{busy ? "Clearing…" : "Load sample data"}`), a
  * text-bearing attribute, and the label-ish fields and bindings registries
  * keep their copy in (`offlineActionLabel`, `{ label: "Payments" }`) — since
  * plenty of real labels are rendered through `{someLabel}`.
@@ -530,7 +530,7 @@ function renderedText(): Set<string> {
 
 /**
  * A bold span the prose introduces the way you introduce a control — "click
- * **Load mock data**", "the **Sync** button". Deliberately narrow, because
+ * **Load sample data**", "the **Sync** button". Deliberately narrow, because
  * bold is also the docs' emphasis: `**Offline**`, `**Real**`, "the UI says
  * **Transaction**" name no control and must not be read as labels. So a span
  * counts only with a cue word before it or a control noun after it, and only
@@ -577,7 +577,10 @@ function controlLabels(source: string): Array<{ line: number; text: string }> {
 describe("UI labels the docs quote in bold", () => {
   /** Prose, and the labels a reader is entitled to find on a surface. */
   const CASES: Array<[string, string[]]> = [
-    ["Clicking **Load mock data** in Settings switches…", ["Load mock data"]],
+    [
+      "Clicking **Load sample data** in Settings switches…",
+      ["Load sample data"],
+    ],
     ["…click the **Sync** button to refresh it.", ["Sync"]],
     // Emphasis, not a control: no cue word, no control noun.
     ["Studio stores `NULL` and the UI says **Transaction**.", []],

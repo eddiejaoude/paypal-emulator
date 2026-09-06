@@ -681,7 +681,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     const orderId = ((await order.json()) as { id: string }).id;
 
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: "Mock data" }).click();
+    await page.getByRole("button", { name: "Sample data" }).click();
     await page.getByRole("button", { name: "Reload samples" }).click();
 
     // The order is gone — the samples really were reloaded.
