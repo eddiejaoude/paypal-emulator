@@ -135,7 +135,12 @@ export function IconCopy({ size = 12 }: { size?: number } = {}) {
 }
 
 // ─── IconX ────────────────────────────────────────────────────────────────────
-// Consumers: webhooks-client (drawer close), header (search overlay close)
+// Consumers: webhooks-client (drawer close), header (search overlay close),
+//            header/sync-indicator (popover close, size 11)
+//
+// The sync indicator kept its own `IconClose` until #188: same path data, same
+// stroke width, same linecap, same viewBox — the one icon of the six that
+// issue listed that really was a duplicate.
 
 export function IconX({ size = 14 }: { size?: number } = {}) {
   return (
@@ -152,7 +157,9 @@ export function IconX({ size = 14 }: { size?: number } = {}) {
 
 // ─── IconExternal ─────────────────────────────────────────────────────────────
 // Consumers: health/page (size 10), logs-client (size 10), settings/page (size 11)
-// NOTE: setup/page has a visually different external-link icon — keep that one local.
+// NOTE: the setup wizard has a visually different external-link icon — it is a
+// single path in a different frame, so it stays its own glyph in
+// app/setup/steps/step-icons.tsx. Re-measured under #188: still true.
 
 export function IconExternal({ size = 10 }: { size?: number } = {}) {
   return (

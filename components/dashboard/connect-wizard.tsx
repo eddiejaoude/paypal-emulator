@@ -4,8 +4,20 @@ import { useState } from "react";
 import type { KeyboardEvent } from "react";
 import Link from "next/link";
 import { CopyButton } from "@/components/ui/copy-button";
+import { SnippetCard } from "@/components/ui/snippet-card";
 import { Button } from "@/components/ui/button";
+import {
+  envOffline,
+  fetchClient,
+  forwardEnv,
+  goLiveEnv,
+  goLiveStudioEnv,
+  sdkInit,
+  serverAction,
+  webhookHandler,
+} from "@/components/dashboard/connect-snippets";
 import type { StudioMode } from "@/lib/env";
+import { Card } from "@/components/ui/card";
 
 interface Props {
   mode: StudioMode;
@@ -13,117 +25,6 @@ interface Props {
   forwardUrl: string;
   /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
   tunnelWebhookId: string | null;
-}
-
-// ─── Minimal syntax highlighter ───────────────────────────────────────────────
-//
-// Self-contained, dependency-free token colouring for the few TS / shell
-// snippets shown here. Anything it doesn't recognise renders as plain text, so
-// it can never break the snippet — just colour less of it.
-
-type TokenType =
-  "comment" | "string" | "number" | "keyword" | "literal" | "type" | "plain";
-
-const TOKEN_CLASS: Record<TokenType, string> = {
-  comment: "text-zinc-400 italic",
-  string: "text-emerald-400",
-  number: "text-amber-300",
-  keyword: "text-violet-400",
-  literal: "text-amber-300",
-  type: "text-sky-300",
-  plain: "",
-};
-
-interface Token {
-  type: TokenType;
-  value: string;
-}
-
-function splitByRegex(
-  code: string,
-  re: RegExp,
-  groupTypes: TokenType[],
-): Token[] {
-  const out: Token[] = [];
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(code)) !== null) {
-    if (m.index > last)
-      out.push({ type: "plain", value: code.slice(last, m.index) });
-    let type: TokenType = "plain";
-    for (let i = 0; i < groupTypes.length; i++) {
-      const groupType = groupTypes[i];
-      if (groupType !== undefined && m[i + 1] !== undefined) {
-        type = groupType;
-        break;
-      }
-    }
-    out.push({ type, value: m[0] });
-    last = m.index + m[0].length;
-    if (m[0].length === 0) re.lastIndex++;
-  }
-  if (last < code.length) out.push({ type: "plain", value: code.slice(last) });
-  return out;
-}
-
-function tokenize(code: string, lang: "ts" | "bash"): Token[] {
-  if (lang === "bash") {
-    const re =
-      /(#[^\n]*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(^[A-Za-z_][A-Za-z0-9_]*(?==))/gm;
-    return splitByRegex(code, re, ["comment", "string", "type"]);
-  }
-  const re =
-    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b(?:const|let|var|function|async|await|return|import|from|export|new|if|else|switch|case|break|default|type|interface|extends|implements|of|in|as|void|typeof|class|public|private|readonly|for|while|throw|try|catch)\b)|(\b(?:true|false|null|undefined|this)\b)|(\b[A-Z][A-Za-z0-9_]*\b)/g;
-  return splitByRegex(code, re, [
-    "comment",
-    "string",
-    "number",
-    "keyword",
-    "literal",
-    "type",
-  ]);
-}
-
-function Highlighted({ code, lang }: { code: string; lang: "ts" | "bash" }) {
-  return (
-    <>
-      {tokenize(code, lang).map((t, i) =>
-        t.type === "plain" ? (
-          t.value
-        ) : (
-          <span key={i} className={TOKEN_CLASS[t.type]}>
-            {t.value}
-          </span>
-        ),
-      )}
-    </>
-  );
-}
-
-// ─── Code block ─────────────────────────────────────────────────────────────
-
-function CodeBlock({
-  code,
-  label,
-  lang = "ts",
-}: {
-  code: string;
-  label: string;
-  lang?: "ts" | "bash";
-}) {
-  return (
-    <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
-      <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-1.5">
-        <span className="font-mono text-[11px] text-zinc-400">{label}</span>
-        <CopyButton text={code} label="Copy" />
-      </div>
-      <pre className="overflow-x-auto p-3.5 text-xs leading-relaxed text-zinc-300">
-        <code>
-          <Highlighted code={code} lang={lang} />
-        </code>
-      </pre>
-    </div>
-  );
 }
 
 function StepHeading({
@@ -207,150 +108,9 @@ export function ConnectWizard({
   const [step, setStep] = useState(0);
   const [lang, setLang] = useState<Lang>("sdk");
 
+  // The forward URL the wizard prints when Studio has none configured — the
+  // default a fresh Next.js app would receive on.
   const forward = forwardUrl || "http://localhost:3000/api/webhooks/paypal";
-
-  // ── Snippets ──────────────────────────────────────────────────────────────
-
-  const sdkInit = `// lib/paypal.ts — the official PayPal server SDK (sandbox + production)
-import { Client, Environment } from "@paypal/paypal-server-sdk";
-
-export const paypal = new Client({
-  clientCredentialsAuthCredentials: {
-    oAuthClientId: process.env.PAYPAL_CLIENT_ID!,
-    oAuthClientSecret: process.env.PAYPAL_CLIENT_SECRET!,
-  },
-  environment:
-    process.env.PAYPAL_ENVIRONMENT === "live"
-      ? Environment.Production
-      : Environment.Sandbox,
-});
-
-// The SDK talks to PayPal's sandbox/production hosts. For offline development
-// against the emulator, use the Fetch client tab: the same Orders/Subscriptions
-// calls, pointed at PAYPAL_API_BASE. Ship the SDK for sandbox and live.`;
-
-  const envOffline = `# .env — point the fetch client at Studio's emulator (no account needed)
-PAYPAL_API_BASE=${mockUrl}
-PAYPAL_CLIENT_ID=studio-mock
-PAYPAL_CLIENT_SECRET=studio-mock`;
-
-  const fetchClient = `// lib/paypal-offline.ts — one tiny client that works against the emulator
-// AND PayPal. Only PAYPAL_API_BASE changes between offline and live.
-import { randomUUID } from "node:crypto";
-
-const API = process.env.PAYPAL_API_BASE ?? "https://api-m.sandbox.paypal.com";
-
-async function token(): Promise<string> {
-  const auth = Buffer.from(
-    \`\${process.env.PAYPAL_CLIENT_ID}:\${process.env.PAYPAL_CLIENT_SECRET}\`,
-  ).toString("base64");
-
-  const res = await fetch(\`\${API}/v1/oauth2/token\`, {
-    method: "POST",
-    headers: {
-      Authorization: \`Basic \${auth}\`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: "grant_type=client_credentials",
-  });
-  if (!res.ok) {
-    throw new Error(\`PayPal auth failed (\${res.status}): \${await res.text()}\`);
-  }
-  const data = (await res.json()) as { access_token: string };
-  return data.access_token;
-}
-
-export async function createOrder(value: string, currency = "USD") {
-  const res = await fetch(\`\${API}/v2/checkout/orders\`, {
-    method: "POST",
-    headers: {
-      Authorization: \`Bearer \${await token()}\`,
-      "Content-Type": "application/json",
-      // Idempotency: if you retry this call, reuse the SAME id — PayPal then
-      // returns the original order instead of creating a duplicate.
-      "PayPal-Request-Id": randomUUID(),
-    },
-    body: JSON.stringify({
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: currency, value } }],
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(\`Create order failed (\${res.status}): \${await res.text()}\`);
-  }
-  return res.json();
-}
-
-export async function captureOrder(orderId: string) {
-  const res = await fetch(\`\${API}/v2/checkout/orders/\${orderId}/capture\`, {
-    method: "POST",
-    headers: {
-      Authorization: \`Bearer \${await token()}\`,
-      "Content-Type": "application/json",
-      "PayPal-Request-Id": randomUUID(),
-    },
-  });
-  if (!res.ok) {
-    throw new Error(\`Capture failed (\${res.status}): \${await res.text()}\`);
-  }
-  return res.json();
-}`;
-
-  const serverAction = `// app/checkout/actions.ts — a Next.js Server Action
-"use server";
-
-import { createOrder, captureOrder } from "@/lib/paypal-offline";
-
-export async function startCheckout(amount: string) {
-  const order = await createOrder(amount); // hits Studio's emulator offline
-  // persist order.id against the user's cart, then send them to approve it…
-  return { id: order.id, status: order.status };
-}
-
-export async function finishCheckout(orderId: string) {
-  const capture = await captureOrder(orderId);
-  // capture.status === "COMPLETED" — Studio also fires the webhook to your app
-  return capture;
-}`;
-
-  const forwardEnv = `# .env (Studio) — where Studio delivers webhook events
-STUDIO_FORWARD_URL=${forward}`;
-
-  const webhookHandler = `// app/api/webhooks/paypal/route.ts — your handler
-// With real PayPal, verify each delivery first: POST the forwarded paypal-*
-// headers + your webhook id to /v1/notifications/verify-webhook-signature.
-export async function POST(req: Request) {
-  const event = await req.json();
-
-  switch (event.event_type) {
-    case "PAYMENT.CAPTURE.COMPLETED": {
-      // resource.id is the CAPTURE id — the order id you stored at create
-      // time arrives in supplementary_data. PayPal and the emulator agree.
-      const orderId =
-        event.resource.supplementary_data?.related_ids?.order_id;
-      await markOrderPaid(orderId, { captureId: event.resource.id });
-      break;
-    }
-    case "BILLING.SUBSCRIPTION.ACTIVATED":
-      await activateSubscription(event.resource.id);
-      break;
-  }
-
-  return new Response("ok");
-}`;
-
-  const goLiveEnv = `# .env (your app) — switch from the emulator to PayPal's sandbox.
-# Grab the values from your sandbox app at
-# developer.paypal.com/dashboard → Apps & Credentials → Sandbox.
-PAYPAL_API_BASE=https://api-m.sandbox.paypal.com
-PAYPAL_CLIENT_ID=<your sandbox client id>
-PAYPAL_CLIENT_SECRET=<your sandbox secret>`;
-
-  const goLiveStudioEnv = `# .env.local (Studio) — add the same credentials so this dashboard
-# shows your real sandbox data instead of the offline sample set.
-PAYPAL_CLIENT_ID=<your sandbox client id>
-PAYPAL_CLIENT_SECRET=<your sandbox secret>
-PAYPAL_ENVIRONMENT=sandbox`;
 
   // ── Mode pill ───────────────────────────────────────────────────────────────
 
@@ -377,7 +137,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
   return (
     <div className="flex flex-col gap-6">
       {/* Status row */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+      <Card className="flex flex-wrap items-center gap-3">
         {modePill}
         <p className="text-xs text-zinc-400">
           {mode === "offline" ? (
@@ -395,7 +155,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
             </>
           )}
         </p>
-      </div>
+      </Card>
 
       {/* Step tabs */}
       <div
@@ -483,7 +243,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
           >
             {lang === "sdk" && (
               <>
-                <CodeBlock code={sdkInit} label="lib/paypal.ts" lang="ts" />
+                <SnippetCard code={sdkInit} label="lib/paypal.ts" lang="ts" />
                 <p className="text-xs text-zinc-400">
                   The official SDK only targets PayPal&apos;s sandbox and
                   production hosts. For offline work against the emulator,
@@ -502,8 +262,12 @@ PAYPAL_ENVIRONMENT=sandbox`;
             )}
             {lang === "fetch" && (
               <>
-                <CodeBlock code={envOffline} label=".env" lang="bash" />
-                <CodeBlock
+                <SnippetCard
+                  code={envOffline(mockUrl)}
+                  label=".env"
+                  lang="bash"
+                />
+                <SnippetCard
                   code={fetchClient}
                   label="lib/paypal-offline.ts"
                   lang="ts"
@@ -511,7 +275,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
               </>
             )}
             {lang === "action" && (
-              <CodeBlock
+              <SnippetCard
                 code={serverAction}
                 label="app/checkout/actions.ts"
                 lang="ts"
@@ -546,7 +310,11 @@ PAYPAL_ENVIRONMENT=sandbox`;
             sub="Studio delivers events straight to your handler — no tunnel, no public URL, no account."
           />
 
-          <CodeBlock code={forwardEnv} label=".env (Studio)" lang="bash" />
+          <SnippetCard
+            code={forwardEnv(forward)}
+            label=".env (Studio)"
+            lang="bash"
+          />
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
             <p className="font-medium text-zinc-200">Two ways to fire events</p>
@@ -573,7 +341,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
             </ul>
           </div>
 
-          <CodeBlock
+          <SnippetCard
             code={webhookHandler}
             label="app/api/webhooks/paypal/route.ts"
             lang="ts"
@@ -687,7 +455,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
             </li>
           </ol>
 
-          <CodeBlock code={goLiveEnv} label=".env (your app)" lang="bash" />
+          <SnippetCard code={goLiveEnv} label=".env (your app)" lang="bash" />
 
           <p className="text-xs text-zinc-400">
             Want this dashboard to show your real sandbox data too? Add the same
@@ -696,7 +464,7 @@ PAYPAL_ENVIRONMENT=sandbox`;
             restart Studio.
           </p>
 
-          <CodeBlock
+          <SnippetCard
             code={goLiveStudioEnv}
             label=".env.local (Studio)"
             lang="bash"

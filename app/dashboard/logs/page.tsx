@@ -19,6 +19,7 @@ import { EmptyRow } from "@/components/ui/empty-state";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { SectionLabel } from "@/components/ui/section-label";
 
 export const metadata: Metadata = { title: navLabel("logs") };
 
@@ -184,9 +185,7 @@ export default async function SyncHistoryPage() {
 
       {/* Current data snapshot */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          {snapshotHeading(scope)}
-        </h2>
+        <SectionLabel className="mb-3">{snapshotHeading(scope)}</SectionLabel>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {syncMeta.map((m) => (
             <div
@@ -211,9 +210,7 @@ export default async function SyncHistoryPage() {
 
       {/* Run history table */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Run history
-        </h2>
+        <SectionLabel className="mb-3">Run history</SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[42rem] text-sm">

@@ -1,20 +1,11 @@
-import { tokenizeTs, type TokenType } from "@/lib/catalog/highlight";
+import { TOKEN_CLASS, tokenizeTs, type Token } from "@/lib/highlight";
 import { diffLines } from "@/lib/catalog/diff-lines";
 
-const TOKEN_CLASS: Record<TokenType, string> = {
-  comment: "text-zinc-400 italic",
-  string: "text-emerald-400",
-  number: "text-amber-300",
-  keyword: "text-violet-400",
-  fn: "text-blue-400",
-  punct: "text-zinc-500",
-  plain: "text-zinc-300",
-};
-
-/** Syntax-highlighted spans for one line of code (never empty — keeps height). */
-function LineTokens({ text }: { text: string }) {
-  const tokens = tokenizeTs(text);
-  if (tokens.length === 0) return <>{" "}</>;
+/**
+ * Tokens as coloured spans. Every code surface renders through this, so the
+ * token→colour step exists once however the code was scanned.
+ */
+export function Highlighted({ tokens }: { tokens: readonly Token[] }) {
   return (
     <>
       {tokens.map((t, i) => (
@@ -24,6 +15,13 @@ function LineTokens({ text }: { text: string }) {
       ))}
     </>
   );
+}
+
+/** Syntax-highlighted spans for one line of code (never empty — keeps height). */
+function LineTokens({ text }: { text: string }) {
+  const tokens = tokenizeTs(text);
+  if (tokens.length === 0) return <>{" "}</>;
+  return <Highlighted tokens={tokens} />;
 }
 
 interface Props {
@@ -47,21 +45,17 @@ const CONTAINER =
 
 /**
  * Syntax-highlighted code block. Pass `prev` to show unsaved edits as a diff.
- * Dependency-free — highlighting and diffing are local (lib/catalog).
+ * Dependency-free — highlighting is local (lib/highlight), diffing too
+ * (lib/catalog/diff-lines).
  */
 export function CodeBlock({ code, prev, className = "" }: Props) {
   const isDiff = prev != null && prev !== code;
 
   if (!isDiff) {
-    const tokens = tokenizeTs(code);
     return (
       <pre tabIndex={0} className={`${CONTAINER} p-4 ${className}`}>
         <code className="font-mono">
-          {tokens.map((t, i) => (
-            <span key={i} className={TOKEN_CLASS[t.type]}>
-              {t.text}
-            </span>
-          ))}
+          <Highlighted tokens={tokenizeTs(code)} />
         </code>
       </pre>
     );

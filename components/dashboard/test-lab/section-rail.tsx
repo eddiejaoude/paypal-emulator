@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { SectionLabel } from "@/components/ui/section-label";
 
 export interface NavItem {
   id: string;
@@ -65,9 +66,9 @@ export function SectionRail({
 }) {
   return (
     <nav aria-label="Test Lab sections" className="min-w-0">
-      <p className="mb-2 hidden text-[10px] font-semibold uppercase tracking-widest text-zinc-400 lg:block">
+      <SectionLabel as="p" className="mb-2 hidden text-[10px] lg:block">
         On this page
-      </p>
+      </SectionLabel>
       <ul className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
         {items.map((item) => {
           const active = item.id === activeId;

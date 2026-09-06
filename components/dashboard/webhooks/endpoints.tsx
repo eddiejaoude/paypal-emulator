@@ -22,6 +22,8 @@ import {
   IconShield,
   IconTrash,
 } from "@/components/dashboard/webhooks/icons";
+import { SectionLabel } from "@/components/ui/section-label";
+import { InlineError } from "@/components/ui/inline-error";
 
 export function EndpointsSection({
   endpoints,
@@ -39,9 +41,7 @@ export function EndpointsSection({
     <section>
       <div className="mb-3 flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            Endpoints ({endpoints.length})
-          </h2>
+          <SectionLabel>Endpoints ({endpoints.length})</SectionLabel>
           {activeTunnelWebhookId && (
             <p className="mt-1 text-xs text-zinc-400">
               Active tunnel endpoint is protected and cannot be deleted.
@@ -274,11 +274,7 @@ function EndpointCard({
       </div>
 
       {/* Error message */}
-      {error && (
-        <p className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400">
-          {error}
-        </p>
-      )}
+      {error && <InlineError>{error}</InlineError>}
     </div>
   );
 }

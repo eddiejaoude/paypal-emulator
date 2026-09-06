@@ -21,6 +21,7 @@ import { FIELD_CLASS, Input } from "@/components/ui/input";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { SectionLabel } from "@/components/ui/section-label";
 
 /**
  * The origin the recorded paths hang off. `window` is absent during the
@@ -97,9 +98,9 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
 
   return (
     <section>
-      <p className="mb-1.5 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+      <SectionLabel as="p" className="mb-1.5">
         What this error means
-      </p>
+      </SectionLabel>
       <div className="space-y-2">
         {explanations.map((e) => (
           <div
@@ -138,9 +139,7 @@ function Body({ title, text }: { title: string; text: string }) {
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          {title}
-        </p>
+        <SectionLabel as="p">{title}</SectionLabel>
         <CopyButton text={text} label="Copy" />
       </div>
       <pre className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
@@ -193,9 +192,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       aria-label="Replay request"
       className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-4"
     >
-      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-        Replay
-      </p>
+      <SectionLabel as="p">Replay</SectionLabel>
       <p className="mt-1 text-xs text-zinc-400">
         Edit anything and resend through the proxy. Studio mints the bearer
         token — the recorded one was never stored — and records the replay as a
@@ -524,12 +521,12 @@ export function RequestsClient({
                           <div className="sticky left-0 w-[100cqw] space-y-4 px-5 pb-5 pt-3">
                             <section>
                               <div className="mb-1.5 flex items-center justify-between">
-                                <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+                                <SectionLabel as="p">
                                   Request headers{" "}
                                   <span className="normal-case tracking-normal text-zinc-400">
                                     (credentials redacted)
                                   </span>
-                                </p>
+                                </SectionLabel>
                                 <div className="flex items-center gap-2">
                                   <CopyButton
                                     text={curlFor(log)}

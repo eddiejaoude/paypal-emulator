@@ -15,6 +15,8 @@ import type { Dispute } from "@/types";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { MoneyCell } from "@/components/ui/money-cell";
+import { CARD } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("disputes") };
 
@@ -133,7 +135,7 @@ export default async function DisputesPage() {
       </div>
 
       {/* Simulate (offline) / explain (online) */}
-      <section className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+      <section className={CARD}>
         <p className="text-sm font-semibold text-zinc-100">
           Simulate a dispute
         </p>
@@ -225,9 +227,9 @@ export default async function DisputesPage() {
                   <td className="px-5 py-4 text-xs text-zinc-400">
                     {REASON_LABELS[dispute.reason]}
                   </td>
-                  <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                  <MoneyCell>
                     {fmtCurrency(dispute.amount, dispute.currency)}
-                  </td>
+                  </MoneyCell>
                   <td className="px-5 py-4">
                     <StageChip stage={dispute.lifeCycleStage} />
                   </td>

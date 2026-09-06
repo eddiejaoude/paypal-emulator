@@ -7,6 +7,8 @@ import type {
 import { coverageChipLabel } from "@/lib/coverage";
 import { fmtDateTimeMedium } from "@/lib/format";
 import { CoverageDisclosure } from "@/components/dashboard/coverage-disclosure";
+import { SectionLabel } from "@/components/ui/section-label";
+import { chipStyles, hueStyles } from "@/components/ui/badge";
 
 /**
  * Handler coverage panel — which event types the developer's webhook handler
@@ -15,12 +17,22 @@ import { CoverageDisclosure } from "@/components/dashboard/coverage-disclosure";
  * CoverageReport.
  */
 
+/**
+ * The verdict colours, from the shared hue table (#188).
+ *
+ * `never` is the one that does not take the chip surface: it has always been
+ * OPAQUE zinc-800 where the other four are translucent, and over this panel's
+ * zinc-900 that is a visibly lighter grey. `hueStyles.inert.badge` is that
+ * exact class set — so it reads from the table too, just from the other
+ * surface, rather than being flattened onto `chipStyles.inert` and quietly
+ * darkening.
+ */
 const STATUS_CHIP: Record<CoverageRow["status"], string> = {
-  covered: "border-green-900/50 bg-green-950/40 text-green-400",
-  failing: "border-red-900/50 bg-red-950/40 text-red-400",
-  unforwarded: "border-amber-900/50 bg-amber-950/40 text-amber-400",
-  blocked: "border-orange-900/50 bg-orange-950/40 text-orange-400",
-  never: "border-zinc-700 bg-zinc-800 text-zinc-400",
+  covered: chipStyles["settled"],
+  failing: chipStyles["failed"],
+  unforwarded: chipStyles["waiting"],
+  blocked: chipStyles["blocked"],
+  never: hueStyles["inert"].badge,
 };
 
 const STATUS_LABEL: Record<CoverageRow["status"], string> = {
@@ -143,9 +155,7 @@ export function HandlerCoverage({
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Handler Coverage
-        </h2>
+        <SectionLabel>Handler Coverage</SectionLabel>
         {/* Without a forward target every verdict would be a gap Studio
             created itself, so it reports nothing rather than 20 red rows and
             a critical-gap count the developer cannot act on from here. */}

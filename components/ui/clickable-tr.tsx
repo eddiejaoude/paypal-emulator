@@ -1,14 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRovingRow } from "@/components/ui/roving-rows";
+import { RovingRow } from "@/components/ui/roving-rows";
 
 interface Props {
   href: string;
   children: React.ReactNode;
   className?: string;
   /** Accessible name for the row, e.g. "Open customer alice@example.com". */
-  label?: string;
+  label: string;
   /**
    * The row's position in its table body, for the `j`/`k` cursor. Wrap the
    * rows in a `RovingRowsProvider` and pass each row its map index; omit it
@@ -18,8 +18,22 @@ interface Props {
 }
 
 /**
- * A table row that navigates on click — and, from the keyboard, on Enter/Space
- * or the `j`/`k` cursor its `RovingRowsProvider` drives (#102).
+ * A table row that navigates to `href` — {@link RovingRow} for a SERVER
+ * component.
+ *
+ * That is the whole of the difference, and it is why #188 could not simply
+ * delete this in favour of `RovingRow`. The four tables that render these
+ * rows — activity, customers, invoices, payouts — are all server components,
+ * and `onOpen` is an event handler. Measured, by handing `RovingRow` an
+ * `onOpen` from `app/dashboard/invoices/page.tsx`: `next build` passes,
+ * `tsc` passes, the request still answers 200, and every row silently
+ * vanishes while the server log repeats
+ *
+ *     ⨯ Error: Event handlers cannot be passed to Client Component props.
+ *
+ * So the seam stays and the DUPLICATION goes: the `<tr>`, the
+ * ref/tabIndex/handler wiring and the five-class focus ring were written out
+ * twice, byte for byte, and now live once in `RovingRow`.
  *
  * It is a focusable row with an accessible name, NOT `role="link"` (#24): a
  * table row cannot be a link with cells inside it. The real, middle-clickable
@@ -33,22 +47,15 @@ export function ClickableTr({
   index = 0,
 }: Props) {
   const router = useRouter();
-  const { rowRef, tabIndex, onFocus, onKeyDown } = useRovingRow({
-    index,
-    onOpen: () => router.push(href),
-  });
 
   return (
-    <tr
-      ref={rowRef}
-      tabIndex={tabIndex}
-      onFocus={onFocus}
-      aria-label={label}
-      className={`cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 ${className ?? ""}`}
-      onClick={() => router.push(href)}
-      onKeyDown={onKeyDown}
+    <RovingRow
+      index={index}
+      label={label}
+      className={className}
+      onOpen={() => router.push(href)}
     >
       {children}
-    </tr>
+    </RovingRow>
   );
 }

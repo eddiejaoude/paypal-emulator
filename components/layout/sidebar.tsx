@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
 import {
@@ -12,309 +12,32 @@ import {
   type NavItem,
   type NavKey,
 } from "@/components/layout/nav-items";
-import { ActivityIcon } from "@/components/layout/activity-icon";
+import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
+import {
+  IconAccounts,
+  IconActivity,
+  IconCatalog,
+  IconConnect,
+  IconCustomers,
+  IconDisputes,
+  IconDocs,
+  IconHealth,
+  IconInvoices,
+  IconLogs,
+  IconOverview,
+  IconPayouts,
+  IconRequests,
+  IconSandbox,
+  IconSettings,
+} from "@/components/layout/nav-icons";
 import {
   IconPayments,
   IconStudioMark,
   IconSubscriptions,
   IconWebhooks,
 } from "@/components/ui/icons";
-import { fmtDateTimeShort } from "@/lib/format";
-import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
-
-// ─── Icons ───────────────────────────────────────────────────────────────────
-
-function IconOverview() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect
-        x="1"
-        y="1"
-        width="6"
-        height="6"
-        rx="1.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <rect
-        x="9"
-        y="1"
-        width="6"
-        height="6"
-        rx="1.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <rect
-        x="1"
-        y="9"
-        width="6"
-        height="6"
-        rx="1.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <rect
-        x="9"
-        y="9"
-        width="6"
-        height="6"
-        rx="1.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-    </svg>
-  );
-}
-
-/**
- * Activity: a stack of feed rows. Deliberately not a bell — nothing here
- * notifies, and the page it opens is a list.
- */
-function IconActivity() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M2.5 4h11M2.5 8h11M2.5 12h7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconCatalog() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect
-        x="2"
-        y="2"
-        width="12"
-        height="12"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path d="M6 2v12" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M9 5.5h2.5M9 8h2.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconDisputes() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M8 1.5L2 4v4c0 3.5 2.5 5.5 6 6 3.5-.5 6-2.5 6-6V4L8 1.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8 5.5v3M8 11v.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconRequests() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M2 5h10M9 2l3 3-3 3M14 11H4M7 8l-3 3 3 3"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconLogs() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <rect
-        x="1"
-        y="2"
-        width="14"
-        height="12"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M4 6h8M4 8.5h5M4 11h6"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconHealth() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M8 14s-6-3.5-6-8a6 6 0 0 1 12 0c0 4.5-6 8-6 8Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M5.5 8h1.5l1-2 1.5 4 1-2H12"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconSandbox() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M6 1h4v5.5l2.5 7.5H3.5L6 6.5V1Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M4.5 10.5h7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconAccounts() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <circle cx="8" cy="5.5" r="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M2 13.5c0-2.485 2.686-4.5 6-4.5s6 2.015 6 4.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <circle
-        cx="12"
-        cy="5.5"
-        r="1.5"
-        stroke="currentColor"
-        strokeWidth="1.2"
-      />
-      <path
-        d="M14 11c1 .5 1.5 1.2 1.5 2"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconCustomers() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <circle cx="6" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M1 13c0-2.21 2.239-4 5-4s5 1.79 5 4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M11.5 8.5a2.5 2.5 0 0 0 0-5M15 13c0-2 -1.5-3.5-3.5-3.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconSettings() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconInvoices() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M3.5 1.5h9v13l-2-1.2-2 1.2-2-1.2-2 1.2V1.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M6 5h4M6 7.5h4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconPayouts() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M1.5 4.5h13v7h-13v-7Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <circle cx="8" cy="8" r="1.75" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M4 8h.01M12 8h.01"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function IconConnect() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M5 1v3.5M11 1v3.5M3.5 4.5h9V8a4.5 4.5 0 0 1-9 0V4.5ZM8 12.5V15"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+import { SectionLabel } from "@/components/ui/section-label";
 
 // ─── Nav config ──────────────────────────────────────────────────────────────
 
@@ -404,172 +127,6 @@ function NavRow({
   );
 }
 
-// ─── Activity feed ────────────────────────────────────────────────────────────
-
-/**
- * "3m ago" — how long ago, from the reader's clock.
- *
- * Only ever rendered AFTER hydration (see `ActivityFeed`): it closes over
- * `Date.now()`, so the server and the browser answer differently the moment a
- * minute ticks between the two renders, and that is a hydration mismatch on
- * every dashboard page (#24).
- */
-function timeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHrs = Math.floor(diffMins / 60);
-  if (diffHrs < 24) return `${diffHrs}h ago`;
-  return `${Math.floor(diffHrs / 24)}d ago`;
-}
-
-/**
- * The live feed: the items to show and how many of them the developer has not
- * seen, seeded by the server render and kept current from the client.
- *
- * Both numbers come back from ONE endpoint, because they are one answer about
- * one feed: /api/studio/activity returns `{ items, unseen }`. Splitting them
- * would mean the rail could show six rows and a badge that disagreed with
- * them.
- *
- * Lifted out of the panel's feed component because the badge is drawn 100
- * lines away, on the Activity nav row.
- */
-function useActivity(
-  initialItems: ActivityItem[],
-  initialUnseen: number,
-): { items: ActivityItem[]; unseen: number; unavailable: boolean } {
-  const [items, setItems] = useState<ActivityItem[]>(initialItems);
-  const [unseen, setUnseen] = useState(initialUnseen);
-  // The feed could not be read, as opposed to being empty — the route says so
-  // with a 500 `{ name: "STUDIO_STORE_UNAVAILABLE" }` since #182, and until
-  // then the rail drew "No recent activity." over a broken store.
-  const [unavailable, setUnavailable] = useState(false);
-
-  // Adopt fresh server-rendered data when the layout re-renders with new items
-  // (a Server Action's revalidation, or an SSE refresh). Done during render —
-  // React's recommended way to reset state from a changed prop, without a
-  // setState-in-effect cascade.
-  const [serverKey, setServerKey] = useState(() =>
-    JSON.stringify([initialItems, initialUnseen]),
-  );
-  const nextKey = JSON.stringify([initialItems, initialUnseen]);
-  if (nextKey !== serverKey) {
-    setServerKey(nextKey);
-    setItems(initialItems);
-    setUnseen(initialUnseen);
-  }
-
-  // Live updates: re-fetch the feed whenever `paypal:synced` fires. The header's
-  // SSE listener dispatches it for every sync + received webhook, and the
-  // "Load sample data" action dispatches it directly — so this single listener
-  // keeps the sidebar in step without a full page reload. Nothing is fetched
-  // on MOUNT: the layout already rendered these items (#94), and this is the
-  // same builder behind /api/studio/activity.
-  //
-  // `paypal:activity-seen` is the Activity page saying it has just moved the
-  // watermark (components/dashboard/activity-seen.tsx), which is what clears
-  // the badge without a navigation. No new polling either way.
-  useEffect(() => {
-    const refetch = async () => {
-      try {
-        const res = await fetch("/api/studio/activity", { cache: "no-store" });
-        if (!res.ok) {
-          setUnavailable(true);
-          return;
-        }
-        const feed = (await res.json()) as {
-          items: ActivityItem[];
-          unseen: number;
-        };
-        setUnavailable(false);
-        setItems(feed.items);
-        setUnseen(feed.unseen);
-      } catch {
-        // A transient network blip is not a broken store: keep the current
-        // items and say nothing rather than accuse the store of being down.
-      }
-    };
-    window.addEventListener("paypal:synced", refetch);
-    window.addEventListener("paypal:activity-seen", refetch);
-    return () => {
-      window.removeEventListener("paypal:synced", refetch);
-      window.removeEventListener("paypal:activity-seen", refetch);
-    };
-  }, []);
-
-  return { items, unseen, unavailable };
-}
-
-function ActivityFeed({
-  items,
-  unavailable = false,
-  touch = false,
-}: {
-  items: ActivityItem[];
-  /** The feed could not be read — say so instead of showing it as empty. */
-  unavailable?: boolean;
-  /** Larger rows for the drawer — see SidebarPanel. */
-  touch?: boolean;
-}) {
-  // Relative time needs the reader's clock, which the server does not have —
-  // so the server renders the instant itself and the swap to "3m ago" happens
-  // in the render after hydration. `useHydrated` is what keeps the FIRST
-  // client render identical to the server's HTML.
-  const hydrated = useHydrated();
-
-  return (
-    <div className="border-t border-zinc-800 px-2 py-3">
-      {/* The heading names the panel, and the list points at the page that
-          holds all of it — the six rows here are a window on the same feed
-          (#146). */}
-      <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-        <Link
-          href="/dashboard/activity"
-          className="transition-colors hover:text-zinc-200"
-        >
-          Activity
-        </Link>
-      </p>
-      {unavailable ? (
-        <p className="px-2 text-xs text-amber-400">Activity unavailable.</p>
-      ) : items.length === 0 ? (
-        <p className="px-2 text-xs text-zinc-400">No recent activity.</p>
-      ) : (
-        <ul aria-label="Recent activity" className="space-y-0.5">
-          {items.map((item) => (
-            <li key={item.id}>
-              <Link
-                href={item.href}
-                title={item.title}
-                className={`group flex items-center gap-2.5 rounded-md px-2 transition-colors hover:bg-zinc-900 ${
-                  touch ? "py-2.5" : "py-1.5"
-                }`}
-              >
-                <ActivityIcon kind={item.kind} status={item.status} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
-                    {item.label}
-                  </p>
-                  <p className="truncate text-xs text-zinc-400">{item.sub}</p>
-                </div>
-                <time
-                  dateTime={item.timestamp}
-                  className="flex-shrink-0 text-xs text-zinc-400"
-                >
-                  {hydrated
-                    ? timeAgo(item.timestamp)
-                    : fmtDateTimeShort(item.timestamp)}
-                </time>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 // ─── Component ───────────────────────────────────────────────────────────────
 
 interface SidebarProps {
@@ -652,9 +209,9 @@ function SidebarPanel({
         </ul>
         {navGroups.map((group) => (
           <div key={group} className="mt-2">
-            <p className="mb-1 px-3 text-[11px] font-semibold uppercase leading-4 tracking-widest text-zinc-400">
+            <SectionLabel as="p" className="mb-1 px-3 text-[11px] leading-4">
               {group}
-            </p>
+            </SectionLabel>
             <ul aria-label={group} className="space-y-0.5">
               {navItems
                 .filter((item) => item.group === group)
@@ -694,20 +251,7 @@ function SidebarPanel({
             touch ? "py-3" : "py-1.5"
           }`}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden
-          >
-            <path
-              d="M2 3.5A1.5 1.5 0 0 1 3.5 2H8v12H3.5A1.5 1.5 0 0 1 2 12.5v-9ZM8 2h4.5A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5H8"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <IconDocs />
           Docs
         </Link>
 

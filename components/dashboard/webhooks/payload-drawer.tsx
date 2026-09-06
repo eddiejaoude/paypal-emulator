@@ -25,6 +25,7 @@ import {
   nextTrapFocus,
 } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
+import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
@@ -334,18 +335,16 @@ export function EventDrawer({
 
           {/* Delivery timeline */}
           <section>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+            <SectionLabel as="h3" className="mb-3">
               Delivery attempts ({event.attempts.length})
-            </h3>
+            </SectionLabel>
             <AttemptTimeline attempts={event.attempts} />
           </section>
 
           {/* Payload */}
           <section>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                Payload
-              </h3>
+              <SectionLabel as="h3">Payload</SectionLabel>
               <div className="flex items-center gap-1.5">
                 <Button
                   variant={typesCopy.state === "failed" ? "warn" : "default"}

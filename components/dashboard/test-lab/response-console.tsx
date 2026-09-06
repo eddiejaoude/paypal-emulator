@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import type { SandboxResult } from "@/app/actions/sandbox";
 import { TEST_LAB_TARGET_LABELS, type TestLabTarget } from "@/lib/test-lab";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import { SectionLabel } from "@/components/ui/section-label";
 
 /** The last call the page made, whichever section fired it. */
 export interface ConsoleEntry {
@@ -94,12 +95,9 @@ export function ResponseConsole({
     >
       <div className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <h2
-            id="sandbox-console-title"
-            className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400"
-          >
+          <SectionLabel id="sandbox-console-title" className="text-[10px]">
             Response
-          </h2>
+          </SectionLabel>
           <TargetChip target={target} />
         </div>
         {entry && (

@@ -10,6 +10,7 @@ import type { Change } from "@/lib/catalog/diff";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { SectionLabel } from "@/components/ui/section-label";
 
 export const metadata: Metadata = { title: navLabel("catalog") };
 
@@ -196,9 +197,9 @@ export default async function CatalogPage() {
         <>
           {/* Products */}
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+            <SectionLabel className="mb-3">
               Products in your catalog
-            </h2>
+            </SectionLabel>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {view.normalized?.products.map((p) => (
                 <div
@@ -231,9 +232,7 @@ export default async function CatalogPage() {
 
           {/* Plans */}
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-              Plans in your catalog
-            </h2>
+            <SectionLabel className="mb-3">Plans in your catalog</SectionLabel>
             <div className="grid gap-4 lg:grid-cols-2">
               {[...byPlan.entries()].map(([planKey, currencies]) => {
                 // A group exists because a row put it there, so it always has
@@ -287,9 +286,7 @@ export default async function CatalogPage() {
           {/* Changes (diff) */}
           {canManage && actionable.length > 0 && (
             <section>
-              <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                Changes on apply
-              </h2>
+              <SectionLabel className="mb-3">Changes on apply</SectionLabel>
               <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800 bg-zinc-900">
                 {actionable.map((c) => (
                   <ChangeRow key={`${c.kind}:${c.key}`} change={c} />
@@ -302,9 +299,7 @@ export default async function CatalogPage() {
           {canManage && view.live && (
             <section>
               <div className="mb-3 flex items-baseline gap-2">
-                <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                  Live in {view.mode}
-                </h2>
+                <SectionLabel>Live in {view.mode}</SectionLabel>
                 <span className="text-xs text-zinc-400">
                   {view.live.products.length} product
                   {view.live.products.length === 1 ? "" : "s"} ·{" "}
@@ -404,9 +399,7 @@ export default async function CatalogPage() {
 
           {/* Edit & export */}
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-              Edit &amp; export
-            </h2>
+            <SectionLabel className="mb-3">Edit &amp; export</SectionLabel>
             <CatalogEditor catalog={view.catalog} />
           </section>
         </>

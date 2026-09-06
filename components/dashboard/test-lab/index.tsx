@@ -36,6 +36,7 @@ import {
   REFERENCE_ID,
 } from "@/components/dashboard/test-lab/reference";
 import type { WriteGate } from "@/components/dashboard/test-lab/live-gate";
+import { SectionLabel } from "@/components/ui/section-label";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -130,9 +131,7 @@ export function SandboxClient({
             page's "Test a payment →" CTA lands here and must show the form, not
             a wall of scripted scenarios. The target itself is named by the page
             and again beside the console, so it is not repeated a third time. */}
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          API Tester
-        </p>
+        <SectionLabel as="p">API Tester</SectionLabel>
         <OrdersSection
           gate={gate}
           report={(result) => setEntry({ from: "Orders", result })}

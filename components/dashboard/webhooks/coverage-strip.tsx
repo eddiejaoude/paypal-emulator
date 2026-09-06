@@ -5,6 +5,7 @@
  */
 
 import React from "react";
+import { Card } from "@/components/ui/card";
 
 export function CoverageStrip({
   total,
@@ -29,37 +30,34 @@ export function CoverageStrip({
     <>
       {/* Stats */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        <Card>
           <p className="text-xs text-zinc-400">Total Events</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-zinc-50">
             {total}
           </p>
-        </div>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        </Card>
+        <Card>
           <p className="text-xs text-zinc-400">Delivered</p>
           <p className="mt-2 font-mono text-2xl font-semibold text-green-400">
             {delivered}
           </p>
-        </div>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        </Card>
+        <Card>
           <p className="text-xs text-zinc-400">Failed</p>
           <p
             className={`mt-2 font-mono text-2xl font-semibold ${failed > 0 ? "text-red-400" : "text-zinc-50"}`}
           >
             {failed}
           </p>
-        </div>
-        <div
-          className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
-          title="Deliveries Studio refused to forward because they failed signature verification. Not handler failures — your app never saw them."
-        >
+        </Card>
+        <Card title="Deliveries Studio refused to forward because they failed signature verification. Not handler failures — your app never saw them.">
           <p className="text-xs text-zinc-400">Blocked</p>
           <p
             className={`mt-2 font-mono text-2xl font-semibold ${blocked > 0 ? "text-orange-400" : "text-zinc-50"}`}
           >
             {blocked}
           </p>
-        </div>
+        </Card>
       </div>
 
       {/* Handler coverage (server-rendered slot) — a collapsible chip strip

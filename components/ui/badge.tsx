@@ -58,6 +58,43 @@ export const hueStyles: Record<BadgeHue, { badge: string; dot: string }> = {
   },
 };
 
+/**
+ * The same hues on the CHIP surface: translucent over the row or panel behind
+ * them, where a badge is an opaque pill with a dot.
+ *
+ * Five files hand-rolled their own green/amber/red vocabulary before #188 —
+ * the invoice and payout chips, the handler-coverage legend, and two
+ * target chips. Every colour below is the one the chip that needed it already
+ * wore, to the shade and the opacity: this table collapses the five without
+ * repainting anything (tests/unit/status-chip-hues.test.ts pins each one
+ * against the literal it replaced).
+ *
+ * Two hues exist only here, because only the chip surface has ever needed
+ * them:
+ *
+ * - `queued` is "submitted, and nothing has happened to it yet" — a DRAFT
+ *   invoice, a PENDING payout. Both files that draw it chose the lighter grey
+ *   for it and kept `inert`'s darker one for the things that are over
+ *   (CANCELLED, RETURNED), independently and identically, so the distinction
+ *   is preserved rather than flattened.
+ * - `partial` is "some of it landed, the rest is outstanding". It is blue, and
+ *   blue is deliberately absent from the badge surface above (see the
+ *   regression test in tests/unit/badge-contrast.test.ts) — which is exactly
+ *   why it is a chip-only hue rather than a seventh badge hue.
+ */
+export type ChipHue = BadgeHue | "queued" | "partial";
+
+export const chipStyles: Record<ChipHue, string> = {
+  settled: "border-green-900/50 bg-green-950/40 text-green-400",
+  waiting: "border-amber-900/50 bg-amber-950/40 text-amber-400",
+  failed: "border-red-900/50 bg-red-950/40 text-red-400",
+  inert: "border-zinc-700 bg-zinc-800/60 text-zinc-400",
+  blocked: "border-orange-900/50 bg-orange-950/40 text-orange-400",
+  unknown: "border-violet-900/50 bg-violet-950/40 text-violet-400",
+  queued: "border-zinc-700 bg-zinc-800/60 text-zinc-300",
+  partial: "border-blue-900/50 bg-blue-950/40 text-blue-400",
+};
+
 export const statusHues: Record<string, BadgeHue> = {
   // Payments (orders + reporting transactions)
   COMPLETED: "settled",

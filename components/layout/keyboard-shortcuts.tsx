@@ -12,6 +12,7 @@ import {
   type TypingTargetLike,
 } from "@/lib/use-key-sequence";
 import { Button } from "@/components/ui/button";
+import { SectionLabel } from "@/components/ui/section-label";
 import {
   navGroups,
   navItemForShortcut,
@@ -198,7 +199,9 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
 
           <div className="grid gap-6 px-5 py-4 sm:grid-cols-2">
             <section>
-              <SectionTitle>Global</SectionTitle>
+              <SectionLabel as="p" className="mb-2 text-[11px]">
+                Global
+              </SectionLabel>
               <dl className="space-y-1.5">
                 {GLOBAL_SHORTCUTS.map((s) => (
                   <ShortcutRow
@@ -209,7 +212,9 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
                 ))}
               </dl>
 
-              <SectionTitle className="mt-5">In a table</SectionTitle>
+              <SectionLabel as="p" className="mb-2 text-[11px] mt-5">
+                In a table
+              </SectionLabel>
               <dl className="space-y-1.5">
                 {ROW_SHORTCUTS.map((s) => (
                   <ShortcutRow
@@ -222,7 +227,9 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
             </section>
 
             <section>
-              <SectionTitle>Go to</SectionTitle>
+              <SectionLabel as="p" className="mb-2 text-[11px]">
+                Go to
+              </SectionLabel>
               {[null, ...navGroups].map((group) => (
                 <dl key={group ?? "top"} className="mb-1.5 space-y-1.5">
                   {navItems
@@ -253,22 +260,6 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </>
-  );
-}
-
-function SectionTitle({
-  children,
-  className = "",
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <p
-      className={`mb-2 text-[11px] font-semibold uppercase tracking-widest text-zinc-400 ${className}`}
-    >
-      {children}
-    </p>
   );
 }
 

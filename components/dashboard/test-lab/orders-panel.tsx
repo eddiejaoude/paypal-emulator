@@ -32,6 +32,7 @@ import {
 } from "@/components/dashboard/test-lab/live-gate";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import { SectionLabel } from "@/components/ui/section-label";
 
 export function OrdersSection({
   report,
@@ -135,9 +136,9 @@ export function OrdersSection({
     >
       {/* Step 1: Create */}
       <div>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+        <SectionLabel as="p" className="mb-3 text-[10px]">
           Step 1 — Create order
-        </p>
+        </SectionLabel>
         <form onSubmit={handleCreate} className="flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -218,11 +219,11 @@ export function OrdersSection({
 
       {/* Step 2: Capture (CAPTURE intent) or Authorize (AUTHORIZE intent) */}
       <div>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+        <SectionLabel as="p" className="mb-3 text-[10px]">
           {createdIntent === "AUTHORIZE"
             ? "Step 2 — Authorize order"
             : "Step 2 — Capture order"}
-        </p>
+        </SectionLabel>
         <form
           onSubmit={
             createdIntent === "AUTHORIZE" ? handleAuthorize : handleCapture
@@ -269,9 +270,9 @@ export function OrdersSection({
         <>
           <div className="border-t border-zinc-800/60" />
           <div>
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+            <SectionLabel as="p" className="mb-3 text-[10px]">
               Step 3 — Capture or void the authorization
-            </p>
+            </SectionLabel>
             <div className="flex flex-col gap-3">
               <div>
                 <Label htmlFor="sandbox-auth-id">Authorization ID</Label>

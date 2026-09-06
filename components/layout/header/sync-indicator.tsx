@@ -3,53 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, type ButtonVariant } from "@/components/ui/button";
+import { IconClock, IconRefresh } from "@/components/layout/header/icons";
+import { IconX } from "@/components/ui/icons";
 import { syncAll, syncDataType } from "@/app/actions/sync";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-status";
 import type { SyncDataType } from "@/lib/sync-store";
-
-// ─── Icons ────────────────────────────────────────────────────────────────────
-
-function IconRefresh({ className }: { className?: string }) {
-  return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden
-      className={className}
-    >
-      <path
-        d="M14 8A6 6 0 1 1 8 2"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M8 2l2.5 2.5L8 7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconClose() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M3 3l10 10M13 3L3 13"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -261,7 +221,7 @@ export function SyncIndicator({
               onClick={() => setOpen(false)}
               aria-label="Close sync details"
             >
-              <IconClose />
+              <IconX size={11} />
             </Button>
           </div>
 
@@ -352,27 +312,7 @@ export function SyncIndicator({
           {/* Footer */}
           <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-2.5">
             <div className="flex items-center gap-1 text-[10px] text-zinc-400">
-              <svg
-                width="9"
-                height="9"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden
-              >
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="6"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                />
-                <path
-                  d="M8 5v3.5l2 1.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <IconClock />
               Window: last {status.syncDays} days
             </div>
             <Link

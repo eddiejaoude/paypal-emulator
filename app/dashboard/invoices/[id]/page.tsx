@@ -6,6 +6,8 @@ import { fmtCurrency, fmtDate, fmtDateTimeMedium } from "@/lib/format";
 import { InvoiceActions } from "@/components/dashboard/invoice-actions";
 import { InvoiceStatusChip } from "@/components/dashboard/invoice-status-chip";
 import { EmptyRow } from "@/components/ui/empty-state";
+import { CARD } from "@/components/ui/card";
+import { cn } from "@/lib/cn";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -77,9 +79,7 @@ export default async function InvoicePage({ params }: PageProps) {
       </dl>
 
       {invoice.note && (
-        <p className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4 text-sm text-zinc-300">
-          {invoice.note}
-        </p>
+        <p className={cn(CARD, "text-sm text-zinc-300")}>{invoice.note}</p>
       )}
 
       <section className="rounded-lg border border-zinc-800 bg-zinc-900">

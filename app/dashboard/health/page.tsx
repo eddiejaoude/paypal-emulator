@@ -4,6 +4,8 @@ import { IconExternal, IconWarn } from "@/components/ui/icons";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { SectionLabel } from "@/components/ui/section-label";
+import { cn } from "@/lib/cn";
 
 export const metadata: Metadata = { title: navLabel("health") };
 
@@ -205,17 +207,14 @@ export default async function HealthPage() {
           and confirmation are visible side by side instead of one long list. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section>
-          <h2
-            className={`mb-3 text-xs font-semibold uppercase tracking-widest ${
-              fail > 0
-                ? "text-red-400"
-                : warn > 0
-                  ? "text-amber-400"
-                  : "text-zinc-400"
-            }`}
+          <SectionLabel
+            className={cn(
+              "mb-3",
+              fail > 0 ? "text-red-400" : warn > 0 ? "text-amber-400" : "",
+            )}
           >
             Needs attention ({fail + warn})
-          </h2>
+          </SectionLabel>
           {fail + warn === 0 ? (
             <div className="rounded-lg border border-green-900/40 bg-green-950/10 p-5">
               <p className="text-sm text-green-400">
@@ -238,9 +237,7 @@ export default async function HealthPage() {
         </section>
 
         <section>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            Passing ({pass})
-          </h2>
+          <SectionLabel className="mb-3">Passing ({pass})</SectionLabel>
           {pass === 0 ? (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-5">
               <p className="text-sm text-zinc-400">
