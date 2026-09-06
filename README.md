@@ -173,7 +173,7 @@ The first run lands on a short wizard, because Studio has no credentials until y
 - **Add a sandbox** — paste the Client ID and Secret of a PayPal **sandbox** app ([where to find them](#getting-your-paypal-credentials)), give it a name, and Studio exchanges them for a token against PayPal's sandbox before storing anything. If PayPal refuses the pair, nothing is saved and the wizard says so — which is what catches a Live-tab credential rather than letting it fail hours later.
 - **Start offline instead** — every step of the wizard carries this. It lands on a populated dashboard with no PayPal account at all.
 
-Either way there is nothing to restart: credentials go into Studio's data directory (`.studio/state.json`, mode 0600, plaintext — see [SECURITY.md](SECURITY.md)), not into `.env.local`. Add another sandbox at any time with **+** in the header, and switch between them from the same menu.
+Either way there is nothing to restart: credentials go into Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext — see [SECURITY.md](SECURITY.md)), not into `.env.local`. On Windows that mode is not enforced: neither the write mode nor `chmod` sets an ACL there, so the file inherits the data directory's ACL. Add another sandbox at any time from **Settings**, and switch between them from the same card.
 
 `.env.local` is now optional and holds no credentials. Copy `.env.example` to it if you want a webhook forward target:
 
@@ -233,7 +233,7 @@ Settings carries three tools for the commonest failure in a PayPal integration �
 
 - **Token inspector** — every `POST /v1/oauth2/token` the recording proxy saw, with its `app_id`, its granted scopes and a live countdown to expiry. The access token itself is never stored: the proxy redacts the OAuth response by allow-list on the way in, so what you see is what survives that (`token_type`, `expires_in`, `scope`, `app_id`, `nonce`, and the OAuth error fields).
 - **Test credentials** — runs an exchange right now, with no cache, against whichever API base the current mode resolves to, and explains a refusal in plain words. A 401 here is almost always credentials from the wrong tab of the developer dashboard, and the explainer says so.
-- **Sandbox profiles** — several sandbox apps, switchable in a click from **+** in the header or from Settings. A profile is the ONLY way Studio holds a PayPal credential: there is no env fallback, and adding one requires PayPal's sandbox to accept the pair first, so a saved profile is a pair that has authenticated at least once. Studio records the `app_id` PayPal reported and when it last worked, next to the name and notes you typed, because two sandbox apps are otherwise indistinguishable. **Secrets live in Studio's data directory (`.studio/state.json`, mode 0600, plaintext), and Studio never writes to your `.env.local`.** Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose. Profiles are shared across environments and survive **Reset all data** (which clears one environment's database, not your settings); delete a profile from the same card to remove its secret.
+- **Sandbox profiles** — several sandbox apps, switchable in a click from Settings. A profile is the ONLY way Studio holds a PayPal credential: there is no env fallback, and adding one through Studio requires PayPal's sandbox to accept the pair first, so a profile you added that way is a pair that has authenticated at least once. A legacy pair imported from a pre-existing `.env.local` is the exception: that import runs no exchange, so it is stored unverified, reads `sandbox ?` in the sidebar, and stays that way until **Test credentials** proves it. Studio records the `app_id` PayPal reported and when it last worked, next to the name and notes you typed, because two sandbox apps are otherwise indistinguishable. **Secrets live in Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext), and Studio never writes to your `.env.local`.** Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose. Profiles are shared across environments and survive **Reset all data** (which clears one environment's database, not your settings); delete a profile from the same card to remove its secret.
 
 ### Editing a webhook endpoint
 
@@ -495,7 +495,7 @@ and what a run leaves in the sandbox account:
 - [Geist](https://vercel.com/font) — the typeface, self-hosted from the `geist` package rather than fetched at runtime
 - [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, opt-in download via `npm run tunnel:install`
 
-No external database. No auth service. No hosted service behind Studio. Credentials live in `.env.local`, are read server-side only, and are sent nowhere except PayPal's own API.
+No external database. No auth service. No hosted service behind Studio. Credentials live in Studio's own data directory, are read server-side only, and are sent nowhere except PayPal's own API.
 
 ---
 

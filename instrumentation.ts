@@ -63,8 +63,10 @@ export async function register(): Promise<void> {
       process.exit(1);
     }
 
-    // Same reason for the dynamic import, more so: this one reaches the state
-    // file and the SQLite client through lib/credential-profiles.
+    // Same reason for the dynamic import: this one reaches `node:path` and
+    // the "server-only" fence through lib/credential-profiles →
+    // lib/state-store. (It does NOT open the database — nothing in that
+    // chain touches lib/db — so the reason is the module fences, not SQLite.)
     const { importLegacyEnvCredentials } =
       await import("@/lib/legacy-credential-import");
     await importLegacyEnvCredentials();

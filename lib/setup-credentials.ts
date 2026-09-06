@@ -36,6 +36,20 @@ export const MIN_CREDENTIAL_LENGTH = 20;
  */
 export const MAX_PROFILE_LABEL = 40;
 
+/**
+ * Where a developer is told to go to add a sandbox. ONE definition, composed
+ * into every sentence that names the place — server messages
+ * (lib/credential-profiles.ts's NO_SANDBOX_CREDENTIALS_MESSAGE, the 401
+ * rewrite in lib/paypal-api.ts) and the Client Components that nudge, alike.
+ *
+ * It is a constant because the place MOVES: Phase 4 adds the header "+" and
+ * flips exactly this line. Fourteen strings said "+ in the header" while that
+ * control did not ship yet, which sent a developer with no profile looking
+ * for a button that was not there — and fourteen copies is how that outlives
+ * the Phase it belonged to.
+ */
+export const ADD_SANDBOX_HINT = "in Settings";
+
 export type CredentialField = "clientId" | "clientSecret";
 
 const FIELD_LABEL: Record<CredentialField, string> = {

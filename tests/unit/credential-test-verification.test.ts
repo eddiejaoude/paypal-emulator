@@ -1,0 +1,158 @@
+/**
+ * "Test credentials" has to record what it found.
+ *
+ * `lastTestedAt` / `lastTestOk` / `appId` used to be written in exactly one
+ * place — the insert inside `saveCredentialProfile` — so the badge meant
+ * "when this profile was saved", never "when it last worked". That misled a
+ * developer in both directions:
+ *
+ *   • a pair imported from a pre-existing `.env.local` is stored unverified
+ *     on purpose, and the sidebar tooltip, the Settings card and the import
+ *     module's own comment all say to run Test credentials. It passed, and
+ *     the profile still read `sandbox ?` and "Verified: Never" — permanently,
+ *     because delete-and-re-add was the only way out;
+ *   • a secret rotated or revoked at PayPal after the save kept a green
+ *     "Verified: yes <date>" while every real call 401'd.
+ *
+ * Both directions are asserted here. The failing one is also what makes the
+ * "Failed" branch on the Settings card and the profile row reachable at all:
+ * before this, nothing ever wrote `lastTestedAt` together with
+ * `lastTestOk: false`, so those branches were dead code.
+ *
+ * `appId` is asserted to SURVIVE a failure. A refused exchange returns no
+ * `app_id`, and blanking it would erase which PayPal app the pair belongs to
+ * — the one identity that answers "which of my apps is this?", and the thing
+ * a developer needs precisely when the pair has stopped working.
+ *
+ * The exchange itself is stubbed: what is under test is the write-back, not
+ * the HTTP client (tests/unit/paypal-http-auth-retry.test.ts owns that).
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  tempDataDir,
+  TEST_PROFILE_ID,
+  TEST_PROFILE_LABEL,
+} from "../support/temp-data-dir";
+
+// A stored profile that has never been verified — `credentials: true` seeds
+// exactly the shape the legacy .env.local import produces: `lastTestOk` false,
+// `lastTestedAt` and `appId` null.
+tempDataDir("credential-test-verification", {
+  environment: "sandbox",
+  credentials: true,
+});
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// The action refuses a non-local caller, which needs a request context.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+
+// Deferred: lib/state-store resolves its file path at module load.
+const { CREDENTIAL_PROFILES_KEY, readCredentialProfiles, setConfig } =
+  await import("@/lib/state-store");
+const { listProfileSummaries } = await import("@/lib/credential-profiles");
+const { testCredentials } = await import("@/app/actions/credentials");
+
+/** The active profile as the UI receives it. */
+async function activeSummary() {
+  const summaries = await listProfileSummaries();
+  return summaries.find((s) => s.active) ?? null;
+}
+
+/** A `fetch` that answers the token exchange with one canned response. */
+function respond(status: number, body: unknown) {
+  return vi.fn(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+  );
+}
+
+const TOKEN_OK = {
+  access_token: "A21AA-test-token",
+  app_id: "APP-80W284485P519543T",
+  expires_in: 32400,
+  scope: "https://uri.paypal.com/services/payments/payment",
+};
+
+const TOKEN_401 = {
+  error: "invalid_client",
+  error_description: "Client Authentication failed",
+};
+
+beforeEach(async () => {
+  // Back to "never verified" before each case, so no test can pass on a
+  // residue the previous one left. Written through the persistence layer
+  // rather than through `recordCredentialTest`: arranging with the function
+  // under test would make this file pass on the pre-fix code, where that
+  // function did not exist at all — the assertions below are what has to
+  // carry the proof.
+  const profiles = readCredentialProfiles().map((p) => ({
+    ...p,
+    appId: null,
+    lastTestedAt: null,
+    lastTestOk: false,
+  }));
+  await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(profiles));
+});
+
+describe("testCredentials records the outcome on the profile", () => {
+  it("flips an unverified profile to verified, with the app id PayPal reported", async () => {
+    vi.stubGlobal("fetch", respond(200, TOKEN_OK));
+
+    const before = await activeSummary();
+    // The state the legacy import leaves, and what the sidebar renders as
+    // `sandbox ?`.
+    expect(before).toMatchObject({
+      id: TEST_PROFILE_ID,
+      label: TEST_PROFILE_LABEL,
+      lastTestOk: false,
+      lastTestedAt: null,
+      appId: null,
+    });
+
+    const result = await testCredentials();
+    expect(result.success).toBe(true);
+
+    const after = await activeSummary();
+    expect(after).toMatchObject({
+      lastTestOk: true,
+      appId: "APP-80W284485P519543T",
+    });
+    // A timestamp, so "Verified: <date>" has something to render.
+    expect(after?.lastTestedAt).toBeTruthy();
+    expect(Number.isNaN(Date.parse(after!.lastTestedAt!))).toBe(false);
+  });
+
+  it("flips a verified profile to failed when PayPal refuses the pair", async () => {
+    // Get it green first, the way a successful save or test would.
+    vi.stubGlobal("fetch", respond(200, TOKEN_OK));
+    await testCredentials();
+    const verified = await activeSummary();
+    expect(verified).toMatchObject({
+      lastTestOk: true,
+      appId: "APP-80W284485P519543T",
+    });
+
+    // Now the secret is rotated at PayPal: same stored pair, 401 in reply.
+    vi.stubGlobal("fetch", respond(401, TOKEN_401));
+
+    const result = await testCredentials();
+    expect(result.success).toBe(false);
+
+    const after = await activeSummary();
+    // Not green any more. This is the combination the "Failed" branches on
+    // the Settings card and the profile row render, and the combination
+    // nothing could produce before.
+    expect(after?.lastTestOk).toBe(false);
+    expect(after?.lastTestedAt).toBeTruthy();
+    // The app the pair belongs to is still known — a failed exchange carries
+    // no `app_id`, and forgetting it would drop the identity the developer
+    // needs to work out WHICH app just stopped authenticating.
+    expect(after?.appId).toBe("APP-80W284485P519543T");
+  });
+});

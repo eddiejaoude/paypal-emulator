@@ -1,10 +1,13 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -56,26 +59,100 @@ function copyOf(state: StudioState): StudioState {
   return { dataSource: state.dataSource, config: { ...state.config } };
 }
 
-function readState(): StudioState {
+// Set when a corrupt file could NOT be moved aside. readState runs on every
+// getDb() call, i.e. every query, so without this one unmovable file (a
+// read-only data dir) would print its warning on all of them; cleared by the
+// next successful read, so a later corruption is still reported.
+let unmovableStateReported = false;
+
+/**
+ * Move an unreadable state file aside, under a name nothing writes, and say
+ * so on the console.
+ *
+ * NEVER deleted and never overwritten: this file holds credential-profile
+ * secrets in plain text, and the developer who broke the JSON by hand — the
+ * docs name the file, so they do — is the only person who can recover them.
+ * Renaming it also disarms the sequence this whole function exists for: an
+ * unreadable file read as the empty state sends the dashboard to the
+ * first-run wizard, and "Start offline instead" writes
+ * `{ dataSource: "mock", config: {} }` straight over it. After the rename
+ * that write creates a new file and destroys nothing.
+ */
+function preserveUnreadableState(reason: string): void {
+  const base = `${STATE_FILE}.corrupt-${new Date()
+    .toISOString()
+    .replace(/[:.]/g, "-")}`;
+  // Two corruptions inside the same millisecond share a timestamp, and
+  // renaming the second over the first would destroy a preserved copy —
+  // which is this function's whole job, done backwards.
+  let preserved = base;
+  for (let n = 2; existsSync(preserved); n++) preserved = `${base}-${n}`;
   try {
-    const mtimeMs = statSync(STATE_FILE).mtimeMs;
+    renameSync(STATE_FILE, preserved);
+  } catch (err) {
+    if (unmovableStateReported) return;
+    unmovableStateReported = true;
+    console.error(
+      `[studio] ${STATE_FILE} could not be read as JSON: ${reason}. Moving it ` +
+        `aside failed too (${err instanceof Error ? err.message : String(err)}), ` +
+        "so Studio is starting from an empty state and the next write may " +
+        "replace it. Copy the file somewhere safe before using the dashboard.",
+    );
+    return;
+  }
+  console.error(
+    `[studio] ${STATE_FILE} could not be read as JSON: ${reason}. It has been ` +
+      `preserved as ${preserved} and Studio is starting from an empty state. ` +
+      "Fix the JSON and rename it back to keep your sandbox profiles.",
+  );
+}
+
+function readState(): StudioState {
+  let raw: string;
+  let mtimeMs: number;
+  try {
+    mtimeMs = statSync(STATE_FILE).mtimeMs;
     if (cache && cache.mtimeMs === mtimeMs) return copyOf(cache.state);
-    const parsed = JSON.parse(readFileSync(STATE_FILE, "utf8")) as
-      Partial<StudioState> | undefined;
-    const ds = parsed?.dataSource;
-    const state: StudioState = {
-      dataSource: ds === "mock" || ds === "real" ? ds : null,
-      config:
-        parsed?.config && typeof parsed.config === "object"
-          ? (parsed.config as Record<string, string>)
-          : {},
-    };
-    cache = { mtimeMs, state };
-    return copyOf(state);
-  } catch {
-    // Missing or corrupt file — first boot, or a fresh checkout.
+    raw = readFileSync(STATE_FILE, "utf8");
+  } catch (err) {
+    // A MISSING file is the only failure allowed to read as "nothing has been
+    // answered yet": firstRunUnanswered() turns the empty state into the
+    // first-run wizard, whose escape hatch overwrites this file. A file that
+    // exists but cannot be read is a developer's stored secrets, not a fresh
+    // install, so it goes aside first — see preserveUnreadableState.
+    if ((err as { code?: string } | null)?.code !== "ENOENT") {
+      preserveUnreadableState(err instanceof Error ? err.message : String(err));
+    }
     return { dataSource: null, config: {} };
   }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    preserveUnreadableState(err instanceof Error ? err.message : String(err));
+    return { dataSource: null, config: {} };
+  }
+  // A scalar or an array parses fine and carries no state. Reading it as the
+  // empty state is the same silent data loss as a trailing comma, so it takes
+  // the same route.
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    preserveUnreadableState("the file does not hold a JSON object");
+    return { dataSource: null, config: {} };
+  }
+
+  const shape = parsed as Partial<StudioState>;
+  const ds = shape.dataSource;
+  const state: StudioState = {
+    dataSource: ds === "mock" || ds === "real" ? ds : null,
+    config:
+      shape.config && typeof shape.config === "object"
+        ? (shape.config as Record<string, string>)
+        : {},
+  };
+  cache = { mtimeMs, state };
+  unmovableStateReported = false;
+  return copyOf(state);
 }
 
 function writeState(state: StudioState): void {
@@ -83,19 +160,46 @@ function writeState(state: StudioState): void {
   // Write-then-rename so a crash mid-write can't leave a truncated state.json
   // (which would silently reset the mode on the next boot).
   //
-  // 0600, set at CREATE time: this file holds credential-profile secrets in
-  // plain text (lib/credential-profiles.ts), and the umask default left it
-  // world-readable. Creating it narrow means there is never a window in which
-  // a freshly written secret is readable by other accounts on the machine —
-  // the same choice lib/emulator/cert.ts makes for the signing key.
-  const tmp = `${STATE_FILE}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, STATE_FILE);
-  // `mode` above only applies when writeFileSync CREATES the file, so it
-  // cannot fix a leftover .tmp from a crashed write, nor a state.json written
-  // by a Studio that predates this line (observed at 0644). Narrowing after
-  // the rename makes the first write of any install the one that fixes it.
-  chmodSync(STATE_FILE, 0o600);
+  // The file holds credential-profile secrets in plain text
+  // (lib/credential-profiles.ts) and the umask default left it
+  // world-readable, so it has to be 0600 before it is reachable under the
+  // name anything else opens. Three details do that, and each closes a hole
+  // the previous version of this function had:
+  //
+  //   Unique tmp name. The name was fixed (`state.json.tmp`), so two Studios
+  //   sharing a data dir — two `next dev` on one checkout — could truncate
+  //   each other's half-written file and rename the fragment into place.
+  //
+  //   flag: "wx". `mode` is applied by open(2) only when it CREATES the file.
+  //   A leftover tmp at 0644 (the crash-between-write-and-rename case) was
+  //   therefore REUSED at its old mode: the secrets were written into a
+  //   world-readable file and renamed into place that way. "wx" refuses an
+  //   existing file instead of adopting its permissions.
+  //
+  //   chmod BEFORE the rename. Narrowing state.json afterwards left a real
+  //   window, however short, in which the freshly written secret was
+  //   readable by other accounts on the machine. There is none now, and the
+  //   chmod also pins the mode exactly rather than leaving it to `mode` minus
+  //   the process umask.
+  //
+  // The rename replaces the old inode outright, so a state.json left at 0644
+  // by a Studio that predates this becomes 0600 on its first write without a
+  // chmod of its own — the same choice lib/emulator/cert.ts makes for the
+  // signing key.
+  const tmp = `${STATE_FILE}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, STATE_FILE);
+  } catch (err) {
+    // Never leave the fragment behind: it carries the same secrets, and a
+    // leftover tmp is exactly what the fixed name turned into a mode hole.
+    rmSync(tmp, { force: true });
+    throw err;
+  }
   cache = { mtimeMs: statSync(STATE_FILE).mtimeMs, state: copyOf(state) };
 }
 
@@ -203,9 +307,18 @@ export interface CredentialProfile {
   clientId: string;
   secret: string;
   createdAt: string;
-  /** PayPal's `app_id` from the token exchange that authorised the save. */
+  /**
+   * PayPal's `app_id`, from the last exchange that reported one. A refused
+   * exchange reports none and leaves this alone: which app the pair belongs
+   * to is still true after the secret stops working.
+   */
   appId: string | null;
-  /** ISO timestamp of the last successful sandbox token exchange. */
+  /**
+   * ISO timestamp of the last sandbox token exchange run for this profile,
+   * whether it passed or failed, with `lastTestOk` saying which. Both are
+   * written by one function (`recordCredentialTest` in
+   * lib/credential-profiles.ts) so the pair cannot disagree.
+   */
   lastTestedAt: string | null;
   lastTestOk: boolean;
   /** Free text the developer types to tell two sandbox apps apart. */
@@ -260,6 +373,12 @@ function normaliseProfile(entry: unknown): CredentialProfile | null {
 // shared array without copying it.
 let profileCache: { raw: string; profiles: CredentialProfile[] } | null = null;
 
+// Set by the parse below when the stored text is not a readable list. The
+// read-only questions answer "no profiles" from that, because they run inside
+// the database-file resolver where a throw takes the whole app down; the
+// WRITERS must not, which is what readCredentialProfilesForWrite is for.
+let profilesUnreadable = false;
+
 /**
  * The parsed list, shared and READ-ONLY. Malformed, partial or truncated
  * state degrades to "no profiles" — this runs on the boot path and inside the
@@ -268,15 +387,20 @@ let profileCache: { raw: string; profiles: CredentialProfile[] } | null = null;
  */
 function parsedProfiles(): readonly CredentialProfile[] {
   const raw = readState().config[CREDENTIAL_PROFILES_KEY];
+  profilesUnreadable = false;
   if (!raw) return [];
   if (profileCache?.raw === raw) return profileCache.profiles;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
+    profilesUnreadable = true;
     return [];
   }
-  if (!Array.isArray(parsed)) return [];
+  if (!Array.isArray(parsed)) {
+    profilesUnreadable = true;
+    return [];
+  }
   const profiles = parsed
     .map(normaliseProfile)
     .filter((p): p is CredentialProfile => p !== null);
@@ -291,6 +415,31 @@ function parsedProfiles(): readonly CredentialProfile[] {
  */
 export function readCredentialProfiles(): CredentialProfile[] {
   return [...parsedProfiles()];
+}
+
+/**
+ * Exact sentence a refused profile write reports. Tests and the Settings form
+ * quote it, so it is a constant rather than an inline string.
+ */
+export const UNREADABLE_PROFILE_LIST_MESSAGE =
+  "Your stored sandbox profiles could not be read from state.json, so writing would overwrite them. Fix or move that file, then reload.";
+
+/**
+ * The list for a caller that is about to write it back — same profiles as
+ * `readCredentialProfiles`, except that unreadable stored text THROWS instead
+ * of reading as "no profiles".
+ *
+ * Every writer serialises this array over `credential_profiles`, so degrading
+ * to `[]` here is a delete: one bad character in the stored JSON and adding a
+ * sandbox would replace every profile with the single new one, destroying
+ * pairs that fixing that character would have brought back. The read-only
+ * questions keep degrading for the reason above them; a write has a caller
+ * that can be told no.
+ */
+export function readCredentialProfilesForWrite(): CredentialProfile[] {
+  const profiles = [...parsedProfiles()];
+  if (profilesUnreadable) throw new Error(UNREADABLE_PROFILE_LIST_MESSAGE);
+  return profiles;
 }
 
 /**

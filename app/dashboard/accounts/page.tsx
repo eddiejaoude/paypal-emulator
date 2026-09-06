@@ -1,4 +1,5 @@
 import { hasStoredCredentials } from "@/lib/state-store";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { IconExternal } from "@/components/ui/icons";
 import Link from "next/link";
 import { REJECTION_TRIGGERS, TEST_CARDS } from "@/lib/test-cards";
@@ -51,9 +52,8 @@ export default async function AccountsPage() {
           <div>
             <p className="text-sm font-medium text-amber-300">No sandbox yet</p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Sandbox accounts belong to a sandbox app. Add a sandbox with{" "}
-              <span className="font-mono text-amber-400">+</span> in the header
-              so Studio can act as that app.
+              Sandbox accounts belong to a sandbox app. Add a sandbox{" "}
+              {ADD_SANDBOX_HINT} so Studio can act as that app.
             </p>
           </div>
         </div>

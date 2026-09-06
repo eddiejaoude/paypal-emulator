@@ -10,6 +10,7 @@ import { isOffline } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { firstRunUnanswered, hasStoredCredentials } from "@/lib/state-store";
 import { listProfileSummaries } from "@/lib/credential-profiles";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
@@ -34,7 +35,7 @@ const STRIP_LANDMARK = "Data source";
  *
  * States:
  *   offline      — sample data, with a stored sandbox to switch to
- *   no-profiles  — sample data and nowhere else to go: nudge at the header "+"
+ *   no-profiles  — sample data and nowhere else to go: nudge at Settings
  *   never-synced — a sandbox is selected, prompt to click Sync in the header
  *   synced       — real data loaded, nothing shown
  *
@@ -93,7 +94,7 @@ function DataSourceAlert({ state }: { state: DataSourceState }) {
             Connect
           </Link>
           {state === "no-profiles" ? (
-            <>. Add a sandbox with + in the header.</>
+            <>. Add a sandbox {ADD_SANDBOX_HINT}.</>
           ) : (
             <>
               . Your sandbox is stored, so open the sync menu (top-right) and
@@ -234,7 +235,7 @@ export default async function DashboardLayout({
     ? undefined
     : forcedOfflineEnv
       ? "STUDIO_OFFLINE=1 pins offline mode. Remove it to switch."
-      : "Add a sandbox with + in the header.";
+      : `Add a sandbox ${ADD_SANDBOX_HINT}.`;
 
   // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The

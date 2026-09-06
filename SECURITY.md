@@ -49,7 +49,10 @@ machine, by mode" below. Understanding both helps you judge what matters:
   PayPal credentials live in sandbox profiles, and a profile's client id and
   secret are written **unencrypted** to Studio's data directory
   (`.studio/state.json`), which is gitignored and created with mode 0600 by a
-  write-then-rename, so only your account can read it. There is no keychain
+  write-then-rename, so only your account can read it. That mode is a POSIX
+  guarantee: on Windows neither the write mode nor `chmod` sets an ACL, so the
+  file inherits the data directory's ACL instead; keep the checkout under your
+  own user profile there. There is no keychain
   and no encryption, and that is deliberate: this is exactly the posture of
   the `.env.local` file profiles replaced — a plaintext file readable by your
   own account — and reversible obfuscation would only make the storage look
@@ -65,8 +68,11 @@ machine, by mode" below. Understanding both helps you judge what matters:
   Studio's own emulator and would accept anything — and nothing is persisted
   unless PayPal issues a token. Live credentials earn `invalid_client` there,
   so they are refused with a sandbox-only message rather than stored and left
-  to fail later. A stored profile is therefore a pair PayPal itself has
-  accepted at least once.
+  to fail later. A profile you added through Studio is therefore a pair PayPal
+  itself has accepted at least once. The one exception is the legacy pair
+  imported from a pre-existing `.env.local`, three lines above: that import
+  deliberately runs no exchange, so it is stored unverified and shown as
+  `sandbox ?` until **Test credentials** proves it.
 - **Recorded traffic is redacted before it is stored.** Everything the
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
   `redactForStorage()` (`lib/redact.ts`) first: Authorization values,

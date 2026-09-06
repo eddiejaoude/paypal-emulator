@@ -13,10 +13,10 @@
  * expiry; a relative "8h 59m left" computed during SSR is a different string
  * by the time React hydrates, which is a text mismatch in every engine.
  *
- * Adding a sandbox here renders the SAME component the first-run wizard and
- * the header's "+" render. It used to be this card's own form, which is how
- * Settings ended up as the only place that could add a profile without
- * proving the credentials first.
+ * Adding a sandbox here renders the SAME component the first-run wizard
+ * renders, and the one the header "+" will render when Phase 4 adds it. It
+ * used to be this card's own form, which is how Settings ended up as the only
+ * place that could add a profile without proving the credentials first.
  */
 
 import { useEffect, useState } from "react";
@@ -376,8 +376,8 @@ function ProfileSwitcher({
 
       {adding && (
         <div className="px-4 py-4">
-          {/* The same component the first-run wizard and the header's "+"
-              render. `activateAsDataSource` is deliberately NOT set here: a
+          {/* The same component the first-run wizard renders.
+              `activateAsDataSource` is deliberately NOT set here: a
               developer adding a second sandbox from Settings has already made
               the offline/sandbox choice, and moving them out from under it
               would be a surprise the wizard's first save has earned and this

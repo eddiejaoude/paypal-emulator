@@ -1,4 +1,5 @@
 import { IconCheck } from "@/app/setup/steps/step-icons";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 /**
  * Step 4: the sandbox is connected. Nothing is pending by the time this
@@ -70,10 +71,7 @@ export function Step3({ appId }: { appId: string | null }) {
             Press <span className="font-mono text-zinc-300">Sync</span> in the
             header to pull your sandbox orders, plans and webhooks.
           </li>
-          <li>
-            Add another sandbox app any time with{" "}
-            <span className="font-mono text-zinc-300">+</span> in the header.
-          </li>
+          <li>Add another sandbox app any time {ADD_SANDBOX_HINT}.</li>
           <li>
             Switch back to the offline emulator from the environment control at
             the foot of the sidebar.

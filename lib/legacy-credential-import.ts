@@ -16,7 +16,9 @@ import "server-only";
  * of booting would strand a developer whose PayPal is unreachable, offline, or
  * behind a proxy, with no UI yet rendered to explain why. `lastTestOk` stays
  * false and `appId` null: unproven, not proven-bad. The Settings card's
- * "Test credentials" button is the way to fill them in.
+ * "Test credentials" button is the way to fill them in — it records its
+ * outcome against the profile (`recordCredentialTest`), which is what makes
+ * that sentence true rather than an instruction with no effect.
  *
  * Runs exactly once ever, guarded by a state flag rather than by "are there
  * profiles?". Re-importing on every boot would resurrect a profile the

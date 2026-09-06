@@ -36,6 +36,7 @@ const {
   CREDENTIAL_PROFILES_KEY,
   getDataSource,
   setConfig,
+  setDataSource,
 } = await import("@/lib/state-store");
 const { listProfileSummaries, SANDBOX_ONLY_REFUSAL_MESSAGE } =
   await import("@/lib/credential-profiles");
@@ -188,13 +189,21 @@ describe("saveCredentialProfile", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("activates without touching the data source when the header adds one", async () => {
+  it("activates a second sandbox without touching the data source", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(respond(200, { access_token: "A21AA", scope: "a" })),
     );
 
-    const before = await getDataSource();
+    // Seeded, not observed. This used to read the data source into `before`
+    // and assert it came back unchanged — but the first test in this file
+    // saves with `activateAsDataSource: true`, which persists "real", and
+    // `beforeEach` resets only the two profile keys. So `before` was already
+    // "real", and an action that unconditionally called setDataSource("real")
+    // satisfied the assertion. Pinning "mock" is what makes the case able to
+    // fail: "mock" is the one value the bug could not produce.
+    await setDataSource("mock");
+
     const result = await saveCredentialProfile({
       label: "Second app",
       clientId: CLIENT_ID,
@@ -206,7 +215,7 @@ describe("saveCredentialProfile", () => {
     expect(result).toMatchObject({ success: true, appId: null });
     // The developer is already running; silently switching the data source
     // would move the data every open page is showing.
-    expect(await getDataSource()).toBe(before);
+    expect(await getDataSource()).toBe("mock");
     const [summary] = await listProfileSummaries();
     expect(summary?.active).toBe(true);
   });

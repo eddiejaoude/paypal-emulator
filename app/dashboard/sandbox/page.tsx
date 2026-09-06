@@ -6,6 +6,7 @@ import {
 } from "@/lib/paypal";
 import { getForwardUrl, isOffline, getMockPublicUrl } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { TRACKED_EVENTS } from "@/lib/coverage";
 import {
   resolveTestLabMode,
@@ -423,9 +424,8 @@ export default async function SandboxPage({
               A sandbox is required
             </p>
             <p className="mt-0.5 text-xs text-amber-500">
-              Add a sandbox with{" "}
-              <span className="font-mono text-amber-400">+</span> in the header
-              to use the API tester against PayPal.
+              Add a sandbox {ADD_SANDBOX_HINT} to use the API tester against
+              PayPal.
             </p>
           </div>
         </div>

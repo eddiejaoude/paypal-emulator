@@ -28,7 +28,7 @@ The threat model behind these statements is [SECURITY.md](https://github.com/edd
 
 ## Where credentials come from
 
-Sandbox credentials are added in the dashboard, not in a file: the first run opens a wizard, and after that **+** in the header adds another sandbox app. Get the pair at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → **Apps & Credentials** → **Sandbox** tab.
+Sandbox credentials are added in the dashboard, not in a file: the first run opens a wizard, and after that the **Settings** page adds another sandbox app. Get the pair at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → **Apps & Credentials** → **Sandbox** tab.
 
 Studio exchanges what you paste for a token against `api-m.sandbox.paypal.com` before it stores anything, so a Live-tab credential is refused on the spot instead of failing later — and there is nothing to restart, because no environment variable is involved.
 
@@ -115,6 +115,6 @@ A reporting record's relationship to another PayPal resource is the pair PayPal 
 Your app's integration code doesn't change between modes. If you point it at the [recording proxy](/docs/api-proxy), even the base URL stays the same:
 
 1. Build offline against the emulator.
-2. Add a sandbox to Studio with **+** in the header → the same code now hits PayPal's sandbox.
+2. Add a sandbox to Studio from **Settings** → the same code now hits PayPal's sandbox.
 
 The **Connect** page in Studio has copy-paste snippets for each step, and the **Health** page runs honest per-mode checks (offline: is the emulator answering? sandbox: do your credentials exchange for a token, are critical webhook events subscribed?).

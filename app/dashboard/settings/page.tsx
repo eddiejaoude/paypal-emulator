@@ -237,7 +237,12 @@ export default async function SettingsPage() {
             {activeProfile?.maskedClientId ?? "Offline emulator"}
           </p>
         </Card>
-        <Card>
+        {/* Addressable by test id: "Yes" / "Failed" / "Never" are one-word
+            values that also occur elsewhere on this page, and the Failed
+            branch below only became reachable once `recordCredentialTest`
+            started writing `lastTestedAt` together with `lastTestOk: false`
+            — a rotated secret. Before that, nothing could produce it. */}
+        <Card data-testid="verified-card">
           <p className="text-xs text-zinc-400">Verified</p>
           <p
             className={`mt-2 text-sm font-semibold ${

@@ -40,6 +40,7 @@ import {
 } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import { isOffline } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
@@ -72,9 +73,11 @@ export async function syncAll(): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
   const startedAt = nowIso();
 
+  // Two questions, two answers. Collapsing them is what broke each in turn.
+  //
   // The operator pinned offline (STUDIO_OFFLINE=1), so there is no real
-  // account to reach whatever is stored: "sync" here just refreshes the
-  // samples, and webhook deliveries Studio received are left alone (see
+  // account to reach whatever is stored: "sync" here can only mean refreshing
+  // the samples, and webhook deliveries Studio received are left alone (see
   // seedOfflineData).
   if (pinnedOfflineByEnv()) {
     await seedOfflineData();
@@ -82,11 +85,14 @@ export async function syncAll(): Promise<SyncResult> {
     return { success: true, counts: {} };
   }
 
-  // No stored sandbox profile is a different case, and it used to be folded
-  // into the one above: syncing reseeded the samples and reported success, so
-  // an agent (or a developer) asking for real data got sample data and a
-  // green tick. Refuse instead — and with the same sentence every other
-  // sandbox-only surface uses, so the fix is stated once.
+  // No stored sandbox profile is a REFUSAL, not a reseed. Reseeding used to
+  // answer this case too, so an agent (or a developer) asking for real data
+  // got sample data and a green tick — and the MCP `sync` tool's own
+  // description promises the refusal. What must NOT come through here is the
+  // header's "Reload samples" button: it asks for samples by name, so it
+  // calls reloadSamples(), which needs no credential to say yes. Pointing it
+  // at this action is how "Start offline instead" ended up with a red "No
+  // sandbox credentials" banner under a button labelled "Reload samples".
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
 
   // Credentials are present. Pulling real data is the exit from mock mode, so
@@ -179,7 +185,9 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   const startedAt = nowIso();
 
   // Offline pinned by the operator → just refresh the offline samples. No
-  // stored profile refuses, for the reason spelled out in syncAll.
+  // stored profile refuses instead, and asking for samples by name is
+  // reloadSamples()'s job, not this one — both for the reasons spelled out in
+  // syncAll.
   if (pinnedOfflineByEnv()) {
     await seedOfflineData();
     refreshDashboard({ broadcast: true });
@@ -295,6 +303,37 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
     if (prevSource === "mock") await setDataSource("mock");
     return { success: false, error };
   }
+}
+
+/**
+ * Reseed the offline sample dataset. This is what the header's "Reload
+ * samples" button calls.
+ *
+ * It has to work with ZERO profiles and no STUDIO_OFFLINE, because that is
+ * exactly the state the wizard's "Start offline instead" produces, and it is
+ * the state the button is labelled for. `syncAll()` cannot serve it: that
+ * action reseeds only under the environment pin and refuses without a stored
+ * profile, so a developer who chose offline pressed a button reading "Reload
+ * samples" and got a red "No sandbox credentials" banner while nothing
+ * reseeded. The e2e suite could not see it either — every offline test server
+ * pins STUDIO_OFFLINE=1, which exercises the one branch that did reseed.
+ *
+ * So neither the pin nor the profile list is consulted here. The resolved
+ * MODE is, and it is the only guard: `seedOfflineData()` writes through
+ * whichever database the current data source names and records "mock" only
+ * afterwards, so running it while Studio is pointed at the sandbox would pour
+ * sample rows into sandbox.db.
+ */
+export async function reloadSamples(): Promise<ActionResult> {
+  if (!(await isOffline())) {
+    return fail(
+      "Studio is pointed at the sandbox: switch to Offline before reloading " +
+        "the samples.",
+    );
+  }
+  await seedOfflineData();
+  refreshDashboard({ broadcast: true });
+  return { success: true };
 }
 
 /**

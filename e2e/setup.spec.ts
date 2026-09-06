@@ -24,16 +24,21 @@ import { MOCK, PROXY, mintToken } from "./support/api";
  *      receiver and the MCP endpoint all still answer mid-onboarding
  *   3. a pair PayPal refuses persists NOTHING and the gate still fires
  *   4. "Start offline instead" lands on a POPULATED offline dashboard
- *   5. …and the gate does not fire again, because a choice is on record
- *   6. a pair PayPal accepts reaches the success screen with its app_id
- *   7. deleting the last profile does not throw the developer back here
+ *   5. …and "Reload samples" actually reseeds in that state, which no other
+ *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
+ *   6. …and the gate does not fire again, because a choice is on record
+ *   7. a pair PayPal accepts reaches the success screen with its app_id
+ *   8. …and a secret rotated at PayPal afterwards stops it looking verified
+ *   9. deleting the last profile does not throw the developer back here
  *
  * Credentials are proved against this project's own fake PayPal, not the real
  * sandbox: a spec that can only pass with somebody's real sandbox app is a
  * spec that never runs in CI.
  *
  * @action saveCredentialProfile
+ * @action testCredentials
  * @action loadMockData
+ * @action reloadSamples
  */
 
 /** This server's state file — profiles and the data source, on disk. */
@@ -245,6 +250,57 @@ test.describe("First-run onboarding", () => {
     await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
   });
 
+  test("Reload samples reseeds with a data source chosen and no sandbox", async ({
+    page,
+  }) => {
+    // Exactly the state the escape above leaves behind, and the one the
+    // reseed used to refuse in: a data source on record, ZERO profiles, and
+    // nothing pinning offline.
+    //
+    // Every other offline server in the suite runs STUDIO_OFFLINE=1, so
+    // e2e/sync-indicator.spec.ts only ever exercised the PINNED branch of
+    // syncAll() and could not see this. The chip derived "Reload samples"
+    // from `!hasProfiles` alone while the click called syncAll(), which
+    // reseeds for the pin and otherwise fails with
+    // NO_SANDBOX_CREDENTIALS_MESSAGE — so the one button a zero-profile
+    // developer is left with answered a red banner asking for credentials
+    // and reseeded nothing. The label and the action now come from one
+    // condition, and the click calls reloadSamples().
+    expect(storedProfiles()).toEqual([]);
+    expect(state().dataSource).toBe("mock");
+
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: /Sample data/ }).click();
+
+    const reload = page.getByRole("button", { name: "Reload samples" });
+    await expect(reload).toBeVisible();
+    await reload.click();
+    await expect(reload).toBeEnabled({ timeout: 30_000 });
+
+    // The refusal, verbatim, is what this case exists to catch. The error
+    // banner is also the only thing in the panel carrying a Dismiss button,
+    // so its absence covers any other failure the reseed could have hit.
+    await expect(
+      page.getByText("No sandbox credentials: add a sandbox in Settings."),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+
+    // Reloading samples is not a mode change: still offline, still "mock".
+    await expect(
+      page.getByRole("button", { name: /Sample data/ }),
+    ).toBeVisible();
+    expect(state().dataSource).toBe("mock");
+    expect(storedProfiles()).toEqual([]);
+
+    // And the rows are really there: a reseed that quietly wrote nothing
+    // would leave the dashboard empty, which is the other half of the claim
+    // the button's label makes.
+    await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
+    await expect(
+      page.getByText(SAMPLE_TRANSACTIONS.completed).first(),
+    ).toBeVisible();
+  });
+
   test("the gate does not fire again once offline has been chosen", async ({
     page,
   }) => {
@@ -296,6 +352,62 @@ test.describe("First-run onboarding", () => {
 
     await page.getByRole("link", { name: "Go to dashboard" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
+  test("a secret rotated at PayPal stops the profile looking verified", async ({
+    page,
+    request,
+  }) => {
+    // The profile saved above is verified: PayPal issued a token for it, so
+    // `recordCredentialTest` wrote lastTestOk true with a timestamp.
+    await page.goto("/dashboard/settings");
+    await expect(page.getByTestId("verified-card")).toContainText("Yes");
+    await expect(page.locator("aside").getByText("sandbox ✓")).toBeVisible();
+
+    // Now the pair is revoked or rotated at PayPal. Nothing about Studio's
+    // stored copy changes — the next exchange just 401s.
+    await fakeMode(request, "BAD_CREDENTIALS");
+
+    await page
+      .getByTestId("test-credentials")
+      .getByRole("button", { name: "Test credentials" })
+      .click();
+
+    // The verification indicator has to be able to go DOWN. It used to be
+    // written only by the insert inside saveCredentialProfile, so a profile
+    // whose secret had stopped working kept a green "Verified: yes <date>"
+    // while every real call 401'd — and the "Failed" branch here was
+    // unreachable, because nothing ever wrote a timestamp together with
+    // lastTestOk false.
+    await expect(page.getByTestId("verified-card")).toContainText("Failed", {
+      timeout: 30_000,
+    });
+
+    // The card, the profile row and the sidebar badge read the same two
+    // fields, so they must agree — a green rail beside a red card is the
+    // version of this bug a developer would trust the wrong half of.
+    await expect(
+      page
+        .getByTestId("credential-profiles")
+        .locator("[data-profile-id]")
+        .filter({ hasText: "Marketplace sandbox" }),
+    ).toContainText("failed");
+    await expect(page.locator("aside").getByText("sandbox ?")).toBeVisible();
+    await expect(page.locator("aside").getByText("sandbox ✓")).toHaveCount(0);
+
+    // The app id is still on the row: a refused exchange carries no app_id,
+    // and forgetting it would drop the one identity that says WHICH PayPal
+    // app just stopped authenticating.
+    await expect(
+      page
+        .getByTestId("credential-profiles")
+        .locator("[data-profile-id]")
+        .filter({ hasText: "Marketplace sandbox" }),
+    ).toContainText("APP-FAKE80W287665Y");
+
+    // Put the fake back, so the delete case below is not left reasoning
+    // about a server that refuses every exchange.
+    await fakeMode(request, "SUCCESS");
   });
 
   test("deleting the last profile does not re-open the wizard", async ({

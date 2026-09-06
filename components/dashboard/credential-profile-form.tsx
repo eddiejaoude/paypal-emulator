@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * The ONE add-a-sandbox form. The first-run wizard, the header's "+" and the
- * Settings profile card all render this component — three copies of a form
- * that persists secrets is three chances for one of them to drift into
- * skipping a check the other two make.
+ * The ONE add-a-sandbox form. The first-run wizard and the Settings profile
+ * card both render this component — and the header "+" Phase 4 adds will
+ * render the same one. Two copies of a form that persists secrets is two
+ * chances for one of them to drift into skipping a check the other makes.
  *
  * The shape hints (`credentialShapeHint`) fire as the developer types, before
  * anything is sent: credentials arrive by paste, and the two failures a paste

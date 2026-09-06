@@ -2,15 +2,14 @@ import { CredentialProfileForm } from "@/components/dashboard/credential-profile
 
 /**
  * Step 3: add the sandbox. The wizard's only step that changes anything, and
- * it changes it through the SAME component the header's "+" and Settings use —
- * the form validates, exchanges the credentials for a real sandbox token and
- * persists the profile itself, so this step owns nothing but the words above
- * it.
+ * it changes it through the SAME component Settings mounts — the form
+ * validates, exchanges the credentials for a real sandbox token and persists
+ * the profile itself, so this step owns nothing but the words above it.
  *
  * `activateAsDataSource` is set here and nowhere else: the very first sandbox
  * a developer adds is the one they want to be looking at, so saving it also
  * flips Studio out of "never chosen" and into sandbox. A profile added later
- * from the header only becomes active — by then the offline/sandbox choice is
+ * from Settings only becomes active — by then the offline/sandbox choice is
  * theirs to make explicitly.
  */
 

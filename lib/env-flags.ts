@@ -13,11 +13,12 @@
  * at all.
  *
  * PAYPAL_ENVIRONMENT is likewise no longer an input: offline is pinned by
- * STUDIO_OFFLINE=1 and the target is always the sandbox. The one place the
- * variable still matters is {@link liveIntentDeclared} — a process started
- * with `PAYPAL_ENVIRONMENT=live` must still be refused, because reading a
- * declared live intent as "sandbox" is how a developer ends up trusting a
- * gate that no longer exists.
+ * STUDIO_OFFLINE=1 and the target is always the sandbox. The variable is only
+ * still READ in the refusal below — a process started with
+ * `PAYPAL_ENVIRONMENT=live` must still be refused, because reading a declared
+ * live intent as "sandbox" is how a developer ends up trusting a gate that no
+ * longer exists, and any other value is warned about once so "offline" in a
+ * pre-Phase-2 `.env.local` cannot be ignored in silence.
  *
  * Deliberately importless (only node built-ins): lib/db.ts imports
  * state-store to decide which file to open and lib/env.ts imports state-store
@@ -120,6 +121,11 @@ export function liveIntentDeclared(): string | null {
   return null;
 }
 
+// Warned once per process, not per call: assertNoLiveIntent runs at boot, but
+// nothing stops a second caller, and a line repeated on every request reads
+// as a fault rather than as a note about configuration.
+let warnedIgnoredEnvironment = false;
+
 /**
  * Refuse the boot when the environment declares live intent. Wired into the
  * root instrumentation.ts `register()`, which Next runs at startup in
@@ -127,10 +133,30 @@ export function liveIntentDeclared(): string | null {
  * app code serves that request (see instrumentation.ts for the trace). The
  * refusal has to fail the process, because a warning on a variable nobody
  * reads any more is indistinguishable from being ignored.
+ *
+ * A NON-live PAYPAL_ENVIRONMENT only warns, and this is the one place that
+ * can: it is the last reader of the variable, and boot is the only moment the
+ * operator is looking. `PAYPAL_ENVIRONMENT=offline` used to resolve offline
+ * even with a credential pair present; on this branch the pair is imported as
+ * a profile, the pin is `STUDIO_OFFLINE=1` alone, and so the first dashboard
+ * load runs a real token exchange — the opposite of what the operator wrote
+ * down. Silently ignoring a variable that used to choose the target is not a
+ * thing a tool gets to do quietly.
  */
 export function assertNoLiveIntent(): void {
   const declared = liveIntentDeclared();
-  if (!declared) return;
+  if (!declared) {
+    const environment = (process.env.PAYPAL_ENVIRONMENT ?? "").trim();
+    if (environment && !warnedIgnoredEnvironment) {
+      warnedIgnoredEnvironment = true;
+      console.warn(
+        `[studio] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
+          "Studio runs against the PayPal sandbox or fully offline. Pin " +
+          "offline with STUDIO_OFFLINE=1 instead.",
+      );
+    }
+    return;
+  }
   throw new Error(
     `Refusing to start: ${declared} is set. ${LIVE_REFUSAL_MESSAGE}`,
   );

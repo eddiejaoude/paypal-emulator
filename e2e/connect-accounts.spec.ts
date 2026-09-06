@@ -119,17 +119,20 @@ test.describe("Sandbox Accounts page", () => {
     // This server has no stored profile, so the page has to say Studio cannot
     // act as the sandbox app the accounts belong to — and where to fix that.
     // "No sandbox credentials" was the pre-profile wording; the notice now
-    // points at the header "+", because that is where a sandbox is added and
-    // there is no .env.local pair to reach for any more.
+    // points at Settings, because that is where a sandbox is added and there
+    // is no .env.local pair to reach for any more. It reads "in Settings"
+    // rather than naming the header "+" that Phase 4 adds: pointing a
+    // zero-profile developer at a control that does not ship yet is worse
+    // than pointing them one click further away.
     //
     // The nudge is matched with the sentence that precedes it, not on its
-    // own: the layout's data-source strip carries the identical "+ in the
-    // header" wording on this server, so the shorter pattern resolved to two
-    // elements and failed strict mode.
+    // own: the layout's data-source strip carries the identical "add a
+    // sandbox in Settings" wording on this server, so the shorter pattern
+    // resolved to two elements and failed strict mode.
     await expect(page.getByText("No sandbox yet")).toBeVisible();
     await expect(
       page.getByText(
-        /Sandbox accounts belong to a sandbox app\. Add a sandbox with \+ in the header/,
+        /Sandbox accounts belong to a sandbox app\. Add a sandbox in Settings/,
       ),
     ).toBeVisible();
   });

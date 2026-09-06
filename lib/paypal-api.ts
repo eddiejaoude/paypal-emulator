@@ -24,6 +24,7 @@ import {
   NO_SANDBOX_CREDENTIALS_MESSAGE,
   resolveCredentials,
 } from "@/lib/credential-profiles";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -102,8 +103,8 @@ export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
  * (lib/credential-profiles.ts). The cache key carries the client id and a
  * hash of the secret, so a profile switch invalidates it for free.
  *
- * With no stored profile at all this REFUSES, naming the button that fixes
- * it. It must not quietly fall through to the emulator pair — that would
+ * With no stored profile at all this REFUSES, naming where that is fixed. It
+ * must not quietly fall through to the emulator pair — that would
  * authenticate a sandbox call as the offline placeholder and report PayPal's
  * 401 as the problem — and it must not send the empty pair the old
  * `.env.local` fallback produced, which turned "you have not added a sandbox
@@ -145,13 +146,15 @@ export async function getPayPalToken(): Promise<string> {
     // 401 here is almost always bad credentials, not a transient failure —
     // translate it instead of surfacing PayPal's raw invalid_client JSON.
     // It names the PROFILE, not `.env.local`: the variables are gone, and a
-    // 401 on a stored pair is fixed by re-adding the sandbox in the header,
-    // not by editing a file and restarting.
+    // 401 on a stored pair is fixed by re-adding the sandbox, not by editing
+    // a file and restarting. Where that is done comes from the one constant
+    // (lib/setup-credentials) so this sentence cannot outlive the control it
+    // points at.
     if (err instanceof PayPalApiError && err.status === 401) {
       throw new Error(
         `PayPal refused the credentials in "${active?.label ?? "the offline emulator"}" (401). ` +
           "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
-          "not the Live tab. Add the sandbox again with + in the header. " +
+          `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}. ` +
           `PayPal response: ${err.rawBody()}`,
       );
     }

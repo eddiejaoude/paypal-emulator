@@ -29,6 +29,7 @@ import {
   addCredentialProfile,
   deleteCredentialProfile,
   NO_SANDBOX_CREDENTIALS_MESSAGE,
+  recordCredentialTest,
   resolveCredentials,
   SANDBOX_ONLY_REFUSAL_MESSAGE,
   setActiveCredentialProfile,
@@ -221,6 +222,23 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     target: offline ? "emulator" : mode,
   });
 
+  const appId =
+    typeof exchange.data?.app_id === "string" ? exchange.data.app_id : null;
+
+  // Write what the exchange just proved onto the profile it authenticated as,
+  // in BOTH directions. This is what the sidebar badge, the "Verified" line
+  // on the Settings card and the import's own "run Test credentials" advice
+  // read: without it a legacy-imported pair stayed `sandbox ?` forever, and a
+  // secret rotated at PayPal stayed green. The emulator pair is skipped — it
+  // is not a stored profile and has nothing to record against.
+  if (!offline && credentials) {
+    await recordCredentialTest(credentials.profileId, {
+      ok: exchange.error === null,
+      appId,
+      testedAt: nowIso(),
+    });
+  }
+
   // The explainer's first entry is the most specific match — `invalid_client`
   // for a rejected exchange, which is where credentials from the wrong
   // environment are named.
@@ -234,9 +252,7 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     profile,
     mode,
     status: exchange.status,
-    ...(typeof exchange.data?.app_id === "string" && {
-      appId: exchange.data.app_id,
-    }),
+    ...(appId && { appId }),
     ...(exchange.error === null && {
       scopeCount: scope.split(/\s+/).filter(Boolean).length,
     }),
@@ -332,11 +348,19 @@ export async function saveCredentialProfile(input: {
     secret,
     notes: input.notes,
     accountEmail: input.accountEmail,
-    appId,
-    lastTestedAt: nowIso(),
-    lastTestOk: true,
   });
   if ("error" in outcome) return fail(outcome.error);
+
+  // The exchange above IS this profile's first verification, recorded through
+  // the same single writer the "Test credentials" button uses. Writing those
+  // fields as part of the insert made this a second writer, and the two
+  // disagreed: a profile saved here looked permanently verified while a test
+  // run later could not change it.
+  await recordCredentialTest(outcome.id, {
+    ok: true,
+    appId,
+    testedAt: nowIso(),
+  });
 
   // A newly added app is the one the developer wants to be, so it becomes
   // active either way. The cached token belongs to whoever came before.

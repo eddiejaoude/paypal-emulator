@@ -13,6 +13,7 @@ import {
   type NavKey,
 } from "@/components/layout/nav-items";
 import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
   IconAccounts,
   IconActivity,
@@ -154,7 +155,7 @@ const CREDENTIAL_BADGE_CLASS: Record<CredentialState, string> = {
 
 function credentialTitle(state: CredentialState, label: string | null): string {
   if (state === "none") {
-    return "No sandbox stored. Studio runs offline against the built-in emulator; add a sandbox with + in the header.";
+    return `No sandbox stored. Studio runs offline against the built-in emulator; add a sandbox ${ADD_SANDBOX_HINT}.`;
   }
   const named = label ? `"${label}"` : "the active sandbox";
   return state === "verified"

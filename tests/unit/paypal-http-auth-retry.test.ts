@@ -40,7 +40,7 @@ vi.mock("@/lib/env", () => ({
 // stubbed at its one entry point.
 vi.mock("@/lib/credential-profiles", () => ({
   NO_SANDBOX_CREDENTIALS_MESSAGE:
-    "No sandbox credentials: add a sandbox with + in the header.",
+    "No sandbox credentials: add a sandbox in Settings.",
   resolveCredentials: async () => ({
     profileId: "auth-retry",
     label: "Auth retry",

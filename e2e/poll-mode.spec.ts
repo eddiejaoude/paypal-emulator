@@ -78,7 +78,7 @@ test.describe("Webhook relay mode menu", () => {
     // Same sentence as every other sandbox-only refusal
     // (NO_SANDBOX_CREDENTIALS_MESSAGE), so the fix is stated once.
     await expect(
-      page.getByText(/No sandbox credentials: add a sandbox with \+ in the/),
+      page.getByText("No sandbox credentials: add a sandbox in Settings."),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Dismiss" }).click();

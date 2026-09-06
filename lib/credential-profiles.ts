@@ -38,21 +38,26 @@ import {
   CREDENTIAL_PROFILES_KEY,
   type CredentialProfile,
   readCredentialProfiles,
+  readCredentialProfilesForWrite,
   setConfig,
+  UNREADABLE_PROFILE_LIST_MESSAGE,
 } from "@/lib/state-store";
-import { MAX_PROFILE_LABEL } from "@/lib/setup-credentials";
+import { ADD_SANDBOX_HINT, MAX_PROFILE_LABEL } from "@/lib/setup-credentials";
 import { nowIso } from "@/lib/now";
 
 export type { CredentialProfile };
 
+// ADD_SANDBOX_HINT is defined in lib/setup-credentials.ts, not here: half the
+// sentences that name the place are Client Components, and they cannot import
+// past this module's "server-only" fence. One definition, both sides.
+
 /**
  * What every caller says when there is nothing to authenticate as. One
  * constant because the token fetch, the sync actions and the MCP mode switch
- * all have to say the same thing — "+ in the header" is a specific place, and
- * three paraphrases of it would send the developer looking in three.
+ * all have to say the same thing — the hint names a specific place, and three
+ * paraphrases of it would send the developer looking in three.
  */
-export const NO_SANDBOX_CREDENTIALS_MESSAGE =
-  "No sandbox credentials: add a sandbox with + in the header.";
+export const NO_SANDBOX_CREDENTIALS_MESSAGE = `No sandbox credentials: add a sandbox ${ADD_SANDBOX_HINT}.`;
 
 /**
  * What PayPal refusing the pair means, said in full. Live credentials are the
@@ -70,9 +75,11 @@ export interface CredentialProfileSummary {
   maskedClientId: string;
   active: boolean;
   createdAt: string;
-  /** PayPal's `app_id` from the exchange that authorised the save. */
+  /** PayPal's `app_id`, from the last exchange that reported one. */
   appId: string | null;
+  /** When the pair was last exchanged for a token, pass or fail. */
   lastTestedAt: string | null;
+  /** Whether that last exchange succeeded. */
   lastTestOk: boolean;
   notes: string | null;
   accountEmail: string | null;
@@ -101,7 +108,7 @@ export function maskClientId(clientId: string): string {
  * A stable, readable id for a new profile: the label, slugged, with a short
  * suffix so two profiles called "Marketplace" never collide.
  */
-function profileId(label: string, taken: ReadonlySet<string>): string {
+function nextProfileId(label: string, taken: ReadonlySet<string>): string {
   const base =
     label
       .toLowerCase()
@@ -141,7 +148,7 @@ export async function getActiveProfileId(): Promise<string | null> {
  * The credentials every PayPal call should use, or null when there are no
  * profiles. There is no environment fallback to return instead: the caller
  * (getPayPalToken) refuses with {@link NO_SANDBOX_CREDENTIALS_MESSAGE}, which
- * names the button that fixes it. Returning an empty pair instead — which is
+ * names where that is fixed. Returning an empty pair instead — which is
  * what the `.env.local` fallback did once the env was unset — sent an empty
  * Basic header to PayPal and turned a missing credential into an
  * indistinguishable 401.
@@ -184,14 +191,17 @@ function optionalText(value: string | null | undefined): string | null {
 }
 
 /**
- * Add a profile. Returns its id, or a message naming what was wrong — the
- * caller is a Server Action and turns either into an ActionResult.
+ * Add a profile, UNVERIFIED. Returns its id, or a message naming what was
+ * wrong — the caller is a Server Action and turns either into an
+ * ActionResult.
  *
- * `appId` / `lastTestedAt` / `lastTestOk` are passed in rather than measured
- * here: the caller has just exchanged this exact pair for a token against the
- * sandbox, and that exchange is the proof the profile is worth storing. This
- * function does not repeat it — the legacy import has no exchange to report
- * and must still be able to store a profile.
+ * Nothing here records `appId` / `lastTestedAt` / `lastTestOk`, and this
+ * function performs no exchange either: the legacy import has none to report
+ * (lib/legacy-credential-import.ts), and `saveCredentialProfile` has just
+ * run one, so it reports the result through {@link recordCredentialTest} —
+ * the one writer of those three fields. Passing them in here made
+ * `saveCredentialProfile` a second writer, which is how the badge came to
+ * mean "when the profile was saved" rather than "when it last worked".
  */
 export async function addCredentialProfile(input: {
   label: string;
@@ -199,9 +209,6 @@ export async function addCredentialProfile(input: {
   secret: string;
   notes?: string | null;
   accountEmail?: string | null;
-  appId?: string | null;
-  lastTestedAt?: string | null;
-  lastTestOk?: boolean;
 }): Promise<{ id: string } | { error: string }> {
   const label = input.label.trim().slice(0, MAX_PROFILE_LABEL);
   const clientId = input.clientId.trim();
@@ -211,17 +218,25 @@ export async function addCredentialProfile(input: {
     return { error: "Both a client ID and a secret are required." };
   }
 
-  const profiles = readCredentialProfiles();
-  const id = profileId(label, new Set(profiles.map((p) => p.id)));
+  let profiles: CredentialProfile[];
+  try {
+    profiles = readCredentialProfilesForWrite();
+  } catch {
+    // Unreadable stored text: appending to "no profiles" would serialise the
+    // new pair over the old ones and delete them. The form has somewhere to
+    // put a sentence, so it gets one instead.
+    return { error: UNREADABLE_PROFILE_LIST_MESSAGE };
+  }
+  const id = nextProfileId(label, new Set(profiles.map((p) => p.id)));
   profiles.push({
     id,
     label,
     clientId,
     secret,
     createdAt: nowIso(),
-    appId: optionalText(input.appId),
-    lastTestedAt: optionalText(input.lastTestedAt),
-    lastTestOk: input.lastTestOk === true,
+    appId: null,
+    lastTestedAt: null,
+    lastTestOk: false,
     notes: optionalText(input.notes),
     accountEmail: optionalText(input.accountEmail),
   });
@@ -230,17 +245,66 @@ export async function addCredentialProfile(input: {
 }
 
 /**
+ * Record the outcome of a token exchange against a stored profile.
+ *
+ * The ONE writer of `lastTestedAt` / `lastTestOk` / `appId`. Both the
+ * save-time proof and the Settings card's "Test credentials" button come
+ * through here, which is what makes those fields mean what the UI says they
+ * mean. Written only at save time, they could not change: a profile imported
+ * from `.env.local` stayed `sandbox ?` and "Verified: Never" however many
+ * green tests it passed (and the import's own comment tells the developer to
+ * run one), while a secret rotated at PayPal kept its green "Verified: yes"
+ * as every call 401'd.
+ *
+ * A FAILURE is recorded too, timestamp and all: `lastTestedAt` set with
+ * `lastTestOk: false` is the pair the Settings card renders as "Failed", and
+ * recording only successes left that branch unreachable.
+ *
+ * `appId: null` leaves a stored app id alone. A refused exchange returns no
+ * `app_id`, and forgetting which PayPal app the pair belongs to is not part
+ * of the news that it stopped working.
+ *
+ * An id that names nothing is a no-op: the profile can be deleted between the
+ * exchange and the write.
+ */
+export async function recordCredentialTest(
+  profileId: string,
+  outcome: { ok: boolean; appId: string | null; testedAt: string },
+): Promise<void> {
+  const profiles = readCredentialProfilesForWrite();
+  const index = profiles.findIndex((p) => p.id === profileId);
+  const profile = profiles[index];
+  if (!profile) return;
+  // Replaced, not mutated in place: the ARRAY is this caller's copy, but the
+  // entries are the ones lib/state-store's parse cache is holding, and
+  // editing one would publish an uncommitted value to every reader.
+  profiles[index] = {
+    ...profile,
+    lastTestOk: outcome.ok,
+    lastTestedAt: outcome.testedAt,
+    appId: optionalText(outcome.appId) ?? profile.appId,
+  };
+  await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(profiles));
+}
+
+/**
  * Delete a profile. Deleting the ACTIVE one clears the selection, which
  * `activeProfileIdSync` reads as "the first remaining profile" — or as "none"
  * when that was the last one. The data source is deliberately left alone by
  * the caller; see removeCredentialProfile in app/actions/credentials.ts.
+ *
+ * "Was it active?" is asked BEFORE the list is written. Asked after, the
+ * answer could never be yes — `activeProfileIdSync` only ever returns an id
+ * that is still in the stored list — so the selection was left dangling on
+ * disk and this comment described something the code did not do.
  */
 export async function deleteCredentialProfile(id: string): Promise<void> {
-  const profiles = readCredentialProfiles();
+  const profiles = readCredentialProfilesForWrite();
   const remaining = profiles.filter((p) => p.id !== id);
   if (remaining.length === profiles.length) return;
+  const wasActive = activeProfileIdSync() === id;
   await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(remaining));
-  if (activeProfileIdSync() === id) await setConfig(ACTIVE_PROFILE_KEY, "");
+  if (wasActive) await setConfig(ACTIVE_PROFILE_KEY, "");
 }
 
 /**
@@ -248,7 +312,7 @@ export async function deleteCredentialProfile(id: string): Promise<void> {
  * caller reports that rather than silently selecting something else.
  */
 export async function setActiveCredentialProfile(id: string): Promise<boolean> {
-  if (!readCredentialProfiles().some((p) => p.id === id)) return false;
+  if (!readCredentialProfilesForWrite().some((p) => p.id === id)) return false;
   await setConfig(ACTIVE_PROFILE_KEY, id);
   return true;
 }

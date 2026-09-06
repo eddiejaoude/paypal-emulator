@@ -41,6 +41,7 @@ const {
   addCredentialProfile,
   deleteCredentialProfile,
   listProfileSummaries,
+  recordCredentialTest,
   resolveCredentials,
 } = await import("@/lib/credential-profiles");
 const { pinnedOfflineByEnv } = await import("@/lib/env-flags");
@@ -84,11 +85,19 @@ describe("adding", () => {
       secret: "EPrivateSecret000000000000000000000000001234",
       notes: "  the one with subscriptions  ",
       accountEmail: "",
-      appId: "APP-80W284485P519543T",
-      lastTestedAt: "2026-09-06T00:00:00.000Z",
-      lastTestOk: true,
     });
     expect(added).toEqual({ id: "marketplace" });
+
+    // The verification fields are NOT part of the insert: `addCredentialProfile`
+    // always creates a profile unverified, and `recordCredentialTest` is the
+    // one writer of those three. They used to be passed in here, which made
+    // the insert a second writer — and that is how the badge came to mean
+    // "when the profile was saved" instead of "when it last worked".
+    await recordCredentialTest("marketplace", {
+      ok: true,
+      appId: "APP-80W284485P519543T",
+      testedAt: "2026-09-06T00:00:00.000Z",
+    });
 
     const resolved = await resolveCredentials();
     expect(resolved?.profileId).toBe("marketplace");
