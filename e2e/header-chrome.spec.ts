@@ -126,11 +126,15 @@ test.describe("Header chrome", () => {
     //
     // The closing tag is part of the assertion, and has to be. A bare
     // "Sample data" was chip-specific while the chip said "Mock data", but
-    // the offline strip below the header says "Sample data is loaded…"
-    // (app/dashboard/layout.tsx:85) and the RSC payload repeats it: measured
-    // on this build, /dashboard holds the phrase 3 times, and 2 of them
-    // survive redacting the chip. So the bare substring passes with the chip
-    // gone, which is the one thing this test exists to catch (#186).
+    // two other places on this page say it too: the offline strip below the
+    // header ("Sample data is loaded…", app/dashboard/layout.tsx:85) and,
+    // once a seed load has been recorded, the Overview's scope line
+    // ("Revenue & payments: Sample data · loaded just now") — each once in
+    // the DOM and again in the RSC payload. So the count is state-dependent:
+    // measured 3 occurrences on a cold data dir and 5 on a warm one, and
+    // exactly 1 of them is ever the chip. The bare substring therefore
+    // passes with the chip gone, which is the one thing this test exists to
+    // catch (#186).
     const res = await page.goto("/dashboard");
     const html = (await res?.text()) ?? "";
     expect(html).toContain("Sample data</button>");
