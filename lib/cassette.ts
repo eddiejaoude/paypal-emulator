@@ -239,6 +239,20 @@ export function cassetteFileName(now: Date = new Date()): string {
 export const MAX_SESSIONS_PER_INSTANT = 1000;
 
 /**
+ * A name is only usable if this module can read it back: `listCassettes`
+ * filters the directory through `isCassetteFileName`, and the store refuses a
+ * session name that fails it. A suffix that broke the shape would make a
+ * recording invisible, so the shape is checked where the name is minted rather
+ * than left for a caller to discover.
+ */
+function accepted(name: string): string {
+  if (!isCassetteFileName(name)) {
+    throw new Error(`Not a cassette name this module can read back: ${name}`);
+  }
+  return name;
+}
+
+/**
  * A name for this session that nothing has claimed yet. The millisecond alone
  * is not unique: toggling record off and on inside one tick mints one name
  * twice, and the second session then appends to the first session's file
@@ -259,11 +273,11 @@ export function freeCassetteFileName(
   now: Date = new Date(),
 ): string {
   const first = cassetteFileName(now);
-  if (!taken(first)) return first;
+  if (!taken(first)) return accepted(first);
   const stem = first.slice(0, -".json".length);
   for (let n = 1; n < MAX_SESSIONS_PER_INSTANT; n += 1) {
     const candidate = `${stem}_${String(n).padStart(3, "0")}.json`;
-    if (!taken(candidate)) return candidate;
+    if (!taken(candidate)) return accepted(candidate);
   }
   throw new Error(
     `No free cassette name for ${stem}: ${MAX_SESSIONS_PER_INSTANT} are taken`,

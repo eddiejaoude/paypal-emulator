@@ -352,15 +352,15 @@ export async function recordExchange(input: {
   /** Which account the session is recorded against: sandbox | live. */
   environment: string;
 }): Promise<RecordOutcome> {
-  const name = await currentSession();
-  if (!name || !isCassetteFileName(name)) {
-    // Record mode with no usable session — the config was cleared or edited by
-    // hand. Open one rather than dropping the exchange, and open a FRESH
-    // cassette: neither whatever file this millisecond's name lands on, nor a
-    // path the module would never write ("../state.json" is not a cassette).
-    await openSession();
-    return recordExchange(input);
-  }
+  // Record mode with an unusable session — the config was cleared or edited by
+  // hand — opens a FRESH cassette rather than dropping the exchange: neither
+  // whatever file this millisecond's name lands on, nor a path the module would
+  // never write ("../state.json" is not a cassette). Resolved in one step, not
+  // by calling back into this function: openSession is the only other source
+  // of names, and two functions each deferring to the other is a loop, not a
+  // recovery.
+  const open = await currentSession();
+  const name = open && isCassetteFileName(open) ? open : await openSession();
   if (
     input.responseBytes.byteLength > MAX_CASSETTE_BODY_BYTES ||
     input.exchange.requestBytes.byteLength > MAX_CASSETTE_BODY_BYTES
