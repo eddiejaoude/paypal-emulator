@@ -28,8 +28,20 @@ import type { Page } from "@playwright/test";
  */
 
 // `colorScheme` and `reducedMotion` are pinned on the project itself
-// (playwright.config.ts): they are what makes the render deterministic, so
-// they belong beside the frozen clock rather than in one spec file.
+// (playwright.config.ts) rather than in this file, beside the frozen clock,
+// at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion` under
+// `use.contextOptions`, which is the only place @playwright/test 1.62 reads
+// it from. Neither is what holds these six shots still: `toHaveScreenshot`
+// defaults to `animations: "disabled"`, so the matcher has already dealt
+// with every CSS animation in frame before it compares a byte. Measured —
+// these baselines were taken under the flat spelling, i.e. with the
+// preference never applied, and they are byte-identical with it applied.
+//
+// "Dealt with" is not "left alone", and that is why the preference matters:
+// the matcher FINISHES finite animations, which fires their `animationend`,
+// which is what drives the landing diagram's mode cycle. See the config for
+// the measurement. The first test below is what stops the option being
+// re-tidied away (#216).
 
 /** Where Playwright looks for this file's baselines. */
 const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
@@ -86,7 +98,57 @@ async function settled(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/** Whether this page's context asked the CSS engine for reduced motion. */
+function prefersReducedMotion(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+}
+
 test.describe("Visual regression", () => {
+  // The one project option no screenshot can vouch for: whether the context
+  // actually asked for reduced motion. It is a browser CONTEXT option, so in
+  // @playwright/test 1.62 it lives under `use.contextOptions`. Spelled
+  // directly under `use` it is dropped on the floor, and the `satisfies
+  // PlaywrightTestProject["use"]` now on that literal is what makes the
+  // wrong spelling a compile error rather than a silent no-op. This test
+  // covers what the type cannot: whether Playwright DELIVERED the option to
+  // the context. Nothing else in this file can see it — the six shots look
+  // identical either way, which is exactly why the config was wrong for so
+  // long (#216).
+  test("the project runs with prefers-reduced-motion: reduce", async ({
+    page,
+    browser,
+  }) => {
+    // The controls run FIRST, and the order is the point: once both have
+    // held, a failure on the project's own page can only mean `use` did not
+    // carry the option — not that the query is broken, not that this
+    // Chromium build ignores the preference.
+    //
+    // Each control passes `reducedMotion` EXPLICITLY, and that is not
+    // incidental. Measured: a context that OMITS the key inherits this
+    // project's `reduce` and answers true, so `browser.newContext()` is not
+    // the clean slate it looks like — only a key that is actually present
+    // overrides. Spelling "no-preference" out keeps the negative case a real
+    // negative instead of a lucky one.
+    for (const [reducedMotion, expected] of [
+      ["no-preference", false],
+      ["reduce", true],
+    ] as const) {
+      const control = await browser.newContext({ reducedMotion });
+      try {
+        expect(await prefersReducedMotion(await control.newPage())).toBe(
+          expected,
+        );
+      } finally {
+        await control.close();
+      }
+    }
+
+    await page.goto("/");
+    expect(await prefersReducedMotion(page)).toBe(true);
+  });
+
   test("the landing page", async ({ page }) => {
     await page.goto("/");
     await expect(

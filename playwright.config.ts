@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestProject } from "@playwright/test";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
   BASE_PORT,
@@ -275,13 +276,64 @@ const surfaceProjects = [
     testMatch: /visual\.spec\.ts/,
     use: {
       ...devices["Desktop Chrome"],
-      // Everything that decides how the page RENDERS is pinned here, next to
-      // the frozen clock that decides what it renders: the app is dark-only,
-      // and reduced motion lands every transition (the toast slide, the
-      // drawer) in its final position instead of mid-animation.
+      // How the page RENDERS is pinned here, next to the frozen clock that
+      // decides what it renders. Neither key is what keeps the six baselines
+      // steady: `toHaveScreenshot` passes `animations: "disabled"` by default
+      // (there is no `expect` block in this config to change it). Measured:
+      // flipping `colorScheme` to "light" and turning reduced motion off both
+      // move ZERO pixels across all six (#216).
+      //
+      // `colorScheme` is a statement of intent that begins to matter the day
+      // the app grows a light theme — today the app forces dark in CSS
+      // rather than following the media query.
+      //
+      // `reducedMotion` is load-bearing for a reason that inverts the
+      // obvious one, so do not shorten this. `animations: "disabled"` does
+      // not leave a finite animation alone; it CALLS `finish()` on it
+      // (playwright-core coreBundle.js: finite endTime -> `animation
+      // .finish()`, infinite -> `cancel()`). The landing diagram's mode
+      // cycle advances on that animation's END event —
+      // `onAnimationEnd={() => setMode(NEXT_MODE[mode])}` at
+      // components/landing/flow-diagram-inner.tsx:442, on a span carrying the
+      // finite `--animate-tab-progress: tab-progress 9s linear forwards`. So
+      // taking a screenshot FIRES the event and advances the mode: measured,
+      // one advance per screenshot with the preference absent ("Offline · no
+      // credentials" -> "Sandbox · tunnel"), zero with it applied, because
+      // under reduce flow-diagram-inner.tsx:404 never starts the cycle and
+      // the span is never rendered. The matcher is what makes this option
+      // MORE necessary, not less.
+      //
+      // The option's other two consumers: components/ui/toast.tsx:338, which
+      // behaves as intended, and the `animate-ping`/`pulse`/`spin` half of
+      // app/globals.css:38-48. The ReactFlow half of that same block does
+      // NOT work — four `dashdraw` animations are still `running` with
+      // matchMedia true (measured, #252) — so do not cite that block as
+      // proof the preference is honoured everywhere.
+      //
+      // The two keys sit at different depths because Playwright puts them
+      // there. `colorScheme` is a test option in its own right;
+      // `reducedMotion` is only a browser-context option, so in
+      // @playwright/test 1.62 the sole shape `use` accepts is
+      // `contextOptions.reducedMotion` — the form e2e/mcp.spec.ts and
+      // e2e/payment-actions.spec.ts already use.
+      //
+      // `satisfies` is load-bearing, not decoration. Without it this literal
+      // is never compared against the project `use` type at all: the
+      // `projects` array below spreads these entries in alongside
+      // `dedicatedProjects`, and the element union is subtype-reduced to the
+      // dedicated shape, so even `colorScheme: "purple"` type-checks clean
+      // (measured). With it, tidying `reducedMotion` up one level is a
+      // TS2353 at this line instead of a silent no-op. It is
+      // `PlaywrightTestProject["use"]` and NOT `Partial<
+      // PlaywrightTestOptions>` on purpose: the latter rejects worker
+      // options that belong here perfectly well — `trace: "on"` is a TS2353
+      // under it (measured) — which would be a guard giving a confidently
+      // wrong answer. The runtime assertion in e2e/visual.spec.ts stays
+      // either way, because no type can tell you whether Playwright
+      // actually DELIVERED the option to the context (#216).
       colorScheme: "dark" as const,
-      reducedMotion: "reduce" as const,
-    },
+      contextOptions: { reducedMotion: "reduce" as const },
+    } satisfies PlaywrightTestProject["use"],
   },
   {
     name: "a11y",
