@@ -51,7 +51,11 @@ Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI` —
 so a stray `test.only` would let the e2e step pass on a handful of tests and
 an `it.only` would let the unit step pass on one, with a coverage "regression"
 at the last step as the only symptom. `--list` loads the config and every
-spec without starting a server, so that guard costs under a second. CI's
+spec without starting a server, so that guard costs under a second. Both
+halves are enforced by the runners rather than by a pattern over the test
+files, and the seeded `it.only` that walked through the pattern is the
+standing example under
+[Seeded faults](#seeded-faults-attack-your-guards). CI's
 `flaky-report` step is deliberately absent in the other direction: with
 `retries: 0` off CI a flake fails the push outright, and there is no fresh
 `playwright-report/results.json` for the report to read.
@@ -222,6 +226,90 @@ never that it stays shut. So for each gate — `lib/emulator/signature.ts`,
 `lib/request-origin.ts`, `proxy.ts`, `lib/webhook-policy.ts` — there is a
 tampered body, a wrong key, a replayed transmission id and a missing header.
 New gate, same rule: the refusal is the test that matters.
+
+### Seeded faults: attack your guards
+
+The guards this repo leans on were each verified by breaking the thing they
+guard, watching them go red, then restoring — the `check:docs` rules, the
+coverage gate, the clean-tree reporter, the pre-push matrix, the emulator's
+vocabulary guards. Do the same for yours, and put the transcript in the PR.
+Across two recent batches eleven defects were found and **not one surfaced
+from a suite going red on its own**: a coverage key that named no file, a
+patch gate that skipped in silence, two server filters that failed open. A
+guard that has stopped checking is precisely the thing a green suite cannot
+report. The worked example is #225 (closing #170): its author seeded an
+`it.only` to prove the pre-push hook's first-draft `grep` guard, watched the
+guard report "no focused tests" while the suite below passed on 2315 of 2324
+tests, found the pattern ended in a `\b` this git's ERE does not implement,
+and moved the enforcement to the runners instead. That reasoning is the
+comment above step 5 of `.husky/pre-push`, which is where someone would
+otherwise simplify it back into a grep.
+
+The method has failure modes of its own, and they do not announce themselves,
+because a red test feels like proof.
+
+- **Seed the mistake a future reader would plausibly make.** Breaking the code
+  in a way nobody would break it proves the test _executes_; reproducing the
+  next reasonable edit proves it _guards_. Adding an Orders v2 row to
+  `FAMILY_ISSUES` in `lib/emulator/openapi/index.ts` — giving it the one
+  family whose vocabulary this repo has measured — is what filling in that
+  table looks like, and it turns fifteen tests red across
+  `tests/unit/emulator-money-path.test.ts` and
+  `tests/unit/emulator-openapi.test.ts`. Deleting a function is red too, and
+  worth almost nothing: the failure it models has no author.
+- **Check the seed failed for the reason you aimed at.** A seed meant to prove
+  hash-based tree comparison wrote its scratch file from a subdirectory, so it
+  created a _new_ file instead of rewriting the pre-seeded one. The run went
+  red on an `appeared` line — which the line-only code that PR was replacing
+  would have produced just as well. It demonstrated nothing, and looked like
+  success. The same discipline applies to the sentence you write about a
+  mechanism: measure it, or you will be correcting it for the third time in
+  review.
+- **Read the failure as evidence about the seed**, not as confirmation that
+  something went red. Ask what else could have produced exactly that output;
+  if the answer is "several things", it is not yet a proof. The corrected seed
+  above prints the same path in both `+` and `-` with different hashes, which
+  only an in-place rewrite of a pre-existing file can produce, so the artefact
+  tells a good seed from a bad one without anyone's account of what they ran.
+  That defence came out of review rather than from the author — and it was
+  already sitting in output the author had produced and not read as evidence,
+  which is the recoverable version of this mistake. A hang is failure output
+  too: a seed that took four minutes instead of going red was read as a
+  result rather than as flakiness, and what it exposed was a loop that never
+  yielded — every `await` in the cycle resolved synchronously, so the test's
+  timer starved and no stack ever formed to point at. So keep the output: a
+  run that failed and was piped to `tail` is a run nobody can attribute
+  afterwards.
+- **Include a control.** "Nothing changed" is indistinguishable from "the path
+  was never real". PR #236 proved a sandboxed `git init` no longer touches the
+  real checkout by measuring its git config unchanged in mtime and size **and**
+  showing the same call genuinely re-initialising a repo it was pointed at.
+  `tests/support/git-sandbox.ts` is where that isolation lives.
+- **Name the artefact that makes a green run evidence.** "It passed" and "it
+  checked" are different claims, and every one of those eleven defects was the
+  first sentence being read as the second. A credentialed contract step that
+  compared clean is a measurement — `driftEntries` compares the projection
+  exactly, so an undeclared difference fails — but a step also passes when the
+  emulator chain broke earlier and the comparison was skipped with a
+  `console.warn`. So cite one only with the thing that rules that out: a
+  printed diff for that step, or the offline runner
+  (`tests/unit/contract-emulator.test.ts`) green at the same commit — the rule
+  is written at the top of `tests/contract/support/scenarios.ts`.
+- **Pin expectations against the file as it exists on the base.** A test
+  carrying an assertion about another file's contents should be runnable
+  against the base's copy of that file, and run that way whenever `main` has
+  moved under your branch. While PR #236 was in review, `main` changed one
+  comment line in the hook and rewrote the `test:unit` script whose argv that
+  spec pins; aiming its existing override knobs at
+  `git show origin/main:.husky/pre-push` cost one command and verified the
+  merged shape before the merge existed. File ownership does not catch this
+  class, because nothing conflicts.
+- **Commit before you seed, and restore the bytes you replaced.**
+  `git checkout` and `git restore` cannot tell the patch you applied from the
+  work in progress underneath it. Two people lost uncommitted work to exactly
+  that in one session, and the second adopted the habit only after paying for
+  it. Where the code under test takes a path override, seed a copy under
+  `/tmp` and leave the tree alone.
 
 ## PayPal sandbox contract suite
 
