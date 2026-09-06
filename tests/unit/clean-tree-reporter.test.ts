@@ -22,7 +22,7 @@
  * the unit suite, and `git add -N` in a temp directory under an inherited
  * `GIT_DIR` writes the calling worktree's index (see tests/support/git-sandbox.ts).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
@@ -35,8 +35,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { FullResult } from "@playwright/test/reporter";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
-import { parseStatus } from "../../e2e/support/clean-tree-reporter";
+import CleanTreeReporter, {
+  parseStatus,
+} from "../../e2e/support/clean-tree-reporter";
 
 const CHILD_ENV = gitSandboxEnv();
 
@@ -290,5 +293,137 @@ describe("git(): no dead parameters", () => {
     const calls = [...source.matchAll(/\bgit\(\[[^\]]*\](.?)/g)];
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) expect(call[1]).toBe(")");
+  });
+});
+
+/**
+ * The reporter end to end, under a redirecting git environment.
+ *
+ * `git status` answers about whatever repository the environment points it at,
+ * and this reporter's entire output is that answer. Measured with `GIT_DIR` /
+ * `GIT_WORK_TREE` aimed elsewhere and the environment otherwise untouched: a
+ * run that appended to a tracked file was reported as "working tree
+ * unchanged". That is the #233 class — a check that reports success it cannot
+ * substantiate — in the file whose only job is noticing.
+ *
+ * Driven through the real class (constructor snapshot, then `onEnd`) rather
+ * than a helper, because the leak is in how git is INVOKED; a test that
+ * called an exported pure function would not have touched it. The assertion
+ * is on the returned verdict, which is the reporter's decision — the printed
+ * text is only read to confirm the failure names the file that really changed.
+ */
+describe("the reporter ignores a redirecting git environment", () => {
+  /** A clean repository with three committed files. */
+  const committedRepo = (label: string): string => {
+    const dir = mkdtempSync(join(sandbox, `${label}-`));
+    const git = (...args: string[]): string =>
+      execFileSync("git", args, { cwd: dir, env: CHILD_ENV, encoding: "utf8" });
+    initSandboxRepo(dir, CHILD_ENV);
+    for (const name of ["a.txt", "b.txt", "c.txt"])
+      writeFileSync(join(dir, name), `${name}\n`);
+    git("add", ".");
+    git("commit", "--quiet", "-m", "seed");
+    return dir;
+  };
+
+  /**
+   * One reporter lifecycle over `subject`, with `env` in the ambient
+   * environment. Returns the verdict and what the reporter printed.
+   *
+   * `process.chdir` because the reporter discovers the repository from the
+   * CWD, deliberately (see its `git()` note). Restored in `finally`, along
+   * with every variable this touched — a leaked `GIT_DIR` would silently
+   * redirect the other tests in this file.
+   */
+  const lifecycle = async (
+    subject: string,
+    env: Record<string, string | undefined>,
+    write: string | null,
+  ): Promise<{ verdict: unknown; said: string }> => {
+    const cwd = process.cwd();
+    const saved: Record<string, string | undefined> = {};
+    for (const key of Object.keys(env)) saved[key] = process.env[key];
+    const said: string[] = [];
+    const collect = (...args: unknown[]): void => {
+      said.push(String(args[0]));
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(collect);
+    const error = vi.spyOn(console, "error").mockImplementation(collect);
+    try {
+      process.chdir(subject);
+      for (const [key, value] of Object.entries(env))
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      const reporter = new CleanTreeReporter();
+      if (write) appendFileSync(join(subject, write), "written by the run\n");
+      const verdict = await reporter.onEnd({ status: "passed" } as FullResult);
+      return { verdict: verdict ?? null, said: said.join("\n") };
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+      for (const [key, value] of Object.entries(saved))
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      process.chdir(cwd);
+    }
+  };
+
+  it("fails a run that wrote a tracked file, with GIT_DIR aimed elsewhere", async () => {
+    const subject = committedRepo("subject");
+    const decoy = committedRepo("decoy");
+
+    const { verdict, said } = await lifecycle(
+      subject,
+      { GIT_DIR: join(decoy, ".git"), GIT_WORK_TREE: decoy },
+      "b.txt",
+    );
+
+    expect(verdict).toEqual({ status: "failed" });
+    // Failed for the right reason: the entry it names is the file the "run"
+    // wrote, in the subject repository — not something in the decoy.
+    expect(said).toContain("b.txt");
+  });
+
+  it("passes a run that wrote nothing, with GIT_DIR aimed elsewhere", async () => {
+    // The control. Without it, the assertion above is satisfied by a reporter
+    // that fails everything — and "always fails" is as useless as "never
+    // fails", just noisier.
+    const subject = committedRepo("subject-clean");
+    const decoy = committedRepo("decoy-clean");
+
+    const { verdict } = await lifecycle(
+      subject,
+      { GIT_DIR: join(decoy, ".git"), GIT_WORK_TREE: decoy },
+      null,
+    );
+
+    expect(verdict).toBeNull();
+  });
+
+  it("describes the true tree with GIT_INDEX_FILE pointing at a partial index", async () => {
+    // The variable git exports to pre-commit hooks in a linked worktree. An
+    // index holding one of the three files makes the other two read as both
+    // deleted-from-index and untracked, so an unscrubbed reporter describes a
+    // tree of phantoms; the verdict survives (both snapshots see the same
+    // phantoms and they cancel) but the diagnosis does not.
+    const subject = committedRepo("subject-index");
+    const partial = join(subject, "..", "partial-index");
+    execFileSync("git", ["add", "--", "a.txt"], {
+      cwd: subject,
+      env: { ...CHILD_ENV, GIT_INDEX_FILE: partial },
+    });
+
+    const { verdict, said } = await lifecycle(
+      subject,
+      { GIT_INDEX_FILE: partial },
+      "b.txt",
+    );
+
+    expect(verdict).toEqual({ status: "failed" });
+    // Exactly one entry, and it is the modification the run made. Under the
+    // leak this run named four, two of them `D `/`??` states that never were.
+    const named = said.split("\n").filter((line) => /^ {2}[+-] /.test(line));
+    expect(named).toHaveLength(1);
+    expect(named[0]).toContain(" M b.txt");
   });
 });

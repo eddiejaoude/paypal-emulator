@@ -6,6 +6,7 @@ import type {
   FullResult,
   Reporter,
 } from "@playwright/test/reporter";
+import { gitSandboxEnv } from "@/tests/support/git-sandbox";
 
 /**
  * The suite must leave the working tree exactly as it found it.
@@ -232,10 +233,50 @@ function isBaseline(entry: string): boolean {
   return /(^|\/)[^/]*-snapshots\//.test(entry);
 }
 
+/**
+ * Every git call runs under a SCRUBBED environment, because `git status` is
+ * only an answer about THIS tree if nothing redirected it, and the answer is
+ * this reporter's whole output. Measured on git 2.55, in throwaway
+ * repositories, with the environment variables set and nothing else changed:
+ *
+ *   * `GIT_DIR` + `GIT_WORK_TREE` aimed at another repository — a run that
+ *     appended to a tracked file was reported as "working tree unchanged".
+ *     A false NEGATIVE: the guard answered confidently about a tree it was
+ *     not looking at.
+ *   * `GIT_INDEX_FILE` at an index holding 1 of 40 files — 78 entries where
+ *     the truth is 0. Both snapshots see the same phantoms, so they cancel
+ *     and the verdict survives; what does not survive is the description. A
+ *     run that really did write one file was failed with four entries naming
+ *     `D `/`??` states that never existed instead of the one ` M` that did.
+ *   * `GIT_INDEX_FILE` at a path that does not exist — read as an EMPTY
+ *     index, exit 0, 80 phantom entries. Silent.
+ *   * `GIT_INDEX_FILE` at a zero-byte file — "index file smaller than
+ *     expected", exit 128, so `git()` throws. Loud, and therefore fine.
+ *
+ * `GIT_CONFIG_COUNT`/`GIT_CONFIG_PARAMETERS` can set `core.worktree` or
+ * `status.showUntrackedFiles` and reach the same places, which is why this is
+ * an allowlist and not a list of the three variables above.
+ *
+ * Worktree-conditional, exactly like #233's: git exports `GIT_DIR` (and an
+ * absolute `GIT_INDEX_FILE`, under pre-commit) to hooks only when the
+ * repository is a LINKED WORKTREE, so none of it reproduces in a plain
+ * checkout — see tests/support/git-sandbox.ts, which has the measurements.
+ * The suite runs under `.husky/pre-push`, one wrapper away from either.
+ *
+ * `gitSandboxEnv()` is the same allowlist the git-using unit tests are on: it
+ * drops every `GIT_*` variable, adds back only its own, and re-checks for
+ * survivors. Node builtins only, so nothing test-only reaches Playwright's
+ * config load. Discovery is left to the CWD deliberately — that is what lets
+ * `cd e2e && playwright test` still find the repository, and every path is
+ * resolved against `rev-parse --show-toplevel` anyway (see treeState).
+ */
+const GIT_ENV = gitSandboxEnv();
+
 function git(args: string[]): string {
   try {
     return execFileSync("git", args, {
       encoding: "utf8",
+      env: GIT_ENV,
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 32 * 1024 * 1024,
     });
