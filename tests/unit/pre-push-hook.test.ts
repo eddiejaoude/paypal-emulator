@@ -576,45 +576,118 @@ function commandsIn(text: string): string[] {
 }
 
 /**
- * Commands per job, read from the workflow's `run:` steps — inline, and block
- * scalars (`run: |`). Both continuation rules are keyed on the COLUMN of
- * `run:`, not on the line's leading whitespace: for `- run: |` those differ by
- * two, and sibling keys of the same step (`env:`, `if:`) sit at exactly the
- * `run:` column, so the looser measure would swallow them into the block.
+ * A `run:` value whose lines continue below, and how the next line is read.
+ * A `plain` with an empty `value` is a `run:` with nothing after the colon,
+ * which YAML resolves only once the following line is seen: a mapping
+ * (`defaults:` / `run:` / `shell: bash`) or a scalar folding over two lines.
+ */
+type Pending =
+  | { kind: "block"; column: number; content: number }
+  | { kind: "map"; column: number }
+  | { kind: "plain"; column: number; value: string };
+
+/**
+ * Commands per job, read from the workflow's `run:` steps — inline, and
+ * literal block scalars (`run: |`). Every continuation rule is keyed on the
+ * COLUMN of `run:`, not on the line's leading whitespace: for `- run: |` those
+ * differ by two, and sibling keys of the same step (`env:`, `if:`) sit at
+ * exactly the `run:` column, so the looser measure would swallow them into the
+ * block. The spec below seeds precisely that — `- run: |` with an `env:` value
+ * shaped like a command — because a seed written as `run: |` under `- name:`,
+ * where indent and column coincide, cannot expose it (#241).
  *
- * Anything this parser cannot read THROWS. It exists to not miss a command, so
- * a shape it silently drops is worse than no parser: that is how the census
- * this repo learned the lesson from came back clean on a file it never looked
- * at.
+ * Anything this parser cannot read faithfully THROWS. It exists to not miss a
+ * command, so a shape it silently drops is worse than no parser: that is how
+ * the census this repo learned the lesson from came back clean on a file it
+ * never looked at. The three shapes #241 measured are refused here:
+ *
+ * - `run: >` is refused, by the same "unrecognised block header" throw every
+ *   value this parser cannot read gets — the header regex matches `|` and
+ *   never `>`. A folded scalar joins its lines, so `npm run` on one line and
+ *   `j-gate` on the next is ONE command to YAML and to the runner, and
+ *   invisible to a line-wise scan — measured at 53 green while js-yaml read
+ *   `npm run j-gate`. `run: |` needs no such refusal, and that asymmetry is
+ *   the whole reason `|` is the shape to use: a literal block is its lines,
+ *   one shell command each, so reading it per line is what the runner does.
+ * - A `run:` with nothing after the colon is legal only as a mapping —
+ *   `defaults:` / `run:` / `shell: bash`, which names no command. As a step's
+ *   value it is a plain multi-line scalar, which folds exactly like `>`, so it
+ *   is refused with it.
+ * - Block content at or left of the `run:` column ends the block, and an empty
+ *   block then throws: content at the column is invalid YAML that js-yaml
+ *   rejects, and `run: |` with no content at all is a step with no command.
+ *   Stricter than YAML (which reads that as `""`) on purpose — the author
+ *   meant something, and guessing is what this parser must not do.
+ *
+ * What it still does not do, after #241:
+ *
+ * - It reads `jobs.<job>.steps[].run` and nothing else. A command reached
+ *   through `uses:` — a composite action, a reusable workflow — is invisible
+ *   to it, and no assertion here would notice. An entire new JOB is caught,
+ *   by the allowlist assertion below; a gate hidden behind `uses:` is not.
+ * - `commandsIn` recognises `npm run <script>` and `node scripts/<file>`. A
+ *   gate invoked some other way (`npx some-tool`, a shell one-liner) is not
+ *   compared against the hook.
+ * - `${{ }}` is not resolved, so a script name assembled from an expression is
+ *   not seen.
+ * - Full-line `#` comments inside a block are stripped, which is the fix for
+ *   #241's third gap; a trailing `# npm run x` after a real command on the
+ *   same line is still collected, and fails parity loudly rather than quietly.
+ * - It is a line scanner, not a YAML parser: quoting, anchors and aliases are
+ *   not resolved. The shapes it does claim were checked against js-yaml's own
+ *   parse of the same bytes (recorded in #241's PR; js-yaml is not a declared
+ *   dependency of this repo, so the cross-check is not committed here).
  */
 function workflowCommands(yaml: string): Map<string, string[]> {
   const byJob = new Map<string, string[]>();
   let inJobs = false;
   let job: string[] | undefined;
-  // Column of the `run:` whose value continues below — a block scalar's lines
-  // are collected, a plain scalar's are refused.
-  let block: number | null = null;
-  let plain: { column: number; value: string } | null = null;
+  let pending: Pending | null = null;
+
+  // Reached when the value's indented region is over: the last chance to
+  // refuse one that turned out to hold nothing.
+  const closed = (p: Pending): void => {
+    if (p.kind === "block" && p.content === 0)
+      throw new Error(
+        `empty run: block scalar in ${CI_WORKFLOW} — content must be indented past column ${p.column}, where \`run:\` starts`,
+      );
+    if (p.kind === "plain" && p.value === "")
+      throw new Error(
+        `run: with no value in ${CI_WORKFLOW} at column ${p.column}`,
+      );
+  };
+
   for (const text of yaml.split("\n")) {
     const indent = text.length - text.trimStart().length;
-    if (text.trim() !== "" && plain !== null) {
-      // A deeper-indented line after `run: <command>` is that scalar
-      // continuing, and YAML folds it into the command. Refused rather than
-      // guessed at: `run: npm run x` + a continuation line is a command this
-      // parser would otherwise report as `npm run x` alone.
-      if (indent > plain.column)
+    if (pending !== null && text.trim() !== "") {
+      if (indent > pending.column) {
+        if (pending.kind === "map") continue;
+        if (pending.kind === "block") {
+          pending.content += 1;
+          // A step commented out inside the block is not a command the runner
+          // runs. Collected, it fails parity by the name of something somebody
+          // deliberately disabled (#241).
+          if (!/^\s*#/.test(text)) job?.push(...commandsIn(text));
+          continue;
+        }
+        // A deeper line under a plain `run:` is that scalar continuing, and
+        // YAML folds it into the command — so the command this parser would
+        // report is not the one that runs. Refused, never guessed at. With an
+        // empty value there is one legal reading, a nested mapping, and it
+        // names no command: `defaults: run:`.
+        if (
+          pending.value === "" &&
+          /^[A-Za-z0-9_.-]+:(\s|$)/.test(text.trim())
+        ) {
+          pending = { kind: "map", column: pending.column };
+          continue;
+        }
         throw new Error(
-          `multi-line plain run: scalar in ${CI_WORKFLOW} (${JSON.stringify(plain.value)} continued by ${JSON.stringify(text.trim())}) — use a block scalar`,
+          `folded run: value in ${CI_WORKFLOW} (${JSON.stringify(pending.value)} continued by ${JSON.stringify(text.trim())}) — use a literal block scalar (\`|\`), whose lines are commands one by one`,
         );
-      plain = null;
-    }
-    if (block !== null) {
-      if (text.trim() === "") continue;
-      if (indent > block) {
-        job?.push(...commandsIn(text));
-        continue;
       }
-      block = null;
+      closed(pending);
+      pending = null;
     }
     if (/^jobs:\s*$/.test(text)) {
       inJobs = true;
@@ -637,20 +710,249 @@ function workflowCommands(yaml: string): Map<string, string[]> {
     const inline = text.match(/^\s*(?:-\s+)?run:\s*(.*)$/)?.[1]?.trim();
     if (inline === undefined) continue;
     const column = text.indexOf("run:");
-    if (inline === "") block = column;
+    if (inline === "") pending = { kind: "plain", column, value: "" };
     else if (inline.startsWith("|") || inline.startsWith(">")) {
-      if (!/^[|>][-+]?\d*[-+]?(\s*#.*)?$/.test(inline))
+      // Only a literal `|` (with an optional chomping/indent indicator and a
+      // trailing comment) is a block this parser can read line by line. `>`
+      // folds its lines into one command a line-wise scan cannot see, so it is
+      // refused by the same header check every other unreadable value gets:
+      // the regex matches `|` and never `>`. Widening it back to `[|>]` is the
+      // exact reversion the folded-`>` seed below watches for (#241).
+      if (!/^\|[-+]?\d*[-+]?(\s*#.*)?$/.test(inline))
         throw new Error(
-          `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)}`,
+          `unrecognised run: block header in ${CI_WORKFLOW}: ${JSON.stringify(inline)} — use \`|\`, whose lines are commands one by one`,
         );
-      block = column;
+      pending = { kind: "block", column, content: 0 };
     } else {
       job.push(...commandsIn(inline));
-      plain = { column, value: inline };
+      pending = { kind: "plain", column, value: inline };
     }
   }
+  // A value the file ended inside still has to answer for itself.
+  if (pending !== null) closed(pending);
   return byJob;
 }
+
+/**
+ * The commands the parser reads out of a one-job workflow whose body is given
+ * line by line, leading spaces and all. Written out rather than dedented from
+ * a template, because every case below is ABOUT a column: `- run: |` puts
+ * `run:` two columns right of the line's own indent, and a fixture whose
+ * indentation a formatter could reflow would prove nothing.
+ */
+function parseChecks(...jobBody: string[]): string[] {
+  const jobs = workflowCommands(
+    ["jobs:", "  checks:", ...jobBody, ""].join("\n"),
+  );
+  expect([...jobs.keys()]).toEqual(["checks"]);
+  return jobs.get("checks")!;
+}
+
+describe("ci.yml parity parser: the shapes it reads, and the shapes it refuses", () => {
+  // Every case here pairs a shape with a control that differs in ONE thing —
+  // the block header, one column of indent, a `#` — so a throw or an empty
+  // list can only have come from that difference. A parser asserted on alone
+  // ("it threw") is a parser that could be throwing on everything (#241).
+
+  it("reads inline run:, under `- run:` and under `- name:` alike", () => {
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - uses: actions/checkout@v7",
+        "      - run: npm run lint",
+        "      - name: Audit",
+        "        run: npm run audit:prod",
+        "      - run: node scripts/flaky-report.mjs",
+      ),
+    ).toEqual([
+      "npm run lint",
+      "npm run audit:prod",
+      "node scripts/flaky-report.mjs",
+    ]);
+  });
+
+  it("ends a `- run: |` block at the step's own sibling keys, not at the line's indent", () => {
+    // The keying seed. `- run: |` leaves `run:` at column 8 while the line's
+    // leading whitespace is 6, and `env:`/`if:` sit at exactly 8. Keyed on the
+    // whitespace, the block swallows the step's own env — and `CMD` is a
+    // value, not a command anybody runs, so it would be reported as a gate CI
+    // runs and the hook does not. Round one of #236's review used `run: |`
+    // under `- name:`, where the two measures coincide, and could not have
+    // seen this (#241).
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - run: |",
+        "          npm run gate-a",
+        "        env:",
+        "          CMD: npm run swallowed",
+        "        if: always()",
+        "      - run: npm run gate-b",
+      ),
+    ).toEqual(["npm run gate-a", "npm run gate-b"]);
+  });
+
+  it("keeps a blank line inside a block, and ends the block at the next step", () => {
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - name: Gate",
+        "        run: |",
+        "          npm run gate-a",
+        "",
+        "          npm run gate-b",
+        "      - name: After",
+        "        with:",
+        "          key: npm run not-a-step",
+        "        run: npm run gate-c",
+      ),
+    ).toEqual(["npm run gate-a", "npm run gate-b", "npm run gate-c"]);
+  });
+
+  it("refuses a folded `run: >`, and reads the byte-identical `|` without complaint", () => {
+    const split = (header: string) => [
+      "    steps:",
+      `      - run: ${header}`,
+      "          npm run",
+      "          j-gate",
+    ];
+
+    // `>` folds: YAML and the runner both see one command, `npm run j-gate`,
+    // and no line-wise scan can see it. Measured at 53 green before this
+    // throw.
+    expect(() => parseChecks(...split(">"))).toThrow();
+    // The control differs by exactly one character. `|` is lines, one shell
+    // command each: `npm run` with no script does not run one, and neither
+    // does `j-gate` on its own — so an empty list here is faithful, not a
+    // miss, which is why `|` needs no refusal.
+    expect(parseChecks(...split("|"))).toEqual([]);
+  });
+
+  it("throws on block content at the `run:` column, and reads it one column further in", () => {
+    const content = (indent: number) => [
+      "    steps:",
+      "      - run: |",
+      `${" ".repeat(indent)}npm run gate-a`,
+      "      - run: npm run gate-b",
+    ];
+
+    // Column 8 is where `run:` starts. That is invalid YAML — js-yaml rejects
+    // it — and it leaves the block with nothing in it.
+    expect(() => parseChecks(...content(8))).toThrow();
+    expect(parseChecks(...content(9))).toEqual([
+      "npm run gate-a",
+      "npm run gate-b",
+    ]);
+  });
+
+  it("throws on a `run: |` block with nothing in it, at a sibling and at end of file", () => {
+    expect(() =>
+      parseChecks("    steps:", "      - run: |", "      - run: npm run lint"),
+    ).toThrow();
+    expect(() => parseChecks("    steps:", "      - run: |")).toThrow();
+    // Control: the same pair of steps, with one line of content.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - run: |",
+        "          npm run gate-a",
+        "      - run: npm run lint",
+      ),
+    ).toEqual(["npm run gate-a", "npm run lint"]);
+  });
+
+  it("strips a commented-out step inside a block, and collects the same line uncommented", () => {
+    const second = (prefix: string) => [
+      "    steps:",
+      "      - run: |",
+      "          npm run gate-a",
+      `          ${prefix}npm run gate-b`,
+    ];
+
+    // Someone comments a step out inside a block; parity used to fail by the
+    // name of the thing they disabled (#241).
+    expect(parseChecks(...second("# "))).toEqual(["npm run gate-a"]);
+    expect(parseChecks(...second(""))).toEqual([
+      "npm run gate-a",
+      "npm run gate-b",
+    ]);
+  });
+
+  it("does not mistake an all-comment block for an empty one, and still reads a trailing comment", () => {
+    // The strip must not feed the empty-block throw: those lines ARE content,
+    // they just name no command.
+    expect(
+      parseChecks("    steps:", "      - run: |", "          # npm run gate-b"),
+    ).toEqual([]);
+    // And a comment AFTER a command on the same line is still collected —
+    // stated as a limitation above, asserted here so the note stays true. A
+    // wrong answer that fails parity out loud is the tolerable kind.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - run: |",
+        "          npm run gate-a # npm run gate-b",
+      ),
+    ).toEqual(["npm run gate-a", "npm run gate-b"]);
+  });
+
+  it("refuses a plain `run:` scalar that folds onto the next line", () => {
+    expect(() =>
+      parseChecks("    steps:", "      - run: npm run", "          j-gate"),
+    ).toThrow();
+    // Control: a sibling key at the `run:` column is not a continuation, and
+    // its value is not a command.
+    expect(
+      parseChecks(
+        "    steps:",
+        "      - run: npm run lint",
+        "        env:",
+        "          CMD: npm run swallowed",
+      ),
+    ).toEqual(["npm run lint"]);
+  });
+
+  it("reads `defaults: run:` as the mapping it is, and refuses a bare `run:` in a step", () => {
+    expect(
+      parseChecks(
+        "    defaults:",
+        "      run:",
+        "        shell: bash",
+        "        working-directory: .",
+        "    steps:",
+        "      - run: npm run lint",
+      ),
+    ).toEqual(["npm run lint"]);
+    // A step's bare `run:` is no mapping: it is a plain scalar over two lines,
+    // which folds exactly like `>`.
+    expect(() =>
+      parseChecks(
+        "    steps:",
+        "      - run:",
+        "          npm run",
+        "          j-gate",
+      ),
+    ).toThrow();
+    // And one with nothing under it is a step with no command at all.
+    expect(() =>
+      parseChecks("    steps:", "      - run:", "      - run: npm run lint"),
+    ).toThrow();
+  });
+
+  it("refuses a block header it does not recognise, and reads the chomping forms", () => {
+    expect(() =>
+      parseChecks("    steps:", "      - run: |x", "          npm run lint"),
+    ).toThrow();
+    for (const header of ["|", "|-", "|+", "|2", "| # keep"])
+      expect(
+        parseChecks(
+          "    steps:",
+          `      - run: ${header}`,
+          "          npm run lint",
+        ),
+      ).toEqual(["npm run lint"]);
+  });
+});
 
 /** The jobs whose steps this hook claims to stand in for. */
 const GATED_JOBS = ["checks", "e2e", "coverage"] as const;
