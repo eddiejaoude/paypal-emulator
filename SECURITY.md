@@ -223,10 +223,18 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
 - **Local data lives in the data directory** — one SQLite file per
-  environment (`.studio/offline.db`, `.studio/sandbox.db`). This is the case
-  in every mode; there is no external database and nothing is synced to a
-  cloud. Treat the files like any other local dev data — after a sync they
-  hold your sandbox account's transaction metadata.
+  environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
+  for every stored sandbox profile. This is the case in every mode; there is
+  no external database and nothing is synced to a cloud. Treat the files like
+  any other local dev data — after a sync they hold that sandbox account's
+  transaction metadata, and its subscribers' email addresses. Deleting a
+  profile keeps its file unless you tick **Also delete its data**; **Reset all
+  data** deletes the files of profiles that no longer exist.
+- **A machine upgraded from a single-sandbox Studio may still hold a
+  `.studio/sandbox.db`.** The one-shot `.env.local` credential import renames
+  it to the imported profile's file. It refuses to overwrite an existing one,
+  so if both names are present the old file stays until you move or delete it,
+  and the server log names it.
 - **A pre-live-removal machine has one more file, and it holds real-account
   data.** A Studio that still had live mode wrote `.studio/live.db`, and a
   live sync filled it with your production transaction metadata and

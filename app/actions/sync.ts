@@ -343,7 +343,7 @@ export async function reloadSamples(): Promise<ActionResult> {
  * seeds the sample dataset only if that file is empty. Nothing is wiped: a real
  * environment's data lives in its own file and is untouched, and returning to
  * offline later shows the same offline.db state as before. Switching to Sandbox
- * (with credentials) points back at sandbox.db.
+ * (with a stored profile) points back at that profile's own file.
  */
 export async function loadMockData(): Promise<void> {
   await setDataSource("mock");
@@ -354,8 +354,9 @@ export async function loadMockData(): Promise<void> {
 /**
  * Switch to sandbox mode — non-destructive, and does NOT sync.
  *
- * Just points every store at sandbox.db by flipping the data source to "real",
- * so the last-synced sandbox state (subscribers included) shows immediately.
+ * Just points every store at the ACTIVE PROFILE's file by flipping the data
+ * source to "real", so the last-synced sandbox state (subscribers included)
+ * shows immediately.
  * Syncing is the caller's move: the EnvToggle runs syncAll() itself right
  * after this when sandbox has never synced (so the first switch lands on
  * data), and otherwise leaves refreshing to the header's Sync button.

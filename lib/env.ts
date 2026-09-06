@@ -34,9 +34,16 @@ export async function isOffline(): Promise<boolean> {
   return resolveDbEnv() === "offline";
 }
 
-/** Resolve the current operating mode. Also names the active database file. */
+/**
+ * Resolve the current operating mode.
+ *
+ * The mode is the on-screen answer, so it collapses every sandbox PROFILE to
+ * the one word "sandbox": which profile is active names a database file
+ * (lib/db.ts), and nothing that renders a mode badge or gates a mutation
+ * cares which sandbox app it is.
+ */
 export async function getMode(): Promise<StudioMode> {
-  return resolveDbEnv();
+  return resolveDbEnv() === "offline" ? "offline" : "sandbox";
 }
 
 /**

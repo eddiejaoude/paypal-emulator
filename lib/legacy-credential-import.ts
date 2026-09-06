@@ -20,12 +20,18 @@ import "server-only";
  * outcome against the profile (`recordCredentialTest`), which is what makes
  * that sentence true rather than an instruction with no effect.
  *
+ * It also adopts the database that pair had filled: a pre-per-profile
+ * `sandbox.db` is renamed to the new profile's `sandbox.<profileId>.db`
+ * (lib/db.ts), because those rows were synced with these very credentials
+ * and nothing in this Studio can open a file by the old name.
+ *
  * Runs exactly once ever, guarded by a state flag rather than by "are there
  * profiles?". Re-importing on every boot would resurrect a profile the
  * developer deleted on purpose, and re-importing whenever the list happened to
  * be empty would do the same thing more confusingly.
  */
 
+import { adoptLegacySandboxDb } from "@/lib/db";
 import { addCredentialProfile } from "@/lib/credential-profiles";
 import { ACTIVE_PROFILE_KEY, getConfig, setConfig } from "@/lib/state-store";
 
@@ -80,10 +86,31 @@ export async function importLegacyEnvCredentials(): Promise<void> {
     await setConfig(ACTIVE_PROFILE_KEY, outcome.id);
     await setConfig(IMPORT_DONE_KEY, "1");
     await setConfig(IMPORT_NOTICE_KEY, "1");
+
+    // The single-sandbox `sandbox.db` this Studio replaced holds what the OLD
+    // Studio synced with exactly these credentials, so it belongs to the
+    // profile just created and to no other. Renaming it is what keeps that
+    // data reachable: per-profile files are named `sandbox.<profileId>.db`,
+    // and an unnamed one is invisible to every enumeration in lib/db — a file
+    // full of subscribers PayPal can never hand back, sitting where nothing
+    // reads it.
+    const adoption = adoptLegacySandboxDb(outcome.id);
     console.log(
       `[studio] imported the PAYPAL_CLIENT_ID from .env.local as the profile "${LEGACY_IMPORT_PROFILE_LABEL}". ` +
-        "Studio no longer reads those variables, so you can delete both lines.",
+        "Studio no longer reads those variables, so you can delete both lines." +
+        (adoption === "adopted"
+          ? ` Your existing sandbox.db is now that profile's database file, sandbox.${outcome.id}.db.`
+          : ""),
     );
+    if (adoption === "target-exists") {
+      // Refused rather than overwritten, and said out loud: the file still
+      // holds the old Studio's synced data, and nothing left in this one can
+      // open a database called sandbox.db.
+      console.warn(
+        `[studio] left sandbox.db in place: sandbox.${outcome.id}.db already exists. ` +
+          "Move or delete sandbox.db by hand once you no longer need it.",
+      );
+    }
   } catch (err) {
     console.error(
       `[studio] could not import the .env.local credentials: ${

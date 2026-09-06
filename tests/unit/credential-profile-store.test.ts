@@ -105,7 +105,8 @@ describe("adding", () => {
     expect(resolved?.clientId).toBe(
       "AeXampleClientId0000000000000000000000007890",
     );
-    expect(envForDataSource("real")).toBe("sandbox");
+    // The env names the profile, because each one has its own database file.
+    expect(envForDataSource("real")).toEqual({ sandbox: "marketplace" });
 
     const [summary] = await listProfileSummaries();
     expect(summary).toMatchObject({
@@ -243,7 +244,7 @@ describe("STUDIO_OFFLINE", () => {
       clientId: "a".repeat(40),
       secret: "b".repeat(40),
     });
-    expect(envForDataSource("real")).toBe("sandbox");
+    expect(envForDataSource("real")).toEqual({ sandbox: "one" });
     process.env.STUDIO_OFFLINE = "1";
     expect(pinnedOfflineByEnv()).toBe(true);
     expect(envForDataSource("real")).toBe("offline");
@@ -251,7 +252,7 @@ describe("STUDIO_OFFLINE", () => {
     // a developer offline by accident.
     process.env.STUDIO_OFFLINE = "false";
     expect(pinnedOfflineByEnv()).toBe(false);
-    expect(envForDataSource("real")).toBe("sandbox");
+    expect(envForDataSource("real")).toEqual({ sandbox: "one" });
     delete process.env.STUDIO_OFFLINE;
   });
 });

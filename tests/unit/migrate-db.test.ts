@@ -10,7 +10,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDataDir } from "../support/temp-data-dir";
+import {
+  sandboxDbFile,
+  tempDataDir,
+  TEST_PROFILE_ID,
+} from "../support/temp-data-dir";
 import {
   clearStoredProfiles,
   restoreStoredProfile,
@@ -47,13 +51,19 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
     const { migrateLegacyDb } = await import("@/lib/db");
     const result = await migrateLegacyDb();
 
-    // data_source was "real", and credentials are present → sandbox
-    expect(result).toEqual({ migrated: true, adoptedAs: "sandbox" });
+    // data_source was "real", and a profile is stored → that profile's file.
+    expect(result).toEqual({
+      migrated: true,
+      adoptedAs: { sandbox: TEST_PROFILE_ID },
+    });
 
-    // The legacy file is gone (renamed, not copied or deleted) and the sandbox
-    // file now exists.
+    // The legacy file is gone (renamed, not copied or deleted) and the active
+    // profile's file now exists under its own name.
     expect(existsSync(LEGACY)).toBe(false);
-    expect(existsSync(join(dir, "sandbox.db"))).toBe(true);
+    expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
+    // Nothing is left called sandbox.db: a file by that name is unreachable
+    // now that every sandbox file is named after its profile.
+    expect(existsSync(join(dir, "sandbox.db"))).toBe(false);
     // The other environment starts fresh — no file until first opened.
     expect(existsSync(join(dir, "offline.db"))).toBe(false);
   });
@@ -71,7 +81,7 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
 
   it("preserves the adopted file's subscribers (unrecoverable data)", async () => {
     const { getDbForEnv } = await import("@/lib/db");
-    const db = await getDbForEnv("sandbox");
+    const db = await getDbForEnv({ sandbox: TEST_PROFILE_ID });
     const res = await db.execute(`SELECT email FROM subscribers`);
     expect(res.rows.map((r) => String(r.email))).toEqual([
       "real@customer.example",
@@ -90,14 +100,15 @@ describe("envForDataSource — data source → database file mapping", () => {
     await restoreStoredProfile();
   });
 
-  it("maps mock → offline, real → sandbox, and honours the no-profile case", async () => {
+  it("maps mock → offline, real → the active profile, and honours the no-profile case", async () => {
     const { envForDataSource } = await import("@/lib/state-store");
 
     // A stored profile and no offline pin: sandbox is reachable.
     await restoreStoredProfile();
     expect(envForDataSource("mock")).toBe("offline");
-    expect(envForDataSource("real")).toBe("sandbox");
-    expect(envForDataSource(null)).toBe("sandbox"); // a profile, never chose mock
+    expect(envForDataSource("real")).toEqual({ sandbox: TEST_PROFILE_ID });
+    // A profile, never chose mock.
+    expect(envForDataSource(null)).toEqual({ sandbox: TEST_PROFILE_ID });
 
     // A live-declaring process: `assertNoLiveIntent` refuses that boot, but
     // a vitest process never runs the instrumentation hook and neither does
@@ -106,9 +117,9 @@ describe("envForDataSource — data source → database file mapping", () => {
     // says no code path can open a live.db (#274): the value the deleted
     // branch keyed on now resolves the sandbox file like any other.
     process.env.PAYPAL_ENVIRONMENT = "live";
-    expect(envForDataSource("real")).toBe("sandbox");
+    expect(envForDataSource("real")).toEqual({ sandbox: TEST_PROFILE_ID });
     expect(envForDataSource("mock")).toBe("offline"); // mock always offline
-    expect(envForDataSource(null)).toBe("sandbox");
+    expect(envForDataSource(null)).toEqual({ sandbox: TEST_PROFILE_ID });
     delete process.env.PAYPAL_ENVIRONMENT;
 
     // STUDIO_OFFLINE pins offline over a perfectly usable profile — the one

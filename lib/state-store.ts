@@ -33,8 +33,21 @@ import { dataDir, pinnedOfflineByEnv } from "@/lib/env-flags";
 const DATA_DIR = dataDir();
 const STATE_FILE = join(DATA_DIR, "state.json");
 
-/** Which environment's data a database file holds. Also the DB file basename. */
-export type DbEnv = "offline" | "sandbox";
+/**
+ * Which database file the current process reads and writes.
+ *
+ * Offline is one file for the whole machine; a sandbox is one file PER
+ * STORED PROFILE, named by its id. Two sandbox apps sharing a file was the
+ * bug the per-profile layout exists to prevent: subscribers arrive only as
+ * BILLING.SUBSCRIPTION.* webhook deliveries and PayPal has no
+ * list-subscribers API, so once two accounts' rows are mixed into one file
+ * neither set can be re-fetched to separate them again.
+ *
+ * An object rather than a `"sandbox:<id>"` string so no caller can build one
+ * by concatenation and mis-parse it back — lib/db.ts turns it into the file
+ * basename, and that is the only place the naming rule lives.
+ */
+export type DbEnv = "offline" | { sandbox: string };
 
 /**
  * Which dataset the dashboard + emulator are pointed at. "mock" forces offline
@@ -305,12 +318,18 @@ function writeState(state: StudioState): void {
  * Studio can do: there is nothing to authenticate as. Keeping that rule here
  * rather than in the callers is what stops a sandbox database file being
  * opened for a Studio that can never fill it.
+ *
+ * The sandbox answer names the ACTIVE PROFILE, so it is the one place that
+ * decides which of several sandbox files is the current one. Reading it from
+ * `activeProfileIdSync` (rather than from the raw stored selection) is what
+ * keeps a dangling selection — a deleted profile still named in state.json —
+ * pointing at the same file the credential resolver authenticates as.
  */
 export function envForDataSource(ds: DataSource | null): DbEnv {
   if (pinnedOfflineByEnv()) return "offline";
   if (ds === "mock") return "offline";
-  if (!hasStoredCredentials()) return "offline";
-  return "sandbox";
+  const profileId = activeProfileIdSync();
+  return profileId ? { sandbox: profileId } : "offline";
 }
 
 /** The database file the current process should be reading and writing. */
@@ -411,6 +430,17 @@ function storedText(value: unknown): string | null {
 }
 
 /**
+ * The characters a profile id may use, because the id NAMES A FILE:
+ * lib/db.ts derives `sandbox.<id>.db` from it. Generated ids are already
+ * slugs (`profileId` in lib/credential-profiles.ts), so this only ever bites
+ * a hand-edited state.json — where an id of `../../evil` or a leading dot
+ * would point Studio's SQLite client outside the data directory, and an id
+ * carrying a separator would silently create a file nothing can enumerate.
+ * An entry that cannot name a file is not a profile.
+ */
+const PROFILE_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/**
  * One entry of the stored list, or null when it cannot be a profile.
  *
  * An entry without BOTH a client id and a secret is dropped rather than
@@ -422,6 +452,9 @@ function storedText(value: unknown): string | null {
  * than trusted from the JSON — a `lastTestOk` that reads `undefined` renders
  * as neither "tested" nor "failed", and `notes` as `undefined` breaks the
  * `notes ?? ""` the form fills itself from.
+ *
+ * The id is checked against `PROFILE_ID_SHAPE` for the reason above it: the
+ * id names the profile's database file.
  */
 function normaliseProfile(entry: unknown): CredentialProfile | null {
   if (!entry || typeof entry !== "object") return null;
@@ -429,7 +462,7 @@ function normaliseProfile(entry: unknown): CredentialProfile | null {
   const id = storedText(raw.id);
   const clientId = storedText(raw.clientId);
   const secret = storedText(raw.secret);
-  if (!id || !clientId || !secret) return null;
+  if (!id || !PROFILE_ID_SHAPE.test(id) || !clientId || !secret) return null;
   return {
     id,
     label: storedText(raw.label) ?? id,
@@ -577,36 +610,71 @@ export function firstRunUnanswered(): boolean {
 
 // ─── Studio-owned tunnel webhooks ─────────────────────────────────────────────
 //
-// Ids of the PayPal webhook endpoints Studio itself registered for its
-// Quick Tunnel, persisted so cleanup across restarts can prove ownership.
+// The PayPal webhook endpoints Studio itself registered for its Quick Tunnel,
+// persisted so cleanup across restarts can prove ownership.
 // Cleanup must NEVER key off the URL shape (*.trycloudflare.com) alone —
 // teammates and other tools use Quick Tunnels against the same PayPal app,
 // and deleting their endpoints breaks them silently. Shared, not per-env: the
 // endpoints live in the real PayPal account regardless of on-screen mode.
+//
+// Each entry carries the profile it was registered UNDER. An endpoint lives
+// inside one PayPal app, so only that app's token can see or delete it: with
+// several profiles, a sweep that judged every owned id against the endpoint
+// list of whichever app happens to be active would find another app's
+// endpoint missing, conclude PayPal had forgotten it, and drop the only
+// record that it is Studio's to delete — leaking it against that app's
+// ten-webhook cap forever.
 
 const TUNNEL_WEBHOOKS_KEY = "studio_tunnel_webhook_ids";
 
-export async function getOwnedTunnelWebhookIds(): Promise<string[]> {
+/** One endpoint Studio registered, and the profile whose app holds it. */
+export interface OwnedTunnelWebhook {
+  id: string;
+  /**
+   * null for an entry written before per-profile databases, when Studio had
+   * one credential pair and the owner was never in question.
+   */
+  profileId: string | null;
+}
+
+export async function getOwnedTunnelWebhooks(): Promise<OwnedTunnelWebhook[]> {
   const v = await getConfig(TUNNEL_WEBHOOKS_KEY, "[]");
   try {
     const arr: unknown = JSON.parse(v);
-    return Array.isArray(arr) ? arr.map(String) : [];
+    if (!Array.isArray(arr)) return [];
+    return arr.flatMap((entry) => {
+      if (typeof entry === "string") return [{ id: entry, profileId: null }];
+      if (!entry || typeof entry !== "object") return [];
+      const raw = entry as Record<string, unknown>;
+      if (typeof raw.id !== "string" || !raw.id) return [];
+      return [
+        {
+          id: raw.id,
+          profileId: typeof raw.profileId === "string" ? raw.profileId : null,
+        },
+      ];
+    });
   } catch {
     return [];
   }
 }
 
-export async function addOwnedTunnelWebhookId(id: string): Promise<void> {
-  const ids = await getOwnedTunnelWebhookIds();
-  if (!ids.includes(id)) ids.push(id);
-  await setConfig(TUNNEL_WEBHOOKS_KEY, JSON.stringify(ids));
+export async function addOwnedTunnelWebhook(
+  id: string,
+  profileId: string | null,
+): Promise<void> {
+  const owned = await getOwnedTunnelWebhooks();
+  const known = owned.find((entry) => entry.id === id);
+  if (known) known.profileId = profileId;
+  else owned.push({ id, profileId });
+  await setConfig(TUNNEL_WEBHOOKS_KEY, JSON.stringify(owned));
 }
 
-export async function removeOwnedTunnelWebhookId(id: string): Promise<void> {
-  const ids = await getOwnedTunnelWebhookIds();
+export async function removeOwnedTunnelWebhook(id: string): Promise<void> {
+  const owned = await getOwnedTunnelWebhooks();
   await setConfig(
     TUNNEL_WEBHOOKS_KEY,
-    JSON.stringify(ids.filter((x) => x !== id)),
+    JSON.stringify(owned.filter((entry) => entry.id !== id)),
   );
 }
 

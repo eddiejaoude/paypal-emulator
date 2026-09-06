@@ -19,7 +19,7 @@
  * place that could add a profile without proving the credentials first.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   dismissLegacyImport,
@@ -417,6 +417,16 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
   const { run, isPending, error } = useServerAction({
     fallbackError: "Switching profile failed.",
   });
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteData, setDeleteData] = useState(false);
+
+  // The confirm strip replaces the buttons, so focus would otherwise fall to
+  // <body> and leave a keyboard user tabbing from the top of the page to
+  // reach a prompt they were never told about. Land on the safe choice.
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirmingDelete) cancelRef.current?.focus();
+  }, [confirmingDelete]);
 
   return (
     <div
@@ -424,78 +434,128 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
       // state of this card, and a label is the developer's own free text, so
       // a test needs the row rather than the words.
       data-profile-id={profile.id}
-      className="flex items-start justify-between gap-3 px-4 py-3"
+      className="px-4 py-3"
     >
-      <div className="min-w-0">
-        <p className="flex items-center gap-2 text-xs font-medium text-zinc-300">
-          {profile.label}
-          {profile.active && (
-            <span className="rounded border border-green-800 bg-green-950/60 px-1.5 py-0.5 text-[10px] font-medium text-green-400">
-              active
-            </span>
-          )}
-        </p>
-        <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
-          {profile.maskedClientId}
-        </p>
-        <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
-          <dt className="text-zinc-400">App ID</dt>
-          <dd className="truncate font-mono text-zinc-300">
-            {profile.appId ?? "not reported"}
-          </dd>
-          <dt className="text-zinc-400">Verified</dt>
-          <dd
-            className={
-              profile.lastTestOk && profile.lastTestedAt
-                ? "text-green-400"
-                : "text-amber-400"
-            }
-          >
-            {profile.lastTestedAt
-              ? `${profile.lastTestOk ? "yes" : "failed"}, ${fmtDateTimeFull(
-                  profile.lastTestedAt,
-                )}`
-              : "never"}
-          </dd>
-          {profile.accountEmail && (
-            <>
-              <dt className="text-zinc-400">Account</dt>
-              <dd className="truncate text-zinc-300">{profile.accountEmail}</dd>
-            </>
-          )}
-          {profile.notes && (
-            <>
-              <dt className="text-zinc-400">Notes</dt>
-              <dd className="text-zinc-300">{profile.notes}</dd>
-            </>
-          )}
-        </dl>
-        {error && (
-          <p className="mt-1 text-[11px] text-red-400" role="alert">
-            {error}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+            {profile.label}
+            {profile.active && (
+              <span className="rounded border border-green-800 bg-green-950/60 px-1.5 py-0.5 text-[10px] font-medium text-green-400">
+                active
+              </span>
+            )}
           </p>
-        )}
-      </div>
-      <div className="flex flex-shrink-0 items-center gap-2">
-        {!profile.active && (
+          <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
+            {profile.maskedClientId}
+          </p>
+          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+            <dt className="text-zinc-400">App ID</dt>
+            <dd className="truncate font-mono text-zinc-300">
+              {profile.appId ?? "not reported"}
+            </dd>
+            <dt className="text-zinc-400">Verified</dt>
+            <dd
+              className={
+                profile.lastTestOk && profile.lastTestedAt
+                  ? "text-green-400"
+                  : "text-amber-400"
+              }
+            >
+              {profile.lastTestedAt
+                ? `${profile.lastTestOk ? "yes" : "failed"}, ${fmtDateTimeFull(
+                    profile.lastTestedAt,
+                  )}`
+                : "never"}
+            </dd>
+            {profile.accountEmail && (
+              <>
+                <dt className="text-zinc-400">Account</dt>
+                <dd className="truncate text-zinc-300">
+                  {profile.accountEmail}
+                </dd>
+              </>
+            )}
+            {profile.notes && (
+              <>
+                <dt className="text-zinc-400">Notes</dt>
+                <dd className="text-zinc-300">{profile.notes}</dd>
+              </>
+            )}
+          </dl>
+          {error && (
+            <p className="mt-1 text-[11px] text-red-400" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-shrink-0 items-center gap-2">
+          {!profile.active && (
+            <Button
+              onClick={() => run(() => switchCredentialProfile(profile.id))}
+              disabled={isPending}
+              aria-label={`Use sandbox profile ${profile.label}`}
+            >
+              Use
+            </Button>
+          )}
           <Button
-            onClick={() => run(() => switchCredentialProfile(profile.id))}
-            disabled={isPending}
-            aria-label={`Use sandbox profile ${profile.label}`}
+            variant="ghost"
+            onClick={() => setConfirmingDelete(true)}
+            disabled={isPending || confirmingDelete}
+            aria-label={`Delete sandbox profile ${profile.label}`}
+            className="border border-zinc-800 hover:bg-red-950 hover:text-red-400"
           >
-            Use
+            Delete
           </Button>
-        )}
-        <Button
-          variant="ghost"
-          onClick={() => run(() => removeCredentialProfile(profile.id))}
-          disabled={isPending}
-          aria-label={`Delete sandbox profile ${profile.label}`}
-          className="border border-zinc-800 hover:bg-red-950 hover:text-red-400"
-        >
-          Delete
-        </Button>
+        </div>
       </div>
+
+      {confirmingDelete && (
+        <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-3 py-3">
+          {/* role=alert so the prompt is spoken when it appears; without it
+              the strip is silent and only the buttons change. */}
+          <p className="text-xs font-medium text-red-300" role="alert">
+            Delete {profile.label}? Studio forgets its client id and secret, and
+            stops being able to authenticate as that app.
+          </p>
+          {/* Default OFF, and it has to stay that way. Everything a sandbox
+              file holds can be synced again except its subscribers: PayPal
+              has no list-subscribers API, so those rows only ever arrived by
+              webhook and cannot be re-fetched. A mis-click on Delete is not
+              consent to destroy them. */}
+          <label className="mt-2.5 flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={deleteData}
+              onChange={(event) => setDeleteData(event.target.checked)}
+              className="mt-0.5 flex-shrink-0 accent-red-500"
+            />
+            <span className="text-xs text-red-300/80">
+              Also delete its data ({`sandbox.${profile.id}.db`}) — synced
+              records, subscribers and webhook events. Kept by default, and
+              cannot be undone.
+            </span>
+          </label>
+          <div className="mt-3 flex items-center gap-2">
+            <Button ref={cancelRef} onClick={() => setConfirmingDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={isPending}
+              onClick={() =>
+                run(() => removeCredentialProfile(profile.id, { deleteData }))
+              }
+              className="font-medium"
+            >
+              {deleteData
+                ? "Yes, delete profile and data"
+                : "Yes, delete profile"}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

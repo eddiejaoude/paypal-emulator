@@ -51,7 +51,13 @@ const hoisted = vi.hoisted(() => {
       return t;
     },
     existsSync: vi.fn(() => true),
-    registerTunnelWebhook: vi.fn(async () => "WH-NEW"),
+    // The registration answer carries the profile whose app holds the
+    // endpoint, so deliveries can be filed against that account.
+    registerTunnelWebhook: vi.fn(async () => ({
+      id: "WH-NEW",
+      profileId: "test",
+    })),
+    unregisterTunnelWebhook: vi.fn(async () => undefined),
   };
 });
 
@@ -62,13 +68,16 @@ vi.mock("cloudflared", () => ({
 vi.mock("node:fs", () => ({ existsSync: hoisted.existsSync }));
 vi.mock("@/lib/tunnel-webhook", () => ({
   registerTunnelWebhook: hoisted.registerTunnelWebhook,
+  unregisterTunnelWebhook: hoisted.unregisterTunnelWebhook,
 }));
-
 import {
+  claimTunnelWebhook,
+  getRegisteredTunnelWebhook,
+  getTunnelState,
+  releaseTunnelWebhook,
+  setTunnelWebhookId,
   startCloudflared,
   stopCloudflared,
-  getTunnelState,
-  setTunnelWebhookId,
 } from "@/lib/tunnel";
 
 /** Flush pending microtasks under fake timers. */
@@ -87,8 +96,15 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   hoisted.existsSync.mockReturnValue(true);
-  hoisted.registerTunnelWebhook.mockResolvedValue("WH-NEW");
+  hoisted.registerTunnelWebhook.mockResolvedValue({
+    id: "WH-NEW",
+    profileId: "test",
+  });
   hoisted.spawned.length = 0;
+  // The receive route's testing seam. Left set (a developer's shell can
+  // export it), `getRegisteredTunnelWebhook` would report an endpoint this
+  // file never registered.
+  delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
   // All manager state lives on globalThis — reset it for full isolation.
   delete (globalThis as { __studioTunnel?: unknown }).__studioTunnel;
 });
@@ -131,7 +147,7 @@ describe("startup", () => {
 describe("auto-recovery", () => {
   it("an unexpected exit flips to reconnecting and drops the dead webhook id", async () => {
     const tunnel = await startActive();
-    setTunnelWebhookId("WH-OLD");
+    setTunnelWebhookId("WH-OLD", "test");
 
     tunnel.emit("exit");
 
@@ -146,7 +162,7 @@ describe("auto-recovery", () => {
 
   it("respawns after backoff and re-registers the webhook on the new URL", async () => {
     const tunnel = await startActive();
-    setTunnelWebhookId("WH-OLD");
+    setTunnelWebhookId("WH-OLD", "test");
     tunnel.emit("exit");
 
     // First attempt fires after 1s
@@ -228,6 +244,77 @@ describe("auto-recovery", () => {
     // ...and stays given-up: no further spawns however long we wait.
     await vi.advanceTimersByTimeAsync(600_000);
     expect(hoisted.spawned).toHaveLength(9);
+  });
+});
+
+/**
+ * Handing the registration to another PayPal app — the credential switch's
+ * two halves (app/actions/credentials.ts calls them either side of the
+ * activation, and that ordering is asserted there).
+ *
+ * A webhook endpoint lives inside ONE app, so the delete has to go out under
+ * the credentials that created it. Leaving it registered means PayPal keeps
+ * delivering to it against an app the developer has switched away from, and
+ * it counts against that app's ten-webhook cap with nothing able to remove
+ * it.
+ */
+describe("moving the registration to another app", () => {
+  it("deletes the old registration and forgets it, reporting the live URL", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-OLD", "profile-a");
+
+    const url = await releaseTunnelWebhook();
+
+    expect(url).toBe("https://one.trycloudflare.com");
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenCalledExactlyOnceWith(
+      "WH-OLD",
+    );
+    // Forgotten, not merely deleted at PayPal: a delivery arriving now has
+    // no owner to be filed against, which is the honest state between the
+    // two halves.
+    expect(getTunnelState().webhookId).toBeNull();
+    expect(getRegisteredTunnelWebhook()).toBeNull();
+  });
+
+  it("re-registers under the new app and records it as the owner", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-OLD", "profile-a");
+    await releaseTunnelWebhook();
+
+    hoisted.registerTunnelWebhook.mockResolvedValueOnce({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+    await claimTunnelWebhook("https://one.trycloudflare.com");
+
+    expect(getTunnelState()).toMatchObject({
+      webhookId: "WH-B",
+      webhookError: null,
+    });
+    // The owner is what the receive route files deliveries by.
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+  });
+
+  it("reports nothing to re-register when no tunnel is up", async () => {
+    expect(await releaseTunnelWebhook()).toBeNull();
+    expect(hoisted.unregisterTunnelWebhook).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a refused re-registration instead of failing silently", async () => {
+    await startActive();
+    hoisted.registerTunnelWebhook.mockRejectedValueOnce(
+      new Error("WEBHOOK_NUMBER_LIMIT_EXCEEDED"),
+    );
+
+    await claimTunnelWebhook("https://one.trycloudflare.com");
+
+    expect(getTunnelState().webhookId).toBeNull();
+    expect(getTunnelState().webhookError).toMatch(
+      /WEBHOOK_NUMBER_LIMIT_EXCEEDED/,
+    );
   });
 });
 

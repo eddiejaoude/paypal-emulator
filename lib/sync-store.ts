@@ -157,9 +157,9 @@ export {
   setConfig,
   getDataSource,
   setDataSource,
-  getOwnedTunnelWebhookIds,
-  addOwnedTunnelWebhookId,
-  removeOwnedTunnelWebhookId,
+  getOwnedTunnelWebhooks,
+  addOwnedTunnelWebhook,
+  removeOwnedTunnelWebhook,
   type DataSource,
 } from "./state-store";
 
@@ -1714,12 +1714,14 @@ export async function getSyncRunTotals(): Promise<{
  * next page load, which would render against the empty store it is racing;
  * a real environment returns to the never-synced state.
  *
- * The one file it deletes outright rather than emptying is a `live.db` left
- * by a Studio that still had live mode: nothing can open it any more, so
- * there are no tables to wipe, and leaving REAL-account rows behind a button
- * labelled "delete everything" is the one outcome this reset must not have.
- * Runs whichever environment is active, because the leftover belongs to
- * neither.
+ * What it deletes outright rather than emptying is a file nothing can open
+ * any more: a `live.db` left by a Studio that still had live mode, and a
+ * `sandbox.<profileId>.db` whose profile has been deleted. Neither has tables
+ * this Studio will ever query, and leaving rows behind a button labelled
+ * "delete everything" is the one outcome this reset must not have. Runs
+ * whichever environment is active, because the leftovers belong to none of
+ * them. The files of profiles that still EXIST are untouched — that is the
+ * per-environment scoping above, not an oversight.
  */
 export async function resetAllStudioData(): Promise<void> {
   const db = await getDb();
@@ -1745,7 +1747,7 @@ export async function resetAllStudioData(): Promise<void> {
   if (orphaned.length) {
     console.info(
       `[studio] Reset also deleted ${orphaned.join(", ")} from the data ` +
-        "directory: Studio has no live mode, so nothing can read those files.",
+        "directory: no mode and no stored profile can read those files.",
     );
   }
 }

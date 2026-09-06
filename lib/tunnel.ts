@@ -26,7 +26,11 @@
 import { Tunnel, bin } from "cloudflared";
 import { existsSync } from "node:fs";
 import type { TunnelState } from "@/types";
-import { registerTunnelWebhook } from "@/lib/tunnel-webhook";
+import {
+  registerTunnelWebhook,
+  unregisterTunnelWebhook,
+  type RegisteredTunnelWebhook,
+} from "@/lib/tunnel-webhook";
 import { DEFAULT_PORT } from "@/lib/env";
 
 /** Backoff schedule: 1s, 2s, 4s, 8s, 16s, then 30s — ~2 minutes total. */
@@ -44,6 +48,17 @@ const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;
 interface TunnelGlobal {
   instance: Tunnel | null;
   state: TunnelState;
+  /**
+   * The profile whose PayPal app holds `state.webhookId`, so a delivery can
+   * be filed against the account it belongs to rather than whichever profile
+   * is active when it arrives (app/api/webhooks/paypal/route.ts).
+   *
+   * Only ever read through `getRegisteredTunnelWebhook`, which requires
+   * `state.webhookId` — the two are written together by
+   * `setTunnelWebhookId`, so a value left here by a previous registration is
+   * unreachable once the state has been reset.
+   */
+  webhookProfileId: string | null;
   /** Bumped on every user start/stop; stale async continuations bail out. */
   generation: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
@@ -70,6 +85,7 @@ function getGlobal(): TunnelGlobal {
     globalThis.__studioTunnel = {
       instance: null,
       state: emptyState(),
+      webhookProfileId: null,
       generation: 0,
       reconnectTimer: null,
     };
@@ -78,8 +94,9 @@ function getGlobal(): TunnelGlobal {
 }
 
 /**
- * The webhook endpoint id the receive route verifies tunnel deliveries
- * against — normally the one Studio registered when the tunnel came up.
+ * The webhook endpoint the receive route verifies tunnel deliveries
+ * against — normally the one Studio registered when the tunnel came up —
+ * together with the profile it was registered under.
  *
  * STUDIO_TUNNEL_WEBHOOK_ID seeds it for tests, which otherwise cannot reach
  * the registered-tunnel path at all (registration needs a real tunnel and a
@@ -87,11 +104,13 @@ function getGlobal(): TunnelGlobal {
  * and it only ever names an endpoint id — signatures are still checked
  * against whatever the PayPal API base answers.
  */
-export function getRegisteredWebhookId(): string | null {
-  const registered = getGlobal().state.webhookId;
-  if (registered) return registered;
+export function getRegisteredTunnelWebhook(): RegisteredTunnelWebhook | null {
+  const g = getGlobal();
+  if (g.state.webhookId) {
+    return { id: g.state.webhookId, profileId: g.webhookProfileId };
+  }
   const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID?.trim();
-  return seeded ? seeded : null;
+  return seeded ? { id: seeded, profileId: null } : null;
 }
 
 /** Returns a snapshot of the current tunnel state. */
@@ -99,10 +118,68 @@ export function getTunnelState(): TunnelState {
   return { ...getGlobal().state };
 }
 
-/** Stores the PayPal webhook ID so it can be deleted on stop. */
-export function setTunnelWebhookId(webhookId: string): void {
-  getGlobal().state.webhookId = webhookId;
-  getGlobal().state.webhookError = null;
+/**
+ * Store the PayPal webhook ID so it can be deleted on stop, with the profile
+ * whose app it was registered under so deliveries can be routed to that
+ * profile's database file.
+ */
+export function setTunnelWebhookId(
+  webhookId: string,
+  profileId: string | null,
+): void {
+  const g = getGlobal();
+  g.state.webhookId = webhookId;
+  g.state.webhookError = null;
+  g.webhookProfileId = profileId;
+}
+
+/**
+ * Hand the tunnel's PayPal registration over to a different app, in the two
+ * halves a credential switch needs — `releaseTunnelWebhook` before the new
+ * profile becomes active, `claimTunnelWebhook` after.
+ *
+ * The order is the whole point. A webhook endpoint lives inside ONE PayPal
+ * app and only that app's token can delete it, so the teardown has to run
+ * while the OLD profile is still the one Studio authenticates as. Skipping it
+ * leaves PayPal delivering to an endpoint registered under credentials the
+ * developer has moved on from — an endpoint that then counts against that
+ * app's ten-webhook cap with nothing left able to remove it.
+ *
+ * Returns the live tunnel URL, so the caller knows there is a tunnel to
+ * re-register at all, or null when no tunnel is up.
+ */
+export async function releaseTunnelWebhook(): Promise<string | null> {
+  const g = getGlobal();
+  const { webhookId, url, active } = g.state;
+  if (webhookId) {
+    try {
+      await unregisterTunnelWebhook(webhookId);
+    } catch {
+      // Best effort, exactly like a stop: the id stays in the owned list, so
+      // the next registration's sweep retries the delete.
+    }
+    g.state.webhookId = null;
+    g.webhookProfileId = null;
+  }
+  return active ? url : null;
+}
+
+/**
+ * Register the live tunnel URL under whatever profile is active NOW, and
+ * report the failure in the UI rather than leaving the developer waiting for
+ * events that can no longer arrive. Pair of `releaseTunnelWebhook` above.
+ */
+export async function claimTunnelWebhook(url: string): Promise<void> {
+  try {
+    const registered = await registerTunnelWebhook(url);
+    if (registered) setTunnelWebhookId(registered.id, registered.profileId);
+  } catch (err) {
+    setTunnelWebhookError(
+      err instanceof Error
+        ? `PayPal webhook registration failed: ${err.message}`
+        : "PayPal webhook registration failed",
+    );
+  }
 }
 
 /**
@@ -255,9 +332,9 @@ async function attemptReconnect(
   // own stale endpoint). Registration failure doesn't kill the tunnel; it
   // surfaces through webhookError exactly like on a manual start.
   try {
-    const webhookId = await registerTunnelWebhook(url);
+    const registered = await registerTunnelWebhook(url);
     if (generation !== g.generation) return;
-    if (webhookId) setTunnelWebhookId(webhookId);
+    if (registered) setTunnelWebhookId(registered.id, registered.profileId);
   } catch (err) {
     if (generation !== g.generation) return;
     setTunnelWebhookError(

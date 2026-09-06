@@ -44,20 +44,23 @@ STUDIO_OFFLINE=1
 
 ## One database file per environment
 
-Each mode keeps its own SQLite file in the data dir — `offline.db` and `sandbox.db`. Switching modes just **switches files**, so it never destroys anything:
+Each environment keeps its own SQLite file in the data dir — `offline.db` for offline, and one `sandbox.<profileId>.db` for **each sandbox profile**. Switching modes or profiles just **switches files**, so it never destroys anything:
 
-- **Offline → Sandbox** points Studio at `sandbox.db` and shows your last-synced sandbox state immediately (subscribers included). It does **not** re-sync — click **Sync** when you want to refresh it. The one exception is the **first ever** switch: when sandbox has never synced, the toggle reads **Switch & sync** and runs your first sync as part of the switch, so you land on your data instead of empty pages (and if that sync fails, you stay switched with the error shown).
+- **Offline → Sandbox** points Studio at the active profile's file and shows its last-synced state immediately (subscribers included). It does **not** re-sync — click **Sync** when you want to refresh it. The one exception is the **first ever** switch: when that profile has never synced, the toggle reads **Switch & sync** and runs your first sync as part of the switch, so you land on your data instead of empty pages (and if that sync fails, you stay switched with the error shown).
 - **Sandbox → Offline** points Studio at `offline.db`, seeding the sample dataset only if that file is empty.
+- **Sandbox → another sandbox** points Studio at that profile's own file. Nothing is copied, merged or cleared.
 
-This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Keeping sandbox data in its own file means a round trip (Sandbox → Offline → Sandbox) leaves it untouched.
+This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Giving every profile its own file means a round trip (Sandbox → Offline → Sandbox) leaves it untouched, and two sandbox accounts can never end up sharing one dataset — which, for rows nothing can re-fetch, would be unfixable.
 
-Because switching is non-destructive, the environment toggle is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings — it clears only the file for the mode you're currently in (plus a leftover `live.db`, see below).
+Because switching is non-destructive, the environment toggle is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings — it clears only the file for the environment you're currently in, and sweeps files nothing can read any more (a leftover `live.db`, and the file of a profile you have deleted).
 
-Webhook deliveries are filed by what they **are**, not by what's on screen: a real delivery arriving through the tunnel is written to `sandbox.db` even if the UI happens to be in offline mode, so it's never misfiled.
+Deleting a profile **keeps** its database file: tick **Also delete its data** in the delete prompt when you want the rows gone as well. The default is to keep, because a mis-click cannot be undone for data PayPal will not hand back.
+
+Webhook deliveries are filed by what they **are**, not by what's on screen: a delivery arriving through the tunnel is written to the file of the profile whose PayPal app registered that endpoint — even if the UI is in offline mode, and even if you have since switched to another sandbox. Switching profiles with a tunnel up also moves the registration: Studio deletes the old app's endpoint and registers a fresh one under the new app.
 
 What's shared across environments lives outside the database, in `.studio/state.json`: the active mode flag, shared settings such as the sync window, and every sandbox profile — client id and secret in plain text, which is why the file is written with mode 0600 and gitignored.
 
-> Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost.
+> Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost. A single-sandbox `.studio/sandbox.db` is adopted the same way, by the one-shot import of your `.env.local` credentials: it becomes that imported profile's file, because those rows were synced with exactly those credentials. An existing file is never overwritten — `sandbox.db` is left in place and named in the server log instead.
 
 > A Studio old enough to have had **live mode** also left a `live.db` behind. This version can never open it, so it is neither adopted nor read nor shown anywhere, but a live sync had already filled it with production transaction metadata and subscriber emails. Invisible is not gone, so **Reset all data** deletes `live.db` with its `-wal` and `-shm` sidecars whichever mode you are in, and names the file in the server log; `rm .studio/live.db*` does the same job by hand.
 
@@ -78,7 +81,7 @@ Clicking **Load sample data** in Settings switches to offline mode _even when a 
 
 ## Syncing
 
-**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.studio/sandbox.db`). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+**Sync** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.studio/sandbox.marketplace.db` for a profile called Marketplace). Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
 
 ## Two payment models: orders and transactions
 

@@ -21,7 +21,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createClient, type Client } from "@libsql/client";
 import { join } from "node:path";
-import { tempDataDir } from "../support/temp-data-dir";
+import {
+  sandboxDbFile,
+  tempDataDir,
+  TEST_PROFILE_ID,
+} from "../support/temp-data-dir";
+import type { DbEnv } from "@/lib/state-store";
 import { at } from "../support/at";
 
 const dir = tempDataDir("we-migrate", {
@@ -137,14 +142,15 @@ async function seedLegacyFile(path: string, schema: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  // offline.db holds the RELEASED shape, sandbox.db the DRAFT shape, so one
-  // test file can exercise both upgrade paths against the real open path.
+  // offline.db holds the RELEASED shape, a profile's sandbox file the DRAFT
+  // shape, so one test file can exercise both upgrade paths against the real
+  // open path.
   await seedLegacyFile(join(dir, "offline.db"), RELEASED_SCHEMA);
-  await seedLegacyFile(join(dir, "sandbox.db"), DRAFT_SCHEMA);
+  await seedLegacyFile(join(dir, sandboxDbFile(TEST_PROFILE_ID)), DRAFT_SCHEMA);
 });
 
 /** Open through the real code path (which runs ensureSchema), twice. */
-async function migratedRows(env: "offline" | "sandbox") {
+async function migratedRows(env: DbEnv) {
   const { getDbForEnv, ensureSchema } = await import("@/lib/db");
   const db: Client = await getDbForEnv(env);
   // Idempotency: running the whole migration again must change nothing.
@@ -158,7 +164,7 @@ async function migratedRows(env: "offline" | "sandbox") {
 
 describe.each([
   ["released pre-item-#3 database", "offline" as const],
-  ["unreleased draft database", "sandbox" as const],
+  ["unreleased draft database", { sandbox: TEST_PROFILE_ID }],
 ])("ensureSchema on a %s", (_label, env) => {
   it("preserves every stored row and its delivery history", async () => {
     const rows = await migratedRows(env);

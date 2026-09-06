@@ -14,9 +14,14 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tempDataDir } from "../support/temp-data-dir";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { sandboxDbFile, tempDataDir } from "../support/temp-data-dir";
 
-tempDataDir("legacy-env-import", { environment: null, credentials: false });
+const dir = tempDataDir("legacy-env-import", {
+  environment: null,
+  credentials: false,
+});
 
 // Deferred: lib/state-store resolves its file path at module load.
 const { ACTIVE_PROFILE_KEY, CREDENTIAL_PROFILES_KEY, getConfig, setConfig } =
@@ -134,5 +139,87 @@ describe("a boot without the legacy pair", () => {
 
     expect(await listProfileSummaries()).toEqual([]);
     expect(await legacyImportNoticePending()).toBe(false);
+  });
+});
+
+/**
+ * The database that pair had already filled.
+ *
+ * A pre-per-profile Studio synced one sandbox into one `sandbox.db`. Nothing
+ * in this Studio can open a file by that name — every sandbox file is
+ * `sandbox.<profileId>.db` — so the import that adopts the credentials also
+ * adopts their data. Left behind, the file is invisible to every enumeration
+ * in lib/db while still holding subscribers PayPal can never hand back.
+ */
+describe("the sandbox.db an older Studio synced", () => {
+  const legacy = join(dir, "sandbox.db");
+
+  beforeEach(() => {
+    process.env.PAYPAL_CLIENT_ID = LEGACY_CLIENT_ID;
+    process.env.PAYPAL_CLIENT_SECRET = LEGACY_SECRET;
+    for (const name of ["sandbox.db", "sandbox.db-wal", "sandbox.db-shm"]) {
+      rmSync(join(dir, name), { force: true });
+    }
+  });
+
+  it("renames it to the imported profile's file, sidecars included", async () => {
+    writeFileSync(legacy, "old sandbox rows");
+    // The WAL sidecar holds committed rows of its own, so a rename that took
+    // only the main file would leave data behind and pair a log with the
+    // wrong database.
+    writeFileSync(`${legacy}-wal`, "old sandbox wal");
+
+    await importLegacyEnvCredentials();
+    const [imported] = await listProfileSummaries();
+    const adopted = join(dir, sandboxDbFile(imported?.id ?? ""));
+
+    expect(existsSync(legacy)).toBe(false);
+    expect(existsSync(`${legacy}-wal`)).toBe(false);
+    expect(readFileSync(adopted, "utf8")).toBe("old sandbox rows");
+    expect(readFileSync(`${adopted}-wal`, "utf8")).toBe("old sandbox wal");
+
+    rmSync(adopted, { force: true });
+    rmSync(`${adopted}-wal`, { force: true });
+  });
+
+  it("imports the pair normally when there is no sandbox.db to adopt", async () => {
+    await importLegacyEnvCredentials();
+    const [imported] = await listProfileSummaries();
+
+    expect(imported?.label).toBe(LEGACY_IMPORT_PROFILE_LABEL);
+    // No file is invented: the profile's database is created on first use,
+    // like any other.
+    expect(existsSync(join(dir, sandboxDbFile(imported?.id ?? "")))).toBe(
+      false,
+    );
+  });
+
+  it("never clobbers an existing target, and says so", async () => {
+    // Whatever is already at the target belongs to a profile in use, and its
+    // rows are as unrecoverable as the legacy file's — so the older file
+    // waits for a human rather than overwriting the newer one.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // Import once to create the profile, then give it a file…
+    await importLegacyEnvCredentials();
+    const [imported] = await listProfileSummaries();
+    const target = join(dir, sandboxDbFile(imported?.id ?? ""));
+    writeFileSync(target, "the profile's own rows");
+
+    // …and re-run the one-shot import with a sandbox.db present, which is
+    // the state a developer reaches by deleting the profile and restarting.
+    await setConfig("legacy_env_import_done", "");
+    await setConfig(CREDENTIAL_PROFILES_KEY, "[]");
+    writeFileSync(legacy, "old sandbox rows");
+    await importLegacyEnvCredentials();
+
+    expect(readFileSync(target, "utf8")).toBe("the profile's own rows");
+    expect(existsSync(legacy)).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("left sandbox.db in place"),
+    );
+
+    warn.mockRestore();
+    rmSync(target, { force: true });
   });
 });
