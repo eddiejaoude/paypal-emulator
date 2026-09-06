@@ -23,6 +23,10 @@ declare global {
   }
 }
 
+// Settings is the bare URL on purpose: the toolbar is the same on every
+// route, and a header spec naming a `?tab=` would be asserting about the tabs
+// instead. The bare URL resolving to the default tab is
+// e2e/settings-tabs.spec.ts.
 const ROUTES = [
   "/dashboard",
   "/dashboard/webhooks",

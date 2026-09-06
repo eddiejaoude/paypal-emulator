@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { checkDocs } from "../../scripts/check-docs.mjs";
+import { checkDocs, staticPageRoutes } from "../../scripts/check-docs.mjs";
 
 const roots: string[] = [];
 
@@ -281,6 +281,101 @@ describe("check:docs — links, routes and anchors", () => {
 
     expect(problemsOf(broken)).toHaveLength(1);
     expect(problemsOf(broken)[0].check).toBe("routes");
+  });
+
+  it("resolves a route that carries a query, and audits the rest of the target anyway", () => {
+    // The Settings tabs put the selected tab in `?tab=`, which made the
+    // header's chaos chip the first href in the repo to carry a query. The
+    // gate matched `path?query` whole against the route pattern and reported
+    // a page that exists as a route nothing answers.
+    const root = repo({
+      "README.md": readme(
+        [],
+        "Chaos lives on [Settings](/dashboard/settings?tab=testing).",
+      ),
+      "app/dashboard/settings/page.tsx": "export default function P() {}",
+      "components/chip.tsx":
+        'const chip = { href: "/dashboard/settings?tab=testing#chaos" };',
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+
+    // The loosening is the query and nothing else: a typo in the path in
+    // front of it still fails, or the check would have stopped auditing
+    // every href that grew a parameter.
+    const typo = repo({
+      "README.md": readme([]),
+      "app/dashboard/settings/page.tsx": "export default function P() {}",
+      "components/chip.tsx":
+        'const chip = { href: "/dashboard/setting?tab=testing" };',
+    });
+
+    const problems = problemsOf(typo);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "routes",
+      file: "components/chip.tsx",
+      line: 1,
+    });
+    expect(problems[0].message).toContain("/dashboard/setting?tab=testing");
+
+    // And the anchor behind the query is still checked against the page it
+    // names.
+    const badAnchor = repo({
+      "README.md": readme(
+        [],
+        "See [chaos](/docs/failure-simulation?from=readme#no-such-heading).",
+      ),
+      "app/docs/failure-simulation/page.mdx":
+        "# Failure simulation\n\n## Chaos\n",
+    });
+
+    expect(problemsOf(badAnchor)).toHaveLength(1);
+    expect(problemsOf(badAnchor)[0].check).toBe("anchors");
+  });
+});
+
+describe("the app's own route list", () => {
+  /**
+   * `staticPageRoutes` is what e2e/a11y.spec.ts audits, through
+   * e2e/support/routes.ts. It replaced a list read off the rendered `nav a`,
+   * which silently omitted every page no nav links to — /dashboard/settings
+   * among them, so the accessibility audit had never loaded it.
+   */
+  it("lists the pages a navigation could miss, and nothing that is not a page", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "app/page.tsx": "export default function P() {}",
+      "app/setup/page.tsx": "export default function P() {}",
+      "app/docs/emulator/page.mdx": "# Emulator\n",
+      "app/(marketing)/pricing/page.tsx": "export default function P() {}",
+      // A page nothing links to is exactly the case that used to vanish.
+      "app/dashboard/settings/page.tsx": "export default function P() {}",
+      // Not pages: a route handler, a metadata route, and a component beside
+      // a page. Auditing any of them with axe would be auditing a response.
+      "app/api/mock/route.ts": "export function GET() {}",
+      "app/icon.tsx": "export default function Icon() {}",
+      "app/dashboard/settings/tabs.ts": "export const T = 1;",
+    });
+
+    expect(staticPageRoutes(root)).toEqual([
+      "/",
+      "/dashboard/settings",
+      "/docs/emulator",
+      "/pricing",
+      "/setup",
+    ]);
+  });
+
+  it("leaves dynamic routes out, because they have no URL until a spec picks a record", () => {
+    const root = repo({
+      "README.md": readme([]),
+      "app/dashboard/payments/page.tsx": "export default function P() {}",
+      "app/dashboard/payments/[id]/page.tsx": "export default function P() {}",
+      "app/docs/[...slug]/page.tsx": "export default function P() {}",
+    });
+
+    expect(staticPageRoutes(root)).toEqual(["/dashboard/payments"]);
   });
 });
 

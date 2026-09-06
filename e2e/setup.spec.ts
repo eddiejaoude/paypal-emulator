@@ -4,6 +4,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MOCK, PROXY, mintToken } from "./support/api";
+import { settingsUrl } from "./support/settings";
 
 /**
  * Onboarding (#274) — the first-run gate and the four-step wizard behind it.
@@ -143,6 +144,9 @@ test.describe("First-run onboarding", () => {
   test("a deep dashboard link is gated too, not just the overview", async ({
     page,
   }) => {
+    // The bare url, deliberately: the gate is in the dashboard layout, above
+    // any page's own query handling, so naming a Settings tab here would test
+    // the tabs rather than the redirect.
     await page.goto("/dashboard/settings");
     await expect(page).toHaveURL(/\/setup$/);
   });
@@ -324,6 +328,9 @@ test.describe("First-run onboarding", () => {
 
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/dashboard$/);
+    // Bare, and it STAYS bare: the Settings tabs resolve `?tab=` when it is
+    // absent instead of redirecting to add it, so this assertion is also
+    // what would catch a tab redirect appearing under the first-run gate.
     await page.goto("/dashboard/settings");
     await expect(page).toHaveURL(/\/dashboard\/settings$/);
   });
@@ -373,7 +380,7 @@ test.describe("First-run onboarding", () => {
   }) => {
     // The profile saved above is verified: PayPal issued a token for it, so
     // `recordCredentialTest` wrote lastTestOk true with a timestamp.
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     await expect(page.getByTestId("verified-card")).toContainText("Yes");
     await expect(page.locator("aside").getByText("sandbox ✓")).toBeVisible();
 
@@ -430,7 +437,7 @@ test.describe("First-run onboarding", () => {
   test("deleting the last profile does not re-open the wizard", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
     const row = profiles.locator("[data-profile-id]").filter({
       hasText: "Marketplace sandbox",

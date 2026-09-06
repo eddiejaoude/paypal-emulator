@@ -78,7 +78,20 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
       <div className="px-4 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-zinc-300">Sync window</p>
+            {/* A real <label htmlFor>, the same shape settings-chaos.tsx's
+                Knob uses, so the visible text IS the accessible name and the
+                two cannot drift. It was a bare <p> beside the input, which
+                axe rates a critical `label` violation — nothing caught it
+                because /dashboard/settings had never been audited: the a11y
+                spec derived its routes from `nav a`, and this page hangs off
+                the sidebar footer, outside that nav. That list now comes from
+                the filesystem, so this input is audited on every run. */}
+            <label
+              htmlFor="sync-window-days"
+              className="text-xs font-medium text-zinc-300"
+            >
+              Sync window
+            </label>
             <p className="mt-0.5 text-xs text-zinc-400">
               How many days back to fetch transactions on sync. Plans and
               webhook endpoints are always fetched in full regardless of this
@@ -87,6 +100,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
           </div>
           <div className="flex flex-shrink-0 items-center gap-2">
             <input
+              id="sync-window-days"
               type="number"
               min={1}
               max={31}

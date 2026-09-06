@@ -331,8 +331,13 @@ export function SyncIndicator({
               <IconClock />
               Window: last {status.syncDays} days
             </div>
+            {/* The tab the sync window is actually on. This link sits
+                beside "Window: last N days", and the bare url lands on the
+                Sandbox tab, which does not carry that control — so the one
+                thing a developer opened this popover to change would have
+                been on another tab. */}
             <Link
-              href="/dashboard/settings"
+              href="/dashboard/settings?tab=webhooks"
               className="text-[10px] text-zinc-400 transition-colors hover:text-zinc-300"
               onClick={() => setOpen(false)}
             >

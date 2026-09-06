@@ -133,9 +133,18 @@ describe("the rendered matrix", () => {
   });
 });
 
-/** Does an in-app path resolve to a real App Router page? */
+/**
+ * Does an in-app path resolve to a real App Router page?
+ *
+ * The query is dropped first: three features point at a Settings tab
+ * (`?tab=maintenance`), which is answered by the same page.tsx the bare path
+ * is — the parameter only chooses which of its sections the reader lands on.
+ * Directory lookup, so a query left on the end would be read as part of the
+ * folder name and every such card reported as a dead link.
+ */
 function routeExists(href: string): boolean {
-  const dir = resolve(__dirname, "../../app", href.replace(/^\//, ""));
+  const path = href.split("?")[0] ?? href;
+  const dir = resolve(__dirname, "../../app", path.replace(/^\//, ""));
   return ["page.tsx", "page.mdx"].some((f) => existsSync(resolve(dir, f)));
 }
 

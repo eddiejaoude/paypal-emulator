@@ -550,21 +550,21 @@ export const FEATURES: Feature[] = [
     title: "Reset all data",
     summary:
       "Settings clears the database for the mode you are currently in, leaving the other environments untouched.",
-    href: "/dashboard/settings",
+    href: "/dashboard/settings?tab=maintenance",
     area: "Environments & operations",
   },
   {
     title: "Redacted diagnostic bundle",
     summary:
       "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes — previewed in full before it is saved, and never uploaded.",
-    href: "/dashboard/settings",
+    href: "/dashboard/settings?tab=maintenance",
     area: "Environments & operations",
   },
   {
     title: "Sandbox profiles & token inspector",
     summary:
       "Sandbox credentials live in the dashboard, not in a file the process has to restart to read: add a sandbox and PayPal's own token exchange proves the pair before it is stored, then switch between several sandbox apps from the header. Settings lists what the last exchanges granted — app_id, scopes and a running expiry countdown, never the token — and explains a failure.",
-    href: "/dashboard/settings",
+    href: "/dashboard/settings?tab=sandbox",
     area: "Environments & operations",
   },
   {
