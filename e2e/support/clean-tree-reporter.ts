@@ -6,6 +6,7 @@ import type {
   FullResult,
   Reporter,
 } from "@playwright/test/reporter";
+import { gitSandboxEnv } from "@/tests/support/git-sandbox";
 
 /**
  * The suite must leave the working tree exactly as it found it.
@@ -170,16 +171,46 @@ function treeState(): string[] {
  * original path, unprefixed — and with `-z` the new path comes first, which is
  * the reverse of the arrow form. The printable line is rebuilt from both so a
  * reported difference still reads like git's own output.
+ *
+ * BOTH SIDES of the status pair are tested, because a rename or a copy can be
+ * a worktree change as well as a staged one: `git add -N new.txt` after moving
+ * the file gives ` R new.txt\0old.txt\0`, and copy detection with a modified
+ * source gives ` C copy.txt\0old.txt\0`. Keying on the index side alone read
+ * the second record as a standalone entry, whose "status" was the first three
+ * bytes of the original path — `old.txt` became an entry at `.txt` (#239). It
+ * never mis-answered the guard (both snapshots misparsed identically, and the
+ * destination was still hashed), it just printed a path that does not exist
+ * when a run failed for some other reason.
+ *
+ * A rename or copy record with no second record THROWS: git always emits the
+ * pair, so a lone one means this is not reading what it thinks it is, and the
+ * alternative is exactly the invented path above with nothing to notice it.
+ *
+ * Exported for the unit spec, which asserts on the parsed entries — the shape
+ * the guard compares — rather than on a printed line.
  */
-function parseStatus(raw: string): Array<{ line: string; path: string }> {
+export function parseStatus(
+  raw: string,
+): Array<{ line: string; path: string }> {
   const records = raw.split("\0").filter((record) => record !== "");
   const entries: Array<{ line: string; path: string }> = [];
   for (let index = 0; index < records.length; index++) {
     const record = records[index] ?? "";
     const status = record.slice(0, 3);
     const path = record.slice(3);
-    if (status[0] === "R" || status[0] === "C") {
-      const original = records[++index] ?? "";
+    if (
+      status[0] === "R" ||
+      status[0] === "C" ||
+      status[1] === "R" ||
+      status[1] === "C"
+    ) {
+      const original = records[++index];
+      if (original === undefined)
+        throw new Error(
+          `[clean-tree] \`git status --porcelain -z\` ended on a rename/copy ` +
+            `record ("${record}") with no second record naming the original ` +
+            `path, so the tree cannot be described (#239).`,
+        );
       entries.push({ line: `${status}${original} -> ${path}`, path });
       continue;
     }
@@ -202,11 +233,63 @@ function isBaseline(entry: string): boolean {
   return /(^|\/)[^/]*-snapshots\//.test(entry);
 }
 
-function git(args: string[], input?: string): string {
+/**
+ * Every git call runs under a SCRUBBED environment, because `git status` is
+ * only an answer about THIS tree if nothing redirected it, and the answer is
+ * this reporter's whole output. Measured on git 2.55, in throwaway
+ * repositories, with the environment variables set and nothing else changed:
+ *
+ *   * `GIT_DIR` + `GIT_WORK_TREE` aimed at another repository — a run that
+ *     appended to a tracked file was reported as "working tree unchanged".
+ *     A false NEGATIVE: the guard answered confidently about a tree it was
+ *     not looking at.
+ *   * `GIT_INDEX_FILE` at an index holding 1 of 40 files — 78 entries where
+ *     the truth is 0. Both snapshots see the same phantoms, so they cancel
+ *     and the verdict survives; what does not survive is the description. A
+ *     run that really did write one file was failed with four entries naming
+ *     `D `/`??` states that never existed instead of the one ` M` that did.
+ *   * `GIT_INDEX_FILE` at a path that does not exist — read as an EMPTY
+ *     index, exit 0, 80 phantom entries. Silent.
+ *   * `GIT_INDEX_FILE` at a zero-byte file — "index file smaller than
+ *     expected", exit 128, so `git()` throws. Loud, and therefore fine.
+ *
+ * `GIT_CONFIG_COUNT`/`GIT_CONFIG_PARAMETERS` can set `core.worktree` or
+ * `status.showUntrackedFiles` and reach the same places, which is why this is
+ * an allowlist and not a list of the three variables above.
+ *
+ * Worktree-conditional, exactly like #233's: git exports `GIT_DIR` (and an
+ * absolute `GIT_INDEX_FILE`, under pre-commit) to hooks only when the
+ * repository is a LINKED WORKTREE, so none of it reproduces in a plain
+ * checkout — see tests/support/git-sandbox.ts, which has the measurements.
+ * The suite runs under `.husky/pre-push`, one wrapper away from either.
+ *
+ * `gitSandboxEnv()` is the same allowlist the git-using unit tests are on: it
+ * drops every `GIT_*` variable, adds back only its own, and re-checks for
+ * survivors. Node builtins only, so nothing test-only reaches Playwright's
+ * config load. Discovery is left to the CWD deliberately — that is what lets
+ * `cd e2e && playwright test` still find the repository, and every path is
+ * resolved against `rev-parse --show-toplevel` anyway (see treeState).
+ *
+ * Called PER CALL, not captured once at module scope. One object spread next
+ * to spawning git costs nothing, and a load-time constant is a shape a test
+ * cannot tell from an unscrubbed copy of the environment: a spec that sets
+ * `GIT_DIR` after importing this module passes either way, so the obvious
+ * "simplification" of the line below — `env: { ...process.env }` — would have
+ * reintroduced the false negative with the suite green (found in review).
+ *
+ * "Adds back only its own" includes `GIT_CONFIG_GLOBAL=/dev/null` and
+ * `GIT_CONFIG_SYSTEM=/dev/null`, so this `git status` does not consult the
+ * developer's global config. That is deliberate — a global `core.excludesfile`
+ * hiding `*.tmp` would hide a run that wrote `*.tmp` into the tree, and the
+ * repository never agreed to that ignore — but it means this reporter can name
+ * a path the developer's own `git status` does not show. Look for the bug in
+ * the run, not in the reporter.
+ */
+function git(args: string[]): string {
   try {
     return execFileSync("git", args, {
       encoding: "utf8",
-      input,
+      env: gitSandboxEnv(),
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 32 * 1024 * 1024,
     });
