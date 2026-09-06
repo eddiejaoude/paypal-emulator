@@ -170,16 +170,46 @@ function treeState(): string[] {
  * original path, unprefixed — and with `-z` the new path comes first, which is
  * the reverse of the arrow form. The printable line is rebuilt from both so a
  * reported difference still reads like git's own output.
+ *
+ * BOTH SIDES of the status pair are tested, because a rename or a copy can be
+ * a worktree change as well as a staged one: `git add -N new.txt` after moving
+ * the file gives ` R new.txt\0old.txt\0`, and copy detection with a modified
+ * source gives ` C copy.txt\0old.txt\0`. Keying on the index side alone read
+ * the second record as a standalone entry, whose "status" was the first three
+ * bytes of the original path — `old.txt` became an entry at `.txt` (#239). It
+ * never mis-answered the guard (both snapshots misparsed identically, and the
+ * destination was still hashed), it just printed a path that does not exist
+ * when a run failed for some other reason.
+ *
+ * A rename or copy record with no second record THROWS: git always emits the
+ * pair, so a lone one means this is not reading what it thinks it is, and the
+ * alternative is exactly the invented path above with nothing to notice it.
+ *
+ * Exported for the unit spec, which asserts on the parsed entries — the shape
+ * the guard compares — rather than on a printed line.
  */
-function parseStatus(raw: string): Array<{ line: string; path: string }> {
+export function parseStatus(
+  raw: string,
+): Array<{ line: string; path: string }> {
   const records = raw.split("\0").filter((record) => record !== "");
   const entries: Array<{ line: string; path: string }> = [];
   for (let index = 0; index < records.length; index++) {
     const record = records[index] ?? "";
     const status = record.slice(0, 3);
     const path = record.slice(3);
-    if (status[0] === "R" || status[0] === "C") {
-      const original = records[++index] ?? "";
+    if (
+      status[0] === "R" ||
+      status[0] === "C" ||
+      status[1] === "R" ||
+      status[1] === "C"
+    ) {
+      const original = records[++index];
+      if (original === undefined)
+        throw new Error(
+          `[clean-tree] \`git status --porcelain -z\` ended on a rename/copy ` +
+            `record ("${record}") with no second record naming the original ` +
+            `path, so the tree cannot be described (#239).`,
+        );
       entries.push({ line: `${status}${original} -> ${path}`, path });
       continue;
     }
@@ -202,11 +232,10 @@ function isBaseline(entry: string): boolean {
   return /(^|\/)[^/]*-snapshots\//.test(entry);
 }
 
-function git(args: string[], input?: string): string {
+function git(args: string[]): string {
   try {
     return execFileSync("git", args, {
       encoding: "utf8",
-      input,
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 32 * 1024 * 1024,
     });

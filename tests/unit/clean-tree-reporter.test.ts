@@ -1,0 +1,294 @@
+/**
+ * `parseStatus` in e2e/support/clean-tree-reporter.ts, against real
+ * `git status --porcelain -z` output.
+ *
+ * The reporter's identity for a tree entry is the parsed entry — `path`, which
+ * decides what gets hashed, and `line`, which is what a failing run prints. So
+ * this asserts on the parsed entries, never on the printed report: the defect
+ * it exists for (#239) produced a nonsense path in an entry, and a test that
+ * only read the final text would have had to know how the reporter formats to
+ * see it.
+ *
+ * The fixtures are captured from git itself rather than hand-written, because
+ * the record ORDER is the part nobody remembers: with `-z` the new path comes
+ * first and the original follows in a second, unprefixed record, which is the
+ * reverse of the arrow form. A hand-built fixture would have encoded whichever
+ * order the author believed. Hand-built fixtures appear only for the shapes
+ * git does not emit (a truncated stream), where there is nothing to capture.
+ *
+ * Every git call runs under `gitSandboxEnv()` and every repository is created
+ * through `initSandboxRepo()`. Both matter here and not only as hygiene: git
+ * exports an absolute `GIT_DIR` to hooks in a LINKED WORKTREE, `.husky/*` runs
+ * the unit suite, and `git add -N` in a temp directory under an inherited
+ * `GIT_DIR` writes the calling worktree's index (see tests/support/git-sandbox.ts).
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
+import { parseStatus } from "../../e2e/support/clean-tree-reporter";
+
+const CHILD_ENV = gitSandboxEnv();
+
+/** Long enough that rename and copy detection has similarity to find. */
+const BODY = Array.from(
+  { length: 20 },
+  (_, index) => `line ${index} of a file with enough content to be matched\n`,
+).join("");
+
+/** One shape of status output, as git printed it both ways. */
+type Shape = {
+  /** `git status --porcelain -z` — what the reporter parses. */
+  z: string;
+  /** `git status --porcelain` — git's own printable form, for comparison. */
+  arrow: string;
+};
+
+/** A throwaway repository and the git runner bound to it. */
+type SeededRepo = {
+  dir: string;
+  git: (...args: string[]) => string;
+};
+
+let sandbox: string;
+const shapes: Record<string, Shape> = {};
+
+/**
+ * A throwaway repository with one committed file, `old.txt`, and copy
+ * detection enabled — `status.renames=copies` is what makes git look for a
+ * ` C`/`C ` at all; the default (`true`) finds renames only.
+ */
+function seededRepo(name: string): SeededRepo {
+  const dir = mkdtempSync(
+    join(sandbox, `${name.replace(/[^A-Za-z0-9]+/g, "-")}-`),
+  );
+  const git = (...args: string[]): string =>
+    execFileSync("git", args, { cwd: dir, env: CHILD_ENV, encoding: "utf8" });
+  initSandboxRepo(dir, CHILD_ENV);
+  git("config", "status.renames", "copies");
+  writeFileSync(join(dir, "old.txt"), BODY);
+  git("add", "old.txt");
+  git("commit", "--quiet", "-m", "seed");
+  return { dir, git };
+}
+
+/** Record `name` = how git describes the tree `mutate` leaves behind. */
+function capture(name: string, mutate: (repo: SeededRepo) => void): void {
+  const repo = seededRepo(name);
+  mutate(repo);
+  shapes[name] = {
+    z: repo.git("status", "--porcelain", "-z"),
+    arrow: repo.git("status", "--porcelain"),
+  };
+}
+
+/** The shape, or a failure naming it — never `undefined` flowing onward. */
+function shape(name: string): Shape {
+  const found = shapes[name];
+  if (!found) throw new Error(`fixture "${name}" was never captured`);
+  return found;
+}
+
+beforeAll(() => {
+  sandbox = mkdtempSync(join(tmpdir(), "clean-tree-reporter-"));
+
+  // Index side: the three the reporter was already known to handle.
+  capture("R ", ({ git }) => git("mv", "old.txt", "new.txt"));
+  capture("RM", ({ dir, git }) => {
+    git("mv", "old.txt", "new.txt");
+    appendFileSync(join(dir, "new.txt"), "an unstaged extra line\n");
+  });
+  // A copy needs a MODIFIED source: git pairs a new file against files the
+  // same diff already touches, so an untouched `old.txt` yields a plain `A `.
+  capture("C ", ({ dir, git }) => {
+    copyFileSync(join(dir, "old.txt"), join(dir, "copy.txt"));
+    appendFileSync(join(dir, "old.txt"), "a staged extra line\n");
+    git("add", "copy.txt", "old.txt");
+  });
+
+  // Worktree side: `git add -N` puts the destination in the index with no
+  // content, which is what lets git pair it with the vanished source.
+  capture(" R", ({ dir, git }) => {
+    renameSync(join(dir, "old.txt"), join(dir, "new.txt"));
+    git("add", "-N", "new.txt");
+  });
+  capture(" C", ({ dir, git }) => {
+    copyFileSync(join(dir, "old.txt"), join(dir, "copy.txt"));
+    git("add", "-N", "copy.txt");
+    appendFileSync(join(dir, "old.txt"), "an unstaged extra line\n");
+  });
+  // Same shape, destination path containing a space: `-z` leaves it alone,
+  // git's own printable form quotes it.
+  capture(" R spaced", ({ dir, git }) => {
+    renameSync(join(dir, "old.txt"), join(dir, "a new.txt"));
+    git("add", "-N", "a new.txt");
+  });
+});
+
+afterAll(() => {
+  if (sandbox) rmSync(sandbox, { recursive: true, force: true });
+});
+
+describe("parseStatus: worktree-side rename and copy records (#239)", () => {
+  it("reads ` R` as one entry at the destination, exactly as it reads `R `", () => {
+    // Both fixtures are the same move, staged and unstaged. Captured, so the
+    // premise is git's, not the author's.
+    expect(shape(" R").z).toBe(" R new.txt\0old.txt\0");
+    expect(shape("R ").z).toBe("R  new.txt\0old.txt\0");
+
+    const worktree = parseStatus(shape(" R").z);
+    const index = parseStatus(shape("R ").z);
+
+    expect(worktree).toEqual([
+      { line: " R old.txt -> new.txt", path: "new.txt" },
+    ]);
+    // "The same shape" stated as such: one entry each, the same destination
+    // path, and identical text once the two status characters are removed.
+    expect(worktree).toHaveLength(index.length);
+    expect(worktree[0]?.path).toBe(index[0]?.path);
+    expect(worktree[0]?.line.slice(3)).toBe(index[0]?.line.slice(3));
+  });
+
+  it("reads ` C` as one entry and leaves the record after it alone", () => {
+    // The copy fixture carries a following record (` M old.txt`), so this also
+    // shows the second record of the pair is CONSUMED rather than re-read.
+    expect(shape(" C").z).toBe(" C copy.txt\0old.txt\0 M old.txt\0");
+
+    expect(parseStatus(shape(" C").z)).toEqual([
+      { line: " C old.txt -> copy.txt", path: "copy.txt" },
+      { line: " M old.txt", path: "old.txt" },
+    ]);
+  });
+
+  it("invents no entry whose path is a truncation of the original path", () => {
+    // The defect's signature, asserted directly: keying the pair on the index
+    // side alone left `old.txt` to be parsed as a standalone record, whose
+    // first three bytes were taken for a status — producing an entry at
+    // `.txt`, a path that has never existed in any tree.
+    for (const name of [" R", " C", " R spaced", "R ", "RM", "C "]) {
+      const paths = parseStatus(shape(name).z).map((entry) => entry.path);
+      expect(paths).not.toContain(".txt");
+      expect(paths.every((path) => path.startsWith("."))).toBe(false);
+    }
+  });
+});
+
+describe("parseStatus: the index-side control", () => {
+  it("reads `R `, `RM` and `C ` as entries at the destination", () => {
+    expect(parseStatus(shape("R ").z)).toEqual([
+      { line: "R  old.txt -> new.txt", path: "new.txt" },
+    ]);
+    expect(parseStatus(shape("RM").z)).toEqual([
+      { line: "RM old.txt -> new.txt", path: "new.txt" },
+    ]);
+    expect(parseStatus(shape("C ").z)).toEqual([
+      { line: "C  old.txt -> copy.txt", path: "copy.txt" },
+      { line: "M  old.txt", path: "old.txt" },
+    ]);
+  });
+
+  it("rebuilds git's own arrow form byte for byte", () => {
+    // The claim the reporter's printed output rests on, measured rather than
+    // asserted from memory: for every shape whose paths git does not quote,
+    // the rebuilt lines ARE `git status --porcelain`'s lines, in order.
+    for (const name of ["R ", "RM", "C ", " R", " C"]) {
+      const rebuilt = parseStatus(shape(name).z).map((entry) => entry.line);
+      const printed = shape(name).arrow.split("\n").filter(Boolean);
+      expect(rebuilt).toEqual(printed);
+    }
+  });
+});
+
+describe("parseStatus: record shapes that are not a clean pair", () => {
+  it("keeps a path containing a space whole, unquoted", () => {
+    // git's printable form QUOTES such a path; `-z` does not, and the entry
+    // must carry the real path because it is resolved and hashed. So this one
+    // shape is deliberately NOT byte-identical to the arrow form, and the
+    // difference is exactly the quoting.
+    expect(shape(" R spaced").z).toBe(" R a new.txt\0old.txt\0");
+    expect(shape(" R spaced").arrow).toBe(' R old.txt -> "a new.txt"\n');
+
+    expect(parseStatus(shape(" R spaced").z)).toEqual([
+      { line: " R old.txt -> a new.txt", path: "a new.txt" },
+    ]);
+    // And a standalone record with a space is untouched too.
+    expect(parseStatus("?? a new.txt\0")).toEqual([
+      { line: "?? a new.txt", path: "a new.txt" },
+    ]);
+  });
+
+  it("reads the pair across an empty record", () => {
+    // An empty record cannot be a status entry, so the split drops it; the
+    // rename still finds its original in the next real record.
+    expect(parseStatus("R  new.txt\0\0old.txt\0")).toEqual(
+      parseStatus("R  new.txt\0old.txt\0"),
+    );
+  });
+
+  it("reads a stream that ends without a trailing NUL", () => {
+    // `-z` terminates every record, so this is truncation rather than a shape
+    // git emits. It is indistinguishable from the terminated stream, which is
+    // the honest answer: the last record is complete or it is not, and nothing
+    // in the byte stream says which.
+    expect(parseStatus(" M a.txt")).toEqual([
+      { line: " M a.txt", path: "a.txt" },
+    ]);
+    expect(parseStatus("R  new.txt\0old.txt")).toEqual(
+      parseStatus("R  new.txt\0old.txt\0"),
+    );
+  });
+
+  it("throws on a rename record with no original, rather than inventing one", () => {
+    // Truncated mid-pair: the original path is simply absent. Reporting an
+    // entry here means reporting a rename from a path the parser made up, and
+    // the guard's whole value is that it does not report what it cannot see.
+    expect(() => parseStatus("R  new.txt\0")).toThrow();
+    expect(() => parseStatus(" C copy.txt")).toThrow();
+  });
+
+  it("reads an empty or all-separator stream as an empty tree", () => {
+    // A clean tree, and the degenerate forms of one. `[]` and not a thrown
+    // error: "no entries" is a real answer git gives constantly.
+    expect(parseStatus("")).toEqual([]);
+    expect(parseStatus("\0")).toEqual([]);
+    expect(parseStatus("\0\0\0")).toEqual([]);
+  });
+
+  it("keeps a whitespace-only path as an entry", () => {
+    // A file named " " is legal. It must stay an entry: dropping it would be
+    // the guard quietly ignoring a path a run had created.
+    expect(parseStatus("??  \0")).toEqual([{ line: "??  ", path: " " }]);
+  });
+});
+
+describe("git(): no dead parameters", () => {
+  it("declares one parameter and every call passes one argument", () => {
+    // #239's second half. Nothing else can catch this: the old `input?` was
+    // forwarded to execFileSync, so it was "used" as far as the compiler and
+    // eslint were concerned, and no caller had passed it since the stdin-based
+    // hashing was replaced by argv. Read from the source because `git` is
+    // module-private, which is where it belongs.
+    const source = readFileSync(
+      resolve(__dirname, "../../e2e/support/clean-tree-reporter.ts"),
+      "utf8",
+    );
+
+    const declaration = /\nfunction git\(([^)]*)\)/.exec(source);
+    expect(declaration?.[1]).toBe("args: string[]");
+
+    // Call sites: `git([...])` and nothing after the closing bracket but `)`.
+    const calls = [...source.matchAll(/\bgit\(\[[^\]]*\](.?)/g)];
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call[1]).toBe(")");
+  });
+});
