@@ -233,16 +233,15 @@ The guards this repo leans on were each verified by breaking the thing they
 guard, watching them go red, then restoring — the `check:docs` rules, the
 coverage gate, the clean-tree reporter, the pre-push matrix, the emulator's
 vocabulary guards. Do the same for yours, and put the transcript in the PR.
-Across two recent batches roughly a dozen defects were found and **not one
-surfaced from a suite going red on its own**: a coverage key naming no file, a
-stale `knownDrift`, a silently-skipped patch gate, two fail-open server
-filters, a parser that dropped the YAML shape it did not recognise. A guard
-that has stopped checking is precisely the thing a green suite cannot report,
-and "tests didn't catch it" only invites more tests of the same kind. The
-worked example is #225 (closing #170): its author seeded an `it.only` to prove
-the pre-push hook's first-draft `grep` guard, watched the guard report "no
-focused tests" while the suite below passed on 2315 of 2324 tests, found the
-pattern ended in a `\b` this git's ERE does not implement, and moved the
+Across two recent batches eleven defects were found and **not one surfaced
+from a suite going red on its own**: a coverage key that named no file, a
+patch gate that skipped in silence, two server filters that failed open. A
+guard that has stopped checking is precisely the thing a green suite cannot
+report, and "tests didn't catch it" only invites more tests of the same kind.
+The worked example is #225 (closing #170): its author seeded an `it.only` to
+prove the pre-push hook's first-draft `grep` guard, watched the guard report
+"no focused tests" while the suite below passed on 2315 of 2324 tests, found
+the pattern ended in a `\b` this git's ERE does not implement, and moved the
 enforcement to the runners instead. That reasoning is the comment above step 5
 of `.husky/pre-push`, which is where someone would otherwise simplify it back
 into a grep.
@@ -252,11 +251,13 @@ because a red test feels like proof.
 
 - **Seed the mistake a future reader would plausibly make.** Breaking the code
   in a way nobody would break it proves the test _executes_; reproducing the
-  next reasonable edit proves it _guards_. Widening a `DOMAIN_TYPES` row in
-  `lib/emulator/openapi/schema.ts` to give Orders v2 the measured family's
-  vocabulary is what tidying that table looks like, and it turns fifteen tests
-  red. Deleting a function is red too, and worth almost nothing: the failure
-  it models has no author.
+  next reasonable edit proves it _guards_. Adding an Orders v2 row to
+  `FAMILY_ISSUES` in `lib/emulator/openapi/index.ts` — giving it the one
+  family whose vocabulary this repo has measured — is what filling in that
+  table looks like, and it turns fifteen tests red across
+  `tests/unit/emulator-money-path.test.ts` and
+  `tests/unit/emulator-openapi.test.ts`. Deleting a function is red too, and
+  worth almost nothing: the failure it models has no author.
 - **Check the seed failed for the reason you aimed at.** A seed meant to prove
   hash-based tree comparison wrote its scratch file from a subdirectory, so it
   created a _new_ file instead of rewriting the pre-seeded one. The run went
@@ -278,7 +279,7 @@ because a red test feels like proof.
   showing the same call genuinely re-initialising a repo it was pointed at.
   `tests/support/git-sandbox.ts` is where that isolation lives.
 - **Name the artefact that makes a green run evidence.** "It passed" and "it
-  checked" are different claims, and every one of those dozen defects was the
+  checked" are different claims, and every one of those eleven defects was the
   first sentence being read as the second. A credentialed contract step that
   compared clean is a measurement — `driftEntries` compares the projection
   exactly, so an undeclared difference fails — but a step also passes when the
@@ -291,8 +292,9 @@ because a red test feels like proof.
 - **Pin expectations against the file as it exists on the base.** A test
   carrying an assertion about another file's contents should be runnable
   against the base's copy of that file, and run that way whenever `main` has
-  moved under your branch. While PR #236 was in review, `main` rewrote a
-  script it asserts about; aiming the spec's existing override knobs at
+  moved under your branch. While PR #236 was in review, `main` changed one
+  comment line in the hook and rewrote the `test:unit` script whose argv that
+  spec pins; aiming its existing override knobs at
   `git show origin/main:.husky/pre-push` cost one command and verified the
   merged shape before the merge existed. File ownership does not catch this
   class, because nothing conflicts.
