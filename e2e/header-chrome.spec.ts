@@ -125,7 +125,7 @@ test.describe("Header chrome", () => {
     // fetched: it is in the markup before any script runs.
     const res = await page.goto("/dashboard");
     const html = (await res?.text()) ?? "";
-    expect(html).toContain("Mock data");
+    expect(html).toContain("Sample data");
     // And the header carries no heading of its own any more (#94) — every
     // page renders its own <h1> 60px below.
     expect(html).not.toContain('<h1 class="truncate');

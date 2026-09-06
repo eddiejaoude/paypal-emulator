@@ -31,7 +31,9 @@ test.describe("Dashboard shell & offline mode", () => {
     );
 
     // Sync chip shows sample data is loaded, not a fresh real sync
-    await expect(page.getByRole("button", { name: /Mock data/ })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Sample data/ }),
+    ).toBeVisible();
   });
 
   test("the balance card answers from the emulator offline", async ({
@@ -83,9 +85,9 @@ test.describe("Dashboard shell & offline mode", () => {
   }) => {
     await page.goto("/dashboard");
 
-    // The "Mock data" label is client-fetched, so waiting for it also waits
+    // The "Sample data" label is client-fetched, so waiting for it also waits
     // for the header to hydrate — a click before that is swallowed.
-    const syncChip = page.getByRole("button", { name: /Mock data/ });
+    const syncChip = page.getByRole("button", { name: /Sample data/ });
     await expect(syncChip).toBeVisible();
     const syncPanel = page.getByText("PayPal Sync", { exact: true });
     await expect(async () => {

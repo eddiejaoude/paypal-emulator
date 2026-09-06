@@ -67,7 +67,7 @@ function RunRow({ run }: { run: SyncRun }) {
                   : "text-red-400"
             }`}
           >
-            {isMock ? "Mock data" : run.success ? "Success" : "Failed"}
+            {isMock ? "Sample data" : run.success ? "Success" : "Failed"}
           </span>
         </div>
       </td>

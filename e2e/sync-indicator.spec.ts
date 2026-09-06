@@ -17,7 +17,7 @@ test.describe("Sync indicator, offline", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    const chip = page.getByRole("button", { name: /Mock data/ });
+    const chip = page.getByRole("button", { name: /Sample data/ });
     await expect(chip).toBeVisible();
     // Offline is its own state — never the green "synced recently" chip.
     await expect(chip).toHaveAttribute(
@@ -30,7 +30,7 @@ test.describe("Sync indicator, offline", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: /Mock data/ }).click();
+    await page.getByRole("button", { name: /Sample data/ }).click();
 
     const panel = page.getByText("PayPal Sync", { exact: true });
     await expect(panel).toBeVisible();
@@ -47,11 +47,15 @@ test.describe("Sync indicator, offline", () => {
     await reload.click();
 
     // It finishes and re-reads status: the row stops saying "Syncing…" and the
-    // sample-data source is reported back.
+    // chip still names the source. Asserted on the chip rather than on any
+    // "Sample data" text: the Overview's scope line renders the same words, so
+    // a bare text match would pass without the chip being there at all.
     await expect(
       page.getByRole("button", { name: "Reload samples" }),
     ).toBeEnabled({ timeout: 30_000 });
-    await expect(page.getByText("Sample data").first()).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Sample data/ }),
+    ).toBeVisible();
     // Nothing failed, so no error banner appeared.
     await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
   });
@@ -60,7 +64,7 @@ test.describe("Sync indicator, offline", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: /Mock data/ }).click();
+    await page.getByRole("button", { name: /Sample data/ }).click();
 
     const perType = page.getByRole("button", { name: "Sync", exact: true });
     await expect(perType.first()).toBeDisabled();
@@ -76,7 +80,7 @@ test.describe("Sync indicator, offline", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    const chip = page.getByRole("button", { name: /Mock data/ });
+    const chip = page.getByRole("button", { name: /Sample data/ });
 
     await chip.click();
     await expect(chip).toHaveAttribute("aria-expanded", "true");
@@ -100,7 +104,7 @@ test.describe("Sync indicator, offline", () => {
 
   test("the panel links to Settings for the sync window", async ({ page }) => {
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: /Mock data/ }).click();
+    await page.getByRole("button", { name: /Sample data/ }).click();
     await expect(page.getByText(/Window: last \d+ days/)).toBeVisible();
     await page.getByRole("link", { name: "Settings →" }).click();
     await expect(page).toHaveURL(/\/dashboard\/settings/);
