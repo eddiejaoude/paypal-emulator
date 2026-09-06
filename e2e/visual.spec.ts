@@ -28,15 +28,18 @@ import type { Page } from "@playwright/test";
  */
 
 // `colorScheme` and `reducedMotion` are pinned on the project itself
-// (playwright.config.ts) rather than in this file, beside the frozen clock.
-// They are pinned at DIFFERENT depths — `colorScheme` under `use`,
-// `reducedMotion` under `use.contextOptions`, which is the only place
-// @playwright/test 1.62 reads it from — and they do not carry equal weight:
-// these baselines were taken with the flat spelling, so they were taken with
-// motion live, and they are byte-identical under reduced motion (#216). What
-// the option buys is therefore insurance on the day an animation does land in
-// frame, not the current pixels. The first test below is what stops the
-// distinction being re-tidied away.
+// (playwright.config.ts) rather than in this file, beside the frozen clock,
+// at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion` under
+// `use.contextOptions`, which is the only place @playwright/test 1.62 reads
+// it from. Neither is what holds these six shots still, and the reason is
+// worth knowing: `toHaveScreenshot` defaults to `animations: "disabled"`, so
+// the matcher has already neutralised every CSS transition and animation in
+// frame before it compares a byte. Measured — these baselines were taken
+// under the flat spelling, i.e. with the preference never applied, and they
+// are byte-identical with it applied (#216). So the option is insurance for
+// the first shot of a surface that animates in a way the matcher cannot
+// reach — notably a JS-gated one, like the landing diagram's autoplay. The
+// first test below is what stops it being re-tidied away.
 
 /** Where Playwright looks for this file's baselines. */
 const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
@@ -103,12 +106,14 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
 test.describe("Visual regression", () => {
   // The one project option no screenshot can vouch for: whether the context
   // actually asked for reduced motion. It is a browser CONTEXT option, so in
-  // @playwright/test 1.62 it lives under `use.contextOptions` — spelled
-  // directly under `use` it still type-checks, because the projects array is
-  // built by spreading objects and excess-property checking does not survive
-  // that, and it is then dropped on the floor. Nothing else in this file can
-  // tell the two apart: a shot that waits for its content looks identical
-  // whether the transitions were skipped or merely finished (#216).
+  // @playwright/test 1.62 it lives under `use.contextOptions`. Spelled
+  // directly under `use` it is dropped on the floor, and the `satisfies
+  // Partial<PlaywrightTestOptions>` now on that literal is what makes the
+  // wrong spelling a compile error rather than a silent no-op. This test
+  // covers what the type cannot: whether Playwright DELIVERED the option to
+  // the context. Nothing else in this file can see it — with animations
+  // disabled by the matcher anyway, the six shots look identical either way,
+  // which is exactly why the config was wrong for so long (#216).
   test("the project runs with prefers-reduced-motion: reduce", async ({
     page,
     browser,

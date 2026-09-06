@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestOptions } from "@playwright/test";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
   BASE_PORT,
@@ -276,28 +277,46 @@ const surfaceProjects = [
     use: {
       ...devices["Desktop Chrome"],
       // How the page RENDERS is pinned here, next to the frozen clock that
-      // decides what it renders. The two options are not equals, and it is
-      // worth knowing which: flipping `colorScheme` to "light" moves ZERO
-      // pixels in all six baselines (measured, #216) — the app forces dark in
-      // CSS rather than following the media query, so this key is a statement
-      // of intent that would only start mattering the day the app grows a
-      // light theme. `reducedMotion` is the one with teeth: it lands every
-      // transition (the toast slide, the drawer) in its final position
-      // instead of mid-animation.
+      // decides what it renders. Neither key is what keeps the six baselines
+      // steady, and it is worth knowing why not: `toHaveScreenshot` passes
+      // `animations: "disabled"` by default (there is no `expect` block in
+      // this config to change it), so every CSS transition and animation in
+      // frame is already neutralised by the matcher before a byte is
+      // compared. Measured: flipping `colorScheme` to "light" and turning
+      // reduced motion off both move ZERO pixels across all six (#216).
+      //
+      // What each one is actually for. `colorScheme` is a statement of
+      // intent that begins to matter the day the app grows a light theme —
+      // today it forces dark in CSS rather than following the media query.
+      // `reducedMotion` reaches exactly three places: app/globals.css:38-48
+      // (the ReactFlow marching-dash edges, and animate-ping/pulse/spin),
+      // components/ui/toast.tsx:338, and
+      // components/landing/flow-diagram-inner.tsx:404. That last one is the
+      // reason this option is not redundant with the matcher: it is a
+      // matchMedia read in React state that decides whether the landing
+      // diagram AUTOPLAYS, and `animations: "disabled"` cannot touch a
+      // JS-driven mode cycle. None of the three is in frame in the six
+      // shots — the landing shot is the hero, above the diagram — so this is
+      // insurance for the first shot of a surface that does animate.
       //
       // They sit at different depths because Playwright puts them there.
       // `colorScheme` is a test option in its own right; `reducedMotion` is
       // only a browser-context option, so in @playwright/test 1.62 the sole
       // shape `use` accepts is `contextOptions.reducedMotion` — which is the
       // form e2e/mcp.spec.ts and e2e/payment-actions.spec.ts already use.
-      // Written flat beside `colorScheme` it type-checks and does nothing:
-      // these entries are spread into `projects` below, and excess-property
-      // checking does not survive a spread. So do not tidy it up one level;
-      // e2e/visual.spec.ts asserts the preference at runtime, and that
-      // assertion is what will object (#216).
+      //
+      // `satisfies` is load-bearing, not decoration. Without it this literal
+      // is never compared against PlaywrightTestOptions at all: the
+      // `projects` array below spreads these entries in alongside
+      // `dedicatedProjects`, and the element union is subtype-reduced to the
+      // dedicated shape, so even `colorScheme: "purple"` type-checks clean
+      // (measured). With it, tidying `reducedMotion` up one level is a
+      // TS2353 at this line instead of a silent no-op. The runtime assertion
+      // in e2e/visual.spec.ts stays, because types cannot tell you whether
+      // Playwright actually DELIVERED the option to the context (#216).
       colorScheme: "dark" as const,
       contextOptions: { reducedMotion: "reduce" as const },
-    },
+    } satisfies Partial<PlaywrightTestOptions>,
   },
   {
     name: "a11y",
