@@ -31,13 +31,13 @@ import { switchCredentialProfile } from "@/app/actions/credentials";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import {
   profileVerification,
-  VERIFICATION_GLYPH,
+  VERIFICATION_PRESENTATION,
   VERIFICATION_TONE,
-  VERIFICATION_WORDS,
 } from "@/components/dashboard/credential-profile-identity";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { useToast } from "@/components/ui/toast";
 import { SandboxMenu } from "@/components/layout/header/sandbox-menu";
 import { SandboxSheet } from "@/components/layout/header/sandbox-sheet";
 
@@ -61,12 +61,27 @@ export function SandboxSwitcher({
 }: {
   profiles: CredentialProfileSummary[];
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpenState] = useState(false);
   const [openAt, setOpenAt] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const toast = useToast();
+
+  /**
+   * The same answer as `menuOpen`, readable from a callback that runs after
+   * an await. A switch is not instant — `switchCredentialProfile` does the
+   * tunnel handover before it returns — and by the time it resolves the menu
+   * may have been closed by the "+", an outside click or Tab. State read in
+   * that callback is the value captured when the switch STARTED, so the two
+   * are kept in lockstep here and the ref is what the resolve path asks.
+   */
+  const menuOpenRef = useRef(false);
+  const setMenuOpen = useCallback((open: boolean) => {
+    menuOpenRef.current = open;
+    setMenuOpenState(open);
+  }, []);
 
   const { run, isPending, error, setError } = useServerAction({
     fallbackError: "Switching sandbox failed.",
@@ -80,8 +95,19 @@ export function SandboxSwitcher({
       setError(null);
       if (returnFocus) triggerRef.current?.focus();
     },
-    [setError],
+    [setError, setMenuOpen],
   );
+
+  /**
+   * Stable, and the SAME function for both of the sheet's exits. The sheet's
+   * focus effect keys on `onClose`, and this component re-renders on every SSE
+   * `router.refresh()` the header takes — one per emulated delivery, per
+   * tunnel or poll delivery, per cross-tab broadcast. A fresh arrow function
+   * per render re-ran that effect mid-typing: the cleanup handed focus back to
+   * the chip behind the backdrop and the effect then landed it on "Close add
+   * sandbox", so the next Enter threw away a half-filled form (#274).
+   */
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
 
   useOutsideClick(wrapRef, () => setMenuOpen(false));
 
@@ -101,6 +127,10 @@ export function SandboxSwitcher({
 
   function openMenuAt(index: number) {
     setOpenAt(index);
+    // An inline message belongs to the session it was raised in, and nothing
+    // is thrown away by clearing it: a refusal that arrives while the menu is
+    // closed never reaches `error` at all — `select`'s onError sends that one
+    // to the toast host instead.
     setError(null);
     setMenuOpen(true);
   }
@@ -128,7 +158,21 @@ export function SandboxSwitcher({
     run(() => switchCredentialProfile(id), {
       onSuccess: () => {
         setPendingId(null);
-        closeMenu(true);
+        // Only take the focus back if the menu still owns it. The switch runs
+        // the tunnel handover before it resolves, so the developer may have
+        // moved on — to the sheet the "+" just opened, or to another field
+        // entirely — and yanking focus to the chip out of an `aria-modal`
+        // sheet is how a half-typed secret gets lost (#274).
+        closeMenu(menuOpenRef.current);
+      },
+      onError: (message) => {
+        // A refusal reaches the developer wherever they are when it lands:
+        // beside the row they chose while the menu is open, and through the
+        // toast host once it is not. Left in `error` alone it was discarded
+        // silently, and the chip went on naming the app the switch failed to
+        // leave.
+        if (menuOpenRef.current) setError(message);
+        else toast.error(message);
       },
     });
   }
@@ -150,7 +194,8 @@ export function SandboxSwitcher({
     setSheetOpen(true);
   }
 
-  const verification = active ? profileVerification(active) : null;
+  const verification = profileVerification(active);
+  const presentation = VERIFICATION_PRESENTATION[verification];
 
   return (
     <div className="relative" ref={wrapRef} data-testid="sandbox-switcher">
@@ -164,24 +209,39 @@ export function SandboxSwitcher({
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-label={
-            active && verification
-              ? `Sandbox: ${active.label}, ${VERIFICATION_WORDS[verification]}. Choose a sandbox.`
-              : "No sandbox stored. Choose a sandbox."
+            active
+              ? `Sandbox: ${active.label}, ${presentation.word}. Choose a sandbox.`
+              : // Nothing to choose between: the menu this opens offers the
+                // "+" and nothing else, so the name says what the control
+                // does rather than what it usually does.
+                "No sandbox stored. Add a sandbox."
           }
-          className="h-11 gap-2 rounded-l-md border border-zinc-800 bg-zinc-900 pl-3 pr-2 text-xs font-medium hover:border-zinc-700 md:h-auto md:py-1.5"
+          // The face carries the house "this thing is broken" treatment for a
+          // refused pair — the triple the forward-target chip uses for an
+          // unreachable target — and stays neutral for the other three. A
+          // header of green chips would say less than one red one does: the
+          // glyph alone was a 12px difference between an app that can
+          // authenticate and one that cannot.
+          className={`h-11 gap-2 rounded-l-md border pl-3 pr-2 text-xs font-medium md:h-auto md:py-1.5 ${presentation.chipClass}`}
         >
           <span className="text-zinc-500">
             <IconKey />
           </span>
-          <span className="max-w-[9rem] truncate text-zinc-200">
+          {/* The label is the developer's own text and the chip caps it at
+              9rem, so the full name has to be readable somewhere: measured at
+              243px of label in a 144px box before this. */}
+          <span
+            title={active?.label}
+            className="max-w-[9rem] truncate text-zinc-200"
+          >
             {active ? active.label : "No sandbox"}
           </span>
-          {verification && (
+          {presentation.glyph && (
             <span
               aria-hidden
               className={`font-mono ${VERIFICATION_TONE[verification]}`}
             >
-              {VERIFICATION_GLYPH[verification]}
+              {presentation.glyph}
             </span>
           )}
           <svg
@@ -206,6 +266,9 @@ export function SandboxSwitcher({
           size="none"
           onClick={() => openSheet(false)}
           aria-label="Add a sandbox"
+          // A screen reader gets the label; a mouse hovering a bare 44px "+"
+          // got nothing at all without this.
+          title="Add a sandbox"
           className="h-11 w-11 rounded-r-md border border-l-0 border-zinc-800 bg-zinc-900 font-mono text-sm text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 md:h-auto md:w-auto md:px-2.5"
         >
           <span aria-hidden>+</span>
@@ -215,7 +278,8 @@ export function SandboxSwitcher({
       {menuOpen && (
         <SandboxMenu
           profiles={profiles}
-          pendingId={isPending ? pendingId : null}
+          pendingId={pendingId}
+          switching={isPending}
           error={error}
           openAt={openAt}
           onSelect={select}
@@ -224,12 +288,7 @@ export function SandboxSwitcher({
         />
       )}
 
-      {sheetOpen && (
-        <SandboxSheet
-          onClose={() => setSheetOpen(false)}
-          onSaved={() => setSheetOpen(false)}
-        />
-      )}
+      {sheetOpen && <SandboxSheet onClose={closeSheet} onSaved={closeSheet} />}
     </div>
   );
 }

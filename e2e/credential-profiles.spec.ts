@@ -1,7 +1,14 @@
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
-import type { Locator } from "@playwright/test";
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import type { APIRequestContext, Locator } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 
 /**
  * The sandbox-profile surfaces (#274) — the Settings card and the header
@@ -29,13 +36,17 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
  * by webhook and have no list API — cannot be synced back.
  *
  * Each test leaves the server as it found it: one profile, "E2E sandbox",
- * active, with its database file. The sync spec on this same server asserts
- * against that state.
+ * active, UNTESTED, with its database file. The sync spec on this same server
+ * asserts against that state, and the refused-profile test below is the one
+ * that has to put a state file back by hand: `recordCredentialTest` only ever
+ * writes a verdict forward, so a recorded refusal cannot be un-recorded
+ * through the UI.
  *
  * @action saveCredentialProfile
  * @action switchCredentialProfile
  * @action removeCredentialProfile
  * @action dismissLegacyImport
+ * @action testCredentials
  */
 
 /** This server's data dir — the state file and one SQLite file per profile. */
@@ -130,6 +141,22 @@ function storedDataSource(): unknown {
   return (
     JSON.parse(readFileSync(STATE_FILE, "utf8")) as { dataSource: unknown }
   ).dataSource;
+}
+
+/**
+ * Point this project's fake PayPal at one answer for the next exchange. The
+ * refused state is only reachable through a REAL refusal — `lastTestOk: false`
+ * is written by `recordCredentialTest`, and nothing else writes it — so the
+ * only honest way to test it is to make PayPal say no.
+ */
+async function fakeMode(
+  request: APIRequestContext,
+  mode: "SUCCESS" | "BAD_CREDENTIALS",
+): Promise<void> {
+  const res = await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+    data: { mode },
+  });
+  expect(res.ok()).toBe(true);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -408,6 +435,70 @@ test.describe("Sandbox profiles", () => {
     ).toHaveCount(0, { timeout: 15_000 });
     expect(storedProfiles().map((p) => p.label)).toEqual([SEEDED_LABEL]);
     expect(existsSync(headerDb)).toBe(false);
+  });
+
+  test("a refused profile says the same thing in the chip, the rail and the Settings card", async ({
+    page,
+    request,
+  }) => {
+    // The three surfaces used to disagree about exactly this profile: the
+    // header chip read ✗ in red while the rail read `sandbox ?` in amber,
+    // under a tooltip telling the developer to run the Test credentials that
+    // had just failed. The rail derived its badge from `lastTestOk` alone and
+    // had no `failed` state to land in. One recorded refusal, three surfaces,
+    // one answer.
+    const savedState = readFileSync(STATE_FILE, "utf8");
+    try {
+      await fakeMode(request, "BAD_CREDENTIALS");
+      await page.goto("/dashboard/settings");
+      await page.getByRole("button", { name: "Test credentials" }).click();
+
+      // The explainer's `invalid_client` entry, which only renders once the
+      // exchange has come back refused — so the recorded write has happened
+      // by the time the reload asks the three surfaces what they think.
+      await expect(
+        page.getByText(
+          "The OAuth token exchange rejected the client credentials.",
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      await page.reload();
+
+      const row = page
+        .getByTestId("credential-profiles")
+        .locator('[data-profile-id="e2e"]');
+      await expect(row).toContainText("failed,");
+      await expect(row).not.toContainText("never");
+
+      const rail = page.locator("aside");
+      await expect(rail).toContainText("sandbox ✗");
+      await expect(rail).not.toContainText("sandbox ?");
+      await expect(
+        rail.getByRole("link", { name: /^Settings/ }),
+      ).toHaveAttribute("title", /refused by PayPal/);
+      await expect(
+        rail.getByRole("link", { name: /^Settings/ }),
+      ).not.toHaveAttribute("title", /never verified/);
+
+      const face = page.getByRole("button", { name: /^Sandbox:/ });
+      await expect(face).toHaveAccessibleName(
+        `Sandbox: ${SEEDED_LABEL}, refused by PayPal. Choose a sandbox.`,
+      );
+      await expect(face).toContainText("✗");
+    } finally {
+      // Back to the untested pair the rest of this file and the sync spec on
+      // this server expect. `recordCredentialTest` only ever writes forward,
+      // so the timestamp it stamped can only be taken off from the file.
+      writeFileSync(STATE_FILE, savedState);
+      await fakeMode(request, "SUCCESS");
+    }
+
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("button", { name: /^Sandbox:/ }),
+    ).toHaveAccessibleName(
+      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+    );
+    await expect(page.locator("aside")).toContainText("sandbox ?");
   });
 
   test("the switcher is operable from the keyboard alone", async ({ page }) => {

@@ -41,6 +41,27 @@ export function SandboxSheet({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
+  /**
+   * The exit handler, read through a ref the way the global shortcut listener
+   * reads its handlers (components/layout/keyboard-shortcuts.tsx).
+   *
+   * The effect below IS this dialog's lifecycle — capture what had focus, move
+   * focus in, pin the page behind, hand focus back — so it has to run on mount
+   * and unmount and at no other time. Keyed on `onClose` it re-ran whenever
+   * the parent re-rendered, and the header re-renders on every SSE
+   * `router.refresh()`: one per emulated delivery, per tunnel or poll
+   * delivery, per cross-tab broadcast. Mid-typing that cleanup handed focus to
+   * the chip behind the backdrop and the effect then took it to "Close add
+   * sandbox", so the developer's next Enter closed the sheet and discarded a
+   * half-filled form — with a secret already pasted into it (#274).
+   */
+  const latestClose = useRef(onClose);
+  // Kept current in an effect, not in render: writing a ref during render
+  // trips `react-hooks/refs`, and only event time reads it.
+  useEffect(() => {
+    latestClose.current = onClose;
+  });
+
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     closeButtonRef.current?.focus();
@@ -52,7 +73,7 @@ export function SandboxSheet({
         // underneath, and letting this one through would close the menu behind
         // the sheet at the same time.
         e.stopPropagation();
-        onClose();
+        latestClose.current();
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
@@ -71,7 +92,7 @@ export function SandboxSheet({
       unlockScroll();
       previouslyFocused?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:items-center sm:p-6">

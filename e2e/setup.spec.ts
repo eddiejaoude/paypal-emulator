@@ -396,17 +396,21 @@ test.describe("First-run onboarding", () => {
       timeout: 30_000,
     });
 
-    // The card, the profile row and the sidebar badge read the same two
-    // fields, so they must agree — a green rail beside a red card is the
-    // version of this bug a developer would trust the wrong half of.
+    // The card, the profile row and the sidebar badge read one shared table
+    // (VERIFICATION_PRESENTATION), so they must agree — a green rail beside a
+    // red card is the version of this bug a developer would trust the wrong
+    // half of. This assertion used to expect `sandbox ?` on the rail, which
+    // was the defect: the badge collapsed "refused" into "never tried", so a
+    // pair PayPal had just rejected was reported as merely unverified.
     await expect(
       page
         .getByTestId("credential-profiles")
         .locator("[data-profile-id]")
         .filter({ hasText: "Marketplace sandbox" }),
     ).toContainText("failed");
-    await expect(page.locator("aside").getByText("sandbox ?")).toBeVisible();
+    await expect(page.locator("aside").getByText("sandbox ✗")).toBeVisible();
     await expect(page.locator("aside").getByText("sandbox ✓")).toHaveCount(0);
+    await expect(page.locator("aside").getByText("sandbox ?")).toHaveCount(0);
 
     // The app id is still on the row: a refused exchange carries no app_id,
     // and forgetting it would drop the one identity that says WHICH PayPal

@@ -27,9 +27,8 @@ import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import {
   CredentialProfileIdentity,
   profileVerification,
-  VERIFICATION_GLYPH,
+  VERIFICATION_PRESENTATION,
   VERIFICATION_TONE,
-  VERIFICATION_WORDS,
 } from "@/components/dashboard/credential-profile-identity";
 import { Button } from "@/components/ui/button";
 import { InlineError } from "@/components/ui/inline-error";
@@ -37,6 +36,7 @@ import { InlineError } from "@/components/ui/inline-error";
 export function SandboxMenu({
   profiles,
   pendingId,
+  switching,
   error,
   openAt,
   onSelect,
@@ -44,9 +44,15 @@ export function SandboxMenu({
   onClose,
 }: {
   profiles: CredentialProfileSummary[];
-  /** The profile a switch is in flight for, so its row can say so. */
+  /**
+   * The profile the last switch was attempted on. It outlives the attempt, so
+   * a refusal can be rendered against the row that earned it rather than at
+   * the far end of the panel.
+   */
   pendingId: string | null;
-  /** A refused switch, shown where the choice was made. */
+  /** That attempt is still in flight, so its row says so. */
+  switching: boolean;
+  /** A refused switch, shown against the row it was refused for. */
   error: string | null;
   /**
    * Which row owns focus when the menu opens: 0 for a click or ArrowDown, the
@@ -63,12 +69,20 @@ export function SandboxMenu({
   // The "+" is the last item, so the arrow keys walk into it rather than
   // stopping at the bottom profile.
   const last = profiles.length;
-  const [activeIndex, setActiveIndex] = useState(
+  const [focusedIndex, setFocusedIndex] = useState(
     openAt < 0 ? last : Math.min(openAt, last),
   );
+  // Clamped on every render, not only when it is set: the list shrinks under
+  // an open menu whenever another tab deletes a profile and the SSE refresh
+  // arrives. Unclamped, focus sat on an index no item had — nothing carried
+  // `tabIndex 0`, and ArrowDown walked the number past the end while the
+  // focus never moved, so only Home and End could recover.
+  const activeIndex = Math.min(focusedIndex, last);
 
   // An open menu owns the focus: that is what gives the arrows something to
-  // move and Escape somewhere to come back from.
+  // move and Escape somewhere to come back from. A capped panel scrolls the
+  // focused row into view as part of this, which is what makes the arrow walk
+  // move the list rather than the document.
   useEffect(() => {
     items.current[activeIndex]?.focus();
   }, [activeIndex]);
@@ -82,19 +96,21 @@ export function SandboxMenu({
         break;
       case "ArrowDown":
         e.preventDefault();
-        setActiveIndex((i) => (i === last ? 0 : i + 1));
+        // From the CLAMPED index, so a walk that starts on a row the list no
+        // longer has still moves.
+        setFocusedIndex(activeIndex === last ? 0 : activeIndex + 1);
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActiveIndex((i) => (i === 0 ? last : i - 1));
+        setFocusedIndex(activeIndex === 0 ? last : activeIndex - 1);
         break;
       case "Home":
         e.preventDefault();
-        setActiveIndex(0);
+        setFocusedIndex(0);
         break;
       case "End":
         e.preventDefault();
-        setActiveIndex(last);
+        setFocusedIndex(last);
         break;
       case "Tab":
         // Tabbing out closes the menu, but the focus move is the browser's —
@@ -104,14 +120,23 @@ export function SandboxMenu({
     }
   }
 
+  // Where a refusal belongs: against the row it was refused for. A refused
+  // switch is usually a profile another tab deleted, and then there IS no row
+  // — so that one is pinned under the heading, outside the scrolling list,
+  // where a long list cannot carry it off screen.
+  const errorRowId =
+    error && profiles.some((profile) => profile.id === pendingId)
+      ? pendingId
+      : null;
+
   return (
     // The panel is the box; the menu inside it is the WIDGET. A `menu` may own
     // nothing but menu items, so the section heading, the empty-state sentence
-    // and a failed switch's message live out here — and each profile's row,
-    // which is a menu item PLUS the identity table describing it, sits in a
-    // `group`, which has no required children. Measured, not guessed: with the
-    // rows as direct children axe reports aria-required-children (critical) on
-    // the menu.
+    // and an orphaned refusal live out here — and each profile's row, which is
+    // a menu item PLUS the identity table describing it, sits in a `group`,
+    // which has no required children. Measured, not guessed: with the rows as
+    // direct children axe reports aria-required-children (critical) on the
+    // menu.
     <div
       data-testid="sandbox-menu"
       // Capped against the viewport rather than sized for a desktop: at 412px
@@ -130,12 +155,32 @@ export function SandboxMenu({
         </p>
       )}
 
-      <div role="menu" aria-label="Sandbox profiles" onKeyDown={onKeyDown}>
+      {error && !errorRowId && (
+        <div className="px-2 pb-1.5">
+          <InlineError role="alert">{error}</InlineError>
+        </div>
+      )}
+
+      <div
+        role="menu"
+        aria-label="Sandbox profiles"
+        onKeyDown={onKeyDown}
+        // The LIST scrolls, not the panel: the heading and an orphaned refusal
+        // above it stay put. Rows run 101–204px depending on how much identity
+        // a profile has, so four of them already reached 709px and five put
+        // "+ Add sandbox" 102px below the fold of a 720px window — where the
+        // shell's own `overflow-hidden` meant the wheel moved the document
+        // 12px and stopped, and the last profile could not be clicked at all.
+        // Same cap the command palette uses for the same reason
+        // (components/layout/command-palette.tsx).
+        className="max-h-[min(60vh,24rem)] overflow-y-auto"
+      >
         {profiles.length > 0 && (
           <div role="group" aria-label="Stored sandboxes">
             {profiles.map((profile, index) => {
               const verification = profileVerification(profile);
-              const switching = pendingId === profile.id;
+              const presentation = VERIFICATION_PRESENTATION[verification];
+              const inFlight = switching && pendingId === profile.id;
               return (
                 <div
                   key={profile.id}
@@ -145,8 +190,18 @@ export function SandboxMenu({
                   // developer's own free text, so a test needs the row rather
                   // than the words.
                   data-profile-id={profile.id}
-                  className={`mb-0.5 rounded-md ${
-                    profile.active ? "bg-zinc-800/40" : ""
+                  // The ROW is the target, not the 32px button at the top of
+                  // it. Measured on a Pixel 7 before this: a 204px row with a
+                  // 32px hit area, so tapping the middle of a profile's
+                  // identity did nothing while the face and the "+" beside it
+                  // are both 44×44. The tint, the hover and the focus ring
+                  // move out here with the hit area, so what lights up is what
+                  // responds. `bg-zinc-800` for the active row is the sidebar's
+                  // own "you are here" tint, one step up because this panel is
+                  // already zinc-900 — the old zinc-800/40 measured 1.07:1
+                  // against it.
+                  className={`group rounded-md border-t border-zinc-800 first:border-t-0 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-500 ${
+                    profile.active ? "bg-zinc-800" : "hover:bg-zinc-800/60"
                   }`}
                 >
                   <Button
@@ -157,7 +212,7 @@ export function SandboxMenu({
                     size="none"
                     role="menuitemradio"
                     aria-checked={profile.active}
-                    aria-label={`Use sandbox ${profile.label}, ${VERIFICATION_WORDS[verification]}`}
+                    aria-label={`Use sandbox ${profile.label}, ${presentation.word}`}
                     aria-describedby={`${detailsId}-${profile.id}`}
                     tabIndex={index === activeIndex ? 0 : -1}
                     // Deliberately not `disabled` while the switch is in
@@ -166,11 +221,23 @@ export function SandboxMenu({
                     // is where Escape and the arrows have to keep working. The
                     // switcher ignores a second press instead.
                     onClick={() => onSelect(profile.id)}
-                    className="w-full justify-start gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                    // No ring and no tint of its own: both belong to the row
+                    // above, so the outline surrounds the identity block the
+                    // `aria-describedby` is reading out at that moment.
+                    className="w-full cursor-pointer justify-start gap-2 rounded-md px-3 py-2 text-left text-xs font-medium text-zinc-200 focus-visible:outline-none"
                   >
-                    <span className="truncate">{profile.label}</span>
+                    <span
+                      title={profile.label}
+                      className="truncate group-hover:text-zinc-100"
+                    >
+                      {profile.label}
+                    </span>
                     {profile.active && (
-                      <span className="flex-shrink-0 rounded border border-green-800 bg-green-950/60 px-1.5 py-0.5 text-[10px] font-medium text-green-400">
+                      // Zinc, not green. Green on this row means "PayPal
+                      // accepted these credentials"; "chosen" is a different
+                      // claim, and in green it was the loudest object in the
+                      // panel — louder than any profile name.
+                      <span className="flex-shrink-0 rounded border border-zinc-600 bg-zinc-700 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100">
                         active
                       </span>
                     )}
@@ -178,7 +245,11 @@ export function SandboxMenu({
                       aria-hidden
                       className={`ml-auto flex-shrink-0 font-mono ${VERIFICATION_TONE[verification]}`}
                     >
-                      {switching ? "…" : VERIFICATION_GLYPH[verification]}
+                      {/* Annotated, not replaced: a switch in flight must not
+                          take away the trust mark of the app being switched
+                          to, which is the one thing worth reading twice. */}
+                      {presentation.glyph}
+                      {inFlight && "…"}
                     </span>
                   </Button>
                   <div
@@ -192,10 +263,21 @@ export function SandboxMenu({
                     // in the description. `aria-describedby` reads a
                     // directly-referenced hidden element by design.
                     aria-hidden
-                    className="min-w-0 px-3 pb-2.5"
+                    // The rest of the hit area. The click is forwarded here
+                    // rather than to the wrapper so the button's own click
+                    // cannot bubble into a second `onSelect` — one press, one
+                    // switch. Keyboard users never need it: the button is
+                    // still the only focusable thing in the row.
+                    onClick={() => onSelect(profile.id)}
+                    className="min-w-0 cursor-pointer px-3 pb-2.5"
                   >
                     <CredentialProfileIdentity profile={profile} />
                   </div>
+                  {errorRowId === profile.id && (
+                    <div className="px-3 pb-2.5">
+                      <InlineError role="alert">{error}</InlineError>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -211,7 +293,7 @@ export function SandboxMenu({
           role="menuitem"
           tabIndex={activeIndex === last ? 0 : -1}
           onClick={onAdd}
-          className="w-full justify-start gap-2 rounded-md border-t border-zinc-800 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+          className="w-full cursor-pointer justify-start gap-2 rounded-md border-t border-zinc-800 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
         >
           <span aria-hidden className="font-mono text-sm text-zinc-400">
             +
@@ -219,12 +301,6 @@ export function SandboxMenu({
           Add sandbox
         </Button>
       </div>
-
-      {error && (
-        <div className="px-3 pt-1.5">
-          <InlineError role="alert">{error}</InlineError>
-        </div>
-      )}
     </div>
   );
 }

@@ -15,10 +15,11 @@
  * asserting the calls is asserting the contract. The components are real.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
+import { ERROR_REGION, ToastProvider } from "@/components/ui/toast";
 
 const actions = vi.hoisted(() => ({
   switchCredentialProfile: vi.fn(async (_id: string) => ({
@@ -87,6 +88,56 @@ const closedMenu = () =>
 const row = (name: RegExp) => screen.getByRole("menuitemradio", { name });
 const addItem = () => screen.getByRole("menuitem", { name: "Add sandbox" });
 
+/** The row box: the menu item PLUS the identity block it describes. */
+const rowBox = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-profile-id="${id}"]`)!;
+
+/**
+ * A switch held open, so the test can move the developer on before it
+ * resolves. Every focus bug in this file lives in that window: the tunnel
+ * handover runs inside `switchCredentialProfile`, so it is a real second or
+ * two of a live page.
+ */
+function deferredSwitch() {
+  let settle!: (result: { success: boolean; error?: string }) => void;
+  const pending = new Promise<{ success: boolean; error?: string }>((res) => {
+    settle = res;
+  });
+  actions.switchCredentialProfile.mockReturnValueOnce(pending as never);
+  return async (result: { success: boolean; error?: string }) => {
+    await act(async () => {
+      settle(result);
+      await pending;
+    });
+  };
+}
+
+/**
+ * The switcher as the header mounts it: under the toast host, which is where
+ * a refusal goes when it arrives with the menu already closed.
+ */
+function renderSwitcher(profiles: CredentialProfileSummary[]) {
+  const view = render(
+    <ToastProvider>
+      <SandboxSwitcher profiles={profiles} />
+      {/* Somewhere else to put the focus, which is the whole subject of the
+          "a switch that resolves late" tests. */}
+      <input aria-label="Elsewhere" />
+    </ToastProvider>,
+  );
+  return {
+    ...view,
+    /** A re-render with a fresh array, as the SSE `router.refresh()` gives. */
+    refresh: (next: CredentialProfileSummary[] = profiles) =>
+      view.rerender(
+        <ToastProvider>
+          <SandboxSwitcher profiles={next.map((p) => ({ ...p }))} />
+          <input aria-label="Elsewhere" />
+        </ToastProvider>,
+      ),
+  };
+}
+
 /** The block a row points its `aria-describedby` at: the identity table. */
 const detailsOf = (item: HTMLElement) =>
   document.getElementById(item.getAttribute("aria-describedby") ?? "")!;
@@ -98,7 +149,7 @@ beforeEach(() => {
 
 describe("SandboxSwitcher", () => {
   it("names the active app and its verified state on the face", () => {
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
 
     expect(face().getAttribute("aria-label")).toBe(
       "Sandbox: Marketplace sandbox, verified with PayPal. Choose a sandbox.",
@@ -112,7 +163,7 @@ describe("SandboxSwitcher", () => {
 
   it("lists every profile's identity, with the active one announced as chosen", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
     await user.click(face());
 
     const rows = within(menu()).getAllByRole("menuitemradio");
@@ -137,7 +188,7 @@ describe("SandboxSwitcher", () => {
 
   it("keeps a refused profile and an untested one out of the verified state", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
     await user.click(face());
 
     const rows = within(menu()).getAllByRole("menuitemradio");
@@ -161,7 +212,7 @@ describe("SandboxSwitcher", () => {
 
   it("switches through the existing activate action, then closes", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
     await user.click(face());
     await user.click(row(/Rotated app/));
 
@@ -175,7 +226,7 @@ describe("SandboxSwitcher", () => {
 
   it("does not re-activate the app already in use", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
     await user.click(face());
     await user.click(row(/Marketplace sandbox/));
 
@@ -184,28 +235,36 @@ describe("SandboxSwitcher", () => {
     expect(closedMenu()).toBeNull();
   });
 
-  it("reports a refused switch where the choice was made", async () => {
+  it("reports a refused switch under the row that was refused", async () => {
     actions.switchCredentialProfile.mockResolvedValueOnce({
       success: false,
       error: 'No credential profile named "rotated".',
     } as never);
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
     await user.click(face());
     await user.click(row(/Rotated app/));
 
     // The menu stays open: a failure the developer cannot see is a menu that
-    // silently did nothing.
-    const alert = await screen.findByRole("alert");
+    // silently did nothing. And it is rendered INSIDE the row it belongs to —
+    // at the foot of the panel it was 260px from the choice that raised it,
+    // and off screen entirely once the list was long enough to scroll.
+    const alert = await within(rowBox("rotated")).findByRole("alert");
     expect(alert.textContent).toContain(
       'No credential profile named "rotated".',
     );
     expect(closedMenu()).not.toBeNull();
+    // Not duplicated into the toast host: the developer is looking at the row.
+    expect(
+      within(screen.getByRole("alert", { name: ERROR_REGION })).queryByText(
+        /No credential profile named/,
+      ),
+    ).toBeNull();
   });
 
   it("is operable from the keyboard: ArrowDown opens, arrows move, Escape returns", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
 
     face().focus();
     await user.keyboard("{ArrowDown}");
@@ -229,7 +288,7 @@ describe("SandboxSwitcher", () => {
 
   it("opens the menu on the last row for ArrowUp", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
 
     face().focus();
     await user.keyboard("{ArrowUp}");
@@ -238,7 +297,7 @@ describe("SandboxSwitcher", () => {
 
   it("adds a sandbox from the sheet without moving the data source", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
 
     // The "+" beside the face: the control every "add a sandbox with + in the
     // header" sentence in the app points at.
@@ -278,7 +337,7 @@ describe("SandboxSwitcher", () => {
 
   it("closes the sheet on Escape and hands focus back", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
 
     const add = screen.getByRole("button", { name: "Add a sandbox" });
     await user.click(add);
@@ -293,7 +352,7 @@ describe("SandboxSwitcher", () => {
 
   it("hands focus back to the face when the sheet was opened from the menu", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={ALL} />);
+    renderSwitcher(ALL);
 
     // The keyboard route to the form: open the menu, walk to the "+" row,
     // Enter. That row is unmounted by the same click that opens the sheet, so
@@ -317,10 +376,12 @@ describe("SandboxSwitcher", () => {
 
   it("says so with nothing stored, and offers only the +", async () => {
     const user = userEvent.setup();
-    render(<SandboxSwitcher profiles={[]} />);
+    renderSwitcher([]);
 
+    // Nothing to choose between, so the name says what the control does: the
+    // menu it opens offers the "+" and nothing else.
     expect(face().getAttribute("aria-label")).toBe(
-      "No sandbox stored. Choose a sandbox.",
+      "No sandbox stored. Add a sandbox.",
     );
     await user.click(face());
 
@@ -332,5 +393,150 @@ describe("SandboxSwitcher", () => {
     );
     expect(within(menu()).getAllByRole("menuitem")).toHaveLength(1);
     expect(document.activeElement).toBe(addItem());
+  });
+
+  it("selects a profile from anywhere on its row, not just the top strip", async () => {
+    const user = userEvent.setup();
+    renderSwitcher(ALL);
+    await user.click(face());
+
+    // The identity block under the name — measured at 172 of a 204px row on a
+    // Pixel 7, and inert. Tapping the middle of a profile did nothing while
+    // the chip and the "+" beside it were both 44×44.
+    await user.click(detailsOf(row(/Rotated app/)));
+
+    expect(actions.switchCredentialProfile).toHaveBeenCalledTimes(1);
+    expect(actions.switchCredentialProfile).toHaveBeenCalledWith("rotated");
+  });
+
+  it("switches once when the row's own button is pressed", async () => {
+    const user = userEvent.setup();
+    renderSwitcher(ALL);
+    await user.click(face());
+    await user.click(row(/Rotated app/));
+
+    // The row forwards clicks to the same handler the button calls, so a
+    // press on the button must not count twice.
+    expect(actions.switchCredentialProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("annotates the trust mark during a switch instead of replacing it", async () => {
+    const settle = deferredSwitch();
+    const user = userEvent.setup();
+    renderSwitcher(ALL);
+    await user.click(face());
+    await user.click(row(/Rotated app/));
+
+    // "✗…", not "…": the state being switched to is the one thing worth
+    // reading twice, and it disappeared exactly when it mattered.
+    expect(rowBox("rotated").textContent).toContain("✗…");
+    await settle({ success: true });
+  });
+
+  it("keeps the arrow keys working when the list shrinks under an open menu", async () => {
+    const user = userEvent.setup();
+    const { refresh } = renderSwitcher(ALL);
+
+    face().focus();
+    await user.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(addItem());
+
+    // Another tab deletes a profile; the SSE refresh re-renders the open menu
+    // with a shorter list. Unclamped, focus sat on index 3 of a 2-item menu:
+    // nothing carried tabIndex 0 and ArrowDown walked the number past the end
+    // while the focus never moved.
+    await act(async () => refresh(ALL.slice(0, 2)));
+    expect(document.activeElement).toBe(addItem());
+
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(row(/Marketplace sandbox/));
+  });
+
+  it("leaves the typing alone when the header re-renders under an open sheet", async () => {
+    const user = userEvent.setup();
+    const { refresh } = renderSwitcher(ALL);
+
+    await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
+    const sheet = screen.getByRole("dialog", { name: "Add a sandbox" });
+    const name = within(sheet).getByLabelText("Name");
+    await user.click(name);
+    await user.type(name, "Half typed");
+
+    // One SSE `router.refresh()` — an emulated delivery, a tunnel delivery, a
+    // broadcast from another tab. The sheet's focus effect used to re-run on
+    // it, landing focus on "Close add sandbox", so the developer's next Enter
+    // closed the sheet and threw the form away.
+    await act(async () => refresh());
+
+    expect(document.activeElement).toBe(name);
+    expect((name as HTMLInputElement).value).toBe("Half typed");
+    await user.keyboard("{Enter}");
+    expect(
+      screen.queryByRole("dialog", { name: "Add a sandbox" }),
+    ).not.toBeNull();
+  });
+
+  it("does not pull focus out of the sheet when a switch resolves late", async () => {
+    const settle = deferredSwitch();
+    const user = userEvent.setup();
+    renderSwitcher(ALL);
+    await user.click(face());
+    await user.click(row(/Rotated app/));
+
+    // The switch runs the tunnel handover before it returns, so the developer
+    // has time to give up on it and add a sandbox instead.
+    await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
+    const sheet = screen.getByRole("dialog", { name: "Add a sandbox" });
+    const name = within(sheet).getByLabelText("Name");
+    await user.click(name);
+    await user.type(name, "Typed while switching");
+
+    await settle({ success: true });
+
+    expect(document.activeElement).toBe(name);
+    expect(
+      screen.queryByRole("dialog", { name: "Add a sandbox" }),
+    ).not.toBeNull();
+  });
+
+  it("does not yank focus back to the chip when the menu has been left behind", async () => {
+    const settle = deferredSwitch();
+    const user = userEvent.setup();
+    renderSwitcher(ALL);
+    await user.click(face());
+    await user.click(row(/Rotated app/));
+
+    // Clicking away closes the menu; the switch is still in flight.
+    const elsewhere = screen.getByLabelText("Elsewhere");
+    await user.click(elsewhere);
+    expect(closedMenu()).toBeNull();
+
+    await settle({ success: true });
+
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("announces a refusal that lands after the menu closed", async () => {
+    const settle = deferredSwitch();
+    const user = userEvent.setup();
+    renderSwitcher(ALL);
+    await user.click(face());
+    await user.click(row(/Rotated app/));
+    await user.keyboard("{Escape}");
+    expect(closedMenu()).toBeNull();
+
+    await settle({
+      success: false,
+      error: 'No credential profile named "rotated".',
+    });
+
+    // Nowhere to put it inline, so it goes to the toast host. Dropped, the
+    // chip went on naming the old app and the switch had silently not
+    // happened.
+    expect(
+      within(screen.getByRole("alert", { name: ERROR_REGION })).getByText(
+        /No credential profile named "rotated"\./,
+      ),
+    ).not.toBeNull();
   });
 });

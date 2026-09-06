@@ -4,13 +4,14 @@
  * token exchange has ever succeeded with the pair and when, the sandbox
  * account it belongs to, and the developer's own note.
  *
- * One definition, two surfaces. "Which app am I authenticated as" is the
- * question that sends people to the Settings card AND the one the header
- * switcher exists to answer, so both render this — a copy in the switcher is
- * how the two would have started disagreeing about what "verified" means,
- * which is the one field here a developer acts on.
+ * One definition, three surfaces. "Which app am I authenticated as" is the
+ * question that sends people to the Settings card, the one the header switcher
+ * exists to answer, and the one the rail's `sandbox ✓` badge answers in
+ * passing. All three read the tables below — the rail once did not, and a
+ * profile PayPal had refused wore a red ✗ in the header and an amber "never
+ * verified" one rail away, at the same instant.
  *
- * No hooks and no state: it is read by two Client Components, so it inherits
+ * No hooks and no state: it is read by Client Components, so it inherits
  * their boundary rather than declaring one of its own.
  */
 
@@ -30,45 +31,98 @@ export type ProfileVerification = "verified" | "failed" | "never";
  *   • `failed` — PayPal was asked and REFUSED. That profile cannot serve a
  *     single call.
  *
- * Collapsing them made a legacy import look like a failure (#274 phase 2 split
- * them in the sidebar badge for that reason), and in a switcher the collapse
- * bites the other way round too: a refused profile would sit in the list
- * looking exactly as usable as a working one.
+ * Collapsing them makes a legacy import look like a failure, and in a switcher
+ * the collapse bites the other way round too: a refused profile would sit in
+ * the list looking exactly as usable as a working one. Phase 2 split them here
+ * and on the Settings card; phase 4 finished the job by pointing the rail's
+ * badge at this function instead of at `lastTestOk` alone.
  */
 export function profileVerification(
-  profile: CredentialProfileSummary,
-): ProfileVerification {
+  profile: CredentialProfileSummary | null | undefined,
+): ProfileVerification | "none" {
+  // No profile at all is not a fourth kind of doubt: nothing is stored, so
+  // there is nothing to have verified. The badge and the chip both need a row
+  // for it, which is why it lives in the same union rather than each caller
+  // inventing its own null branch — that is how the sidebar ended up with a
+  // three-state enum that had no room for `failed`.
+  if (!profile) return "none";
   if (!profile.lastTestedAt) return "never";
   return profile.lastTestOk ? "verified" : "failed";
 }
 
-/** Green only for proven; red for refused; amber for unproven. */
-export const VERIFICATION_TONE: Record<ProfileVerification, string> = {
+/** Green only for proven; red for refused; amber for unproven; zinc for none. */
+export const VERIFICATION_TONE: Record<ProfileVerification | "none", string> = {
   verified: "text-green-400",
   failed: "text-red-400",
   never: "text-amber-400",
+  none: "text-zinc-400",
 };
 
 /**
- * The single glyph the chip and the badge can afford, matching the sidebar's
- * `sandbox ✓` / `sandbox ?` vocabulary and adding the mark that vocabulary has
- * no room for.
+ * Chip/badge presentation per state. The ONE table; the header chip, the
+ * sidebar badge and the menu rows all read it.
+ *
+ * It exists because the three of them disagreed. The header derived its glyph
+ * from `profileVerification`, while `app/dashboard/layout.tsx` derived the
+ * rail's badge from `lastTestOk` alone and the sidebar only knew
+ * `verified | unverified | none` — so a profile PayPal had refused at a
+ * recorded timestamp showed a red ✗ in the header and an amber `sandbox ?`
+ * one rail away, under a tooltip telling the developer to run the test that
+ * had already run and failed. A shared component was not enough on its own:
+ * the glyph, the word and the colour have to come from here too, or a surface
+ * that renders none of this component still gets to have an opinion.
+ *
+ * `chipClass` and `badgeClass` carry their hover state so a caller composes
+ * geometry only. Only `failed` is tinted: a header row of green chips would
+ * shout on the state that needs no attention and leave the broken one looking
+ * ordinary. The red is the house "this thing is broken" treatment, the same
+ * triple the unreachable forward target wears (forward-target-chip.tsx:100).
  */
-export const VERIFICATION_GLYPH: Record<ProfileVerification, string> = {
-  verified: "✓",
-  failed: "✗",
-  never: "?",
-};
-
-/**
- * The same three states in words, for the accessible name of a control whose
- * visible answer is a coloured glyph. A screen reader gets the sentence; the
- * glyph is hidden from it.
- */
-export const VERIFICATION_WORDS: Record<ProfileVerification, string> = {
-  verified: "verified with PayPal",
-  failed: "refused by PayPal",
-  never: "not verified yet",
+export const VERIFICATION_PRESENTATION: Record<
+  ProfileVerification | "none",
+  {
+    /** The single mark a chip can afford. Empty when there is nothing to mark. */
+    glyph: string;
+    /** The same answer in words, for a tooltip or an accessible name. */
+    word: string;
+    /** Border/background for the header chip face, hover included. */
+    chipClass: string;
+    /** The rail badge's full text, glyph included. */
+    badgeLabel: string;
+    /** Border/background/text for the rail badge. */
+    badgeClass: string;
+  }
+> = {
+  verified: {
+    glyph: "✓",
+    word: "verified with PayPal",
+    chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
+    badgeLabel: "sandbox ✓",
+    badgeClass: "border-green-900 bg-green-950 text-green-400",
+  },
+  failed: {
+    glyph: "✗",
+    word: "refused by PayPal",
+    chipClass: "border-red-800 bg-red-950/40 text-red-400 hover:bg-red-950/60",
+    badgeLabel: "sandbox ✗",
+    badgeClass: "border-red-800 bg-red-950/40 text-red-400",
+  },
+  never: {
+    glyph: "?",
+    word: "not verified yet",
+    chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
+    badgeLabel: "sandbox ?",
+    badgeClass: "border-amber-900 bg-amber-950 text-amber-400",
+  },
+  none: {
+    // No glyph rather than a fourth one: the chip drops the mark entirely
+    // instead of inventing a symbol for "nothing is stored".
+    glyph: "",
+    word: "no sandbox stored",
+    chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
+    badgeLabel: "no sandbox",
+    badgeClass: "border-zinc-700 bg-zinc-800 text-zinc-400",
+  },
 };
 
 /** The verified line: what happened, and when it happened. */
@@ -93,12 +147,23 @@ export function CredentialProfileIdentity({
 
   return (
     <>
-      <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
+      {/* Every `truncate` here carries a `title`, the way the Simulate menu
+          does (subscriber-actions.tsx:188). Without it a 52-character sandbox
+          account email was cut in the 320px menu row AND in the Settings card,
+          so the value could not be read anywhere in the product — the field
+          existed to answer "which app is this" and answered half of it. */}
+      <p
+        className="mt-0.5 truncate font-mono text-xs text-zinc-400"
+        title={profile.maskedClientId}
+      >
         {profile.maskedClientId}
       </p>
       <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
         <dt className="text-zinc-400">App ID</dt>
-        <dd className="truncate font-mono text-zinc-300">
+        <dd
+          className="truncate font-mono text-zinc-300"
+          title={profile.appId ?? undefined}
+        >
           {profile.appId ?? "not reported"}
         </dd>
         <dt className="text-zinc-400">Verified</dt>
@@ -108,13 +173,21 @@ export function CredentialProfileIdentity({
         {profile.accountEmail && (
           <>
             <dt className="text-zinc-400">Account</dt>
-            <dd className="truncate text-zinc-300">{profile.accountEmail}</dd>
+            <dd className="truncate text-zinc-300" title={profile.accountEmail}>
+              {profile.accountEmail}
+            </dd>
           </>
         )}
         {profile.notes && (
           <>
             <dt className="text-zinc-400">Notes</dt>
-            <dd className="text-zinc-300">{profile.notes}</dd>
+            {/* Two lines, then the title. A note is free text, and an
+                uncapped one made a menu row 205px against a 102px neighbour —
+                twice the height for the field that identifies the app least,
+                on a panel that has to fit several rows above the fold. */}
+            <dd className="line-clamp-2 text-zinc-300" title={profile.notes}>
+              {profile.notes}
+            </dd>
           </>
         )}
       </dl>
