@@ -183,9 +183,11 @@ describe("POST /v2/invoicing/invoices", () => {
       ]);
     }
 
-    // `quantity` is the gate's now, for every one of the same inputs plus
-    // the JSON number the document does not take.
-    for (const quantity of ["", "   ", 2]) {
+    // `quantity` is still the handler's, because the vendored slice hands
+    // the whole property over: sandbox answers 201 to `quantity: 2` and
+    // stores it as `"2"`, so the document's `type: string` would refuse a
+    // request PayPal takes (PR #259, credentialed).
+    for (const quantity of ["", "   "]) {
       const refused = await call("POST", ["v2", "invoicing", "invoices"], {
         ...createBody(),
         items: [
@@ -201,9 +203,23 @@ describe("POST /v2/invoicing/invoices", () => {
         body(refused).details as Array<{ field: string; issue: string }>,
         JSON.stringify(quantity),
       ).toMatchObject([
-        { field: "/items/0/quantity", issue: "INVALID_PARAMETER_SYNTAX" },
+        { field: "/items/0/quantity", issue: "MISSING_REQUIRED_PARAMETER" },
       ]);
     }
+
+    // The control, and the regression this guards: a JSON number is a
+    // quantity, as it is at PayPal.
+    const numeric = await call("POST", ["v2", "invoicing", "invoices"], {
+      ...createBody(),
+      items: [
+        {
+          name: "Support plan",
+          quantity: 2,
+          unit_amount: { currency_code: "USD", value: "1.00" },
+        },
+      ],
+    });
+    expect(numeric.status).toBe(201);
   });
 
   it("hands out the next number, and honours one the caller chose", async () => {

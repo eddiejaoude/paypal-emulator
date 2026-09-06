@@ -24,7 +24,11 @@ import {
   specValidationFailure,
   specViolations,
 } from "@/lib/emulator/openapi";
-import { bodyViolations, DOMAIN_KEYS } from "@/lib/emulator/openapi/schema";
+import {
+  bodyViolations,
+  compilePattern,
+  DOMAIN_KEYS,
+} from "@/lib/emulator/openapi/schema";
 import type { Schema } from "@/lib/emulator/openapi/schema";
 import {
   SHAPE_NAMED_ISSUES,
@@ -61,7 +65,8 @@ describe("the vendored slices", () => {
 
   it("pin the 400 envelope the emulator sends, or are not gated at all", () => {
     // `validationError` emits this envelope. A slice whose API answers with
-    // something else must not be gated — see the slices' README on Disputes.
+    // something else must not be gated — see the slices' README on Disputes
+    // v1 and Payouts v1, both measured answering VALIDATION_ERROR.
     for (const spec of GATED_SPECS) {
       expect(spec.invalidRequest, spec.source).toEqual({
         name: "INVALID_REQUEST",
@@ -69,12 +74,15 @@ describe("the vendored slices", () => {
           "Request is not well-formed, syntactically incorrect, or violates schema.",
       });
     }
-    expect(GATED_SPECS).toHaveLength(9);
+    expect(GATED_SPECS).toHaveLength(8);
     expect(
       VENDORED_SPECS.filter((spec) => spec.invalidRequest === null).map(
         (spec) => spec.source,
       ),
-    ).toEqual(["openapi/customer_disputes_v1.json"]);
+    ).toEqual([
+      "openapi/customer_disputes_v1.json",
+      "openapi/payments_payouts_batch_v1.json",
+    ]);
   });
 
   it("resolve every $ref they contain", () => {
@@ -99,7 +107,12 @@ describe("the vendored slices", () => {
     }
   });
 
-  it("carry only patterns that compile, so no rule is silently skipped", () => {
+  it("carry only patterns the walker can compile, so no rule is skipped", () => {
+    // `compilePattern` is what the walker uses, so this asks the same
+    // question the request path asks — including its one translation, a
+    // leading PCRE `(?i)`, which `new RegExp` alone refuses. Asserting
+    // against `new RegExp` instead would fail on `qr_config.action` while
+    // the emulator enforced it perfectly well.
     let patterns = 0;
     for (const spec of VENDORED_SPECS) {
       const walk = (node: unknown): void => {
@@ -109,9 +122,9 @@ describe("the vendored slices", () => {
         if (typeof record.pattern === "string") {
           patterns++;
           expect(
-            () => new RegExp(record.pattern as string),
-            `${spec.source} → ${String(record.pattern)}`,
-          ).not.toThrow();
+            compilePattern(record.pattern),
+            `${spec.source} → ${record.pattern}`,
+          ).not.toBeNull();
         }
         Object.values(record).forEach(walk);
       };
@@ -119,6 +132,23 @@ describe("the vendored slices", () => {
     }
     // A refresh that dropped every pattern would pass the loop above.
     expect(patterns).toBeGreaterThan(100);
+  });
+
+  it("translates PayPal's one inline flag rather than dropping the rule", () => {
+    // The pattern that made this necessary, and the four inputs sandbox was
+    // measured on: `""`, `"   "` and `"bogus"` are refused, `"PAY"` is not
+    // (PR #259, credentialed).
+    const action = compilePattern("(?i)^(pay|details)$");
+    expect(action).not.toBeNull();
+    expect(action?.flags).toBe("i");
+    expect(action?.test("")).toBe(false);
+    expect(action?.test("   ")).toBe(false);
+    expect(action?.test("bogus")).toBe(false);
+    expect(action?.test("PAY")).toBe(true);
+    expect(action?.test("details")).toBe(true);
+    // Anything else JavaScript cannot compile is still null, not silently
+    // "translated" into something that happens to compile.
+    expect(compilePattern("(?<=x)(?#nope")).toBeNull();
   });
 
   it("hold parameters to type, enum and bounds only — never to an id shape", () => {
@@ -212,10 +242,6 @@ describe("the vendored slices", () => {
       ["POST", ["v2", "invoicing", "invoices", "INV2-1", "cancel"]],
       ["POST", ["v2", "invoicing", "invoices", "INV2-1", "payments"]],
       ["POST", ["v2", "invoicing", "invoices", "INV2-1", "generate-qr-code"]],
-      ["POST", ["v1", "payments", "payouts"]],
-      ["GET", ["v1", "payments", "payouts", "PAYOUT-1"]],
-      ["GET", ["v1", "payments", "payouts-item", "ITEM-1"]],
-      ["POST", ["v1", "payments", "payouts-item", "ITEM-1", "cancel"]],
     ];
     for (const [method, segments] of routed) {
       expect(
@@ -287,16 +313,44 @@ describe("the vendored slices", () => {
             "Disputes v1 is ungated; published upstream, not vendored",
           ] as [string, string[], string],
       ),
+
+      // ── Payouts v1: vendored by #227, gate deliberately off. NOT a gap
+      // and NOT blocked on an issue — a decision, in the Disputes shape.
+      // Sandbox answers a payout schema violation
+      // `VALIDATION_ERROR / "Invalid request - see details"` with prose
+      // `details[].issue` strings ("size must be between 1 and 15000") and
+      // `items[0].receiver` field paths, so gating the slice would put
+      // `INVALID_REQUEST` on an API that answers something else (PR #259,
+      // credentialed; the slice's comment in scripts/vendor-openapi.mjs
+      // quotes the run). lib/emulator/handlers/payouts.ts owns every
+      // payout refusal, as it did before #227. ────────────────────────────
+      ...(
+        [
+          ["POST", ["v1", "payments", "payouts"]],
+          ["GET", ["v1", "payments", "payouts", "PAYOUT-1"]],
+          ["GET", ["v1", "payments", "payouts-item", "ITEM-1"]],
+          ["POST", ["v1", "payments", "payouts-item", "ITEM-1", "cancel"]],
+        ] as Array<[string, string[]]>
+      ).map(
+        ([method, segments]) =>
+          [
+            method,
+            segments,
+            "Payouts v1 is ungated: sandbox answers VALIDATION_ERROR",
+          ] as [string, string[], string],
+      ),
     ];
     // Every route `lib/emulator/handlers/router.ts` serves and the gate does
-    // not: 3 with no contract and 9 Disputes v1. Add a route to the router
-    // without vendoring it and this number is where it has to be recorded.
+    // not: 3 with no contract, 9 Disputes v1, 4 Payouts v1. Add a route to
+    // the router without vendoring it and this number is where it has to be
+    // recorded.
     //
-    // The other sixteen rows that used to be here — PATCH order, the two
-    // tracking routes, nine Invoicing v2 and four Payouts v1, each reading
-    // "publishes it; blocked on #227" — are in the `routed` list above now.
-    // #227 vendored the three slices they belong to.
-    expect(ungated).toHaveLength(12);
+    // The twelve rows that used to read "publishes it; blocked on #227" —
+    // PATCH order, the two tracking routes and nine Invoicing v2 — are in
+    // the `routed` list above now. The four Payouts v1 rows stayed here and
+    // changed REASON: the family is vendored, so it is no longer a gap, and
+    // it is ungated on a measurement rather than on nobody having looked.
+    expect(ungated).toHaveLength(16);
     for (const [method, segments, why] of ungated) {
       expect(
         findOperation(method, segments),
@@ -1047,19 +1101,23 @@ describe("the walker itself", () => {
     ).toEqual(["MISSING_REQUIRED_PARAMETER"]);
   });
 
-  it("calls a body of the wrong JSON type malformed, with no field", () => {
-    // Not a field violation: there is no field to point at, and the pointer
-    // would be the empty string, which PayPal never writes. Its own
-    // MALFORMED_REQUEST_JSON example carries no `field` either. The two
-    // patch routes that were gated before #227 answered
-    // INVALID_PARAMETER_SYNTAX with `field: ""` here; all three patch routes
-    // now answer this.
+  it("calls a body of the wrong JSON type malformed, against the body", () => {
+    // The pointer is `"/"`, measured: sandbox answers
+    // `PATCH /v2/checkout/orders/{id}` with an object body
+    // `{"field":"/","location":"body","issue":"MALFORMED_REQUEST_JSON"}`,
+    // and Payouts v1 answers a `[]` body the same `"/"` (PR #259,
+    // credentialed). Before #227 this tree had two answers for the one
+    // condition and neither used that pointer: the walker said
+    // `INVALID_PARAMETER_SYNTAX` with `field: ""` on the two patch routes
+    // that were gated, and handlers/orders.ts said MALFORMED_REQUEST_JSON
+    // with no field at all.
     for (const body of ["not an object", 7, null, [{ name: "ok" }]]) {
       expect(
         bodyViolations(root, body, schemas, SHAPE_NAMED_ISSUES),
         JSON.stringify(body),
       ).toEqual([
         {
+          field: "/",
           location: "body",
           issue: "MALFORMED_REQUEST_JSON",
           description: "The request JSON is not well formed.",

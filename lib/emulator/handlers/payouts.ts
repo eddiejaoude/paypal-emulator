@@ -44,6 +44,7 @@ import {
   moneyValue,
   oneOf,
   required,
+  requiredList,
   SHAPE_NAMED_ISSUES,
   validate,
   type ValidationDetail,
@@ -158,23 +159,26 @@ export function payoutItemResource(item: PayoutItem) {
 // ─── Validation ──────────────────────────────────────────────────────────────
 
 /**
- * The rules on one `items[]` entry that the vendored slice leaves behind.
+ * The rules on one `items[]` entry. All of them are this handler's: the
+ * Payouts v1 slice is vendored but not gated, so no schema runs before
+ * dispatch on this family (see `handleCreatePayout`).
  *
- * `payout_item_request` requires `amount` and `receiver`, and `currency`
- * requires both of its own fields, so the gate answers every absence. Each
- * rule here is a place the document is looser than PayPal:
+ * Sandbox refuses each of these too, in its own vocabulary — a blank
+ * receiver is `VALIDATION_ERROR` with `items[0].receiver` / "Receiver is
+ * invalid or does not match with type", and a bogus `recipient_type` earns
+ * the same envelope (PR #259, credentialed). What this emulator answers is
+ * `INVALID_REQUEST` with `details[].issue` names, which the same run shows
+ * is the wrong envelope for this family; correcting it renames every
+ * refusal Payouts v1 makes and is tracked separately.
  *
- *   • `receiver` — `minLength: 0` and `pattern: ^.*$`, so a blank receiver
- *     and a receiver of three spaces both satisfy the document. Money with
- *     nobody to send it to is not a payout.
+ *   • `receiver` — `minLength: 0` and `pattern: ^.*$` in the document, so a
+ *     blank receiver and a receiver of three spaces both satisfy it.
  *   • `amount.value` / `amount.currency` — `currency` types both as bare
  *     strings with no pattern and no length at all, so `usd`, `-5` and
- *     `12.345` all pass. PayPal takes none of them.
+ *     `12.345` all pass it. Sandbox refuses `usd`.
  *   • `recipient_type` — the document types it a string of at most 13
  *     characters and publishes NO enum for it here, so the three values
- *     PayPal names in prose are ours to check. A value over 13 characters
- *     is INVALID_STRING_LENGTH from the gate before this rule sees it;
- *     a shorter wrong one is INVALID_PARAMETER_VALUE from here.
+ *     PayPal names in prose are ours to check.
  */
 function payoutItemDetails(
   raw: unknown,
@@ -270,20 +274,22 @@ export async function handleCreatePayout(
   const header = asObject(body.sender_batch_header);
   const items = Array.isArray(body.items) ? body.items : [];
   const invalid = validate([
-    // `create_payout_request` requires `sender_batch_header` but says nothing
-    // about what is IN it — `sender_batch_id` is optional there, with
-    // `minLength: 0` and `pattern: ^.*$` — so the field the whole 30-day
-    // idempotency rule hangs on is ours to require, blanks included.
-    //
-    // `/items` is not: the document requires it and types it `minItems: 1`,
-    // so an absent list is MISSING_REQUIRED_PARAMETER and an empty one is
-    // INVALID_ARRAY_MIN_ITEMS from the gate. That second name is a change —
-    // this rule called an empty list a missing one — and it is the name
-    // PayPal publishes for the rule that caught it.
+    // Every rule on this endpoint is the handler's, because the Payouts v1
+    // slice is vendored `gate: false` — sandbox answers a payout schema
+    // violation `VALIDATION_ERROR`, not `INVALID_REQUEST`, so gating it
+    // would put the wrong envelope name on a real API (the slice's own
+    // comment in scripts/vendor-openapi.mjs quotes the run). An earlier
+    // revision of #227 gated it and deleted the `/items` rule below on the
+    // strength of the document's `minItems: 1`; both are reverted.
     required(
       "/sender_batch_header/sender_batch_id",
       header.sender_batch_id,
       "A sender_batch_id is required — it is what makes a payout request idempotent for 30 days.",
+    ),
+    requiredList(
+      "/items",
+      body.items,
+      "A payout must carry at least one item.",
     ),
     ...items.flatMap(payoutItemDetails),
   ]);

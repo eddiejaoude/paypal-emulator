@@ -29,7 +29,6 @@ import {
   AMOUNT_VALUE,
   currencyCode,
   moneyValue,
-  oneOf,
   required,
   requiredList,
   SHAPE_NAMED_ISSUES,
@@ -100,21 +99,27 @@ function invoiceResource(invoice: Invoice) {
 // ─── Validation ──────────────────────────────────────────────────────────────
 
 /**
- * The rules on one `items[]` entry that the vendored slice does not already
- * apply. `item` requires `name`, `quantity` and `unit_amount`, so absence is
- * the gate's; what is left is where the document is looser than PayPal:
+ * The rules on one `items[]` entry that stay with the handler. `item`
+ * requires `name`, `quantity` and `unit_amount`, so ABSENCE is the vendored
+ * slice's; each rule below is a value the document lets through:
  *
  *   • `name` — `pattern: ^[\S\s]*$` with `minLength: 0`, so `""` and `"   "`
- *     are both names to the schema. An invoice line with no name is not a
- *     line, so this rule stays and is now the only thing that says so.
+ *     are both names to the schema, and nothing in the slice refuses them.
+ *     **Sandbox does not refuse them either**: it answers 201 to a blank
+ *     item name and stores it as `" "` (PR #259, credentialed). This rule is
+ *     therefore a Studio divergence and not fidelity — kept because
+ *     removing it is a behaviour change on a rule that predates #227 and
+ *     belongs with a decision about what an offline invoice line should be,
+ *     recorded here rather than argued from the document.
+ *   • `quantity` — the document types it a STRING matching
+ *     `\d+(.\d{1,5})?$`, and sandbox does not: `quantity: 2` is a 201 there,
+ *     stored as `"2"`. The slice hands the whole property over
+ *     (`handlerOwned` in scripts/vendor-openapi.mjs) so the emulator does
+ *     not refuse a request PayPal takes, which leaves the blank to this
+ *     rule — sandbox refuses `""` and `"   "`, with prose issues on the
+ *     numeric bounds rather than a name in our vocabulary.
  *   • `unit_amount.value` — the schema's money pattern takes `-5` and
  *     `12.345`; PayPal takes neither (see lib/emulator/openapi's header).
- *
- * `quantity` is gone: the document types it a STRING matching
- * `\d+(.\d{1,5})?$`, which refuses a blank, a run of spaces and a JSON
- * number alike — INVALID_PARAMETER_SYNTAX rather than the
- * MISSING_REQUIRED_PARAMETER this rule used to answer for a blank one, and
- * a value refusal is what a present-but-unusable value earns.
  */
 function itemDetails(
   raw: unknown,
@@ -125,6 +130,11 @@ function itemDetails(
   const unitAmount = asObject(item.unit_amount);
   return [
     required(`${at}/name`, item.name, "Every invoice item needs a name."),
+    required(
+      `${at}/quantity`,
+      item.quantity,
+      "Every invoice item needs a quantity.",
+    ),
     moneyValue(
       `${at}/unit_amount/value`,
       unitAmount.value,
@@ -140,13 +150,19 @@ function itemDetails(
  * invoice body, so a PUT that would be refused by production is refused here
  * for the same reasons.
  *
- * Every rule below outlives the vendored slice. `invoice` requires exactly
- * one field — `detail` — and `detail` requires exactly one, `currency_code`;
- * `item_list` and `recipient_info_list` are both `minItems: 0`, and
- * `recipient_info` requires nothing at all. So the document permits an
- * invoice with no items and nobody to bill, which PayPal does not, and the
- * currency it does require is `minLength: 3, maxLength: 3` with no pattern —
- * `usd` passes it. These four are that gap.
+ * Every rule below outlives the vendored slice, because the document asks
+ * for almost nothing: `invoice` requires exactly one field — `detail` — and
+ * `detail` requires exactly one, `currency_code`; `item_list` and
+ * `recipient_info_list` are both `minItems: 0`, and `recipient_info`
+ * requires nothing at all.
+ *
+ * These four are STUDIO's rules, not PayPal's, and this comment used to say
+ * otherwise. Measured (PR #259, credentialed): sandbox answers 201 to an
+ * invoice with no items and no recipients, and 201 to
+ * `detail.currency_code: "usd"`. They predate #227 and are left standing —
+ * an offline invoice with nothing on it and nobody to bill teaches nothing —
+ * but the reason is Studio's usefulness, and a request they refuse is one
+ * sandbox would take.
  */
 function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
   const detail = asObject(body.detail);
@@ -549,23 +565,15 @@ export async function handleRecordInvoicePayment(
   return { status: 200, body: { payment_id: paymentId } };
 }
 
+/** The documented bounds on the QR code image PayPal renders. */
+const QR_MIN_PIXELS = 150;
+const QR_MAX_PIXELS = 500;
+
 /**
  * PayPal's own `qr_config` defaults: a 500-pixel code of the `pay` URL.
  * https://developer.paypal.com/docs/api/invoicing/v2/#definition-qr_config
  */
 const QR_DEFAULT_PIXELS = 500;
-
-/**
- * The two URL types PayPal will encode.
- *
- * This is the one `qr_config` rule that is still ours. PayPal spells the
- * pattern `(?i)^(pay|details)$` — a PCRE inline flag ECMA-262 cannot
- * compile — so the vendored slice drops it by name rather than ship a rule
- * the walker would silently ignore (scripts/vendor-openapi.mjs, and the
- * slices' README under "Deliberate omissions"). The case-insensitivity is
- * the `toLowerCase()` below.
- */
-const QR_ACTIONS = ["pay", "details"] as const;
 
 /**
  * Generate the invoice's QR code: `200` with real `image/png` bytes, exactly
@@ -592,21 +600,59 @@ export async function handleGenerateInvoiceQrCode(
   const invoice = await getInvoiceById(id);
   if (!invoice) return notFound(`Invoice ${id} not found`);
 
-  // `width` and `height` are gone from this list: `qr_config` types both
-  // `integer` with `minimum: 150, maximum: 500`, so the gate answers a
-  // string INVALID_PARAMETER_SYNTAX and an out-of-range number
-  // INVALID_PARAMETER_VALUE — where this rule answered
-  // INVALID_PARAMETER_VALUE for both, and accepted the string `"200"` that
-  // the document does not.
+  // `width` and `height` are this function's, not the slice's. The document
+  // types both `integer` with `minimum: 150, maximum: 500`, and the measured
+  // claim is NOT "sandbox accepts the string form" — it is that **sandbox
+  // does not enforce an integer constraint here at all**: `width: "200"` is
+  // 200 there and so is `width: 200.5` (PR #259, credentialed). A narrower
+  // reading would justify re-adding a numeric type check, and it would be
+  // wrong. So `handlerOwned` empties both properties in the vendored slice
+  // and these rules stand exactly as they did before #227.
+  //
+  // Studio is stricter than sandbox on the fraction, deliberately: a
+  // half-pixel image is a mistake worth naming offline. And it answers
+  // INVALID_PARAMETER_VALUE where sandbox answers
+  // `/width INVALID_INTEGER_MIN_VALUE` — a name absent from
+  // `ValidationIssue` in lib/emulator/validate.ts, so it is a gap in the
+  // vocabulary and not merely a different bound. Adding it renames a refusal
+  // and is not this PR's.
+  //
+  // `action` is the opposite way round: its `(?i)^(pay|details)$` now ships
+  // and is enforced by the gate, which refuses `""`, `"   "` and `"bogus"`
+  // with `/action INVALID_PARAMETER_SYNTAX` — what sandbox answers for all
+  // three. The `oneOf` that used to be here answered
+  // INVALID_PARAMETER_VALUE and, because it skips blanks by design, let a
+  // blank action through to a rendered PNG.
+  const inRange = (value: unknown) => {
+    if (value === undefined || value === null) return true;
+    const pixels = Number(value);
+    return (
+      Number.isInteger(pixels) &&
+      pixels >= QR_MIN_PIXELS &&
+      pixels <= QR_MAX_PIXELS
+    );
+  };
   const action =
     typeof body.action === "string" ? body.action.toLowerCase() : body.action;
   const invalid = validate([
-    oneOf(
-      "/action",
-      action,
-      [...QR_ACTIONS],
-      "The action must be pay or details.",
-    ),
+    inRange(body.width)
+      ? null
+      : {
+          field: "/width",
+          value: String(body.width),
+          location: "body",
+          issue: "INVALID_PARAMETER_VALUE",
+          description: `The width must be an integer from ${QR_MIN_PIXELS} to ${QR_MAX_PIXELS}.`,
+        },
+    inRange(body.height)
+      ? null
+      : {
+          field: "/height",
+          value: String(body.height),
+          location: "body",
+          issue: "INVALID_PARAMETER_VALUE",
+          description: `The height must be an integer from ${QR_MIN_PIXELS} to ${QR_MAX_PIXELS}.`,
+        },
   ]);
   if (invalid) return invalid;
 

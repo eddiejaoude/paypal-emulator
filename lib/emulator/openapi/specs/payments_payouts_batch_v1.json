@@ -4,10 +4,7 @@
   "commit": "90e8041ffe02d80c452d2b476bedd59a8d219bdc",
   "title": "Payouts",
   "version": "1.9",
-  "invalidRequest": {
-    "name": "INVALID_REQUEST",
-    "message": "Request is not well-formed, syntactically incorrect, or violates schema."
-  },
+  "invalidRequest": null,
   "paths": {
     "/v1/payments/payouts": {
       "post": {

@@ -1709,8 +1709,12 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     });
     expect(res.status).toBe(400);
     expect(details(res)[0]).toMatchObject({ issue: "MALFORMED_REQUEST_JSON" });
-    // No `field`: PayPal reports a malformed body against the body itself.
-    expect(at(details(res), 0).field).toBeUndefined();
+    // `field: "/"` — PayPal reports a malformed body against the body
+    // itself, and that IS the pointer it writes: sandbox answers this exact
+    // request `{"field":"/","location":"body","issue":
+    // "MALFORMED_REQUEST_JSON"}` (PR #259, credentialed). This assertion
+    // said `undefined` until then, which is what the handler used to send.
+    expect(at(details(res), 0).field).toBe("/");
   });
 
   it("accepts an empty document as the no-op PayPal's schema allows", async () => {

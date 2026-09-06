@@ -199,15 +199,45 @@ describe("POST /v2/invoicing/invoices/{id}/generate-qr-code", () => {
       expect(failure.details[0]!.field).toBe(field);
     }
 
-    const action = await call(
-      "POST",
-      ["v2", "invoicing", "invoices", id, "generate-qr-code"],
-      { action: "share" },
-    );
-    expect(action.status).toBe(400);
-    expect(
-      (action.body as { details: Array<{ field: string }> }).details[0]!.field,
-    ).toBe("/action");
+    // `action` is the vendored pattern's since #227 — `(?i)^(pay|details)$`,
+    // which `compilePattern` ships by translating the inline flag. Sandbox
+    // answers all three of these `/action INVALID_PARAMETER_SYNTAX`, and the
+    // blank pair is the one that mattered: the `oneOf` that used to own this
+    // field skips blanks by design, so `action: ""` rendered a PNG (PR #259,
+    // credentialed).
+    for (const value of ["share", "", "   "]) {
+      const action = await call(
+        "POST",
+        ["v2", "invoicing", "invoices", id, "generate-qr-code"],
+        { action: value },
+      );
+      expect(action.status, JSON.stringify(value)).toBe(400);
+      expect(
+        (action.body as { details: Array<{ field: string; issue: string }> })
+          .details[0],
+        JSON.stringify(value),
+      ).toMatchObject({
+        field: "/action",
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
+    }
+
+    // Controls: the two documented actions in either case, and the numeric
+    // string width sandbox accepts.
+    for (const config of [
+      { action: "pay" },
+      { action: "PAY" },
+      { action: "Pay" },
+      { action: "details" },
+      { width: "200", height: "200" },
+    ] as Array<Record<string, unknown>>) {
+      const ok = await call(
+        "POST",
+        ["v2", "invoicing", "invoices", id, "generate-qr-code"],
+        config,
+      );
+      expect(ok.status, JSON.stringify(config)).toBe(200);
+    }
   });
 
   it("404s for an invoice that does not exist", async () => {

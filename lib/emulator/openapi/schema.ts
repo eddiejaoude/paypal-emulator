@@ -173,22 +173,36 @@ function detail(
 }
 
 /**
- * A compiled `pattern`, cached — the same handful run on every request.
+ * A vendored `pattern` as a RegExp, or null when JavaScript cannot compile
+ * it. Exported because tests/unit/emulator-openapi.test.ts asserts that
+ * every pattern in every slice compiles — the guard that stops a rule going
+ * quietly unenforced — and it has to ask the same compiler the walker uses.
  *
- * No `u` flag: five of the 178 patterns in the vendored slices are invalid
- * under it (PayPal's email pattern spells `{|}` unescaped inside a character
- * class, which unicode mode forbids), and JSON Schema's `pattern` is ECMA-262
- * without it. A pattern that cannot compile at all is not enforced rather
- * than crashing the request — and cannot happen unnoticed in this tree,
- * because tests/unit/emulator-openapi.test.ts compiles every one of them.
+ * No `u` flag: five of the patterns in the vendored slices are invalid under
+ * it (PayPal's email pattern spells `{|}` unescaped inside a character
+ * class, which unicode mode forbids), and JSON Schema's `pattern` is
+ * ECMA-262 without it.
+ *
+ * One translation: a leading `(?i)`. PayPal writes `qr_config.action` as
+ * `(?i)^(pay|details)$`, and ECMA-262 has no inline-flag syntax, so
+ * `new RegExp` throws `Invalid group` on it. The inline flag IS the `i`
+ * flag, so it is applied rather than the pattern discarded — and the
+ * difference is measurable: sandbox refuses `action: ""`, `"   "` and
+ * `"bogus"` with `INVALID_REQUEST /action INVALID_PARAMETER_SYNTAX`, which
+ * is what this pattern now answers, and accepts `"PAY"`, which it also
+ * answers (PR #259, credentialed). Dropping the pattern instead left every
+ * blank action accepted, because the handler rule that was supposed to own
+ * it skips blanks by design.
  */
 const patterns = new Map<string, RegExp | null>();
 
-function compiled(pattern: string): RegExp | null {
-  if (patterns.has(pattern)) return patterns.get(pattern) ?? null;
+export function compilePattern(pattern: string): RegExp | null {
+  const cached = patterns.get(pattern);
+  if (cached !== undefined || patterns.has(pattern)) return cached ?? null;
+  const inline = pattern.startsWith("(?i)");
   let regex: RegExp | null = null;
   try {
-    regex = new RegExp(pattern);
+    regex = new RegExp(inline ? pattern.slice(4) : pattern, inline ? "i" : "");
   } catch {
     regex = null;
   }
@@ -487,7 +501,7 @@ function walk(
         );
         break;
       }
-      const regex = resolved.pattern ? compiled(resolved.pattern) : null;
+      const regex = resolved.pattern ? compilePattern(resolved.pattern) : null;
       if (regex && !regex.test(value)) {
         out.push(
           detail(
@@ -546,15 +560,23 @@ function walk(
  * family.
  *
  * A body that is not the JSON TYPE the document declares — an object where
- * `patch_request` says array — is `MALFORMED_REQUEST_JSON` with no `field`,
- * not a field violation. There is no field to point at: the pointer would be
- * the empty string, which is not something PayPal writes, and PayPal's own
- * `MALFORMED_REQUEST_JSON` example carries no `field` at all
- * (lib/emulator/validate.ts says so on the type). This is the answer
- * lib/emulator/handlers/orders.ts already gave for a patch body that is not
- * an array; before #227 the walker gave `INVALID_PARAMETER_SYNTAX` with
- * `field: ""` on the two patch routes that were already gated, so the three
- * of them now agree, on the name PayPal publishes.
+ * `patch_request` says array — is `MALFORMED_REQUEST_JSON` against the body
+ * itself, not a violation of a field in it. The pointer is `"/"`, measured
+ * on the route whose vendoring raised the question: sandbox answers
+ * `PATCH /v2/checkout/orders/{id}` with an object body
+ * `{"field":"/","location":"body","issue":"MALFORMED_REQUEST_JSON",
+ * "description":"The request JSON is not well formed."}`, and Payouts v1
+ * answers a `[]` body the same `"/"` under its own envelope (PR #259,
+ * credentialed). Before #227 this tree had two answers for one condition:
+ * `INVALID_PARAMETER_SYNTAX` with `field: ""` from the walker on the two
+ * patch routes that were gated, and `MALFORMED_REQUEST_JSON` with no
+ * `field` from lib/emulator/handlers/orders.ts. Neither pointer is the
+ * measured one; all three routes now send it.
+ *
+ * The `knownDrift` note on the subscription capture is about a wrong-typed
+ * FIELD (`amount: "29.00"`), which sandbox answers with no `field` at all —
+ * a different condition from the body's own type, and not evidence about
+ * this one.
  */
 export function bodyViolations(
   schema: Schema,
@@ -573,6 +595,7 @@ export function bodyViolations(
     if (sent !== declared) {
       return [
         {
+          field: "/",
           location: "body",
           issue: "MALFORMED_REQUEST_JSON",
           description: MALFORMED_BODY,

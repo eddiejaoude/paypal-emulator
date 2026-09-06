@@ -18,8 +18,8 @@ request against, sliced out of PayPal's published OpenAPI documents.
 | `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,510 | `4702a4c2601a087c…` |
 | `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,126 | `acac6fb026868e36…` |
 | `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     931 | `40f2af0c02c204dd…` |
-| `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  32,021 | `b38ec179b0a904ee…` |
-| `payments_payouts_batch_v1` | `openapi/payments_payouts_batch_v1.json` | 1.9         |          4 |   7,511 | `2a86549e2e7e42e9…` |
+| `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,732 | `b38ec179b0a904ee…` |
+| `payments_payouts_batch_v1` | `openapi/payments_payouts_batch_v1.json` | 1.9         |          4 |   7,389 | `2a86549e2e7e42e9…` |
 
 Refresh with `node scripts/vendor-openapi.mjs` after bumping `SPEC_COMMIT`
 in that script, then read the diff: a newly `required` field becomes a 400
@@ -56,39 +56,44 @@ written by hand.
 - **Headers.** `PayPal-Request-Id`, `Prefer`, `Authorization` and
   friends are handled by the emulator's HTTP layer and its auth gate, not by
   schema validation.
-- **Customer Disputes v1, wholesale.** Its slice carries
-  `invalidRequest: null`. Every 400 response in that document returns the
-  generic `error` schema, whose `name` is free text, described as "The
-  request failed due to a validation error" — not the `error_400` component
-  the other seven pin `INVALID_REQUEST` with. PayPal answers dispute
-  validation with `VALIDATION_ERROR`, which
-  `lib/emulator/handlers/disputes.ts` returns, so the pre-dispatch gate
-  leaves dispute requests to their handlers rather than putting the wrong
-  envelope name on a real API. `POST /v1/customer/disputes/{id}/accept-claim`
-  has no body schema here for a second reason: PayPal publishes only
-  `multipart/form-data` for it.
+- **Customer Disputes v1 and Payouts v1, wholesale.** Both slices carry
+  `invalidRequest: null`. Every 400 response in either document returns the
+  generic `error` schema, whose `name` is free text — not the
+  `error_400` component the other eight pin `INVALID_REQUEST` with — and
+  sandbox confirms neither answers `INVALID_REQUEST`:
 
-  Payouts v1's two 400s reference that same generic `error` schema and its
-  slice IS gated, which looks like the same call made twice in opposite
-  directions until you read the descriptions: both Payouts 400s are
-  described "Request is not well-formed, syntactically incorrect, or
-  violates schema." — the `error_400` text — and
-  `lib/emulator/handlers/payouts.ts` already answers exactly that pair, so
-  gating it moves which layer refuses and not what the refusal is called.
+  | Family      | Sandbox 400                                                                                                                                           | Measured   |
+  | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+  | Disputes v1 | `VALIDATION_ERROR`                                                                                                                                    | issue #218 |
+  | Payouts v1  | `VALIDATION_ERROR`, "Invalid request - see details", prose `details[].issue` ("size must be between 1 and 15000") and `items[0].receiver` field paths | PR #259    |
+
+  Gating either would put the wrong envelope name on a real API, so their
+  requests stay with their handlers and the slices are here for the record,
+  and for the day PayPal wires `error_400` into those responses. Payouts v1
+  was briefly gated on the strength of its 400 responses' _description_
+  matching `error_400`'s; a description is boilerplate prose and binds
+  nothing, and the credentialed run above is what settled it.
+  `POST /v1/customer/disputes/{id}/accept-claim` has no body schema here
+  for a second reason: PayPal publishes only `multipart/form-data` for it.
 
 - **`order_tracker_request.capture_id`'s width and prefix.** It keeps
   `required` and `type` and loses `minLength: 1`, `maxLength: 50` and
   `^[a-zA-Z0-9]*$`, for the reason parameter patterns go: the emulator's
   own capture ids are `CAP-8F3K2P`, and a document that refuses the id the
-  emulator just minted would make tracking unreachable. Presence and blank
-  values stay with `lib/emulator/handlers/tracking.ts`.
-- **`qr_config.action`'s pattern.** PayPal writes it `(?i)^(pay|details)$`
-  — a PCRE inline flag, which ECMA-262 has no spelling for, so
-  `new RegExp` refuses it. It is dropped by name in the vendor script
-  instead of shipped, because a pattern the walker cannot compile is a rule
-  that looks enforced and is not; the refresh fails on any other one.
-  Case-insensitive `pay`/`details` stays with
-  `lib/emulator/handlers/invoicing.ts`.
+  emulator just minted would make tracking unreachable. Sandbox does enforce
+  it — `capture_id: "CAP-STUDIO-1"` is `INVALID_REQUEST /capture_id
+INVALID_PARAMETER_SYNTAX` there (PR #259) — so this is a deliberate
+  divergence in favour of Studio's readable ids, not an oversight. Presence
+  and blank values stay with `lib/emulator/handlers/tracking.ts`.
+- **`qr_config.width`, `qr_config.height` and `item.quantity`, every
+  keyword.** The document is stricter here than the API it describes.
+  Sandbox answers `200` to `width: "200"` and to `width: 200.5`, and
+  `201` to `quantity: 2` — storing it as `"2"` — where
+  `type: integer` and `type: string` would all be refusals (PR #259,
+  credentialed). The bounds and the numeric pattern go with the type,
+  because the walker switches on `type` and a keyword it cannot reach is a
+  rule that only looks enforced.
+  `lib/emulator/handlers/invoicing.ts` owns all three.
 - **`format`, `default`, `readOnly`, `deprecated`, `uniqueItems`.**
   PayPal's `format` values are internal type names
   (`ppaas_common_currency_code_v2`), not JSON-Schema formats, and carry no

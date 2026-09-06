@@ -124,11 +124,11 @@ export interface Operation {
  * unprobed — for Orders v2 it is probed and disagrees, and for the rest the
  * shape names are what they have always answered.
  *
- * Invoicing v2 and Payouts v1 arrived here gated (#227) and are absent for
- * that second reason: nobody has probed either on the issue-name axis, and
- * the shape names are what their handlers answered before the gate existed.
- * A row for one of them would be an inference dressed as a measurement,
- * which is what PR #237 was reverted for.
+ * Invoicing v2 arrived here gated (#227) and is absent for that second
+ * reason: nobody has probed it on the issue-name axis, and the shape names
+ * are what its handler answered before the gate existed. A row for it would
+ * be an inference dressed as a measurement, which is what PR #237 was
+ * reverted for.
  *
  * tests/unit/emulator-openapi.test.ts resolves every key against the vendored
  * slices, so a re-vendored document cannot leave a row pointing at nothing.
@@ -145,12 +145,12 @@ export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
 const BY_SHAPE: Record<string, Operation[]> = {};
 
 /**
- * The slices the pre-dispatch gate speaks for: the nine whose documents pin
+ * The slices the pre-dispatch gate speaks for: the eight whose documents pin
  * `INVALID_REQUEST` and the message `validationError` emits. Customer
- * Disputes v1 pins neither and answers with `VALIDATION_ERROR`, which
- * lib/emulator/handlers/disputes.ts returns itself, so its requests stay with
- * their handlers. tests/unit/emulator-openapi.test.ts asserts that every
- * gated slice really does pin the envelope this emulator sends.
+ * Disputes v1 and Payouts v1 pin neither and both answer with
+ * `VALIDATION_ERROR` — measured, #218 and PR #259 — so their requests stay
+ * with their handlers. tests/unit/emulator-openapi.test.ts asserts that
+ * every gated slice really does pin the envelope this emulator sends.
  */
 export const GATED_SPECS = VENDORED_SPECS.filter(
   (spec) => spec.invalidRequest !== null,
