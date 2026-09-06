@@ -276,7 +276,8 @@ because a red test feels like proof.
   which is the recoverable version of this mistake. A hang is failure output
   too: a seed that took four minutes instead of going red was read as a result
   rather than as flakiness, and the mutual recursion it exposed was in the fix
-  under test.
+  under test. So keep the output — a run that failed and was piped to `tail`
+  is a run nobody can attribute afterwards.
 - **Include a control.** "Nothing changed" is indistinguishable from "the path
   was never real". PR #236 proved a sandboxed `git init` no longer touches the
   real checkout by measuring its git config unchanged in mtime and size **and**
