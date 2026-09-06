@@ -5,13 +5,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { dataDir, pinnedOfflineByEnv } from "@/lib/env-flags";
 
 /**
@@ -66,6 +67,54 @@ function copyOf(state: StudioState): StudioState {
 let unmovableStateReported = false;
 
 /**
+ * The name every preserved copy starts with. Derived from the state file's
+ * own name so the writer below and the reader above cannot describe two
+ * different sets of files.
+ */
+const PRESERVED_PREFIX = `${basename(STATE_FILE)}.corrupt-`;
+
+/**
+ * The newest `state.json.corrupt-<timestamp>` sitting in the data dir, or
+ * null when there is none.
+ *
+ * The rename is announced on the server console; the developer is looking at
+ * a BROWSER, which shows them a first-run wizard and nothing else. This is
+ * what components/layout/preserved-state-notice.tsx renders, so that the two
+ * readings of that screen — "Studio ate my credentials" and "Studio told me
+ * where they went" — cannot be confused.
+ *
+ * Read off the DIRECTORY rather than remembered in a module variable, which
+ * is what this was first written as and does not work: Next gives
+ * instrumentation, proxy.ts, Server Actions and the RSC render separate
+ * module graphs, and the rename happens on the boot path (instrumentation
+ * seeds, which reads state) — so the flag was set in a copy of this module
+ * the render cannot see, and the notice never appeared. The directory is the
+ * one thing all of them share. It also means the notice survives a restart,
+ * which is correct: the file is still there and the profiles are still only
+ * in it, and it stops the moment the developer renames it back.
+ *
+ * Costs one readdirSync per layout render — NOT on the query path readState()
+ * sits on.
+ */
+export function preservedStateFile(): string | null {
+  let entries: string[];
+  try {
+    entries = readdirSync(DATA_DIR);
+  } catch {
+    // No data dir yet (or unreadable): nothing was preserved into it.
+    return null;
+  }
+  // The names carry an ISO timestamp, so they sort chronologically. Two
+  // corruptions inside one millisecond differ by the `-2` suffix below,
+  // which sorts right after its base — either is the same state.
+  const newest = entries
+    .filter((entry) => entry.startsWith(PRESERVED_PREFIX))
+    .sort()
+    .at(-1);
+  return newest ? join(DATA_DIR, newest) : null;
+}
+
+/**
  * Move an unreadable state file aside, under a name nothing writes, and say
  * so on the console.
  *
@@ -79,9 +128,10 @@ let unmovableStateReported = false;
  * that write creates a new file and destroys nothing.
  */
 function preserveUnreadableState(reason: string): void {
-  const base = `${STATE_FILE}.corrupt-${new Date()
-    .toISOString()
-    .replace(/[:.]/g, "-")}`;
+  const base = join(
+    DATA_DIR,
+    `${PRESERVED_PREFIX}${new Date().toISOString().replace(/[:.]/g, "-")}`,
+  );
   // Two corruptions inside the same millisecond share a timestamp, and
   // renaming the second over the first would destroy a preserved copy —
   // which is this function's whole job, done backwards.
@@ -115,15 +165,43 @@ function readState(): StudioState {
     if (cache && cache.mtimeMs === mtimeMs) return copyOf(cache.state);
     raw = readFileSync(STATE_FILE, "utf8");
   } catch (err) {
-    // A MISSING file is the only failure allowed to read as "nothing has been
-    // answered yet": firstRunUnanswered() turns the empty state into the
-    // first-run wizard, whose escape hatch overwrites this file. A file that
-    // exists but cannot be read is a developer's stored secrets, not a fresh
-    // install, so it goes aside first — see preserveUnreadableState.
-    if ((err as { code?: string } | null)?.code !== "ENOENT") {
-      preserveUnreadableState(err instanceof Error ? err.message : String(err));
+    // Three failures, and telling them apart is the whole job of this catch.
+    //
+    // MISSING is the only one that is a fresh install: firstRunUnanswered()
+    // turns the empty state into the first-run wizard, whose escape hatch
+    // writes `{ dataSource: "mock", config: {} }` over this file. Nothing
+    // else may take that branch.
+    if ((err as { code?: string } | null)?.code === "ENOENT") {
+      return { dataSource: null, config: {} };
     }
-    return { dataSource: null, config: {} };
+    // COULD NOT READ IT AT ALL, which is where we are now. readFileSync
+    // needs a file descriptor; statSync, existsSync and renameSync do not.
+    // So EACCES after a permission change, EMFILE under fd exhaustion (the
+    // familiar `next dev` watcher condition) or EBUSY from a Windows lock
+    // all arrive here having never seen a byte of the file — and calling
+    // that "corrupt" renamed a perfectly VALID state.json to
+    // state.json.corrupt-<ts> and presented the wizard, which is the exact
+    // symptom preserveUnreadableState exists to prevent, reproduced from a
+    // transient error.
+    //
+    // Returning the empty state instead is not safe either: writeState
+    // renames a fresh tmp file over this name, and neither the create nor
+    // the rename needs to open the target, so an EACCES state.json would be
+    // clobbered by the wizard's escape hatch exactly as before.
+    //
+    // So refuse, loudly. Every writer reads through here first (setConfig,
+    // setDataSource), which makes this throw the write fence as well, and
+    // app/error.tsx renders the message. Unreadable bytes we HAVE seen are a
+    // different answer, below: those are corruption, and they go aside.
+    throw new Error(
+      `Studio could not read ${STATE_FILE}: ` +
+        `${err instanceof Error ? err.message : String(err)}. The file has ` +
+        "not been changed, so your sandbox profiles are still in it. Fix " +
+        "what is blocking the read (file permissions, or too many open " +
+        "files) and reload. Studio will not start from an empty state here, " +
+        "because the first thing it writes would replace the file.",
+      { cause: err },
+    );
   }
 
   let parsed: unknown;

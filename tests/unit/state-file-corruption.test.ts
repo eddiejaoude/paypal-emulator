@@ -22,15 +22,55 @@
  * database-file resolver, where throwing would take the whole app down), but
  * the bytes survive and can be renamed back.
  *
+ * A THIRD outcome is neither of those: the file could not be opened at all.
+ * EACCES after a permission change, EMFILE under fd exhaustion, EBUSY from a
+ * Windows lock — the bytes were never seen, so calling it corrupt is a guess,
+ * and acting on that guess renamed a perfectly VALID state.json aside and
+ * presented the wizard: this fix reproducing the very bug it exists to
+ * prevent. Nor may it read as the empty state, because `writeState` renames a
+ * new file over the name without ever opening the old one. So it refuses,
+ * and the file is left exactly where it is.
+ *
  * The inner `credential_profiles` list has the same hole on a WRITE path, and
  * its own guard: degrading to `[]` and serialising that back is a delete, so
  * the writers refuse instead.
  */
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import type * as NodeFs from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+
+// The open failure EACCES, EMFILE and EBUSY produce, injected. Making one for
+// real needs `chmod 000` (which root, i.e. half the CI containers in the
+// world, ignores) or an fd-exhausted process, neither of which a unit test
+// can arrange portably. Only `state.json` and only while the flag is set:
+// everything else in node:fs is the real thing, because this file asserts
+// against files on disk.
+const injected = vi.hoisted(() => ({
+  readFailure: null as NodeJS.ErrnoException | null,
+}));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeFs>();
+  const real = actual.readFileSync as (...args: unknown[]) => unknown;
+  return {
+    ...actual,
+    readFileSync: (...args: unknown[]) => {
+      if (injected.readFailure && String(args[0]).endsWith("state.json")) {
+        throw injected.readFailure;
+      }
+      return real(...args);
+    },
+  };
+});
 
 const dir = tempDataDir("state-file-corruption", {
   environment: null,
@@ -38,9 +78,24 @@ const dir = tempDataDir("state-file-corruption", {
 });
 const STATE_FILE = join(dir, "state.json");
 
+/** An `open(2)` refusal, exactly as node reports one. */
+function unopenable(): NodeJS.ErrnoException {
+  const err: NodeJS.ErrnoException = new Error(
+    `EACCES: permission denied, open '${STATE_FILE}'`,
+  );
+  err.code = "EACCES";
+  err.syscall = "open";
+  err.path = STATE_FILE;
+  return err;
+}
+
 // Deferred: lib/state-store resolves its file path at module load.
-const { firstRunUnanswered, setDataSource, UNREADABLE_PROFILE_LIST_MESSAGE } =
-  await import("@/lib/state-store");
+const {
+  firstRunUnanswered,
+  preservedStateFile,
+  setDataSource,
+  UNREADABLE_PROFILE_LIST_MESSAGE,
+} = await import("@/lib/state-store");
 const { addCredentialProfile } = await import("@/lib/credential-profiles");
 
 const SECRET = "EPrivateSecret000000000000000000000000001234";
@@ -59,12 +114,9 @@ const PROFILE = {
   accountEmail: null,
 };
 
-/**
- * A valid state file carrying one profile, then broken the way the reviewer's
- * example breaks it: a trailing comma left by a hand edit.
- */
-function writeCorruptStateFile(): string {
-  const valid = JSON.stringify(
+/** A valid state file carrying one profile, its tunnel record and the rest. */
+function validStateJson(): string {
+  return JSON.stringify(
     {
       dataSource: "real",
       config: {
@@ -77,9 +129,28 @@ function writeCorruptStateFile(): string {
     null,
     2,
   );
-  const corrupt = `${valid.replace(/\}\s*$/, ",\n}")}\n`;
+}
+
+/**
+ * That file, broken the way the reviewer's example breaks it: a trailing
+ * comma left by a hand edit.
+ */
+function writeCorruptStateFile(): string {
+  const corrupt = `${validStateJson().replace(/\}\s*$/, ",\n}")}\n`;
   writeFileSync(STATE_FILE, corrupt, { mode: 0o600 });
   return corrupt;
+}
+
+/**
+ * The same file, valid, with an mtime nothing can have cached: `readState`
+ * answers from an mtime-keyed cache, and a cache hit returns before the open
+ * this file is here to fail.
+ */
+function writeValidStateFile(): string {
+  const valid = `${validStateJson()}\n`;
+  writeFileSync(STATE_FILE, valid, { mode: 0o600 });
+  utimesSync(STATE_FILE, new Date(1_000), new Date(1_000));
+  return valid;
 }
 
 /** Every `state.json.corrupt-*` the store has moved aside. */
@@ -93,9 +164,40 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  injected.readFailure = null;
 });
 
 describe("an unreadable state.json", () => {
+  it("is left exactly where it is when it could not be opened at all", async () => {
+    const valid = writeValidStateFile();
+    const before = preservedFiles();
+    injected.readFailure = unopenable();
+
+    // The read the dashboard layout's first-run gate performs. It refuses,
+    // because nothing here knows what the file says: the guess it used to
+    // make was "corrupt", which renamed this perfectly valid file to
+    // state.json.corrupt-<ts> and sent the developer to the wizard with
+    // their profiles apparently gone — the data-loss symptom this whole
+    // module exists to prevent, reproduced from a transient EACCES.
+    expect(() => firstRunUnanswered()).toThrow(/could not read/);
+
+    // Nothing moved aside, and the file is byte-identical under the name
+    // Studio reads.
+    expect(preservedFiles()).toEqual(before);
+    injected.readFailure = null;
+    expect(readFileSync(STATE_FILE, "utf8")).toBe(valid);
+
+    // And the write that destroyed profiles cannot run either: every writer
+    // reads through the same function first, so the throw fences the rename
+    // that would have replaced these bytes. (Returning the empty state here
+    // would NOT have been enough — writeState renames a new file over this
+    // name without ever opening the old one.)
+    injected.readFailure = unopenable();
+    await expect(setDataSource("mock")).rejects.toThrow(/could not read/);
+    injected.readFailure = null;
+    expect(readFileSync(STATE_FILE, "utf8")).toBe(valid);
+  });
+
   it("is moved aside with its secrets intact before anything overwrites it", async () => {
     const corrupt = writeCorruptStateFile();
 
@@ -164,5 +266,42 @@ describe("an unreadable state.json", () => {
     expect(
       JSON.parse(readFileSync(STATE_FILE, "utf8")).config.credential_profiles,
     ).toBe(stored);
+  });
+});
+
+/**
+ * What the browser is told. The rename is a `console.error` in the terminal,
+ * and the developer is looking at a first-run wizard — which is what a
+ * preserved file and the original data-loss bug have in common. The notice
+ * (components/layout/preserved-state-notice.tsx) is the difference.
+ */
+describe("the preserved file the UI names", () => {
+  it("is found from the data dir, not from having done the rename", () => {
+    const before = preservedFiles();
+    // Written by HAND: no read in this test corrupts anything, which is the
+    // case that matters. This was first written as a module variable set by
+    // the rename, and Next gives instrumentation, proxy.ts, Server Actions
+    // and the RSC render separate module graphs — the rename happens on the
+    // boot path, so the render that has to report it held a different copy of
+    // the module and the notice never appeared. Also why it survives a
+    // restart: the file is still there, and so are the only copies of the
+    // secrets.
+    const older = join(dir, "state.json.corrupt-2020-01-01T00-00-00-000Z");
+    const newer = join(dir, "state.json.corrupt-2030-01-01T00-00-00-000Z");
+    writeFileSync(older, "{}", { mode: 0o600 });
+    writeFileSync(newer, "{}", { mode: 0o600 });
+
+    // The newest, because that is the one holding the state the developer
+    // was last running with.
+    expect(preservedStateFile()).toBe(newer);
+
+    // And it stops naming a file the developer has dealt with: the message
+    // tells them to rename it back, so a notice that outlived the file would
+    // send them looking for one that is not there.
+    rmSync(older);
+    rmSync(newer);
+    expect(preservedStateFile()).toBe(
+      before.length > 0 ? join(dir, before.toSorted().at(-1)!) : null,
+    );
   });
 });

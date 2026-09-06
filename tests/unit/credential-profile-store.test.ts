@@ -33,6 +33,7 @@ const {
   activeProfileIdSync,
   CREDENTIAL_PROFILES_KEY,
   envForDataSource,
+  getConfig,
   hasStoredCredentials,
   setConfig,
   storedProfileCount,
@@ -204,6 +205,34 @@ describe("a dangling active id", () => {
     await deleteCredentialProfile("one");
     expect(activeProfileIdSync()).toBeNull();
     expect(await resolveCredentials()).toBeNull();
+  });
+});
+
+describe("deleting the active profile", () => {
+  it("clears the stored selection rather than leaving it dangling", async () => {
+    await addCredentialProfile({
+      label: "One",
+      clientId: "a".repeat(40),
+      secret: "b".repeat(40),
+    });
+    await addCredentialProfile({
+      label: "Two",
+      clientId: "c".repeat(40),
+      secret: "d".repeat(40),
+    });
+    await setConfig(ACTIVE_PROFILE_KEY, "two");
+
+    await deleteCredentialProfile("two");
+
+    // The stored KEY, not `activeProfileIdSync()`: that reads "one" either
+    // way, because a selection naming nothing falls back to the first stored
+    // profile. Which is how the clear came to be dead code and pass its own
+    // test — "was it active?" was asked AFTER the shortened list had been
+    // written, and `activeProfileIdSync` only ever returns an id that is
+    // still in the list, so the answer could never be yes and `state.json`
+    // kept pointing at a profile that no longer existed.
+    expect(await getConfig(ACTIVE_PROFILE_KEY, "unwritten")).toBe("");
+    expect(activeProfileIdSync()).toBe("one");
   });
 });
 

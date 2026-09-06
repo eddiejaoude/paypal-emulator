@@ -5,6 +5,7 @@ import { Sidebar, type CredentialState } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
+import { PreservedStateNotice } from "@/components/layout/preserved-state-notice";
 import { ToastProvider } from "@/components/ui/toast";
 import { isOffline } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
@@ -360,6 +361,12 @@ export default async function DashboardLayout({
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
             />
+            {/* Above the data-source strip, and on the dashboard as well as
+                the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,
+                and "Start offline instead" lands here, so a developer whose
+                state.json was preserved aside can reach this shell without
+                ever seeing the wizard that would have told them. */}
+            <PreservedStateNotice />
             <DataSourceAlert state={dataSourceState} />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the

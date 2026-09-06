@@ -24,6 +24,13 @@
  * — the one identity that answers "which of my apps is this?", and the thing
  * a developer needs precisely when the pair has stopped working.
  *
+ * And one thing that must NOT be recorded: a failure to ask. A timeout, a
+ * DNS failure or PayPal being down carries no verdict on the credentials,
+ * but it was written down as one, so a dropped wifi connection flipped a
+ * good profile to the red "Failed" the card reserves for "refused by
+ * PayPal". The button still reports the failure; the profile keeps the trust
+ * state it earned.
+ *
  * The exchange itself is stubbed: what is under test is the write-back, not
  * the HTTP client (tests/unit/paypal-http-auth-retry.test.ts owns that).
  */
@@ -153,6 +160,38 @@ describe("testCredentials records the outcome on the profile", () => {
     // The app the pair belongs to is still known — a failed exchange carries
     // no `app_id`, and forgetting it would drop the identity the developer
     // needs to work out WHICH app just stopped authenticating.
+    expect(after?.appId).toBe("APP-80W284485P519543T");
+  });
+
+  it("records nothing when PayPal never answered", async () => {
+    // Green first, so there is a verdict to lose.
+    vi.stubGlobal("fetch", respond(200, TOKEN_OK));
+    await testCredentials();
+    const verified = await activeSummary();
+    expect(verified?.lastTestOk).toBe(true);
+
+    // Now the developer's wifi drops (or DNS fails, or PayPal is down): the
+    // exchange never reaches an HTTP status at all.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    const result = await testCredentials();
+    // The developer is still told the test failed — that is what the button
+    // was pressed for.
+    expect(result.success).toBe(false);
+    expect(result.status).toBe(0);
+
+    // …but nothing was written. "Failed" on the Settings card and `sandbox ?`
+    // in the sidebar mean "PayPal refused this pair", and a network that
+    // never carried the question is no evidence about the pair: recording it
+    // turned a perfectly good profile red until the next successful test.
+    const after = await activeSummary();
+    expect(after?.lastTestOk).toBe(true);
+    expect(after?.lastTestedAt).toBe(verified?.lastTestedAt);
     expect(after?.appId).toBe("APP-80W284485P519543T");
   });
 });

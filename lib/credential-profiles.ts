@@ -260,6 +260,12 @@ export async function addCredentialProfile(input: {
  * `lastTestOk: false` is the pair the Settings card renders as "Failed", and
  * recording only successes left that branch unreachable.
  *
+ * What is NOT recorded is a failure to ASK. Every call here is a verdict
+ * PayPal returned, which is what lets "Failed" mean "refused" on the card
+ * and in the sidebar badge; a timeout or a DNS failure teaches us nothing
+ * about the pair, so the caller (testCredentials in
+ * app/actions/credentials.ts) reports it and writes nothing.
+ *
  * `appId: null` leaves a stored app id alone. A refused exchange returns no
  * `app_id`, and forgetting which PayPal app the pair belongs to is not part
  * of the news that it stopped working.

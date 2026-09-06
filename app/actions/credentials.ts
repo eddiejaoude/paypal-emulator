@@ -231,7 +231,17 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
   // read: without it a legacy-imported pair stayed `sandbox ?` forever, and a
   // secret rotated at PayPal stayed green. The emulator pair is skipped — it
   // is not a stored profile and has nothing to record against.
-  if (!offline && credentials) {
+  //
+  // Only when PayPal ANSWERED, though: `status` is 0 for a timeout, a DNS
+  // failure or PayPal being down (lib/paypal-http throws with a null status
+  // for those). Recording `lastTestOk: false` there stated a verdict on the
+  // credentials from evidence about the network, so a dropped wifi
+  // connection turned a perfectly good profile red and left it reading
+  // "Failed" — which on this card means "refused by PayPal" — until the next
+  // successful test. The result below still reports the failure to the
+  // developer; it just does not write it down as something we learned about
+  // the pair.
+  if (!offline && credentials && exchange.status > 0) {
     await recordCredentialTest(credentials.profileId, {
       ok: exchange.error === null,
       appId,
