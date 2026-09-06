@@ -170,6 +170,17 @@ async function exec(
     if (code === null) reject(new Error(`${file} killed by ${signal}`));
     else done({ code, stdout, stderr });
   });
+  child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+    // A hook that refuses the push — a preamble rejection, a failing `sh -e`
+    // step — exits before it drains stdin, and this write then races the close
+    // and lands EPIPE. That is the child's decision to stop reading, and its
+    // exit code still arrives through `close` above; it is not a failure of
+    // the write. On a loaded machine that race is lost often enough to abort
+    // an otherwise-green `test:unit` with an unhandled EPIPE that names this
+    // file and nothing actionable (pre-existing, measured under load by
+    // Reporter239 during #241). Any other stdin error is real and surfaces.
+    if (err.code !== "EPIPE") reject(err);
+  });
   child.stdin.end(opts.input ?? "");
   return promise;
 }
@@ -556,6 +567,40 @@ describe("git sandbox: this spec cannot reach a real repository", () => {
     expect(existsSync(join(fresh, ".git"))).toBe(true);
     // And it is now claimed, so a second init is refused by the probe.
     expect(() => initSandboxRepo(fresh, CHILD_ENV)).toThrow(/already answers/);
+  });
+});
+
+// ─────────────────────────────────────────────── the harness's own stdin write
+
+describe("exec: a hook that exits before draining stdin does not abort the run", () => {
+  it("resolves with the child's exit code when a large stdin write races the close", async () => {
+    // The flake this guards: on a loaded machine the hook exits — a refused
+    // push, a failing `sh -e` step — before it reads the ref lines on stdin,
+    // and `exec`'s write lands EPIPE on a stream with no error listener. That
+    // is an unhandled rejection, so it aborts `test:unit` (gate step 6) while
+    // every test passed, and it names this file with `errno -32` and nothing
+    // to act on. Pre-existing; found under load by Reporter239 during #241.
+    //
+    // A payload past the OS pipe buffer (~64 KiB) forces the race every run,
+    // not just under load: `sh -c "exit 7"` never reads, so the buffer fills,
+    // the child closes the read end, and the tail of the write is refused.
+    // Asserted on the decision — the exit code arrives, the promise does not
+    // reject — never on EPIPE's message. Delete the `child.stdin` error guard
+    // in `exec` and this rejects instead (seeded and watched, in the PR body).
+    const { code } = await exec("sh", ["-c", "exit 7"], {
+      input: "x".repeat(1_000_000),
+    });
+    expect(code).toBe(7);
+  });
+
+  it("still delivers stdin a hook does read, and its exit code", async () => {
+    // Control: the guard must not have turned every write into a no-op. A
+    // child that consumes stdin gets it, and a small write never races.
+    const { code, stdout } = await exec("sh", ["-c", "cat; exit 0"], {
+      input: "one ref line\n",
+    });
+    expect(code).toBe(0);
+    expect(stdout).toBe("one ref line\n");
   });
 });
 
