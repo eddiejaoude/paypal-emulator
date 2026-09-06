@@ -35,7 +35,7 @@ import { InlineError } from "@/components/ui/inline-error";
 
 export function SandboxMenu({
   profiles,
-  pendingId,
+  pending,
   switching,
   error,
   openAt,
@@ -45,14 +45,20 @@ export function SandboxMenu({
 }: {
   profiles: CredentialProfileSummary[];
   /**
-   * The profile the last switch was attempted on. It outlives the attempt, so
-   * a refusal can be rendered against the row that earned it rather than at
-   * the far end of the panel.
+   * The profile the last switch was attempted on, id AND label. It outlives
+   * the attempt: the row says the switch is in flight, and a refusal names
+   * the app it was refused for.
+   *
+   * The label travels with the id rather than being looked up here, because
+   * the commonest refusal of all is a profile another tab has just deleted —
+   * by the time the switch comes back refused the SSE refresh has taken that
+   * row out of `profiles`, and a message that named the app by looking it up
+   * would name nothing.
    */
-  pendingId: string | null;
+  pending: { id: string; label: string } | null;
   /** That attempt is still in flight, so its row says so. */
   switching: boolean;
-  /** A refused switch, shown against the row it was refused for. */
+  /** A refused switch, announced with the name of the profile it refused. */
   error: string | null;
   /**
    * Which row owns focus when the menu opens: 0 for a click or ArrowDown, the
@@ -83,9 +89,30 @@ export function SandboxMenu({
   // move and Escape somewhere to come back from. A capped panel scrolls the
   // focused row into view as part of this, which is what makes the arrow walk
   // move the list rather than the document.
+  //
+  // `last` is a dependency as well as `activeIndex` because the list changes
+  // under an open menu whenever another tab deletes a profile and the SSE
+  // refresh arrives. Delete the FOCUSED row and the clamped index usually does
+  // not move at all — row 1 of 3 deleted leaves index 1 pointing at what used
+  // to be row 2 — so keyed on `activeIndex` alone the effect never re-ran, the
+  // unmounted button's focus fell to <body>, and the arrows were dead until a
+  // click, Tab or Escape. It is also what keeps the focus and the `tabIndex 0`
+  // tab stop on the SAME row when a row ABOVE the focused one is the one that
+  // goes.
   useEffect(() => {
-    items.current[activeIndex]?.focus();
-  }, [activeIndex]);
+    const item = items.current[activeIndex];
+    if (!item) return;
+    // preventScroll, then scroll the ROW: `focus()` scrolls the minimum that
+    // reveals the BUTTON, which is the 32px strip at the top of a row, so the
+    // identity block the row's own `aria-describedby` is reading out stayed
+    // below the fold — measured at 1440×720 with five profiles, 31px of the
+    // third row's identity and 69px of the fifth's. Same pair the table cursor
+    // uses (components/ui/roving-rows.tsx).
+    item.focus({ preventScroll: true });
+    (item.closest("[data-profile-id]") ?? item).scrollIntoView({
+      block: "nearest",
+    });
+  }, [activeIndex, last]);
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
     switch (e.key) {
@@ -120,20 +147,21 @@ export function SandboxMenu({
     }
   }
 
-  // Where a refusal belongs: against the row it was refused for. A refused
-  // switch is usually a profile another tab deleted, and then there IS no row
-  // — so that one is pinned under the heading, outside the scrolling list,
-  // where a long list cannot carry it off screen.
-  const errorRowId =
-    error && profiles.some((profile) => profile.id === pendingId)
-      ? pendingId
-      : null;
+  // A refusal NAMES the profile it belongs to instead of sitting inside its
+  // row, and it is pinned below — above the scrolling list, so a long list
+  // cannot carry it off screen, and outside the `role="menu"`, which may own
+  // nothing but menu items. A row that carried its own `role="alert"` put a
+  // forbidden child in that tree (axe: aria-required-children, critical —
+  // measured, and the same violation the identity `dl` is kept out of the menu
+  // for). Naming the app is what a refusal 260px from its row could not do,
+  // and it is the only attribution left in the case that raises most refusals:
+  // a profile another tab deleted, whose row is already gone.
 
   return (
     // The panel is the box; the menu inside it is the WIDGET. A `menu` may own
     // nothing but menu items, so the section heading, the empty-state sentence
-    // and an orphaned refusal live out here — and each profile's row, which is
-    // a menu item PLUS the identity table describing it, sits in a `group`,
+    // and every refusal live out here — and each profile's row, which is a
+    // menu item PLUS the identity table describing it, sits in a `group`,
     // which has no required children. Measured, not guessed: with the rows as
     // direct children axe reports aria-required-children (critical) on the
     // menu.
@@ -155,9 +183,11 @@ export function SandboxMenu({
         </p>
       )}
 
-      {error && !errorRowId && (
+      {error && (
         <div className="px-2 pb-1.5">
-          <InlineError role="alert">{error}</InlineError>
+          <InlineError role="alert">
+            {pending ? `${pending.label}: ${error}` : error}
+          </InlineError>
         </div>
       )}
 
@@ -165,8 +195,8 @@ export function SandboxMenu({
         role="menu"
         aria-label="Sandbox profiles"
         onKeyDown={onKeyDown}
-        // The LIST scrolls, not the panel: the heading and an orphaned refusal
-        // above it stay put. Rows run 101–204px depending on how much identity
+        // The LIST scrolls, not the panel: the heading and the refusal above
+        // it stay put. Rows run 101–204px depending on how much identity
         // a profile has, so four of them already reached 709px and five put
         // "+ Add sandbox" 102px below the fold of a 720px window — where the
         // shell's own `overflow-hidden` meant the wheel moved the document
@@ -180,7 +210,7 @@ export function SandboxMenu({
             {profiles.map((profile, index) => {
               const verification = profileVerification(profile);
               const presentation = VERIFICATION_PRESENTATION[verification];
-              const inFlight = switching && pendingId === profile.id;
+              const inFlight = switching && pending?.id === profile.id;
               return (
                 <div
                   key={profile.id}
@@ -200,7 +230,16 @@ export function SandboxMenu({
                   // own "you are here" tint, one step up because this panel is
                   // already zinc-900 — the old zinc-800/40 measured 1.07:1
                   // against it.
-                  className={`group rounded-md border-t border-zinc-800 first:border-t-0 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-500 ${
+                  //
+                  // The ring is drawn INSIDE the box (`-outline-offset-2`, the
+                  // way the table cursor draws it in
+                  // components/ui/roving-rows.tsx). This wrapper is exactly as
+                  // wide as the scroller around it and `overflow-y: auto`
+                  // computes `overflow-x: auto` too, so an outline at offset 0
+                  // had its left and right edges clipped away: pixel-sampled,
+                  // the commonest keyboard state — opened with ArrowDown,
+                  // focus on row 0 — was a single 2px line under the row.
+                  className={`group rounded-md border-t border-zinc-800 first:border-t-0 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-blue-500 ${
                     profile.active ? "bg-zinc-800" : "hover:bg-zinc-800/60"
                   }`}
                 >
@@ -273,11 +312,6 @@ export function SandboxMenu({
                   >
                     <CredentialProfileIdentity profile={profile} />
                   </div>
-                  {errorRowId === profile.id && (
-                    <div className="px-3 pb-2.5">
-                      <InlineError role="alert">{error}</InlineError>
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -293,7 +327,10 @@ export function SandboxMenu({
           role="menuitem"
           tabIndex={activeIndex === last ? 0 : -1}
           onClick={onAdd}
-          className="w-full cursor-pointer justify-start gap-2 rounded-md border-t border-zinc-800 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+          // Inside the box, for the same reason the rows draw it there: this
+          // button spans the scroller, which clips an outline at offset 0 down
+          // to the one horizontal edge that happens to be in view.
+          className="w-full cursor-pointer justify-start gap-2 rounded-md border-t border-zinc-800 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 focus-visible:-outline-offset-2"
         >
           <span aria-hidden className="font-mono text-sm text-zinc-400">
             +

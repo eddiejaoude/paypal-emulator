@@ -74,6 +74,27 @@ const HEADER_SECRET = `EHeaderSecretMustNotRender${"0".repeat(50)}8888`;
  */
 const ADDED_ID = "second-sandbox-app";
 
+/**
+ * A profile the browser can be shown and the server can then be made to
+ * forget: the "on screen but not on disk" state a delete in another tab
+ * leaves behind, and the only state a refused SWITCH is reachable from
+ * without a PayPal call. Its `lastTestedAt` + `lastTestOk: false` also make
+ * it the refused-by-PayPal row, so the menu's red treatment is on screen for
+ * the axe audit at the same time.
+ */
+const GHOST_PROFILE = {
+  id: "ghost",
+  label: "Ghost sandbox",
+  clientId: `AeGhostApp${"0".repeat(66)}3333`,
+  secret: `EGhostSecretMustNotRender${"0".repeat(51)}4444`,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  appId: "APP-FAKEGHOST8834",
+  lastTestedAt: "2026-04-02T09:10:11.000Z",
+  lastTestOk: false,
+  notes: "Deleted from another tab while the menu was open",
+  accountEmail: "sb-ghost@business.example.com",
+};
+
 interface StoredProfile {
   id: string;
   label: string;
@@ -86,6 +107,20 @@ function storedProfiles(): StoredProfile[] {
   };
   const raw = state.config.credential_profiles;
   return raw ? (JSON.parse(raw) as StoredProfile[]) : [];
+}
+
+/**
+ * Put a profile list back on disk, leaving the rest of the state alone. By
+ * hand because no action can produce the state the refusal test needs — a row
+ * the open menu still shows for a profile the server can no longer find — and
+ * `readState` is mtime-cached, so the very next request sees the change.
+ */
+function writeStoredProfiles(profiles: readonly unknown[]): void {
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as {
+    config: Record<string, string>;
+  };
+  state.config.credential_profiles = JSON.stringify(profiles);
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }
 
 /** Where a profile's rows live. One file per profile since #274 phase 3. */
@@ -499,6 +534,74 @@ test.describe("Sandbox profiles", () => {
       `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
     );
     await expect(page.locator("aside")).toContainText("sandbox ?");
+  });
+
+  test("a refused switch names its app, stays on screen and keeps the menu valid for axe", async ({
+    page,
+  }) => {
+    // The refusal is the only state of this panel that renders a
+    // `role="alert"`, and a `role="menu"` may own nothing but menu items — an
+    // alert rendered inside the chosen row was a critical
+    // `aria-required-children` on the menu, the very violation the identity
+    // `dl` is kept outside the menu for. The audit of the merely-open menu
+    // (above, and in e2e/a11y.spec.ts) cannot see it, so it is reached here.
+    //
+    // Reached the way a developer reaches it: a row the browser can still see
+    // for a profile the server can no longer find, which is what a delete in
+    // another tab leaves behind. Written straight into the state file both
+    // times — the form would spend a real token exchange on a profile this
+    // test immediately takes away, and no action produces "on screen but not
+    // on disk" at all.
+    const savedState = readFileSync(STATE_FILE, "utf8");
+    try {
+      writeStoredProfiles([...storedProfiles(), GHOST_PROFILE]);
+      await page.goto("/dashboard");
+      // The settled page, heading included: /dashboard streams its content, so
+      // an audit that only waited for the menu still reports the skeleton's
+      // missing <h1> against a page that has one (e2e/a11y.spec.ts, #99).
+      await expect(page.locator("main")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+      const face = page.getByRole("button", { name: /^Sandbox:/ });
+      const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+      await expect(async () => {
+        await face.click();
+        await expect(menu).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 15_000 });
+      const ghostRow = menu.locator('[data-profile-id="ghost"]');
+      await expect(ghostRow).toBeVisible();
+
+      // Gone from disk, still on screen.
+      writeStoredProfiles(storedProfiles().filter((p) => p.id !== "ghost"));
+      await ghostRow.getByRole("menuitemradio").click();
+
+      // Named after the app it refused, and pinned above the scrolling list
+      // where a long list cannot carry it away. Not inside the row: at the
+      // foot of the panel it was 260px from the choice that raised it, and
+      // inside the row it was a forbidden child of the menu.
+      const refusal = page
+        .getByTestId("sandbox-menu")
+        .getByRole("alert")
+        .filter({ hasText: "No credential profile named" });
+      await expect(refusal).toHaveText(
+        `${GHOST_PROFILE.label}: No credential profile named "ghost".`,
+        { timeout: 15_000 },
+      );
+      await expect(menu.getByRole("alert")).toHaveCount(0);
+      await expect(refusal).toBeInViewport();
+      await expectNoSeriousA11yViolations(
+        page,
+        "the sandbox switcher menu showing a refusal",
+      );
+    } finally {
+      writeFileSync(STATE_FILE, savedState);
+      // Nothing should have opened it — the switch never got past the lookup
+      // — but a file named after a profile that no longer exists would be
+      // handed to the next profile slugged "ghost".
+      for (const suffix of ["", "-wal", "-shm"]) {
+        rmSync(`${profileDbPath("ghost")}${suffix}`, { force: true });
+      }
+    }
   });
 
   test("the switcher is operable from the keyboard alone", async ({ page }) => {

@@ -64,7 +64,12 @@ export function SandboxSwitcher({
   const [menuOpen, setMenuOpenState] = useState(false);
   const [openAt, setOpenAt] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  // The switch in flight, or the last one refused: id AND label, so a refusal
+  // can name the app after the row it belongs to has left the list.
+  const [pending, setPending] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const toast = useToast();
@@ -100,12 +105,15 @@ export function SandboxSwitcher({
 
   /**
    * Stable, and the SAME function for both of the sheet's exits. The sheet's
-   * focus effect keys on `onClose`, and this component re-renders on every SSE
-   * `router.refresh()` the header takes — one per emulated delivery, per
-   * tunnel or poll delivery, per cross-tab broadcast. A fresh arrow function
-   * per render re-ran that effect mid-typing: the cleanup handed focus back to
-   * the chip behind the backdrop and the effect then landed it on "Close add
-   * sandbox", so the next Enter threw away a half-filled form (#274).
+   * lifecycle effect no longer keys on it — it runs on `[]` and reads the
+   * current handler through a ref (sandbox-sheet.tsx) — so this is the second
+   * belt rather than the only one, and it is kept because this component
+   * re-renders on every SSE `router.refresh()` the header takes: one per
+   * emulated delivery, per tunnel or poll delivery, per cross-tab broadcast.
+   * A fresh arrow function per render is exactly what re-ran that effect
+   * mid-typing: the cleanup handed focus back to the chip behind the backdrop
+   * and the effect then landed it on "Close add sandbox", so the next Enter
+   * threw away a half-filled form (#274).
    */
   const closeSheet = useCallback(() => setSheetOpen(false), []);
 
@@ -154,10 +162,18 @@ export function SandboxSwitcher({
       return;
     }
     if (isPending) return;
-    setPendingId(id);
+    // The LABEL is captured here, with the row still on screen, rather than
+    // looked up when the answer arrives. A switch is refused most often
+    // because the profile has just been deleted in another tab, and that
+    // delete broadcasts a refresh — so by the time the refusal lands the row
+    // is gone from `profiles` and a message that looked the name up would
+    // name nothing. `?? id` is the id the error itself quotes, which is what
+    // a list that changed mid-click leaves to say.
+    const label = profiles.find((profile) => profile.id === id)?.label ?? id;
+    setPending({ id, label });
     run(() => switchCredentialProfile(id), {
       onSuccess: () => {
-        setPendingId(null);
+        setPending(null);
         // Only take the focus back if the menu still owns it. The switch runs
         // the tunnel handover before it resolves, so the developer may have
         // moved on — to the sheet the "+" just opened, or to another field
@@ -167,10 +183,10 @@ export function SandboxSwitcher({
       },
       onError: (message) => {
         // A refusal reaches the developer wherever they are when it lands:
-        // beside the row they chose while the menu is open, and through the
-        // toast host once it is not. Left in `error` alone it was discarded
-        // silently, and the chip went on naming the app the switch failed to
-        // leave.
+        // pinned in the panel, named after the app it refused, while the menu
+        // is open, and through the toast host once it is not. Left in `error`
+        // alone it was discarded silently, and the chip went on naming the app
+        // the switch failed to leave.
         if (menuOpenRef.current) setError(message);
         else toast.error(message);
       },
@@ -278,7 +294,7 @@ export function SandboxSwitcher({
       {menuOpen && (
         <SandboxMenu
           profiles={profiles}
-          pendingId={pendingId}
+          pending={pending}
           switching={isPending}
           error={error}
           openAt={openAt}

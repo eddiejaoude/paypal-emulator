@@ -91,6 +91,15 @@ export const VERIFICATION_PRESENTATION: Record<
     badgeLabel: string;
     /** Border/background/text for the rail badge. */
     badgeClass: string;
+    /**
+     * The Settings status card's one-word value. In the table because the card
+     * derived it locally for a release and got it wrong: `lastTestOk` alone
+     * gave "Failed" the amber of "Never", so a profile PayPal had refused read
+     * red in the chip, red on the rail and amber on the card at the same
+     * instant. Its own vocabulary, not `word` — the card answers the heading
+     * "Verified", so it says "Yes", not "verified with PayPal".
+     */
+    cardLabel: string;
   }
 > = {
   verified: {
@@ -99,6 +108,7 @@ export const VERIFICATION_PRESENTATION: Record<
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "sandbox ✓",
     badgeClass: "border-green-900 bg-green-950 text-green-400",
+    cardLabel: "Yes",
   },
   failed: {
     glyph: "✗",
@@ -106,6 +116,7 @@ export const VERIFICATION_PRESENTATION: Record<
     chipClass: "border-red-800 bg-red-950/40 text-red-400 hover:bg-red-950/60",
     badgeLabel: "sandbox ✗",
     badgeClass: "border-red-800 bg-red-950/40 text-red-400",
+    cardLabel: "Failed",
   },
   never: {
     glyph: "?",
@@ -113,6 +124,7 @@ export const VERIFICATION_PRESENTATION: Record<
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "sandbox ?",
     badgeClass: "border-amber-900 bg-amber-950 text-amber-400",
+    cardLabel: "Never",
   },
   none: {
     // No glyph rather than a fourth one: the chip drops the mark entirely
@@ -122,6 +134,7 @@ export const VERIFICATION_PRESENTATION: Record<
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "no sandbox",
     badgeClass: "border-zinc-700 bg-zinc-800 text-zinc-400",
+    cardLabel: "No sandbox",
   },
 };
 

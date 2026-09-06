@@ -235,7 +235,7 @@ describe("SandboxSwitcher", () => {
     expect(closedMenu()).toBeNull();
   });
 
-  it("reports a refused switch under the row that was refused", async () => {
+  it("names the refused profile in a refusal the menu itself does not own", async () => {
     actions.switchCredentialProfile.mockResolvedValueOnce({
       success: false,
       error: 'No credential profile named "rotated".',
@@ -246,20 +246,52 @@ describe("SandboxSwitcher", () => {
     await user.click(row(/Rotated app/));
 
     // The menu stays open: a failure the developer cannot see is a menu that
-    // silently did nothing. And it is rendered INSIDE the row it belongs to —
-    // at the foot of the panel it was 260px from the choice that raised it,
-    // and off screen entirely once the list was long enough to scroll.
-    const alert = await within(rowBox("rotated")).findByRole("alert");
-    expect(alert.textContent).toContain(
-      'No credential profile named "rotated".',
+    // silently did nothing. The message NAMES the app it was refused for —
+    // at the foot of the panel it was 260px from the choice that raised it
+    // and off screen entirely once the list was long enough to scroll, and
+    // inside the row it was a `role="alert"` the `role="menu"` owned (axe:
+    // aria-required-children, critical).
+    const alert = await within(screen.getByTestId("sandbox-menu")).findByRole(
+      "alert",
     );
+    expect(alert.textContent).toBe(
+      'Rotated app: No credential profile named "rotated".',
+    );
+    // Outside the menu widget, and outside the row: a menu may own nothing
+    // but menu items.
+    expect(menu().contains(alert)).toBe(false);
+    expect(rowBox("rotated").contains(alert)).toBe(false);
     expect(closedMenu()).not.toBeNull();
-    // Not duplicated into the toast host: the developer is looking at the row.
+    // Not duplicated into the toast host: the developer is looking at the
+    // panel.
     expect(
       within(screen.getByRole("alert", { name: ERROR_REGION })).queryByText(
         /No credential profile named/,
       ),
     ).toBeNull();
+  });
+
+  it("still names the refused profile after its row has left the list", async () => {
+    const settle = deferredSwitch();
+    const user = userEvent.setup();
+    const { refresh } = renderSwitcher(ALL);
+    await user.click(face());
+    await user.click(row(/Rotated app/));
+
+    // What refuses a switch, nearly always: the profile was deleted in
+    // another tab. That delete broadcasts a refresh, so the row is gone from
+    // the list before the answer arrives — a message that looked the name up
+    // at that moment would name nothing, which is the whole reason the label
+    // is captured at the click.
+    await act(async () => refresh([ALL[0]!, ALL[1]!]));
+    await settle({
+      success: false,
+      error: 'No credential profile named "rotated".',
+    });
+
+    expect(
+      within(screen.getByTestId("sandbox-menu")).getByRole("alert").textContent,
+    ).toBe('Rotated app: No credential profile named "rotated".');
   });
 
   it("is operable from the keyboard: ArrowDown opens, arrows move, Escape returns", async () => {
@@ -450,6 +482,91 @@ describe("SandboxSwitcher", () => {
 
     await user.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(row(/Marketplace sandbox/));
+  });
+
+  it("scrolls the whole row into view as the arrows move, not just its button", async () => {
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(function (this: Element) {
+        scrolled.push(this);
+      });
+    const nativeFocus = HTMLElement.prototype.focus;
+    const focusCalls: { target: HTMLElement; options?: FocusOptions }[] = [];
+    const focus = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+        focusCalls.push({ target: this, options });
+        nativeFocus.call(this, options);
+      });
+    try {
+      const user = userEvent.setup();
+      renderSwitcher(ALL);
+
+      face().focus();
+      await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+      const item = row(/Rotated app/);
+      expect(document.activeElement).toBe(item);
+
+      // The ROW, not the 32px button strip at the top of it. `focus()` scrolls
+      // the minimum that reveals the CONTROL, so in a capped panel 104px of
+      // the identity block the row's own `aria-describedby` is reading out
+      // stayed below the fold — the developer heard an app described and saw
+      // none of it.
+      expect(scrolled.at(-1)).toBe(rowBox("rotated"));
+      // And the browser's own scroll is suppressed, or it would have yanked
+      // the button to the edge before this could place the row.
+      expect(
+        focusCalls.filter((call) => call.target === item).at(-1)?.options,
+      ).toEqual({ preventScroll: true });
+    } finally {
+      focus.mockRestore();
+      scrollIntoView.mockRestore();
+    }
+  });
+
+  it("keeps focus in the menu when the focused row is deleted from another tab", async () => {
+    const user = userEvent.setup();
+    const { refresh } = renderSwitcher(ALL);
+
+    face().focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(document.activeElement).toBe(row(/Imported from/));
+
+    // Another tab forgets that exact profile. The clamp cannot see it: index 1
+    // is still a row, so the NUMBER does not change — and keyed on the number
+    // alone the focus effect never re-ran, the unmounted button's focus fell
+    // to <body>, and the arrows were dead until a click, Tab or Escape.
+    await act(async () => refresh([ALL[0]!, ALL[2]!]));
+
+    expect(document.activeElement).not.toBe(document.body);
+    const survivor = row(/Rotated app/);
+    expect(document.activeElement).toBe(survivor);
+    // The tab stop came with it: a menu whose focus and `tabIndex 0` disagree
+    // sends the next Tab somewhere the developer is not looking.
+    expect(survivor.getAttribute("tabindex")).toBe("0");
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(addItem());
+  });
+
+  it("keeps the focus and the tab stop on one row when a row above it goes", async () => {
+    const user = userEvent.setup();
+    const { refresh } = renderSwitcher(ALL);
+
+    face().focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(document.activeElement).toBe(row(/Imported from/));
+
+    // Row 0 deleted, so every row below it shifts up one. The focused element
+    // survived at index 0 while `tabIndex 0` stayed on index 1: the two
+    // disagreed, and ArrowDown steps from the NUMBER, so it skipped the row
+    // the developer could see the ring on.
+    await act(async () => refresh([ALL[1]!, ALL[2]!]));
+
+    const focused = row(/Rotated app/);
+    expect(document.activeElement).toBe(focused);
+    expect(focused.getAttribute("tabindex")).toBe("0");
+    expect(row(/Imported from/).getAttribute("tabindex")).toBe("-1");
   });
 
   it("leaves the typing alone when the header re-renders under an open sheet", async () => {

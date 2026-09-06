@@ -19,6 +19,11 @@ import { CassetteSettings } from "@/components/dashboard/settings-cassette";
 import { cassetteSettings } from "@/lib/cassette-store";
 import { CredentialsSection } from "@/components/dashboard/settings-credentials";
 import { listProfileSummaries } from "@/lib/credential-profiles";
+import {
+  profileVerification,
+  VERIFICATION_PRESENTATION,
+  VERIFICATION_TONE,
+} from "@/components/dashboard/credential-profile-identity";
 import { legacyImportNoticePending } from "@/lib/legacy-credential-import";
 import { recentTokenExchanges } from "@/lib/token-inspector";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
@@ -131,6 +136,12 @@ export default async function SettingsPage() {
   const forwardUrl = getForwardUrl();
   const forwardSet = hasForwardUrl();
   const activeProfile = profiles.find((p) => p.active) ?? null;
+  // The one table decides the word and the tone. This card used to derive
+  // both from `lastTestOk` on the spot, which gave "Failed" the amber of
+  // "Never" — so a profile PayPal had refused read red in the header chip,
+  // red on the sidebar badge and amber here, on the very page a developer
+  // opens to find out which it is.
+  const verification = profileVerification(activeProfile);
   // What Reset would delete besides this environment's own file, named in the
   // confirm strip. A synchronous directory read (it opens nothing), and it
   // names a reason in `unswept` for each state where Studio cannot tell an
@@ -246,27 +257,15 @@ export default async function SettingsPage() {
         </Card>
         {/* Addressable by test id: "Yes" / "Failed" / "Never" are one-word
             values that also occur elsewhere on this page, and the Failed
-            branch below only became reachable once `recordCredentialTest`
-            started writing `lastTestedAt` together with `lastTestOk: false`
-            — a rotated secret. Before that, nothing could produce it. */}
+            branch only became reachable once `recordCredentialTest` started
+            writing `lastTestedAt` together with `lastTestOk: false` — a
+            rotated secret. Before that, nothing could produce it. */}
         <Card data-testid="verified-card">
           <p className="text-xs text-zinc-400">Verified</p>
           <p
-            className={`mt-2 text-sm font-semibold ${
-              activeProfile?.lastTestOk && activeProfile.lastTestedAt
-                ? "text-green-400"
-                : activeProfile
-                  ? "text-amber-400"
-                  : "text-zinc-400"
-            }`}
+            className={`mt-2 text-sm font-semibold ${VERIFICATION_TONE[verification]}`}
           >
-            {!activeProfile
-              ? "No sandbox"
-              : activeProfile.lastTestedAt
-                ? activeProfile.lastTestOk
-                  ? "Yes"
-                  : "Failed"
-                : "Never"}
+            {VERIFICATION_PRESENTATION[verification].cardLabel}
           </p>
           <p className="mt-1 truncate text-xs text-zinc-400">
             {activeProfile?.lastTestedAt
