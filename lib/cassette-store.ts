@@ -16,8 +16,8 @@ import {
   type CassetteEntry,
   type CassetteFile,
   type CassetteMode,
-  cassetteFileName,
   cassetteKey,
+  freeCassetteFileName,
   indexEntries,
   isCassetteFileName,
   isCassetteMode,
@@ -29,12 +29,14 @@ import { getConfig, setConfig } from "@/lib/state-store";
 import { nowIso } from "@/lib/now";
 
 /**
- * Cassette files on disk, and the three config keys that drive them.
+ * Cassette files on disk, and the four config keys that drive them.
  *
  * One file per recording SESSION — a session being the stretch between
  * switching record on and switching it off, not one process lifetime: the file
  * name is persisted, so restarting the dev server mid-recording keeps appending
- * to the same cassette instead of orphaning it.
+ * to the same cassette instead of orphaning it. One file per session also
+ * holds when two sessions open in the same millisecond: the name is resolved
+ * against what is already taken, not just against the clock.
  *
  * Bodies are put through the proxy's own redactForStorage() BEFORE anything is
  * written, and the match key is computed from those redacted bytes on both
@@ -49,6 +51,12 @@ const MODE_KEY = "cassette_mode";
 const STRICT_KEY = "cassette_strict";
 /** File name the current recording session appends to. */
 const SESSION_KEY = "cassette_session_file";
+/**
+ * File name the last session opened, kept after that session closed. A session
+ * that recorded nothing leaves no file, so disk alone cannot tell the next
+ * session in the same millisecond that the name is spoken for.
+ */
+const LAST_SESSION_KEY = "cassette_last_session_file";
 
 /**
  * Bodies above this are not recorded: a cassette exists to replay bytes
@@ -77,6 +85,28 @@ export async function setStrictReplay(on: boolean): Promise<void> {
 }
 
 /**
+ * Open a session on a cassette no other session has: neither a file already on
+ * disk nor the name the previous session took. Without that check two sessions
+ * a millisecond apart share one name, and the second appends to the first
+ * one's file instead of opening its own (#206).
+ *
+ * One remembered name is enough. Only one session is open at a time — record
+ * has to go off before it can open another — so a name comes free again only
+ * once its session is closed AND wrote nothing, and nothing can write to a
+ * closed session.
+ */
+async function openSession(): Promise<string> {
+  const previous = await getConfig(LAST_SESSION_KEY, "");
+  const onDisk = new Set(cassetteNames());
+  const name = freeCassetteFileName(
+    (candidate) => candidate === previous || onDisk.has(candidate),
+  );
+  await setConfig(SESSION_KEY, name);
+  await setConfig(LAST_SESSION_KEY, name);
+  return name;
+}
+
+/**
  * Switch mode. Entering `record` opens a new session file (nothing is written
  * until the first exchange); leaving it closes the session, so the next
  * recording starts a fresh cassette rather than growing the last one.
@@ -87,9 +117,7 @@ export async function setCassetteMode(
   const previous = await getCassetteMode();
   await setConfig(MODE_KEY, mode);
   if (mode === "record" && previous !== "record") {
-    const name = cassetteFileName();
-    await setConfig(SESSION_KEY, name);
-    return { session: name };
+    return { session: await openSession() };
   }
   if (mode !== "record") {
     await setConfig(SESSION_KEY, "");
@@ -325,11 +353,12 @@ export async function recordExchange(input: {
   environment: string;
 }): Promise<RecordOutcome> {
   const name = await currentSession();
-  if (!name) {
-    // Record mode with no open session (a config edited by hand): open one
-    // rather than dropping the exchange.
-    const started = cassetteFileName();
-    await setConfig(SESSION_KEY, started);
+  if (!name || !isCassetteFileName(name)) {
+    // Record mode with no usable session — the config was cleared or edited by
+    // hand. Open one rather than dropping the exchange, and open a FRESH
+    // cassette: neither whatever file this millisecond's name lands on, nor a
+    // path the module would never write ("../state.json" is not a cassette).
+    await openSession();
     return recordExchange(input);
   }
   if (
