@@ -123,9 +123,17 @@ test.describe("Header chrome", () => {
   }) => {
     // The proof that the chip's state really is server-passed rather than
     // fetched: it is in the markup before any script runs.
+    //
+    // The closing tag is part of the assertion, and has to be. A bare
+    // "Sample data" was chip-specific while the chip said "Mock data", but
+    // the offline strip below the header says "Sample data is loaded…"
+    // (app/dashboard/layout.tsx:85) and the RSC payload repeats it: measured
+    // on this build, /dashboard holds the phrase 3 times, and 2 of them
+    // survive redacting the chip. So the bare substring passes with the chip
+    // gone, which is the one thing this test exists to catch (#186).
     const res = await page.goto("/dashboard");
     const html = (await res?.text()) ?? "";
-    expect(html).toContain("Sample data");
+    expect(html).toContain("Sample data</button>");
     // And the header carries no heading of its own any more (#94) — every
     // page renders its own <h1> 60px below.
     expect(html).not.toContain('<h1 class="truncate');

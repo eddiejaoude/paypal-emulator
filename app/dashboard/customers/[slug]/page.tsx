@@ -99,7 +99,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   const email = decodeURIComponent(slug);
   const customer = await getCustomer(email);
 
-  // A sync or mock/real mode switch can remove this customer's records —
+  // A sync or sample/real mode switch can remove this customer's records —
   // redirect to the list with a note rather than stranding the user on a 404.
   if (!customer) {
     redirect(`/dashboard/customers?missing=${encodeURIComponent(email)}`);

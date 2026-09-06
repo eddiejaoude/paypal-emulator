@@ -82,7 +82,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   //   - The id is a PayPal transaction_id covering SEVERAL reporting rows, so
   //     it identifies no single row. Show the list filtered by it and let the
   //     developer pick the row they meant, rather than choosing one for them.
-  //   - Otherwise the record really is gone: a sync or an offline/real mode
+  //   - Otherwise the record really is gone: a sync or a sample/real mode
   //     switch can remove it (samples purged on real sync, real rows wiped by
   //     "Load sample data"). This page re-renders in place whenever an action
   //     revalidates the dashboard, so a 404 would strand the user — send them

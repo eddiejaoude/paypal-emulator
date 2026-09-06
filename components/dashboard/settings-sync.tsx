@@ -18,7 +18,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   >("idle");
   const [mockError, setMockError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  // Two independent confirmations, so two timers: a mock-data load must not
+  // Two independent confirmations, so two timers: a sample-data load must not
   // strand "Saved ✓" on screen, or the other way round.
   const scheduleSavedReset = useTimeout();
   const scheduleMockReset = useTimeout();
@@ -130,9 +130,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
                 strokeLinejoin="round"
               />
             </svg>
-            <p className="text-xs text-green-400">
-              Sample data restored. Studio is offline until you sync again.
-            </p>
+            <p className="text-xs text-green-400">Sample data restored.</p>
           </div>
         ) : mockState === "confirming" ? (
           <div className="rounded-md border border-amber-900/40 bg-amber-950/20 px-3 py-3">
