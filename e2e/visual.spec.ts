@@ -29,7 +29,11 @@ import type { Page } from "@playwright/test";
 
 // `colorScheme` and `reducedMotion` are pinned on the project itself
 // (playwright.config.ts): they are what makes the render deterministic, so
-// they belong beside the frozen clock rather than in one spec file.
+// they belong beside the frozen clock rather than in one spec file. They are
+// pinned at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion`
+// under `use.contextOptions`, which is the only place @playwright/test 1.62
+// reads it from. The first test below is what stops that distinction being
+// re-tidied away (#216).
 
 /** Where Playwright looks for this file's baselines. */
 const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
@@ -86,7 +90,51 @@ async function settled(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/** Whether this page's context asked the CSS engine for reduced motion. */
+function prefersReducedMotion(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+}
+
 test.describe("Visual regression", () => {
+  // The one project option no screenshot can vouch for: whether the context
+  // actually asked for reduced motion. It is a browser CONTEXT option, so in
+  // @playwright/test 1.62 it lives under `use.contextOptions` — spelled
+  // directly under `use` it still type-checks, because the projects array is
+  // built by spreading objects and excess-property checking does not survive
+  // that, and it is then dropped on the floor. Nothing else in this file can
+  // tell the two apart: a shot that waits for its content looks identical
+  // whether the transitions were skipped or merely finished (#216).
+  test("the project runs with prefers-reduced-motion: reduce", async ({
+    page,
+    browser,
+  }) => {
+    // The controls run FIRST, and the order is the whole point of them. They
+    // are the same query in two contexts built off the raw `browser` fixture,
+    // which none of this project's `use` reaches: without the option it must
+    // answer false, with it true. Once both have held, the only thing a
+    // failure on the project's own page can mean is that `use` did not carry
+    // the option — not that the query is broken, not that this Chromium build
+    // ignores the preference, not that the CSS never had a chance.
+    for (const [reducedMotion, expected] of [
+      [undefined, false],
+      ["reduce", true],
+    ] as const) {
+      const control = await browser.newContext({ reducedMotion });
+      try {
+        expect(await prefersReducedMotion(await control.newPage())).toBe(
+          expected,
+        );
+      } finally {
+        await control.close();
+      }
+    }
+
+    await page.goto("/");
+    expect(await prefersReducedMotion(page)).toBe(true);
+  });
+
   test("the landing page", async ({ page }) => {
     await page.goto("/");
     await expect(

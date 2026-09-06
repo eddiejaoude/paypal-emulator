@@ -279,8 +279,19 @@ const surfaceProjects = [
       // the frozen clock that decides what it renders: the app is dark-only,
       // and reduced motion lands every transition (the toast slide, the
       // drawer) in its final position instead of mid-animation.
+      //
+      // The two sit at different depths because Playwright puts them there.
+      // `colorScheme` is a test option in its own right; `reducedMotion` is
+      // only a browser-context option, so in @playwright/test 1.62 the sole
+      // shape `use` accepts is `contextOptions.reducedMotion` — which is the
+      // form e2e/mcp.spec.ts and e2e/payment-actions.spec.ts already use.
+      // Written flat beside `colorScheme` it type-checks and does nothing:
+      // these entries are spread into `projects` below, and excess-property
+      // checking does not survive a spread. e2e/visual.spec.ts asserts the
+      // preference at runtime so the next reader is not asked to trust the
+      // shape (#216).
       colorScheme: "dark" as const,
-      reducedMotion: "reduce" as const,
+      contextOptions: { reducedMotion: "reduce" as const },
     },
   },
   {
