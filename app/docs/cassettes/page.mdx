@@ -22,7 +22,7 @@ One file per recording **session** — the stretch between switching Record on a
 .studio/cassettes/2026-03-17T14-23-45-123Z.json
 ```
 
-The file name is the instant the session started. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another Studio's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
+The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one — a script or an agent toggling Record — the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another Studio's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
 
 ```json
 {
