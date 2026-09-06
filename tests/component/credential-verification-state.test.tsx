@@ -109,12 +109,16 @@ describe("a profile whose secret stopped working", () => {
     expect(row.textContent).not.toContain("yes");
     expect(row.textContent).not.toContain("never");
 
-    // Amber, not green. The colour is the part a developer reads first.
+    // Red, not green — and not the amber "never" wears either. Since the row
+    // renders the shared identity block (#274 phase 4) the three states get
+    // three tones, because a refused pair and an untested one are not the
+    // same news: one cannot serve a call, the other simply has not been asked.
     const verified = [...row.querySelectorAll("dd")].find((dd) =>
       dd.textContent?.startsWith("failed"),
     );
-    expect(verified?.className).toContain("text-amber-400");
+    expect(verified?.className).toContain("text-red-400");
     expect(verified?.className).not.toContain("text-green-400");
+    expect(verified?.className).not.toContain("text-amber-400");
 
     // The app the pair belongs to is still named: a refused exchange carries
     // no `app_id`, and dropping it would lose the one identity that says
@@ -130,6 +134,11 @@ describe("a profile whose secret stopped working", () => {
     // `lastTestOk` boolean would do.
     expect(row.textContent).toContain("never");
     expect(row.textContent).not.toContain("failed");
+    // Amber: unproven, and visibly not the red a refusal earns.
+    const verified = [...row.querySelectorAll("dd")].find(
+      (dd) => dd.textContent === "never",
+    );
+    expect(verified?.className).toContain("text-amber-400");
   });
 
   it("still reads yes when the last test succeeded", () => {

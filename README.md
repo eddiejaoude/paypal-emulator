@@ -173,7 +173,7 @@ The first run lands on a short wizard, because Studio has no credentials until y
 - **Add a sandbox** — paste the Client ID and Secret of a PayPal **sandbox** app ([where to find them](#getting-your-paypal-credentials)), give it a name, and Studio exchanges them for a token against PayPal's sandbox before storing anything. If PayPal refuses the pair, nothing is saved and the wizard says so — which is what catches a Live-tab credential rather than letting it fail hours later.
 - **Start offline instead** — every step of the wizard carries this. It lands on a populated dashboard with no PayPal account at all.
 
-Either way there is nothing to restart: credentials go into Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext — see [SECURITY.md](SECURITY.md)), not into `.env.local`. On Windows that mode is not enforced: neither the write mode nor `chmod` sets an ACL there, so the file inherits the data directory's ACL. Add another sandbox at any time from **Settings**, and switch between them from the same card.
+Either way there is nothing to restart: credentials go into Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext — see [SECURITY.md](SECURITY.md)), not into `.env.local`. On Windows that mode is not enforced: neither the write mode nor `chmod` sets an ACL there, so the file inherits the data directory's ACL. Add another sandbox at any time with **+** in the header, and switch between them from the chip beside it or from the Settings card.
 
 `.env.local` is now optional and holds no credentials. Copy `.env.example` to it if you want a webhook forward target:
 

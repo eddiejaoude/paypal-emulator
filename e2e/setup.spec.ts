@@ -292,7 +292,9 @@ test.describe("First-run onboarding", () => {
     // banner is also the only thing in the panel carrying a Dismiss button,
     // so its absence covers any other failure the reseed could have hit.
     await expect(
-      page.getByText("No sandbox credentials: add a sandbox in Settings."),
+      page.getByText(
+        "No sandbox credentials: add a sandbox with + in the header.",
+      ),
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
 

@@ -144,4 +144,46 @@ test.describe("Dashboard shell on a Pixel 7", () => {
       ).toBeLessThanOrEqual(after.innerWidth);
     }
   });
+
+  test("the sandbox switcher opens by tap and stays inside the viewport", async ({
+    page,
+  }) => {
+    // The header's profile menu is a 20rem panel anchored to the right of a
+    // 412px screen (#274). Two ways that goes wrong on a phone and nowhere
+    // else: a control wired to `mousedown` alone is untappable, and a fixed
+    // desktop width pushes the panel off the edge — where the shell's
+    // overflow-hidden clips it rather than scrolling to it.
+    await page.goto("/dashboard");
+
+    // Addressed by the trigger, not by a name that would have to know whether
+    // this server ended up with a profile: its data dir is wiped with none
+    // seeded, so an old `.env.local` pair on the developer's machine is
+    // adopted as one and CI has none.
+    const face = page.locator(
+      '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
+    );
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    await expect(async () => {
+      await face.tap();
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+
+    const panel = (await page.getByTestId("sandbox-menu").boundingBox())!;
+    const width = page.viewportSize()!.width;
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+
+    // And the "+" inside it is reachable by touch: it is the last item of the
+    // menu whatever the list above it holds.
+    await menu.getByRole("menuitem", { name: "Add sandbox" }).tap();
+    await expect(
+      page.getByRole("dialog", { name: "Add a sandbox" }),
+    ).toBeVisible();
+  });
 });

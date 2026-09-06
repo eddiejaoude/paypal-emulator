@@ -182,4 +182,42 @@ test.describe("Accessibility", () => {
     await expect(palette).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the ⌘K command palette");
   });
+
+  test("the sandbox switcher and its add-a-sandbox sheet have no serious violations", async ({
+    page,
+  }) => {
+    // Two more states axe cannot see from a route on its own (#274): the
+    // header's profile menu and the sheet the "+" opens.
+    //
+    // How many profiles this server has is NOT fixed — its data dir is wiped
+    // on boot with no profile seeded, so a developer whose `.env.local` still
+    // holds the old credential pair gets it adopted as one on the first boot
+    // and CI gets none. The menu is therefore addressed by its trigger rather
+    // than by a label naming an app, and nothing here counts rows: what is
+    // audited is the menu, whatever it happens to list.
+    await page.goto("/dashboard");
+    // The settled page, heading included: /dashboard streams its content, so
+    // an audit that only waited for <main> can still be an audit of the
+    // skeleton — and it reports the skeleton's missing <h1> against a page
+    // that has one (#99).
+    await expect(page.locator("main")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    const face = page.locator(
+      '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
+    );
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    // Retried: a click before hydration is swallowed, as elsewhere in this
+    // suite.
+    await expect(async () => {
+      await face.click();
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    await expectNoSeriousA11yViolations(page, "the sandbox switcher menu");
+
+    await menu.getByRole("menuitem", { name: "Add sandbox" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    await expect(sheet).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "the add-a-sandbox sheet");
+  });
 });

@@ -41,7 +41,7 @@ const STRIP_LANDMARK = "Data source";
  *
  * States:
  *   offline      — sample data, with a stored sandbox to switch to
- *   no-profiles  — sample data and nowhere else to go: nudge at Settings
+ *   no-profiles  — sample data and nowhere else to go: nudge at the header "+"
  *   never-synced — a sandbox is selected, prompt to click Sync in the header
  *   synced       — real data loaded, nothing shown
  *
@@ -370,6 +370,7 @@ export default async function DashboardLayout({
               initialSyncStatus={syncStatus}
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
+              profiles={profiles}
             />
             {/* Above the data-source strip, and on the dashboard as well as
                 the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,

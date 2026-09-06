@@ -13,10 +13,10 @@
  * expiry; a relative "8h 59m left" computed during SSR is a different string
  * by the time React hydrates, which is a text mismatch in every engine.
  *
- * Adding a sandbox here renders the SAME component the first-run wizard
- * renders, and the one the header "+" will render when Phase 4 adds it. It
- * used to be this card's own form, which is how Settings ended up as the only
- * place that could add a profile without proving the credentials first.
+ * Adding a sandbox here renders the SAME component the first-run wizard and
+ * the header's "+" render. It used to be this card's own form, which is how
+ * Settings ended up as the only place that could add a profile without
+ * proving the credentials first.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +34,7 @@ import type { TokenExchange } from "@/lib/token-exchange";
 import { fmtDateTimeFull } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
+import { CredentialProfileIdentity } from "@/components/dashboard/credential-profile-identity";
 import { InlineError } from "@/components/ui/inline-error";
 import { useServerAction } from "@/components/ui/use-server-action";
 
@@ -403,15 +404,11 @@ function ProfileSwitcher({
 
 /**
  * One profile. Everything PayPal and the developer can say about which app
- * this is, because "which app am I authenticated as" is the question that
- * sends people to this card: the label and the notes are theirs, the masked
- * client id and the `app_id` are PayPal's, and the verified line says whether
- * Studio has ever actually got a token with it.
- *
- * "never" verified is not a failure — a profile imported from the old
- * `.env.local` pair was already a working pair, so it is stored without a test
- * exchange — but it is not a success either, and amber is the honest colour
- * for that.
+ * this is comes from the shared identity block — the same component the
+ * header's switcher renders, so the two surfaces cannot start disagreeing
+ * about what "verified" means. This row owns the label, the active pill, the
+ * two buttons that act on the answer, and the strip that makes Delete ask
+ * before a profile's database can go with it.
  */
 function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
   const { run, isPending, error } = useServerAction({
@@ -446,43 +443,7 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
               </span>
             )}
           </p>
-          <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
-            {profile.maskedClientId}
-          </p>
-          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
-            <dt className="text-zinc-400">App ID</dt>
-            <dd className="truncate font-mono text-zinc-300">
-              {profile.appId ?? "not reported"}
-            </dd>
-            <dt className="text-zinc-400">Verified</dt>
-            <dd
-              className={
-                profile.lastTestOk && profile.lastTestedAt
-                  ? "text-green-400"
-                  : "text-amber-400"
-              }
-            >
-              {profile.lastTestedAt
-                ? `${profile.lastTestOk ? "yes" : "failed"}, ${fmtDateTimeFull(
-                    profile.lastTestedAt,
-                  )}`
-                : "never"}
-            </dd>
-            {profile.accountEmail && (
-              <>
-                <dt className="text-zinc-400">Account</dt>
-                <dd className="truncate text-zinc-300">
-                  {profile.accountEmail}
-                </dd>
-              </>
-            )}
-            {profile.notes && (
-              <>
-                <dt className="text-zinc-400">Notes</dt>
-                <dd className="text-zinc-300">{profile.notes}</dd>
-              </>
-            )}
-          </dl>
+          <CredentialProfileIdentity profile={profile} />
           {error && (
             <p className="mt-1 text-[11px] text-red-400" role="alert">
               {error}

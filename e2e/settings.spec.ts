@@ -36,9 +36,16 @@ test.describe("Settings & subscriptions pages", () => {
       page.getByText("Offline mode, no sandbox needed"),
     ).toBeVisible();
     await expect(page.getByText("Missing", { exact: true })).not.toBeVisible();
-    // The status bar says which sandbox is active. There is none.
+    // The status bar says which sandbox is active. There is none. Scoped to
+    // the card by test id: the header's sandbox chip carries the identical
+    // "No sandbox" wording since #274 phase 4, and an unscoped match resolved
+    // to both and failed strict mode.
     await expect(page.getByText("Offline emulator")).toBeVisible();
-    await expect(page.getByText("No sandbox", { exact: true })).toBeVisible();
+    await expect(
+      page.getByTestId("verified-card").getByText("No sandbox", {
+        exact: true,
+      }),
+    ).toBeVisible();
     // Mode card names the mode this server is pinned to
     await expect(
       page.getByText("offline", { exact: true }).first(),
