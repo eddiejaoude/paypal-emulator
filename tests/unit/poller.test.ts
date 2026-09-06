@@ -17,6 +17,7 @@ import { at, key } from "../support/at";
 
 const hoisted = vi.hoisted(() => ({
   hasStoredCredentials: vi.fn(() => true),
+  activeProfileIdSync: vi.fn((): string | null => null),
   isOffline: vi.fn(async () => false),
   getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
@@ -41,8 +42,15 @@ const hoisted = vi.hoisted(() => ({
   addAttempt: vi.fn(async (_id: string, _attempt: unknown) => undefined),
   setProcessed: vi.fn(async (_id: string, _applied: boolean) => undefined),
   hasEventWithPayloadId: vi.fn(async (_eventId: string) => false),
+  // Annotated with the shape lib/forward publishes, not the shape of this
+  // literal: `status` is nullable there (a transport error has no status),
+  // and a mock inferred as `number` cannot be handed a real ForwardResult.
   forwardToApp: vi.fn(
-    async (_url: string, _headers: Record<string, string>, _body: string) => ({
+    async (
+      _url: string,
+      _headers: Record<string, string>,
+      _body: string,
+    ): Promise<ForwardResult> => ({
       ok: true,
       status: 200,
       attempt: {
@@ -76,7 +84,9 @@ vi.mock("@/lib/env", () => ({
 // prints comes from — imports them at module load.
 vi.mock("@/lib/state-store", () => ({
   hasStoredCredentials: hoisted.hasStoredCredentials,
-  activeProfileIdSync: vi.fn(() => null),
+  // Hoisted, not inline: the cursor key and the anchor are per profile, so
+  // the switch tests have to be able to change who is active mid-tick.
+  activeProfileIdSync: hoisted.activeProfileIdSync,
   readCredentialProfiles: vi.fn(() => []),
   setConfig: vi.fn(async () => undefined),
   ACTIVE_PROFILE_KEY: "active_credential_profile",
@@ -130,11 +140,19 @@ vi.mock("@/lib/event-bus", () => ({
   WEBHOOK_RECEIVED: "webhook-received",
 }));
 
-import { getPollerState, startPolling, stopPolling } from "@/lib/poller";
+import {
+  getPollerState,
+  reanchorPolling,
+  startPolling,
+  stopPolling,
+} from "@/lib/poller";
 // The real constant, not a copy: the message the poller shows and the one
 // the header "+" button's empty state shows are required to be the same
 // string, and a copy here would let them drift apart silently.
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
+// The shape the mocked forwarder answers with, from the module that owns it:
+// the switch test hands one back by hand to hold a tick mid-forward.
+import type { ForwardResult } from "@/lib/forward";
 // The transport is stubbed above, but the error class is the real one, so a
 // 429 raised here is exactly what the poller narrows on.
 import { PayPalApiError } from "@/lib/paypal-http";
@@ -161,6 +179,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   hoisted.hasStoredCredentials.mockReturnValue(true);
+  hoisted.activeProfileIdSync.mockReturnValue(null);
   hoisted.isOffline.mockResolvedValue(false);
   hoisted.getForwardUrl.mockReturnValue("http://localhost:3000/hook");
   hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValue([]);
@@ -772,5 +791,124 @@ describe("backoff", () => {
     }
     expect(getPollerState().backoffMs).toBe(60_000);
     expect(getPollerState().consecutiveFailures).toBe(6);
+  });
+});
+
+/**
+ * What has to happen to the RUNNING relay when the developer clicks "Use" on
+ * another profile, or deletes the last one.
+ *
+ * Both halves are silent when they go wrong: the watermark is one in-memory
+ * slot shared by every tick, and the loop keeps ticking whatever the mode
+ * resolves to. `reanchorPolling` is what every activation path calls
+ * (`activateProfile` in app/actions/credentials.ts), so it is the seam.
+ */
+describe("a profile change while the relay is running", () => {
+  const PROFILE_A = "profile-a";
+  const PROFILE_B = "profile-b";
+
+  /** A promise a test resolves by hand, to hold a tick at one await. */
+  function held<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it("does not let the outgoing tick move the new profile's watermark", async () => {
+    // B last relayed ten minutes ago; A is mid-tick on an event created now.
+    const bCursorMs = Date.now() - 600_000;
+    hoisted.config.set(`poll_cursor:sandbox:${PROFILE_B}`, String(bCursorMs));
+    hoisted.activeProfileIdSync.mockReturnValue(PROFILE_A);
+    hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValueOnce([
+      envelope("WH-A-LAST", 1_000),
+    ]);
+    // A's tick is held inside the forward: past the generation check that
+    // follows its fetch, before the watermark write after its event loop.
+    // That window is exactly where a click on "Use" catches it.
+    const forward = held<ForwardResult>();
+    hoisted.forwardToApp.mockImplementationOnce(() => forward.promise);
+
+    await startPolling();
+    await flush();
+
+    // The switch. B's tick starts immediately and is held at its token
+    // fetch, which is what gives A's tick a window to finish inside — two
+    // network round-trips before B reads the watermark.
+    hoisted.activeProfileIdSync.mockReturnValue(PROFILE_B);
+    const tokenForB = held<string>();
+    hoisted.getPayPalToken.mockImplementationOnce(() => tokenForB.promise);
+    await reanchorPolling();
+    await flush();
+
+    forward.resolve({
+      ok: true,
+      status: 200,
+      attempt: {
+        timestamp: "t",
+        targetUrl: "http://localhost:3000/hook",
+        status: 200,
+        latencyMs: 5,
+      },
+    });
+    await flush();
+    tokenForB.resolve("TOKEN-B");
+    await flush();
+
+    // B's window starts at B's own cursor minus the overlap. Anchored on A's
+    // newest event instead, every event of B's older than that is classified
+    // as history and never relayed — silent and permanent, which is the one
+    // thing the per-profile cursor exists to prevent.
+    const startTimes = hoisted.fetchPayPalWebhookEventsRaw.mock.calls.map((c) =>
+      String(c[1]),
+    );
+    expect(startTimes).toHaveLength(2);
+    expect(Date.parse(at(startTimes, 1))).toBe(bCursorMs - 60_000);
+  });
+
+  it("stops the relay when the last profile is deleted", async () => {
+    hoisted.activeProfileIdSync.mockReturnValue(PROFILE_A);
+    await startPolling();
+    await flush();
+    expect(getPollerState().active).toBe(true);
+
+    // Deleting the last profile: nothing left to authenticate as, and the
+    // mode that falls out of zero profiles is offline.
+    hoisted.hasStoredCredentials.mockReturnValue(false);
+    hoisted.isOffline.mockResolvedValue(true);
+    hoisted.activeProfileIdSync.mockReturnValue(null);
+    hoisted.fetchPayPalWebhookEventsRaw.mockClear();
+
+    await reanchorPolling();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // The same refusal the button would have given, in the same field the UI
+    // reads. Re-anchoring without asking kept the loop ticking against the
+    // emulator's own environment with no credentials behind it.
+    expect(getPollerState()).toMatchObject({
+      active: false,
+      lastError: NO_SANDBOX_CREDENTIALS_MESSAGE,
+    });
+    expect(hoisted.fetchPayPalWebhookEventsRaw).not.toHaveBeenCalled();
+  });
+
+  it("stops the relay when the switch lands Studio in offline mode", async () => {
+    hoisted.activeProfileIdSync.mockReturnValue(PROFILE_A);
+    await startPolling();
+    await flush();
+
+    hoisted.isOffline.mockResolvedValue(true);
+    hoisted.fetchPayPalWebhookEventsRaw.mockClear();
+
+    await reanchorPolling();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // Offline, the emulator delivers straight to the forward URL, so a relay
+    // ticking here would write polled rows into offline.db for events nobody
+    // asked PayPal for.
+    expect(getPollerState().active).toBe(false);
+    expect(getPollerState().lastError).toMatch(/online-only/);
+    expect(hoisted.fetchPayPalWebhookEventsRaw).not.toHaveBeenCalled();
   });
 });

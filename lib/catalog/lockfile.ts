@@ -126,11 +126,28 @@ export async function readLockfile(): Promise<Lockfile> {
   });
 }
 
-/** Copy unattributed ids into the sole stored profile's slot. See above. */
+/**
+ * Copy unattributed ids into the sole stored profile's slot. See above.
+ *
+ * When the owner IS a guess (zero or several stored profiles, or a list
+ * Studio cannot trust), the flat ids are kept and left unread, and that is
+ * said out loud. Silence made the upgrade invisible: the developer's recorded
+ * plan ids look lost, and the first apply under either profile re-creates
+ * every plan in whichever app those ids belonged to. Plans cannot be deleted
+ * in PayPal, so those duplicates are permanent — a sentence naming the keys
+ * is what lets the developer move the line under the right slot first.
+ *
+ * Reported once per set of flat ids, because `readLockfile` also runs on the
+ * runtime resolve path (lib/catalog/resolve.ts) and a per-request sentence is
+ * one nobody reads.
+ */
 function adoptLegacySlot(lock: Lockfile): Lockfile {
   const profiles = profileListAuthoritative() ? readCredentialProfiles() : [];
   const only = profiles.length === 1 ? profiles[0] : undefined;
-  if (!only) return lock;
+  if (!only) {
+    reportUnadoptedLegacySlot(lock, profiles.length);
+    return lock;
+  }
   const slot = sandboxSlot(only.id);
   const plans: Lockfile["plans"] = {};
   let adopted = false;
@@ -144,6 +161,32 @@ function adoptLegacySlot(lock: Lockfile): Lockfile {
     }
   }
   return adopted ? { version: lock.version, plans } : lock;
+}
+
+/** The flat ids the sentence above was already printed for. */
+let unadoptedReported: string | null = null;
+
+function reportUnadoptedLegacySlot(lock: Lockfile, profileCount: number): void {
+  const flat = Object.entries(lock.plans).flatMap(([planKey, ids]) => {
+    const legacy = ids[LEGACY_SANDBOX_SLOT];
+    return legacy === undefined ? [] : `${planKey} = ${legacy}`;
+  });
+  if (flat.length === 0) return;
+  const signature = flat.join(", ");
+  if (unadoptedReported === signature) return;
+  unadoptedReported = signature;
+  console.warn(
+    `[studio] ${lockfilePath()} records plan ids under the unattributed ` +
+      `"${LEGACY_SANDBOX_SLOT}" slot (${signature}), written before ids were ` +
+      "keyed per sandbox profile. Studio cannot say which PayPal app " +
+      "assigned them: " +
+      (profileCount === 0
+        ? "no sandbox profile is stored"
+        : `${profileCount} sandbox profiles are stored`) +
+      ". Those ids are being kept but not read, so the next catalog apply " +
+      "creates fresh plans in whichever app it runs against. Move each line " +
+      `under "${LEGACY_SANDBOX_SLOT}:<profileId>" to keep them.`,
+  );
 }
 
 /** Write the lockfile as pretty JSON (stable key order for clean diffs). */

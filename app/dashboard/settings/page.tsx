@@ -133,9 +133,9 @@ export default async function SettingsPage() {
   const activeProfile = profiles.find((p) => p.active) ?? null;
   // What Reset would delete besides this environment's own file, named in the
   // confirm strip. A synchronous directory read (it opens nothing), and it
-  // answers `sandboxSwept: false` in the one state where Studio cannot tell
-  // an orphaned sandbox file from a live one — the strip has to say so
-  // rather than promise the sweep it cannot perform.
+  // names a reason in `unswept` for each state where Studio cannot tell an
+  // orphaned sandbox file from a live one — the strip has to say so rather
+  // than promise the sweep it cannot perform.
   const orphaned = listOrphanedEnvDbs();
 
   // Placeholders, not values. Studio reads no credentials from the process

@@ -205,7 +205,16 @@ export async function withTunnelWebhookHandover<T>(
   }
 }
 
-/** Whether `change` leaves the current registration in the wrong app. */
+/**
+ * Whether `change` leaves the current registration in the wrong app.
+ *
+ * Every caller has already established that the change is REAL: an
+ * `activating` id that names no stored profile never reaches
+ * `withTunnelWebhookHandover` at all, because `switchCredentialProfile`
+ * refuses it before the activation machinery runs (app/actions/credentials).
+ * A `removing` id that names nothing is neither the owner nor the active
+ * profile, so both of the tests below already answer no.
+ */
 function handoverNeeded(change: ProfileActivation): boolean {
   const g = getGlobal();
   // Nothing registered: the claim is a retry, not a handover, so let it run.

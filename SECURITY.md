@@ -234,9 +234,15 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   `.studio/sandbox.<profileId>.db` under the old id until you delete it or
   rename it yourself. **Reset all data** deletes the current environment's
   file plus the files of profiles that no longer exist, and its confirmation
-  names each one before you click. The one exception is a `state.json` Studio
-  cannot read: it then cannot tell an orphaned sandbox file from a live one,
-  so it deletes none of them and says so in the server log.
+  names each one before you click. There are two exceptions, and in both it
+  deletes no sandbox file at all, says which case it is in the confirmation,
+  and repeats it in the server log: a `state.json` Studio cannot read (it
+  then cannot tell an orphaned sandbox file from a live one), and a
+  `state.json` that stores no profiles while sandbox database files are
+  sitting next to it. The second is the state a recreated state.json leaves
+  after the unreadable one was preserved aside: an empty list is only
+  evidence that no profile exists if nothing was lost on the way to it, so
+  those files stay and you remove them by hand.
 - **A machine upgraded from a single-sandbox Studio may still hold a
   `.studio/sandbox.db`.** Nothing in this version opens that name, so it is
   adopted (renamed) where the owner is certain: by the one-shot `.env.local`

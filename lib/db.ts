@@ -173,20 +173,36 @@ export async function deleteProfileDb(profileId: string): Promise<void> {
 }
 
 /**
- * Drop a cached client and close it, so nothing of ours still holds the inode
- * when the file is unlinked. The cache entry is removed FIRST: an await
- * follows, and a getDb() racing it must open the fresh file rather than
- * receive the client being closed.
+ * Close a cached client and then drop it, so nothing of ours still holds the
+ * inode when the file is unlinked.
+ *
+ * That order is the whole function. Dropping the entry FIRST looks safer —
+ * "a getDb() racing this should open the fresh file" — but the entry holds
+ * the OPEN PROMISE, and a first open is exactly when a delete is most likely
+ * to race it: the profile is being created and destroyed in the same session.
+ * With the entry already gone, that caller missed the cache, started a second
+ * `bootstrapDb` on the same file (two concurrent migrations, the one thing
+ * the promise cache exists to prevent) and kept a live handle across the
+ * unlink, so SQLite wrote the `-wal`/`-shm` back under the deleted path and
+ * the file the developer asked to destroy came back holding rows.
+ *
+ * Awaiting first means the racing caller is handed the SAME client, closed,
+ * and fails loudly on its next query instead of quietly writing to a file
+ * that is about to disappear.
  */
 async function closeEnvDb(file: string): Promise<void> {
   const open = clients.get(file);
-  clients.delete(file);
   if (!open) return;
   try {
     (await open).close();
   } catch {
     // A bootstrap that never resolved, or a close that failed, holds nothing
     // this function can release. The unlink is still the right next step.
+  } finally {
+    // Only if it is still the same attempt: openDb's rejection handler drops
+    // a failed open on the same terms, and a re-open that happened while the
+    // close was in flight is not ours to evict.
+    if (clients.get(file) === open) clients.delete(file);
   }
 }
 
@@ -254,12 +270,27 @@ export function adoptLegacySandboxDb(profileId: string): LegacySandboxAdoption {
 }
 
 /**
+ * Why the sandbox half of the sweep did not run, or null when it did.
+ *
+ * A discriminant rather than a boolean because the two refusals have
+ * different fixes and the developer has to be told which one they are in:
+ * `unreadable-list` is a state.json to repair, `unattributed-files` is a set
+ * of files to move or delete by hand.
+ */
+export type UnsweptSandboxDbs = "unreadable-list" | "unattributed-files";
+
+/**
  * Said out loud when the sweep below skips its sandbox half. A reset that
  * deletes nothing has to explain itself, or the developer reads "no files
- * were removed" as "there was nothing to remove".
+ * were removed" as "there was nothing to remove". One sentence per refusal:
+ * a shared paraphrase would send half the readers to fix a file that is fine.
  */
-export const UNSWEPT_SANDBOX_DBS_MESSAGE =
-  "[studio] Reset left every sandbox database in place: state.json does not say which profiles exist, so Studio cannot tell which files are orphaned. Fix or move that file, then reset again.";
+export const UNSWEPT_SANDBOX_DBS_MESSAGE: Record<UnsweptSandboxDbs, string> = {
+  "unreadable-list":
+    "[studio] Reset left every sandbox database in place: state.json does not say which profiles exist, so Studio cannot tell which files are orphaned. Fix or move that file, then reset again.",
+  "unattributed-files":
+    "[studio] Reset left every sandbox database in place: state.json stores no sandbox profiles, yet the data directory holds sandbox database files. Studio cannot tell whose they are, so it deleted none of them. Add the profile they belong to, or remove the files by hand.",
+};
 
 /**
  * The database files nothing can reach any more, without deleting them.
@@ -269,28 +300,48 @@ export const UNSWEPT_SANDBOX_DBS_MESSAGE =
  * first — deleting a profile keeps its file by default, so a data dir
  * accumulates sandbox data that no page reads and no reset emptied.
  *
- * `sandboxSwept` is false when the stored profile list cannot be trusted to
- * say which profiles exist, in which case the sandbox half is not attempted
- * at all. The Settings confirm strip reads both halves so it can NAME what
- * the button will remove instead of promising that other environments are
+ * `unswept` is set when the stored profile list cannot be trusted to say
+ * which profiles exist, in which case the sandbox half is not attempted at
+ * all. The Settings confirm strip reads both halves so it can NAME what the
+ * button will remove instead of promising that other environments are
  * untouched.
  */
 export function listOrphanedEnvDbs(): {
   files: string[];
-  sandboxSwept: boolean;
+  unswept: UnsweptSandboxDbs | null;
 } {
-  const sandboxSwept = profileListAuthoritative();
+  const sandboxFiles = listSandboxDbFiles();
+  // The two states in which "this file's profile is absent" cannot be read as
+  // "this file is orphaned". The second is the subtler: an EMPTY list only
+  // means "no profiles exist" if nothing was lost on the way to it, and a
+  // state.json with zero profiles sitting beside `sandbox.*.db` files is
+  // itself the evidence that something was. A state.json moved aside as
+  // unreadable is REPLACED by the next writer (the wizard's "Start offline
+  // instead", `setDataSource("mock")`, the legacy import), and from that
+  // moment the list parses cleanly, the file exists, and the profiles are
+  // sitting in a `state.json.corrupt-*` nobody has looked at yet — so the
+  // reset would delete every one of their database files.
+  //
+  // What the rule costs: deleting every profile while keeping its data and
+  // then resetting no longer sweeps those files. The log sentence says to
+  // remove them by hand, which is a cheap price for rows that arrive only by
+  // webhook and that PayPal cannot hand back.
+  const unswept: UnsweptSandboxDbs | null = !profileListAuthoritative()
+    ? "unreadable-list"
+    : sandboxFiles.length > 0 && readCredentialProfiles().length === 0
+      ? "unattributed-files"
+      : null;
   const files = ORPHANED_DB_FILES.filter((name) =>
     existsSync(join(DATA_DIR, name)),
   );
-  if (sandboxSwept) {
+  if (!unswept) {
     const stored = new Set(readCredentialProfiles().map((p) => p.id));
-    for (const name of listSandboxDbFiles()) {
+    for (const name of sandboxFiles) {
       const id = SANDBOX_DB_FILE.exec(name)?.[1];
       if (id !== undefined && !stored.has(id)) files.push(name);
     }
   }
-  return { files, sandboxSwept };
+  return { files, unswept };
 }
 
 /**
@@ -300,17 +351,18 @@ export function listOrphanedEnvDbs(): {
  * these are the files that promise could not otherwise keep.
  *
  * The sandbox half runs ONLY while the stored profile list is authoritative
- * (`profileListAuthoritative`), and that gate is the whole reason this
- * function is worth reading twice. It used to derive "orphaned" from
- * `readCredentialProfiles()`, the read-only parser that answers "no profiles"
- * for a hand-broken `credential_profiles`, for a state.json moved aside as
- * unreadable, and for a data dir that has no state.json at all. Every listed
- * sandbox file then failed the `stored.has(id)` test, so ONE stray character
- * in that value turned "Reset all data" into "delete every sandbox account's
- * subscribers" — rows that arrive only by webhook and that no PayPal API can
- * hand back. In that state the mode also resolves to offline, so the confirm
- * strip was promising the other environments were untouched as it happened.
- * A list Studio cannot read means it does not know what is orphaned, and the
+ * AND says something Studio can act on (`unswept` above), and that gate is
+ * the whole reason this function is worth reading twice. It used to derive
+ * "orphaned" from `readCredentialProfiles()`, the read-only parser that
+ * answers "no profiles" for a hand-broken `credential_profiles`, for a
+ * state.json moved aside as unreadable, and for a data dir that has no
+ * state.json at all. Every listed sandbox file then failed the
+ * `stored.has(id)` test, so ONE stray character in that value turned "Reset
+ * all data" into "delete every sandbox account's subscribers" — rows that
+ * arrive only by webhook and that no PayPal API can hand back. In that state
+ * the mode also resolves to offline, so the confirm strip was promising the
+ * other environments were untouched as it happened. A list Studio cannot
+ * read, or cannot attribute, means it does not know what is orphaned, and the
  * only safe answer to that is to sweep nothing but `live.db` — which needs no
  * list, because no profile can ever claim it.
  *
@@ -322,8 +374,8 @@ export function listOrphanedEnvDbs(): {
  * sidecars back.
  */
 export async function removeOrphanedEnvDbs(): Promise<string[]> {
-  const { files, sandboxSwept } = listOrphanedEnvDbs();
-  if (!sandboxSwept) console.warn(UNSWEPT_SANDBOX_DBS_MESSAGE);
+  const { files, unswept } = listOrphanedEnvDbs();
+  if (unswept) console.warn(UNSWEPT_SANDBOX_DBS_MESSAGE[unswept]);
 
   const removed: string[] = [];
   for (const name of files) {

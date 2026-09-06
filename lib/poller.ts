@@ -199,6 +199,31 @@ async function resumeCursorMs(key: string): Promise<number> {
 }
 
 /**
+ * Why polling may not run right now, or null when it may.
+ *
+ * Shared by `startPolling` and `reanchorPolling` because a profile change can
+ * put Studio into either refusal while the relay is already ticking: deleting
+ * the last profile leaves nothing to authenticate as, and the mode that falls
+ * out of that is offline. Re-anchoring without asking kept the loop running
+ * against the emulator's own environment, writing polled events into
+ * `offline.db` with no credentials behind them.
+ */
+async function pollingRefusal(): Promise<string | null> {
+  // Polling asks PayPal for its own event history, so it needs a credential
+  // pair. Since credentials live in profiles rather than the environment,
+  // this is the same refusal every other sandbox-only operation gives — one
+  // string, so the fix the developer reads is the same wherever they hit it.
+  if (!hasStoredCredentials()) return NO_SANDBOX_CREDENTIALS_MESSAGE;
+  if (await isOffline()) {
+    return (
+      "Polling is online-only. Offline, the emulator already delivers " +
+      "events straight to your forward URL — there is nothing to poll."
+    );
+  }
+  return null;
+}
+
+/**
  * Start polling.
  *
  * The relay resumes where the last session left off — the persisted
@@ -214,21 +239,9 @@ export async function startPolling(): Promise<PollerState> {
   const g = getGlobal();
   if (g.state.active) return getPollerState();
 
-  // Polling asks PayPal for its own event history, so it needs a credential
-  // pair. Since credentials live in profiles rather than the environment,
-  // this is the same refusal every other sandbox-only operation gives — one
-  // string, so the fix the developer reads is the same wherever they hit it.
-  if (!hasStoredCredentials()) {
-    g.state = { ...idleState(), lastError: NO_SANDBOX_CREDENTIALS_MESSAGE };
-    return getPollerState();
-  }
-  if (await isOffline()) {
-    g.state = {
-      ...idleState(),
-      lastError:
-        "Polling is online-only. Offline, the emulator already delivers " +
-        "events straight to your forward URL — there is nothing to poll.",
-    };
+  const refusal = await pollingRefusal();
+  if (refusal) {
+    g.state = { ...idleState(), lastError: refusal };
     return getPollerState();
   }
 
@@ -263,14 +276,29 @@ export function stopPolling(): void {
  * the OLD profile's token and pinned its writes to that profile's database
  * (see pollOnce), so it may finish those writes, but it must not move the new
  * profile's watermark or schedule the next tick.
+ *
+ * A profile change can also make polling impossible, and this restart has to
+ * honour exactly the refusals a fresh `startPolling` would: deleting the LAST
+ * profile left the relay ticking with no credentials and the mode resolved to
+ * offline, so it fetched nothing and filed the emulator's own environment as
+ * if it were a sandbox. The refusal stops the loop and lands in lastError,
+ * which is the same thing the developer would have been told by the button.
  */
 export async function reanchorPolling(): Promise<void> {
   const g = getGlobal();
   if (!g.state.active) return;
+  // Bumped before the awaits below, whichever way this ends: the in-flight
+  // tick belongs to the profile that is no longer active, and it must not
+  // schedule another one or move the watermark.
   const generation = ++g.generation;
   if (g.timer !== null) {
     clearTimeout(g.timer);
     g.timer = null;
+  }
+  const refusal = await pollingRefusal();
+  if (refusal) {
+    g.state = { ...idleState(), lastError: refusal };
+    return;
   }
   g.newestSeenMs = await resumeCursorMs(cursorKey(activeProfileIdSync()));
   void pollLoop(g, generation);
@@ -428,6 +456,19 @@ async function pollTick(
       }
       eventBus.emit(WEBHOOK_RECEIVED);
     }
+
+    // Everything below belongs to the CURRENT profile's relay: the watermark
+    // and the state fields are one shared slot, not per tick. A tick that
+    // outlived its generation is finishing work for the profile the developer
+    // switched away from, and `reanchorPolling` has already anchored that
+    // slot on the NEW profile's stored cursor. Writing this tick's newest
+    // into it moved the new profile's window forward to the old profile's
+    // last event, so every event of the new app older than that was
+    // classified as history and never relayed — silently and permanently,
+    // which is the exact failure the per-profile cursor exists to prevent.
+    // Its own persisted cursor is left where it was too: re-fetching one
+    // window on the way back costs nothing, because dedup absorbs it.
+    if (generation !== g.generation) return;
 
     // The whole window was consumed (every HATEOAS page, every event in
     // them), so the watermark may move — and is persisted, so a restart

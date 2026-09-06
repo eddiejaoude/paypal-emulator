@@ -17,7 +17,7 @@
  * and the ordering therefore comes from the code.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   sandboxDbFile,
@@ -45,7 +45,7 @@ vi.mock("next/headers", () => ({
 const { activeProfileIdSync } = await import("@/lib/state-store");
 const { removeCredentialProfile, switchCredentialProfile } =
   await import("@/app/actions/credentials");
-const { getDbForEnv } = await import("@/lib/db");
+const { deleteProfileDb, getDbForEnv } = await import("@/lib/db");
 
 beforeEach(async () => {
   await setStoredProfiles([
@@ -124,5 +124,61 @@ describe("removeCredentialProfile", () => {
     const db = await getDbForEnv({ sandbox: SECOND_PROFILE_ID });
     await db.execute(`SELECT 1`);
     expect(existsSync(secondDb)).toBe(true);
+  });
+
+  /**
+   * The path-traversal regression (#274 phase 3 security review). The id used
+   * to go from the request straight to `deleteProfileDb`, and path.join pops
+   * the `sandbox.` component: `sandbox.` + `/../offline` + `.db` resolves to
+   * `offline.db`. Asking to delete a profile that did not exist therefore
+   * destroyed the offline environment's database — its samples, its stored
+   * deliveries and its subscribers — and reported success.
+   *
+   * Two belts, and this exercises both from the outside: only the entry
+   * `deleteCredentialProfile` hands BACK reaches the filesystem, and
+   * `envDbFile` refuses any id that fails `PROFILE_ID_SHAPE`. Asserted on the
+   * files, since the action answers the same way either way.
+   */
+  it.each([
+    "/../offline",
+    "../offline",
+    "..",
+    "/etc/passwd",
+    `${SECOND_PROFILE_ID}\u0000`,
+    "%2e%2e/offline",
+  ])("deletes nothing for the id %j", async (id) => {
+    // Every neighbour a traversal could reach, including the offline
+    // environment's file — the one the original bug actually destroyed.
+    await getDbForEnv("offline");
+    expect(existsSync(join(dir, "offline.db"))).toBe(true);
+    const before = readdirSync(dir).sort();
+
+    await removeCredentialProfile(id, { deleteData: true });
+
+    // Not one file gone: asserted as the whole directory, because the bug
+    // was a path resolving somewhere nobody thought to look.
+    expect(readdirSync(dir).sort()).toEqual(before);
+    expect(existsSync(secondDb)).toBe(true);
+    // And no profile was forgotten either: an id that names nothing is not a
+    // delete, whatever it is shaped like.
+    const { readCredentialProfiles } = await import("@/lib/state-store");
+    expect(readCredentialProfiles().map((p) => p.id)).toEqual([
+      TEST_PROFILE_ID,
+      SECOND_PROFILE_ID,
+    ]);
+  });
+
+  it("refuses to even NAME a file for a traversal id, belt two", async () => {
+    // The gate above (only a stored entry reaches the filesystem) is what
+    // stops this today, so the file namer's own refusal has to be asserted
+    // directly or it is untested until the day a fourth caller forgets.
+    await getDbForEnv("offline");
+    const before = readdirSync(dir).sort();
+
+    await expect(deleteProfileDb("/../offline")).rejects.toThrow(
+      /not a valid stored-profile id/,
+    );
+
+    expect(readdirSync(dir).sort()).toEqual(before);
   });
 });

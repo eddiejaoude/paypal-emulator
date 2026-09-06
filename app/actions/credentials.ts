@@ -49,7 +49,10 @@ import {
   OFFLINE_CLIENT_SECRET,
 } from "@/lib/paypal-api";
 import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
-import { setDataSource } from "@/lib/state-store";
+import {
+  readCredentialProfilesForWrite,
+  setDataSource,
+} from "@/lib/state-store";
 import {
   credentialLooksPlausible,
   credentialShapeHint,
@@ -399,16 +402,30 @@ export async function saveCredentialProfile(input: {
  * Switch the app Studio authenticates as. Everything that has to move with
  * the switch moves inside `activateProfile` — the tunnel's PayPal
  * registration, the cached token and the poll watermark.
+ *
+ * An id that names nothing is refused BEFORE any of that runs. A tab left
+ * open across a delete posts a stale id, and the activation machinery then
+ * spent all three on a change that did not happen: the live webhook endpoint
+ * was deleted and re-created under the very same profile (a new id against
+ * that app's cap of ten, and a second or two in which PayPal delivered to an
+ * endpoint Studio had already forgotten), a token good for nine hours was
+ * dropped, and the poll relay was re-anchored and restarted. Read through
+ * the WRITE reader, so an unreadable `credential_profiles` still says so
+ * rather than reporting every stored profile as missing.
  */
 export async function switchCredentialProfile(
   id: string,
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
+  if (!readCredentialProfilesForWrite().some((p) => p.id === id)) {
+    return fail(`No credential profile named "${id}".`);
+  }
   const switched = await activateProfile({ activating: id }, () =>
     setActiveCredentialProfile(id),
   );
-  // A refused switch changed nothing; the handover has already put the
-  // registration back under the profile that is still active.
+  // Deleted between that check and this write: rare, and the handover has
+  // already put the registration back under the profile that is still
+  // active, so the developer is told the same thing either way.
   if (!switched) return fail(`No credential profile named "${id}".`);
   refreshDashboard({ broadcast: true });
   return { success: true, profileId: id };

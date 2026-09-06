@@ -223,19 +223,20 @@ describe("switching and deleting", () => {
     ]);
   });
 
-  it("puts the registration back when the switch is refused", async () => {
+  it("does not touch the registration when the switch is refused", async () => {
     await tunnelUpUnder(TEST_PROFILE_ID);
 
     const result = await switchCredentialProfile("never-added");
 
     expect(result).toMatchObject({ success: false });
-    // The claim is in a finally for this: a refused switch that released the
-    // endpoint and stopped there would leave the tunnel registered nowhere,
-    // deaf until the developer restarted it by hand.
-    expect(hoisted.calls.map((c) => c.half)).toEqual(["release", "claim"]);
-    expect(hoisted.calls[1]?.activeProfileId).toBe(TEST_PROFILE_ID);
+    // Nothing was activated, so there is nothing for the registration to
+    // follow. Releasing and re-claiming for a change that did not happen
+    // spends a fresh webhook id against the app's cap of ten and a second or
+    // two in which PayPal delivers to an endpoint Studio has just forgotten
+    // — for a tab that merely posted an id a delete had already removed.
+    expect(hoisted.calls).toEqual([]);
     expect(getRegisteredTunnelWebhook()).toEqual({
-      id: "WH-CLAIMED",
+      id: "WH-OWNED-BY-FIRST",
       profileId: TEST_PROFILE_ID,
     });
   });

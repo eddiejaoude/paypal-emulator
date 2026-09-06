@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { resetAllData } from "@/app/actions/reset";
 import { Button } from "@/components/ui/button";
 import { useTimeout } from "@/lib/use-timeout";
+// A type, which is all a Client Component may take from a "server-only"
+// module: the two refusals are named by lib/db, and a copy of the union here
+// would let a third one arrive with no sentence to render.
+import type { UnsweptSandboxDbs } from "@/lib/db";
 
 interface Props {
   eventCount: number;
@@ -13,8 +17,8 @@ interface Props {
    * What the reset deletes BESIDES the current environment's own file, from
    * `listOrphanedEnvDbs()`: `files` are the basenames nothing in this Studio
    * can open any more (a pre-removal `live.db`, the file of a deleted
-   * profile), and `sandboxSwept` says whether the sandbox half of that sweep
-   * can run at all.
+   * profile), and `unswept` names the reason the sandbox half of that sweep
+   * cannot run at all, or is null when it can.
    *
    * The strip names them because it is the last thing read before a click
    * that cannot be undone. It used to promise that "other environments are
@@ -23,8 +27,25 @@ interface Props {
    * every sandbox account's subscribers — rows that arrive only by webhook,
    * which PayPal has no API to hand back.
    */
-  orphaned: { files: string[]; sandboxSwept: boolean };
+  orphaned: { files: string[]; unswept: UnsweptSandboxDbs | null };
 }
+
+/**
+ * The sentence the confirm adds when the sandbox half will not run. One per
+ * reason: a developer whose state.json is fine must not be sent to fix it,
+ * and a developer whose profiles are in a `state.json.corrupt-*` must not be
+ * told the files are simply unattributed.
+ */
+const UNSWEPT_SENTENCE: Record<UnsweptSandboxDbs, string> = {
+  "unreadable-list":
+    " Studio cannot read the profile list in state.json, so it cannot tell" +
+    " which sandbox files are orphaned: every profile's database file is left" +
+    " exactly where it is.",
+  "unattributed-files":
+    " state.json stores no sandbox profiles, yet the data directory holds" +
+    " sandbox database files: Studio cannot tell whose they are, so every one" +
+    " of them is left exactly where it is.",
+};
 
 type State = "idle" | "confirming" | "loading" | "done";
 
@@ -114,10 +135,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
                 <span className="font-mono">{orphaned.files.join(", ")}</span>.
               </>
             )}
-            {!orphaned.sandboxSwept &&
-              " Studio cannot read the profile list in state.json, so it" +
-                " cannot tell which sandbox files are orphaned: every" +
-                " profile's database file is left exactly where it is."}
+            {orphaned.unswept && UNSWEPT_SENTENCE[orphaned.unswept]}
             {mode === "offline" &&
               " The sample dataset reloads automatically afterwards."}
           </p>

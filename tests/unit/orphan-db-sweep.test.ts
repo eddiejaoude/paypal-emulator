@@ -26,7 +26,11 @@ import {
   tempDataDir,
   TEST_PROFILE_ID,
 } from "../support/temp-data-dir";
-import { setStoredProfiles, testProfile } from "../support/credential-profiles";
+import {
+  clearStoredProfiles,
+  setStoredProfiles,
+  testProfile,
+} from "../support/credential-profiles";
 import { withRowKey } from "@/lib/payment-key";
 import type { DbEnv } from "@/lib/state-store";
 
@@ -126,20 +130,132 @@ describe("a profile list Studio cannot parse", () => {
     // A reset that deletes nothing reads as "there was nothing to delete"
     // unless it explains itself — and the developer needs to know their
     // state.json is the thing to fix.
-    expect(console.warn).toHaveBeenCalledWith(UNSWEPT_SANDBOX_DBS_MESSAGE);
-    expect(UNSWEPT_SANDBOX_DBS_MESSAGE).toContain("state.json");
+    expect(console.warn).toHaveBeenCalledWith(
+      UNSWEPT_SANDBOX_DBS_MESSAGE["unreadable-list"],
+    );
+    expect(UNSWEPT_SANDBOX_DBS_MESSAGE["unreadable-list"]).toContain(
+      "state.json",
+    );
   });
 
   it("tells the confirm strip that it cannot name an orphan", async () => {
     const { listOrphanedEnvDbs } = await openDb();
 
-    // What the Settings strip renders from. `sandboxSwept: false` is what
-    // stops it promising the sweep it is not going to perform.
+    // What the Settings strip renders from. The reason is what stops it
+    // promising the sweep it is not going to perform, and naming which of
+    // the two refusals it is decides which sentence it shows.
     expect(listOrphanedEnvDbs()).toEqual({
       files: ["live.db"],
-      sandboxSwept: false,
+      unswept: "unreadable-list",
     });
   });
+});
+
+describe("a profile list with ONE entry Studio cannot read", () => {
+  beforeEach(async () => {
+    const { CREDENTIAL_PROFILES_KEY, setConfig } = await openStore();
+    // A mid-rotation hand edit: the second profile's secret was blanked and
+    // never filled back in. The value is still valid JSON, still an array,
+    // and every other entry is fine — so the list reads "clean" while one
+    // profile has silently vanished from it.
+    await setConfig(
+      CREDENTIAL_PROFILES_KEY,
+      JSON.stringify([
+        testProfile({ id: TEST_PROFILE_ID }),
+        testProfile({ id: SECOND_PROFILE_ID, secret: "" }),
+      ]),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  it("keeps the dropped profile's database file, rows and all", async () => {
+    const { removeOrphanedEnvDbs } = await openDb();
+
+    const removed = await removeOrphanedEnvDbs();
+
+    // The whole point: an entry Studio cannot READ is not a profile that
+    // does not EXIST. Classifying its file as orphaned deleted an account's
+    // subscribers over one blanked field, which is the same fail-open the
+    // unparseable-text gate was written for, one level down.
+    expect(removed).toEqual(["live.db"]);
+    expect(existsSync(join(dir, sandboxDbFile(SECOND_PROFILE_ID)))).toBe(true);
+    expect(await rowsIn(SECOND)).toEqual([payment("SECOND-1").id]);
+    // And the entry that DID parse keeps its file too, of course.
+    expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
+    expect(await rowsIn(FIRST)).toEqual([payment("FIRST-1").id]);
+  });
+
+  it("refuses the sandbox half and names the entry it could not read", async () => {
+    const {
+      listOrphanedEnvDbs,
+      removeOrphanedEnvDbs,
+      UNSWEPT_SANDBOX_DBS_MESSAGE,
+    } = await openDb();
+
+    expect(listOrphanedEnvDbs()).toEqual({
+      files: ["live.db"],
+      unswept: "unreadable-list",
+    });
+
+    await removeOrphanedEnvDbs();
+
+    expect(console.warn).toHaveBeenCalledWith(
+      UNSWEPT_SANDBOX_DBS_MESSAGE["unreadable-list"],
+    );
+    // The parse says which entry, because "one of your profiles is missing"
+    // is not something the reset message can work out.
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("could not be read"),
+    );
+  });
+});
+
+describe("a state.json recreated with no profiles in it", () => {
+  beforeEach(async () => {
+    // What the wizard's "Start offline instead" leaves behind after the
+    // preserve-aside: a NEW state.json that parses cleanly, exists, and lists
+    // nothing — while the profiles are sitting in a state.json.corrupt-*
+    // nobody has looked at yet. The sandbox files next to it are theirs.
+    await clearStoredProfiles();
+  });
+
+  it("leaves every sandbox database file exactly where it is", async () => {
+    const { removeOrphanedEnvDbs } = await openDb();
+
+    const removed = await removeOrphanedEnvDbs();
+
+    expect(removed).toEqual(["live.db"]);
+    expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
+    expect(existsSync(join(dir, sandboxDbFile(SECOND_PROFILE_ID)))).toBe(true);
+    expect(await rowsIn(FIRST)).toEqual([payment("FIRST-1").id]);
+    expect(await rowsIn(SECOND)).toEqual([payment("SECOND-1").id]);
+  });
+
+  it("says the files are unattributed rather than blaming state.json", async () => {
+    const { listOrphanedEnvDbs, removeOrphanedEnvDbs } = await openDb();
+
+    expect(listOrphanedEnvDbs()).toEqual({
+      files: ["live.db"],
+      unswept: "unattributed-files",
+    });
+
+    await removeOrphanedEnvDbs();
+
+    // A different fix from the unreadable case: there is nothing wrong with
+    // this state.json, so telling the developer to repair it would send them
+    // looking for a fault that is not there.
+    const { UNSWEPT_SANDBOX_DBS_MESSAGE } = await openDb();
+    expect(console.warn).toHaveBeenCalledWith(
+      UNSWEPT_SANDBOX_DBS_MESSAGE["unattributed-files"],
+    );
+  });
+
+  // The refusal is narrow on purpose: it is about sandbox files whose owner
+  // is unknown, so a data dir with zero profiles and NO sandbox files still
+  // sweeps `live.db`. That case is asserted end to end by
+  // sync-store-writers.test.ts ("deletes a live.db left behind by a Studio
+  // that still had live mode"), which runs in a dir with neither — asserting
+  // it here would mean unlinking the files this file's other tests read back.
 });
 
 describe("a data directory with no state.json", () => {

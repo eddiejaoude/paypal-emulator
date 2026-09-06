@@ -489,7 +489,16 @@ function normaliseProfile(entry: unknown): CredentialProfile | null {
 // every getDb() call, i.e. every query — so the parse is skipped while the
 // stored text is unchanged, and the three questions below answer from the
 // shared array without copying it.
-let profileCache: { raw: string; profiles: CredentialProfile[] } | null = null;
+//
+// `dropped` rides along because it is a property of the PARSE, not of the
+// list: the entries that failed are gone by the time a cache hit answers, so
+// recomputing it there is impossible — and answering `false` would let the
+// sweep gate below trust on its second call a list it refused on its first.
+let profileCache: {
+  raw: string;
+  profiles: CredentialProfile[];
+  dropped: boolean;
+} | null = null;
 
 // Set by the parse below when the stored text cannot be acted on: not JSON,
 // not an array, or a list whose ids name one file (`collidingIds`). The
@@ -499,6 +508,16 @@ let profileCache: { raw: string; profiles: CredentialProfile[] } | null = null;
 // neither may anything that reads an ABSENT profile as permission to delete
 // its file — see profileListAuthoritative.
 let profilesUnreadable = false;
+
+// Set when the text parsed as an array but at least one ENTRY could not be
+// read as a profile (`normaliseProfile` returned null). Deliberately NOT the
+// same flag as `profilesUnreadable`: the entries that did parse are usable,
+// so reads and writes carry on with them. What must not carry on is anything
+// that reads an id's ABSENCE as permission to destroy — a profile Studio
+// cannot read is not a profile that does not exist, and one blanked
+// `"secret": ""` in a hand edit was enough to have the next reset classify
+// that profile's `sandbox.<id>.db` as orphaned and unlink it.
+let profilesDropped = false;
 
 // The stored text an id collision was already reported for. parsedProfiles
 // runs on every query and does not cache an unreadable list, so without this
@@ -540,12 +559,23 @@ function collidingIds(
  * through two clients (see `collidingIds`). Unreadable is the right state for
  * it — the read-only questions fall back to offline, and every writer refuses
  * instead of serialising a list Studio cannot act on.
+ *
+ * A SINGLE unreadable entry among good ones is different again: the good ones
+ * are still profiles, so they are returned, but the fact that something was
+ * dropped is recorded in `profilesDropped` for `profileListAuthoritative`.
+ * Silently narrowing the list is what made the orphan sweep delete the
+ * dropped profile's database file, one level below the empty-list case the
+ * gate was written for.
  */
 function parsedProfiles(): readonly CredentialProfile[] {
   const raw = readState().config[CREDENTIAL_PROFILES_KEY];
   profilesUnreadable = false;
+  profilesDropped = false;
   if (!raw) return [];
-  if (profileCache?.raw === raw) return profileCache.profiles;
+  if (profileCache?.raw === raw) {
+    profilesDropped = profileCache.dropped;
+    return profileCache.profiles;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -557,9 +587,9 @@ function parsedProfiles(): readonly CredentialProfile[] {
     profilesUnreadable = true;
     return [];
   }
-  const profiles = parsed
-    .map(normaliseProfile)
-    .filter((p): p is CredentialProfile => p !== null);
+  const normalised = parsed.map(normaliseProfile);
+  const profiles = normalised.filter((p): p is CredentialProfile => p !== null);
+  profilesDropped = profiles.length !== normalised.length;
   const collision = collidingIds(profiles);
   if (collision) {
     profilesUnreadable = true;
@@ -576,7 +606,21 @@ function parsedProfiles(): readonly CredentialProfile[] {
     }
     return [];
   }
-  profileCache = { raw, profiles };
+  // Said once per stored text, not once per query: the cache hit above
+  // returns before this line, so the sentence lands on the boot that first
+  // read the broken entry rather than on every database call.
+  if (profilesDropped) {
+    console.error(
+      `[studio] ${STATE_FILE} lists ${normalised.length} sandbox profiles ` +
+        `but ${normalised.length - profiles.length} of them could not be ` +
+        "read. An entry needs an id Studio can name a file with, a client " +
+        "id and a secret. Studio is carrying on with the " +
+        `${profiles.length} it could read, and will not delete any sandbox ` +
+        "database file until the rest are fixed or removed: a profile it " +
+        "cannot read is not a profile that does not exist.",
+    );
+  }
+  profileCache = { raw, profiles, dropped: profilesDropped };
   return profiles;
 }
 
@@ -615,8 +659,8 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
 }
 
 /**
- * True when state.json can be TRUSTED to say which profiles exist — the list
- * parsed cleanly AND the file it came from is there.
+ * True when state.json can be TRUSTED to say which profiles exist — every
+ * entry parsed cleanly AND the file it came from is there.
  *
  * For callers that act on the ABSENCE of a profile, where "no profiles" and
  * "the list could not be read" are opposite instructions. The orphan sweep
@@ -627,20 +671,28 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
  * back — while the confirm strip promised the other environments were
  * untouched.
  *
- * The missing-file half is not the same question as `profilesUnreadable`: a
- * data dir with no state.json at all (STUDIO_DATA_DIR pointed at a restored
- * or foreign directory) parses to the empty state with nothing malformed
- * about it, and the database files sitting next to it are exactly the ones
- * that must not be swept.
+ * Three separate questions, because each of them was reached by a different
+ * hand edit and only the first was covered at first:
+ *
+ *   • `profilesUnreadable` — the whole value is unusable (not JSON, not an
+ *     array, or ids that name one file).
+ *   • `profilesDropped` — ONE entry among good ones failed the parse. The
+ *     list still reads "clean", and that profile is simply missing from it,
+ *     so its file looked exactly like the file of a profile the developer had
+ *     deleted. A blanked `"secret": ""` mid-rotation is all it takes.
+ *   • `existsSync(STATE_FILE)` — a data dir with no state.json at all
+ *     (STUDIO_DATA_DIR pointed at a restored or foreign directory) parses to
+ *     the empty state with nothing malformed about it, and the database files
+ *     sitting next to it are exactly the ones that must not be swept.
  *
  * `readCredentialProfilesForWrite` stays the guard for callers that REPLACE
  * the list; this is the guard for callers that read absence as permission to
  * destroy.
  */
 export function profileListAuthoritative(): boolean {
-  // parsedProfiles() is what sets profilesUnreadable, so it has to run first.
+  // parsedProfiles() is what sets the two flags, so it has to run first.
   parsedProfiles();
-  return !profilesUnreadable && existsSync(STATE_FILE);
+  return !profilesUnreadable && !profilesDropped && existsSync(STATE_FILE);
 }
 
 /**
