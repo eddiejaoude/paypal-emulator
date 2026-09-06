@@ -1,5 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import type { PlaywrightTestOptions } from "@playwright/test";
+import type { PlaywrightTestProject } from "@playwright/test";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
   BASE_PORT,
@@ -278,45 +278,62 @@ const surfaceProjects = [
       ...devices["Desktop Chrome"],
       // How the page RENDERS is pinned here, next to the frozen clock that
       // decides what it renders. Neither key is what keeps the six baselines
-      // steady, and it is worth knowing why not: `toHaveScreenshot` passes
-      // `animations: "disabled"` by default (there is no `expect` block in
-      // this config to change it), so every CSS transition and animation in
-      // frame is already neutralised by the matcher before a byte is
-      // compared. Measured: flipping `colorScheme` to "light" and turning
-      // reduced motion off both move ZERO pixels across all six (#216).
+      // steady: `toHaveScreenshot` passes `animations: "disabled"` by default
+      // (there is no `expect` block in this config to change it). Measured:
+      // flipping `colorScheme` to "light" and turning reduced motion off both
+      // move ZERO pixels across all six (#216).
       //
-      // What each one is actually for. `colorScheme` is a statement of
-      // intent that begins to matter the day the app grows a light theme —
-      // today it forces dark in CSS rather than following the media query.
-      // `reducedMotion` reaches exactly three places: app/globals.css:38-48
-      // (the ReactFlow marching-dash edges, and animate-ping/pulse/spin),
-      // components/ui/toast.tsx:338, and
-      // components/landing/flow-diagram-inner.tsx:404. That last one is the
-      // reason this option is not redundant with the matcher: it is a
-      // matchMedia read in React state that decides whether the landing
-      // diagram AUTOPLAYS, and `animations: "disabled"` cannot touch a
-      // JS-driven mode cycle. None of the three is in frame in the six
-      // shots — the landing shot is the hero, above the diagram — so this is
-      // insurance for the first shot of a surface that does animate.
+      // `colorScheme` is a statement of intent that begins to matter the day
+      // the app grows a light theme — today the app forces dark in CSS
+      // rather than following the media query.
       //
-      // They sit at different depths because Playwright puts them there.
-      // `colorScheme` is a test option in its own right; `reducedMotion` is
-      // only a browser-context option, so in @playwright/test 1.62 the sole
-      // shape `use` accepts is `contextOptions.reducedMotion` — which is the
-      // form e2e/mcp.spec.ts and e2e/payment-actions.spec.ts already use.
+      // `reducedMotion` is load-bearing for a reason that inverts the
+      // obvious one, so do not shorten this. `animations: "disabled"` does
+      // not leave a finite animation alone; it CALLS `finish()` on it
+      // (playwright-core coreBundle.js: finite endTime -> `animation
+      // .finish()`, infinite -> `cancel()`). The landing diagram's mode
+      // cycle advances on that animation's END event —
+      // `onAnimationEnd={() => setMode(NEXT_MODE[mode])}` at
+      // components/landing/flow-diagram-inner.tsx:442, on a span carrying the
+      // finite `--animate-tab-progress: tab-progress 9s linear forwards`. So
+      // taking a screenshot FIRES the event and advances the mode: measured,
+      // one advance per screenshot with the preference absent ("Offline · no
+      // credentials" -> "Sandbox · tunnel"), zero with it applied, because
+      // under reduce flow-diagram-inner.tsx:404 never starts the cycle and
+      // the span is never rendered. The matcher is what makes this option
+      // MORE necessary, not less.
+      //
+      // The option's other two consumers: components/ui/toast.tsx:338, which
+      // behaves as intended, and the `animate-ping`/`pulse`/`spin` half of
+      // app/globals.css:38-48. The ReactFlow half of that same block does
+      // NOT work — four `dashdraw` animations are still `running` with
+      // matchMedia true (measured, #252) — so do not cite that block as
+      // proof the preference is honoured everywhere.
+      //
+      // The two keys sit at different depths because Playwright puts them
+      // there. `colorScheme` is a test option in its own right;
+      // `reducedMotion` is only a browser-context option, so in
+      // @playwright/test 1.62 the sole shape `use` accepts is
+      // `contextOptions.reducedMotion` — the form e2e/mcp.spec.ts and
+      // e2e/payment-actions.spec.ts already use.
       //
       // `satisfies` is load-bearing, not decoration. Without it this literal
-      // is never compared against PlaywrightTestOptions at all: the
+      // is never compared against the project `use` type at all: the
       // `projects` array below spreads these entries in alongside
       // `dedicatedProjects`, and the element union is subtype-reduced to the
       // dedicated shape, so even `colorScheme: "purple"` type-checks clean
       // (measured). With it, tidying `reducedMotion` up one level is a
-      // TS2353 at this line instead of a silent no-op. The runtime assertion
-      // in e2e/visual.spec.ts stays, because types cannot tell you whether
-      // Playwright actually DELIVERED the option to the context (#216).
+      // TS2353 at this line instead of a silent no-op. It is
+      // `PlaywrightTestProject["use"]` and NOT `Partial<
+      // PlaywrightTestOptions>` on purpose: the latter rejects worker
+      // options that belong here perfectly well — `trace: "on"` is a TS2353
+      // under it (measured) — which would be a guard giving a confidently
+      // wrong answer. The runtime assertion in e2e/visual.spec.ts stays
+      // either way, because no type can tell you whether Playwright
+      // actually DELIVERED the option to the context (#216).
       colorScheme: "dark" as const,
       contextOptions: { reducedMotion: "reduce" as const },
-    } satisfies Partial<PlaywrightTestOptions>,
+    } satisfies PlaywrightTestProject["use"],
   },
   {
     name: "a11y",

@@ -31,15 +31,17 @@ import type { Page } from "@playwright/test";
 // (playwright.config.ts) rather than in this file, beside the frozen clock,
 // at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion` under
 // `use.contextOptions`, which is the only place @playwright/test 1.62 reads
-// it from. Neither is what holds these six shots still, and the reason is
-// worth knowing: `toHaveScreenshot` defaults to `animations: "disabled"`, so
-// the matcher has already neutralised every CSS transition and animation in
-// frame before it compares a byte. Measured — these baselines were taken
-// under the flat spelling, i.e. with the preference never applied, and they
-// are byte-identical with it applied (#216). So the option is insurance for
-// the first shot of a surface that animates in a way the matcher cannot
-// reach — notably a JS-gated one, like the landing diagram's autoplay. The
-// first test below is what stops it being re-tidied away.
+// it from. Neither is what holds these six shots still: `toHaveScreenshot`
+// defaults to `animations: "disabled"`, so the matcher has already dealt
+// with every CSS animation in frame before it compares a byte. Measured —
+// these baselines were taken under the flat spelling, i.e. with the
+// preference never applied, and they are byte-identical with it applied.
+//
+// "Dealt with" is not "left alone", and that is why the preference matters:
+// the matcher FINISHES finite animations, which fires their `animationend`,
+// which is what drives the landing diagram's mode cycle. See the config for
+// the measurement. The first test below is what stops the option being
+// re-tidied away (#216).
 
 /** Where Playwright looks for this file's baselines. */
 const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
@@ -108,25 +110,29 @@ test.describe("Visual regression", () => {
   // actually asked for reduced motion. It is a browser CONTEXT option, so in
   // @playwright/test 1.62 it lives under `use.contextOptions`. Spelled
   // directly under `use` it is dropped on the floor, and the `satisfies
-  // Partial<PlaywrightTestOptions>` now on that literal is what makes the
+  // PlaywrightTestProject["use"]` now on that literal is what makes the
   // wrong spelling a compile error rather than a silent no-op. This test
   // covers what the type cannot: whether Playwright DELIVERED the option to
-  // the context. Nothing else in this file can see it — with animations
-  // disabled by the matcher anyway, the six shots look identical either way,
-  // which is exactly why the config was wrong for so long (#216).
+  // the context. Nothing else in this file can see it — the six shots look
+  // identical either way, which is exactly why the config was wrong for so
+  // long (#216).
   test("the project runs with prefers-reduced-motion: reduce", async ({
     page,
     browser,
   }) => {
-    // The controls run FIRST, and the order is the whole point of them. They
-    // are the same query in two contexts built off the raw `browser` fixture,
-    // which none of this project's `use` reaches: without the option it must
-    // answer false, with it true. Once both have held, the only thing a
-    // failure on the project's own page can mean is that `use` did not carry
-    // the option — not that the query is broken, not that this Chromium build
-    // ignores the preference, not that the CSS never had a chance.
+    // The controls run FIRST, and the order is the point: once both have
+    // held, a failure on the project's own page can only mean `use` did not
+    // carry the option — not that the query is broken, not that this
+    // Chromium build ignores the preference.
+    //
+    // Each control passes `reducedMotion` EXPLICITLY, and that is not
+    // incidental. Measured: a context that OMITS the key inherits this
+    // project's `reduce` and answers true, so `browser.newContext()` is not
+    // the clean slate it looks like — only a key that is actually present
+    // overrides. Spelling "no-preference" out keeps the negative case a real
+    // negative instead of a lucky one.
     for (const [reducedMotion, expected] of [
-      [undefined, false],
+      ["no-preference", false],
       ["reduce", true],
     ] as const) {
       const control = await browser.newContext({ reducedMotion });
