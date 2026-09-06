@@ -1,4 +1,11 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   afterEach,
@@ -9,7 +16,11 @@ import {
   it,
   vi,
 } from "vitest";
-import { freeCassetteFileName, isCassetteFileName } from "@/lib/cassette";
+import {
+  cassetteFileName,
+  freeCassetteFileName,
+  isCassetteFileName,
+} from "@/lib/cassette";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as CassetteActions from "@/app/actions/cassette";
 import type * as StateStore from "@/lib/state-store";
@@ -283,6 +294,52 @@ describe("session names within one millisecond", () => {
     // The control: nothing taken, so the instant's own name is free.
     expect(freeCassetteFileName(() => false, FROZEN)).toBe(`${STAMP}.json`);
     expect(() => freeCassetteFileName(() => true, FROZEN)).toThrow();
+  });
+
+  it("leaves the mode alone when no name is free", async () => {
+    // Every name this instant can carry, already on disk. The files need no
+    // contents: cassetteNames() decides by name.
+    mkdirSync(CASSETTES, { recursive: true });
+    const taken = [
+      `${STAMP}.json`,
+      ...Array.from(
+        { length: 999 },
+        (_, n) => `${STAMP}_${String(n + 1).padStart(3, "0")}.json`,
+      ),
+    ];
+    for (const name of taken) writeFileSync(join(CASSETTES, name), "");
+
+    await expect(store.setCassetteMode("record")).rejects.toThrow();
+    // Mode and session move together or not at all: a stored "record" with no
+    // session would have the proxy recording into nothing on every call.
+    expect(await store.getCassetteMode()).toBe("off");
+    expect(await store.currentSession()).toBe(null);
+
+    // The control: free one name back and the same call succeeds, taking
+    // exactly the freed name.
+    rmSync(join(CASSETTES, `${STAMP}_500.json`));
+    expect((await store.setCassetteMode("record")).session).toBe(
+      `${STAMP}_500.json`,
+    );
+    expect(await store.getCassetteMode()).toBe("record");
+
+    rmSync(CASSETTES, { recursive: true, force: true });
+  });
+
+  it("refuses a name it could not read back", () => {
+    // Not hypothetical, and no mocking: ISO 8601 expanded years carry a
+    // leading "+", which isCassetteFileName refuses, and `now` is a public
+    // parameter. openSession only ever passes `new Date()`, so this is
+    // unreachable there until the year 10000 — but the guard is what makes
+    // that a fact rather than an assumption.
+    const expanded = new Date(Date.UTC(10000, 0, 1));
+    expect(expanded.toISOString()).toBe("+010000-01-01T00:00:00.000Z");
+    expect(isCassetteFileName(cassetteFileName(expanded))).toBe(false);
+    expect(() => freeCassetteFileName(() => false, expanded)).toThrow();
+    // The control: an ordinary instant resolves to a name it can read back.
+    expect(isCassetteFileName(freeCassetteFileName(() => false, FROZEN))).toBe(
+      true,
+    );
   });
 });
 

@@ -110,15 +110,22 @@ async function openSession(): Promise<string> {
  * Switch mode. Entering `record` opens a new session file (nothing is written
  * until the first exchange); leaving it closes the session, so the next
  * recording starts a fresh cassette rather than growing the last one.
+ *
+ * The session is resolved BEFORE the mode is persisted. openSession can throw
+ * (no free name for this instant), and a stored `record` with no session would
+ * leave the proxy trying to record into nothing on every call: mode and
+ * session move together or not at all.
  */
 export async function setCassetteMode(
   mode: CassetteMode,
 ): Promise<{ session: string | null }> {
   const previous = await getCassetteMode();
-  await setConfig(MODE_KEY, mode);
   if (mode === "record" && previous !== "record") {
-    return { session: await openSession() };
+    const session = await openSession();
+    await setConfig(MODE_KEY, mode);
+    return { session };
   }
+  await setConfig(MODE_KEY, mode);
   if (mode !== "record") {
     await setConfig(SESSION_KEY, "");
     return { session: null };
