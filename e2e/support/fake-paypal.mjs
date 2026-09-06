@@ -52,6 +52,15 @@
  *                                                    their filter parameters
  *   POST /_searches                                → start a fresh recording
  *   GET  /_webhook-patches                         → the webhook PATCH bodies
+ *   GET  /v1/catalogs/products                     → the products this fake
+ *                                                    has created, empty until
+ *                                                    an apply makes one (#238)
+ *   POST /v1/catalogs/products                     → a product, keeping the
+ *                                                    id apply sent (#238)
+ *   POST /v1/billing/plans                         → a plan, with an id PayPal
+ *                                                    picked, not apply (#238)
+ *   GET  /v1/billing/plans/{id}                    → one plan this fake made,
+ *                                                    else 404 (#238)
  *
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
  *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
@@ -101,6 +110,10 @@ const authorizations = new Map();
 const captures = new Map();
 /** Monotonic suffix so every created resource is distinguishable. */
 let seq = 0;
+/** Catalog products created through POST /v1/catalogs/products, by id (#238). */
+const catalogProducts = new Map();
+/** Plans created through POST /v1/billing/plans, by the id THIS end picked. */
+const catalogPlans = new Map();
 
 /**
  * The canned Transaction Search response. Dated relative to NOW so it always
@@ -362,6 +375,15 @@ createServer((req, res) => {
   if (req.method === "GET" && url === "/v1/billing/plans") {
     return json(res, 200, plansPage());
   }
+  // The catalog products this fake has been asked to create — empty on boot,
+  // so the first apply of a run has a product to create. Page-shaped because
+  // fetchPayPalProducts reads pages until total_pages (#238).
+  if (req.method === "GET" && url === "/v1/catalogs/products") {
+    return json(res, 200, {
+      total_pages: 1,
+      products: [...catalogProducts.values()],
+    });
+  }
   if (req.method === "GET" && url === "/v1/notifications/webhooks") {
     return json(res, 200, webhooksList());
   }
@@ -398,6 +420,22 @@ createServer((req, res) => {
       200,
       activeSubscription(decodeURIComponent(url.split("/")[4])),
     );
+  }
+  // A plan this fake created, fetched back by id. Deliberately NOT added to
+  // the canned list above: that list is what the sandbox sync spec counts, and
+  // "fetchable but unlisted" is a real PayPal shape rather than a dodge — the
+  // list truncates at MAX_PAGES, which is exactly why a sandbox apply
+  // re-checks a lockfile-recorded id with a direct GET before concluding
+  // "create" (lib/catalog/apply.ts reconcileLockedPlans, #238).
+  if (req.method === "GET" && /^\/v1\/billing\/plans\/[^/]+$/.test(url)) {
+    const plan = catalogPlans.get(decodeURIComponent(url.split("/")[4]));
+    if (!plan) {
+      return json(res, 404, {
+        name: "RESOURCE_NOT_FOUND",
+        message: "Specified resource ID does not exist.",
+      });
+    }
+    return json(res, 200, plan);
   }
 
   void readBody(req).then((raw) => {
@@ -657,6 +695,49 @@ createServer((req, res) => {
           },
         ],
       });
+    }
+
+    // ── Catalog apply (#238) ───────────────────────────────────────────────
+    //
+    // What a sandbox `catalog apply` calls to get from an empty environment to
+    // a reconciled one: create the product, then the plans that reference it.
+    // Not a catalog emulator — that is lib/emulator's job, and the catalog
+    // round trip is already proven against it offline (e2e/catalog.spec.ts).
+    // What this pair buys is the one thing offline cannot show: a plan id
+    // chosen at the OTHER end, which is the whole reason a lockfile exists.
+
+    if (req.method === "POST" && url === "/v1/catalogs/products") {
+      let body = {};
+      try {
+        body = JSON.parse(raw || "{}");
+      } catch {
+        // Unparseable: no id to honour, so one is minted below.
+      }
+      // PayPal honours a caller-supplied product id — lib/catalog/ids.ts
+      // derives one from the catalog key precisely because it does — and
+      // mints a PROD- one when the caller sends none.
+      const id = String(body.id ?? `PROD-FAKE-${++seq}`);
+      const product = { ...body, id, create_time: new Date().toISOString() };
+      catalogProducts.set(id, product);
+      return json(res, 201, product);
+    }
+
+    if (req.method === "POST" && url === "/v1/billing/plans") {
+      let body = {};
+      try {
+        body = JSON.parse(raw || "{}");
+      } catch {
+        // Unparseable: the id below is this end's to choose either way.
+      }
+      // PayPal ASSIGNS the plan id and ignores any the caller sends, so this
+      // does too. That refusal is what makes the lockfile load-bearing: the
+      // id exists only here until apply records it (#238).
+      const id = `P-FAKE-APPLIED-${++seq}`;
+      // The request echoed back, so the plan fetched by that id compares equal
+      // to the catalog that created it and a second apply has nothing to do.
+      const plan = { ...body, id, create_time: new Date().toISOString() };
+      catalogPlans.set(id, plan);
+      return json(res, 201, plan);
     }
 
     if (req.method === "POST" && url === "/v1/notifications/simulate-event") {

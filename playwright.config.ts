@@ -220,7 +220,11 @@ const dedicatedProjects = [
     // approval-real-return rides this server for the same reason the sync spec
     // does: it is the only one that is NOT offline, so /approve can classify a
     // real PayPal return and fetch the resource from the fake (#68).
-    testMatch: /(sandbox-mode|approval-real-return)\.spec\.ts/,
+    // catalog-lockfile-isolation rides it because a lockfile is only WRITTEN
+    // in sandbox mode — offline derives its plan ids and live is refused — so
+    // this is the one server on which the write path exists at all (#238).
+    testMatch:
+      /(sandbox-mode|approval-real-return|catalog-lockfile-isolation)\.spec\.ts/,
   },
   {
     name: "destructive",
