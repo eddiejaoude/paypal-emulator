@@ -52,6 +52,8 @@ import disputesV1 from "@/lib/emulator/openapi/specs/customer_disputes_v1.json";
 import webhooksV1 from "@/lib/emulator/openapi/specs/notifications_webhooks_v1.json";
 import vaultV3 from "@/lib/emulator/openapi/specs/vault_payment_tokens_v3.json";
 import reportingV1 from "@/lib/emulator/openapi/specs/reporting_transactions_v1.json";
+import invoicingV2 from "@/lib/emulator/openapi/specs/invoicing_v2.json";
+import payoutsV1 from "@/lib/emulator/openapi/specs/payments_payouts_batch_v1.json";
 
 interface VendoredParameter {
   name: string;
@@ -91,6 +93,8 @@ export const VENDORED_SPECS = [
   webhooksV1,
   vaultV3,
   reportingV1,
+  invoicingV2,
+  payoutsV1,
 ] as unknown as VendoredSpec[];
 
 export interface Operation {
@@ -120,6 +124,12 @@ export interface Operation {
  * unprobed — for Orders v2 it is probed and disagrees, and for the rest the
  * shape names are what they have always answered.
  *
+ * Invoicing v2 arrived here gated (#227) and is absent for that second
+ * reason: nobody has probed it on the issue-name axis, and the shape names
+ * are what its handler answered before the gate existed. A row for it would
+ * be an inference dressed as a measurement, which is what PR #237 was
+ * reverted for.
+ *
  * tests/unit/emulator-openapi.test.ts resolves every key against the vendored
  * slices, so a re-vendored document cannot leave a row pointing at nothing.
  */
@@ -135,12 +145,12 @@ export const FAMILY_ISSUES: Record<string, IssueVocabulary> = {
 const BY_SHAPE: Record<string, Operation[]> = {};
 
 /**
- * The slices the pre-dispatch gate speaks for: the six whose documents pin
+ * The slices the pre-dispatch gate speaks for: the eight whose documents pin
  * `INVALID_REQUEST` and the message `validationError` emits. Customer
- * Disputes v1 pins neither and answers with `VALIDATION_ERROR`, which
- * lib/emulator/handlers/disputes.ts returns itself, so its requests stay with
- * their handlers. tests/unit/emulator-openapi.test.ts asserts that every
- * gated slice really does pin the envelope this emulator sends.
+ * Disputes v1 and Payouts v1 pin neither and both answer with
+ * `VALIDATION_ERROR` — measured, #218 and PR #259 — so their requests stay
+ * with their handlers. tests/unit/emulator-openapi.test.ts asserts that
+ * every gated slice really does pin the envelope this emulator sends.
  */
 export const GATED_SPECS = VENDORED_SPECS.filter(
   (spec) => spec.invalidRequest !== null,

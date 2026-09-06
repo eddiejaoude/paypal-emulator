@@ -32,6 +32,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { format, resolveConfig } from "prettier";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -78,31 +79,34 @@ const RAW = `https://raw.githubusercontent.com/paypal/paypal-rest-api-specificat
  *                           ungated wholesale (`gate: false` below), so
  *                           vendoring them would buy no validation.
  *
- * Not listed, and NOT a decision — routes PayPal publishes a contract for
- * at this very commit, which nobody has vendored, so they are validated by
- * their handlers alone. Tracked in #227, not blessed here:
- *
- *   PATCH /v2/checkout/orders/{id}, POST /v2/checkout/orders/{id}/track and
- *   PATCH /v2/checkout/orders/{id}/trackers/{tracker_id}
- *                           all three are in checkout_orders_v2.json.
- *   Invoicing v2, nine routes    → openapi/invoicing_v2.json
- *   Payouts v1, four routes      → openapi/payments_payouts_batch_v1.json
- *
- * tests/unit/emulator-openapi.test.ts lists all 28 ungated routes one by
- * one, with the reason on each row, so the operation count above cannot
- * imply a coverage it does not have — which is exactly how the subscription
- * capture and transaction list stayed ungated for as long as they did
- * (issue #222).
+ * tests/unit/emulator-openapi.test.ts lists every ungated route one by one,
+ * with the reason on each row, so the operation count above cannot imply a
+ * coverage it does not have — which is exactly how the subscription capture
+ * and transaction list stayed ungated for as long as they did (issue #222).
  */
 const SLICES = [
   {
     file: "checkout_orders_v2.json",
     out: "checkout_orders_v2",
+    // `order_tracker_request.capture_id` keeps `required` and `type` and
+    // loses its width and prefix rules — `minLength: 1`, `maxLength: 50`,
+    // `pattern: ^[a-zA-Z0-9]*$` — for the reason PARAM_KEEP drops every
+    // parameter pattern: PayPal's own capture ids are bare alphanumerics
+    // and Studio's are `CAP-8F3K2P` (lib/sample-ids.ts,
+    // lib/emulator/wire.ts `captureIdFor`), so the document's pattern would
+    // refuse the very capture id the emulator just handed out and no
+    // shipment could ever be tracked. Presence and blankness stay with
+    // lib/emulator/handlers/tracking.ts, which is where they have to be once
+    // `minLength` goes with the pattern.
+    relaxIds: [["order_tracker_request", "capture_id"]],
     operations: [
       ["post", "/v2/checkout/orders"],
       ["get", "/v2/checkout/orders/{id}"],
+      ["patch", "/v2/checkout/orders/{id}"],
       ["post", "/v2/checkout/orders/{id}/capture"],
       ["post", "/v2/checkout/orders/{id}/authorize"],
+      ["post", "/v2/checkout/orders/{id}/track"],
+      ["patch", "/v2/checkout/orders/{id}/trackers/{tracker_id}"],
     ],
   },
   {
@@ -253,6 +257,94 @@ const SLICES = [
     // (lib/emulator/handlers/reporting.ts says so at greater length).
     operations: [["get", "/v1/reporting/balances"]],
   },
+  {
+    file: "invoicing_v2.json",
+    out: "invoicing_v2",
+    // Gated. TWENTY of the twenty 400 responses in this document reference
+    // its own `error_400` component — `INVALID_REQUEST` and the message
+    // `validationError` sends. Nineteen do it under `application/json`;
+    // `generate-qr-code` does it under `multipart/mixed`, which is why an
+    // earlier count of this said "nineteen, and one with no 400 body".
+    //
+    // Measured, not read: sandbox answers `{}` with
+    // `INVALID_REQUEST /detail MISSING_REQUIRED_PARAMETER`, a blank
+    // `qr_config.action` with `INVALID_REQUEST /action
+    // INVALID_PARAMETER_SYNTAX`, and a 100-pixel width with `INVALID_REQUEST
+    // /width INVALID_INTEGER_MIN_VALUE` (PR #259's credentialed run).
+    //
+    // `qr_config.width`, `qr_config.height` and `item.quantity` keep NO
+    // validation keywords, because the document's types are stricter than
+    // the API. Sandbox answers 200 to `width: "200"` and to `width: 200.5`,
+    // and 201 to `quantity: 2`, storing it as `"2"` — so `type: integer` and
+    // `type: string` here would refuse three requests PayPal accepts, which
+    // is the divergence this gate exists to prevent, pointing the wrong way.
+    // The bounds and the numeric pattern go with the type: without a `type`
+    // the walker never reaches them, and a keyword that cannot fire is
+    // exactly the dead rule the pattern guard below refuses to ship.
+    // lib/emulator/handlers/invoicing.ts owns all three, as it did before.
+    handlerOwned: [
+      ["qr_config", "width"],
+      ["qr_config", "height"],
+      ["item", "quantity"],
+    ],
+    operations: [
+      ["post", "/v2/invoicing/generate-next-invoice-number"],
+      ["post", "/v2/invoicing/invoices"],
+      ["get", "/v2/invoicing/invoices"],
+      ["get", "/v2/invoicing/invoices/{invoice_id}"],
+      ["put", "/v2/invoicing/invoices/{invoice_id}"],
+      ["post", "/v2/invoicing/invoices/{invoice_id}/send"],
+      ["post", "/v2/invoicing/invoices/{invoice_id}/cancel"],
+      ["post", "/v2/invoicing/invoices/{invoice_id}/payments"],
+      ["post", "/v2/invoicing/invoices/{invoice_id}/generate-qr-code"],
+    ],
+  },
+  {
+    file: "payments_payouts_batch_v1.json",
+    out: "payments_payouts_batch_v1",
+    // NOT gated — `invalidRequest: null`, for the reason Customer Disputes
+    // v1 is not gated, and the reason is a measurement rather than a reading.
+    //
+    // Its two 400 responses reference the generic `error` schema rather than
+    // its `error_400` component, exactly as Disputes v1's fourteen do. An
+    // earlier revision of this slice gated it anyway, on the grounds that
+    // both 400s are DESCRIBED "Request is not well-formed, syntactically
+    // incorrect, or violates schema." — the `error_400` text — and that
+    // handlers/payouts.ts already answered that pair. Both halves were
+    // wrong: a 400's description is boilerplate prose and binds nothing, and
+    // the handler's envelope had never been measured either, so the
+    // corroboration was the same assumption twice.
+    //
+    // Sandbox, `api-m.sandbox.paypal.com`, PR #259's credentialed run:
+    //
+    //   POST /v1/payments/payouts  {"sender_batch_header":{…},"items":[]}
+    //   → 400 {"name":"VALIDATION_ERROR",
+    //          "message":"Invalid request - see details",
+    //          "information_link":"…/payments.payouts-batch/#errors",
+    //          "details":[{"field":"items","location":"body",
+    //                      "issue":"size must be between 1 and 15000"}]}
+    //
+    // `{}` answers the same envelope with `sender_batch_header` "may not be
+    // null", and a blank receiver with `items[0].receiver` "Receiver is
+    // invalid or does not match with type". The issue strings are PROSE, not
+    // the `details[].issue` vocabulary the gate emits, and the field paths
+    // are `items[0].receiver` rather than `/items/0/receiver`. Gating this
+    // slice would put `INVALID_REQUEST` on an API that answers
+    // `VALIDATION_ERROR`, which is precisely the mistake the Disputes note
+    // exists to prevent. The slice is vendored for the record and for the
+    // day PayPal wires `error_400` into these responses.
+    //
+    // handlers/payouts.ts still answers `INVALID_REQUEST`, which the same
+    // run shows is also wrong. Moving it is a change to a family's whole
+    // refusal envelope and is tracked separately, not smuggled in here.
+    gate: false,
+    operations: [
+      ["post", "/v1/payments/payouts"],
+      ["get", "/v1/payments/payouts/{id}"],
+      ["get", "/v1/payments/payouts-item/{payout_item_id}"],
+      ["post", "/v1/payments/payouts-item/{payout_item_id}/cancel"],
+    ],
+  },
 ];
 
 /**
@@ -372,6 +464,39 @@ function closure(doc, needed) {
   );
 }
 
+/** Every `pattern` string anywhere inside a pruned schema. */
+function walkPatterns(node, visit) {
+  if (Array.isArray(node)) {
+    for (const item of node) walkPatterns(item, visit);
+    return;
+  }
+  if (node === null || typeof node !== "object") return;
+  if (typeof node.pattern === "string") visit(node.pattern);
+  for (const value of Object.values(node)) walkPatterns(value, visit);
+}
+
+/**
+ * The schema a component declares for one property, wherever it declares it.
+ *
+ * `properties` first, then the `allOf` branches — PayPal composes a request
+ * type out of a shared type plus the fields only that request has
+ * (`order_tracker_request` is `shipment_tracker` plus `capture_id`), and a
+ * lookup that only read the top level would silently find nothing there.
+ * `$ref` is not followed: a rule relaxed for one request must not be relaxed
+ * for every other request that shares the referenced type.
+ */
+function declaredProperty(schema, property) {
+  if (schema === null || typeof schema !== "object") return undefined;
+  const direct = schema.properties?.[property];
+  if (direct !== undefined) return direct;
+  for (const branch of schema.allOf ?? []) {
+    if (branch.$ref !== undefined) continue;
+    const found = declaredProperty(branch, property);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /** The operation's query + path parameters, pruned. Headers are not ours. */
 function parametersOf(doc, pathItem, operation, needed) {
   const declared = [
@@ -467,7 +592,7 @@ function sliceOf(doc, slice) {
 
   const schemas = closure(doc, needed);
   for (const [schemaName, property] of slice.relaxIds ?? []) {
-    const target = schemas[schemaName]?.properties?.[property];
+    const target = declaredProperty(schemas[schemaName], property);
     const relaxable =
       target?.minLength !== undefined ||
       target?.maxLength !== undefined ||
@@ -480,6 +605,48 @@ function sliceOf(doc, slice) {
     delete target.minLength;
     delete target.maxLength;
     delete target.pattern;
+  }
+
+  // A property whose whole rule set is the handler's, because the document
+  // is stricter than the API it describes. Every validation keyword goes,
+  // not a chosen one: the walker switches on `type`, so a property left
+  // without one carries its `minimum`, `pattern` and friends as rules that
+  // can never fire — and a rule that looks enforced and is not is the defect
+  // the pattern guard below exists to prevent.
+  for (const [schemaName, property] of slice.handlerOwned ?? []) {
+    const target = declaredProperty(schemas[schemaName], property);
+    if (target === undefined || Object.keys(target).length === 0) {
+      throw new Error(
+        `${slice.file}: ${schemaName}.${property} has no rules to hand over`,
+      );
+    }
+    for (const keyword of Object.keys(target)) delete target[keyword];
+  }
+
+  // Every pattern that survives has to be one
+  // lib/emulator/openapi/schema.ts can run, because `compilePattern` answers
+  // null for one it cannot and a rule that is silently not enforced is worse
+  // than no rule at all. The one translation that module makes is made here
+  // too: PayPal writes `qr_config.action` as `(?i)^(pay|details)$`, and a
+  // leading PCRE `(?i)` is the `i` flag, so the pattern ships and is
+  // enforced rather than being dropped. Anything else JavaScript cannot
+  // compile fails the refresh instead of going quietly dead.
+  for (const [schemaName, schema] of Object.entries(schemas)) {
+    walkPatterns(schema, (pattern) => {
+      const inline = /^\(\?i\)/.test(pattern);
+      try {
+        new RegExp(inline ? pattern.slice(4) : pattern, inline ? "i" : "");
+      } catch (error) {
+        throw new Error(
+          `${slice.file}: ${schemaName} carries a pattern JavaScript cannot ` +
+            `compile — ${pattern} (${error.message}). Either teach ` +
+            `compilePattern in lib/emulator/openapi/schema.ts to translate ` +
+            `it, or hand the property to its handler with handlerOwned and ` +
+            `say why — the emulator must not look like it enforces a rule ` +
+            `it ignores.`,
+        );
+      }
+    });
   }
 
   return {
@@ -546,17 +713,43 @@ written by hand.
 - **Headers.** \`PayPal-Request-Id\`, \`Prefer\`, \`Authorization\` and
   friends are handled by the emulator's HTTP layer and its auth gate, not by
   schema validation.
-- **Customer Disputes v1, wholesale.** Its slice carries
-  \`invalidRequest: null\`. Every 400 response in that document returns the
-  generic \`error\` schema, whose \`name\` is free text, described as "The
-  request failed due to a validation error" — not the \`error_400\` component
-  the other five pin \`INVALID_REQUEST\` with. PayPal answers dispute
-  validation with \`VALIDATION_ERROR\`, which
-  \`lib/emulator/handlers/disputes.ts\` returns, so the pre-dispatch gate
-  leaves dispute requests to their handlers rather than putting the wrong
-  envelope name on a real API. \`POST /v1/customer/disputes/{id}/accept-claim\`
-  has no body schema here for a second reason: PayPal publishes only
-  \`multipart/form-data\` for it.
+- **Customer Disputes v1 and Payouts v1, wholesale.** Both slices carry
+  \`invalidRequest: null\`. Every 400 response in either document returns the
+  generic \`error\` schema, whose \`name\` is free text — not the
+  \`error_400\` component the other eight pin \`INVALID_REQUEST\` with — and
+  sandbox confirms neither answers \`INVALID_REQUEST\`:
+
+  | Family | Sandbox 400 | Measured |
+  | ------ | ----------- | -------- |
+  | Disputes v1 | \`VALIDATION_ERROR\` | issue #218 |
+  | Payouts v1 | \`VALIDATION_ERROR\`, "Invalid request - see details", prose \`details[].issue\` ("size must be between 1 and 15000") and \`items[0].receiver\` field paths | PR #259 |
+
+  Gating either would put the wrong envelope name on a real API, so their
+  requests stay with their handlers and the slices are here for the record,
+  and for the day PayPal wires \`error_400\` into those responses. Payouts v1
+  was briefly gated on the strength of its 400 responses' *description*
+  matching \`error_400\`'s; a description is boilerplate prose and binds
+  nothing, and the credentialed run above is what settled it.
+  \`POST /v1/customer/disputes/{id}/accept-claim\` has no body schema here
+  for a second reason: PayPal publishes only \`multipart/form-data\` for it.
+- **\`order_tracker_request.capture_id\`'s width and prefix.** It keeps
+  \`required\` and \`type\` and loses \`minLength: 1\`, \`maxLength: 50\` and
+  \`^[a-zA-Z0-9]*$\`, for the reason parameter patterns go: the emulator's
+  own capture ids are \`CAP-8F3K2P\`, and a document that refuses the id the
+  emulator just minted would make tracking unreachable. Sandbox does enforce
+  it — \`capture_id: "CAP-STUDIO-1"\` is \`INVALID_REQUEST /capture_id
+  INVALID_PARAMETER_SYNTAX\` there (PR #259) — so this is a deliberate
+  divergence in favour of Studio's readable ids, not an oversight. Presence
+  and blank values stay with \`lib/emulator/handlers/tracking.ts\`.
+- **\`qr_config.width\`, \`qr_config.height\` and \`item.quantity\`, every
+  keyword.** The document is stricter here than the API it describes.
+  Sandbox answers \`200\` to \`width: "200"\` and to \`width: 200.5\`, and
+  \`201\` to \`quantity: 2\` — storing it as \`"2"\` — where
+  \`type: integer\` and \`type: string\` would all be refusals (PR #259,
+  credentialed). The bounds and the numeric pattern go with the type,
+  because the walker switches on \`type\` and a keyword it cannot reach is a
+  rule that only looks enforced.
+  \`lib/emulator/handlers/invoicing.ts\` owns all three.
 - **\`format\`, \`default\`, \`readOnly\`, \`deprecated\`, \`uniqueItems\`.**
   PayPal's \`format\` values are internal type names
   (\`ppaas_common_currency_code_v2\`), not JSON-Schema formats, and carry no
@@ -575,6 +768,25 @@ written by hand.
 const check = process.argv.includes("--check");
 mkdirSync(OUT_DIR, { recursive: true });
 
+/**
+ * The file as `npm run format` would write it.
+ *
+ * `--check` compares bytes and `npm run format:check` covers this directory,
+ * so the script has to write what prettier writes or one of the two is
+ * permanently red. It used to be `--check`: it compared its own
+ * `JSON.stringify` against the prettier-formatted files that were committed,
+ * and reported drift on five slices and the README in a clean tree (#227).
+ * Formatting here rather than teaching `--check` to ignore whitespace is
+ * deliberate — a drift check that stops comparing bytes is the defect this
+ * repo keeps paying for.
+ */
+async function formatted(text, target) {
+  return await format(text, {
+    ...(await resolveConfig(target)),
+    filepath: target,
+  });
+}
+
 const rows = [];
 let drifted = false;
 
@@ -582,8 +794,11 @@ for (const slice of SLICES) {
   const text = await download(slice.file);
   const doc = JSON.parse(text);
   const sha = createHash("sha256").update(text).digest("hex");
-  const vendored = `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`;
   const target = join(OUT_DIR, `${slice.out}.json`);
+  const vendored = await formatted(
+    `${JSON.stringify(sliceOf(doc, slice), null, 2)}\n`,
+    target,
+  );
 
   if (check) {
     const current = existsSync(target) ? readFileSync(target, "utf8") : "";
@@ -603,8 +818,8 @@ for (const slice of SLICES) {
   );
 }
 
-const readme = README(rows.join("\n"));
 const readmeTarget = join(OUT_DIR, "README.md");
+const readme = await formatted(README(rows.join("\n")), readmeTarget);
 if (check) {
   const current = existsSync(readmeTarget)
     ? readFileSync(readmeTarget, "utf8")

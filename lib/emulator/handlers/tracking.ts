@@ -40,12 +40,29 @@ import type { OrderTracker } from "@/types";
 import { nowIso } from "@/lib/now";
 
 /**
- * `tracking_number` may be any string PayPal's carriers accept; `carrier` is
- * a long enum, and OTHER is the documented escape hatch that requires
- * `carrier_name_other`. The emulator checks what PayPal marks required and
- * that pair rule, not the carrier list — refusing a real carrier code
- * because the emulator's copy of a 400-entry enum is stale would be worse
- * than accepting one it has not heard of.
+ * What is left of this endpoint's 400s once the vendored slice runs first.
+ *
+ * `order_tracker_request` requires `capture_id`, `tracking_number` and
+ * `carrier`, and the gate answers all three when they are absent — so what
+ * survives here is only what the DOCUMENT is looser about than PayPal:
+ *
+ *   • `capture_id` — the slice drops its `minLength`/`maxLength`/`pattern`,
+ *     because `^[a-zA-Z0-9]*$` refuses `CAP-8F3K2P`, the id the emulator
+ *     itself mints (scripts/vendor-openapi.mjs says so at greater length).
+ *     Nothing is left to catch a blank one, so this rule does.
+ *   • `tracking_number` — the document's pattern is the catch-all
+ *     `^[\S\s]*$` and its `minLength: 1` counts spaces, so `"   "` is a
+ *     tracking number as far as the schema is concerned. It is not one.
+ *   • `carrier_name_other` — required only when `carrier` is OTHER, which is
+ *     a pair rule the document states in prose and expresses nowhere.
+ *
+ * `carrier` itself is gone from this list: the vendored slice carries
+ * PayPal's own 1,413-value enum, which refuses an unknown carrier — and a
+ * blank one — with INVALID_PARAMETER_VALUE. This comment used to argue that
+ * a stale copy of that enum would be worse than no check; that argument was
+ * about a copy someone typed. The enum here is the document at the pinned
+ * `SPEC_COMMIT`, refreshed by re-running the vendor script, which is the
+ * same freshness every other rule in every slice has.
  * https://developer.paypal.com/docs/api/orders/v2/#definition-shipment_tracker
  */
 function trackerRequestErrors(body: Json) {
@@ -56,7 +73,6 @@ function trackerRequestErrors(body: Json) {
       body.tracking_number,
       "The tracking number for the shipment.",
     ),
-    required("/carrier", body.carrier, "The carrier for the shipment."),
     ...(body.carrier === "OTHER"
       ? [
           required(

@@ -86,7 +86,8 @@ curl -s -X POST $BASE/v2/invoicing/invoices/$INVOICE/send \
   -H "Authorization: Bearer $TOKEN"
 curl -s -X POST $BASE/v2/invoicing/invoices/$INVOICE/payments \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{ "method": "BANK_TRANSFER", "amount": { "value": "200.00" } }'
+  -d '{ "method": "BANK_TRANSFER",
+        "amount": { "currency_code": "USD", "value": "200.00" } }'
 ```
 
 After the deposit the invoice reads `PARTIALLY_PAID` with a `due_amount` of

@@ -29,7 +29,6 @@ import {
   AMOUNT_VALUE,
   currencyCode,
   moneyValue,
-  oneOf,
   required,
   requiredList,
   SHAPE_NAMED_ISSUES,
@@ -49,7 +48,7 @@ import {
 } from "@/lib/emulator/wire";
 import { qrPng } from "@/lib/qr";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Invoice, InvoiceItem } from "@/types";
+import type { Invoice, InvoiceItem, InvoicePayment } from "@/types";
 import { nowIso } from "@/lib/now";
 
 /**
@@ -99,7 +98,29 @@ function invoiceResource(invoice: Invoice) {
 
 // ─── Validation ──────────────────────────────────────────────────────────────
 
-/** The rules PayPal applies to one `items[]` entry. */
+/**
+ * The rules on one `items[]` entry that stay with the handler. `item`
+ * requires `name`, `quantity` and `unit_amount`, so ABSENCE is the vendored
+ * slice's; each rule below is a value the document lets through:
+ *
+ *   • `name` — `pattern: ^[\S\s]*$` with `minLength: 0`, so `""` and `"   "`
+ *     are both names to the schema, and nothing in the slice refuses them.
+ *     **Sandbox does not refuse them either**: it answers 201 to a blank
+ *     item name and stores it as `" "` (PR #259, credentialed). This rule is
+ *     therefore a Studio divergence and not fidelity — kept because
+ *     removing it is a behaviour change on a rule that predates #227 and
+ *     belongs with a decision about what an offline invoice line should be,
+ *     recorded here rather than argued from the document.
+ *   • `quantity` — the document types it a STRING matching
+ *     `\d+(.\d{1,5})?$`, and sandbox does not: `quantity: 2` is a 201 there,
+ *     stored as `"2"`. The slice hands the whole property over
+ *     (`handlerOwned` in scripts/vendor-openapi.mjs) so the emulator does
+ *     not refuse a request PayPal takes, which leaves the blank to this
+ *     rule — sandbox refuses `""` and `"   "`, with prose issues on the
+ *     numeric bounds rather than a name in our vocabulary.
+ *   • `unit_amount.value` — the schema's money pattern takes `-5` and
+ *     `12.345`; PayPal takes neither (see lib/emulator/openapi's header).
+ */
 function itemDetails(
   raw: unknown,
   index: number,
@@ -128,6 +149,20 @@ function itemDetails(
  * The whole create/update contract in one place: both endpoints take the same
  * invoice body, so a PUT that would be refused by production is refused here
  * for the same reasons.
+ *
+ * Every rule below outlives the vendored slice, because the document asks
+ * for almost nothing: `invoice` requires exactly one field — `detail` — and
+ * `detail` requires exactly one, `currency_code`; `item_list` and
+ * `recipient_info_list` are both `minItems: 0`, and `recipient_info`
+ * requires nothing at all.
+ *
+ * These four are STUDIO's rules, not PayPal's, and this comment used to say
+ * otherwise. Measured (PR #259, credentialed): sandbox answers 201 to an
+ * invoice with no items and no recipients, and 201 to
+ * `detail.currency_code: "usd"`. They predate #227 and are left standing —
+ * an offline invoice with nothing on it and nobody to bill teaches nothing —
+ * but the reason is Studio's usefulness, and a request they refuse is one
+ * sandbox would take.
  */
 function invoiceBodyDetails(body: Json): Array<ValidationDetail | null> {
   const detail = asObject(body.detail);
@@ -438,17 +473,6 @@ export async function handleCancelInvoice(
   return { status: 204, body: null };
 }
 
-/** PayPal's payment_method enum, for the record-payment body. */
-const PAYMENT_METHODS = [
-  "PAYPAL",
-  "BANK_TRANSFER",
-  "CASH",
-  "CHECK",
-  "WIRE_TRANSFER",
-] as const;
-
-const PAYMENT_TYPES = ["PAYPAL", "EXTERNAL"] as const;
-
 /**
  * Record a payment against a sent invoice. 200 with `{ payment_id }` — the
  * reference PayPal answers with, NOT the invoice — and
@@ -460,6 +484,14 @@ const PAYMENT_TYPES = ["PAYPAL", "EXTERNAL"] as const;
  * over the balance is refused rather than clamped: PayPal documents that it
  * "cannot exceed the amount due", and silently accepting it would let an
  * integration over-collect offline and then fail against sandbox.
+ *
+ * `method` and `type` are not checked here any more. `payment_detail`
+ * requires `method` and both fields are `$ref`s to enums the vendored slice
+ * carries, so the gate answers a missing one MISSING_REQUIRED_PARAMETER and
+ * every present value outside the enum — `""` and `"   "` included —
+ * INVALID_PARAMETER_VALUE. That is a value refusal where these rules gave a
+ * missing-field one for a blank, and it is the enum PayPal publishes rather
+ * than the five-of-eight subset this file used to carry.
  */
 export async function handleRecordInvoicePayment(
   id: string,
@@ -470,23 +502,6 @@ export async function handleRecordInvoicePayment(
 
   const requested = asObject(body.amount).value;
   const invalid = validate([
-    required(
-      "/method",
-      body.method,
-      "The payment method the invoicer received the money through is required.",
-    ),
-    oneOf(
-      "/method",
-      body.method,
-      PAYMENT_METHODS,
-      `The method must be one of ${PAYMENT_METHODS.join(", ")}.`,
-    ),
-    oneOf(
-      "/type",
-      body.type,
-      PAYMENT_TYPES,
-      "The type must be PAYPAL or EXTERNAL.",
-    ),
     // An omitted amount marks the whole balance paid, so this field is
     // OPTIONAL here and the domain rule — which reports an absent value as
     // MISSING_REQUIRED_PARAMETER — only speaks when one was sent.
@@ -534,7 +549,7 @@ export async function handleRecordInvoicePayment(
   const paid = await recordInvoicePayment(invoice, {
     id: paymentId,
     type,
-    method: body.method as (typeof PAYMENT_METHODS)[number],
+    method: body.method as InvoicePayment["method"],
     amount,
     date:
       typeof body.payment_date === "string" && body.payment_date.trim()
@@ -559,9 +574,6 @@ const QR_MAX_PIXELS = 500;
  * https://developer.paypal.com/docs/api/invoicing/v2/#definition-qr_config
  */
 const QR_DEFAULT_PIXELS = 500;
-
-/** The two URL types PayPal will encode, lower-cased as its pattern is. */
-const QR_ACTIONS = ["pay", "details"] as const;
 
 /**
  * Generate the invoice's QR code: `200` with real `image/png` bytes, exactly
@@ -588,6 +600,29 @@ export async function handleGenerateInvoiceQrCode(
   const invoice = await getInvoiceById(id);
   if (!invoice) return notFound(`Invoice ${id} not found`);
 
+  // `width` and `height` are this function's, not the slice's. The document
+  // types both `integer` with `minimum: 150, maximum: 500`, and the measured
+  // claim is NOT "sandbox accepts the string form" — it is that **sandbox
+  // does not enforce an integer constraint here at all**: `width: "200"` is
+  // 200 there and so is `width: 200.5` (PR #259, credentialed). A narrower
+  // reading would justify re-adding a numeric type check, and it would be
+  // wrong. So `handlerOwned` empties both properties in the vendored slice
+  // and these rules stand exactly as they did before #227.
+  //
+  // Studio is stricter than sandbox on the fraction, deliberately: a
+  // half-pixel image is a mistake worth naming offline. And it answers
+  // INVALID_PARAMETER_VALUE where sandbox answers
+  // `/width INVALID_INTEGER_MIN_VALUE` — a name absent from
+  // `ValidationIssue` in lib/emulator/validate.ts, so it is a gap in the
+  // vocabulary and not merely a different bound. Adding it renames a refusal
+  // and is not this PR's.
+  //
+  // `action` is the opposite way round: its `(?i)^(pay|details)$` now ships
+  // and is enforced by the gate, which refuses `""`, `"   "` and `"bogus"`
+  // with `/action INVALID_PARAMETER_SYNTAX` — what sandbox answers for all
+  // three. The `oneOf` that used to be here answered
+  // INVALID_PARAMETER_VALUE and, because it skips blanks by design, let a
+  // blank action through to a rendered PNG.
   const inRange = (value: unknown) => {
     if (value === undefined || value === null) return true;
     const pixels = Number(value);
@@ -618,12 +653,6 @@ export async function handleGenerateInvoiceQrCode(
           issue: "INVALID_PARAMETER_VALUE",
           description: `The height must be an integer from ${QR_MIN_PIXELS} to ${QR_MAX_PIXELS}.`,
         },
-    oneOf(
-      "/action",
-      action,
-      [...QR_ACTIONS],
-      "The action must be pay or details.",
-    ),
   ]);
   if (invalid) return invalid;
 

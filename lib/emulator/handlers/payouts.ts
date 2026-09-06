@@ -158,6 +158,28 @@ export function payoutItemResource(item: PayoutItem) {
 
 // ─── Validation ──────────────────────────────────────────────────────────────
 
+/**
+ * The rules on one `items[]` entry. All of them are this handler's: the
+ * Payouts v1 slice is vendored but not gated, so no schema runs before
+ * dispatch on this family (see `handleCreatePayout`).
+ *
+ * Sandbox refuses each of these too, in its own vocabulary — a blank
+ * receiver is `VALIDATION_ERROR` with `items[0].receiver` / "Receiver is
+ * invalid or does not match with type", and a bogus `recipient_type` earns
+ * the same envelope (PR #259, credentialed). What this emulator answers is
+ * `INVALID_REQUEST` with `details[].issue` names, which the same run shows
+ * is the wrong envelope for this family; correcting it renames every
+ * refusal Payouts v1 makes and is tracked separately.
+ *
+ *   • `receiver` — `minLength: 0` and `pattern: ^.*$` in the document, so a
+ *     blank receiver and a receiver of three spaces both satisfy it.
+ *   • `amount.value` / `amount.currency` — `currency` types both as bare
+ *     strings with no pattern and no length at all, so `usd`, `-5` and
+ *     `12.345` all pass it. Sandbox refuses `usd`.
+ *   • `recipient_type` — the document types it a string of at most 13
+ *     characters and publishes NO enum for it here, so the three values
+ *     PayPal names in prose are ours to check.
+ */
 function payoutItemDetails(
   raw: unknown,
   index: number,
@@ -252,6 +274,13 @@ export async function handleCreatePayout(
   const header = asObject(body.sender_batch_header);
   const items = Array.isArray(body.items) ? body.items : [];
   const invalid = validate([
+    // Every rule on this endpoint is the handler's, because the Payouts v1
+    // slice is vendored `gate: false` — sandbox answers a payout schema
+    // violation `VALIDATION_ERROR`, not `INVALID_REQUEST`, so gating it
+    // would put the wrong envelope name on a real API (the slice's own
+    // comment in scripts/vendor-openapi.mjs quotes the run). An earlier
+    // revision of #227 gated it and deleted the `/items` rule below on the
+    // strength of the document's `minItems: 1`; both are reverted.
     required(
       "/sender_batch_header/sender_batch_id",
       header.sender_batch_id,

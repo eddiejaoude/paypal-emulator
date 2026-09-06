@@ -110,10 +110,14 @@ describe("POST /v1/payments/payouts", () => {
   });
 
   it("refuses an under-specified batch with one detail per problem", async () => {
+    // Every refusal on this endpoint is the handler's: the Payouts v1 slice
+    // is vendored `gate: false` (#227), because sandbox answers a payout
+    // schema violation VALIDATION_ERROR rather than INVALID_REQUEST.
     const invalid = await call("POST", ["v1", "payments", "payouts"], {
       items: [{ amount: { currency: "usd" } }],
     });
     expect(invalid.status).toBe(400);
+    expect(body(invalid).name).toBe("INVALID_REQUEST");
     const fields = (body(invalid).details as Array<{ field: string }>).map(
       (d) => d.field,
     );
@@ -121,6 +125,67 @@ describe("POST /v1/payments/payouts", () => {
     expect(fields).toContain("/items/0/receiver");
     expect(fields).toContain("/items/0/amount/value");
     expect(fields).toContain("/items/0/amount/currency");
+
+    // An empty list is a missing one here, because `requiredList` is what
+    // answers it. The vendored `minItems: 1` would have called it
+    // INVALID_ARRAY_MIN_ITEMS; the slice is not gated, so it says nothing,
+    // and this family's names are not PayPal's either way.
+    const noItems = await call("POST", ["v1", "payments", "payouts"], {
+      sender_batch_header: { sender_batch_id: "spec-empty-items" },
+      items: [],
+    });
+    expect(noItems.status).toBe(400);
+    expect(
+      (body(noItems).details as Array<{ field: string; issue: string }>).map(
+        (d) => [d.field, d.issue],
+      ),
+    ).toEqual([["/items", "MISSING_REQUIRED_PARAMETER"]]);
+  });
+
+  it("refuses a blank sender_batch_id and a blank receiver", async () => {
+    // Both blanks, both refused, and neither by a schema: `sender_batch_id`
+    // is optional inside a required header with `minLength: 0` and
+    // `pattern: ^.*$`, and `receiver` is the same — so if this family were
+    // ever gated and these rules deleted, `""` and `"   "` would both pass
+    // (PR #224's trap). Sandbox refuses both too, in its own envelope.
+    for (const blank of ["", "   "]) {
+      const refused = await call("POST", ["v1", "payments", "payouts"], {
+        sender_batch_header: { sender_batch_id: blank },
+        items: [
+          {
+            receiver: blank,
+            recipient_type: "POST",
+            amount: { currency: "usd", value: "-5" },
+          },
+        ],
+      });
+      expect(refused.status, JSON.stringify(blank)).toBe(400);
+      expect(
+        (body(refused).details as Array<{ field: string; issue: string }>).map(
+          (d) => [d.field, d.issue],
+        ),
+        JSON.stringify(blank),
+      ).toEqual([
+        ["/sender_batch_header/sender_batch_id", "MISSING_REQUIRED_PARAMETER"],
+        ["/items/0/receiver", "MISSING_REQUIRED_PARAMETER"],
+        ["/items/0/amount/value", "INVALID_PARAMETER_SYNTAX"],
+        ["/items/0/amount/currency", "INVALID_PARAMETER_SYNTAX"],
+        ["/items/0/recipient_type", "INVALID_PARAMETER_VALUE"],
+      ]);
+    }
+
+    // The control: the same batch with real values is created.
+    const ok = await call("POST", ["v1", "payments", "payouts"], {
+      sender_batch_header: { sender_batch_id: "spec-blank-control" },
+      items: [
+        {
+          receiver: "payee@example.com",
+          recipient_type: "EMAIL",
+          amount: { currency: "USD", value: "5.00" },
+        },
+      ],
+    });
+    expect(ok.status).toBe(201);
   });
 
   it("refuses a duplicate sender_batch_id and links to the original", async () => {

@@ -87,7 +87,12 @@ test.describe("Invoicing API", () => {
       `${MOCK}/v2/invoicing/invoices/${invoice.id}/payments`,
       {
         headers: await authed(request),
-        data: { method: "BANK_TRANSFER", amount: { value: "200.00" } },
+        data: {
+          method: "BANK_TRANSFER",
+          // `money` requires both fields; the vendored Invoicing v2 slice
+          // refuses an amount with only a value (#227).
+          amount: { currency_code: "USD", value: "200.00" },
+        },
       },
     );
     expect(deposit.status()).toBe(200);
