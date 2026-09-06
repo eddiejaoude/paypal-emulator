@@ -41,9 +41,11 @@
  * Not every git-using test needs this. `tests/unit/check-docs.test.ts` builds
  * throwaway "repositories" that are plain directories — it never invokes git
  * (nor does scripts/check-docs.mjs), so it was never exposed.
- * `tests/unit/docs-references.test.ts` does run `git ls-files`, read-only and
- * with an inherited environment: it cannot write, but under `pre-commit` it
- * reads the index git points it at rather than the one it means to (#233).
+ * `tests/unit/docs-references.test.ts` does run `git ls-files`, read-only, and
+ * now does it on `gitSandboxEnv()` (#233): it never could write, but on the
+ * inherited environment it read the index git pointed it at rather than the
+ * one it meant to — under `pre-commit` a partial index, and under either hook
+ * in a linked worktree whatever `GIT_DIR` names.
  * Anything that CREATES a repository, or runs a git command that writes,
  * belongs on this helper.
  */

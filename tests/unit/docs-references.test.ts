@@ -10,6 +10,7 @@ import {
 } from "@/lib/command-actions";
 import { navItems, navItemForShortcut } from "@/components/layout/nav-items";
 import { GLOBAL_SHORTCUTS, ROW_SHORTCUTS } from "@/lib/use-key-sequence";
+import { gitSandboxEnv } from "../support/git-sandbox";
 
 /**
  * The drift guards `check:docs` cannot express (#145, #177).
@@ -33,12 +34,58 @@ import { GLOBAL_SHORTCUTS, ROW_SHORTCUTS } from "@/lib/use-key-sequence";
 
 const ROOT = resolve(__dirname, "../..");
 
-/** Everything git tracks, which is the only definition of "exists" here. */
+/**
+ * Everything git tracks, which is the only definition of "exists" here.
+ *
+ * Under `gitSandboxEnv()`, not the inherited environment: `GIT_INDEX_FILE`
+ * decides which index `ls-files` enumerates, and both hooks run
+ * `npm run test:unit`. Under `pre-commit` → `lint-staged` the exported index
+ * holds only the staged subset, so every guard below would audit a population
+ * nobody intended — #233 recorded `CONTRIBUTING.md @/lib/forward missing` and
+ * `no docs pages found`, neither true of the tree. `GIT_DIR` redirects it just
+ * as completely (measured: with `GIT_DIR` at another repository, `ls-files`
+ * run from this worktree answers with that repository's index), and a linked
+ * worktree's hooks export it. The scrub is by PREFIX rather than by name
+ * because the `GIT_CONFIG_*` family can set any config at all; measured, none
+ * of `core.bare`, `core.worktree` changes THIS call's answer, but a denylist
+ * that has to keep growing is the wrong shape for a guard.
+ *
+ * The leak is WORKTREE-CONDITIONAL. Reproducing it needs a LINKED worktree; a
+ * green attempt in the main checkout means the environment was never there,
+ * not that the hole is closed. Measured on git 2.55:
+ *
+ *   plain checkout, pre-commit  -> GIT_INDEX_FILE=.git/index (RELATIVE), no GIT_DIR
+ *   plain checkout, pre-push    -> neither
+ *   linked worktree, pre-commit -> GIT_DIR=<main>/.git/worktrees/<name>, and an
+ *                                  ABSOLUTE GIT_INDEX_FILE in it
+ *   linked worktree, pre-push   -> GIT_DIR=<main>/.git/worktrees/<name>
+ *
+ * And it arrives silently: git reads a `GIT_INDEX_FILE` that is missing, empty
+ * or blank as an EMPTY index and still exits 0.
+ */
 const TRACKED_FILES = new Set(
-  execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
+  execFileSync("git", ["ls-files"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: gitSandboxEnv(),
+  })
     .split("\n")
     .filter(Boolean),
 );
+
+/**
+ * The population has to contain this file, because this file is tracked. A
+ * population without it is not this repository's index, and saying so here is
+ * worth more than the three unrelated assertion failures #233 produced —
+ * loud and wrong trains people to disregard the guard.
+ */
+const SELF = "tests/unit/docs-references.test.ts";
+if (!TRACKED_FILES.has(SELF))
+  throw new Error(
+    `git ls-files returned ${TRACKED_FILES.size} entries and none of them is ` +
+      `${SELF}, so the index read is not this repository's. Something is ` +
+      `redirecting git — check for an inherited GIT_INDEX_FILE or GIT_DIR (#233).`,
+  );
 
 /** Repo docs plus every in-app docs page. */
 const DOC_FILES = [
