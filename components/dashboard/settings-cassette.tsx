@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { CASSETTE_MODES, type CassetteMode } from "@/lib/cassette";
 import type { CassetteSummary } from "@/lib/cassette-store";
+import { InlineError } from "@/components/ui/inline-error";
 
 /**
  * Cassette record / replay, on the Settings page.
@@ -148,11 +149,7 @@ export function CassetteSettings({
             switching to Off closes it.
           </p>
         )}
-        {error && (
-          <p className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400">
-            {error}
-          </p>
-        )}
+        {error && <InlineError>{error}</InlineError>}
       </fieldset>
 
       {/* Strict replay */}

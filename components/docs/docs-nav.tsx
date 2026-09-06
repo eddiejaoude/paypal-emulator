@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { IconChevron } from "@/components/ui/icons";
+import { SectionLabel } from "@/components/ui/section-label";
 
 const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
   {
@@ -53,9 +54,9 @@ export function DocsNav() {
     <nav aria-label="Documentation" className="flex-1 overflow-y-auto p-4">
       {SECTIONS.map((section) => (
         <div key={section.title} className="mb-5">
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+          <SectionLabel as="p" className="mb-1.5 text-[11px]">
             {section.title}
-          </p>
+          </SectionLabel>
           <ul className="space-y-0.5">
             {section.items.map(([href, label]) => (
               <li key={href}>

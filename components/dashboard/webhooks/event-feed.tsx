@@ -14,6 +14,7 @@ import { EmptyRow } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
 import { isSyntheticEvent } from "@/components/dashboard/webhooks/verification";
+import { SectionLabel } from "@/components/ui/section-label";
 
 export function EventFeed({
   events,
@@ -47,9 +48,7 @@ export function EventFeed({
   return (
     <section>
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Event Feed
-        </h2>
+        <SectionLabel>Event Feed</SectionLabel>
         <span
           className="text-xs text-zinc-400"
           title={

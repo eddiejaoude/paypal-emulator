@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { updateSyncDays, loadMockData } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
 import { useTimeout } from "@/lib/use-timeout";
+import { InlineError } from "@/components/ui/inline-error";
 
 interface Props {
   currentDays: number;
@@ -171,9 +172,7 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
           </div>
         )}
         {mockError && (
-          <p className="mt-2 rounded border border-red-800 bg-red-950/50 px-3 py-1.5 text-xs text-red-400">
-            Loading sample data failed: {mockError}
-          </p>
+          <InlineError>Loading sample data failed: {mockError}</InlineError>
         )}
       </div>
     </div>

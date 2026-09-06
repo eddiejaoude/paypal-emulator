@@ -17,6 +17,7 @@ import {
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 import type { StudioMode } from "@/lib/env";
+import { Card } from "@/components/ui/card";
 
 interface Props {
   mode: StudioMode;
@@ -136,7 +137,7 @@ export function ConnectWizard({
   return (
     <div className="flex flex-col gap-6">
       {/* Status row */}
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+      <Card className="flex flex-wrap items-center gap-3">
         {modePill}
         <p className="text-xs text-zinc-400">
           {mode === "offline" ? (
@@ -154,7 +155,7 @@ export function ConnectWizard({
             </>
           )}
         </p>
-      </div>
+      </Card>
 
       {/* Step tabs */}
       <div

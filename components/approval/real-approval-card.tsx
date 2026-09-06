@@ -6,6 +6,7 @@ import {
 } from "@/lib/approval-sync";
 import type { ApprovalReturn } from "@/lib/approval-return";
 import type { Order, Subscriber } from "@/types";
+import { SectionLabel } from "@/components/ui/section-label";
 
 /**
  * The buyer-approval card for a REAL PayPal return (sandbox/live). A buyer who
@@ -98,9 +99,9 @@ function CancelledPanel({
 function SubscriptionApproved({ sub }: { sub: Subscriber }) {
   return (
     <>
-      <p className="text-xs uppercase tracking-widest text-zinc-400">
+      <SectionLabel as="p" className="font-normal">
         Subscription approved at PayPal
-      </p>
+      </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
         {fmtCurrency(sub.amount, sub.currency)}
         <span className="text-base text-zinc-400">/period</span>
@@ -143,9 +144,9 @@ function OrderApproved({
   const captureNext = order.status === "APPROVED";
   return (
     <>
-      <p className="text-xs uppercase tracking-widest text-zinc-400">
+      <SectionLabel as="p" className="font-normal">
         Payment approved at PayPal
-      </p>
+      </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
         {fmtCurrency(order.amount, order.currency)}
       </p>

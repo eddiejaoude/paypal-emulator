@@ -8,6 +8,7 @@ import { RovingRowsProvider } from "@/components/ui/roving-rows";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { navLabel } from "@/components/layout/nav-items";
 import { InvoiceStatusChip } from "@/components/dashboard/invoice-status-chip";
+import { MoneyCell } from "@/components/ui/money-cell";
 
 export const metadata: Metadata = { title: navLabel("invoices") };
 
@@ -99,9 +100,9 @@ export default async function InvoicesPage() {
                     <td className="px-5 py-4 text-xs text-zinc-400">
                       {invoice.recipientName ?? invoice.recipient}
                     </td>
-                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                    <MoneyCell>
                       {fmtCurrency(invoice.amount, invoice.currency)}
-                    </td>
+                    </MoneyCell>
                     <td className="px-5 py-4 text-right font-mono text-xs text-zinc-400">
                       {fmtCurrency(
                         Math.max(invoice.amount - invoice.paidAmount, 0),

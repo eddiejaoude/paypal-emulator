@@ -28,6 +28,7 @@ import {
   lockScroll,
   nextTrapFocus,
 } from "@/lib/focus-trap";
+import { SectionLabel } from "@/components/ui/section-label";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 
@@ -532,12 +533,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               // its role hands the option straight to the listbox.
               <li key={item.key} role="presentation">
                 {groupStart[item.group] === i && (
-                  <p
+                  <SectionLabel
+                    as="p"
                     role="presentation"
-                    className="px-4 pb-1 pt-2 text-[10px] font-medium uppercase tracking-widest text-zinc-400"
+                    className="px-4 pb-1 pt-2 text-[10px] font-medium"
                   >
                     {item.group}
-                  </p>
+                  </SectionLabel>
                 )}
                 <div
                   id={optionId(i)}

@@ -20,6 +20,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { isOffline } from "@/lib/env";
 import { hasSyncedTransactions } from "@/lib/sync-store";
+import { SectionLabel } from "@/components/ui/section-label";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -260,9 +261,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
 
       {/* Timeline */}
       <section>
-        <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Payment timeline
-        </h2>
+        <SectionLabel className="mb-4">Payment timeline</SectionLabel>
 
         {payment.timeline.length === 0 ? (
           <EmptyPanel

@@ -20,6 +20,8 @@ import { PaymentsFilter } from "@/components/dashboard/payments-filter";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
+import { SectionLabel } from "@/components/ui/section-label";
+import { MoneyCell } from "@/components/ui/money-cell";
 
 // ─── Reference types ──────────────────────────────────────────────────────────
 //
@@ -60,9 +62,9 @@ function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
   return (
     <div className="px-5 pb-5 pt-3">
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
-        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        <SectionLabel as="p" className="mb-4">
           Payment timeline
-        </p>
+        </SectionLabel>
         <div className="space-y-0">
           {withKeys(events, paymentTimelineKey).map(({ key, row: ev }, i) => (
             <div key={key} className="flex items-start gap-3">
@@ -372,7 +374,7 @@ export function PaymentsClient({
                             </span>
                           )}
                         </td>
-                        <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                        <MoneyCell>
                           {fmtCurrency(payment.amount, payment.currency)}
                           {payment.status === "PARTIALLY_REFUNDED" &&
                             payment.refundedAmount != null && (
@@ -384,7 +386,7 @@ export function PaymentsClient({
                                 refunded
                               </p>
                             )}
-                        </td>
+                        </MoneyCell>
                         <td className="px-5 py-4">
                           <Badge status={payment.status} />
                         </td>

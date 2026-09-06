@@ -21,6 +21,7 @@ import { AddEntry } from "@/components/dashboard/catalog/add-entry";
 import { ProductCard } from "@/components/dashboard/catalog/product-card";
 import { PlanCard } from "@/components/dashboard/catalog/plan-card";
 import { DiffPanel } from "@/components/dashboard/catalog/diff-panel";
+import { SectionLabel } from "@/components/ui/section-label";
 
 interface Props {
   catalog: CatalogInput;
@@ -59,9 +60,9 @@ export function CatalogEditor({ catalog }: Props) {
         </p>
 
         {/* Products */}
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+        <SectionLabel as="p" className="text-[11px]">
           Products
-        </p>
+        </SectionLabel>
         {Object.entries(state.products).map(([productKey, product]) => (
           <ProductCard
             key={productKey}
@@ -80,9 +81,9 @@ export function CatalogEditor({ catalog }: Props) {
         />
 
         {/* Plans */}
-        <p className="mt-2 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+        <SectionLabel as="p" className="mt-2 text-[11px]">
           Plans
-        </p>
+        </SectionLabel>
         {Object.entries(state.plans).map(([planKey, plan]) => (
           <PlanCard
             key={planKey}

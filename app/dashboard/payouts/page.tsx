@@ -8,6 +8,7 @@ import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { navLabel } from "@/components/layout/nav-items";
+import { MoneyCell } from "@/components/ui/money-cell";
 
 export const metadata: Metadata = { title: navLabel("payouts") };
 
@@ -97,9 +98,9 @@ export default async function PayoutsPage() {
                     <td className="px-5 py-4 font-mono text-[11px] text-zinc-400">
                       {batch.senderBatchId}
                     </td>
-                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                    <MoneyCell>
                       {fmtCurrency(batch.amount, batch.currency)}
-                    </td>
+                    </MoneyCell>
                     <td className="px-5 py-4 text-right font-mono text-xs text-zinc-400">
                       {batch.items.length}
                     </td>

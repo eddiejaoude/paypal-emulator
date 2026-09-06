@@ -6,6 +6,7 @@ import pkg from "@/package.json";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("requests") };
 
@@ -43,7 +44,7 @@ export default async function RequestsPage() {
       </div>
 
       {/* Setup callout */}
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+      <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-zinc-100">
@@ -65,7 +66,7 @@ export default async function RequestsPage() {
             <CopyButton text={envSnippet} label="Copy" size="md" />
           </div>
         </div>
-      </div>
+      </Card>
 
       <RequestsClient logs={logs} version={pkg.version} />
     </div>

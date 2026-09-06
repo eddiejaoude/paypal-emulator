@@ -5,6 +5,9 @@ import { REJECTION_TRIGGERS, TEST_CARDS } from "@/lib/test-cards";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { SectionLabel } from "@/components/ui/section-label";
+import { CARD } from "@/components/ui/card";
+import { cn } from "@/lib/cn";
 
 export const metadata: Metadata = { title: navLabel("accounts") };
 
@@ -95,15 +98,16 @@ export default async function AccountsPage() {
 
       {/* Quick links */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Quick Links
-        </h2>
+        <SectionLabel className="mb-3">Quick Links</SectionLabel>
         <div className="grid gap-3 sm:grid-cols-2">
           <a
             href="https://sandbox.paypal.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4 transition-colors hover:border-zinc-700 hover:bg-zinc-800"
+            className={cn(
+              CARD,
+              "flex items-center justify-between transition-colors hover:border-zinc-700 hover:bg-zinc-800",
+            )}
           >
             <div>
               <p className="text-sm font-medium text-zinc-200">
@@ -120,7 +124,10 @@ export default async function AccountsPage() {
             href="https://developer.paypal.com/dashboard/accounts"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4 transition-colors hover:border-zinc-700 hover:bg-zinc-800"
+            className={cn(
+              CARD,
+              "flex items-center justify-between transition-colors hover:border-zinc-700 hover:bg-zinc-800",
+            )}
           >
             <div>
               <p className="text-sm font-medium text-zinc-200">
@@ -137,9 +144,7 @@ export default async function AccountsPage() {
 
       {/* Test cards — the numbers the emulator answers like sandbox does */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Test cards
-        </h2>
+        <SectionLabel className="mb-3">Test cards</SectionLabel>
         <p className="mb-3 text-xs text-zinc-400">
           Studio&apos;s emulator answers these numbers the way sandbox does, so
           a card integration is testable offline: pass one as{" "}
@@ -200,9 +205,7 @@ export default async function AccountsPage() {
 
       {/* Rejection triggers */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Rejection triggers
-        </h2>
+        <SectionLabel className="mb-3">Rejection triggers</SectionLabel>
         <p className="mb-3 text-xs text-zinc-400">
           Put one of these in the card&apos;s{" "}
           <code className="font-mono text-[10px]">name</code> (or its first
@@ -250,10 +253,10 @@ export default async function AccountsPage() {
 
       {/* How-to guide */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        <SectionLabel className="mb-3">
           How to approve a test payment
-        </h2>
-        <ol className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        </SectionLabel>
+        <ol className={cn(CARD, "space-y-3")}>
           {[
             "Create an order or subscription in the Test Lab.",
             "Copy the approve URL from the result and open it in a browser.",

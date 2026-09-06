@@ -24,6 +24,8 @@ import Link from "next/link";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { SectionLabel } from "@/components/ui/section-label";
+import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("sandbox") };
 
@@ -130,9 +132,9 @@ const rejectionTriggers = [
 function SandboxReference({ target }: { target: "emulator" | "sandbox" }) {
   return target === "emulator" ? (
     <section>
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+      <SectionLabel className="mb-3">
         Magic Amounts — Failure Simulation
-      </h2>
+      </SectionLabel>
       <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full text-sm">
           <thead>
@@ -177,7 +179,7 @@ function SandboxReference({ target }: { target: "emulator" | "sandbox" }) {
       </div>
 
       {/* Idempotency */}
-      <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+      <Card className="mt-4">
         <p className="text-sm font-semibold text-zinc-100">
           Idempotency —{" "}
           <span className="font-mono text-xs">PayPal-Request-Id</span>
@@ -195,13 +197,11 @@ function SandboxReference({ target }: { target: "emulator" | "sandbox" }) {
           retrying them with the same id re-executes — exactly the retry loop a
           real integration expects.
         </p>
-      </div>
+      </Card>
     </section>
   ) : (
     <section>
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-        Test Card Numbers
-      </h2>
+      <SectionLabel className="mb-3">Test Card Numbers</SectionLabel>
       <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full text-sm">
           <thead>
@@ -258,9 +258,9 @@ function SandboxReference({ target }: { target: "emulator" | "sandbox" }) {
         </div>
       </div>
 
-      <h2 className="mb-3 mt-8 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+      <SectionLabel className="mb-3 mt-8">
         Simulating Declines — Rejection Triggers
-      </h2>
+      </SectionLabel>
       <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900">
         <table className="w-full text-sm">
           <thead>

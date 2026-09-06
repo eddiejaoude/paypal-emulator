@@ -18,6 +18,8 @@ import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { isOrder, paypalIdFor } from "@/types";
 import { getVaultTokensForEmail } from "@/lib/vault-store";
 import { DeleteSavedMethod } from "@/components/dashboard/saved-methods";
+import { SectionLabel } from "@/components/ui/section-label";
+import { MoneyCell } from "@/components/ui/money-cell";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -255,9 +257,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
       {/* Timeline */}
       <section>
         <div className="mb-4 flex items-center gap-3">
-          <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-            Timeline
-          </h2>
+          <SectionLabel>Timeline</SectionLabel>
           <span className="font-mono text-[10px] text-zinc-400">
             {timeline.length} events
           </span>
@@ -342,9 +342,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Payments */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Payments
-        </h2>
+        <SectionLabel className="mb-3">Payments</SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
@@ -395,9 +393,9 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     <td className="px-5 py-4">
                       <Badge status={payment.status} />
                     </td>
-                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                    <MoneyCell>
                       {fmtCurrency(payment.amount, payment.currency)}
-                    </td>
+                    </MoneyCell>
                     <td className="px-5 py-4">
                       <span
                         className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-400"
@@ -445,9 +443,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Saved payment methods (Payment Method Tokens v3) */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Saved payment methods
-        </h2>
+        <SectionLabel className="mb-3">Saved payment methods</SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
@@ -546,9 +542,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Subscriptions */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Subscriptions
-        </h2>
+        <SectionLabel className="mb-3">Subscriptions</SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
@@ -607,9 +601,9 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                         </p>
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                    <MoneyCell>
                       {fmtCurrency(sub.amount, sub.currency)}
-                    </td>
+                    </MoneyCell>
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                     </td>

@@ -8,6 +8,7 @@ import { getApprovalContext } from "@/lib/emulator/approval-context";
 import { getPendingRevise } from "@/lib/emulator/revise-context";
 import { fmtCurrency } from "@/lib/format";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
+import { SectionLabel } from "@/components/ui/section-label";
 
 /**
  * The buyer approval card — shared by the standalone /approve page and the
@@ -73,9 +74,9 @@ export async function ApprovalCard({ token }: { token?: string }) {
     if (revise && sub.status === "ACTIVE") {
       return (
         <>
-          <p className="text-xs uppercase tracking-widest text-zinc-400">
+          <SectionLabel as="p" className="font-normal">
             Change plan with merchant@business.example.com
-          </p>
+          </SectionLabel>
           <div className="mt-3 space-y-1.5 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-zinc-400">{sub.planName}</span>
@@ -117,9 +118,9 @@ export async function ApprovalCard({ token }: { token?: string }) {
 
     return (
       <>
-        <p className="text-xs uppercase tracking-widest text-zinc-400">
+        <SectionLabel as="p" className="font-normal">
           Subscribe with merchant@business.example.com
-        </p>
+        </SectionLabel>
         <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
           {fmtCurrency(sub.amount, sub.currency)}
           <span className="text-base text-zinc-400">/period</span>
@@ -181,9 +182,9 @@ export async function ApprovalCard({ token }: { token?: string }) {
   return (
     <>
       {/* The "cart" */}
-      <p className="text-xs uppercase tracking-widest text-zinc-400">
+      <SectionLabel as="p" className="font-normal">
         Pay merchant@business.example.com
-      </p>
+      </SectionLabel>
       <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
         {fmtCurrency(order.amount, order.currency)}
       </p>

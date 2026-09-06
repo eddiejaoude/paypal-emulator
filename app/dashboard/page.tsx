@@ -28,6 +28,7 @@ import { paypalIdFor } from "@/types";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("overview") };
 
@@ -195,10 +196,7 @@ const RECENT_ROWS = 5;
  */
 function BalanceCard({ balance }: { balance: BalanceCardData }) {
   return (
-    <div
-      className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
-      data-testid="balance-card"
-    >
+    <Card data-testid="balance-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-xs text-zinc-400">
           Account balance{" "}
@@ -247,7 +245,7 @@ function BalanceCard({ balance }: { balance: BalanceCardData }) {
           ? `PayPal last refreshed these at ${fmtDateTimeShort(balance.lastRefreshTime)} — balances can lag up to three hours.`
           : "Balances can lag up to three hours behind real time."}
       </p>
-    </div>
+    </Card>
   );
 }
 

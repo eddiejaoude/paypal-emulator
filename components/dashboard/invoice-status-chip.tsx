@@ -1,36 +1,40 @@
+import { chipStyles, type ChipHue } from "@/components/ui/badge";
 import type { InvoiceStatus } from "@/types";
 
 /**
  * The colour an invoice status earns. Money in is green, money owed is amber,
  * a withdrawn invoice is grey, and a draft reads as unfinished rather than as
  * a problem — so a glance down the column says what needs chasing.
+ *
+ * The hue comes from the shared table (#188); this file's job is the mapping
+ * and the words.
  */
 const CHIP: Record<
   InvoiceStatus,
-  { className: string; label: string; title: string }
+  { hue: ChipHue; label: string; title: string }
 > = {
   DRAFT: {
-    className: "border-zinc-700 bg-zinc-800/60 text-zinc-300",
+    hue: "queued",
     label: "Draft",
     title: "Never sent — nothing is billed to anybody yet",
   },
   SENT: {
-    className: "border-amber-900/50 bg-amber-950/40 text-amber-400",
+    hue: "waiting",
     label: "Sent",
     title: "Sent to the recipient, awaiting payment",
   },
   PARTIALLY_PAID: {
-    className: "border-blue-900/50 bg-blue-950/40 text-blue-400",
+    hue: "partial",
     label: "Partly paid",
     title: "Some money in, a balance still outstanding",
   },
   PAID: {
-    className: "border-green-900/50 bg-green-950/40 text-green-400",
+    hue: "settled",
     label: "Paid",
     title: "Settled in full",
   },
   CANCELLED: {
-    className: "border-zinc-700 bg-zinc-800/60 text-zinc-400",
+    hue: "inert",
     label: "Cancelled",
     title: "Withdrawn after being sent",
   },
@@ -40,7 +44,7 @@ export function InvoiceStatusChip({ status }: { status: InvoiceStatus }) {
   const chip = CHIP[status];
   return (
     <span
-      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${chip.className}`}
+      className={`rounded border px-2 py-0.5 text-[11px] font-medium ${chipStyles[chip.hue]}`}
       title={chip.title}
     >
       {chip.label}

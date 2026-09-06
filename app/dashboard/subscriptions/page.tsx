@@ -12,6 +12,8 @@ import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { SectionLabel } from "@/components/ui/section-label";
+import { MoneyCell } from "@/components/ui/money-cell";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
 
@@ -70,9 +72,7 @@ export default async function SubscriptionsPage() {
 
       {/* Plans */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Billing Plans
-        </h2>
+        <SectionLabel className="mb-3">Billing Plans</SectionLabel>
         {plans.length === 0 && (
           <EmptyPanel
             message="No billing plans yet."
@@ -148,9 +148,7 @@ export default async function SubscriptionsPage() {
 
       {/* Subscribers */}
       <section>
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-          Subscribers
-        </h2>
+        <SectionLabel className="mb-3">Subscribers</SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[44rem] text-sm">
@@ -209,9 +207,9 @@ export default async function SubscriptionsPage() {
                     <td className="px-5 py-4 text-xs text-zinc-400">
                       {sub.planName}
                     </td>
-                    <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                    <MoneyCell>
                       {fmtCurrency(sub.amount, sub.currency)}
-                    </td>
+                    </MoneyCell>
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                       {sub.trialEndsAt && sub.status === "ACTIVE" && (

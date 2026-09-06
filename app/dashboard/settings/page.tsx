@@ -32,48 +32,14 @@ import { CredentialsSection } from "@/components/dashboard/settings-credentials"
 import { listProfileSummaries } from "@/lib/credential-profiles";
 import { recentTokenExchanges } from "@/lib/token-inspector";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
+import { IconCheck, IconWizard } from "@/app/dashboard/settings/icons";
 
 import type { Metadata } from "next";
+import { Card } from "@/components/ui/card";
 
 // Not a rail page (it hangs off the sidebar footer), so its name is defined
 // here rather than in nav-items.ts.
 export const metadata: Metadata = { title: "Settings" };
-
-// ─── Icons (local — not shared) ──────────────────────────────────────────────
-
-function IconCheck() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M5 8l2 2 4-4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function IconWizard() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path
-        d="M8 1l1.5 3.5L13 6l-3.5 1.5L8 11l-1.5-3.5L3 6l3.5-1.5L8 1Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M3 11l.75 1.75L5.5 13l-1.75.75L3 15l-.75-1.75L.5 13l1.75-.75L3 11Z"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 // ─── Shared sub-components ────────────────────────────────────────────────────
 
@@ -336,14 +302,14 @@ export default async function SettingsPage() {
 
       {/* ── Status bar ────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        <Card>
           <p className="text-xs text-zinc-400">Client ID</p>
           <p className="mt-2 font-mono text-sm font-semibold text-zinc-100 truncate">
             {maskedId || "—"}
           </p>
           <p className="mt-1 text-xs text-zinc-400">First 6 · last 4 chars</p>
-        </div>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        </Card>
+        <Card>
           <p className="text-xs text-zinc-400">Client Secret</p>
           <p
             className={`mt-2 font-mono text-sm font-semibold ${
@@ -357,8 +323,8 @@ export default async function SettingsPage() {
             {hasSecret() ? "Configured" : "Not set"}
           </p>
           <p className="mt-1 text-xs text-zinc-400">Never displayed</p>
-        </div>
-        <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4">
+        </Card>
+        <Card>
           <p className="text-xs text-zinc-400">Mode</p>
           {/* Live is the dangerous mode — real money moves — so it must never
               be styled with reassuring green. */}
@@ -376,7 +342,7 @@ export default async function SettingsPage() {
           <p className="mt-1 font-mono text-xs text-zinc-400 truncate">
             {apiBase}
           </p>
-        </div>
+        </Card>
       </div>
 
       {/* ── Two-column main content ────────────────────────────────────── */}

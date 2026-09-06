@@ -10,6 +10,7 @@ import { Pagination } from "@/components/ui/pagination";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
+import { MoneyCell } from "@/components/ui/money-cell";
 
 export const metadata: Metadata = { title: navLabel("customers") };
 
@@ -151,11 +152,11 @@ export default async function CustomersPage({
                       </td>
 
                       {/* Total spend — one amount per currency, never summed */}
-                      <td className="px-5 py-4 text-right font-mono font-medium text-zinc-200">
+                      <MoneyCell>
                         {customer.spend.length > 0
                           ? fmtCurrencyList(customer.spend)
                           : "—"}
-                      </td>
+                      </MoneyCell>
 
                       {/* Last active */}
                       <td className="px-5 py-4 text-xs text-zinc-400">
