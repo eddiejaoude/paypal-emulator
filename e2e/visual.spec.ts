@@ -1,8 +1,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
-import { SAMPLE_EVENTS } from "@/lib/sample-ids";
-import type { Page } from "@playwright/test";
+import { SAMPLE_EMAILS, SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
+import { fmtCurrency } from "@/lib/format";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * Visual regression on the surfaces that are supposed to hold still (#73
@@ -105,6 +107,149 @@ function prefersReducedMotion(page: Page): Promise<boolean> {
   );
 }
 
+/**
+ * The "visual" server's own data dir, wiped and re-seeded on every boot
+ * (playwright.config.ts). Read here for the same reason
+ * e2e/webhook-verify.spec.ts reads its server's file: some claims are about
+ * what Studio STORED, and the only witness to that is the store.
+ */
+const VISUAL_DATA_DIR = ".studio-visual";
+
+/** The figures the Overview must be reporting, as the store itself has them. */
+type StoreFigures = {
+  /** Gross per currency, leading currency first — the card's own order. */
+  revenue: { currency: string; gross: number }[];
+  completedPayments: number;
+  activeSubscriptions: number;
+  /** The newest payment row: what "Recent Payments" must lead with. */
+  leadPayment: {
+    /** PayPal's id, as the row prints it (order id, or transaction id). */
+    paypalId: string;
+    customer: string;
+    amount: number;
+    currency: string;
+  };
+};
+
+/**
+ * What the offline store actually holds, so the screenshot below is compared
+ * against a dataset something has vouched for.
+ *
+ * This exists because a screenshot comparison answers "the same as last
+ * time?" and never "is this right?". The `dashboard-overview.png` this test
+ * used to pass against was a render of the PRE-SYNC FALLBACK: `mockStats` in
+ * lib/mock.ts, a fabricated headline of $24,863.50 over 312 completed
+ * payments and 546 active subscriptions that no fixture in the repo produces,
+ * served because the first `/dashboard` render of a fresh server beat the
+ * offline seed to the database (#274; instrumentation.ts holds the fix). It
+ * contradicted itself on its face — the scope chip reads `sync_meta` and said
+ * "No payment data yet" while the cards, reading rows, reported thousands —
+ * and the matcher had no opinion about any of it.
+ *
+ * Read from SQLite rather than derived from `mockPayments`, for two reasons.
+ * The fixtures cannot be imported here at all: lib/mock reaches `server-only`
+ * through lib/sample-events → lib/emulator/signature, and a spec that imports
+ * it fails to load. And the store is the stronger witness anyway — a card
+ * that agrees with the rows behind it cannot be a constant from a fallback
+ * branch, which is exactly what the bad baseline was. The dataset's IDENTITY
+ * is pinned separately, against the sample ids, so an agreeing pair of wrong
+ * numbers still fails.
+ *
+ * The SQL is each metric's plain definition, matching lib/sync-store's
+ * `getPaymentAggregates` and `countActiveSubscribers`: gross is every
+ * positive row PayPal reports as captured (COMPLETED, or refunded later),
+ * grouped by currency; completed counts rows still COMPLETED; and the lead
+ * row is `created_at DESC, row_key DESC`, the order the page asks for.
+ */
+async function readStoreFigures(): Promise<StoreFigures> {
+  const db = createClient({ url: `file:${VISUAL_DATA_DIR}/offline.db` });
+  try {
+    const [money, subscribers, lead] = await Promise.all([
+      db.execute(
+        `SELECT currency,
+                ROUND(COALESCE(SUM(CASE WHEN amount > 0
+                       AND status IN ('COMPLETED','REFUNDED','PARTIALLY_REFUNDED')
+                       THEN amount END), 0), 2) AS gross,
+                COUNT(CASE WHEN amount > 0 AND status = 'COMPLETED'
+                      THEN 1 END) AS completed
+           FROM synced_transactions
+          GROUP BY currency
+          ORDER BY gross DESC`,
+      ),
+      db.execute(
+        `SELECT COUNT(*) AS active FROM subscribers WHERE status = 'ACTIVE'`,
+      ),
+      db.execute(
+        `SELECT row_key, transaction_id, kind, customer, amount, currency
+           FROM synced_transactions
+          ORDER BY created_at DESC, row_key DESC
+          LIMIT 1`,
+      ),
+    ]);
+
+    const row = lead.rows[0];
+    if (!row) {
+      throw new Error(
+        `${VISUAL_DATA_DIR}/offline.db holds no payments: the offline seed ` +
+          `did not run, so there is nothing worth photographing`,
+      );
+    }
+
+    return {
+      revenue: money.rows.map((r) => ({
+        currency: String(r.currency),
+        gross: Number(r.gross ?? 0),
+      })),
+      completedPayments: money.rows.reduce(
+        (total, r) => total + Number(r.completed ?? 0),
+        0,
+      ),
+      activeSubscriptions: Number(subscribers.rows[0]?.active ?? 0),
+      leadPayment: {
+        // An order's row key IS its PayPal id; a reporting row's is derived,
+        // so that one prints its transaction id (lib/payment-key.ts).
+        paypalId: String(
+          row.kind === "order" ? row.row_key : row.transaction_id,
+        ),
+        customer: String(row.customer),
+        amount: Number(row.amount),
+        currency: String(row.currency),
+      },
+    };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The scope chip a freshly-seeded offline Studio prints. Transcribed rather
+ * than imported: `paymentScopeLabel` lives in lib/dashboard-metrics, which
+ * reaches `server-only` through lib/paypal-api.
+ *
+ * "loaded just now" holds whatever STUDIO_FROZEN_NOW is set to, because the
+ * seed runs on the same frozen clock the page renders with — the timestamp
+ * and the "now" it is compared against are one value. The wording that must
+ * NEVER appear beside a non-zero card is the empty-scope branch's, "No
+ * payment data yet".
+ */
+const SEEDED_SCOPE_CHIP = "Revenue & payments: Sample data · loaded just now";
+
+/**
+ * The big number on an Overview stat card, found from its label.
+ *
+ * `StatCard` renders `<card><div><p>label</p><icon/></div><p>value</p>…`
+ * (components/ui/stat-card.tsx), so the value is the first `<p>` after the
+ * label's row. Structural because the cards carry no test id, and precise
+ * because each card also carries its definition as `sr-only` text that
+ * repeats the same figures — a `toContainText` on the whole card would pass
+ * on the tooltip while the headline said something else.
+ */
+function statValue(scope: Locator, label: string): Locator {
+  return scope
+    .getByText(label, { exact: true })
+    .locator("xpath=../following-sibling::p[1]");
+}
+
 test.describe("Visual regression", () => {
   // The one project option no screenshot can vouch for: whether the context
   // actually asked for reduced motion. It is a browser CONTEXT option, so in
@@ -174,10 +319,117 @@ test.describe("Visual regression", () => {
 
   test("the dashboard overview", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(
-      page.getByRole("main").getByRole("heading", { level: 1 }),
-    ).toBeVisible();
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
     await settled(page);
+
+    // ── The dataset, checked before it is photographed ───────────────────
+    //
+    // A screenshot comparison answers "the same as last time?", never "is
+    // this right?". Both questions were needed here: the baseline this test
+    // used to pass against was a render of the pre-sync FALLBACK, and it
+    // stayed green for a whole PR because nothing in the file could tell the
+    // fabricated headline from the seeded one (#274). These assertions are
+    // that missing opinion, and they run first so a wrong dataset fails by
+    // naming the number rather than by printing a pixel diff.
+    //
+    // The scope chip is the tell that made the bad baseline readable at a
+    // glance: it is derived from `sync_meta` while the cards below it are
+    // derived from the rows, so the two disagreeing — "No payment data yet"
+    // above $24,863.50 — is a contradiction no real state can produce. Assert
+    // it names the sample dataset and the contradiction cannot survive: the
+    // empty-scope wording fails here, and fallback figures fail the cards.
+    await expect(
+      main.locator("p", { hasText: /^Revenue & payments:/ }),
+      "the scope chip disagrees with the cards below it: it is read from " +
+        "sync_meta and the cards from the rows, so an empty-store chip beside " +
+        "non-zero revenue means the page was rendered before the offline " +
+        "seed landed (see instrumentation.ts)",
+    ).toHaveText(SEEDED_SCOPE_CHIP);
+
+    // Then the cards, each against the store's own answer. The Gross Revenue
+    // LABEL comes first because it names the SHAPE of the data rather than a
+    // value: the currency is only spelled out when more than one is present
+    // (app/dashboard/page.tsx), so the fabricated single-currency fallback
+    // fails here before a number is compared.
+    const figures = await readStoreFigures();
+    const [leadCurrency, ...otherCurrencies] = figures.revenue;
+    if (!leadCurrency) {
+      throw new Error(`${VISUAL_DATA_DIR}/offline.db totals no currencies`);
+    }
+    const revenueLabel =
+      figures.revenue.length > 1
+        ? `Gross Revenue (${leadCurrency.currency})`
+        : "Gross Revenue";
+    await expect(
+      main.getByText(revenueLabel, { exact: true }),
+      `the Gross Revenue card should be labelled "${revenueLabel}": it names ` +
+        `its currency only when the store holds more than one, and this ` +
+        `store holds ${figures.revenue.length}`,
+    ).toBeVisible();
+
+    await expect(
+      statValue(main, revenueLabel),
+      "gross revenue does not match the rows in the store",
+    ).toHaveText(fmtCurrency(leadCurrency.gross, leadCurrency.currency));
+
+    // The other currencies are listed in the card's subtitle, never summed
+    // into the headline — so their presence is the second half of the
+    // multi-currency claim the label makes.
+    for (const { currency, gross } of otherCurrencies) {
+      await expect(
+        main,
+        `the ${currency} total from the store is missing from the page`,
+      ).toContainText(fmtCurrency(gross, currency));
+    }
+
+    await expect(
+      statValue(main, "Completed Payments"),
+      "the completed-payment count does not match the rows in the store",
+    ).toHaveText(figures.completedPayments.toLocaleString());
+    await expect(
+      statValue(main, "Active Subscriptions"),
+      "the active-subscription count does not match the subscribers in the " +
+        "store",
+    ).toHaveText(figures.activeSubscriptions.toLocaleString());
+
+    // And the rows themselves came from the store, in the store's order.
+    //
+    // The fallback answers `mockPayments.slice(0, 5)` — ARRAY order, which
+    // leads with the two Transaction Search reporting rows — while the store
+    // answers `created_at DESC`. That is the difference the two renders show,
+    // so the leading row is where it is visible.
+    const firstRecent = main
+      .getByRole("heading", { name: "Recent Payments" })
+      .locator("xpath=ancestor::div[1]/following-sibling::ul[1]")
+      .getByRole("listitem")
+      .first();
+    for (const text of [
+      figures.leadPayment.paypalId,
+      figures.leadPayment.customer,
+      fmtCurrency(figures.leadPayment.amount, figures.leadPayment.currency),
+    ]) {
+      await expect(
+        firstRecent,
+        "Recent Payments is not led by the newest row in the store, so the " +
+          "list was served from the static fallback array",
+      ).toContainText(text);
+    }
+
+    // Last, the dataset's IDENTITY: agreeing numbers prove the page reads the
+    // store, not that the store holds the right thing. The offline seed's
+    // newest payment is the sample capture dated 2026-06-14, which is later
+    // than this server's frozen clock and therefore leads for good. A store
+    // filled by anything else — a sync, a spec that created an order on this
+    // server — fails here.
+    expect(
+      figures.leadPayment,
+      "the newest payment in the store is not the offline sample capture, so " +
+        "this server's data is not the untouched seed",
+    ).toMatchObject({
+      paypalId: SAMPLE_ORDERS.chenCaptured,
+      customer: SAMPLE_EMAILS.chen,
+    });
 
     await expect(page).toHaveScreenshot("dashboard-overview.png", {
       fullPage: true,

@@ -3,7 +3,8 @@
  * instance (see node_modules/next/dist/docs/01-app/03-api-reference/
  * 03-file-conventions/instrumentation.md).
  *
- * WHEN it runs differs by command, and the refusal below depends on it:
+ * WHEN it runs differs by command, and both the refusal and the seed below
+ * depend on it:
  *   • `next dev` — eagerly, while the dev server prepares, before it listens;
  *   • `next start` — lazily, on the FIRST request: production skips the eager
  *     prepare (next.js "We shouldn't prepare the server in production"), so
@@ -14,12 +15,12 @@
  * The control still holds in all three: nothing app-side serves before
  * prepare() resolves — route handlers, Server Actions, pages and proxy.ts all
  * sit behind it, and the router serves only public/ and /_next/static without
- * it — so no request can reach PayPal from a process this hook has not
- * cleared. Under `next start` the refusal is therefore "before the first
- * request is answered", not "before the port is bound".
+ * it — so no request can reach PayPal, and no render can read the database,
+ * from a process this hook has not cleared. Under `next start` that is
+ * "before the first request is answered", not "before the port is bound".
  *
- * Two jobs. First the live-intent refusal: Studio targets PayPal's sandbox or
- * its own offline emulator and nothing else, so a process started with the
+ * Three jobs. First the live-intent refusal: Studio targets PayPal's sandbox
+ * or its own offline emulator and nothing else, so a process started with the
  * variables that used to select production must not run — reading them as
  * "sandbox" would leave a developer believing a gate is watching that no
  * longer exists, and a console warning is indistinguishable from being
@@ -31,8 +32,34 @@
  * first-run wizard, and it runs AFTER the refusal because a process declaring
  * live intent must die without having touched any state.
  *
- * The message is printed and the process exited rather than left to the
- * thrown error alone: Next wraps a register() rejection in its own
+ * Then the offline sample dataset, seeded before the first render rather than
+ * by it. `app/dashboard/layout.tsx` also calls `ensureOfflineSeed()`, and
+ * that call cannot order anything for the page it wraps: App Router renders a
+ * layout and its child segment CONCURRENTLY, so `app/dashboard/page.tsx`
+ * issues its `Promise.all` of reads at the same moment the layout is still
+ * writing the sample rows. Measured on a fresh data dir, twice, with the
+ * emulator unreachable so only the layout could seed:
+ *
+ *   • request 1 to `/dashboard` rendered the PRE-SYNC FALLBACK — the
+ *     fabricated `mockStats` headline ($24,863.50 gross over 312 completed
+ *     payments and 546 active subscriptions, and the two
+ *     `synced.buyer@email.com` reporting rows that lead `mockPayments`) beside
+ *     a scope chip reading "No payment data yet", because `hasSynced()` had
+ *     answered false while `sync_meta` was still empty;
+ *   • request 1 to `/dashboard/invoices` rendered the "No invoices" empty
+ *     state, because that page has no fallback at all;
+ *   • request 2 to either rendered the seeded dataset.
+ *
+ * So every developer's first ever dashboard load showed data that disagreed
+ * with itself, and a reload silently replaced it. It was reproducible enough
+ * to be captured as a screenshot baseline and reviewed as correct (#274).
+ * Seeding here closes the window: `register()` must complete before the
+ * server answers a request, so no render can observe a half-seeded offline
+ * database. The layout's call stays as the self-heal for a store emptied
+ * while the process lives.
+ *
+ * The refusal's message is printed and the process exited rather than left to
+ * the thrown error alone: Next wraps a register() rejection in its own
  * "error occurred while loading instrumentation hook" prefix, and in dev it
  * is recoverable — an edit elsewhere would restart the server and the refusal
  * would scroll away. Exiting makes the refusal the last word.
@@ -70,5 +97,32 @@ export async function register(): Promise<void> {
     const { importLegacyEnvCredentials } =
       await import("@/lib/legacy-credential-import");
     await importLegacyEnvCredentials();
+
+    // Runs AFTER the credential import, because that import is what decides
+    // whether a profile exists — and `seedOfflineData()` asks the same
+    // first-run question before it records a data source.
+    //
+    // Offline-gated inside `ensureOfflineSeed()`, so a sandbox process never
+    // opens offline.db here, and idempotent, so a warm data dir pays one
+    // emptiness probe.
+    //
+    // A failure is logged, not fatal. The dataset is a showcase; refusing to
+    // boot over it would turn "your samples are missing" into "Studio does
+    // not start", and the layout's own call still seeds on the next render.
+    //
+    // Dynamic for the third time and for the same reason as the two above: a
+    // static import is hoisted out of this branch into the Edge bundle, and
+    // this chain reaches SQLite (@libsql/client) and `node:fs` through
+    // lib/db, neither of which the Edge runtime has.
+    const { ensureOfflineSeed } = await import("@/lib/emulator/seed");
+    try {
+      await ensureOfflineSeed();
+    } catch (err) {
+      console.error(
+        `[studio] Could not load the offline sample data at startup: ` +
+          `${err instanceof Error ? err.message : err}. Studio will retry on ` +
+          `the next dashboard load.`,
+      );
+    }
   }
 }

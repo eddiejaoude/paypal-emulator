@@ -42,6 +42,16 @@ vi.mock("@/lib/sync-store", () => ({
   resetAllStudioData: () => resetAllStudioData(),
 }));
 
+// The reload of the offline samples that `resetAllData` now runs before it
+// revalidates, so no render can arrive on the store it just emptied
+// (app/actions/reset.ts). Mocked for the same reason the wipe above is: this
+// file's subject is the gate in front of the work, and the real seeder reads
+// the sync-store this file has replaced.
+const ensureOfflineSeed = vi.fn(async () => {});
+vi.mock("@/lib/emulator/seed", () => ({
+  ensureOfflineSeed: () => ensureOfflineSeed(),
+}));
+
 const IDLE: TunnelState = {
   active: false,
   url: null,
@@ -129,10 +139,14 @@ describe("assertLocalRequest", () => {
 });
 
 describe("resetAllData", () => {
-  it("wipes the store for this machine's own request", async () => {
+  it("wipes the store, then reloads the samples, for this machine's own request", async () => {
     const { resetAllData } = await import("@/app/actions/reset");
     await expect(resetAllData()).resolves.toBeUndefined();
     expect(resetAllStudioData).toHaveBeenCalledTimes(1);
+    // The reseed is part of the action, not of the next page load: a render
+    // that lands on the emptied store answers from the pre-sync fallback,
+    // which is how a wrong dashboard became a screenshot baseline (#274).
+    expect(ensureOfflineSeed).toHaveBeenCalledTimes(1);
   });
 
   it("deletes nothing for a request from off this machine", async () => {
@@ -142,6 +156,7 @@ describe("resetAllData", () => {
       await expect(resetAllData()).rejects.toThrow(/localhost/);
     }
     expect(resetAllStudioData).not.toHaveBeenCalled();
+    expect(ensureOfflineSeed).not.toHaveBeenCalled();
   });
 });
 

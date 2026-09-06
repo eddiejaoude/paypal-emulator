@@ -1708,9 +1708,11 @@ export async function getSyncRunTotals(): Promise<{
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
- * settings in state.json (sync window, data source) are left intact. After a
- * reset, offline mode self-heals by reseeding the sample dataset on the next
- * page load; a real environment returns to the never-synced state.
+ * settings in state.json (sync window, data source) are left intact. An
+ * offline reset is put back on the sample dataset by its CALLER, before the
+ * dashboard revalidates (resetAllData in app/actions/reset.ts) — not by the
+ * next page load, which would render against the empty store it is racing;
+ * a real environment returns to the never-synced state.
  *
  * The one file it deletes outright rather than emptying is a `live.db` left
  * by a Studio that still had live mode: nothing can open it any more, so

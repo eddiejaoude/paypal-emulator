@@ -220,8 +220,16 @@ export default async function DashboardLayout({
 
   const offline = await isOffline();
 
-  // Offline: make sure the sample dataset is loaded so every page is populated
-  // and the emulator has data to serve. Idempotent — only seeds when empty.
+  // Offline: the SELF-HEAL for a store emptied while this process lives, not
+  // the guarantee that a render finds one populated. This await orders
+  // nothing for the page inside this layout — App Router renders the two
+  // segments concurrently, so `page.tsx` reads while this line is still
+  // writing — which is how a first render came to show the pre-sync
+  // `mockStats` headline beside a "No payment data yet" chip (#274). The
+  // guarantee lives where it can be one: instrumentation.ts seeds before the
+  // server answers a request, and resetAllData reseeds before it revalidates.
+  // Kept here anyway, and idempotent (it only seeds an empty store), because
+  // a store emptied by something else still has to come back.
   if (offline) await ensureOfflineSeed();
 
   // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when

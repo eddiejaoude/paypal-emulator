@@ -476,6 +476,11 @@ let sampleFreshness: Promise<void> | null = null;
  * is NOT empty, re-base the sample rows a previous boot left behind onto
  * "now" (#104). Cheap to call on every dashboard load and on the first
  * emulator request.
+ *
+ * Whoever needs the rows must AWAIT this before reading them, and a caller in
+ * a sibling render segment does not count: instrumentation.ts calls it at
+ * boot and resetAllData right after emptying the store, precisely because
+ * `app/dashboard/layout.tsx` calling it cannot order the page it wraps (#274).
  */
 export async function ensureOfflineSeed(): Promise<void> {
   if (!(await isOffline())) return;
