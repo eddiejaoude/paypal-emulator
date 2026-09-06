@@ -1,8 +1,29 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  cassetteFileName,
+  freeCassetteFileName,
+  isCassetteFileName,
+} from "@/lib/cassette";
 import type * as CassetteStore from "@/lib/cassette-store";
 import type * as CassetteActions from "@/app/actions/cassette";
+import type * as StateStore from "@/lib/state-store";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
 
@@ -30,6 +51,7 @@ vi.mock("next/headers", () => ({
 
 let store: typeof CassetteStore;
 let actions: typeof CassetteActions;
+let state: typeof StateStore;
 
 const TOKEN_RESPONSE = JSON.stringify({
   access_token: "A21AA-real-token",
@@ -61,6 +83,7 @@ function onlyCassette(): string {
 beforeAll(async () => {
   store = await import("@/lib/cassette-store");
   actions = await import("@/app/actions/cassette");
+  state = await import("@/lib/state-store");
 });
 
 describe("mode and session", () => {
@@ -89,6 +112,234 @@ describe("mode and session", () => {
     await store.setStrictReplay(true);
     expect(await store.isStrictReplay()).toBe(true);
     await store.setStrictReplay(false);
+  });
+});
+
+/**
+ * #206: a session used to be named for the millisecond it opened and nothing
+ * else, so record → off → record inside one tick handed the second session the
+ * first one's file. The clock is FROZEN here on purpose — every assertion below
+ * has to hold without time passing, which is what the old workaround (nudging
+ * the clock a second forward) was hiding.
+ */
+describe("session names within one millisecond", () => {
+  const FROZEN = new Date("2026-03-17T14:23:45.123Z");
+  const STAMP = "2026-03-17T14-23-45-123Z";
+  const CASSETTES = join(DATA_DIR, "cassettes");
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    for (const name of cassetteFiles()) await store.deleteCassette(name);
+    await store.setCassetteMode("off");
+    // Each test starts as a fresh install would: nothing on disk and no
+    // earlier session name remembered, so the names below are the store's
+    // first, second and third choices rather than a neighbour test's leftovers.
+    await state.setConfig("cassette_last_session_file", "");
+    vi.useFakeTimers({ toFake: ["Date"], now: FROZEN });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Open a session and write one exchange to it. Returns the session name. */
+  async function session(path: string): Promise<string> {
+    const opened = await store.setCassetteMode("record");
+    const exchange = {
+      method: "GET",
+      path,
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    expect(
+      await store.recordExchange({
+        exchange,
+        key: store.keyFor(exchange),
+        status: 200,
+        headers: {},
+        responseBytes: bytes("{}"),
+        responseContentType: "application/json",
+        environment: "sandbox",
+      }),
+    ).toBe("recorded");
+    await store.setCassetteMode("off");
+    return opened.session ?? "";
+  }
+
+  it("opens a session before the cassette directory exists", async () => {
+    // The premise, asserted rather than assumed: nothing has been written yet,
+    // so the name is resolved with no directory to read.
+    expect(existsSync(CASSETTES)).toBe(false);
+    const opened = await store.setCassetteMode("record");
+    expect(opened.session).toBe(`${STAMP}.json`);
+    expect(isCassetteFileName(opened.session ?? "")).toBe(true);
+    expect(cassetteFiles()).toEqual([]);
+  });
+
+  it("gives the second session in the same tick its own file", async () => {
+    const before = Date.now();
+    const first = await session("/v1/a");
+    const second = await session("/v1/b");
+    // The clock never moved, so a second file cannot be the clock's doing.
+    expect(Date.now()).toBe(before);
+
+    expect(first).toBe(`${STAMP}.json`);
+    expect(second).toBe(`${STAMP}_001.json`);
+    expect(existsSync(join(CASSETTES, first))).toBe(true);
+    expect(existsSync(join(CASSETTES, second))).toBe(true);
+    expect(cassetteFiles().sort()).toEqual([first, second]);
+
+    // Newest first, and one entry each: neither session appended to the other.
+    const summaries = await store.listCassettes();
+    expect(summaries.map((s) => s.name)).toEqual([second, first]);
+    expect(summaries.map((s) => s.entries)).toEqual([1, 1]);
+    expect([first, second].map(isCassetteFileName)).toEqual([true, true]);
+  });
+
+  it("does not reuse the name of a session that recorded nothing", async () => {
+    const first = await store.setCassetteMode("record");
+    await store.setCassetteMode("off");
+    const second = await store.setCassetteMode("record");
+    // Nothing reached disk, so only the remembered previous name can have
+    // moved the second session off it.
+    expect(cassetteFiles()).toEqual([]);
+    expect(first.session).toBe(`${STAMP}.json`);
+    expect(second.session).toBe(`${STAMP}_001.json`);
+  });
+
+  it("keeps one file per session through three collisions", async () => {
+    const names = [
+      await session("/v1/a"),
+      await session("/v1/b"),
+      await session("/v1/c"),
+      await session("/v1/d"),
+    ];
+    expect(names).toEqual([
+      `${STAMP}.json`,
+      `${STAMP}_001.json`,
+      `${STAMP}_002.json`,
+      `${STAMP}_003.json`,
+    ]);
+    const summaries = await store.listCassettes();
+    expect(summaries.map((s) => s.name)).toEqual([...names].reverse());
+    expect(summaries.map((s) => s.entries)).toEqual([1, 1, 1, 1]);
+  });
+
+  it("opens a fresh cassette when the session config was cleared by hand", async () => {
+    const first = await session("/v1/a");
+    await state.setConfig("cassette_mode", "record");
+    await state.setConfig("cassette_session_file", "");
+    const exchange = {
+      method: "GET",
+      path: "/v1/recovered",
+      requestBytes: new Uint8Array(),
+      contentType: null,
+    };
+    expect(
+      await store.recordExchange({
+        exchange,
+        key: store.keyFor(exchange),
+        status: 200,
+        headers: {},
+        responseBytes: bytes("{}"),
+        responseContentType: "application/json",
+        environment: "sandbox",
+      }),
+    ).toBe("recorded");
+    expect(await store.currentSession()).toBe(`${STAMP}_001.json`);
+    // The recovered exchange went to its own cassette, not into the closed
+    // session's file.
+    const summaries = await store.listCassettes();
+    expect(summaries.map((s) => s.name)).toEqual([`${STAMP}_001.json`, first]);
+    expect(summaries.map((s) => s.entries)).toEqual([1, 1]);
+  });
+
+  it("refuses a session name it would never write", async () => {
+    const first = await session("/v1/a");
+    await state.setConfig("cassette_mode", "record");
+    for (const hand of ["   ", "../escape.json", "notes.txt"]) {
+      await state.setConfig("cassette_session_file", hand);
+      const exchange = {
+        method: "GET",
+        path: `/v1/${encodeURIComponent(hand)}`,
+        requestBytes: new Uint8Array(),
+        contentType: null,
+      };
+      expect(
+        await store.recordExchange({
+          exchange,
+          key: store.keyFor(exchange),
+          status: 200,
+          headers: {},
+          responseBytes: bytes("{}"),
+          responseContentType: "application/json",
+          environment: "sandbox",
+        }),
+      ).toBe("recorded");
+      expect(isCassetteFileName((await store.currentSession()) ?? "")).toBe(
+        true,
+      );
+      expect(existsSync(join(DATA_DIR, "escape.json"))).toBe(false);
+    }
+    // Three refused names, three fresh cassettes beside the first session's.
+    expect(cassetteFiles().sort()).toEqual([
+      first,
+      `${STAMP}_001.json`,
+      `${STAMP}_002.json`,
+      `${STAMP}_003.json`,
+    ]);
+  });
+
+  it("refuses to hand back a name that is already taken", () => {
+    // The control: nothing taken, so the instant's own name is free.
+    expect(freeCassetteFileName(() => false, FROZEN)).toBe(`${STAMP}.json`);
+    expect(() => freeCassetteFileName(() => true, FROZEN)).toThrow();
+  });
+
+  it("leaves the mode alone when no name is free", async () => {
+    // Every name this instant can carry, already on disk. The files need no
+    // contents: cassetteNames() decides by name.
+    mkdirSync(CASSETTES, { recursive: true });
+    const taken = [
+      `${STAMP}.json`,
+      ...Array.from(
+        { length: 999 },
+        (_, n) => `${STAMP}_${String(n + 1).padStart(3, "0")}.json`,
+      ),
+    ];
+    for (const name of taken) writeFileSync(join(CASSETTES, name), "");
+
+    await expect(store.setCassetteMode("record")).rejects.toThrow();
+    // Mode and session move together or not at all: a stored "record" with no
+    // session would have the proxy recording into nothing on every call.
+    expect(await store.getCassetteMode()).toBe("off");
+    expect(await store.currentSession()).toBe(null);
+
+    // The control: free one name back and the same call succeeds, taking
+    // exactly the freed name.
+    rmSync(join(CASSETTES, `${STAMP}_500.json`));
+    expect((await store.setCassetteMode("record")).session).toBe(
+      `${STAMP}_500.json`,
+    );
+    expect(await store.getCassetteMode()).toBe("record");
+
+    rmSync(CASSETTES, { recursive: true, force: true });
+  });
+
+  it("refuses a name it could not read back", () => {
+    // Not hypothetical, and no mocking: ISO 8601 expanded years carry a
+    // leading "+", which isCassetteFileName refuses, and `now` is a public
+    // parameter. openSession only ever passes `new Date()`, so this is
+    // unreachable there until the year 10000 — but the guard is what makes
+    // that a fact rather than an assumption.
+    const expanded = new Date(Date.UTC(10000, 0, 1));
+    expect(expanded.toISOString()).toBe("+010000-01-01T00:00:00.000Z");
+    expect(isCassetteFileName(cassetteFileName(expanded))).toBe(false);
+    expect(() => freeCassetteFileName(() => false, expanded)).toThrow();
+    // The control: an ordinary instant resolves to a name it can read back.
+    expect(isCassetteFileName(freeCassetteFileName(() => false, FROZEN))).toBe(
+      true,
+    );
   });
 });
 
@@ -283,13 +534,10 @@ describe("recording", () => {
     };
     await record("/v1/a");
     await store.setCassetteMode("off");
-    // A session file is named for the millisecond it opened, and everything
-    // above it here is in-memory fast: without moving the clock the second
-    // session can be handed the first one's name and append to its file, so
-    // "two cassettes" would depend on how long the preceding test took.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1000 });
+    // No clock nudge: the store resolves a session name against what is
+    // already taken, so two sessions in one tick still get a file each
+    // ("session names within one millisecond" pins that directly).
     await store.setCassetteMode("record");
-    vi.useRealTimers();
     await record("/v1/b");
 
     const summaries = await store.listCassettes();

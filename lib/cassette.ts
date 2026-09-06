@@ -223,11 +223,65 @@ export function cassetteKey(exchange: {
 }
 
 /**
- * A cassette's file name: the instant the session started, colons and dots
- * replaced so it is a legal name on every filesystem.
+ * The name an instant asks for: colons and dots replaced so it is a legal name
+ * on every filesystem. Two sessions in one millisecond ask for the same name,
+ * so a session opens through `freeCassetteFileName` rather than this.
  */
 export function cassetteFileName(now: Date = new Date()): string {
   return `${now.toISOString().replace(/[:.]/g, "-")}.json`;
+}
+
+/**
+ * How many sessions one millisecond may carry. Reaching it means something is
+ * looping on record, not that two calls raced, so it is refused rather than
+ * papered over.
+ */
+export const MAX_SESSIONS_PER_INSTANT = 1000;
+
+/**
+ * A name is only usable if this module can read it back: `listCassettes`
+ * filters the directory through `isCassetteFileName`, and the store refuses a
+ * session name that fails it. A suffix that broke the shape would make a
+ * recording invisible, so the shape is checked where the name is minted rather
+ * than left for a caller to discover.
+ */
+function accepted(name: string): string {
+  if (!isCassetteFileName(name)) {
+    throw new Error(`Not a cassette name this module can read back: ${name}`);
+  }
+  return name;
+}
+
+/**
+ * A name for this session that nothing has claimed yet. The millisecond alone
+ * is not unique: toggling record off and on inside one tick mints one name
+ * twice, and the second session then appends to the first session's file
+ * (#206). `taken` answers for a candidate — a cassette already on disk, or the
+ * name the previous session used — and the first free candidate wins.
+ *
+ * The instant stays the PREFIX, so `listCassettes` still orders by name. The
+ * suffix is `_NNN`: `_` (0x5F) sorts after the `.` of the unsuffixed name and
+ * the zero padding sorts numerically, so newest-first holds within one
+ * millisecond too; `_` and digits are `\w`, so `isCassetteFileName` keeps
+ * recognising the name.
+ *
+ * Throws rather than returning a name `taken` refused: a session that quietly
+ * appends to another session's cassette is the bug this exists to close.
+ */
+export function freeCassetteFileName(
+  taken: (name: string) => boolean,
+  now: Date = new Date(),
+): string {
+  const first = cassetteFileName(now);
+  if (!taken(first)) return accepted(first);
+  const stem = first.slice(0, -".json".length);
+  for (let n = 1; n < MAX_SESSIONS_PER_INSTANT; n += 1) {
+    const candidate = `${stem}_${String(n).padStart(3, "0")}.json`;
+    if (!taken(candidate)) return accepted(candidate);
+  }
+  throw new Error(
+    `No free cassette name for ${stem}: ${MAX_SESSIONS_PER_INSTANT} are taken`,
+  );
 }
 
 /** A file name this module wrote — the shape `listCassettes` will accept. */
