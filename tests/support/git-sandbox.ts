@@ -43,9 +43,14 @@
  * (nor does scripts/check-docs.mjs), so it was never exposed.
  * `tests/unit/docs-references.test.ts` does run `git ls-files`, read-only, and
  * now does it on `gitSandboxEnv()` (#233): it never could write, but on the
- * inherited environment it read the index git pointed it at rather than the
- * one it meant to — under `pre-commit` a partial index, and under either hook
- * in a linked worktree whatever `GIT_DIR` names.
+ * inherited environment it read whichever index `GIT_INDEX_FILE`/`GIT_DIR`
+ * named. Measured on git 2.55.0 and lint-staged 17.4.1: neither hands that
+ * spec a partial index — every index a hook exports is the full one — so the
+ * scrub is there for a harness or a wrapper that exports its own. The
+ * wrong-population failure actually observed came from #232's leaked write
+ * gutting the worktree's OWN index, which no scrub can fix: remove the
+ * variables and git discovers the same bad index. That spec carries its own
+ * floor for that half, and the two are not interchangeable.
  * Anything that CREATES a repository, or runs a git command that writes,
  * belongs on this helper.
  */

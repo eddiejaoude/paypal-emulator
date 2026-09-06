@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -37,31 +37,56 @@ const ROOT = resolve(__dirname, "../..");
 /**
  * Everything git tracks, which is the only definition of "exists" here.
  *
- * Under `gitSandboxEnv()`, not the inherited environment: `GIT_INDEX_FILE`
- * decides which index `ls-files` enumerates, and both hooks run
- * `npm run test:unit`. Under `pre-commit` → `lint-staged` the exported index
- * holds only the staged subset, so every guard below would audit a population
- * nobody intended — #233 recorded `CONTRIBUTING.md @/lib/forward missing` and
- * `no docs pages found`, neither true of the tree. `GIT_DIR` redirects it just
- * as completely (measured: with `GIT_DIR` at another repository, `ls-files`
- * run from this worktree answers with that repository's index), and a linked
- * worktree's hooks export it. The scrub is by PREFIX rather than by name
- * because the `GIT_CONFIG_*` family can set any config at all; measured, none
- * of `core.bare`, `core.worktree` changes THIS call's answer, but a denylist
- * that has to keep growing is the wrong shape for a guard.
+ * Under `gitSandboxEnv()`, not the inherited environment, because an inherited
+ * `GIT_INDEX_FILE` or `GIT_DIR` does not mean "the index" — it means whichever
+ * gitdir and index git has been POINTED AT. In a healthy worktree that is the
+ * right one. After a leaked write (#232 re-initialised a worktree's gitdir and
+ * gutted its index) or under a harness that exports its own, it is not, and
+ * then every guard below audits a population nobody intended: #233 recorded
+ * `CONTRIBUTING.md @/lib/forward missing` and `no docs pages found`, neither
+ * true of the tree — loud and wrong, which is how a guard gets disregarded.
  *
- * The leak is WORKTREE-CONDITIONAL. Reproducing it needs a LINKED worktree; a
- * green attempt in the main checkout means the environment was never there,
- * not that the hole is closed. Measured on git 2.55:
+ * What this is NOT, measured on git 2.55.0 and stated because #233's body and
+ * the first draft of this comment both had it wrong: `lint-staged` does not
+ * hand this spec a partial index. `.husky/pre-commit` runs `npx lint-staged`,
+ * `npm run typecheck` and `npm run test:unit` as SIBLING steps, so the spec
+ * never sees lint-staged's environment; lint-staged 17.4.1 only READS an
+ * inherited `GIT_INDEX_FILE` (`lib/gitWorkflow.js:367-410`) and exports one
+ * only to its own internal `git add`; and every index git hands a hook is the
+ * FULL index. Measured in a throwaway repo, hooks under `env -i`, all entries
+ * present in every row:
  *
- *   plain checkout, pre-commit  -> GIT_INDEX_FILE=.git/index (RELATIVE), no GIT_DIR
- *   plain checkout, pre-push    -> neither
- *   linked worktree, pre-commit -> GIT_DIR=<main>/.git/worktrees/<name>, and an
- *                                  ABSOLUTE GIT_INDEX_FILE in it
- *   linked worktree, pre-push   -> GIT_DIR=<main>/.git/worktrees/<name>
+ *   plain  commit          GIT_INDEX_FILE=.git/index (RELATIVE), no GIT_DIR
+ *   plain  commit -a       GIT_INDEX_FILE=<root>/.git/index.lock (ABSOLUTE)
+ *   plain  commit -- path  GIT_INDEX_FILE=<root>/.git/next-index-<pid>.lock
+ *   plain  push            neither
+ *   linked commit          GIT_DIR=<main>/.git/worktrees/<n>, GIT_INDEX_FILE=<gitdir>/index
+ *   linked commit -a       GIT_DIR=<n>, GIT_INDEX_FILE=<gitdir>/index.lock
+ *   linked commit -- path  GIT_DIR=<n>, GIT_INDEX_FILE=<gitdir>/next-index-<pid>.lock
+ *   linked push            GIT_DIR=<n>, no GIT_INDEX_FILE
  *
- * And it arrives silently: git reads a `GIT_INDEX_FILE` that is missing, empty
- * or blank as an EMPTY index and still exits 0.
+ * So the exposure is WORKTREE-CONDITIONAL in one direction only: a linked
+ * worktree's hooks always export `GIT_DIR`, a plain checkout's mostly do not.
+ * A reproduction attempt in the main checkout that comes up green proves the
+ * environment was absent, not that the hole is closed.
+ *
+ * Two guards, because the two failure shapes need different ones:
+ *
+ *   * the scrub covers a REDIRECT — an inherited variable naming a gitdir or
+ *     index other than the one `cwd` would discover;
+ *   * the floor below covers a CORRUPTED index in the gitdir `cwd` discovers,
+ *     which is #232's shape exactly and which no scrub can reach, because
+ *     removing the variables just makes git discover the same bad index.
+ *
+ * The scrub is by PREFIX rather than by name because the `GIT_CONFIG_*` family
+ * can set any config at all. Measured, none of `core.bare`, `core.worktree`
+ * changes THIS call's answer — they steer discovery only from a config FILE —
+ * but a denylist that has to keep growing is the wrong shape for a guard.
+ *
+ * And a redirect arrives quietly: an empty-VALUED `GIT_INDEX_FILE`, a blank
+ * one, or one naming a path that does not exist all give an EMPTY index at
+ * exit 0. (A zero-byte index FILE is the exception — `fatal: index file
+ * smaller than expected`, exit 128 — as is a directory.)
  */
 const TRACKED_FILES = new Set(
   execFileSync("git", ["ls-files"], {
@@ -74,17 +99,56 @@ const TRACKED_FILES = new Set(
 );
 
 /**
- * The population has to contain this file, because this file is tracked. A
- * population without it is not this repository's index, and saying so here is
- * worth more than the three unrelated assertion failures #233 produced —
- * loud and wrong trains people to disregard the guard.
+ * What to do about a population that cannot be this repository's. Since the
+ * call above is scrubbed, an inherited variable is NOT among the causes; the
+ * reachable ones are a corrupted index in the discovered gitdir (#232 got
+ * there by a leaked `git add` with a worktree's gitdir in `GIT_DIR`), a rename
+ * of a file named here, or a sparse checkout.
+ */
+function refuseWrongIndex(problem: string): never {
+  throw new Error(
+    `${problem} — so ${TRACKED_FILES.size} entries from \`git ls-files\` are ` +
+      `not this repository's tracked set, and every guard in this file would ` +
+      `audit the wrong population (#233). This call already scrubs \`GIT_*\`, ` +
+      `so run \`git rev-parse --absolute-git-dir\` and \`git ls-files | wc -l\` ` +
+      `in this worktree: a gutted index in the gitdir git discovers is the ` +
+      `known cause (#232), a rename or a sparse checkout the others.`,
+  );
+}
+
+/**
+ * The population has to contain this file, because this file is tracked.
  */
 const SELF = "tests/unit/docs-references.test.ts";
-if (!TRACKED_FILES.has(SELF))
-  throw new Error(
-    `git ls-files returned ${TRACKED_FILES.size} entries and none of them is ` +
-      `${SELF}, so the index read is not this repository's. Something is ` +
-      `redirecting git — check for an inherited GIT_INDEX_FILE or GIT_DIR (#233).`,
+if (!TRACKED_FILES.has(SELF)) refuseWrongIndex(`${SELF} is not in the index`);
+
+/**
+ * And it has to contain every docs page that exists on DISK — the reference
+ * has to be something the index cannot move, or an index that happens to hold
+ * this one file satisfies the check above while still hiding the other 600.
+ * `no docs pages found` was #233's own second symptom, so this is the missing
+ * population made loud at the source instead of three assertions downstream.
+ *
+ * A page on disk that git does not track is the other reading of this, and it
+ * is worth stopping for too: the guards define "exists" as the index, so an
+ * unstaged new page is one this file silently does not audit.
+ */
+const DOCS_PAGES_ON_DISK = readdirSync(join(ROOT, "app/docs"), {
+  recursive: true,
+  encoding: "utf8",
+})
+  .map((entry) => `app/docs/${entry.split(sep).join("/")}`)
+  .filter((entry) => entry.endsWith("/page.mdx"));
+const UNTRACKED_DOCS_PAGES = DOCS_PAGES_ON_DISK.filter(
+  (page) => !TRACKED_FILES.has(page),
+);
+if (UNTRACKED_DOCS_PAGES.length > 0)
+  refuseWrongIndex(
+    `${UNTRACKED_DOCS_PAGES.length} of ${DOCS_PAGES_ON_DISK.length} docs ` +
+      `pages on disk are not in the index ` +
+      `(${UNTRACKED_DOCS_PAGES.slice(0, 3).join(", ")}` +
+      `${UNTRACKED_DOCS_PAGES.length > 3 ? ", …" : ""}); \`git add\` them if ` +
+      `you have just written them`,
   );
 
 /** Repo docs plus every in-app docs page. */
