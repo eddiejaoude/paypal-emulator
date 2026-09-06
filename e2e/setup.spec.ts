@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
@@ -76,6 +76,17 @@ function state(): StudioState {
 function storedProfiles(): Array<{ id: string; label: string }> {
   const raw = state().config.credential_profiles;
   return raw ? (JSON.parse(raw) as Array<{ id: string; label: string }>) : [];
+}
+
+/**
+ * The one profile on disk. Throws rather than handing back `undefined`, so a
+ * caller naming its database file cannot end up with "sandbox.undefined.db"
+ * and an assertion that quietly proves nothing.
+ */
+function soleStoredProfile(): { id: string; label: string } {
+  const [only] = storedProfiles();
+  if (!only) throw new Error("no credential profile is stored");
+  return only;
 }
 
 /** Point this project's fake PayPal at one answer for the next exchange. */
@@ -415,24 +426,32 @@ test.describe("First-run onboarding", () => {
   }) => {
     await page.goto("/dashboard/settings");
     const profiles = page.getByTestId("credential-profiles");
-    await expect(
-      profiles.locator("[data-profile-id]").filter({
-        hasText: "Marketplace sandbox",
-      }),
-    ).toHaveCount(1);
+    const row = profiles.locator("[data-profile-id]").filter({
+      hasText: "Marketplace sandbox",
+    });
+    await expect(row).toHaveCount(1);
 
+    // Connecting the sandbox opened its own SQLite file, named after the
+    // profile id since #274 phase 3.
+    const profileDb = `.studio-setup/sandbox.${soleStoredProfile().id}.db`;
+    await expect
+      .poll(() => existsSync(profileDb), { timeout: 15_000 })
+      .toBe(true);
+
+    // Delete is two clicks now: the confirm strip carries an "also delete its
+    // data" checkbox, left untouched here. A sandbox file holds subscribers
+    // PayPal has no API to hand back, so forgetting the credential must not
+    // take the rows with it.
     await profiles
       .getByRole("button", {
         name: "Delete sandbox profile Marketplace sandbox",
       })
       .click();
+    await row.getByRole("button", { name: "Yes, delete profile" }).click();
 
-    await expect(
-      profiles.locator("[data-profile-id]").filter({
-        hasText: "Marketplace sandbox",
-      }),
-    ).toHaveCount(0, { timeout: 15_000 });
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
     expect(storedProfiles()).toEqual([]);
+    expect(existsSync(profileDb)).toBe(true);
 
     // Zero profiles again — but a data source is still chosen, so the layout
     // falls back offline and nudges instead of throwing the developer at a
