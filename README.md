@@ -6,7 +6,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 > **Runs on your machine.** Studio binds to `127.0.0.1` and has no authentication — do not expose it to a network. Nothing is deployed and there is no hosted service behind it: no Studio account, no backend, no telemetry, and the database is a local SQLite file in every mode. What talks to PayPal depends on the mode: **offline** makes no calls to PayPal at all, **sandbox** sends your API data to PayPal's sandbox, **tunnel mode** routes webhook traffic through Cloudflare, and **poll mode** calls PayPal on an interval — see [what leaves your machine](http://localhost:2999/docs/modes).
 
-> **Sandbox and offline only.** Studio has no live mode and cannot be pointed at production: every call resolves to PayPal's sandbox or to the built-in emulator. Declaring live intent — `PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything at all — refuses startup rather than being quietly downgraded (see [SECURITY.md](SECURITY.md) for the threat model).
+> **Sandbox and offline only.** Studio has no live mode and cannot be pointed at production: every call resolves to PayPal's sandbox or to the built-in emulator. Declaring live intent — `PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything at all — refuses to run rather than being quietly downgraded: `npm run dev` exits at boot, and a built server refuses the first request instead of serving it (see [SECURITY.md](SECURITY.md) for the threat model).
 
 > **Works with zero setup.** Clone, `npm install`, `npm run dev`. With no credentials, Studio runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
 
@@ -282,7 +282,7 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 | `PAYPAL_ENVIRONMENT`        | No       | `offline` or `sandbox`. Defaults to `offline` with no credentials, otherwise `sandbox`. There is no live value                       |
 | `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                          |
 | `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`                |
-| `STUDIO_ALLOW_LIVE`         | No       | Refuses startup if set — Studio never targets live                                                                                   |
+| `STUDIO_ALLOW_LIVE`         | No       | Refuses to run if set: Studio never targets live                                                                                     |
 | `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default                                   |
 | `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only                                                     |
 | `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id                                                                                  |

@@ -1619,6 +1619,12 @@ interface RawWebhookEventsPage {
  * (apiRequestUrl in lib/paypal-http.ts); this check keeps the intent legible
  * where the untrusted href is read, and stops pagination cleanly instead of
  * throwing mid-window.
+ *
+ * A refusal WARNS, like the MAX_PAGES cap below and for the same reason: the
+ * caller advances the poll watermark on the strength of a fully consumed
+ * window, so a stopped page reads as "no more events" and everything behind
+ * it is dropped. Silent, that is a poisoned page truncating a poll window
+ * with no symptom at all.
  */
 function nextWebhookEventsPage(
   links: RawWebhookEventsPage["links"],
@@ -1634,9 +1640,22 @@ function nextWebhookEventsPage(
       // request is ever made to it, and naming one here would put a
       // production URL in the source for a string nobody dials.
       const url = new URL(link.href, "https://placeholder.invalid");
-      if (!url.pathname.startsWith("/")) return null;
+      if (!url.pathname.startsWith("/")) {
+        console.warn(
+          `[paypal] webhooks-events: refused a next link with a ` +
+            `"${url.protocol}" scheme — only a path on the configured API ` +
+            `base can be followed, so pagination stopped here and events ` +
+            `behind it were not fetched this pass.`,
+        );
+        return null;
+      }
       return `${url.pathname}${url.search}`;
     } catch {
+      console.warn(
+        `[paypal] webhooks-events: refused a next link that does not parse ` +
+          `as a URL — pagination stopped here and events behind it were not ` +
+          `fetched this pass.`,
+      );
       return null;
     }
   }

@@ -206,6 +206,42 @@ function apiRequestUrl(base: string, path: string): string {
 }
 
 /**
+ * The message undici puts on the `cause` of a fetch that refused a redirect.
+ *
+ * With `redirect: "error"` undici answers a 3xx with
+ * `makeNetworkError('unexpected redirect')`
+ * (undici/lib/web/fetch/index.js), and a network error reaches the caller as
+ * a bare `TypeError: fetch failed` — the reason survives only on `cause`.
+ * Confirmed against the undici Node 22 bundles by driving a real loopback
+ * 307, not assumed from the source string.
+ */
+const REFUSED_REDIRECT_MESSAGE = "unexpected redirect";
+
+/**
+ * Did this fetch failure come from the redirect fence rather than the network?
+ *
+ * Both fetches that can reach the configured PayPal base set
+ * `redirect: "error"` — paypalRequest below and the recording proxy
+ * (app/api/paypal/[...path]/route.ts) — and both used to report the refusal
+ * as "fetch failed", which is also what a DNS failure says. A guard whose
+ * failure is indistinguishable from a flaky network is not the loud failure
+ * it exists to be, so the two share this predicate rather than each reading
+ * `cause` its own way.
+ *
+ * The thrown error is checked as well as its `cause`: a runtime that names
+ * the refusal on the error itself still reads as a redirect instead of
+ * falling through to the transient path.
+ */
+export function isUnexpectedRedirect(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.message === REFUSED_REDIRECT_MESSAGE ||
+    (err.cause instanceof Error &&
+      err.cause.message === REFUSED_REDIRECT_MESSAGE)
+  );
+}
+
+/**
  * Exponential backoff for one attempt, capped at MAX_RETRY_DELAY_MS.
  *
  * The cap belongs to THIS schedule only. A Retry-After PayPal sent is an
@@ -301,27 +337,40 @@ export async function paypalRequest<T = unknown>(
           // configured base that should not be. Following it would move the
           // request off the host apiRequestUrl() just pinned; undici drops
           // the Authorization header cross-origin, so the hop would arrive
-          // unauthenticated and fail confusingly instead of loudly.
+          // unauthenticated and fail confusingly instead of loudly. The
+          // refusal is named in the catch below — undici reports it as a
+          // plain network error, so saying so is the whole of "loudly".
           redirect: "error",
         });
       } finally {
         clearTimeout(timer);
       }
     } catch (err) {
-      // Network failure or timeout — transient by definition; retry.
+      // A refused redirect is a MISCONFIGURATION, not a blip. It went to the
+      // transient branch below and was dialled `retries + 1` times, ~1s of
+      // backoff apart, and then reported as `status: null, detail: "fetch
+      // failed"` — the same words a DNS failure gets, from a fence that
+      // exists to be unmistakable. The stand-in would answer the same 3xx to
+      // every attempt anyway, so it is named and thrown on the first one.
+      const refusedRedirect = isUnexpectedRedirect(err);
       lastError = new PayPalApiError({
         method,
         path,
         status: null,
         body: null,
         debugId: null,
-        detail:
-          err instanceof Error && err.name === "AbortError"
+        detail: refusedRedirect
+          ? `refused to follow a redirect away from the configured PayPal ` +
+            `API base (${base}): something other than PayPal is answering ` +
+            `for it`
+          : err instanceof Error && err.name === "AbortError"
             ? `no response within ${timeoutMs}ms`
             : err instanceof Error
               ? err.message
               : String(err),
       });
+      if (refusedRedirect) break;
+      // Network failure or timeout — transient by definition; retry.
       if (attempt < retries) await sleep(backoffDelayMs(attempt));
       continue;
     }
@@ -425,6 +474,7 @@ export async function paypalRequest<T = unknown>(
     throw lastError;
   }
 
-  // Only reachable when every attempt failed at the network layer.
+  // Reached when every attempt failed at the network layer, and when the
+  // redirect refusal above broke out of the loop on the first one.
   throw lastError;
 }

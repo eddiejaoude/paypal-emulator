@@ -528,7 +528,7 @@ describe("windows, pagination and the persisted cursor", () => {
     "urn:evil.example/v1/x",
     "data:text/plain,evil.example/v1/x",
   ])(
-    "stops paginating rather than pass on a next href that leaves the base: %s",
+    "stops paginating, loudly, rather than pass on a next href that leaves the base: %s",
     async (href) => {
       // A non-special scheme keeps the rest of the href in the pathname with
       // NO leading slash, so `evil.example/v1/x` used to be concatenated
@@ -537,6 +537,9 @@ describe("windows, pagination and the persisted cursor", () => {
       // the sandbox bearer token once per page (#274 security review). The
       // href comes from the response body of whatever host Studio is
       // configured to talk to, which is the only reason this is Low.
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
       hoisted.paypalRequest.mockImplementation(async () => ({
         status: 200,
         data: {
@@ -561,8 +564,47 @@ describe("windows, pagination and the persisted cursor", () => {
         true,
       );
       expect(paths.join()).not.toContain("evil.example");
+
+      // And it is not silent. Refusing the link truncates the window while
+      // the poller advances its watermark past the pages behind it, so a
+      // poisoned page that dropped events with no log would be a data loss
+      // nobody could explain — the page cap warns for the same reason.
+      const scheme = `${href.slice(0, href.indexOf(":") + 1)}`;
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `refused a next link with a "${scheme}" scheme`,
+        ),
+      );
+      warn.mockRestore();
     },
   );
+
+  it("stops paginating, loudly, on a next href that is not a URL at all", async () => {
+    // `http://[` is an authority the parser rejects outright rather than a
+    // scheme it accepts and leaves in the pathname, so it takes the other
+    // refusal branch — and drops the rest of the window just the same.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    hoisted.paypalRequest.mockImplementation(async () => ({
+      status: 200,
+      data: {
+        events: windowEvents(1),
+        count: 1,
+        links: [{ rel: "next", href: "http://[" }],
+      },
+      rawText: "",
+      debugId: null,
+    }));
+    await useRealFetcher();
+
+    await startPolling();
+    await flush();
+
+    expect(hoisted.paypalRequest).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("refused a next link that does not parse"),
+    );
+    warn.mockRestore();
+  });
 
   it("resumes from the persisted cursor after a restart", async () => {
     serveHateoasPages(windowEvents(1));

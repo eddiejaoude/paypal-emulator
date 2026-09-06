@@ -242,7 +242,11 @@ without them, no test can reach the case where PayPal answers `SUCCESS`,
 
 - `STUDIO_PAYPAL_API_BASE` points Studio's PayPal client at a local stand-in.
   It is accepted **only for a loopback address**, so it cannot redirect
-  credentialed calls to another host.
+  credentialed calls to another host. Nor can the stand-in redirect them
+  itself: both fetches that dial the configured base, the PayPal client
+  (`lib/paypal-http.ts`) and the recording proxy
+  (`app/api/paypal/[...path]/route.ts`), refuse a 3xx instead of following it,
+  and report it as a refused redirect rather than as a network failure.
 - `STUDIO_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
   verifies against, which normally only exists after a real tunnel
   registration. It only names an endpoint id — every signature is still

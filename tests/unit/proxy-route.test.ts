@@ -287,3 +287,37 @@ describe("limits", () => {
     expect(signal).toBeInstanceOf(AbortSignal);
   });
 });
+
+describe("a target that misbehaves", () => {
+  it("refuses a redirect off the target and says so", async () => {
+    // targetUrl is built from getApiBase(), and a loopback
+    // STUDIO_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
+    // developer's request to a host Studio was never pointed at — while the
+    // Requests-page row went on naming the configured target (#274 security
+    // review residual). Undici reports the refusal exactly as it reports a
+    // DNS failure, `TypeError: fetch failed` with the reason on `cause`, so
+    // that is what the route has to recognise.
+    fetchMock.mockRejectedValue(
+      new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { name: string; message: string };
+    // Named, not an opaque gateway error: "fetch failed" would send the
+    // developer looking for a network fault that is not there.
+    expect(body.name).toBe("STUDIO_PROXY_REDIRECT_REFUSED");
+    expect(body.message).toContain("with a redirect");
+    expect(body.message).toContain(`${SANDBOX_BASE}/v2/checkout/orders`);
+    expect(storedLog().responseBody).toContain("redirect");
+  });
+});

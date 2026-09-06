@@ -159,3 +159,47 @@ describe("a path that stays on the base", () => {
     ]);
   });
 });
+
+describe("a base that answers with a redirect", () => {
+  it("reports it as a redirect, once, instead of as a network blip", async () => {
+    const calls = recordFetch(() => {
+      // What Node throws out of `fetch(…, { redirect: "error" })` on a 3xx:
+      // undici answers the redirect with `makeNetworkError('unexpected
+      // redirect')`, and every network error surfaces as a bare `TypeError:
+      // fetch failed`, so the reason lives on `cause` and nowhere else.
+      // Built exactly as Node builds it — checked by driving a real loopback
+      // 307 through Node 22's global fetch — because the whole finding is
+      // that the two are indistinguishable unless `cause` is read.
+      throw new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      });
+    });
+
+    await expect(
+      paypalRequest("/v2/checkout/orders", { token: "TOKEN" }),
+    ).rejects.toThrow(
+      `refused to follow a redirect away from the configured PayPal API ` +
+        `base (${SANDBOX_BASE})`,
+    );
+
+    // Both halves of the finding. Reported as "fetch failed" the refusal is
+    // the same sentence a DNS outage gets, so the developer whose stand-in
+    // answers 307 has nothing to go on; and dialling it the full retry
+    // budget spends ~1s of backoff on a misconfiguration that answers the
+    // same 3xx every time (#274 fix verification).
+    expect(calls).toHaveLength(1);
+  });
+
+  it("still retries a genuine network failure", async () => {
+    // The narrowing must not swallow the transient case it sits next to: a
+    // plain `fetch failed` with no cause is still dialled the full budget.
+    const calls = recordFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+
+    await expect(
+      paypalRequest("/v2/checkout/orders", { token: "TOKEN", retries: 1 }),
+    ).rejects.toThrow("fetch failed");
+    expect(calls).toHaveLength(2);
+  });
+});

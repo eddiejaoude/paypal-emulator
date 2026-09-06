@@ -18,6 +18,7 @@ import {
   recordExchange,
 } from "@/lib/cassette-store";
 import { nowIso } from "@/lib/now";
+import { isUnexpectedRedirect } from "@/lib/paypal-http";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -393,22 +394,44 @@ async function handle(req: Request): Promise<Response> {
       ...(requestBytes.byteLength > 0 ? { body: requestBytes } : {}),
       cache: "no-store",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      // Same fence as the PayPal client (lib/paypal-http.ts): a redirect is a
+      // FAILURE, not a hop. targetUrl is built from getApiBase(), so a
+      // loopback STUDIO_PAYPAL_API_BASE stand-in answering 307 could send the
+      // developer's request — and the Requests-page row that claims to
+      // describe it — to a host Studio was never pointed at. Undici drops the
+      // caller's Authorization cross-origin, so the hop would arrive
+      // unauthenticated; refusing it is both safer and honest about where the
+      // call went.
+      redirect: "error",
     });
     responseBuffer = await res.arrayBuffer();
   } catch (err) {
-    // Network failure (or a silent target) — record it and surface a 502
+    // Recorded and surfaced as a 502 either way. A refused redirect is the
+    // target misbehaving rather than the network failing, and undici reports
+    // both as "fetch failed" — so it is named instead of reaching the
+    // developer as an unexplained gateway error.
+    const refusedRedirect = isUnexpectedRedirect(err);
     const message = isTimeout(err)
       ? `Target did not answer within ${UPSTREAM_TIMEOUT_MS / 1000}s`
-      : err instanceof Error
-        ? err.message
-        : "Network error";
+      : refusedRedirect
+        ? `Target answered ${targetUrl} with a redirect, which the proxy ` +
+          `refuses to follow: the request would leave the configured PayPal ` +
+          `API base, and its credentials would be stripped on the way`
+        : err instanceof Error
+          ? err.message
+          : "Network error";
     await record({
       status: 0,
       durationMs: Date.now() - start,
       responseBody: message,
     });
     return NextResponse.json(
-      { name: "STUDIO_PROXY_ERROR", message },
+      {
+        name: refusedRedirect
+          ? "STUDIO_PROXY_REDIRECT_REFUSED"
+          : "STUDIO_PROXY_ERROR",
+        message,
+      },
       { status: 502 },
     );
   }
