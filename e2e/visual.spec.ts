@@ -28,12 +28,15 @@ import type { Page } from "@playwright/test";
  */
 
 // `colorScheme` and `reducedMotion` are pinned on the project itself
-// (playwright.config.ts): they are what makes the render deterministic, so
-// they belong beside the frozen clock rather than in one spec file. They are
-// pinned at DIFFERENT depths — `colorScheme` under `use`, `reducedMotion`
-// under `use.contextOptions`, which is the only place @playwright/test 1.62
-// reads it from. The first test below is what stops that distinction being
-// re-tidied away (#216).
+// (playwright.config.ts) rather than in this file, beside the frozen clock.
+// They are pinned at DIFFERENT depths — `colorScheme` under `use`,
+// `reducedMotion` under `use.contextOptions`, which is the only place
+// @playwright/test 1.62 reads it from — and they do not carry equal weight:
+// these baselines were taken with the flat spelling, so they were taken with
+// motion live, and they are byte-identical under reduced motion (#216). What
+// the option buys is therefore insurance on the day an animation does land in
+// frame, not the current pixels. The first test below is what stops the
+// distinction being re-tidied away.
 
 /** Where Playwright looks for this file's baselines. */
 const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");

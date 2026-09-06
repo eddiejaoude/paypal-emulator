@@ -275,21 +275,26 @@ const surfaceProjects = [
     testMatch: /visual\.spec\.ts/,
     use: {
       ...devices["Desktop Chrome"],
-      // Everything that decides how the page RENDERS is pinned here, next to
-      // the frozen clock that decides what it renders: the app is dark-only,
-      // and reduced motion lands every transition (the toast slide, the
-      // drawer) in its final position instead of mid-animation.
+      // How the page RENDERS is pinned here, next to the frozen clock that
+      // decides what it renders. The two options are not equals, and it is
+      // worth knowing which: flipping `colorScheme` to "light" moves ZERO
+      // pixels in all six baselines (measured, #216) — the app forces dark in
+      // CSS rather than following the media query, so this key is a statement
+      // of intent that would only start mattering the day the app grows a
+      // light theme. `reducedMotion` is the one with teeth: it lands every
+      // transition (the toast slide, the drawer) in its final position
+      // instead of mid-animation.
       //
-      // The two sit at different depths because Playwright puts them there.
+      // They sit at different depths because Playwright puts them there.
       // `colorScheme` is a test option in its own right; `reducedMotion` is
       // only a browser-context option, so in @playwright/test 1.62 the sole
       // shape `use` accepts is `contextOptions.reducedMotion` — which is the
       // form e2e/mcp.spec.ts and e2e/payment-actions.spec.ts already use.
       // Written flat beside `colorScheme` it type-checks and does nothing:
       // these entries are spread into `projects` below, and excess-property
-      // checking does not survive a spread. e2e/visual.spec.ts asserts the
-      // preference at runtime so the next reader is not asked to trust the
-      // shape (#216).
+      // checking does not survive a spread. So do not tidy it up one level;
+      // e2e/visual.spec.ts asserts the preference at runtime, and that
+      // assertion is what will object (#216).
       colorScheme: "dark" as const,
       contextOptions: { reducedMotion: "reduce" as const },
     },
