@@ -177,8 +177,11 @@ export function HandlerCoverage({
             Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env
             to your handler, then capture an order from the Test Lab.
           </p>
+          {/* `?tab=webhooks` — the STUDIO_FORWARD_URL row this zero-state
+              names lives on that tab, and Settings mounts one tab's sections
+              at a time, so the bare url would land on a page without it. */}
           <Link
-            href="/dashboard/settings"
+            href="/dashboard/settings?tab=webhooks"
             className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
           >
             Open Settings →

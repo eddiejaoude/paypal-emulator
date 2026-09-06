@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import {
   DEFAULT_SETTINGS_TAB,
@@ -36,6 +37,27 @@ const SECTION_OF: Record<SettingsTabId, string> = {
 };
 
 const tablist = "Settings sections";
+
+/** The error-boundary copy of both boundaries (app/error.tsx, dashboard/error.tsx). */
+const BOUNDARY_COPY = /hit an unexpected error|went wrong loading this page/;
+
+/**
+ * Wait until the client bundle is running.
+ *
+ * The hash fallback lives in an effect, so the server's HTML paints the right
+ * page and anything the effect does — including a throw the boundary catches
+ * — lands a beat later. An assertion that ran on arrival would pass against
+ * the very bug it is here for. `data-hydrated` on the header's search
+ * trigger is the app shell's own report that hydration has flushed, which is
+ * the flush this page's effect runs in (e2e/search.spec.ts waits on the same
+ * attribute before pressing ⌘K, for the same reason).
+ */
+async function hydrated(page: Page) {
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+}
 
 test.describe("Settings tabs", () => {
   test("lists the four tabs, and mounts only the selected one's panel", async ({
@@ -212,6 +234,100 @@ test.describe("Settings tabs", () => {
       })
       .toBeLessThan(page.viewportSize()!.height);
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+
+  test("a malformed hash renders the page instead of the error boundary", async ({
+    page,
+  }) => {
+    // The fallback used to `decodeURIComponent` the fragment, which throws
+    // URIError on a bad percent-escape — inside an effect, so the throw
+    // reached app/dashboard/error.tsx and Settings became "went wrong
+    // loading this page" with no tabs at all. `#%` is a URL a browser will
+    // happily produce from a truncated copy-paste, and it rendered fine
+    // before this page had tabs. The anchors are ASCII ids, so the fragment
+    // is compared raw and there is nothing left to decode.
+    // A distinct `?probe=` per case, because a goto that changes only the
+    // fragment is a SAME-document navigation: the effect would not run
+    // again and cases two and three would assert nothing. It also proves
+    // the fallback with another parameter on the URL.
+    for (const [i, hash] of ["#%", "#%E0%A4%A", "#chaos%"].entries()) {
+      await page.goto(`/dashboard/settings?probe=${i}${hash}`);
+      await hydrated(page);
+      await expect(page.getByRole("tab")).toHaveCount(SETTINGS_TABS.length);
+      await expect(
+        page.getByRole("tab", { name: "Sandbox", selected: true }),
+      ).toBeVisible();
+      await expect(page.getByText(BOUNDARY_COPY)).toHaveCount(0);
+    }
+  });
+
+  test("a hash naming an Object.prototype member leaves the URL alone", async ({
+    page,
+  }) => {
+    // The anchor used to index a plain object, so `#constructor` answered
+    // with the inherited function and `router.replace` wrote
+    // `?tab=function Object() { [native code] }` into the address bar;
+    // `#__proto__` wrote `?tab=[object Object]`. The lookup is validated
+    // against the tab list now, so a hash that names no section is a no-op.
+    for (const [i, hash] of [
+      "#constructor",
+      "#__proto__",
+      "#toString",
+    ].entries()) {
+      await page.goto(`/dashboard/settings?probe=${i}${hash}`);
+      await hydrated(page);
+      // Untouched: no `tab` parameter appears, and `probe` survives.
+      await expect(page).toHaveURL(`/dashboard/settings?probe=${i}${hash}`);
+      await expect(
+        page.getByRole("tab", { name: "Sandbox", selected: true }),
+      ).toBeVisible();
+      await expect(page.getByText(BOUNDARY_COPY)).toHaveCount(0);
+    }
+  });
+
+  test("an invalid ?tab= lets the anchor decide", async ({ page }) => {
+    // A parameter that named no tab chose nothing, so the anchor is still
+    // the most specific thing on the URL. Reading "the user decided" off the
+    // parameter's mere presence sent `?tab=nonsense#chaos` to Sandbox with
+    // Chaos mounted nowhere — a stale bookmark losing the section it names
+    // to the typo next to it.
+    for (const query of ["?tab=nonsense", "?tab="]) {
+      await page.goto(`/dashboard/settings${query}#chaos`);
+      await expect(
+        page.getByRole("tab", { name: "Testing", selected: true }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(/[?&]tab=testing(&|#|$)/);
+      await expect(page.locator("#chaos")).toBeVisible();
+    }
+  });
+
+  test("⌘K reaches a section that only a tab mounts", async ({ page }) => {
+    // What replaced find-in-page. One panel is mounted, so ⌘F for "Reset all
+    // data" from the default tab finds nothing — and before the sections
+    // were registered as palette entries, neither did ⌘K: "reset", "chaos",
+    // "forward" and "danger" all returned zero rows about Settings.
+    await page.goto(settingsUrl("sandbox"));
+    await expect(page.getByText("Reset all data")).toHaveCount(0);
+    await hydrated(page);
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(
+      page.getByRole("dialog", { name: /Search pages/ }),
+    ).toBeVisible();
+    await page.getByRole("combobox", { name: /Search pages/ }).fill("reset");
+    await page
+      .getByRole("option")
+      .filter({ hasText: "Danger zone" })
+      .first()
+      .click();
+
+    await expect(page).toHaveURL(
+      "/dashboard/settings?tab=maintenance#danger-zone",
+    );
+    await expect(
+      page.getByRole("tab", { name: "Maintenance", selected: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Reset all data").first()).toBeVisible();
   });
 
   test("the header's chaos chip reaches the Chaos section in one click", async ({

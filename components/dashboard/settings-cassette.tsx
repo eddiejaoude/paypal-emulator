@@ -161,7 +161,7 @@ export function CassetteSettings({
             </span>
             <span className="mt-0.5 block text-xs text-zinc-400">
               Answer an unrecorded call with{" "}
-              <span className="font-mono">599 STUDIO_CASSETTE_MISS</span>
+              <span className="font-mono">599 STUDIO_CASSETTE_MISS</span>{" "}
               instead of falling through to the emulator — what a CI run wants,
               so a missing recording fails loudly.
             </span>

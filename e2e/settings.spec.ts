@@ -96,7 +96,10 @@ test.describe("Settings & subscriptions pages", () => {
   test("the environment card lists only what Studio still reads from it", async ({
     page,
   }) => {
-    await page.goto(settingsUrl("sandbox"));
+    // Webhooks & sync, not Sandbox: the card holds exactly one row and that
+    // row is the webhook forward target, so it sits with the proxy it
+    // configures rather than a tab away from it.
+    await page.goto(settingsUrl("webhooks"));
 
     // Credentials left the environment in Phase 2. The card says so, and the
     // rows that used to print PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and
@@ -120,8 +123,10 @@ test.describe("Settings & subscriptions pages", () => {
       page.locator('[data-credential="STUDIO_FORWARD_URL"]'),
     ).toBeVisible();
 
-    // And no paste-me-back-into-.env.local snapshot of any of it: the
-    // snippet on this page is the cURL that proves a pair by hand.
+    // And no paste-me-back-into-.env.local snapshot of any of it: the one
+    // snippet on this page is the cURL on the Sandbox tab that proves a pair
+    // by hand.
+    await page.goto(settingsUrl("sandbox"));
     await expect(
       page.locator("pre").filter({ hasText: "PAYPAL_CLIENT_ID=" }),
     ).toHaveCount(0);

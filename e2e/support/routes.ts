@@ -28,8 +28,22 @@ export function appPageRoutes(): string[] {
     ],
     { encoding: "utf8" },
   );
-  return printed
+  const routes = printed
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("/"));
+  // An empty list is a vacuous pass, not a pass: `every page route has no
+  // serious violations` would iterate nothing and report a clean audit of
+  // the whole app. The guarantee belongs here rather than in the sibling
+  // test that checks the list's shape, because "the audit covered
+  // something" is what this helper promises — the same class of bug as the
+  // `nav a` derivation it replaced, where a plausible list quietly left out
+  // the page carrying the violation.
+  if (routes.length === 0) {
+    throw new Error(
+      "appPageRoutes: staticPageRoutes() printed no page routes — " +
+        `the walk over app/ returned nothing usable:\n${printed}`,
+    );
+  }
+  return routes;
 }

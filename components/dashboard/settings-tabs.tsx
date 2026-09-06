@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
 import { onTabKeyDown } from "@/components/ui/tab-keys";
 import {
-  SECTION_TAB,
   SETTINGS_TABS,
+  tabForAnchor,
   type SettingsTabId,
 } from "@/app/dashboard/settings/tabs";
 
@@ -23,7 +23,7 @@ const tabHref = (id: SettingsTabId, query: string) =>
 interface Props {
   /** The tab `?tab=` resolved to. */
   selected: SettingsTabId;
-  /** Whether the URL actually carried a `tab` parameter. */
+  /** Whether the URL's `tab` parameter named a real tab. */
   explicit: boolean;
   /** The page's other query parameters, already serialised without `tab`. */
   query: string;
@@ -52,11 +52,23 @@ export function SettingsTabs({ selected, explicit, query, children }: Props) {
     //
     // Two steps, because the anchor cannot be scrolled to until its panel is
     // mounted: navigate to the owning tab, then scroll once the section is
-    // actually in the document. A URL that names a tab has already decided,
-    // so it is left alone.
-    const anchor = decodeURIComponent(window.location.hash.slice(1));
+    // actually in the document. That second step is also why a cold
+    // `#chaos` paints Sandbox for a beat before Testing replaces it — the
+    // server cannot see the fragment, so the correction can only happen
+    // here. A URL that named a real tab has already decided, so it is left
+    // alone; one whose `?tab=` matched nothing decided nothing, and the
+    // anchor still gets its say.
+    //
+    // The fragment is compared RAW. `decodeURIComponent` threw URIError on
+    // `#%`, and a throw in an effect reaches app/dashboard/error.tsx — so a
+    // mistyped fragment replaced the whole page with "went wrong loading
+    // this page". Anchors are ASCII ids; there is nothing to decode.
+    const anchor = window.location.hash.slice(1);
     if (!anchor) return;
-    const owner = SECTION_TAB[anchor];
+    // Validated against the tab list inside tabForAnchor: a plain-object
+    // lookup answered `#constructor` with Object.prototype.constructor and
+    // put `?tab=function Object() { [native code] }` in the address bar.
+    const owner = tabForAnchor(anchor);
     if (!owner) return;
     if (owner === selected) {
       document.getElementById(anchor)?.scrollIntoView();
@@ -72,7 +84,16 @@ export function SettingsTabs({ selected, explicit, query, children }: Props) {
         role="tablist"
         aria-label="Settings sections"
         onKeyDown={onTabKeyDown}
-        className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1 sm:flex"
+        // `p-1.5`, not the `p-1` the wizard's tablists use: the focus ring is
+        // 2px with a 2px offset, and 4px of padding clipped the leftmost
+        // tab's ring against the container border.
+        //
+        // `w-fit` from `sm:` up. `flex-1` spread four 7-to-15-character
+        // labels across 283px boxes each at 1440, which reads as a bar of
+        // four buttons rather than a tab strip — and made the selected pill a
+        // large low-contrast rectangle. Below `sm:` the 2x2 grid keeps the
+        // full width, where there is none to spare.
+        className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 sm:flex sm:w-fit"
       >
         {SETTINGS_TABS.map((t) => (
           <ButtonLink
@@ -89,8 +110,23 @@ export function SettingsTabs({ selected, explicit, query, children }: Props) {
             tabIndex={t.id === selected ? 0 : -1}
             // A tab's selected paint is state, not a button weight, so it
             // stays here rather than in the variant.
-            className={`flex-1 rounded-md px-3 py-2 text-center text-xs font-medium ${
-              t.id === selected ? "bg-zinc-800 text-zinc-50" : ""
+            //
+            // The border is the selected cue, borrowed from the "Client
+            // flavour" sub-tabs in connect-wizard.tsx: `bg-zinc-800` alone is
+            // 1.19:1 against the tablist's own `bg-zinc-900` — and is that
+            // container's border colour too, so the pill read as part of the
+            // frame. `border-zinc-600` measures 2.29:1 against it and adds an
+            // edge rather than another shade of grey.
+            //
+            // Hover is scoped to the UNSELECTED tabs. The ghost variant's
+            // `hover:text-zinc-200` landed on all four regardless of state,
+            // so hovering an unselected tab brought it to within 1.22:1 of
+            // the selected label while hovering the SELECTED tab made it
+            // dimmer than at rest (#fafafa -> #e4e4e7).
+            className={`rounded-md border px-3 py-2 text-center text-xs font-medium ${
+              t.id === selected
+                ? "border-zinc-600 bg-zinc-800 text-zinc-50 hover:text-zinc-50"
+                : "border-transparent hover:text-zinc-300"
             }`}
           >
             {t.label}

@@ -14,6 +14,12 @@ import type { KeyboardEvent } from "react";
  * place selection changes. Every group is horizontal, so up/down are left
  * alone.
  *
+ * Space activates the focused tab. A `<button>` tab does that natively, but
+ * the Settings tabs are `<a href>`, where Space is scroll — so the same
+ * keypress scrolled the panel 308px on one tablist and selected a tab on the
+ * other two. APG allows either when selection follows focus; two answers in
+ * one app is what is not allowed.
+ *
  * Serves a tab that is a `<button>` and one that is an `<a href>` alike: a
  * programmatic `.click()` on an anchor navigates exactly as a mouse click on
  * it would, which is what lets the Settings tabs put the selection in the URL
@@ -21,6 +27,18 @@ import type { KeyboardEvent } from "react";
  */
 export function onTabKeyDown(e: KeyboardEvent<HTMLElement>) {
   const { key } = e;
+  if (key === " ") {
+    // Scoped to the tab the key came from: Space inside a panel control that
+    // happens to bubble through here (a checkbox, a text input) must stay
+    // its own key.
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
+    if (!tab || !e.currentTarget.contains(tab)) return;
+    // preventDefault before the click, both to stop the anchor's scroll and
+    // to stop a `<button>` firing a second activation on keyup.
+    e.preventDefault();
+    tab.click();
+    return;
+  }
   const horizontal = key === "ArrowRight" || key === "ArrowLeft";
   if (!horizontal && key !== "Home" && key !== "End") return;
   e.preventDefault();
