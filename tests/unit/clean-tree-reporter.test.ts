@@ -181,7 +181,11 @@ describe("parseStatus: worktree-side rename and copy records (#239)", () => {
     for (const name of [" R", " C", " R spaced", "R ", "RM", "C "]) {
       const paths = parseStatus(shape(name).z).map((entry) => entry.path);
       expect(paths).not.toContain(".txt");
-      expect(paths.every((path) => path.startsWith("."))).toBe(false);
+      // `every(...) === false` was the first form here and could not fail for
+      // this defect: under the seed `paths` is ["new.txt", ".txt"], so `every`
+      // is already false and the assertion passes (found in review). The
+      // question is whether ANY path is a truncation, so ask that.
+      expect(paths.filter((path) => path.startsWith("."))).toEqual([]);
     }
   });
 });
@@ -236,6 +240,17 @@ describe("parseStatus: record shapes that are not a clean pair", () => {
     expect(parseStatus("R  new.txt\0\0old.txt\0")).toEqual(
       parseStatus("R  new.txt\0old.txt\0"),
     );
+  });
+
+  it("reads two rename pairs in a row", () => {
+    // Four records, two entries: the index advance that consumes the original
+    // must land on the NEXT pair's status record, not inside it. The ` C`
+    // fixture already shows one pair's second record is consumed; this shows
+    // the loop resumes in the right place when another pair follows.
+    expect(parseStatus("R  b.txt\0a.txt\0R  d.txt\0c.txt\0")).toEqual([
+      { line: "R  a.txt -> b.txt", path: "b.txt" },
+      { line: "R  c.txt -> d.txt", path: "d.txt" },
+    ]);
   });
 
   it("reads a stream that ends without a trailing NUL", () => {
@@ -334,11 +349,20 @@ describe("the reporter ignores a redirecting git environment", () => {
    * CWD, deliberately (see its `git()` note). Restored in `finally`, along
    * with every variable this touched — a leaked `GIT_DIR` would silently
    * redirect the other tests in this file.
+   *
+   * `reload` re-imports the module with the environment ALREADY set, which is
+   * the state under a hook: `GIT_DIR` is in the environment before Playwright
+   * loads the config. Without it these tests can only see call-time
+   * inheritance, and a load-time capture of an unscrubbed environment
+   * (`const GIT_ENV = { ...process.env }`) passed all of them (found in
+   * review). Dynamic import on purpose — the module-loading boundary is the
+   * thing under test, so a static import cannot express it.
    */
   const lifecycle = async (
     subject: string,
     env: Record<string, string | undefined>,
     write: string | null,
+    reload = false,
   ): Promise<{ verdict: unknown; said: string }> => {
     const cwd = process.cwd();
     const saved: Record<string, string | undefined> = {};
@@ -354,7 +378,13 @@ describe("the reporter ignores a redirecting git environment", () => {
       for (const [key, value] of Object.entries(env))
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
-      const reporter = new CleanTreeReporter();
+      let Reporter = CleanTreeReporter;
+      if (reload) {
+        vi.resetModules();
+        Reporter = (await import("../../e2e/support/clean-tree-reporter"))
+          .default;
+      }
+      const reporter = new Reporter();
       if (write) appendFileSync(join(subject, write), "written by the run\n");
       const verdict = await reporter.onEnd({ status: "passed" } as FullResult);
       return { verdict: verdict ?? null, said: said.join("\n") };
@@ -384,6 +414,27 @@ describe("the reporter ignores a redirecting git environment", () => {
     expect(said).toContain("b.txt");
   });
 
+  it("fails that run too when GIT_DIR was set before the module loaded", async () => {
+    // The same measurement with the leak's real timing: under `.husky/*` the
+    // variables are in the environment when Playwright loads the config, so a
+    // module that captured `process.env` once at load — the shape a reader
+    // reaches for when deleting the git-sandbox import — would answer from the
+    // decoy for the whole run. The scrub happens per git call, so this and the
+    // test above cannot disagree; that is the point of it being per call.
+    const subject = committedRepo("subject-load");
+    const decoy = committedRepo("decoy-load");
+
+    const { verdict, said } = await lifecycle(
+      subject,
+      { GIT_DIR: join(decoy, ".git"), GIT_WORK_TREE: decoy },
+      "b.txt",
+      true,
+    );
+
+    expect(verdict).toEqual({ status: "failed" });
+    expect(said).toContain("b.txt");
+  });
+
   it("passes a run that wrote nothing, with GIT_DIR aimed elsewhere", async () => {
     // The control. Without it, the assertion above is satisfied by a reporter
     // that fails everything — and "always fails" is as useless as "never
@@ -408,6 +459,13 @@ describe("the reporter ignores a redirecting git environment", () => {
     // phantoms and they cancel) but the diagnosis does not.
     const subject = committedRepo("subject-index");
     const partial = join(subject, "..", "partial-index");
+    // `gitSandboxEnv()` refuses a `GIT_*` override by design, and this spreads
+    // one over its result anyway — allowed HERE and nowhere else, because
+    // building the fixture means writing an index somewhere other than the
+    // default, which is the one thing the variable is for. Safe because the
+    // cwd is the sandbox repository and no `GIT_DIR` survives the scrub, so
+    // the write lands in `partial` and can reach no other repository. Do not
+    // copy this line to get around the helper: pass `extra` and let it refuse.
     execFileSync("git", ["add", "--", "a.txt"], {
       cwd: subject,
       env: { ...CHILD_ENV, GIT_INDEX_FILE: partial },

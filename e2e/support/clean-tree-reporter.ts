@@ -269,14 +269,27 @@ function isBaseline(entry: string): boolean {
  * config load. Discovery is left to the CWD deliberately — that is what lets
  * `cd e2e && playwright test` still find the repository, and every path is
  * resolved against `rev-parse --show-toplevel` anyway (see treeState).
+ *
+ * Called PER CALL, not captured once at module scope. One object spread next
+ * to spawning git costs nothing, and a load-time constant is a shape a test
+ * cannot tell from an unscrubbed copy of the environment: a spec that sets
+ * `GIT_DIR` after importing this module passes either way, so the obvious
+ * "simplification" of the line below — `env: { ...process.env }` — would have
+ * reintroduced the false negative with the suite green (found in review).
+ *
+ * "Adds back only its own" includes `GIT_CONFIG_GLOBAL=/dev/null` and
+ * `GIT_CONFIG_SYSTEM=/dev/null`, so this `git status` does not consult the
+ * developer's global config. That is deliberate — a global `core.excludesfile`
+ * hiding `*.tmp` would hide a run that wrote `*.tmp` into the tree, and the
+ * repository never agreed to that ignore — but it means this reporter can name
+ * a path the developer's own `git status` does not show. Look for the bug in
+ * the run, not in the reporter.
  */
-const GIT_ENV = gitSandboxEnv();
-
 function git(args: string[]): string {
   try {
     return execFileSync("git", args, {
       encoding: "utf8",
-      env: GIT_ENV,
+      env: gitSandboxEnv(),
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 32 * 1024 * 1024,
     });
