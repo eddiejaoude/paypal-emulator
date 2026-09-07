@@ -19,7 +19,11 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
-import { ERROR_REGION, ToastProvider } from "@/components/ui/toast";
+import {
+  ERROR_REGION,
+  SUCCESS_REGION,
+  ToastProvider,
+} from "@/components/ui/toast";
 
 const actions = vi.hoisted(() => ({
   switchCredentialProfile: vi.fn(async (_id: string) => ({
@@ -115,11 +119,24 @@ function deferredSwitch() {
 /**
  * The switcher as the header mounts it: under the toast host, which is where
  * a refusal goes when it arrives with the menu already closed.
+ *
+ * `offline` defaults to false — the mode most of this file is about, where a
+ * switch is answered by the revalidated dashboard. The offline cases pass it,
+ * because there the panel and a receipt are the only answer the developer
+ * gets (sandbox-switcher.tsx).
  */
-function renderSwitcher(profiles: CredentialProfileSummary[]) {
+function renderSwitcher(
+  profiles: CredentialProfileSummary[],
+  mode: { offline?: boolean; offlinePinned?: boolean } = {},
+) {
+  const { offline = false, offlinePinned = false } = mode;
   const view = render(
     <ToastProvider>
-      <SandboxSwitcher profiles={profiles} />
+      <SandboxSwitcher
+        profiles={profiles}
+        offline={offline}
+        offlinePinned={offlinePinned}
+      />
       {/* Somewhere else to put the focus, which is the whole subject of the
           "a switch that resolves late" tests. */}
       <input aria-label="Elsewhere" />
@@ -131,7 +148,11 @@ function renderSwitcher(profiles: CredentialProfileSummary[]) {
     refresh: (next: CredentialProfileSummary[] = profiles) =>
       view.rerender(
         <ToastProvider>
-          <SandboxSwitcher profiles={next.map((p) => ({ ...p }))} />
+          <SandboxSwitcher
+            profiles={next.map((p) => ({ ...p }))}
+            offline={offline}
+            offlinePinned={offlinePinned}
+          />
           <input aria-label="Elsewhere" />
         </ToastProvider>,
       ),
@@ -655,5 +676,102 @@ describe("SandboxSwitcher", () => {
         /No credential profile named "rotated"\./,
       ),
     ).not.toBeNull();
+  });
+
+  /**
+   * Offline the mode resolver answers before it reads the active profile
+   * (`envForDataSource` in lib/state-store.ts) and `getPayPalToken` sends the
+   * emulator's placeholder pair, so a switch changes which app a LATER sync
+   * authenticates as and nothing that is on screen. The dashboard cannot
+   * confirm it, which is what made this control look broken and what #274
+   * phase 5 proposed to fix by merging it with the sidebar's environment
+   * toggle — at the cost of the state a developer with no PayPal account
+   * starts in. These are the two answers that replaced that merge.
+   */
+  describe("offline, where a switch changes nothing on screen", () => {
+    it("says what choosing an app will mean before the click", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL, { offline: true });
+
+      await user.click(face());
+
+      // Outside the `role="menu"`, which may own nothing but menu items.
+      expect(
+        within(screen.getByTestId("sandbox-menu")).getByText(
+          /shows the emulator's sample data[\s\S]*decides who Sync real data authenticates as/,
+        ),
+      ).not.toBeNull();
+    });
+
+    it("confirms the switch, because the dashboard cannot", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL, { offline: true });
+
+      await user.click(face());
+      await user.click(row(/^Use sandbox Checkout sandbox/));
+
+      // Politely announced and self-clearing: this is a receipt, not an
+      // instruction (components/ui/toast.tsx).
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
+            /authenticate as “Checkout sandbox” the next time it reaches PayPal/,
+          ),
+        ).not.toBeNull(),
+      );
+      expect(actions.switchCredentialProfile).toHaveBeenCalledWith("checkout");
+    });
+
+    it("names the variable when offline is pinned, and offers no way out", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL, { offline: true, offlinePinned: true });
+
+      await user.click(face());
+      // No click here can leave offline, so the note must not tell the
+      // developer to press a control that will refuse them (switchToSandbox
+      // in app/actions/sync.ts refuses with the same fact).
+      const panel = within(screen.getByTestId("sandbox-menu"));
+      expect(panel.getByText(/STUDIO_OFFLINE=1/)).not.toBeNull();
+      expect(panel.queryByText(/use Sync real data/)).toBeNull();
+
+      await user.click(row(/^Use sandbox Checkout sandbox/));
+
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
+            /once STUDIO_OFFLINE=1 is removed/,
+          ),
+        ).not.toBeNull(),
+      );
+    });
+
+    it("says the mode in the chip's accessible name, not only in the panel", () => {
+      renderSwitcher(ALL, { offline: true });
+
+      // A screen-reader user was told which app Studio is authenticated as
+      // and never that nothing it does reaches PayPal.
+      expect(face().getAttribute("aria-label")).toBe(
+        "Sandbox: Marketplace sandbox, verified with PayPal. Studio is offline. Choose a sandbox.",
+      );
+    });
+
+    it("stays silent in sandbox mode, where the dashboard is the answer", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL);
+
+      await user.click(face());
+      expect(
+        within(screen.getByTestId("sandbox-menu")).queryByText(/offline/i),
+      ).toBeNull();
+      await user.click(row(/^Use sandbox Checkout sandbox/));
+
+      await waitFor(() =>
+        expect(actions.switchCredentialProfile).toHaveBeenCalledWith("checkout"),
+      );
+      expect(
+        screen.queryByRole("status", { name: SUCCESS_REGION })?.textContent ??
+          "",
+      ).toBe("");
+    });
   });
 });

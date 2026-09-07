@@ -125,7 +125,11 @@ function renderSidebar(summary: CredentialProfileSummary | null) {
 function renderChip(summary: CredentialProfileSummary | null) {
   render(
     <ToastProvider>
-      <SandboxSwitcher profiles={summary ? [summary] : []} />
+      <SandboxSwitcher
+        profiles={summary ? [summary] : []}
+        offline={false}
+        offlinePinned={false}
+      />
     </ToastProvider>,
   );
   return screen.getByRole("button", { name: /^Sandbox:|^No sandbox/ });
