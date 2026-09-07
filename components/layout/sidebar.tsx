@@ -221,6 +221,9 @@ function SidebarPanel({
         <span className="text-sm font-semibold tracking-tight text-zinc-50">
           PayPal Studio
         </span>
+        <span className="rounded-full border border-blue-300 bg-blue-500 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-500/30">
+          Beta
+        </span>
       </div>
 
       {/* Navigation — one <nav>, four lists: the top-level Overview and
