@@ -59,11 +59,10 @@ interface StudioState {
  * a fresh clone really looks like. lib/state-store.ts returns exactly this
  * default from its own missing-file catch, and reset-data-dir.mjs writes no
  * state.json for a server with no seeded profile, so on the first case here
- * the file does not exist at all. Reading it unconditionally passed only
- * while the developer's own .env.local pair was leaking into this server and
- * the legacy import was writing a profile on boot (see studioServer() in
- * playwright.config.ts): an ENOENT here means the state file came back, not
- * that the wizard is broken.
+ * the file does not exist at all. Reading it unconditionally used to pass
+ * only because a profile appeared on boot from the developer's own
+ * environment; nothing can put one there now, so an ENOENT here means the
+ * state file came back, not that the wizard is broken.
  */
 function state(): StudioState {
   try {

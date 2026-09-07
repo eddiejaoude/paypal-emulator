@@ -24,7 +24,6 @@ import {
   VERIFICATION_PRESENTATION,
   VERIFICATION_TONE,
 } from "@/components/dashboard/credential-profile-identity";
-import { legacyImportNoticePending } from "@/lib/legacy-credential-import";
 import { recentTokenExchanges } from "@/lib/token-inspector";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 import { fmtDateTimeFull } from "@/lib/format";
@@ -138,7 +137,6 @@ export default async function SettingsPage({
     chaos,
     profiles,
     tokenExchanges,
-    legacyImportPending,
   ] = await Promise.all([
     getEventCount().catch(() => 0),
     getConfig("sync_days", "7").catch(() => "7"),
@@ -152,7 +150,6 @@ export default async function SettingsPage({
     getChaosSettings().catch(() => CHAOS_OFF),
     listProfileSummaries().catch(() => []),
     recentTokenExchanges().catch(() => []),
-    legacyImportNoticePending().catch(() => false),
   ]);
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
@@ -368,7 +365,6 @@ export default async function SettingsPage({
                 <CredentialsSection
                   profiles={profiles}
                   exchanges={tokenExchanges}
-                  legacyImportPending={legacyImportPending}
                   mode={mode}
                 />
               </section>

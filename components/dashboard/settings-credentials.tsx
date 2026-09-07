@@ -22,7 +22,6 @@
 import { useEffect, useRef, useState } from "react";
 
 import {
-  dismissLegacyImport,
   removeCredentialProfile,
   switchCredentialProfile,
   testCredentials,
@@ -35,7 +34,6 @@ import { fmtDateTimeFull } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
 import { CredentialProfileIdentity } from "@/components/dashboard/credential-profile-identity";
-import { InlineError } from "@/components/ui/inline-error";
 import { useServerAction } from "@/components/ui/use-server-action";
 
 interface Props {
@@ -43,81 +41,16 @@ interface Props {
   profiles: CredentialProfileSummary[];
   /** The most recent recorded token exchanges, newest first. */
   exchanges: TokenExchange[];
-  /**
-   * True while the "we imported your .env.local pair" notice still has to be
-   * shown. Read server-side; the flag is what stops it reappearing forever.
-   */
-  legacyImportPending: boolean;
   /** The mode a credential test would run against. */
   mode: "offline" | "sandbox";
 }
 
-export function CredentialsSection({
-  profiles,
-  exchanges,
-  legacyImportPending,
-  mode,
-}: Props) {
+export function CredentialsSection({ profiles, exchanges, mode }: Props) {
   return (
     <div className="flex flex-col gap-4">
-      {legacyImportPending && <LegacyImportNotice />}
       <TokenInspector exchanges={exchanges} />
       <TestCredentialsPanel mode={mode} />
       <ProfileSwitcher profiles={profiles} />
-    </div>
-  );
-}
-
-// ─── Legacy .env.local import ────────────────────────────────────────────────
-
-/**
- * Shown once, after Studio has moved an old `PAYPAL_CLIENT_ID` /
- * `PAYPAL_CLIENT_SECRET` pair out of the process environment and into a
- * profile.
- *
- * It exists to ask for the deletion, not to announce the import: Studio stops
- * reading those two variables in this release, so a developer who never comes
- * here is left with a live secret in a file nothing consults — and the next
- * person to read that file will reasonably assume it is still wired up.
- *
- * Dismissal is persisted server-side; `dismissed` only spares the developer
- * the wait for the revalidation to come back.
- */
-function LegacyImportNotice() {
-  const [dismissed, setDismissed] = useState(false);
-  const { run, isPending, error } = useServerAction({
-    fallbackError: "Dismissing the notice failed.",
-  });
-
-  if (dismissed) return null;
-
-  return (
-    <div className="rounded-lg border border-blue-900/40 bg-blue-950/20 px-4 py-3.5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-blue-300">
-            Your .env.local credentials were imported
-          </p>
-          <p className="mt-0.5 text-xs text-zinc-400">
-            They are a stored sandbox profile now, listed below. Delete the
-            PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET lines from .env.local:
-            Studio no longer reads them, so what is left there is a secret in a
-            file for nothing.
-          </p>
-        </div>
-        <Button
-          onClick={() =>
-            run(() => dismissLegacyImport(), {
-              onSuccess: () => setDismissed(true),
-            })
-          }
-          disabled={isPending}
-          className="flex-shrink-0"
-        >
-          Done
-        </Button>
-      </div>
-      {error && <InlineError role="alert">{error}</InlineError>}
     </div>
   );
 }

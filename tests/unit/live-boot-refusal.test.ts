@@ -70,7 +70,7 @@ describe("liveIntentDeclared", () => {
       // spelling whatever was typed. An exact `=== "live"` let
       // PAYPAL_ENVIRONMENT=LIVE — and a quoted `" live "`, since dotenv
       // keeps whitespace inside quotes — start the server, which then
-      // resolved sandbox.db and printed "not a recognised value" in
+      // resolved to sandbox mode and printed "not a recognised value" in
       // Settings: the silent downgrade this whole refusal exists to prevent
       // (#274 review). Reporting `live` rather than the operator's spelling
       // is what keeps the refusal one sentence docs can quote.
@@ -186,15 +186,14 @@ async function freshAssertNoLiveIntent(): Promise<() => void> {
 
 describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
   /**
-   * A pre-Phase-2 install could carry `PAYPAL_ENVIRONMENT=offline` next to a
-   * real pair in `.env.local` and no recorded data source, and it resolved
-   * OFFLINE. On this branch the pair is imported as a profile,
+   * An install can carry `PAYPAL_ENVIRONMENT=offline` in `.env.local` and
+   * mean it, but nothing maps that variable to a mode any more:
    * `pinnedOfflineByEnv()` is false because the only pin is STUDIO_OFFLINE,
-   * and so the first dashboard load runs a real token exchange against
-   * PayPal — the exact opposite of what the operator wrote down. Sandbox
-   * money, so not dangerous; silently inverting an operator's instruction is
-   * still not something a tool gets to do quietly, and this is the one place
-   * that already reads the variable.
+   * so with a sandbox profile stored the first dashboard load runs a real
+   * token exchange against PayPal — the exact opposite of what the operator
+   * wrote down. Sandbox money, so not dangerous; silently inverting an
+   * operator's instruction is still not something a tool gets to do quietly,
+   * and this is the one place that already reads the variable.
    */
   it.each(["offline", "sandbox"])(
     "warns that PAYPAL_ENVIRONMENT=%s is ignored, and points at STUDIO_OFFLINE",
@@ -352,10 +351,12 @@ describe("getApiBase", () => {
       // The former live branch read PAYPAL_ENVIRONMENT to choose between two
       // PayPal hosts. Its replacement reads nothing at all, so there is no
       // value left to type that changes the answer — `live` included, which
-      // is the only one worth typing: a vitest process never runs
-      // instrumentation's `register()`, so this is the one place the
-      // defence-in-depth claim can be made at all. A process that DID
-      // declare live intent and somehow started still resolves the sandbox.
+      // is the only one worth typing: this file loads the resolver directly
+      // rather than going through instrumentation's `register()`, so the
+      // stub below reaches the resolver with the boot refusal bypassed.
+      // (tests/unit/env-credentials-inert.test.ts is the file that does call
+      // the real `register()`.) A process that DID declare live intent and
+      // somehow started still resolves the sandbox.
       vi.stubEnv("PAYPAL_ENVIRONMENT", environment);
       const env = await loadEnv();
       expect(await env.getApiBase()).toBe(SANDBOX);

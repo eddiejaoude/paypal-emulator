@@ -86,36 +86,35 @@ describe("e2e Studio servers", () => {
     }
   });
 
-  it.each(["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_ENVIRONMENT"])(
-    "blank %s on every Studio server, rather than leaving it unset",
-    (variable) => {
-      // None of the three decides anything any more: credentials are stored
-      // profiles and the mode is STUDIO_OFFLINE. The requirement is NOT that
-      // the config leaves them out — that is the bug. `npx next start` loads
-      // .env.local, and Next's loadEnvConfig only fills variables that are
-      // ABSENT from process.env, so "unset here" means "whatever the
-      // contributor has in .env.local". Measured on a machine with a real
-      // pair: the legacy import adopted it as a profile called "Imported
-      // from .env.local" on every server, so servers declared as having zero
-      // profiles booted with one and the [setup] project's first-run gate
-      // never fired. Only a value present and falsy shuts that door.
-      for (const server of studioServers) {
-        expect(
-          server.env[variable],
-          `${server.url} leaves ${variable} to .env.local`,
-        ).toBe("");
-      }
-      // The support scripts are plain node, not Next: they read no .env file
-      // and none of these variables, so for them the rule is the simple one
-      // — never handed a credential at all.
-      for (const server of servers.filter((s) => !studioServers.includes(s))) {
-        expect(
-          server.env[variable],
-          `${server.url} is handed ${variable}`,
-        ).toBeUndefined();
-      }
-    },
-  );
+  it("blanks PAYPAL_ENVIRONMENT on every Studio server, rather than leaving it unset", () => {
+    // Not because nothing reads it — the live-intent boot refusal in
+    // lib/env-flags.ts does, and that is exactly the problem. The
+    // requirement is NOT that the config leaves the variable out; that is
+    // the bug. `npx next start` loads .env.local, and Next's loadEnvConfig
+    // only fills variables that are ABSENT from process.env, so "unset
+    // here" means "whatever the contributor has in .env.local". A
+    // contributor whose file declares PAYPAL_ENVIRONMENT=live would have
+    // every webServer in this config refuse to start, each one failing as a
+    // server that never came up with the real reason buried in its log.
+    // Only a value present and falsy shuts that door. (Credentials need no
+    // entry of their own: they come from a stored profile in the data dir
+    // the command wipes, and no environment variable can supply one.)
+    for (const server of studioServers) {
+      expect(
+        server.env.PAYPAL_ENVIRONMENT,
+        `${server.url} leaves PAYPAL_ENVIRONMENT to .env.local`,
+      ).toBe("");
+    }
+    // The support scripts are plain node, not Next: they read no .env file
+    // and not this variable, so for them the rule is the simple one — it is
+    // never handed to them at all.
+    for (const server of servers.filter((s) => !studioServers.includes(s))) {
+      expect(
+        server.env.PAYPAL_ENVIRONMENT,
+        `${server.url} is handed PAYPAL_ENVIRONMENT`,
+      ).toBeUndefined();
+    }
+  });
 
   // All three throwaway paths together: the data dir the command wipes, the
   // catalog source that was already isolated, and the lockfile beside it that

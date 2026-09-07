@@ -13,8 +13,7 @@
  * The real store against a throwaway data dir, deliberately: a mocked one
  * would prove nothing about the file the developer's credentials live in.
  * Which profile a PayPal call ends up authenticating with is
- * tests/unit/online-tooling.test.ts; the one-shot `.env.local` adoption is
- * tests/unit/legacy-env-import.test.ts.
+ * tests/unit/online-tooling.test.ts.
  */
 
 import { beforeEach, describe, expect, it } from "vitest";

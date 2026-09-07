@@ -87,7 +87,7 @@ posixOnly("state.json permissions", () => {
     writeFileSync(LEFTOVER, "{}\n", { mode: 0o644 });
     expect(statSync(LEFTOVER).mode & 0o777).toBe(0o644);
 
-    await setConfig("legacy_env_import_done", SECRET);
+    await setConfig("sync_days", SECRET);
 
     // The real state file is 0600, as before.
     expect(permissions()).toBe(0o600);

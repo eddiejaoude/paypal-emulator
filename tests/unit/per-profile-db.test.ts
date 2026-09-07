@@ -15,7 +15,7 @@
  * for the delivery case — the routing decision being tested is the route's.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import {
@@ -79,16 +79,13 @@ describe("two profiles synced in turn", () => {
     await withDbEnv(SECOND, () => store.replacePayments([payment("SECOND-1")]));
   });
 
-  it("writes one sandbox.<profileId>.db per profile and no sandbox.db", async () => {
+  it("writes one sandbox.<profileId>.db per profile", async () => {
     const { listSandboxDbFiles } = await openDb();
     // Sorted by basename, which is why the second profile comes first.
     expect(listSandboxDbFiles()).toEqual([
       sandboxDbFile(SECOND_PROFILE_ID),
       sandboxDbFile(TEST_PROFILE_ID),
     ]);
-    // The pre-per-profile name must never appear: nothing in this Studio can
-    // open it, so a file called sandbox.db would be data nothing reads.
-    expect(readdirSync(dir)).not.toContain("sandbox.db");
     expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
     expect(existsSync(join(dir, sandboxDbFile(SECOND_PROFILE_ID)))).toBe(true);
   });

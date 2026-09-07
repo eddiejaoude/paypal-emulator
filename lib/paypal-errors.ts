@@ -245,7 +245,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "PayPal rejected the credentials on this request.",
     cause:
       "Wrong or expired client id/secret, an expired access token, or credentials copied from the wrong tab of the developer dashboard.",
-    fix: "Check PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET come from a Sandbox app in developer.paypal.com → Apps & Credentials, then fetch a fresh token.",
+    fix: "Open the sandbox switcher in the header (or Settings → Sandbox profiles) and check the active profile's pair came from the Sandbox tab of your app in developer.paypal.com → Apps & Credentials, then press Test credentials to prove the pair — the next call re-authenticates on its own.",
     docsUrl: AUTH_DOCS,
   },
   invalid_client: {

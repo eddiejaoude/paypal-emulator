@@ -66,8 +66,8 @@ const ALL = [
     accountEmail: "sb-buyer@business.example.com",
   }),
   summary({
-    id: "legacy",
-    label: "Imported from .env.local",
+    id: "checkout",
+    label: "Checkout sandbox",
     maskedClientId: "AbXyZ9••••••••9999",
   }),
   summary({
@@ -192,10 +192,10 @@ describe("SandboxSwitcher", () => {
     await user.click(face());
 
     const rows = within(menu()).getAllByRole("menuitemradio");
-    // A legacy import was never asked; a rotated secret was asked and
+    // An untested profile was never asked; a rotated secret was asked and
     // refused. Neither may read as proven, and they are not each other.
     expect(rows[1]!.getAttribute("aria-label")).toBe(
-      "Use sandbox Imported from .env.local, not verified yet",
+      "Use sandbox Checkout sandbox, not verified yet",
     );
     expect(rows[2]!.getAttribute("aria-label")).toBe(
       "Use sandbox Rotated app, refused by PayPal",
@@ -304,7 +304,7 @@ describe("SandboxSwitcher", () => {
     expect(document.activeElement).toBe(row(/Marketplace sandbox/));
 
     await user.keyboard("{ArrowDown}");
-    expect(document.activeElement).toBe(row(/Imported from/));
+    expect(document.activeElement).toBe(row(/Checkout sandbox/));
     await user.keyboard("{ArrowUp}{ArrowUp}");
     // Wrapping upward off the first row lands on the "+", the last item.
     expect(document.activeElement).toBe(addItem());
@@ -531,7 +531,7 @@ describe("SandboxSwitcher", () => {
 
     face().focus();
     await user.keyboard("{ArrowDown}{ArrowDown}");
-    expect(document.activeElement).toBe(row(/Imported from/));
+    expect(document.activeElement).toBe(row(/Checkout sandbox/));
 
     // Another tab forgets that exact profile. The clamp cannot see it: index 1
     // is still a row, so the NUMBER does not change — and keyed on the number
@@ -555,7 +555,7 @@ describe("SandboxSwitcher", () => {
 
     face().focus();
     await user.keyboard("{ArrowDown}{ArrowDown}");
-    expect(document.activeElement).toBe(row(/Imported from/));
+    expect(document.activeElement).toBe(row(/Checkout sandbox/));
 
     // Row 0 deleted, so every row below it shifts up one. The focused element
     // survived at index 0 while `tabIndex 0` stayed on index 1: the two
@@ -566,7 +566,7 @@ describe("SandboxSwitcher", () => {
     const focused = row(/Rotated app/);
     expect(document.activeElement).toBe(focused);
     expect(focused.getAttribute("tabindex")).toBe("0");
-    expect(row(/Imported from/).getAttribute("tabindex")).toBe("-1");
+    expect(row(/Checkout sandbox/).getAttribute("tabindex")).toBe("-1");
   });
 
   it("leaves the typing alone when the header re-renders under an open sheet", async () => {

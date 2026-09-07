@@ -60,19 +60,19 @@ machine, by mode" below. Understanding both helps you judge what matters:
   claimed that isn't true. The pair is read server-side only (`server-only`
   guards enforce this), never sent to the browser (only masked values render),
   and never leaves your machine except in requests to PayPal's API. Deleting
-  the profile removes it. Studio never writes to your `.env.local`; a legacy
-  pair still in there is imported once as a profile and then never read again.
+  the profile removes it. Studio never writes to your `.env.local`, and reads
+  no credential from the process environment at all: a `PAYPAL_CLIENT_ID` /
+  `PAYPAL_CLIENT_SECRET` pair left in that file is ignored outright, so a
+  stored profile is the only credential Studio ever has.
 - **A profile must authenticate against PayPal's sandbox before it can be
   saved.** Adding a sandbox runs a real `POST /v1/oauth2/token` against
   `api-m.sandbox.paypal.com` — never the current mode's base, which offline is
   Studio's own emulator and would accept anything — and nothing is persisted
   unless PayPal issues a token. Live credentials earn `invalid_client` there,
   so they are refused with a sandbox-only message rather than stored and left
-  to fail later. A profile you added through Studio is therefore a pair PayPal
-  itself has accepted at least once. The one exception is the legacy pair
-  imported from a pre-existing `.env.local`, three lines above: that import
-  deliberately runs no exchange, so it is stored unverified and shown as
-  `sandbox ?` until **Test credentials** proves it.
+  to fail later. Every profile Studio holds is therefore a pair PayPal itself
+  has accepted at least once: nothing else can put one in the list — not an
+  environment variable, not a file you edit.
 - **Recorded traffic is redacted before it is stored.** Everything the
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
   `redactForStorage()` (`lib/redact.ts`) first: Authorization values,
@@ -243,16 +243,6 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   after the unreadable one was preserved aside: an empty list is only
   evidence that no profile exists if nothing was lost on the way to it, so
   those files stay and you remove them by hand.
-- **A machine upgraded from a single-sandbox Studio may still hold a
-  `.studio/sandbox.db`.** Nothing in this version opens that name, so it is
-  adopted (renamed) where the owner is certain: by the one-shot `.env.local`
-  credential import, for the profile it just created, and otherwise on boot
-  when exactly one sandbox profile is stored and has no file of its own.
-  Where the owner is not certain — no stored profile, several of them, or a
-  target file that already exists — the file is left exactly where it is and
-  the server log names it on every boot, with the stored profile ids, so you
-  can rename it to the profile it belongs to or delete it. Nothing is ever
-  overwritten to recover it.
 - **A pre-live-removal machine has one more file, and it holds real-account
   data.** A Studio that still had live mode wrote `.studio/live.db`, and a
   live sync filled it with your production transaction metadata and

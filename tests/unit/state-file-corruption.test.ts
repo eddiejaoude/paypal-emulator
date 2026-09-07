@@ -12,8 +12,8 @@
  *      /setup — the developer's sandbox has apparently vanished;
  *   3. they press "Start offline instead", which writes
  *      `{ dataSource: "mock", config: {} }` over the top. Profile secrets,
- *      the active selection, `studio_tunnel_webhook_ids` and
- *      `legacy_env_import_done` are all gone, with no copy anywhere.
+ *      the active selection, `studio_tunnel_webhook_ids` and the sync window
+ *      are all gone, with no copy anywhere.
  *
  * A missing file IS a fresh install; a file that exists but cannot be read is
  * a developer's secrets. The two are separated now: the unreadable file is
@@ -123,7 +123,7 @@ function validStateJson(): string {
         credential_profiles: JSON.stringify([PROFILE]),
         active_credential_profile: "marketplace",
         studio_tunnel_webhook_ids: '["WH-OWNED-BY-STUDIO"]',
-        legacy_env_import_done: "1",
+        sync_days: "7",
       },
     },
     null,

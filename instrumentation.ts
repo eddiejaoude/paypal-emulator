@@ -19,18 +19,12 @@
  * from a process this hook has not cleared. Under `next start` that is
  * "before the first request is answered", not "before the port is bound".
  *
- * Three jobs. First the live-intent refusal: Studio targets PayPal's sandbox
+ * Two jobs. First the live-intent refusal: Studio targets PayPal's sandbox
  * or its own offline emulator and nothing else, so a process started with the
  * variables that used to select production must not run — reading them as
  * "sandbox" would leave a developer believing a gate is watching that no
  * longer exists, and a console warning is indistinguishable from being
  * ignored.
- *
- * Then the one-time import of the `.env.local` credential pair
- * (lib/legacy-credential-import.ts). It belongs here because it has to happen
- * before the first request decides whether to send the developer to the
- * first-run wizard, and it runs AFTER the refusal because a process declaring
- * live intent must die without having touched any state.
  *
  * Then the offline sample dataset, seeded before the first render rather than
  * by it. `app/dashboard/layout.tsx` also calls `ensureOfflineSeed()`, and
@@ -90,23 +84,8 @@ export async function register(): Promise<void> {
       process.exit(1);
     }
 
-    // Same reason for the dynamic import: this chain reaches `node:path`,
-    // `node:fs` and the "server-only" fence — through lib/credential-profiles
-    // → lib/state-store, and through lib/db, which it imports for the
-    // `sandbox.db` adoptions below. It still OPENS no database: the two
-    // functions called here rename and enumerate files, and nothing on the
-    // path calls getDb(). The Edge bundle is the reason for the shape either
-    // way, and @libsql/client is now one more thing it must not contain.
-    const { adoptStrandedSandboxDb, importLegacyEnvCredentials } =
-      await import("@/lib/legacy-credential-import");
-    await importLegacyEnvCredentials();
-    // After the import, so the profile it just created is the "exactly one
-    // stored profile" a leftover sandbox.db can be adopted for.
-    await adoptStrandedSandboxDb();
-
-    // Runs AFTER the credential import, because that import is what decides
-    // whether a profile exists — and `seedOfflineData()` asks the same
-    // first-run question before it records a data source.
+    // The offline sample dataset. Runs after the refusal, so a process
+    // declaring live intent dies without having touched any state.
     //
     // Offline-gated inside `ensureOfflineSeed()`, so a sandbox process never
     // opens offline.db here, and idempotent, so a warm data dir pays one
@@ -116,7 +95,7 @@ export async function register(): Promise<void> {
     // boot over it would turn "your samples are missing" into "Studio does
     // not start", and the layout's own call still seeds on the next render.
     //
-    // Dynamic for the third time and for the same reason as the two above: a
+    // Dynamic for the second time and for the same reason as the one above: a
     // static import is hoisted out of this branch into the Edge bundle, and
     // this chain reaches SQLite (@libsql/client) and `node:fs` through
     // lib/db, neither of which the Edge runtime has.

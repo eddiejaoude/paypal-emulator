@@ -62,9 +62,6 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
     // profile's file now exists under its own name.
     expect(existsSync(LEGACY)).toBe(false);
     expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
-    // Nothing is left called sandbox.db: a file by that name is unreachable
-    // now that every sandbox file is named after its profile.
-    expect(existsSync(join(dir, "sandbox.db"))).toBe(false);
     // The other environment starts fresh — no file until first opened.
     expect(existsSync(join(dir, "offline.db"))).toBe(false);
   });
@@ -112,11 +109,13 @@ describe("envForDataSource — data source → database file mapping", () => {
     expect(envForDataSource(null)).toEqual({ sandbox: TEST_PROFILE_ID });
 
     // A live-declaring process: `assertNoLiveIntent` refuses that boot, but
-    // a vitest process never runs the instrumentation hook and neither does
-    // anything else that imports this mapping directly — so the mapping
-    // itself has to have no live answer to give. This is the assertion that
-    // says no code path can open a live.db (#274): the value the deleted
-    // branch keyed on now resolves the sandbox file like any other.
+    // this file imports the mapping directly rather than going through
+    // instrumentation's `register()` — as does anything else that reaches
+    // `envForDataSource` — so the mapping itself has to have no live answer
+    // to give. (tests/unit/env-credentials-inert.test.ts is the file that
+    // exercises the real boot hook.) This is the assertion that says no code
+    // path can open a live.db (#274): the value the deleted branch keyed on
+    // now resolves the sandbox file like any other.
     process.env.PAYPAL_ENVIRONMENT = "live";
     expect(envForDataSource("real")).toEqual({ sandbox: TEST_PROFILE_ID });
     expect(envForDataSource("mock")).toBe("offline"); // mock always offline

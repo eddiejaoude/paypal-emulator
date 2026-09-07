@@ -107,11 +107,12 @@ export const LIVE_REFUSAL_MESSAGE =
  * the canonical `live` whatever was typed. An exact `=== "live"` let
  * `PAYPAL_ENVIRONMENT=LIVE` (or `Live`, or a quoted `" live "` — dotenv keeps
  * whitespace inside quotes) sail past this check: the server started,
- * envForDataSource mapped it to sandbox.db, and Settings called it "not a
- * recognised value". That is the silent downgrade to sandbox this whole
- * refusal exists to prevent, and the contract suite already normalises the
- * same way (tests/contract/support/config.ts), so an unnormalised compare
- * here made Studio's two refusals disagree about the same variable.
+ * envForDataSource resolved the process to the sandbox environment, and
+ * Settings called it "not a recognised value". That is the silent downgrade
+ * to sandbox this whole refusal exists to prevent, and the contract suite
+ * already normalises the same way (tests/contract/support/config.ts), so an
+ * unnormalised compare here made Studio's two refusals disagree about the
+ * same variable.
  */
 export function liveIntentDeclared(): string | null {
   if ((process.env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() === "live") {
@@ -137,11 +138,12 @@ let warnedIgnoredEnvironment = false;
  * A NON-live PAYPAL_ENVIRONMENT only warns, and this is the one place that
  * can: it is the last reader of the variable, and boot is the only moment the
  * operator is looking. `PAYPAL_ENVIRONMENT=offline` used to resolve offline
- * even with a credential pair present; on this branch the pair is imported as
- * a profile, the pin is `STUDIO_OFFLINE=1` alone, and so the first dashboard
- * load runs a real token exchange — the opposite of what the operator wrote
- * down. Silently ignoring a variable that used to choose the target is not a
- * thing a tool gets to do quietly.
+ * even with a credential pair present; that pair is inert now — Studio takes
+ * credentials from stored profiles only — the pin is `STUDIO_OFFLINE=1`
+ * alone, and so a stored sandbox makes the first dashboard load run a real
+ * token exchange, the opposite of what the operator wrote down. Silently
+ * ignoring a variable that used to choose the target is not a thing a tool
+ * gets to do quietly.
  */
 export function assertNoLiveIntent(): void {
   const declared = liveIntentDeclared();

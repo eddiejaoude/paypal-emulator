@@ -47,7 +47,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/app/actions/credentials", () => ({
-  dismissLegacyImport: vi.fn(),
   removeCredentialProfile: vi.fn(),
   saveCredentialProfile: vi.fn(),
   switchCredentialProfile: vi.fn(),
@@ -82,12 +81,7 @@ function profile(
 /** The Settings profile row for the one active profile. */
 function renderRow(summary: CredentialProfileSummary) {
   render(
-    <CredentialsSection
-      profiles={[summary]}
-      exchanges={[]}
-      legacyImportPending={false}
-      mode="sandbox"
-    />,
+    <CredentialsSection profiles={[summary]} exchanges={[]} mode="sandbox" />,
   );
   return screen
     .getByTestId("credential-profiles")

@@ -101,10 +101,11 @@ test.describe("Settings & subscriptions pages", () => {
     // configures rather than a tab away from it.
     await page.goto(settingsUrl("webhooks"));
 
-    // Credentials left the environment in Phase 2. The card says so, and the
-    // rows that used to print PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and
-    // PAYPAL_ENVIRONMENT are gone with them — a page still echoing those
-    // would send a developer to edit a file nothing reads.
+    // Credentials are never environment-sourced: they live in a stored
+    // profile, so the rows that used to print PAYPAL_CLIENT_ID,
+    // PAYPAL_CLIENT_SECRET and PAYPAL_ENVIRONMENT are gone and the card says
+    // so — a page still echoing those would send a developer to edit a file
+    // nothing reads.
     await expect(
       page.getByText(/Credentials are not on this list any more/),
     ).toBeVisible();
@@ -209,17 +210,20 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(preview).toBeVisible();
 
     const json = (await preview.textContent()) ?? "";
-    // Revision 2 (lib/diagnostics.ts): `studio.environment` — the literal
-    // PAYPAL_ENVIRONMENT — gave way to `offlinePinned` + `profileCount` when
-    // credentials became stored profiles, so a bundle still declaring 1 would
-    // be describing fields it no longer carries.
-    expect(json).toContain('"schemaVersion": 2');
+    // Revision 3 (lib/diagnostics.ts): the credential pair left `config` when
+    // credentials stopped being environment-sourced, after revision 2 had
+    // already replaced `studio.environment` — the literal PAYPAL_ENVIRONMENT
+    // — with `offlinePinned` + `profileCount`. A bundle still declaring 2
+    // would be describing a config table it no longer carries.
+    expect(json).toContain('"schemaVersion": 3');
     expect(json).toContain('"profileCount"');
     expect(json).toContain('"config"');
     expect(json).toContain('"webhookDeliveries"');
 
-    // Presence flags only — the value of a set variable never appears.
-    expect(json).toContain('"PAYPAL_CLIENT_SECRET": false');
+    // Presence flags only — the value of a set variable never appears, and a
+    // variable that is present but empty reads false.
+    expect(json).toContain('"STUDIO_DATA_DIR": true');
+    expect(json).toContain('"PAYPAL_ENVIRONMENT": false');
 
     // Nothing credential- or person-shaped, from a Studio that has just
     // served a page, seeded its samples and recorded its own API calls.
@@ -275,7 +279,7 @@ test.describe("Settings & subscriptions pages", () => {
     const path = await download.path();
     const saved = readFileSync(path, "utf8");
     expect(saved.trim()).toBe(shown.trim());
-    expect(JSON.parse(saved).schemaVersion).toBe(2);
+    expect(JSON.parse(saved).schemaVersion).toBe(3);
   });
 });
 

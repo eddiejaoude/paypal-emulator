@@ -45,14 +45,10 @@ export interface TempDataDirOptions {
   environment?: "offline" | "sandbox" | null;
   /**
    * `true` seeds ONE stored credential profile into `state.json` before the
-   * modules under test load it — that is what puts Studio in a credentialed
-   * mode now that `.env.local` is not a credential source. `false` leaves the
-   * data dir empty (no profile reachable → offline is forced).
-   *
-   * Either value also deletes PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET. They
-   * no longer authenticate anything, but `importLegacyEnvCredentials()` still
-   * adopts them, so a pair exported in the developer's shell would otherwise
-   * appear as an extra profile in whichever file happened to trigger a boot.
+   * modules under test load it — that is the only way Studio reaches a
+   * credentialed mode, because a credential comes from a stored profile and
+   * from nowhere else. `false` leaves the data dir empty (no profile
+   * reachable → offline is forced).
    */
   credentials?: boolean;
   /**
@@ -135,10 +131,6 @@ function seedProfiles(dir: string, count: 1 | 2): void {
     config: {
       credential_profiles: JSON.stringify(profiles),
       active_credential_profile: TEST_PROFILE_ID,
-      // Mark the one-shot .env.local adoption as already done. A file that
-      // boots instrumentation would otherwise import whatever pair the
-      // developer's shell exported and end up with a second profile.
-      legacy_env_import_done: "1",
     },
   };
   // 0600 for the same reason lib/state-store writes it that way: the file
@@ -165,11 +157,7 @@ export function tempDataDir(
     else delete process.env.STUDIO_OFFLINE;
   }
 
-  if (options.credentials !== undefined) {
-    delete process.env.PAYPAL_CLIENT_ID;
-    delete process.env.PAYPAL_CLIENT_SECRET;
-    if (options.credentials) seedProfiles(dir, options.profiles ?? 1);
-  }
+  if (options.credentials) seedProfiles(dir, options.profiles ?? 1);
 
   if (options.noForwardUrl) delete process.env.STUDIO_FORWARD_URL;
 

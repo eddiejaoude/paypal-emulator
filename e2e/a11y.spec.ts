@@ -214,12 +214,11 @@ test.describe("Accessibility", () => {
     // Two more states axe cannot see from a route on its own (#274): the
     // header's profile menu and the sheet the "+" opens.
     //
-    // How many profiles this server has is NOT fixed — its data dir is wiped
-    // on boot with no profile seeded, so a developer whose `.env.local` still
-    // holds the old credential pair gets it adopted as one on the first boot
-    // and CI gets none. The menu is therefore addressed by its trigger rather
-    // than by a label naming an app, and nothing here counts rows: what is
-    // audited is the menu, whatever it happens to list.
+    // This server has no profiles: its data dir is wiped on boot with none
+    // seeded, and a credential can only come from a stored profile. The menu
+    // is therefore addressed by its trigger rather than by a label naming an
+    // app, and nothing here counts rows: what is audited is the menu,
+    // whatever it happens to list.
     await page.goto("/dashboard");
     // The settled page, heading included: /dashboard streams its content, so
     // an audit that only waited for <main> can still be an audit of the

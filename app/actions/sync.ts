@@ -359,7 +359,7 @@ async function runTypeSync(
  * MODE is, and it is the only guard: `seedOfflineData()` writes through
  * whichever database the current data source names and records "mock" only
  * afterwards, so running it while Studio is pointed at the sandbox would pour
- * sample rows into sandbox.db.
+ * sample rows into the active profile's database (`sandbox.<profileId>.db`).
  */
 export async function reloadSamples(): Promise<ActionResult> {
   if (!(await isOffline())) {

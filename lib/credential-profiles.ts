@@ -5,18 +5,18 @@ import "server-only";
  *
  * `.env.local` used to be the default profile, and the presence of
  * PAYPAL_CLIENT_ID in the process env used to be what decided whether Studio
- * could go online at all. Both are gone. A developer adds a sandbox in the UI,
- * Studio proves the pair against PayPal's sandbox token endpoint before it is
- * stored (app/actions/credentials.ts), and a restart is never part of getting
+ * could go online at all. Both are gone, and gone completely: no code path
+ * reads a PayPal credential from the environment, so a pair left in
+ * `.env.local` changes nothing and a developer editing that file is editing
+ * something Studio does not consult. A sandbox is added in the first-run
+ * wizard, the header switcher's "+", or Settings → Sandbox profiles; Studio
+ * proves the pair against PayPal's sandbox token endpoint before it is
+ * stored (app/actions/credentials.ts); a restart is never part of getting
  * connected. The old split — "a profile changes WHICH app you are, but only
  * `.env.local` can turn you online" — was the single most confusing thing
  * about the feature, and it existed only because the env read was synchronous.
  * It no longer needs to be: lib/state-store.ts answers "are there
  * credentials?" synchronously from the mtime-cached state file.
- *
- * A pair still present in the process env is imported ONCE, as an ordinary
- * profile, by lib/legacy-credential-import.ts. Nothing else here reads the
- * environment.
  *
  * Profiles live in the shared state file (the data dir's `state.json`, via
  * lib/state-store.ts, which owns the persisted shape and the parser) rather
@@ -204,12 +204,12 @@ function optionalText(value: string | null | undefined): string | null {
  * ActionResult.
  *
  * Nothing here records `appId` / `lastTestedAt` / `lastTestOk`, and this
- * function performs no exchange either: the legacy import has none to report
- * (lib/legacy-credential-import.ts), and `saveCredentialProfile` has just
- * run one, so it reports the result through {@link recordCredentialTest} —
- * the one writer of those three fields. Passing them in here made
- * `saveCredentialProfile` a second writer, which is how the badge came to
- * mean "when the profile was saved" rather than "when it last worked".
+ * function performs no exchange either: its one caller,
+ * `saveCredentialProfile`, has just run one, so it reports the result through
+ * {@link recordCredentialTest} — the one writer of those three fields.
+ * Passing them in here made `saveCredentialProfile` a second writer, which is
+ * how the badge came to mean "when the profile was saved" rather than "when
+ * it last worked".
  */
 export async function addCredentialProfile(input: {
   label: string;
@@ -269,11 +269,10 @@ export async function addCredentialProfile(input: {
  * The ONE writer of `lastTestedAt` / `lastTestOk` / `appId`. Both the
  * save-time proof and the Settings card's "Test credentials" button come
  * through here, which is what makes those fields mean what the UI says they
- * mean. Written only at save time, they could not change: a profile imported
- * from `.env.local` stayed `sandbox ?` and "Verified: Never" however many
- * green tests it passed (and the import's own comment tells the developer to
- * run one), while a secret rotated at PayPal kept its green "Verified: yes"
- * as every call 401'd.
+ * mean. Written only at save time, they could not change: a profile written
+ * into state.json outside the add flow stayed `sandbox ?` and "Verified:
+ * Never" however many green tests it passed, while a secret rotated at
+ * PayPal kept its green "Verified: yes" as every call 401'd.
  *
  * A FAILURE is recorded too, timestamp and all: `lastTestedAt` set with
  * `lastTestOk: false` is the pair the Settings card renders as "Failed", and

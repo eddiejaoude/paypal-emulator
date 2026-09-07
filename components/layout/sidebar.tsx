@@ -295,12 +295,12 @@ function SidebarPanel({
         {/* Settings link with credential status badge. The badge answers one
             question — can Studio authenticate as the sandbox it says it is —
             which is why "stored but never verified" is amber rather than
-            green: an imported .env.local pair has never been exchanged for a
-            token by Studio, and why a refused pair is red rather than amber:
-            it was asked and it cannot serve a call. No sandbox at all is
-            offline mode, a supported state, so it stays neutral. Label and
-            colours come from the header chip's own table so the two cannot
-            say different things about the same profile. */}
+            green: a profile written into state.json outside the add flow has
+            never been exchanged for a token by Studio, and why a refused pair
+            is red rather than amber: it was asked and it cannot serve a call.
+            No sandbox at all is offline mode, a supported state, so it stays
+            neutral. Label and colours come from the header chip's own table
+            so the two cannot say different things about the same profile. */}
         <Link
           href="/dashboard/settings"
           title={credentialTitle(credentialState, activeProfileLabel)}
