@@ -91,7 +91,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // for the header to hydrate — a click before that is swallowed.
     const syncChip = page.getByRole("button", { name: /Sample data/ });
     await expect(syncChip).toBeVisible();
-    const syncPanel = page.getByText("PayPal Sync", { exact: true });
+    const syncPanel = page.getByText("Data source & sync", { exact: true });
     await expect(async () => {
       await syncChip.click();
       await expect(syncPanel).toBeVisible({ timeout: 1_000 });

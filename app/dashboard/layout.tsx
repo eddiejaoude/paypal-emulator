@@ -53,13 +53,9 @@ const STRIP_LANDMARK = "Data source";
  *                  to switch to
  *   no-profiles  — the local emulator and nowhere else to go: nudge at the
  *                  header "+"
- *   pinned       — STUDIO_OFFLINE=1, so there is no route out from the UI at
- *                  all. Its own state rather than a variant of `offline`,
- *                  because the difference is the whole closing sentence: the
- *                  offline strip sends the developer to two controls, and
- *                  both of them REFUSE under the pin (switchToSandbox in
- *                  app/actions/sync.ts, and the sync menu's own action, which
- *                  reads "Reload samples" there)
+ *   pinned       — STUDIO_OFFLINE=1: no route out from the UI. Its own state
+ *                  because every other emulator strip closes by naming a
+ *                  switch control, and under the pin all of them refuse
  *   never-synced — Studio is ALREADY on PayPal's sandbox, and nothing has
  *                  been pulled into that profile's database yet
  *   synced       — real data loaded, nothing shown
@@ -77,7 +73,14 @@ const STRIP_LANDMARK = "Data source";
  * `role="region"` rather than an `<aside>`, because the e2e suite addresses
  * the rail as `page.locator("aside")`.
  */
-function DataSourceAlert({ state }: { state: DataSourceState }) {
+function DataSourceAlert({
+  state,
+  hasProfiles,
+}: {
+  state: DataSourceState;
+  /** Pinned with nothing stored still needs the "add one" half of the story. */
+  hasProfiles: boolean;
+}) {
   if (state === "synced") return null;
 
   // The three emulator states share one strip: with no stored sandbox app
@@ -122,24 +125,28 @@ function DataSourceAlert({ state }: { state: DataSourceState }) {
           </Link>
           {state === "pinned" ? (
             /* No route out from the UI, so the strip names the variable and
-               the restart instead of a control. Sending a pinned developer to
-               "API target" would send them to a locked badge, and to the sync
-               menu's "Reload samples" — which is not what the sentence would
-               have promised. */
-            <>. {OFFLINE_PIN_HINT}</>
+               the restart rather than a control that would refuse the click.
+               With nothing stored it still says to add one — that is a real
+               next step under the pin — but only after the requirement that
+               has to be met either way. */
+            <>
+              . {OFFLINE_PIN_HINT}
+              {!hasProfiles && (
+                <>
+                  {" "}
+                  You can add a sandbox app {ADD_SANDBOX_HINT.split("+")[0]}
+                  <span className="font-mono text-violet-200">+</span>
+                  {ADD_SANDBOX_HINT.split("+")[1]} first; it will be waiting
+                  when the pin is gone.
+                </>
+              )}
+            </>
           ) : state === "no-profiles" ? (
-            /* The docs set this glyph bold, and the sentence is useless
-               unless the eye finds the character it names. The house
-               treatment for naming a control is the mono span below, so the
-               glyph wears it here too rather than sitting as a bare "+" in
-               running prose. Split out of ADD_SANDBOX_HINT rather than
-               retyped: the words still have exactly one definition
-               (lib/setup-credentials.ts).
-
-               "then switch", not "to reach PayPal": adding a sandbox app
-               stores and selects it and leaves the API target exactly where
-               it was, so a strip that stopped at the "+" was describing half
-               a journey. */
+            /* The glyph wears the mono treatment the rest of the app uses
+               for a control name, and is split out of ADD_SANDBOX_HINT rather
+               than retyped so the words keep one definition. "then switch",
+               because adding stores and selects an app and leaves the API
+               target exactly where it was. */
             <>
               . Add a sandbox app {ADD_SANDBOX_HINT.split("+")[0]}
               <span className="font-mono text-violet-200">+</span>
@@ -197,13 +204,10 @@ function DataSourceAlert({ state }: { state: DataSourceState }) {
           strokeLinejoin="round"
         />
       </svg>
-      {/* NOT "viewing sample data". Studio is already pointed at PayPal's
-          sandbox here — the emulator is off and this profile's own database is
-          simply empty — and the rows on screen are lib/paypal.ts's pre-sync
-          placeholders, not the emulator's seeded offline dataset. Calling them
-          "sample data" put the same two words on this strip as on the violet
-          one above it, so the two states that differ in where every API call
-          goes read as the same state. */}
+      {/* NOT "viewing sample data": Studio is already on PayPal's sandbox and
+          this app's database is simply empty, so the rows are lib/paypal.ts's
+          pre-sync placeholders, not the emulator's seeded dataset. The old
+          wording put the same two words on this strip as on the violet one. */}
       <p className="text-xs text-blue-300/90">
         <span className="font-semibold">
           {MODE_LABEL.sandbox} — nothing synced yet.
@@ -315,11 +319,9 @@ export default async function DashboardLayout({
   // sandbox probe runs.
   const forcedOfflineEnv = pinnedOfflineByEnv();
   const envSwitchable = !forcedOfflineEnv && hasStoredCredentials();
-  // Both reasons are rendered as VISIBLE text under the locked badge now, not
-  // only as a tooltip, so each has to be a complete instruction: the pin one
-  // names the variable AND the restart (removing it from a running process
-  // changes nothing — `pinnedOfflineByEnv()` reads process.env), and the other
-  // names the control that adds an app.
+  // Rendered as VISIBLE text under the locked badge, so each has to be a
+  // complete instruction: the pin names the variable AND the restart
+  // (`pinnedOfflineByEnv()` reads process.env), the other names the control.
   const envLockReason = envSwitchable
     ? undefined
     : forcedOfflineEnv
@@ -383,19 +385,21 @@ export default async function DashboardLayout({
 
   const neverSynced = syncStatus.meta.every((m) => !m.lastSynced);
 
-  // Zero profiles wins over the pin: "add a sandbox app" is still the first
-  // thing to do, and it is true under the pin too. The pin then wins over the
-  // plain offline strip, because that one names two controls it would refuse.
-  const dataSourceState: DataSourceState =
-    profiles.length === 0
+  // The pin wins over everything, including zero profiles. Every other
+  // emulator strip closes by naming a switch control, and under the pin all
+  // of them refuse — so a pinned fresh instance told to "add an app, then
+  // switch" was sent to a badge that cannot be clicked. The pinned strip
+  // still says to add one when nothing is stored; it just states the
+  // variable and the restart first.
+  const dataSourceState: DataSourceState = forcedOfflineEnv
+    ? "pinned"
+    : profiles.length === 0
       ? "no-profiles"
-      : forcedOfflineEnv
-        ? "pinned"
-        : offline
-          ? "offline"
-          : neverSynced
-            ? "never-synced"
-            : "synced";
+      : offline
+        ? "offline"
+        : neverSynced
+          ? "never-synced"
+          : "synced";
 
   return (
     // One toast host for the whole dashboard: every row action below reports
@@ -456,7 +460,10 @@ export default async function DashboardLayout({
                 state.json was preserved aside can reach this shell without
                 ever seeing the wizard that would have told them. */}
             <PreservedStateNotice />
-            <DataSourceAlert state={dataSourceState} />
+            <DataSourceAlert
+              state={dataSourceState}
+              hasProfiles={profiles.length > 0}
+            />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the
                 sequential-navigation start point and activeElement stays

@@ -23,21 +23,15 @@
  * itself. Nothing here calls `router.refresh()`: that would be a second RSC
  * render of the whole shell for one action (see use-server-action).
  *
- * OFFLINE is the case this control has to explain rather than perform. The
- * mode resolver answers offline before it ever reads the active profile
- * (`envForDataSource` in lib/state-store.ts), and `getPayPalToken` sends the
- * emulator's own placeholder pair while offline (lib/paypal-api.ts), so
- * choosing an app offline changes which app a LATER sync authenticates as and
- * nothing that is on screen. Unexplained that is indistinguishable from a
- * broken control: the chip renamed itself, the dashboard did not move, and
- * #274 phase 5 was opened to merge this menu with the sidebar's API-target
- * control over it. Merging would have cost the state a developer with no
- * PayPal account starts in, so the two controls stay — and each now says
- * which question it answers. This one picks WHO authenticates; the sidebar's
- * "API target" picks WHERE the request goes. The chip carries that in three
- * places rather than only in the panel a click opens: the words "Sandbox app"
- * on its face, a violet "not in use" marker while the emulator is answering,
- * and an accessible name that says both.
+ * OFFLINE is the case this control explains rather than performs. The mode
+ * resolver answers offline before it reads the active profile
+ * (`envForDataSource`), and Studio's own calls use the emulator's placeholder
+ * pair, so choosing an app there decides who a LATER sync authenticates as
+ * and moves nothing on screen. Unexplained, that is indistinguishable from a
+ * broken control — so the chip says it in three places: the words "Sandbox
+ * app" on its face, a violet "not in use" marker, and an accessible name
+ * carrying both. This control picks WHO authenticates; the sidebar's "API
+ * target" picks WHERE the request goes.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -99,20 +93,16 @@ function IconKey() {
  * (app/actions/sync.ts).
  */
 function offlineNote(pinned: boolean): string {
-  // Two facts, in this order, whichever branch answers: choosing (or adding)
-  // an app does NOT leave the emulator, and here is the control that does.
-  // The first half is the one the panel never said — a menu that silently
-  // changed the mode is exactly what a developer demoing off sample data has
-  // to be able to rule out before clicking.
+  // Two facts, in this order: choosing (or adding) an app does NOT leave the
+  // emulator, and here is the control that does — or, pinned, the variable
+  // that has to go first.
   const stays = `Choosing or adding an app here does not leave the ${MODE_LABEL.offline.toLowerCase()}: the dashboard goes on showing the emulator's sample data, and your choice is saved for ${MODE_LABEL.sandbox} mode.`;
   return pinned
     ? `${stays} ${OFFLINE_PIN_HINT}`
-    : // The control is named by where it can be FOUND as well as by its
-      // label. The sync menu's face reads "Sample data" offline and its
-      // action is only on screen once the chevron menu is open, so quoting a
-      // label alone pointed at something the developer could not see. Both
-      // routes out are named, because they are genuinely different clicks:
-      // one switches, the other switches AND pulls the first batch.
+    : // Named by where they can be FOUND, not only by label: the sync menu's
+      // face reads "Sample data" and its action is behind a chevron. Both
+      // routes are named because they are different clicks — one switches,
+      // the other switches AND pulls the first batch.
       `${stays} To switch, use ${MODE_CONTROL_LOCATION}, or open the sync menu (top-right) and click ${SWITCH_AND_SYNC_ACTION}.`;
 }
 
@@ -331,13 +321,9 @@ export function SandboxSwitcher({
           aria-expanded={menuOpen}
           aria-label={
             active
-              ? // The mode belongs in the NAME, not only in the panel the
-                // click opens: "Sandbox app: Marketplace, credentials
-                // verified with PayPal" reads as the app Studio is calling
-                // PayPal as, which offline it is not. A screen-reader user
-                // was told the app and never the fact that nothing it does is
-                // reaching PayPal — and the fix is a full sentence, not the
-                // three words "Studio is offline" that the old name ended on.
+              ? // The mode belongs in the NAME, not only in the panel a click
+                // opens: without it a screen-reader user is told the app and
+                // never that nothing it does reaches PayPal.
                 `${SANDBOX_APP_LABEL}: ${active.label}, ${presentation.word}.${
                   offline
                     ? ` Not in use: Studio is using the ${MODE_LABEL.offline.toLowerCase()}, and this choice is saved for ${MODE_LABEL.sandbox} mode.`
@@ -359,40 +345,37 @@ export function SandboxSwitcher({
           <span className="text-zinc-500">
             <IconKey />
           </span>
-          {/* WHAT this chip is, on the chip. Without it the header showed a
-              key glyph and a name the developer invented — "Marketplace" —
-              beside a sidebar badge reading "Sandbox", and the two looked
-              like one setting shown twice. `aria-hidden` because the button's
-              own accessible name already opens with the same words; spoken
-              twice it is noise. Hidden below `sm`, where a 390px header has
-              to fit this chip, its "+" and four more beside them — the
-              accessible name carries it at every width, and the "not in use"
-              state below never hides. */}
-          {/* zinc-400, not the zinc-500 the key glyph and the chevron beside
-              it wear: those are `aria-hidden` decorations, and this is 12px
-              TEXT, which WCAG AA holds to 4.5:1. zinc-500 on the chip's
-              zinc-900 face measures ~3.7:1 — a serious axe color-contrast
-              finding, and e2e/a11y.spec.ts fails the whole suite on one. */}
-          <span aria-hidden className="hidden text-zinc-400 sm:inline">
-            {SANDBOX_APP_LABEL}
+          {/* WHAT this chip is, beside the name it shows. Without it the
+              header is a key glyph and a word the developer invented, which
+              is the ambiguity this control exists to remove — so the label is
+              never dropped, only stacked: one row from `sm` up, two lines
+              below it, where the 44px touch chip has the height to spare and
+              the width to spare only by going vertical. The user-supplied
+              name truncates; the label does not.
+
+              zinc-400, not the zinc-500 the key glyph and chevron wear: those
+              are `aria-hidden` decorations, this is text, and zinc-500 on the
+              chip's zinc-900 face measures ~3.7:1 against the 4.5:1 WCAG AA
+              holds small text to. `aria-hidden` on the label because the
+              button's accessible name already opens with the same words. */}
+          <span className="flex min-w-0 flex-col items-start leading-tight sm:flex-row sm:items-center sm:gap-2">
+            <span
+              aria-hidden
+              className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 sm:text-xs sm:font-medium sm:normal-case sm:tracking-normal"
+            >
+              {SANDBOX_APP_LABEL}
+            </span>
+            <span
+              title={active?.label}
+              className="max-w-[8rem] truncate text-zinc-200 sm:max-w-[9rem]"
+            >
+              {active ? active.label : "None stored"}
+            </span>
           </span>
-          {/* The label is the developer's own text and the chip caps it, so
-              the full name has to be readable somewhere: measured at 243px of
-              label in a 144px box before this. */}
-          <span
-            title={active?.label}
-            className="max-w-[7rem] truncate text-zinc-200 sm:max-w-[9rem]"
-          >
-            {active ? active.label : `No ${SANDBOX_APP_LABEL.toLowerCase()}`}
-          </span>
-          {/* The one thing the chip could not say for itself: this app is
-              SELECTED, not in use. Offline the mode resolver never reads the
-              active profile at all (`envForDataSource`, lib/state-store.ts)
-              and the emulator answers with its own placeholder pair, so a
-              green ✓ beside an app name was the whole visible story and it
-              read as "connected as this app". Violet, the hue the API-target
-              badge and the data-source strip already use for the emulator, so
-              the three agree at a glance. */}
+          {/* SELECTED, not in use. A green ✓ beside an app name was the whole
+              visible story and read as "connected as this app". Violet — the
+              hue the API-target badge and the data-source strip already use
+              for the emulator — so the three agree at a glance. */}
           {active && offline && (
             <span
               data-testid="sandbox-idle"

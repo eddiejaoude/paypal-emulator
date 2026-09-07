@@ -468,17 +468,13 @@ const TEXT_BINDING = /(?:label|title|text|caption|cta|copy)s?$/i;
 
 /**
  * Modules that exist ONLY to hold on-screen copy, where every string literal
- * is by definition text a surface renders.
- *
- * They are outside `app/` and `components/` on purpose — a Client Component
- * and a Server Action both need them, so they cannot live behind either's
- * boundary — and their exports are named for what the words MEAN
- * (`SWITCH_AND_SYNC_ACTION`, `OFFLINE_PIN_HINT`), not for the JSX position
- * they end up in. Neither the directory filter nor `TEXT_BINDING` finds them,
- * so a label moved into one of these would silently drop out of the haystack
- * and every doc quoting it would start passing vacuously. Listed by hand
- * rather than matched by a pattern: "this file is nothing but copy" is a
- * claim about the file, and it should cost a line here to make it.
+ * is by definition text a surface renders. They sit outside `app/` and
+ * `components/` because both a Client Component and a Server Action need
+ * them, and their exports are named for what the words MEAN rather than the
+ * JSX position they land in — so neither the directory filter nor
+ * `TEXT_BINDING` would find them, and a doc quoting one would start passing
+ * vacuously. Listed by hand: "this file is nothing but copy" is a claim
+ * worth costing a line.
  */
 const COPY_MODULES = new Set(["lib/mode-copy.ts"]);
 

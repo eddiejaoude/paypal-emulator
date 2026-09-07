@@ -120,36 +120,20 @@ export function SyncIndicator({
 
   // ── What the full-sync action actually is ──────────────────────────────────
 
-  // Offline = the local emulator is answering, so the data on screen is the
-  // sample set rather than anything synced from PayPal. It gets its own
-  // distinct (non-green) treatment so it's never mistaken for a fresh sync.
+  // Offline = the local emulator is answering, so the rows on screen are the
+  // sample set. Its own (non-green) treatment, so it is never mistaken for a
+  // fresh sync.
   const offline = status.mode === "offline";
-  // A stored sandbox app is what makes leaving the emulator possible now:
-  // there is no env credential pair to fall back on.
+  // The two things that decide whether leaving the emulator is possible.
   const hasProfiles = status.hasProfiles;
-  // …and the pin can forbid it whatever is stored.
   const pinned = status.offlinePinned;
 
-  // ONE condition decides both the label and the click, and it has to ask
-  // BOTH questions.
-  //
-  // It used to ask neither properly. First the label and the action were
-  // separate: the button read "Reload samples" whenever no profile was
-  // stored, while the click always called syncAll() — which reseeds only
-  // under the STUDIO_OFFLINE pin and otherwise refuses with "no sandbox
-  // credentials", so the state the wizard's own "Start offline instead"
-  // produces (a data source on record, zero profiles, no pin) answered a
-  // button promising to reload the samples with a red banner asking for
-  // credentials. Deriving both from `offline && !hasProfiles` fixed that
-  // case and left the mirror image: PINNED WITH A PROFILE STORED. There the
-  // flag is false, so the button read "Sync real data" and the click ran
-  // syncAll() — which sees the pin, reseeds the samples, and answers
-  // SUCCESS. A button naming PayPal reloaded sample data and reported that
-  // as a sync; nothing on screen said otherwise.
-  //
-  // The pin is now carried in the status itself (lib/sync-status.ts) rather
-  // than guessed, so both locks answer the same question: is there anywhere
-  // to go but the emulator?
+  // ONE condition decides both the label and the click, and it asks the only
+  // question that matters: is there anywhere to go but the emulator? Both
+  // locks answer it — the pin, and having nothing stored — because under
+  // either one `syncAll()` cannot reach PayPal, and a button that named
+  // PayPal while `syncAll()` quietly reseeded the samples reported that
+  // reseed as a successful sync.
   const reloadingSamples = offline && (pinned || !hasProfiles);
 
   // ── Sync handlers ──────────────────────────────────────────────────────────
@@ -199,12 +183,10 @@ export function SyncIndicator({
           new Date(b.lastSynced!).getTime() - new Date(a.lastSynced!).getTime(),
       )[0]?.lastSynced ?? null;
 
-  // The same flag the click reads, so the promise and the action cannot drift.
-  //
-  // The switching label names the MODE CHANGE it performs, not just the data
-  // it ends up with: "Sync real data" described the outcome and hid the fact
-  // that the click leaves the emulator, which is the part a developer running
-  // a demo off sample data needs to see before pressing it.
+  // The same flag the click reads, so the promise and the action cannot
+  // drift. The switching label names the MODE CHANGE, not only the data: a
+  // developer demoing off sample data has to see that the click leaves the
+  // emulator before pressing it.
   const offlineActionLabel = reloadingSamples
     ? RELOAD_SAMPLES_ACTION
     : SWITCH_AND_SYNC_ACTION;
@@ -268,10 +250,8 @@ export function SyncIndicator({
         <div className="absolute right-0 top-full z-50 mt-2 w-[340px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-            {/* The panel is about BOTH questions — where the data comes from
-                and when it was last pulled — so the heading names both. It
-                read "PayPal Sync" while its own first row was labelled "Data
-                source" and its button changed the mode. */}
+            {/* The panel answers both questions — where the data comes from,
+                and when it was last pulled — so the heading names both. */}
             <p className="text-xs font-semibold text-zinc-200">
               Data source &amp; sync
             </p>
@@ -285,18 +265,13 @@ export function SyncIndicator({
             </Button>
           </div>
 
-          {/* Sync all row. Offline it answers "where is this data from?" and
+          {/* On the emulator this row answers "where is this data from?" and
               its button is a MODE change; on the sandbox it answers "how old
-              is it?" and its button is a refresh. Both are stated, because
-              the one-word answers ("Sample data", "Sync all") left the mode
-              change to be discovered by pressing it. */}
+              is it?" and its button is a refresh. Both say which. */}
           <div className="border-b border-zinc-800 px-4 py-3">
-            {/* Stacked while the emulator is the target, side-by-side on the
-                sandbox. The action's name is a sentence there ("Switch to
-                PayPal sandbox & sync"), and beside it a 340px panel left ~110px
-                for the value — enough to break "Local emulator · sample data"
-                over four lines. On the sandbox the button is one short verb
-                phrase and the row fits. */}
+            {/* Stacked on the emulator, side-by-side on the sandbox: the
+                emulator action is a sentence, and beside it a 340px panel
+                left ~110px for the value — four wrapped lines. */}
             <div
               className={
                 offline

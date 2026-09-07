@@ -32,7 +32,7 @@ test.describe("Sync indicator, offline", () => {
     await page.goto("/dashboard");
     await page.getByRole("button", { name: /Sample data/ }).click();
 
-    const panel = page.getByText("PayPal Sync", { exact: true });
+    const panel = page.getByText("Data source & sync", { exact: true });
     await expect(panel).toBeVisible();
 
     // No credentials on this server, so the honest label is "Reload samples",

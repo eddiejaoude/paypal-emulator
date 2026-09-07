@@ -4,7 +4,9 @@ import {
   MODE_CONTROL_LABEL,
   MODE_CONTROL_LOCATION,
   MODE_LABEL,
+  OFFLINE_PIN_HINT,
 } from "@/lib/mode-copy";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { CopyButton } from "@/components/ui/copy-button";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
@@ -159,6 +161,9 @@ export default async function SettingsPage({
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const mode = await getMode();
+  // The pin decides whether the note below may name a switch control at all:
+  // under STUDIO_OFFLINE=1 that control is a locked badge.
+  const offlinePinned = pinnedOfflineByEnv();
   const apiBase = await getApiBase();
   const forwardUrl = getForwardUrl();
   const forwardSet = hasForwardUrl();
@@ -274,8 +279,11 @@ export default async function SettingsPage({
                   leaves the API target on the emulator. Only the first-run
                   wizard's add also switches. */}
               {tab === "sandbox"
-                ? `Add a sandbox app with the Add sandbox app button below, then switch with ${MODE_CONTROL_LOCATION}.`
-                : `Add a sandbox app on the Sandbox tab, then switch with ${MODE_CONTROL_LOCATION}.`}{" "}
+                ? "Add a sandbox app with the Add sandbox app button below"
+                : "Add a sandbox app on the Sandbox tab"}
+              {offlinePinned
+                ? `. ${OFFLINE_PIN_HINT}`
+                : `, then switch with ${MODE_CONTROL_LOCATION}.`}{" "}
               {/* Underlined, not `hover:underline`: violet-400 link text on
                   zinc-400 prose is 1.08:1, so until the pointer arrives there
                   is nothing but colour to say this is a link (axe:

@@ -430,7 +430,11 @@ export function ConnectWizard({
                   PAYPAL_API_BASE=http://localhost:2999/api/paypal
                 </code>{" "}
                 instead and the proxy follows Studio&apos;s own API target, so
-                the calls stay recorded.
+                the calls stay recorded — but the client id and secret above are
+                still the ones your app sends. The proxy relays your{" "}
+                <code className="font-mono text-zinc-300">Authorization</code>{" "}
+                header unchanged; it never signs a call with the sandbox app
+                selected in the header.
               </span>
             </li>
           </ol>

@@ -24,11 +24,10 @@ export type ProfileVerification = "verified" | "failed" | "never";
 
 /**
  * "Verified" means PayPal handed Studio a token for this exact pair AT SOME
- * POINT — it is a record of a past exchange, not a live connection. Studio
- * holds no session with PayPal between calls, and the tick is shown
- * identically while the local emulator is answering every request, so every
- * surface that renders it says which of the two it means (VERIFIED_MEANING in
- * lib/mode-copy.ts). The other two states are deliberately NOT one state:
+ * POINT — a record of a past exchange, not a live connection, and shown
+ * identically while the emulator answers every request. Every surface that
+ * renders it says so (VERIFIED_MEANING). The other two states are
+ * deliberately NOT one state:
  *
  *   • `never` — nothing has been exchanged. Every UI path proves a pair
  *     against PayPal before storing it, so this is a profile written into
@@ -187,10 +186,8 @@ export function CredentialProfileIdentity({
         >
           {profile.appId ?? "not reported"}
         </dd>
-        {/* The row answers "did PayPal accept this pair when it was last
-            tested", and the heading now says so: a bare "Verified: yes" beside
-            a green tick was read as "connected", which is a claim Studio
-            cannot make — it mints a token per call and keeps no session. */}
+        {/* The heading says which question this answers: a bare
+            "Verified: yes" beside a green tick read as "connected". */}
         <dt className="text-zinc-400" title={VERIFIED_MEANING}>
           Credentials verified
         </dt>

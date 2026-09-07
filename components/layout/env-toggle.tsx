@@ -38,36 +38,24 @@ const TEXT: Record<StudioMode, string> = {
 };
 
 /**
- * The sidebar's API-target control: WHERE Studio sends PayPal requests.
+ * The sidebar's API-target control: WHERE Studio sends PayPal requests. The
+ * header chip picks WHICH sandbox app authenticates one; this picks whether a
+ * request reaches PayPal at all. So the heading names the question and the
+ * value names what answers a call — the Local emulator, or the PayPal
+ * sandbox.
  *
- * It is the mode switch, and the one thing it now says out loud is that it is
- * not the other control. The header chip picks WHICH sandbox app authenticates
- * a request; this picks whether a request is made to PayPal at all. Both used
- * to be called "sandbox" — the badge here read "Sandbox", the chip up there
- * reads "Marketplace", and "add a sandbox with + in the header" named the
- * chip — so the pair looked like two views of one setting, and choosing an
- * app in the header while the dashboard did not move looked like a broken
- * control rather than a saved preference. So the heading names the QUESTION
- * ("API target"), and the value names the thing that answers a call: the
- * **Local emulator** running inside Studio, or the **PayPal sandbox**.
+ * Switching is non-destructive: each target has its own database file, so the
+ * sandbox lands on its last-synced state and the emulator on its samples,
+ * and neither wipes the other. The FIRST switch to a never-synced sandbox
+ * also runs that sync, so one click lands on data rather than empty pages; a
+ * failed first sync leaves the switch intact with an inline error.
  *
- * When the target is switchable it flips in one click. Switching is
- * non-destructive — each target keeps its own database file, so the sandbox
- * lands on its last-synced state immediately (offer a Sync to refresh) and
- * the emulator shows its sample data; neither wipes the other. The FIRST
- * switch to a never-synced sandbox also runs the first sync, so one click
- * lands on real data rather than empty dashboards — and a failed first sync
- * leaves the switch intact with an inline error. When the target is pinned
- * (no stored sandbox app, or STUDIO_OFFLINE forces it), it stays a read-only
- * badge and the reason is rendered as VISIBLE text: it names an environment
- * variable to remove and a restart, or a control to go and use, and a
- * tooltip is not where an instruction that answers "why can't I click this"
- * belongs.
+ * Locked (no stored app, or STUDIO_OFFLINE), the reason is VISIBLE text
+ * rather than a tooltip: it is an instruction — remove a variable and
+ * restart, or go and add an app — and an unseen instruction explains nothing.
  *
- * Each switch confirms itself with a toast carrying an Undo, which flips
- * straight back and never syncs: non-destructive is not the same as
- * obviously reversible, and the badge that caused the change is a poor
- * advertisement for being the way out of it.
+ * Each switch raises a toast carrying an Undo, which flips straight back and
+ * never syncs.
  */
 export function EnvToggle({
   mode,
@@ -123,15 +111,11 @@ export function EnvToggle({
   }
 
   /**
-   * One click still switches — the flip is non-destructive, so a confirm gate
-   * in front of it would tax every deliberate switch to guard against the
-   * accidental one. What was missing is the way BACK: the view changes
-   * completely (sample data gone, the feed empty, the sync chip red on a
-   * failed first sync) and the only reverse is the same control, which reads
-   * as the thing that just caused it. So the confirmation carries the
-   * reversal.
+   * A confirm gate would tax every deliberate switch to guard the accidental
+   * one, so the confirmation carries the reversal instead — the view changes
+   * completely and the only way back is the control that caused it.
    *
-   * `undoable` is false for the Undo itself: one step back, no ping-pong, and
+   * `undoable` is false for the Undo itself: one step back, no ping-pong and
    * no second sync.
    */
   function switchTo(to: StudioMode, { undoable }: { undoable: boolean }) {
@@ -167,13 +151,9 @@ export function EnvToggle({
     });
   }
 
-  // The value, and only the value. `whitespace-nowrap` because both labels
-  // are two words, and 11px rather than 12px because the pair has to share
-  // one 176px line with the heading: measured in the 14rem rail, "API target"
-  // is 58px and "Local emulator" was 113px at text-xs, which wrapped the
-  // HEADING onto two lines. At text-[11px] the badge is ~104px and the row
-  // fits with room to spare. Both mode labels are 14 characters, so neither
-  // is the tight one.
+  // Both labels are two words, so `whitespace-nowrap`; 11px rather than 12px
+  // because the badge shares one 176px line with the heading in a 14rem rail,
+  // where text-xs wrapped the heading onto two lines.
   const badge = (
     <span
       data-testid="env-badge"
@@ -184,13 +164,9 @@ export function EnvToggle({
     </span>
   );
 
-  // Locked — read-only badge with the reason ON SCREEN. It used to be a
-  // `title` plus an `sr-only` copy, which is the one presentation that
-  // reaches neither a mouse user glancing at a greyed control nor anyone who
-  // never hovers it: the reason is an instruction ("remove STUDIO_OFFLINE=1
-  // and restart", "add a sandbox with + in the header"), and an instruction
-  // nobody can see is not an explanation. The `title` stays as the hover
-  // affordance it always was.
+  // Locked — read-only badge with the reason ON SCREEN, not `sr-only` plus a
+  // `title`, which reaches neither a glancing mouse user nor anyone who never
+  // hovers. The `title` stays as the hover affordance.
   if (!switchable) {
     return (
       <div
@@ -215,15 +191,9 @@ export function EnvToggle({
     );
   }
 
-  // Switching is non-destructive, so the control is a one-click toggle — no
-  // confirm gate; the confirmation toast carries the Undo instead. An inline
-  // error appears if the switch is rejected.
-  //
-  // Three lines rather than one row, because one row could not hold the
-  // meaning: the heading says what the control decides, the badge says which
-  // answer is current, and the last line says what a click DOES. Squeezing
-  // the last two onto one line is what made "Environment · Sandbox ⇄" a
-  // control whose effect had to be guessed (or hovered for).
+  // One click, no confirm gate — the toast carries the Undo. Three lines
+  // because one row could not hold the meaning: what the control decides,
+  // which answer is current, and what a click DOES.
   const action = willSync
     ? `Switch to the ${MODE_LABEL.sandbox} & run the first sync`
     : `Switch to the ${MODE_LABEL[target]}`;

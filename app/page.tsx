@@ -62,11 +62,9 @@ const STATS: Array<{ value: string; label: string }> = [
  * local — so that is the part the stat claims, and the per-target detail is
  * stated here rather than left to the reader.
  *
- * "No calls to PayPal" is qualified on the emulator row for the same reason
- * the strip stopped claiming 100%: saving a sandbox app exchanges the pair for
- * a real token against PayPal's sandbox before storing it, whichever target is
- * set (app/actions/credentials.ts). An unqualified claim would be the same
- * kind of overstatement one line further down.
+ * "No calls to PayPal" is qualified on the emulator row because saving a
+ * sandbox app exchanges the pair for a real token whichever target is set
+ * (app/actions/credentials.ts).
  *
  * The wording is kept in step with /docs/modes, the README, and SECURITY.md,
  * so the four surfaces can be diffed by eye.
@@ -80,7 +78,7 @@ const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
     mode: "PayPal sandbox",
     detail:
-      "Your API calls go to PayPal's sandbox as the sandbox app you selected, like any integration — simulated money, never real. Poll mode calls PayPal on an interval.",
+      "Your API calls go to PayPal's sandbox as the sandbox app you selected, like any integration — simulated money, never real. Poll mode, which needs this target, calls PayPal on an interval.",
   },
   {
     mode: "Tunnel",

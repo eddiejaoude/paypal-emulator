@@ -25,14 +25,19 @@ There is **no live mode**. Studio cannot be pointed at production: declaring liv
 
 Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service behind it: no Studio account, no backend, no telemetry. What talks to the outside world is decided by the API target — plus two things you can opt into deliberately.
 
-| Where you are      | Talks to                                   | What crosses the wire                                                                                                                 |
-| ------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** | Nothing, for normal work                   | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal — see the exception directly below |
-| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token — like any integration                            |
-| **Tunnel**         | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route       |
-| **Poll mode**      | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s) — outbound only, no public URL                         |
+| Where you are      | Talks to                                   | What crosses the wire                                                                                                                                 |
+| ------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** | Nothing, for normal work                   | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal — see the exception directly below                 |
+| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token — like any integration                                            |
+| **Tunnel**         | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                       |
+| **Poll mode**      | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s) — outbound only, no public URL. **Requires the PayPal sandbox target** |
 
-**The one call the emulator does not prevent.** Saving a sandbox app exchanges the pair you paste for a real token against `api-m.sandbox.paypal.com` **before** it stores anything, and it does that whichever API target is current — that is what refuses a Live-tab credential on the spot instead of failing hours later. So "the emulator makes no calls to PayPal" is true of _working_ with Studio and not of _configuring_ it. **Tunnel** and **poll mode** are the other two: both are separate, opt-in controls in the header, and either can run while the emulator is the API target.
+**What the emulator target does not prevent.** Saving a sandbox app exchanges the pair you paste for a real token against `api-m.sandbox.paypal.com` **before** it stores anything, and it does that whichever API target is current — that is what refuses a Live-tab credential on the spot instead of failing hours later. So "the emulator makes no calls to PayPal" is true of _working_ with Studio and not of _configuring_ it.
+
+The two header controls behave differently, and it is worth keeping them apart:
+
+- **Tunnel** is an opt-in you can start on either target. It reaches Cloudflare, and — when a sandbox app is stored — registers a webhook endpoint with PayPal.
+- **Poll mode** cannot run on the emulator at all. Starting it refuses unless a sandbox app is stored **and** the API target is PayPal's sandbox, because polling asks PayPal for its own event history and there is nothing to poll locally: the emulator already delivers straight to your forward URL. Switching the target away from the sandbox re-anchors the relay through the same guard.
 
 And in **every** mode:
 
@@ -98,7 +103,7 @@ Switching the API target, or the app, just **switches files**. It is not a reset
 
 This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Giving every app its own file means a round trip (sandbox → emulator → sandbox) leaves it untouched, and two sandbox accounts can never end up sharing one dataset — which, for rows nothing can re-fetch, would be unfixable.
 
-Because switching is non-destructive, the control is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings → Maintenance — it clears the file for the environment you're currently in, and sweeps the files nothing can read any more (a leftover `live.db`, and the file of an app you have deleted). The confirmation names each of those files before you click. Two states stop the sandbox half of that sweep: if Studio cannot read the app list in `state.json`, it cannot tell an orphaned sandbox file from a live one, so it sweeps none of them and leaves `state.json` for you to fix; and if `state.json` stores no apps at all while `sandbox.*.db` files are sitting next to it, it cannot tell whose they are, so it keeps every one. Either way it says which case it is in, in the confirmation and in the server log.
+Because switching is non-destructive, the control is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings → Maintenance — it clears the file for the environment you're currently in, and sweeps the files of sandbox apps you have deleted. The confirmation names each of those files before you click. Two states stop the sandbox half of that sweep: if Studio cannot read the app list in `state.json`, it cannot tell an orphaned sandbox file from a live one, so it sweeps none of them and leaves `state.json` for you to fix; and if `state.json` stores no apps at all while `sandbox.*.db` files are sitting next to it, it cannot tell whose they are, so it keeps every one. Either way it says which case it is in, in the confirmation and in the server log.
 
 Deleting a sandbox app **keeps** its database file: tick **Also delete its data** in the delete prompt when you want the rows gone as well. The default is to keep, because a mis-click cannot be undone for data PayPal will not hand back. Adding a sandbox app under a name you have used before gives a **new** profile id, and therefore a new file: an id whose file is still on disk counts as taken, so a kept file is never re-attached to a different PayPal account. The kept one stays at `.studio/sandbox.<profileId>.db` under its old id, yours to keep by hand or delete.
 
@@ -106,19 +111,34 @@ Webhook deliveries are filed by what they **are**, not by what's on screen: a de
 
 What's shared across environments lives outside the database, in `.studio/state.json`: the API-target flag, shared settings such as the sync window, and every sandbox app — client id and secret in plain text, which is why the file is written with mode 0600 and gitignored.
 
-> Upgrading from an older Studio? On first run, an existing `.studio/events.db` is **adopted** (renamed) as the file for whatever data source it had persisted — never discarded — so no subscribers are lost. Nothing is ever overwritten: the file is adopted only when the environment it belongs to has no file of its own yet.
-
-> A Studio old enough to have had **live mode** also left a `live.db` behind. This version can never open it, so it is neither adopted nor read nor shown anywhere, but a live sync had already filled it with production transaction metadata and subscriber emails. Invisible is not gone, so **Reset all data** deletes `live.db` with its `-wal` and `-shm` sidecars whichever mode you are in, and names the file in the server log; `rm .studio/live.db*` does the same job by hand.
-
 ## Where your app's calls go
 
 Your app has its own configuration, and Studio only decides the part that runs through Studio:
 
-| Your app's `PAYPAL_API_BASE`       | Where its calls land                                                                                                                                                                                                         |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `http://localhost:2999/api/paypal` | **Follows Studio's API target** — the emulator, or PayPal's sandbox with the selected app's credentials, and every call is recorded on **API Requests** ([recording proxy](/docs/api-proxy))                                 |
-| `http://localhost:2999/api/mock`   | The emulator, always — and **only** while the emulator is the API target. Point Studio at PayPal's sandbox and this route answers `409 STUDIO_EMULATOR_DISABLED`, so sample records cannot leak into real data. No recording |
-| `https://api-m.sandbox.paypal.com` | Straight to PayPal, bypassing Studio entirely. **Studio never rewrites your app's configuration** — this stays exactly what you set it to, whatever the API target says                                                      |
+| Your app's `PAYPAL_API_BASE`       | Where its calls land                                                                                                                                                                                                                            |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http://localhost:2999/api/paypal` | **Follows Studio's API target** for the destination URL — the emulator, or PayPal's sandbox — and records every call on **API Requests** ([recording proxy](/docs/api-proxy)). It forwards **your** `Authorization` header unchanged; see below |
+| `http://localhost:2999/api/mock`   | The emulator, always — and **only** while the emulator is the API target. Point Studio at PayPal's sandbox and this route answers `409 STUDIO_EMULATOR_DISABLED`, so sample records cannot leak into real data. No recording                    |
+| `https://api-m.sandbox.paypal.com` | Straight to PayPal, bypassing Studio entirely. **Studio never rewrites your app's configuration** — this stays exactly what you set it to, whatever the API target says                                                                         |
+
+### The proxy routes; it does not authenticate for you
+
+The selected **Sandbox app** is the credential Studio uses for **its own**
+calls — sync, the Health check, the Test Lab, tunnel webhook registration. The
+proxy is a different thing: it forwards your request's `Authorization` header
+and body **unchanged** to whichever target Studio is on, and never substitutes
+a stored profile's credentials for yours.
+
+Two consequences worth knowing before you switch:
+
+- The emulator accepts `studio-mock` / `studio-mock`. PayPal's sandbox does
+  not. So when you move the API target to PayPal's sandbox, **your app has to
+  start sending a real sandbox token** — swap `PAYPAL_CLIENT_ID` /
+  `PAYPAL_CLIENT_SECRET` in your own `.env` and mint the token through the
+  proxy's `/v1/oauth2/token`, exactly as you would against PayPal directly.
+- Choosing a different app in the header chip does **not** re-authenticate a
+  call your app already signed. If your app holds app A's token, the proxy
+  forwards app A's token, whichever app the chip names.
 
 ## The Test Lab is mode-aware
 
@@ -172,8 +192,6 @@ Two consequences are visible on the Payments page:
 On screen you still see PayPal's `transaction_id` — the row key lives in Studio's URLs and database, and the Payments table, the detail header and search each label which id is whose. A link carrying only a `transaction_id` resolves while exactly one row answers to it; when several do, Studio lists them instead of guessing.
 
 A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR` — the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labelled as such.
-
-> Upgrading? Your existing database is migrated in place on first open. Rows keep their amounts, statuses, and customers; `ORD-…` rows become orders and keep their intent, everything else becomes a transaction with its invented `CAPTURE` cleared (from the row and from its archived raw JSON), and any stored order id moves into the reference pair it came from. Every row also keeps its old id as its row key — so links you saved still work — and a reporting row's `transaction_id` is recovered from that same id. The derived keys arrive with your next sync.
 
 ## Emulator → sandbox: the same code
 

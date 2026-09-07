@@ -1359,9 +1359,14 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       description:
         "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox — though SAVING one does verify it with PayPal, in either mode.",
       status: credOk ? "pass" : "warn",
-      detail: credOk
-        ? `Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”, to start using it.`
-        : NO_SANDBOX_CREDENTIALS_MESSAGE,
+      // Under the pin neither of those controls will move: `switchToSandbox`
+      // refuses and the sync menu offers "Reload samples". Name the variable
+      // instead of a click that cannot work.
+      detail: !credOk
+        ? NO_SANDBOX_CREDENTIALS_MESSAGE
+        : pinnedOfflineByEnv()
+          ? OFFLINE_PIN_HINT
+          : `Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”, to start using it.`,
       fixUrl: credOk ? undefined : "/dashboard/settings",
       fixLabel: credOk ? undefined : "Open Settings",
     });

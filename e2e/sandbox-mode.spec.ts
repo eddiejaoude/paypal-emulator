@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { MODE_LABEL } from "@/lib/mode-copy";
+import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
@@ -87,7 +87,9 @@ async function openSyncPanel(page: Page): Promise<void> {
     .first();
   await expect(chip).toBeVisible();
   if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
-  await expect(page.getByText("PayPal Sync", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Data source & sync", { exact: true }),
+  ).toBeVisible();
 }
 
 test.beforeAll(async ({ request }) => {
@@ -120,7 +122,7 @@ test.describe("Sandbox mode", () => {
 
     // With credentials present, the offline-mode wording ("Reload samples")
     // must not be what this button says.
-    const syncAll = page.getByRole("button", { name: "Sync all" });
+    const syncAll = page.getByRole("button", { name: SYNC_SANDBOX_ACTION });
     await expect(syncAll).toBeVisible();
     await syncAll.click();
 
@@ -191,7 +193,7 @@ test.describe("Sandbox mode", () => {
       .not.toBe(stampFor(before, "plans"));
 
     // ...and nothing else moved: a "per-type" sync that re-synced everything
-    // would be indistinguishable from Sync all.
+    // would be indistinguishable from the full sync.
     const after = await syncStatus(request);
     expect(stampFor(after, "transactions")).toBe(
       stampFor(before, "transactions"),
@@ -210,7 +212,7 @@ test.describe("Sandbox mode", () => {
     await fakeMode(request, "TOKEN_ERROR");
     try {
       await openSyncPanel(page);
-      await page.getByRole("button", { name: "Sync all" }).click();
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
 
       const banner = page.getByText(/Token request failed|500|Sync failed/);
       await expect(banner.first()).toBeVisible({ timeout: 60_000 });
@@ -543,7 +545,7 @@ test.describe("Sandbox mode", () => {
     });
 
     await openSyncPanel(page);
-    await page.getByRole("button", { name: "Sync all" }).click();
+    await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
 
     await expect
       .poll(

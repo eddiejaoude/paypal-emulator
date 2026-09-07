@@ -194,15 +194,13 @@ describe("whether a sandbox profile is saved", () => {
     // may take its place.
     h.profileCount = 2;
 
+    // `hasProfiles` and `offlinePinned` are facts about the ENVIRONMENT, not
+    // about a credential — the chip's action is derived from the pair.
     expect(Object.keys(await buildSyncStatus()).sort()).toEqual([
       "globalStatus",
       "hasProfiles",
       "meta",
       "mode",
-      // Two booleans about the ENVIRONMENT, not about a credential: whether
-      // anything is stored, and whether STUDIO_OFFLINE pins the emulator.
-      // The chip derives its action from the pair, and derived it wrongly
-      // for as long as it had to guess the second one.
       "offlinePinned",
       "syncDays",
     ]);

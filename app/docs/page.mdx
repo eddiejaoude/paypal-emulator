@@ -2,7 +2,7 @@
 
 A local developer dashboard for your PayPal integration — think Prisma Studio, but for PayPal. Run it alongside your app to inspect orders, subscriptions, webhooks, customers, and disputes; fire real API calls; and test your webhook handler end-to-end without deploying anything.
 
-> **Runs on your machine.** Studio's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox — simulated money, never real. Three things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, tunnel mode routes webhook traffic through Cloudflare, and poll mode calls PayPal on an interval. There is no live mode: Studio never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
+> **Runs on your machine.** Studio's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox — simulated money, never real. Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: Studio never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start
 
@@ -24,7 +24,7 @@ PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock
 ```
 
-Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox — the proxy follows that target. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 STUDIO_EMULATOR_DISABLED`).
+Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox — the proxy follows that target for the destination URL. It forwards your own `Authorization` header unchanged, so on the sandbox you swap the two credential values above for your real sandbox pair; the proxy never signs a call for you. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 STUDIO_EMULATOR_DISABLED`).
 
 ## What's inside
 

@@ -2,28 +2,15 @@
  * `components/layout/header/sync-indicator` — the full-sync button's label and
  * the action it actually calls, which have to be the same decision.
  *
- * They were two. The label came from `!status.hasProfiles` ("Reload samples"
- * with nothing stored), while the click always called `syncAll()` — and
- * `syncAll` reseeds only when STUDIO_OFFLINE pins offline, refusing with
- * "No sandbox credentials" when there is merely no profile. Those are
- * different conditions, so the state the first-run wizard's "Start offline
- * instead" produces (a data source on record, zero profiles, NO env pin) got
- * a red credentials banner from a button that promised to reload samples, and
- * nothing was reseeded.
+ * Two locks make the emulator the only option — nothing stored, and the
+ * STUDIO_OFFLINE pin — and `syncAll()` behaves differently under each: it
+ * refuses without a profile, and under the pin it RESEEDS THE SAMPLES and
+ * answers success. So a label derived from one lock and a click derived from
+ * the other could always disagree, and did in both directions.
  *
- * The e2e suite could not see it: every offline server there runs
- * STUDIO_OFFLINE=1, so only the pin branch was ever exercised, and the chip
- * behaves identically in both. e2e/setup.spec.ts now drives the button on the
- * one server that boots unpinned; this file pins the wiring itself, which is
- * where the two conditions have to agree.
- *
- * Then the MIRROR IMAGE turned up. Deriving both from `!hasProfiles` fixed
- * the zero-profile state and left the pinned-WITH-a-profile one: the flag was
- * false there, so the button offered to reach PayPal while the click ran
- * `syncAll()`, which sees the pin, RESEEDS THE SAMPLES and answers success.
- * A button naming PayPal reloaded sample data and reported it as a sync. The
- * pin now travels in the status itself, and the last describe below is the
- * regression for it.
+ * The e2e suite cannot see it: every offline server there runs
+ * STUDIO_OFFLINE=1, so only the pin branch is exercised and the chip looks
+ * identical in both. This file pins the wiring.
  *
  * Both Server Actions are mocked: what is under test is which one a click
  * reaches, not what either does.
@@ -144,14 +131,10 @@ describe("SyncIndicator, on the emulator with a stored sandbox app", () => {
 
 describe("SyncIndicator, pinned by STUDIO_OFFLINE=1 with an app stored", () => {
   /**
-   * The regression. `syncAll()` under the pin reseeds the samples and returns
-   * success (app/actions/sync.ts), so a button labelled for PayPal here is a
-   * promise the product cannot keep AND cannot report breaking: the developer
-   * sees sample data reload under a green result.
-   *
-   * Both halves are asserted, because either alone would have passed while
-   * the bug was live: the label was wrong, and the action it reached was the
-   * one whose success meant something else entirely.
+   * `syncAll()` under the pin reseeds and returns success, so a button
+   * labelled for PayPal here makes a promise that cannot be kept and cannot
+   * report breaking. Both halves are asserted: either alone passed while the
+   * bug was live.
    */
   it("offers Reload samples, never the switch, and calls reloadSamples", async () => {
     actions.reloadSamples.mockResolvedValue({ success: true });

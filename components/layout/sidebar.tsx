@@ -19,7 +19,9 @@ import {
 } from "@/components/dashboard/credential-profile-identity";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
+  MODE_CONTROL_LABEL,
   MODE_LABEL,
+  OFFLINE_PIN_HINT,
   SANDBOX_APP_LABEL,
   VERIFIED_MEANING,
   type StudioMode,
@@ -159,31 +161,39 @@ function credentialTitle(
   state: CredentialState,
   label: string | null,
   mode: StudioMode,
+  /** False when the API target is locked, so no remedy may name a switch. */
+  switchable: boolean,
 ): string {
   if (state === "none") {
     return `No ${SANDBOX_APP_LABEL.toLowerCase()} stored. Studio answers every PayPal call from the built-in emulator; add one ${ADD_SANDBOX_HINT}.`;
   }
   const named = label ? `"${label}"` : "the selected sandbox app";
-  // WHAT THE BADGE IS ABOUT, and it is not the same sentence in both modes.
-  //
-  // It used to open "Authenticating as X" unconditionally — while the API
-  // target was the local emulator, which authenticates as nothing at all: the
-  // emulator answers Studio's own calls with a placeholder pair
-  // (lib/paypal-api.ts) and no request leaves the machine. A developer
-  // reading the rail was told Studio was signed in to PayPal as an app it was
-  // not using, two rows under a badge saying the emulator was on.
+  // The badge answers a different question in each mode: on the sandbox it is
+  // who Studio authenticates as, on the emulator it is only what is saved for
+  // later — the emulator answers Studio's own calls with a placeholder pair
+  // and nothing leaves the machine.
   const subject =
     mode === "sandbox"
       ? `Authenticating as ${named}`
       : `${named} is selected for ${MODE_LABEL.sandbox} mode. Studio is using the ${MODE_LABEL.offline.toLowerCase()}, so it is not authenticating as it right now`;
-  // What to DO about it, per state. The state itself is described by the
-  // shared word, so the rail cannot call a refusal "never verified" again.
+  // What to DO about it. "Run Test credentials" is only true on the sandbox:
+  // offline `testCredentials()` exchanges the EMULATOR's placeholder pair
+  // (app/actions/credentials.ts), so it can neither prove nor disprove the
+  // saved app — it would come back green and change nothing. On the emulator
+  // the honest next step is to reach the sandbox first, and under the pin
+  // even that is not available, so nothing is offered but the requirement.
+  const verify =
+    mode === "sandbox"
+      ? " Run Test credentials in Settings."
+      : switchable
+        ? ` Testing it needs the ${MODE_LABEL.sandbox}: switch with ${MODE_CONTROL_LABEL} below, then run Test credentials in Settings.`
+        : ` ${OFFLINE_PIN_HINT}`;
   const remedy =
     state === "verified"
       ? ` ${VERIFIED_MEANING}`
       : state === "failed"
-        ? " That app cannot serve a single call until you paste its current secret in Settings."
-        : " Run Test credentials in Settings.";
+        ? ` That app cannot serve a single call until you paste its current secret in Settings.${mode === "sandbox" ? "" : verify}`
+        : verify;
   return `${subject}, ${VERIFICATION_PRESENTATION[state].word}.${remedy}`;
 }
 
@@ -348,6 +358,7 @@ function SidebarPanel({
             credentialState,
             activeProfileLabel,
             environment,
+            envSwitchable,
           )}
           className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
             touch ? "py-3" : "py-1.5"
