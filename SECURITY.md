@@ -243,28 +243,25 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   after the unreadable one was preserved aside: an empty list is only
   evidence that no profile exists if nothing was lost on the way to it, so
   those files stay and you remove them by hand.
-- **A pre-live-removal machine has one more file, and it holds real-account
-  data.** A Studio that still had live mode wrote `.studio/live.db`, and a
-  live sync filled it with your production transaction metadata and
-  subscriber emails. This version can never open that file: it is not in the
-  environment list, so nothing reads it, writes it or shows it. Because
-  invisible is not the same as gone, **Reset all data** deletes
-  `.studio/live.db` and its `-wal` and `-shm` sidecars, whichever mode you
-  are in, and names the file in the server log; `rm .studio/live.db*`
-  does the same job by hand. A machine that never ran live mode has no such
-  file.
 
 ## What leaves your machine, by mode
 
 "Local" is a claim worth being precise about, because it is only
-unconditionally true of offline mode:
+unconditionally true of the local emulator, and only of _working_ with it:
 
-| Where you are | Talks to                                   | What crosses the wire                                                                                                           |
-| ------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Offline**   | Nothing                                    | Nothing. No PayPal account is needed and no request reaches PayPal — the built-in emulator answers                              |
-| **Sandbox**   | PayPal (`api-m.sandbox.paypal.com`)        | The API data your integration sends, plus your client id and secret to mint a token                                             |
-| **Tunnel**    | Cloudflare, and PayPal to register the URL | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route |
-| **Poll mode** | PayPal, on an interval                     | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` — outbound only, no public URL                                 |
+| Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal — see the exception below             |
+| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token                                                      |
+| **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route          |
+| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` — outbound only, no public URL. Refuses to start off the sandbox target |
+
+The exception, stated because a table that hid it would be the wrong kind of
+precise: **saving a sandbox app exchanges the pair for a real token against
+`api-m.sandbox.paypal.com` before it stores anything, whichever API target is
+current.** That call is the check that refuses a Live-tab credential on the
+spot, and it is the only thing the local emulator does not prevent. Tunnel and
+poll mode are the other two ways out, and both are explicit controls.
 
 In every mode the database is local, credentials are read server-side only and
 sent nowhere but PayPal's API, and nothing is deployed. The same table is in

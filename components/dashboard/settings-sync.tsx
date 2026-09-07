@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { updateSyncDays, loadMockData } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
 import { useTimeout } from "@/lib/use-timeout";
+import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import { InlineError } from "@/components/ui/inline-error";
 
 interface Props {
@@ -149,9 +150,18 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
           </div>
         ) : mockState === "confirming" ? (
           <div className="rounded-md border border-amber-900/40 bg-amber-950/20 px-3 py-3">
+            {/* Nothing is cleared. `loadMockData()` points the data source at
+                `offline.db` and seeds it only if it is empty (app/actions/
+                sync.ts) — the sandbox app's own `sandbox.<id>.db` is not
+                opened, let alone written. This box used to promise "this will
+                clear all synced PayPal data", which is the one thing a
+                developer would rightly refuse to click, and a promise Studio
+                does not keep either way. */}
             <p className="text-xs text-amber-300">
-              This will clear all synced PayPal data. Pages will return to
-              showing sample data until you sync again.
+              This points Studio at the {MODE_LABEL.offline.toLowerCase()} and
+              shows its sample data. Nothing is deleted: your synced sandbox
+              data stays in that app&apos;s own database and comes back when you
+              switch the {MODE_CONTROL_LABEL} back.
             </p>
             <div className="mt-3 flex items-center gap-2">
               <Button onClick={() => setMockState("idle")}>Cancel</Button>
@@ -172,8 +182,8 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
               </p>
               <p className="mt-0.5 text-xs text-zinc-400">
                 {hasSyncedData
-                  ? "Clear synced data so the dashboard shows sample data again."
-                  : "No synced data — dashboard already showing sample data."}
+                  ? `Switch to the ${MODE_LABEL.offline.toLowerCase()} and show its sample data. Your synced data is kept.`
+                  : "No synced data — the dashboard is already showing sample data."}
               </p>
             </div>
             <Button

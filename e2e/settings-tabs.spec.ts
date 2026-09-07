@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import {
   DEFAULT_SETTINGS_TAB,
@@ -179,9 +180,9 @@ test.describe("Settings tabs", () => {
         page.getByRole("heading", { level: 1, name: "Settings" }),
       ).toBeVisible();
       await expect(
-        page.getByText("Offline mode, no sandbox needed"),
+        page.getByText(`${MODE_LABEL.offline} — no sandbox app needed`),
       ).toBeVisible();
-      await expect(page.getByText("Active sandbox")).toBeVisible();
+      await expect(page.getByText("Selected sandbox app")).toBeVisible();
       await expect(page.getByTestId("verified-card")).toBeVisible();
     }
   });

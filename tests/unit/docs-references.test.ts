@@ -467,6 +467,18 @@ const TEXT_PROPERTY = /^(?:label|title|text|cta|heading|verb)s?$/i;
 const TEXT_BINDING = /(?:label|title|text|caption|cta|copy)s?$/i;
 
 /**
+ * Modules that exist ONLY to hold on-screen copy, where every string literal
+ * is by definition text a surface renders. They sit outside `app/` and
+ * `components/` because both a Client Component and a Server Action need
+ * them, and their exports are named for what the words MEAN rather than the
+ * JSX position they land in — so neither the directory filter nor
+ * `TEXT_BINDING` would find them, and a doc quoting one would start passing
+ * vacuously. Listed by hand: "this file is nothing but copy" is a claim
+ * worth costing a line.
+ */
+const COPY_MODULES = new Set(["lib/mode-copy.ts"]);
+
+/**
  * Every tracked source that can render a label.
  *
  * Filtered by `existsSync` because the population is the INDEX: a file
@@ -476,7 +488,9 @@ const TEXT_BINDING = /(?:label|title|text|caption|cta|copy)s?$/i;
  */
 const UI_SOURCES = [...TRACKED_FILES].filter(
   (file) =>
-    (file.startsWith("app/") || file.startsWith("components/")) &&
+    (file.startsWith("app/") ||
+      file.startsWith("components/") ||
+      COPY_MODULES.has(file)) &&
     (file.endsWith(".ts") || file.endsWith(".tsx")) &&
     existsSync(join(ROOT, file)),
 );
@@ -503,6 +517,12 @@ function renderedText(): Set<string> {
       if (ts.isStringLiteralLike(node)) add(node.text);
       ts.forEachChild(node, literalsUnder);
     };
+
+    // A copy module has no rendering positions to look for: it is all copy.
+    if (COPY_MODULES.has(file)) {
+      literalsUnder(source);
+      continue;
+    }
 
     const visit = (node: ts.Node): void => {
       if (ts.isJsxText(node)) {

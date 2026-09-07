@@ -158,7 +158,7 @@ async function deleteProfile(
 ): Promise<void> {
   const row = profiles.locator("[data-profile-id]").filter({ hasText: label });
   await profiles
-    .getByRole("button", { name: `Delete sandbox profile ${label}` })
+    .getByRole("button", { name: `Delete sandbox app ${label}` })
     .click();
   if (deleteData) {
     await row.getByRole("checkbox", { name: /Also delete its data/ }).check();
@@ -199,7 +199,7 @@ async function fakeMode(
 
 test.describe.configure({ mode: "serial" });
 
-test.describe("Sandbox profiles", () => {
+test.describe("Sandbox apps", () => {
   test("a second sandbox is added, activated, and forgotten again", async ({
     page,
   }) => {
@@ -211,12 +211,12 @@ test.describe("Sandbox profiles", () => {
     await expect(seeded).toContainText(SEEDED_LABEL);
     await expect(seeded.getByText("active")).toBeVisible();
 
-    await profiles.getByRole("button", { name: "Add sandbox" }).click();
+    await profiles.getByRole("button", { name: "Add sandbox app" }).click();
     const form = profiles.getByTestId("credential-profile-form");
     await form.getByLabel("Name").fill(ADDED_LABEL);
     await form.getByLabel("Client ID").fill(ADDED_CLIENT_ID);
     await form.getByLabel("Secret").fill(ADDED_SECRET);
-    await form.getByRole("button", { name: "Add sandbox" }).click();
+    await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     // PayPal accepted it, so it is stored — masked on screen, and carrying
     // the app id the exchange reported.
@@ -234,13 +234,13 @@ test.describe("Sandbox profiles", () => {
     await expect(added.getByText("active")).toBeVisible();
     await expect(
       profiles.getByRole("button", {
-        name: `Use sandbox profile ${SEEDED_LABEL}`,
+        name: `Use sandbox app ${SEEDED_LABEL}`,
       }),
     ).toBeVisible();
 
     // Switch back, then forget the addition — leaving the server as found.
     await profiles
-      .getByRole("button", { name: `Use sandbox profile ${SEEDED_LABEL}` })
+      .getByRole("button", { name: `Use sandbox app ${SEEDED_LABEL}` })
       .click();
     await expect(seeded.getByText("active")).toBeVisible({ timeout: 15_000 });
 
@@ -268,12 +268,12 @@ test.describe("Sandbox profiles", () => {
     await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
 
-    await profiles.getByRole("button", { name: "Add sandbox" }).click();
+    await profiles.getByRole("button", { name: "Add sandbox app" }).click();
     const form = profiles.getByTestId("credential-profile-form");
     await form.getByLabel("Name").fill(ADDED_LABEL);
     await form.getByLabel("Client ID").fill(ADDED_CLIENT_ID);
     await form.getByLabel("Secret").fill(ADDED_SECRET);
-    await form.getByRole("button", { name: "Add sandbox" }).click();
+    await form.getByRole("button", { name: "Add sandbox app" }).click();
     await expect(
       profiles.locator("[data-profile-id]").filter({ hasText: ADDED_LABEL }),
     ).toHaveCount(1, { timeout: 30_000 });
@@ -338,7 +338,7 @@ test.describe("Sandbox profiles", () => {
     const seeded = profiles.locator('[data-profile-id="e2e"]');
 
     await profiles
-      .getByRole("button", { name: `Delete sandbox profile ${SEEDED_LABEL}` })
+      .getByRole("button", { name: `Delete sandbox app ${SEEDED_LABEL}` })
       .click();
 
     // Off, and it has to stay off: a sandbox file's subscribers arrived by
@@ -365,8 +365,8 @@ test.describe("Sandbox profiles", () => {
   }) => {
     await page.goto("/dashboard");
 
-    const face = page.getByRole("button", { name: /^Sandbox:/ });
-    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    const face = page.getByRole("button", { name: /^Sandbox app:/ });
+    const menu = page.getByRole("menu", { name: "Sandbox apps" });
     // Retried: a click before hydration is swallowed, as elsewhere in this
     // suite.
     const open = async () => {
@@ -381,7 +381,7 @@ test.describe("Sandbox profiles", () => {
     // profile reaches Studio unverified — the "+" below proves a pair before
     // storing it. So the header must NOT present the seeded one as verified.
     await expect(face).toHaveAccessibleName(
-      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+      new RegExp(`${SEEDED_LABEL}, credentials not verified yet`),
     );
     await open();
 
@@ -403,19 +403,19 @@ test.describe("Sandbox profiles", () => {
     // The "+" opens the shared form in a sheet. It activates what it saves
     // and nothing else: the offline/sandbox choice stays the developer's.
     const dataSourceBefore = storedDataSource();
-    await menu.getByRole("menuitem", { name: "Add sandbox" }).click();
-    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    await menu.getByRole("menuitem", { name: "Add sandbox app" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox app" });
     const form = sheet.getByTestId("credential-profile-form");
     await form.getByLabel("Name").fill(HEADER_LABEL);
     await form.getByLabel("Client ID").fill(HEADER_CLIENT_ID);
     await form.getByLabel("Secret").fill(HEADER_SECRET);
-    await form.getByRole("button", { name: "Add sandbox" }).click();
+    await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     // PayPal accepted it, so the sheet closes and the header names the app
     // Studio is now authenticated as — with the tick the exchange earned.
     await expect(sheet).toHaveCount(0, { timeout: 30_000 });
     await expect(face).toHaveAccessibleName(
-      `Sandbox: ${HEADER_LABEL}, verified with PayPal. Choose a sandbox.`,
+      new RegExp(`${HEADER_LABEL}, credentials verified with PayPal`),
     );
     expect(storedDataSource()).toBe(dataSourceBefore);
 
@@ -429,11 +429,11 @@ test.describe("Sandbox profiles", () => {
     ).toContainText("APP-FAKE80W287665Y");
     await menu
       .getByRole("menuitemradio", {
-        name: new RegExp(`^Use sandbox ${SEEDED_LABEL},`),
+        name: new RegExp(`^Use sandbox app ${SEEDED_LABEL},`),
       })
       .click();
     await expect(face).toHaveAccessibleName(
-      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+      new RegExp(`${SEEDED_LABEL}, credentials not verified yet`),
       { timeout: 15_000 },
     );
     await expect(page.locator("aside")).toContainText("sandbox ?");
@@ -495,9 +495,9 @@ test.describe("Sandbox profiles", () => {
         rail.getByRole("link", { name: /^Settings/ }),
       ).not.toHaveAttribute("title", /never verified/);
 
-      const face = page.getByRole("button", { name: /^Sandbox:/ });
+      const face = page.getByRole("button", { name: /^Sandbox app:/ });
       await expect(face).toHaveAccessibleName(
-        `Sandbox: ${SEEDED_LABEL}, refused by PayPal. Choose a sandbox.`,
+        new RegExp(`${SEEDED_LABEL}, credentials refused by PayPal`),
       );
       await expect(face).toContainText("✗");
     } finally {
@@ -510,9 +510,9 @@ test.describe("Sandbox profiles", () => {
 
     await page.goto("/dashboard");
     await expect(
-      page.getByRole("button", { name: /^Sandbox:/ }),
+      page.getByRole("button", { name: /^Sandbox app:/ }),
     ).toHaveAccessibleName(
-      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+      new RegExp(`${SEEDED_LABEL}, credentials not verified yet`),
     );
     await expect(page.locator("aside")).toContainText("sandbox ?");
   });
@@ -543,8 +543,8 @@ test.describe("Sandbox profiles", () => {
       await expect(page.locator("main")).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-      const face = page.getByRole("button", { name: /^Sandbox:/ });
-      const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+      const face = page.getByRole("button", { name: /^Sandbox app:/ });
+      const menu = page.getByRole("menu", { name: "Sandbox apps" });
       await expect(async () => {
         await face.click();
         await expect(menu).toBeVisible({ timeout: 2_000 });
@@ -588,8 +588,8 @@ test.describe("Sandbox profiles", () => {
   test("the switcher is operable from the keyboard alone", async ({ page }) => {
     await page.goto("/dashboard");
 
-    const face = page.getByRole("button", { name: /^Sandbox:/ });
-    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    const face = page.getByRole("button", { name: /^Sandbox app:/ });
+    const menu = page.getByRole("menu", { name: "Sandbox apps" });
 
     // ArrowDown opens the menu ON the first row: an open menu that left focus
     // on the trigger would have nothing for the arrows to move.
@@ -606,7 +606,7 @@ test.describe("Sandbox profiles", () => {
     // focus back to the control that opened it.
     await page.keyboard.press("ArrowDown");
     await expect(
-      menu.getByRole("menuitem", { name: "Add sandbox" }),
+      menu.getByRole("menuitem", { name: "Add sandbox app" }),
     ).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
@@ -618,13 +618,13 @@ test.describe("Sandbox profiles", () => {
     // keyboard user on <body>, at the top of the document.
     await page.keyboard.press("ArrowUp");
     await expect(
-      menu.getByRole("menuitem", { name: "Add sandbox" }),
+      menu.getByRole("menuitem", { name: "Add sandbox app" }),
     ).toBeFocused();
     await page.keyboard.press("Enter");
-    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox app" });
     await expect(sheet).toBeVisible();
     await expect(
-      sheet.getByRole("button", { name: "Close add sandbox" }),
+      sheet.getByRole("button", { name: "Close add sandbox app" }),
     ).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);

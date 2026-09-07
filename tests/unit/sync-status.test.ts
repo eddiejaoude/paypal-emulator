@@ -194,11 +194,14 @@ describe("whether a sandbox profile is saved", () => {
     // may take its place.
     h.profileCount = 2;
 
+    // `hasProfiles` and `offlinePinned` are facts about the ENVIRONMENT, not
+    // about a credential — the chip's action is derived from the pair.
     expect(Object.keys(await buildSyncStatus()).sort()).toEqual([
       "globalStatus",
       "hasProfiles",
       "meta",
       "mode",
+      "offlinePinned",
       "syncDays",
     ]);
   });
@@ -214,6 +217,7 @@ describe("a database that has no tables yet", () => {
       syncDays: DEFAULT_SYNC_DAYS,
       mode: "offline",
       hasProfiles: false,
+      offlinePinned: false,
     });
   });
 });

@@ -19,6 +19,14 @@ import {
 } from "@/components/dashboard/credential-profile-identity";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+  OFFLINE_PIN_HINT,
+  SANDBOX_APP_LABEL,
+  VERIFIED_MEANING,
+  type StudioMode,
+} from "@/lib/mode-copy";
+import {
   IconAccounts,
   IconActivity,
   IconCatalog,
@@ -149,24 +157,48 @@ function NavRow({
  */
 export type CredentialState = ProfileVerification | "none";
 
-function credentialTitle(state: CredentialState, label: string | null): string {
+function credentialTitle(
+  state: CredentialState,
+  label: string | null,
+  mode: StudioMode,
+  /** False when the API target is locked, so no remedy may name a switch. */
+  switchable: boolean,
+): string {
   if (state === "none") {
-    return `No sandbox stored. Studio runs offline against the built-in emulator; add a sandbox ${ADD_SANDBOX_HINT}.`;
+    return `No ${SANDBOX_APP_LABEL.toLowerCase()} stored. Studio answers every PayPal call from the built-in emulator; add one ${ADD_SANDBOX_HINT}.`;
   }
-  const named = label ? `"${label}"` : "the active sandbox";
-  // What to DO about it, per state. The state itself is described by the
-  // shared word, so the rail cannot call a refusal "never verified" again.
+  const named = label ? `"${label}"` : "the selected sandbox app";
+  // The badge answers a different question in each mode: on the sandbox it is
+  // who Studio authenticates as, on the emulator it is only what is saved for
+  // later — the emulator answers Studio's own calls with a placeholder pair
+  // and nothing leaves the machine.
+  const subject =
+    mode === "sandbox"
+      ? `Authenticating as ${named}`
+      : `${named} is selected for ${MODE_LABEL.sandbox} mode. Studio is using the ${MODE_LABEL.offline.toLowerCase()}, so it is not authenticating as it right now`;
+  // What to DO about it. "Run Test credentials" is only true on the sandbox:
+  // offline `testCredentials()` exchanges the EMULATOR's placeholder pair
+  // (app/actions/credentials.ts), so it can neither prove nor disprove the
+  // saved app — it would come back green and change nothing. On the emulator
+  // the honest next step is to reach the sandbox first, and under the pin
+  // even that is not available, so nothing is offered but the requirement.
+  const verify =
+    mode === "sandbox"
+      ? " Run Test credentials in Settings."
+      : switchable
+        ? ` Testing it needs the ${MODE_LABEL.sandbox}: switch with ${MODE_CONTROL_LABEL} below, then run Test credentials in Settings.`
+        : ` ${OFFLINE_PIN_HINT}`;
   const remedy =
     state === "verified"
-      ? ""
+      ? ` ${VERIFIED_MEANING}`
       : state === "failed"
-        ? " That app cannot serve a single call until you paste its current secret in Settings."
-        : " Run Test credentials in Settings.";
-  return `Authenticating as ${named}, ${VERIFICATION_PRESENTATION[state].word}.${remedy}`;
+        ? ` That app cannot serve a single call until you paste its current secret in Settings.${mode === "sandbox" ? "" : verify}`
+        : verify;
+  return `${subject}, ${VERIFICATION_PRESENTATION[state].word}.${remedy}`;
 }
 
 interface SidebarProps {
-  environment?: "offline" | "sandbox";
+  environment?: StudioMode;
   credentialState?: CredentialState;
   /** The active profile's name, for the badge's tooltip. */
   activeProfileLabel?: string | null;
@@ -176,9 +208,12 @@ interface SidebarProps {
    * on the Activity nav row and nowhere else (#146).
    */
   activityUnseen?: number;
-  /** True when the environment may be toggled Offline ⇄ Sandbox from the UI. */
+  /**
+   * True when the API target may be toggled Local emulator ⇄ PayPal sandbox
+   * from the UI.
+   */
   envSwitchable?: boolean;
-  /** Why the toggle is locked, when it isn't switchable. */
+  /** Why the control is locked, when it isn't switchable. Rendered visibly. */
   envLockReason?: string;
   /** True when switching would land on an environment that has never synced. */
   envTargetNeverSynced?: boolean;
@@ -281,8 +316,11 @@ function SidebarPanel({
 
       {/* Footer */}
       <div className="border-t border-zinc-800 px-3 py-3 space-y-2">
-        {/* Environment toggle — flips Offline ⇄ Sandbox, or a locked badge
-            when the mode is pinned (no stored sandbox / env-forced). */}
+        {/* API target — flips Local emulator ⇄ PayPal sandbox, or a locked
+            badge (plus the reason, on screen) when the target is pinned: no
+            stored sandbox app, or STUDIO_OFFLINE=1. This is the MODE switch;
+            the header chip beside the search box picks which sandbox app
+            authenticates, which is a different question. */}
         <EnvToggle
           mode={environment}
           switchable={envSwitchable}
@@ -302,17 +340,26 @@ function SidebarPanel({
         </Link>
 
         {/* Settings link with credential status badge. The badge answers one
-            question — can Studio authenticate as the sandbox it says it is —
-            which is why "stored but never verified" is amber rather than
+            question — could Studio authenticate as the sandbox app it says it
+            is — which is why "stored but never verified" is amber rather than
             green: a profile written into state.json outside the add flow has
             never been exchanged for a token by Studio, and why a refused pair
             is red rather than amber: it was asked and it cannot serve a call.
-            No sandbox at all is offline mode, a supported state, so it stays
-            neutral. Label and colours come from the header chip's own table
-            so the two cannot say different things about the same profile. */}
+            No sandbox app at all is a supported state, so it stays neutral.
+            Label and colours come from the header chip's own table so the two
+            cannot say different things about the same profile.
+
+            COULD, not does: the badge reports a stored credential's recorded
+            verification, never a live connection, and its tooltip says which
+            of the two it is by naming the current API target. */}
         <Link
           href="/dashboard/settings"
-          title={credentialTitle(credentialState, activeProfileLabel)}
+          title={credentialTitle(
+            credentialState,
+            activeProfileLabel,
+            environment,
+            envSwitchable,
+          )}
           className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
             touch ? "py-3" : "py-1.5"
           }`}

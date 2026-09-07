@@ -18,6 +18,13 @@ import {
 } from "@/lib/state-store";
 import { listProfileSummaries } from "@/lib/credential-profiles";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import {
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+  OFFLINE_PIN_HINT,
+  SWITCH_AND_SYNC_ACTION,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
@@ -31,19 +38,26 @@ import { getChaosSettings } from "@/lib/emulator/chaos";
 
 // ─── Data source alert ────────────────────────────────────────────────────────
 
-type DataSourceState = "offline" | "no-profiles" | "never-synced" | "synced";
+type DataSourceState =
+  "offline" | "no-profiles" | "pinned" | "never-synced" | "synced";
 
 /** Accessible name of the strip's landmark, whatever state it is in. */
 const STRIP_LANDMARK = "Data source";
 
 /**
- * Thin alert strip shown on every dashboard page while the developer is
- * looking at sample data.
+ * Thin alert strip shown on every dashboard page while the rows on screen are
+ * not this environment's own synced data.
  *
  * States:
- *   offline      — sample data, with a stored sandbox to switch to
- *   no-profiles  — sample data and nowhere else to go: nudge at the header "+"
- *   never-synced — a sandbox is selected, prompt to click Sync in the header
+ *   offline      — the local emulator is answering, with a stored sandbox app
+ *                  to switch to
+ *   no-profiles  — the local emulator and nowhere else to go: nudge at the
+ *                  header "+"
+ *   pinned       — STUDIO_OFFLINE=1: no route out from the UI. Its own state
+ *                  because every other emulator strip closes by naming a
+ *                  switch control, and under the pin all of them refuse
+ *   never-synced — Studio is ALREADY on PayPal's sandbox, and nothing has
+ *                  been pulled into that profile's database yet
  *   synced       — real data loaded, nothing shown
  *
  * `no-profiles` is only reachable AFTER a data source has been chosen: with
@@ -59,14 +73,22 @@ const STRIP_LANDMARK = "Data source";
  * `role="region"` rather than an `<aside>`, because the e2e suite addresses
  * the rail as `page.locator("aside")`.
  */
-function DataSourceAlert({ state }: { state: DataSourceState }) {
+function DataSourceAlert({
+  state,
+  hasProfiles,
+}: {
+  state: DataSourceState;
+  /** Pinned with nothing stored still needs the "add one" half of the story. */
+  hasProfiles: boolean;
+}) {
   if (state === "synced") return null;
 
-  // Both offline states share one strip: with no stored sandbox there is
-  // nothing for Studio to authenticate as, so the mode resolver parks it
-  // offline regardless of what the data source says. Only the closing
-  // sentence differs — where to go next.
-  if (state === "offline" || state === "no-profiles") {
+  // The three emulator states share one strip: with no stored sandbox app
+  // there is nothing for Studio to authenticate as, so the mode resolver
+  // parks it on the emulator regardless of what the data source says, and
+  // the pin parks it there regardless of everything. Only the closing
+  // sentence differs — where to go next, or why there is nowhere.
+  if (state === "offline" || state === "no-profiles" || state === "pinned") {
     return (
       <div
         role="region"
@@ -91,34 +113,60 @@ function DataSourceAlert({ state }: { state: DataSourceState }) {
           />
         </svg>
         <p className="text-xs text-violet-300/90">
-          <span className="font-semibold">Offline mode.</span> Sample data is
-          loaded and the local PayPal emulator is running. Point your app at it
-          from{" "}
+          <span className="font-semibold">{MODE_LABEL.offline}.</span> Studio is
+          answering every PayPal call from its built-in emulator, and the
+          dashboard is showing that emulator&apos;s sample data. Point your app
+          at it from{" "}
           <Link
             href="/dashboard/connect"
             className="underline underline-offset-2 transition-colors hover:text-violet-200"
           >
             Connect
           </Link>
-          {state === "no-profiles" ? (
-            /* The docs set this glyph bold, and the sentence is useless
-               unless the eye finds the character it names. The house
-               treatment for naming a control is the mono span three lines
-               below on "Sync real data", so the glyph wears it here too
-               rather than sitting as a bare "+" in running prose. Split out
-               of ADD_SANDBOX_HINT rather than retyped: the words still have
-               exactly one definition (lib/setup-credentials.ts). */
+          {state === "pinned" ? (
+            /* No route out from the UI, so the strip names the variable and
+               the restart rather than a control that would refuse the click.
+               With nothing stored it still says to add one — that is a real
+               next step under the pin — but only after the requirement that
+               has to be met either way. */
             <>
-              . Add a sandbox {ADD_SANDBOX_HINT.split("+")[0]}
+              . {OFFLINE_PIN_HINT}
+              {!hasProfiles && (
+                <>
+                  {" "}
+                  You can add a sandbox app {ADD_SANDBOX_HINT.split("+")[0]}
+                  <span className="font-mono text-violet-200">+</span>
+                  {ADD_SANDBOX_HINT.split("+")[1]} first; it will be waiting
+                  when the pin is gone.
+                </>
+              )}
+            </>
+          ) : state === "no-profiles" ? (
+            /* The glyph wears the mono treatment the rest of the app uses
+               for a control name, and is split out of ADD_SANDBOX_HINT rather
+               than retyped so the words keep one definition. "then switch",
+               because adding stores and selects an app and leaves the API
+               target exactly where it was. */
+            <>
+              . Add a sandbox app {ADD_SANDBOX_HINT.split("+")[0]}
               <span className="font-mono text-violet-200">+</span>
-              {ADD_SANDBOX_HINT.split("+")[1]}.
+              {ADD_SANDBOX_HINT.split("+")[1]}, then switch with{" "}
+              <span className="font-mono text-violet-200">
+                {MODE_CONTROL_LABEL}
+              </span>{" "}
+              in the sidebar.
             </>
           ) : (
             <>
-              . Your sandbox is stored, so open the sync menu (top-right) and
-              click{" "}
-              <span className="font-mono text-violet-200">Sync real data</span>{" "}
-              to load its data.
+              . A sandbox app is stored: switch with{" "}
+              <span className="font-mono text-violet-200">
+                {MODE_CONTROL_LABEL}
+              </span>{" "}
+              in the sidebar, or open the sync menu (top-right) and click{" "}
+              <span className="font-mono text-violet-200">
+                {SWITCH_AND_SYNC_ACTION}
+              </span>{" "}
+              to switch and pull its data in one step.
             </>
           )}
         </p>
@@ -156,11 +204,19 @@ function DataSourceAlert({ state }: { state: DataSourceState }) {
           strokeLinejoin="round"
         />
       </svg>
+      {/* NOT "viewing sample data": Studio is already on PayPal's sandbox and
+          this app's database is simply empty, so the rows are lib/paypal.ts's
+          pre-sync placeholders, not the emulator's seeded dataset. The old
+          wording put the same two words on this strip as on the violet one. */}
       <p className="text-xs text-blue-300/90">
-        <span className="font-semibold">Viewing sample data.</span> Your sandbox
-        is selected, so click{" "}
-        <span className="font-mono text-blue-300">Sync</span> in the top-right
-        to pull your sandbox transactions, plans, and webhooks.
+        <span className="font-semibold">
+          {MODE_LABEL.sandbox} — nothing synced yet.
+        </span>{" "}
+        Studio is calling PayPal&apos;s sandbox as your selected sandbox app,
+        but this app&apos;s database is empty, so the figures below are
+        placeholders. Open the sync menu (top-right) and click{" "}
+        <span className="font-mono text-blue-300">{SYNC_SANDBOX_ACTION}</span>{" "}
+        to pull its transactions, plans and webhook endpoints.
       </p>
     </div>
   );
@@ -255,18 +311,22 @@ export default async function DashboardLayout({
   // a store emptied by something else still has to come back.
   if (offline) await ensureOfflineSeed();
 
-  // The sidebar's environment toggle may flip Offline ⇄ Sandbox only when
-  // there is a stored sandbox to switch TO and nothing pinning offline — the
-  // SAME pair the database-file resolver uses, so the toggle can never
-  // disagree with where reads and writes actually go. Both are sync reads, so
-  // this stays above the awaits and decides whether the sandbox probe runs.
+  // The sidebar's API-target control may flip Local emulator ⇄ PayPal sandbox
+  // only when there is a stored sandbox app to switch TO and nothing pinning
+  // the emulator — the SAME pair the database-file resolver uses, so the
+  // control can never disagree with where reads and writes actually go. Both
+  // are sync reads, so this stays above the awaits and decides whether the
+  // sandbox probe runs.
   const forcedOfflineEnv = pinnedOfflineByEnv();
   const envSwitchable = !forcedOfflineEnv && hasStoredCredentials();
+  // Rendered as VISIBLE text under the locked badge, so each has to be a
+  // complete instruction: the pin names the variable AND the restart
+  // (`pinnedOfflineByEnv()` reads process.env), the other names the control.
   const envLockReason = envSwitchable
     ? undefined
     : forcedOfflineEnv
-      ? "STUDIO_OFFLINE=1 pins offline mode. Remove it to switch."
-      : `Add a sandbox ${ADD_SANDBOX_HINT}.`;
+      ? OFFLINE_PIN_HINT
+      : `No sandbox app is stored, so there is nowhere to switch to. Add one ${ADD_SANDBOX_HINT}.`;
 
   // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The
@@ -325,11 +385,15 @@ export default async function DashboardLayout({
 
   const neverSynced = syncStatus.meta.every((m) => !m.lastSynced);
 
-  // Zero profiles wins over the offline strip: "add a sandbox" is the only
-  // useful thing to say, and it is true whether the developer chose offline
-  // or just deleted their last one.
-  const dataSourceState: DataSourceState =
-    profiles.length === 0
+  // The pin wins over everything, including zero profiles. Every other
+  // emulator strip closes by naming a switch control, and under the pin all
+  // of them refuse — so a pinned fresh instance told to "add an app, then
+  // switch" was sent to a badge that cannot be clicked. The pinned strip
+  // still says to add one when nothing is stored; it just states the
+  // variable and the restart first.
+  const dataSourceState: DataSourceState = forcedOfflineEnv
+    ? "pinned"
+    : profiles.length === 0
       ? "no-profiles"
       : offline
         ? "offline"
@@ -396,7 +460,10 @@ export default async function DashboardLayout({
                 state.json was preserved aside can reach this shell without
                 ever seeing the wizard that would have told them. */}
             <PreservedStateNotice />
-            <DataSourceAlert state={dataSourceState} />
+            <DataSourceAlert
+              state={dataSourceState}
+              hasProfiles={profiles.length > 0}
+            />
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the
                 sequential-navigation start point and activeElement stays

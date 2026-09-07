@@ -18,12 +18,13 @@ test.describe("Sync indicator, offline", () => {
   }) => {
     await page.goto("/dashboard");
     const chip = page.getByRole("button", { name: /Sample data/ });
+    // Offline is its own state — the chip names the sample data rather than a
+    // relative sync time, and never the green "synced recently" chip. The
+    // tooltip is matched loosely, on the subject rather than on the sentence:
+    // pinning the full copy made this fail on wording edits that changed no
+    // behaviour.
     await expect(chip).toBeVisible();
-    // Offline is its own state — never the green "synced recently" chip.
-    await expect(chip).toHaveAttribute(
-      "title",
-      /Showing local sample data \(offline mode\)/,
-    );
+    await expect(chip).toHaveAttribute("title", /sample data/i);
   });
 
   test("the full-sync action reloads the samples and refreshes the panel", async ({
@@ -32,17 +33,14 @@ test.describe("Sync indicator, offline", () => {
     await page.goto("/dashboard");
     await page.getByRole("button", { name: /Sample data/ }).click();
 
-    const panel = page.getByText("PayPal Sync", { exact: true });
+    const panel = page.getByText("Data source & sync", { exact: true });
     await expect(panel).toBeVisible();
 
     // No credentials on this server, so the honest label is "Reload samples",
-    // not "Sync real data" — the copy is the promise about what the click does.
+    // not the switch action — the copy is the promise about what the click
+    // does, and there is nowhere to switch to.
     const reload = page.getByRole("button", { name: "Reload samples" });
     await expect(reload).toBeVisible();
-    await expect(reload).toHaveAttribute(
-      "title",
-      "Reload the offline sample dataset",
-    );
 
     await reload.click();
 
@@ -68,10 +66,8 @@ test.describe("Sync indicator, offline", () => {
 
     const perType = page.getByRole("button", { name: "Sync", exact: true });
     await expect(perType.first()).toBeDisabled();
-    await expect(perType.first()).toHaveAttribute(
-      "title",
-      "Per-type sync is disabled in offline mode",
-    );
+    // Disabled is the contract; the refusal sentence in the tooltip is copy.
+    await expect(perType.first()).toHaveAttribute("title", /sandbox/);
     // All four data types are listed, each with its own button.
     await expect(perType).toHaveCount(4);
   });

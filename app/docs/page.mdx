@@ -2,7 +2,7 @@
 
 A local developer dashboard for your PayPal integration — think Prisma Studio, but for PayPal. Run it alongside your app to inspect orders, subscriptions, webhooks, customers, and disputes; fire real API calls; and test your webhook handler end-to-end without deploying anything.
 
-> **Runs on your machine.** Offline mode makes no calls to PayPal at all. Sandbox sends your API calls to PayPal's sandbox, tunnel mode routes webhook traffic through Cloudflare, and poll mode calls PayPal on an interval. There is no live mode: Studio never targets production. The database is a local SQLite file in every mode. Per-mode detail: [modes](/docs/modes).
+> **Runs on your machine.** Studio's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox — simulated money, never real. Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: Studio never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start
 
@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open [localhost:2999](http://localhost:2999). With no credentials configured, Studio boots in **offline mode**: the dashboard is populated with a complete sample dataset, and a stateful **PayPal API emulator** serves the real API surface at `http://localhost:2999/api/mock`. You — and anyone who clones your repo — can build a full create → approve → capture → webhook flow with no PayPal account and no internet.
+Open [localhost:2999](http://localhost:2999). With no credentials configured, Studio's API target is the **local emulator**: the dashboard is populated with a complete sample dataset, and a stateful **PayPal API emulator** serves the real API surface at `http://localhost:2999/api/mock`. You — and anyone who clones your repo — can build a full create → approve → capture → webhook flow with no PayPal account and no internet.
 
 Point your own app at the emulator:
 
@@ -24,7 +24,7 @@ PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock
 ```
 
-Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you go online. Pointing directly at `/api/mock` works too — it just skips the recording.
+Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox — the proxy follows that target for the destination URL. It forwards your own `Authorization` header unchanged, so on the sandbox you swap the two credential values above for your real sandbox pair; the proxy never signs a call for you. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 STUDIO_EMULATOR_DISABLED`).
 
 ## What's inside
 
@@ -43,7 +43,7 @@ The sample data isn't filler — it demonstrates every feature. The Payments tab
 ## Where to go next
 
 - [Every feature](/docs/features) — the complete inventory, and what Studio deliberately does not do
-- [Modes](/docs/modes) — offline and sandbox, what leaves your machine in each, and the one-variable switch
+- [Modes](/docs/modes) — the local emulator and PayPal's sandbox, which control changes which, and what leaves your machine in each
 - [Orders & payments](/docs/emulator) — the emulator's API surface
 - [Tunnel, forwarding & verification](/docs/webhooks) — testing your webhook handler for real
 - [Command palette](/docs/command-palette) — ⌘K reaches every page, developer action and record without touching the sidebar

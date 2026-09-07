@@ -29,21 +29,19 @@ Studio sits between the public internet and your handler, so it does not relay
 anything it could not authenticate. Four states are tracked **independently**,
 and the Webhooks page shows all four for every event:
 
-| State         | Meaning                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Received**  | Studio stored the raw body and headers. Always true for a listed event.                                                                                |
-| **Verified**  | How its authenticity was established — see the table below.                                                                                            |
-| **Forwarded** | What happened between Studio and your app: delivered, failed, blocked, or never attempted.                                                             |
-| **Processed** | Whether Studio applied it to its own tables — **or unknown**, for events stored before Studio tracked this. Never guessed from the verification state. |
+| State         | Meaning                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| **Received**  | Studio stored the raw body and headers. Always true for a listed event.                    |
+| **Verified**  | How its authenticity was established — see the table below.                                |
+| **Forwarded** | What happened between Studio and your app: delivered, failed, blocked, or never attempted. |
+| **Processed** | Whether Studio applied it to its own tables. Never guessed from the verification state.    |
 
 None implies another. An event can be received and rejected, forwarded and
 refused by your handler, or verified and never forwarded.
 
-Upgrading an existing Studio never invents history for events it already held:
-their origin reads as **unknown** — which the forward policy treats strictly, so
-an unverified event of unknown origin is not forwarded — and their processing
-state reads **"Processing history unavailable"** rather than claiming they were
-or were not applied.
+Studio never invents a state it does not know. A stored delivery whose origin
+cannot be read answers **unknown**, and the forward policy treats that
+strictly: an unverified event of unknown origin is not forwarded.
 
 ### The verification states
 

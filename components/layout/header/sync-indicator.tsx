@@ -6,6 +6,15 @@ import { Button, type ButtonVariant } from "@/components/ui/button";
 import { IconClock, IconRefresh } from "@/components/layout/header/icons";
 import { IconX } from "@/components/ui/icons";
 import { reloadSamples, syncAll, syncDataType } from "@/app/actions/sync";
+import {
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+  OFFLINE_PIN_HINT,
+  RELOAD_SAMPLES_ACTION,
+  SWITCH_AND_SYNC_ACTION,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-status";
@@ -111,24 +120,21 @@ export function SyncIndicator({
 
   // ── What the full-sync action actually is ──────────────────────────────────
 
-  // Offline = the data on screen is the local sample set, not real synced data.
-  // It gets its own distinct (non-green) treatment so it's never mistaken for
-  // a fresh sync of real data.
+  // Offline = the local emulator is answering, so the rows on screen are the
+  // sample set. Its own (non-green) treatment, so it is never mistaken for a
+  // fresh sync.
   const offline = status.mode === "offline";
-  // A stored sandbox profile is what makes "Sync real data" possible now:
-  // there is no env credential pair to fall back on.
+  // The two things that decide whether leaving the emulator is possible.
   const hasProfiles = status.hasProfiles;
+  const pinned = status.offlinePinned;
 
-  // ONE condition decides both the label and the click. It used to be two:
-  // the button read "Reload samples" whenever no profile was stored, while
-  // the click always called syncAll() — which reseeds only when
-  // STUDIO_OFFLINE pins offline, and otherwise refuses with "no sandbox
-  // credentials". So the state the wizard's own "Start offline instead"
-  // produces (a data source on record, zero profiles, no pin) answered a
-  // button promising to reload the samples with a red banner asking for
-  // credentials, and reseeded nothing. Splitting the promise from the action
-  // is what made that possible, so they are derived together here.
-  const reloadingSamples = offline && !hasProfiles;
+  // ONE condition decides both the label and the click, and it asks the only
+  // question that matters: is there anywhere to go but the emulator? Both
+  // locks answer it — the pin, and having nothing stored — because under
+  // either one `syncAll()` cannot reach PayPal, and a button that named
+  // PayPal while `syncAll()` quietly reseeded the samples reported that
+  // reseed as a successful sync.
+  const reloadingSamples = offline && (pinned || !hasProfiles);
 
   // ── Sync handlers ──────────────────────────────────────────────────────────
 
@@ -177,10 +183,24 @@ export function SyncIndicator({
           new Date(b.lastSynced!).getTime() - new Date(a.lastSynced!).getTime(),
       )[0]?.lastSynced ?? null;
 
-  // The same flag the click reads, so the promise and the action cannot drift.
+  // The same flag the click reads, so the promise and the action cannot
+  // drift. The switching label names the MODE CHANGE, not only the data: a
+  // developer demoing off sample data has to see that the click leaves the
+  // emulator before pressing it.
   const offlineActionLabel = reloadingSamples
-    ? "Reload samples"
-    : "Sync real data";
+    ? RELOAD_SAMPLES_ACTION
+    : SWITCH_AND_SYNC_ACTION;
+
+  // Why the emulator is the only option, when it is. Rendered in the panel
+  // under the action, because "Reload samples" on its own looks like a choice
+  // rather than the only thing this button can still do.
+  const lockNote = !offline
+    ? null
+    : pinned
+      ? OFFLINE_PIN_HINT
+      : !hasProfiles
+        ? `No sandbox app is stored, so there is nothing to switch to. Add one ${ADD_SANDBOX_HINT}.`
+        : null;
 
   const chipLabel =
     syncing === "all"
@@ -210,12 +230,12 @@ export function SyncIndicator({
         disabled={syncing === "all"}
         title={
           offline
-            ? "Showing local sample data (offline mode) — click to manage"
+            ? `${MODE_LABEL.offline}: the dashboard is showing Studio's sample data, not your sandbox. Click to manage.`
             : globalStatus === "never"
-              ? "Data not synced — click to sync with PayPal"
+              ? `${MODE_LABEL.sandbox}: nothing synced yet — click to sync`
               : globalStatus === "stale"
-                ? "Some data types not synced or stale — click to manage"
-                : `All data synced recently · click to manage`
+                ? "Some sandbox data types not synced or stale — click to manage"
+                : "All sandbox data synced recently · click to manage"
         }
         className="font-medium disabled:opacity-70"
       >
@@ -230,7 +250,11 @@ export function SyncIndicator({
         <div className="absolute right-0 top-full z-50 mt-2 w-[340px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-            <p className="text-xs font-semibold text-zinc-200">PayPal Sync</p>
+            {/* The panel answers both questions — where the data comes from,
+                and when it was last pulled — so the heading names both. */}
+            <p className="text-xs font-semibold text-zinc-200">
+              Data source &amp; sync
+            </p>
             <Button
               variant="ghost"
               size="none"
@@ -241,38 +265,75 @@ export function SyncIndicator({
             </Button>
           </div>
 
-          {/* Sync all row */}
-          <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-            <div>
-              <p className="text-xs text-zinc-400">
-                {offline ? "Data source" : "Last full sync"}
-              </p>
-              <p className="mt-0.5 text-sm font-medium text-zinc-200">
-                {offline ? "Sample data" : fmtRelativeTime(mostRecent)}
-              </p>
-            </div>
-            <Button
-              variant={offline && !reloadingSamples ? "ok" : "primary"}
-              onClick={handleSyncAll}
-              disabled={!!syncing}
-              title={
-                reloadingSamples
-                  ? "Reload the offline sample dataset"
-                  : offline
-                    ? "Pull your real PayPal data and leave offline mode"
-                    : "Sync all data from PayPal"
+          {/* On the emulator this row answers "where is this data from?" and
+              its button is a MODE change; on the sandbox it answers "how old
+              is it?" and its button is a refresh. Both say which. */}
+          <div className="border-b border-zinc-800 px-4 py-3">
+            {/* Stacked on the emulator, side-by-side on the sandbox: the
+                emulator action is a sentence, and beside it a 340px panel
+                left ~110px for the value — four wrapped lines. */}
+            <div
+              className={
+                offline
+                  ? "flex flex-col gap-2"
+                  : "flex items-center justify-between gap-3"
               }
-              className="font-medium"
             >
-              <IconRefresh
-                className={syncing === "all" ? "animate-spin" : undefined}
-              />
-              {syncing === "all"
-                ? "Syncing…"
-                : offline
-                  ? offlineActionLabel
-                  : "Sync all"}
-            </Button>
+              <div className="min-w-0">
+                <p className="text-xs text-zinc-400">
+                  {offline ? MODE_CONTROL_LABEL : "Last sandbox sync"}
+                </p>
+                <p className="mt-0.5 text-sm font-medium text-zinc-200">
+                  {offline
+                    ? `${MODE_LABEL.offline} · sample data`
+                    : fmtRelativeTime(mostRecent)}
+                </p>
+              </div>
+              <Button
+                variant={offline && !reloadingSamples ? "ok" : "primary"}
+                onClick={handleSyncAll}
+                disabled={!!syncing}
+                title={
+                  reloadingSamples
+                    ? "Reseed the emulator's sample dataset. Studio stays on the local emulator."
+                    : offline
+                      ? `Leave the ${MODE_LABEL.offline.toLowerCase()}, point Studio at PayPal's sandbox as the selected sandbox app, and sync.`
+                      : "Sync every data type from PayPal's sandbox"
+                }
+                className={
+                  offline
+                    ? "w-full justify-center font-medium"
+                    : "flex-shrink-0 font-medium"
+                }
+              >
+                <IconRefresh
+                  className={syncing === "all" ? "animate-spin" : undefined}
+                />
+                {syncing === "all"
+                  ? "Syncing…"
+                  : offline
+                    ? offlineActionLabel
+                    : SYNC_SANDBOX_ACTION}
+              </Button>
+            </div>
+            {/* What the button is about to do to the MODE, before it is
+                pressed — or why the emulator is the only option left. */}
+            {offline && !reloadingSamples && (
+              <p className="mt-2 text-[11px] leading-snug text-violet-300/90">
+                This leaves the {MODE_LABEL.offline.toLowerCase()} and syncs as
+                the sandbox app selected in the header. Your sample data stays
+                in the emulator&apos;s own database — switch back any time from{" "}
+                {MODE_CONTROL_LABEL} in the sidebar.
+              </p>
+            )}
+            {lockNote && (
+              <p
+                data-testid="sync-lock-note"
+                className="mt-2 text-[11px] leading-snug text-violet-300/90"
+              >
+                {lockNote}
+              </p>
+            )}
           </div>
 
           {/* Per-type rows */}
@@ -313,7 +374,7 @@ export function SyncIndicator({
                     disabled={!!syncing || offline}
                     title={
                       offline
-                        ? "Per-type sync is disabled in offline mode"
+                        ? `Per-type sync needs PayPal's sandbox — Studio is on the ${MODE_LABEL.offline.toLowerCase()}`
                         : TYPE_SUB[m.dataType]
                     }
                     className="ml-3 flex-shrink-0 font-medium disabled:cursor-not-allowed disabled:opacity-40"

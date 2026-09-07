@@ -1,5 +1,12 @@
 import Link from "next/link";
 import { getMode, getApiBase, getForwardUrl, hasForwardUrl } from "@/lib/env";
+import {
+  MODE_CONTROL_LABEL,
+  MODE_CONTROL_LOCATION,
+  MODE_LABEL,
+  OFFLINE_PIN_HINT,
+} from "@/lib/mode-copy";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { CopyButton } from "@/components/ui/copy-button";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
@@ -154,6 +161,9 @@ export default async function SettingsPage({
   const syncDays = parseInt(syncDaysStr, 10);
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const mode = await getMode();
+  // The pin decides whether the note below may name a switch control at all:
+  // under STUDIO_OFFLINE=1 that control is a locked badge.
+  const offlinePinned = pinnedOfflineByEnv();
   const apiBase = await getApiBase();
   const forwardUrl = getForwardUrl();
   const forwardSet = hasForwardUrl();
@@ -259,15 +269,21 @@ export default async function SettingsPage({
           <span className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-violet-400" />
           <div>
             <p className="text-xs font-medium text-violet-300">
-              Offline mode, no sandbox needed
+              {MODE_LABEL.offline} — no sandbox app needed
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Studio is running against the built-in emulator.{" "}
+              Studio is answering every PayPal call from the built-in emulator.{" "}
               {/* On the Sandbox tab, "go to the Sandbox tab" was a circular
                   instruction printed 100px above the button it means. */}
+              {/* "Add … then switch": the add stores and selects an app and
+                  leaves the API target on the emulator. Only the first-run
+                  wizard's add also switches. */}
               {tab === "sandbox"
-                ? "Add a sandbox app with the Add sandbox button below to connect to PayPal's sandbox."
-                : "Add a sandbox app on the Sandbox tab to connect to PayPal's sandbox."}{" "}
+                ? "Add a sandbox app with the Add sandbox app button below"
+                : "Add a sandbox app on the Sandbox tab"}
+              {offlinePinned
+                ? `. ${OFFLINE_PIN_HINT}`
+                : `, then switch with ${MODE_CONTROL_LOCATION}.`}{" "}
               {/* Underlined, not `hover:underline`: violet-400 link text on
                   zinc-400 prose is 1.08:1, so until the pointer arrives there
                   is nothing but colour to say this is a link (axe:
@@ -294,7 +310,7 @@ export default async function SettingsPage({
           timestamp now lives only where the profile it belongs to does. */}
       <Card className="flex flex-wrap items-center gap-x-8 gap-y-2 py-3">
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="text-xs text-zinc-400">Active sandbox</span>
+          <span className="text-xs text-zinc-400">Selected sandbox app</span>
           {/* `title` on every truncation, as the profile rows do
               (credential-profile-identity.tsx, subscriber-actions.tsx:188):
               a cut label that cannot be read anywhere answers half the
@@ -303,7 +319,7 @@ export default async function SettingsPage({
             className="truncate text-sm font-semibold text-zinc-100"
             title={activeProfile?.maskedClientId ?? undefined}
           >
-            {activeProfile?.label ?? "Offline emulator"}
+            {activeProfile?.label ?? "None"}
           </span>
         </div>
         {/* Addressable by test id: "Yes" / "Failed" / "Never" are one-word
@@ -328,13 +344,18 @@ export default async function SettingsPage({
           </span>
         </div>
         <div className="flex min-w-0 items-baseline gap-2">
-          <span className="text-xs text-zinc-400">Mode</span>
+          {/* The same words the sidebar control uses, so the page a developer
+              opens to check their setup and the control they change it with
+              are not two vocabularies. `mode` (the identifier) was printed
+              raw here — "offline" beside a green "Verified: Yes", which reads
+              as a contradiction rather than as two answers to two questions. */}
+          <span className="text-xs text-zinc-400">{MODE_CONTROL_LABEL}</span>
           <span
-            className={`font-mono text-sm font-semibold ${
+            className={`text-sm font-semibold ${
               mode === "offline" ? "text-violet-400" : "text-green-400"
             }`}
           >
-            {mode}
+            {MODE_LABEL[mode]}
           </span>
           <span className="truncate font-mono text-xs text-zinc-400">
             {apiBase}

@@ -11,6 +11,7 @@
 
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { getMode } from "@/lib/env";
+import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { storedProfileCount } from "@/lib/state-store";
 import { getAllSyncMeta, getConfig } from "@/lib/sync-store";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
@@ -23,9 +24,22 @@ export interface SyncStatus {
   mode: "offline" | "sandbox";
   /**
    * Whether any sandbox profile is stored — credentials live in profiles now,
-   * so this is what decides whether "Sync real data" is offered at all.
+   * so this is half of what decides whether leaving the emulator can be
+   * offered at all.
    */
   hasProfiles: boolean;
+  /**
+   * The other half: STUDIO_OFFLINE=1, which pins the local emulator whatever
+   * is stored.
+   *
+   * It is in the STATUS because the chip's action is derived from it, and the
+   * chip had no way to ask. It guessed from `offline && !hasProfiles`, so a
+   * pinned developer WITH a profile stored was offered a button reading "Sync
+   * real data" whose click ran `syncAll()` — which, under the pin, reseeds the
+   * samples and answers success (app/actions/sync.ts). The promise said
+   * PayPal, the action reloaded samples, and nothing on screen disagreed.
+   */
+  offlinePinned: boolean;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
@@ -80,6 +94,10 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // Synchronous: readState() is mtime-cached, so counting profiles costs
       // no await and cannot race the reads above.
       hasProfiles: storedProfileCount() > 0,
+      // Also synchronous — a single process.env read, the same one
+      // `envForDataSource` resolves the mode with, so the chip's action and
+      // the database file can never disagree about the pin.
+      offlinePinned: pinnedOfflineByEnv(),
     };
   } catch {
     return {
@@ -88,6 +106,10 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       syncDays: DEFAULT_SYNC_DAYS,
       mode: "offline",
       hasProfiles: false,
+      // The fallback answers "offline" for the mode, so it must answer the
+      // pin honestly too: claiming a pin that is not set would offer
+      // "Reload samples" to someone who could actually switch.
+      offlinePinned: pinnedOfflineByEnv(),
     };
   }
 }

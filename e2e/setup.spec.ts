@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
@@ -216,7 +217,7 @@ test.describe("First-run onboarding", () => {
     await fillSandboxForm(page, "Live pair by mistake");
 
     const form = page.getByTestId("credential-profile-form");
-    await form.getByRole("button", { name: "Add sandbox" }).click();
+    await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     await expect(form.getByRole("alert")).toHaveText(
       "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only — check you copied them from the Sandbox tab of your PayPal app, not Live.",
@@ -254,7 +255,7 @@ test.describe("First-run onboarding", () => {
     // set, and landing on an empty dashboard is the failure this asserts
     // against. Real seeded rows, addressed by the ids the seed writes.
     await expect(
-      page.locator("aside").getByText("Offline", { exact: true }),
+      page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
     await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
     await expect(
@@ -343,7 +344,7 @@ test.describe("First-run onboarding", () => {
     await fillSandboxForm(page, "Marketplace sandbox");
 
     const form = page.getByTestId("credential-profile-form");
-    await form.getByRole("button", { name: "Add sandbox" }).click();
+    await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     // Step 4 is a finished fact, not an instruction to restart anything.
     await expect(
@@ -456,7 +457,7 @@ test.describe("First-run onboarding", () => {
     // take the rows with it.
     await profiles
       .getByRole("button", {
-        name: "Delete sandbox profile Marketplace sandbox",
+        name: "Delete sandbox app Marketplace sandbox",
       })
       .click();
     await row.getByRole("button", { name: "Yes, delete profile" }).click();
@@ -471,7 +472,7 @@ test.describe("First-run onboarding", () => {
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(
-      page.locator("aside").getByText("Offline", { exact: true }),
+      page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
   });
 });

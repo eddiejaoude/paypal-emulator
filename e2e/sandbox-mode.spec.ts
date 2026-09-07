@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
+import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
@@ -86,7 +87,9 @@ async function openSyncPanel(page: Page): Promise<void> {
     .first();
   await expect(chip).toBeVisible();
   if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
-  await expect(page.getByText("PayPal Sync", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Data source & sync", { exact: true }),
+  ).toBeVisible();
 }
 
 test.beforeAll(async ({ request }) => {
@@ -96,7 +99,7 @@ test.beforeAll(async ({ request }) => {
 test.describe("Sandbox mode", () => {
   test("boots credentialed and never-synced", async ({ page, request }) => {
     await page.goto("/dashboard");
-    await expect(page.getByTestId("env-badge")).toHaveText("Sandbox");
+    await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
 
     const status = await syncStatus(request);
     expect(status.mode).toBe("sandbox");
@@ -119,7 +122,7 @@ test.describe("Sandbox mode", () => {
 
     // With credentials present, the offline-mode wording ("Reload samples")
     // must not be what this button says.
-    const syncAll = page.getByRole("button", { name: "Sync all" });
+    const syncAll = page.getByRole("button", { name: SYNC_SANDBOX_ACTION });
     await expect(syncAll).toBeVisible();
     await syncAll.click();
 
@@ -190,7 +193,7 @@ test.describe("Sandbox mode", () => {
       .not.toBe(stampFor(before, "plans"));
 
     // ...and nothing else moved: a "per-type" sync that re-synced everything
-    // would be indistinguishable from Sync all.
+    // would be indistinguishable from the full sync.
     const after = await syncStatus(request);
     expect(stampFor(after, "transactions")).toBe(
       stampFor(before, "transactions"),
@@ -209,7 +212,7 @@ test.describe("Sandbox mode", () => {
     await fakeMode(request, "TOKEN_ERROR");
     try {
       await openSyncPanel(page);
-      await page.getByRole("button", { name: "Sync all" }).click();
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
 
       const banner = page.getByText(/Token request failed|500|Sync failed/);
       await expect(banner.first()).toBeVisible({ timeout: 60_000 });
@@ -326,17 +329,18 @@ test.describe("Sandbox mode", () => {
     });
   });
 
-  test("names PayPal Sandbox as its target and carries PayPal's card tables, not the emulator's", async ({
+  test("names PayPal's sandbox as its target and carries PayPal's card tables, not the emulator's", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
     // Credentials present and not offline: the calls really do leave for
-    // PayPal's sandbox, and the page says so in both places (#6).
+    // PayPal's sandbox, and the page says so in both places (#6). Addressed
+    // through the shared label, so a rewording is one edit in lib/mode-copy.
     await expect(page.getByTestId("test-lab-target")).toContainText(
-      "Target: PayPal Sandbox",
+      `Target: ${MODE_LABEL.sandbox}`,
     );
     await expect(page.getByTestId("console-target")).toHaveText(
-      "PayPal Sandbox",
+      MODE_LABEL.sandbox,
     );
     // Every control that writes is enabled: there is no target Studio can
     // reach that it may not write to.
@@ -542,7 +546,7 @@ test.describe("Sandbox mode", () => {
     });
 
     await openSyncPanel(page);
-    await page.getByRole("button", { name: "Sync all" }).click();
+    await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
 
     await expect
       .poll(
@@ -647,13 +651,15 @@ test.describe("Sandbox mode", () => {
     const restore = page.getByRole("button", { name: "Load sample data" });
     await expect(restore).toBeEnabled();
     await restore.click();
-    // Destructive-sounding, so it confirms first and says what it clears.
-    await expect(
-      page.getByText(/This will clear all synced PayPal data/),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Yes, restore sample data" })
-      .click();
+    // It confirms before acting. The confirm strip itself is the invariant —
+    // not its sentence, which no longer promises a deletion because the
+    // switch deletes nothing (the sandbox file is left untouched, as the
+    // re-entry at the end of this test proves).
+    const confirm = page.getByRole("button", {
+      name: "Yes, restore sample data",
+    });
+    await expect(confirm).toBeVisible();
+    await confirm.click();
 
     await expect(page.getByText(/Sample data restored/)).toBeVisible({
       timeout: 30_000,
@@ -669,7 +675,7 @@ test.describe("Sandbox mode", () => {
     // Back to Sandbox from the sidebar toggle: non-destructive, and the
     // synced data is still there because it lives in its own file.
     await page.getByTestId("env-toggle").click();
-    await expect(page.getByTestId("env-badge")).toHaveText("Sandbox", {
+    await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox, {
       timeout: 30_000,
     });
     await page.goto("/dashboard/subscriptions");

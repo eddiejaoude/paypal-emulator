@@ -2,6 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { settingsUrl } from "./support/settings";
 import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
  * First-run experience: the zero-config offline promise — seeded data on
@@ -17,9 +18,9 @@ test.describe("Dashboard shell & offline mode", () => {
       page.getByRole("main").getByRole("heading", { name: "Overview" }),
     ).toBeVisible();
 
-    // Environment badge reads Offline (violet mode), never Sandbox
+    // The API target badge reads "Local emulator" (violet), never the sandbox
     await expect(
-      page.locator("aside").getByText("Offline", { exact: true }),
+      page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
 
     // The e2e server sets STUDIO_OFFLINE=1, so the environment toggle is
@@ -90,7 +91,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // for the header to hydrate — a click before that is swallowed.
     const syncChip = page.getByRole("button", { name: /Sample data/ });
     await expect(syncChip).toBeVisible();
-    const syncPanel = page.getByText("PayPal Sync", { exact: true });
+    const syncPanel = page.getByText("Data source & sync", { exact: true });
     await expect(async () => {
       await syncChip.click();
       await expect(syncPanel).toBeVisible({ timeout: 1_000 });
@@ -411,7 +412,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
   test("health page reports honest offline checks", async ({ page }) => {
     await page.goto("/dashboard/health");
-    await expect(page.getByText("Offline mode active")).toBeVisible();
+    await expect(page.getByText(`${MODE_LABEL.offline} active`)).toBeVisible();
     await expect(page.getByText("PayPal API emulator")).toBeVisible();
     // The emulator reachability check makes a real request and passes
     await expect(page.getByText(/Token endpoint responded in/)).toBeVisible();

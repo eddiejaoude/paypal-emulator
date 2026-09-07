@@ -292,15 +292,15 @@ function ProfileSwitcher({
         </div>
         {!adding && (
           <Button onClick={() => setAdding(true)} className="flex-shrink-0">
-            Add sandbox
+            Add sandbox app
           </Button>
         )}
       </div>
 
       {profiles.length === 0 && !adding && (
         <p className="px-4 py-2.5 text-xs text-amber-300">
-          No sandbox stored, so every call goes to the built-in emulator. Add
-          one to reach PayPal&apos;s sandbox.
+          No sandbox stored, so every call goes to the built-in emulator. Adding
+          one stores and selects it; the API target moves only when you move it.
         </p>
       )}
 
@@ -388,7 +388,7 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
             <Button
               onClick={() => run(() => switchCredentialProfile(profile.id))}
               disabled={isPending}
-              aria-label={`Use sandbox profile ${profile.label}`}
+              aria-label={`Use sandbox app ${profile.label}`}
             >
               Use
             </Button>
@@ -397,7 +397,7 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
             variant="ghost"
             onClick={() => setConfirmingDelete(true)}
             disabled={isPending || confirmingDelete}
-            aria-label={`Delete sandbox profile ${profile.label}`}
+            aria-label={`Delete sandbox app ${profile.label}`}
             className="border border-zinc-800 hover:bg-red-950 hover:text-red-400"
           >
             Delete

@@ -230,7 +230,7 @@ test.describe("Accessibility", () => {
     const face = page.locator(
       '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
     );
-    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    const menu = page.getByRole("menu", { name: "Sandbox apps" });
     // Retried: a click before hydration is swallowed, as elsewhere in this
     // suite.
     await expect(async () => {
@@ -239,8 +239,8 @@ test.describe("Accessibility", () => {
     }).toPass({ timeout: 15_000 });
     await expectNoSeriousA11yViolations(page, "the sandbox switcher menu");
 
-    await menu.getByRole("menuitem", { name: "Add sandbox" }).click();
-    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    await menu.getByRole("menuitem", { name: "Add sandbox app" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox app" });
     await expect(sheet).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the add-a-sandbox sheet");
   });

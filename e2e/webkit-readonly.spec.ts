@@ -165,8 +165,8 @@ test.describe("WebKit", () => {
     const face = page.locator(
       '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
     );
-    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
-    const add = menu.getByRole("menuitem", { name: "Add sandbox" });
+    const menu = page.getByRole("menu", { name: "Sandbox apps" });
+    const add = menu.getByRole("menuitem", { name: "Add sandbox app" });
 
     await expect(async () => {
       await face.focus();

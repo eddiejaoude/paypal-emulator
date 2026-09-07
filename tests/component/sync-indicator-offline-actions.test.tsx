@@ -2,20 +2,15 @@
  * `components/layout/header/sync-indicator` — the full-sync button's label and
  * the action it actually calls, which have to be the same decision.
  *
- * They were two. The label came from `!status.hasProfiles` ("Reload samples"
- * with nothing stored), while the click always called `syncAll()` — and
- * `syncAll` reseeds only when STUDIO_OFFLINE pins offline, refusing with
- * "No sandbox credentials" when there is merely no profile. Those are
- * different conditions, so the state the first-run wizard's "Start offline
- * instead" produces (a data source on record, zero profiles, NO env pin) got
- * a red credentials banner from a button that promised to reload samples, and
- * nothing was reseeded.
+ * Two locks make the emulator the only option — nothing stored, and the
+ * STUDIO_OFFLINE pin — and `syncAll()` behaves differently under each: it
+ * refuses without a profile, and under the pin it RESEEDS THE SAMPLES and
+ * answers success. So a label derived from one lock and a click derived from
+ * the other could always disagree, and did in both directions.
  *
- * The e2e suite could not see it: every offline server there runs
- * STUDIO_OFFLINE=1, so only the pin branch was ever exercised, and the chip
- * behaves identically in both. e2e/setup.spec.ts now drives the button on the
- * one server that boots unpinned; this file pins the wiring itself, which is
- * where the two conditions have to agree.
+ * The e2e suite cannot see it: every offline server there runs
+ * STUDIO_OFFLINE=1, so only the pin branch is exercised and the chip looks
+ * identical in both. This file pins the wiring.
  *
  * Both Server Actions are mocked: what is under test is which one a click
  * reaches, not what either does.
@@ -34,14 +29,19 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/app/actions/sync", () => actions);
 
 /**
- * A status with no sync history, which is what both offline states look like.
- * `hasProfiles` is the only axis these cases vary.
+ * A status with no sync history, which is what every emulator state looks
+ * like. `hasProfiles` and `offlinePinned` are the two axes these cases vary,
+ * and they are the two the button's promise is derived from.
  */
-function offlineStatus(hasProfiles: boolean): SyncStatus {
+function offlineStatus(
+  hasProfiles: boolean,
+  offlinePinned = false,
+): SyncStatus {
   return {
     mode: "offline",
     globalStatus: "never",
     hasProfiles,
+    offlinePinned,
     syncDays: 7,
     meta: [
       { dataType: "transactions", lastSynced: null, recordCount: 0 },
@@ -53,16 +53,18 @@ function offlineStatus(hasProfiles: boolean): SyncStatus {
 }
 
 /** Open the chip's panel, and hand back the driver for the click under test. */
-async function openPanel(hasProfiles: boolean) {
+async function openPanel(hasProfiles: boolean, offlinePinned = false) {
   const user = userEvent.setup();
   // The component re-fetches the status after every action. Answer with a
   // valid one: a `{}` body leaves `status.meta` undefined, and the crash that
   // follows would be the harness's rather than the component's.
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json(offlineStatus(hasProfiles))),
+    vi.fn(async () => Response.json(offlineStatus(hasProfiles, offlinePinned))),
   );
-  render(<SyncIndicator initialStatus={offlineStatus(hasProfiles)} />);
+  render(
+    <SyncIndicator initialStatus={offlineStatus(hasProfiles, offlinePinned)} />,
+  );
   await user.click(screen.getByRole("button", { name: /Sample data/ }));
   return user;
 }
@@ -74,7 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("SyncIndicator, offline with no stored sandbox", () => {
+describe("SyncIndicator, on the emulator with no stored sandbox app", () => {
   it("labels the action Reload samples and calls reloadSamples, not syncAll", async () => {
     actions.reloadSamples.mockResolvedValue({ success: true });
     const user = await openPanel(false);
@@ -82,7 +84,7 @@ describe("SyncIndicator, offline with no stored sandbox", () => {
     const button = screen.getByRole("button", { name: "Reload samples" });
     // The promise the button makes.
     expect(button.getAttribute("title")).toBe(
-      "Reload the offline sample dataset",
+      "Reseed the emulator's sample dataset. Studio stays on the local emulator.",
     );
 
     await user.click(button);
@@ -105,21 +107,60 @@ describe("SyncIndicator, offline with no stored sandbox", () => {
   });
 });
 
-describe("SyncIndicator, offline with a stored sandbox", () => {
-  it("labels the action Sync real data and calls syncAll", async () => {
+describe("SyncIndicator, on the emulator with a stored sandbox app", () => {
+  it("offers the switch by name and calls syncAll", async () => {
     actions.syncAll.mockResolvedValue({ success: true, counts: {} });
     const user = await openPanel(true);
 
-    const button = screen.getByRole("button", { name: "Sync real data" });
-    expect(button.getAttribute("title")).toBe(
-      "Pull your real PayPal data and leave offline mode",
-    );
+    // The label names the MODE CHANGE, not just the data: this click leaves
+    // the emulator, which is the part a developer demoing off sample data
+    // needs to read before pressing it.
+    const button = screen.getByRole("button", {
+      name: "Switch to PayPal sandbox & sync",
+    });
+    expect(button.getAttribute("title")).toContain("Leave the local emulator");
 
     await user.click(button);
 
-    // A stored profile means "sync real data" is a real offer, and that is
-    // still syncAll's job — the split must not have taken it away.
+    // A stored app means the switch is a real offer, and that is still
+    // syncAll's job — the split must not have taken it away.
     expect(actions.syncAll).toHaveBeenCalledTimes(1);
     expect(actions.reloadSamples).not.toHaveBeenCalled();
+  });
+});
+
+describe("SyncIndicator, pinned by STUDIO_OFFLINE=1 with an app stored", () => {
+  /**
+   * `syncAll()` under the pin reseeds and returns success, so a button
+   * labelled for PayPal here makes a promise that cannot be kept and cannot
+   * report breaking. Both halves are asserted: either alone passed while the
+   * bug was live.
+   */
+  it("offers Reload samples, never the switch, and calls reloadSamples", async () => {
+    actions.reloadSamples.mockResolvedValue({ success: true });
+    const user = await openPanel(true, true);
+
+    expect(
+      screen.queryByRole("button", { name: "Switch to PayPal sandbox & sync" }),
+    ).toBeNull();
+    const button = screen.getByRole("button", { name: "Reload samples" });
+
+    await user.click(button);
+
+    expect(actions.reloadSamples).toHaveBeenCalledTimes(1);
+    expect(actions.syncAll).not.toHaveBeenCalled();
+  });
+
+  it("says why the emulator is the only option", async () => {
+    await openPanel(true, true);
+
+    // Not a tooltip: the pin names an environment variable AND a restart, and
+    // an instruction nobody can see is not an explanation.
+    expect(screen.getByTestId("sync-lock-note").textContent).toContain(
+      "STUDIO_OFFLINE=1",
+    );
+    expect(screen.getByTestId("sync-lock-note").textContent).toContain(
+      "restart",
+    );
   });
 });

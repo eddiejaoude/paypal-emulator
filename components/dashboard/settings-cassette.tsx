@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { CASSETTE_MODES, type CassetteMode } from "@/lib/cassette";
+import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import type { CassetteSummary } from "@/lib/cassette-store";
 import { InlineError } from "@/components/ui/inline-error";
 
@@ -83,10 +84,10 @@ export function CassetteSettings({
 
   const unavailable = (candidate: CassetteMode): string | null => {
     if (candidate === "record" && offline) {
-      return "Switch Studio to Sandbox to record.";
+      return `Set ${MODE_CONTROL_LABEL} to ${MODE_LABEL.sandbox} to record.`;
     }
     if (candidate === "replay" && !offline) {
-      return "Switch Studio to Offline to replay.";
+      return `Set ${MODE_CONTROL_LABEL} to ${MODE_LABEL.offline} to replay.`;
     }
     return null;
   };

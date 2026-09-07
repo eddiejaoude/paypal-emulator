@@ -164,7 +164,7 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     const face = page.locator(
       '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
     );
-    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    const menu = page.getByRole("menu", { name: "Sandbox apps" });
     await expect(async () => {
       await face.tap();
       await expect(menu).toBeVisible({ timeout: 2_000 });
@@ -183,9 +183,9 @@ test.describe("Dashboard shell on a Pixel 7", () => {
 
     // And the "+" inside it is reachable by touch: it is the last item of the
     // menu whatever the list above it holds.
-    await menu.getByRole("menuitem", { name: "Add sandbox" }).tap();
+    await menu.getByRole("menuitem", { name: "Add sandbox app" }).tap();
     await expect(
-      page.getByRole("dialog", { name: "Add a sandbox" }),
+      page.getByRole("dialog", { name: "Add a sandbox app" }),
     ).toBeVisible();
   });
 });
@@ -286,7 +286,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     const face = page.locator(
       '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
     );
-    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    const menu = page.getByRole("menu", { name: "Sandbox apps" });
     await expect(async () => {
       await face.tap();
       await expect(menu).toBeVisible({ timeout: 2_000 });
@@ -321,9 +321,9 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     // And the entry every "add a sandbox with + in the header" sentence points
     // at is still reachable at the bottom of that list: Playwright scrolls it
     // into view the way a thumb would, then taps it.
-    await menu.getByRole("menuitem", { name: "Add sandbox" }).tap();
+    await menu.getByRole("menuitem", { name: "Add sandbox app" }).tap();
     await expect(
-      page.getByRole("dialog", { name: "Add a sandbox" }),
+      page.getByRole("dialog", { name: "Add a sandbox app" }),
     ).toBeVisible();
     // The panel scrolled, not the page behind it.
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -348,7 +348,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await expect(
       page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
     ).toHaveAccessibleName(
-      "Sandbox: Checkout sandbox, not verified yet. Studio is offline. Choose a sandbox.",
+      /Checkout sandbox, credentials not verified yet\. Not in use/,
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);

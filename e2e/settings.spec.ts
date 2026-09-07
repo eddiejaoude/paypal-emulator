@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import {
@@ -39,22 +40,21 @@ test.describe("Settings & subscriptions pages", () => {
     // A fully supported state, so it gets the violet offline framing rather
     // than a warning that contradicts the offline banner one screen up.
     await expect(
-      page.getByText("Offline mode, no sandbox needed"),
+      page.getByText(`${MODE_LABEL.offline} — no sandbox app needed`),
     ).toBeVisible();
     await expect(page.getByText("Missing", { exact: true })).not.toBeVisible();
-    // The status bar says which sandbox is active. There is none. Scoped to
-    // the card by test id: the header's sandbox chip carries the identical
-    // "No sandbox" wording since #274 phase 4, and an unscoped match resolved
-    // to both and failed strict mode.
-    await expect(page.getByText("Offline emulator")).toBeVisible();
+    // The status bar says which sandbox app is selected. There is none.
+    // Scoped by test id: the header chip carries similar wording, and an
+    // unscoped match resolved to both and failed strict mode.
     await expect(
       page.getByTestId("verified-card").getByText("No sandbox", {
         exact: true,
       }),
     ).toBeVisible();
-    // Mode card names the mode this server is pinned to
+    // …and the API target this server is pinned to, in the same words the
+    // sidebar control uses.
     await expect(
-      page.getByText("offline", { exact: true }).first(),
+      page.getByText(MODE_LABEL.offline, { exact: true }).first(),
     ).toBeVisible();
     // The profiles card offers the one fix, and says what happens meanwhile.
     await expect(page.getByTestId("credential-profiles")).toContainText(

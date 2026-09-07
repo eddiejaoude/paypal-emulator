@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { approvedSubscription } from "./support/api";
+import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
  * The headline guarantee of per-environment database files: switching modes is
@@ -24,13 +25,18 @@ import { approvedSubscription } from "./support/api";
 
 const badge = (page: Page) => page.getByTestId("env-badge");
 
-/** Click the sidebar environment toggle and wait for the badge to settle. */
-async function switchTo(
-  page: Page,
-  target: "Offline" | "Sandbox",
-): Promise<void> {
+/**
+ * The badge prints the API target's on-screen NAME, and this spec addresses
+ * it by the identifier instead — so a rewording of the label is one edit in
+ * lib/mode-copy.ts rather than thirty here, and the two can never drift.
+ */
+type Target = "offline" | "sandbox";
+const label = (target: Target) => MODE_LABEL[target];
+
+/** Click the sidebar API-target control and wait for the badge to settle. */
+async function switchTo(page: Page, target: Target): Promise<void> {
   await page.getByTestId("env-toggle").click();
-  await expect(badge(page)).toHaveText(target);
+  await expect(badge(page)).toHaveText(label(target));
 }
 
 /**
@@ -54,14 +60,11 @@ async function syncRunCount(page: Page): Promise<number> {
 }
 
 /** Put the toggle in `target` mode, tolerating a failed first sync. */
-async function ensureMode(
-  page: Page,
-  target: "Offline" | "Sandbox",
-): Promise<void> {
+async function ensureMode(page: Page, target: Target): Promise<void> {
   await page.goto("/dashboard");
-  if ((await badge(page).innerText()) === target) return;
+  if ((await badge(page).innerText()) === label(target)) return;
   await page.getByTestId("env-toggle").click();
-  await expect(badge(page)).toHaveText(target, { timeout: 25_000 });
+  await expect(badge(page)).toHaveText(label(target), { timeout: 25_000 });
 }
 
 test.describe("Non-destructive environment switching", () => {
@@ -73,10 +76,10 @@ test.describe("Non-destructive environment switching", () => {
 
     // Boots in sandbox (credentials present). Toggle is switchable.
     await page.goto("/dashboard/subscriptions");
-    await expect(badge(page)).toHaveText("Sandbox");
+    await expect(badge(page)).toHaveText(MODE_LABEL.sandbox);
 
     // 1) Switch to Offline — non-destructive, seeds offline.db.
-    await switchTo(page, "Offline");
+    await switchTo(page, "offline");
 
     // 2) Create a uniquely-identifiable subscriber. It lands in offline.db
     //    because that's the active environment.
@@ -89,17 +92,17 @@ test.describe("Non-destructive environment switching", () => {
     //    that switching didn't migrate the row). Sandbox has never synced, so
     //    this first switch also attempts the first sync — the dummy
     //    credentials make it fail, and the switch must survive that.
-    await switchTo(page, "Sandbox");
+    await switchTo(page, "sandbox");
     await expect(page.getByText(/first sync failed/)).toBeVisible({
       timeout: 20_000,
     });
-    await expect(badge(page)).toHaveText("Sandbox");
+    await expect(badge(page)).toHaveText(MODE_LABEL.sandbox);
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(email)).toHaveCount(0);
 
     // 4) Switch back to Offline. The subscriber created in step 2 must still
     //    be there — switching to sandbox and back destroyed nothing.
-    await switchTo(page, "Offline");
+    await switchTo(page, "offline");
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(email)).toBeVisible();
   });
@@ -123,23 +126,25 @@ test.describe("Undoing an environment switch", () => {
     // Measure from Sandbox: it is the direction that CAN sync (this server's
     // sandbox has never synced, so a forward switch always attempts the first
     // sync and its 401 records a run).
-    await ensureMode(page, "Sandbox");
+    await ensureMode(page, "sandbox");
     const before = await syncRunCount(page);
 
     await page.goto("/dashboard");
     await page.getByTestId("env-toggle").click();
-    await expect(badge(page)).toHaveText("Offline");
+    await expect(badge(page)).toHaveText(MODE_LABEL.offline);
 
     // The acceptance copy, in the polite region: the confirmation and the way
-    // back are one announcement.
+    // back are one announcement. Matched on the target it landed on (the
+    // shared label) rather than on the sentence — the wording is incidental,
+    // and the DIRECTION is proved by the badge and by the Undo's presence.
     const announced = page.getByRole("status", { name: "Action updates" });
-    await expect(announced).toContainText("Switched to Offline");
+    await expect(announced).toContainText(label("offline"));
     const undo = announced.getByRole("button", { name: "Undo" });
     await expect(undo).toBeVisible();
 
     await undo.click();
-    await expect(badge(page)).toHaveText("Sandbox");
-    await expect(announced).toContainText("Restored Sandbox");
+    await expect(badge(page)).toHaveText(MODE_LABEL.sandbox);
+    await expect(announced).toContainText(label("sandbox"));
 
     // Undo is a flip, not a switch-and-sync: no first-sync attempt, so no
     // failure to report and no new run. The inline error is the surface a
@@ -151,9 +156,11 @@ test.describe("Undoing an environment switch", () => {
     // the count above is a live measurement rather than a number that never
     // moves. (Undo's toast is not itself undoable — one step back, no
     // ping-pong — so this walks the toggle round instead.)
-    await ensureMode(page, "Offline");
+    await ensureMode(page, "offline");
     await page.getByTestId("env-toggle").click();
-    await expect(badge(page)).toHaveText("Sandbox", { timeout: 25_000 });
+    await expect(badge(page)).toHaveText(MODE_LABEL.sandbox, {
+      timeout: 25_000,
+    });
     await expect(page.getByText(/first sync failed/)).toBeVisible({
       timeout: 20_000,
     });
@@ -175,15 +182,15 @@ test.describe("Undoing an environment switch", () => {
   test("the confirmation carries the way back, both directions", async ({
     page,
   }) => {
-    await ensureMode(page, "Sandbox");
+    await ensureMode(page, "sandbox");
     await page.goto("/dashboard");
 
     const announced = page.getByRole("status", { name: "Action updates" });
 
     // Sandbox → Offline, then straight back through the toast.
     await page.getByTestId("env-toggle").click();
-    await expect(badge(page)).toHaveText("Offline");
-    await expect(announced).toContainText("Switched to Offline");
+    await expect(badge(page)).toHaveText(MODE_LABEL.offline);
+    await expect(announced).toContainText(label("offline"));
 
     const undo = announced.getByRole("button", { name: "Undo" });
     // Focus holds the dismiss window open: the success window is 4s, so a
@@ -199,8 +206,8 @@ test.describe("Undoing an environment switch", () => {
     await expect(undo).toBeVisible();
 
     await undo.click();
-    await expect(badge(page)).toHaveText("Sandbox");
-    await expect(announced).toContainText("Restored Sandbox");
+    await expect(badge(page)).toHaveText(MODE_LABEL.sandbox);
+    await expect(announced).toContainText(label("sandbox"));
     // One step back, no ping-pong: the Undo's own confirmation offers none.
     await expect(announced.getByRole("button", { name: "Undo" })).toHaveCount(
       0,
@@ -209,20 +216,22 @@ test.describe("Undoing an environment switch", () => {
     // Offline is one click away again, and its confirmation is undoable too —
     // the inverse copy of the pair.
     await page.getByTestId("env-toggle").click();
-    await expect(badge(page)).toHaveText("Offline");
-    await expect(announced).toContainText("Switched to Offline");
+    await expect(badge(page)).toHaveText(MODE_LABEL.offline);
+    await expect(announced).toContainText(label("offline"));
     await expect(announced.getByRole("button", { name: "Undo" })).toBeVisible();
 
     // Escape is the keyboard route off the card, and it must not undo
     // anything: dismissing a confirmation is not reversing what it confirms.
     await announced.getByRole("button", { name: "Undo" }).press("Escape");
-    await expect(badge(page)).toHaveText("Offline");
+    await expect(badge(page)).toHaveText(MODE_LABEL.offline);
 
     // And the forward switch still does its first sync: this server's dummy
     // credentials 401, which the switch survives with an inline error. Last
     // action of the test on purpose (see the note above).
     await page.getByTestId("env-toggle").click();
-    await expect(badge(page)).toHaveText("Sandbox", { timeout: 25_000 });
+    await expect(badge(page)).toHaveText(MODE_LABEL.sandbox, {
+      timeout: 25_000,
+    });
     await expect(page.getByText(/first sync failed/)).toBeVisible({
       timeout: 20_000,
     });
