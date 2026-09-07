@@ -17,6 +17,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { UserEvent } from "@testing-library/user-event";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
 import {
@@ -124,6 +125,13 @@ function deferredSwitch() {
  * switch is answered by the revalidated dashboard. The offline cases pass it,
  * because there the panel and a receipt are the only answer the developer
  * gets (sandbox-switcher.tsx).
+ *
+ * A case with NO profiles has to pass it too. `envForDataSource`
+ * (lib/state-store.ts) resolves offline before it reads the active profile,
+ * so an empty list is always offline and `profiles: [], offline: false` is a
+ * pair the layout cannot hand this component — the combination this default
+ * quietly produced, which is why the empty panel could grow a second note
+ * nobody noticed.
  */
 function renderSwitcher(
   profiles: CredentialProfileSummary[],
@@ -162,6 +170,30 @@ function renderSwitcher(
 /** The block a row points its `aria-describedby` at: the identity table. */
 const detailsOf = (item: HTMLElement) =>
   document.getElementById(item.getAttribute("aria-describedby") ?? "")!;
+
+/**
+ * The header "+" all the way through: open the sheet, fill the shared form
+ * with a pair PayPal's own shape check accepts, submit. The NAME is the
+ * argument because it is what a save has to be able to report — the profile
+ * it stores is activated, and offline the receipt is the only thing that says
+ * so.
+ */
+async function addFromSheet(user: UserEvent, label: string) {
+  await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
+  const form = within(
+    screen.getByRole("dialog", { name: "Add a sandbox" }),
+  ).getByTestId("credential-profile-form");
+  await user.type(within(form).getByLabelText("Name"), label);
+  await user.type(
+    within(form).getByLabelText("Client ID"),
+    `AeThird${"0".repeat(64)}7777`,
+  );
+  await user.type(
+    within(form).getByLabelText("Secret"),
+    `EThirdSecret${"0".repeat(58)}8888`,
+  );
+  await user.click(within(form).getByRole("button", { name: "Add sandbox" }));
+}
 
 beforeEach(() => {
   actions.switchCredentialProfile.mockClear();
@@ -429,7 +461,10 @@ describe("SandboxSwitcher", () => {
 
   it("says so with nothing stored, and offers only the +", async () => {
     const user = userEvent.setup();
-    renderSwitcher([]);
+    // Offline, because nothing else is possible: `envForDataSource` answers
+    // offline before it reads the active profile, so an empty list has no
+    // sandbox-mode counterpart.
+    renderSwitcher([], { offline: true });
 
     // Nothing to choose between, so the name says what the control does: the
     // menu it opens offers the "+" and nothing else.
@@ -441,9 +476,22 @@ describe("SandboxSwitcher", () => {
     expect(within(menu()).queryAllByRole("menuitemradio")).toHaveLength(0);
     // The sentence lives on the panel around the menu: a paragraph a menu
     // OWNS is a child assistive technology has no rule for.
-    expect(screen.getByTestId("sandbox-menu").textContent).toContain(
-      "No sandbox stored",
-    );
+    const panel = screen.getByTestId("sandbox-menu");
+    expect(panel.textContent).toContain("No sandbox stored");
+    // Reachable in focus mode as well as browse mode: the menu opens with
+    // focus on the "+", where a sibling <p> outside the widget is never
+    // announced, so the panel's sentence is the menu's DESCRIPTION.
+    expect(
+      document.getElementById(menu().getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain("No sandbox stored");
+    expect(menu().getAttribute("aria-label")).toBe("Sandbox profiles");
+    // And it is the ONLY note. The offline note is about which app a later
+    // sync authenticates as, which is not a question an empty list can ask:
+    // two paragraphs, one of them naming a control the sync menu calls
+    // "Reload samples" in this state, and nothing to choose between.
+    expect(within(panel).queryByText(/Choosing an app/)).toBeNull();
+    expect(within(panel).queryByText(/Sync real data/)).toBeNull();
     expect(within(menu()).getAllByRole("menuitem")).toHaveLength(1);
     expect(document.activeElement).toBe(addItem());
   });
@@ -695,29 +743,59 @@ describe("SandboxSwitcher", () => {
 
       await user.click(face());
 
-      // Outside the `role="menu"`, which may own nothing but menu items.
+      // Outside the `role="menu"`, which may own nothing but menu items — and
+      // naming the control by where it can be FOUND. Offline the sync chip's
+      // face reads "Sample data" and the action is only on screen once its
+      // chevron menu is open, so quoting the label alone pointed at nothing
+      // the developer could see. Same phrasing as the offline strip
+      // (app/dashboard/layout.tsx).
       expect(
         within(screen.getByTestId("sandbox-menu")).getByText(
-          /shows the emulator's sample data[\s\S]*decides who Sync real data authenticates as/,
+          /shows the emulator's sample data[\s\S]*open the sync menu \(top-right\) and click Sync real data/,
         ),
       ).not.toBeNull();
     });
 
-    it("confirms the switch, because the dashboard cannot", async () => {
+    it("points the menu's description at the note, not its name", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL, { offline: true });
+
+      await user.click(face());
+
+      // The menu opens by FOCUSING a row, and focus mode reads the widget and
+      // its items: a sibling <p> outside the `role="menu"` is browse-mode
+      // only, so a screen-reader user arrowing this list heard three app
+      // names and never what a click would do.
+      const described = (menu().getAttribute("aria-describedby") ?? "").split(
+        " ",
+      );
+      expect(described).toHaveLength(1);
+      expect(document.getElementById(described[0]!)?.textContent).toMatch(
+        /open the sync menu \(top-right\) and click Sync real data/,
+      );
+      // Description, not name: swept into the name, the whole paragraph would
+      // be announced again every time focus entered the widget.
+      expect(menu().getAttribute("aria-label")).toBe("Sandbox profiles");
+    });
+
+    it("confirms the switch in one sentence, because the dashboard cannot", async () => {
       const user = userEvent.setup();
       renderSwitcher(ALL, { offline: true });
 
       await user.click(face());
       await user.click(row(/^Use sandbox Checkout sandbox/));
 
-      // Politely announced and self-clearing: this is a receipt, not an
-      // instruction (components/ui/toast.tsx).
-      await waitFor(() =>
-        expect(
-          within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
-            /authenticate as “Checkout sandbox” the next time it reaches PayPal/,
-          ),
-        ).not.toBeNull(),
+      // Politely announced and self-clearing after a window sized to read ONE
+      // sentence (components/ui/toast.tsx), so the receipt is the fact and
+      // nothing else: what to press is the panel note's job, and the note is
+      // still there to be read when the toast has gone.
+      const receipt = await waitFor(() =>
+        within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
+          /authenticate as “Checkout sandbox”/,
+        ),
+      );
+      expect(receipt.textContent).toBe(
+        "Studio will authenticate as “Checkout sandbox” the next time it reaches PayPal.",
       );
       expect(actions.switchCredentialProfile).toHaveBeenCalledWith("checkout");
     });
@@ -729,19 +807,22 @@ describe("SandboxSwitcher", () => {
       await user.click(face());
       // No click here can leave offline, so the note must not tell the
       // developer to press a control that will refuse them (switchToSandbox
-      // in app/actions/sync.ts refuses with the same fact).
+      // in app/actions/sync.ts refuses with the same fact). "Sync real data"
+      // is the string that DISCRIMINATES: the unpinned note sends the
+      // developer to it, this one must not.
       const panel = within(screen.getByTestId("sandbox-menu"));
       expect(panel.getByText(/STUDIO_OFFLINE=1/)).not.toBeNull();
-      expect(panel.queryByText(/use Sync real data/)).toBeNull();
+      expect(panel.queryByText(/Sync real data/)).toBeNull();
 
       await user.click(row(/^Use sandbox Checkout sandbox/));
 
-      await waitFor(() =>
-        expect(
-          within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
-            /once STUDIO_OFFLINE=1 is removed/,
-          ),
-        ).not.toBeNull(),
+      const receipt = await waitFor(() =>
+        within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
+          /once STUDIO_OFFLINE=1 is removed/,
+        ),
+      );
+      expect(receipt.textContent).toBe(
+        "Studio will authenticate as “Checkout sandbox” once STUDIO_OFFLINE=1 is removed.",
       );
     });
 
@@ -766,8 +847,53 @@ describe("SandboxSwitcher", () => {
       await user.click(row(/^Use sandbox Checkout sandbox/));
 
       await waitFor(() =>
-        expect(actions.switchCredentialProfile).toHaveBeenCalledWith("checkout"),
+        expect(actions.switchCredentialProfile).toHaveBeenCalledWith(
+          "checkout",
+        ),
       );
+      expect(
+        screen.queryByRole("status", { name: SUCCESS_REGION })?.textContent ??
+          "",
+      ).toBe("");
+    });
+
+    it("confirms a sandbox added from the sheet, which activates it too", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL, { offline: true });
+
+      await addFromSheet(user, "Third sandbox");
+
+      // The sheet ACTIVATES what it saves (sandbox-sheet.tsx), so offline it
+      // repeats the symptom this whole control exists to answer: the chip
+      // renames itself, the dashboard goes on rendering offline.db, and
+      // nothing says a switch happened. Same sentence as a switch, named
+      // after the app the developer just typed.
+      const receipt = await waitFor(() =>
+        within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
+          /authenticate as “Third sandbox”/,
+        ),
+      );
+      expect(receipt.textContent).toBe(
+        "Studio will authenticate as “Third sandbox” the next time it reaches PayPal.",
+      );
+      expect(
+        screen.queryByRole("dialog", { name: "Add a sandbox" }),
+      ).toBeNull();
+    });
+
+    it("stays silent when a sandbox is added in sandbox mode", async () => {
+      const user = userEvent.setup();
+      renderSwitcher(ALL);
+
+      await addFromSheet(user, "Third sandbox");
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Add a sandbox" }),
+        ).toBeNull(),
+      );
+      // `saveCredentialProfile` revalidates the dashboard, so it re-renders as
+      // the new app: a receipt would only repeat what the developer can see.
       expect(
         screen.queryByRole("status", { name: SUCCESS_REGION })?.textContent ??
           "",
