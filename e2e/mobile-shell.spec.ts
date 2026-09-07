@@ -339,10 +339,16 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     // row a thumb actually lands on. Only the top 32px used to respond.
     await menu.locator('[data-profile-id="phone-two"] dl').tap();
 
+    // The name carries the MODE as well as the app: this server runs
+    // STUDIO_OFFLINE=1, and offline a selection decides which app a later
+    // sync authenticates as rather than anything on screen, so the switcher
+    // says so (components/layout/header/sandbox-switcher.tsx). Without that
+    // segment a screen-reader user is told the app and never that nothing it
+    // does is reaching PayPal.
     await expect(
       page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
     ).toHaveAccessibleName(
-      "Sandbox: Checkout sandbox, not verified yet. Choose a sandbox.",
+      "Sandbox: Checkout sandbox, not verified yet. Studio is offline. Choose a sandbox.",
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);
