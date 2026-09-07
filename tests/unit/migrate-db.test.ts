@@ -8,7 +8,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   sandboxDbFile,
@@ -134,5 +135,49 @@ describe("envForDataSource — data source → database file mapping", () => {
     await clearStoredProfiles();
     expect(envForDataSource("real")).toBe("offline");
     expect(envForDataSource(null)).toBe("offline");
+  });
+});
+
+describe("the adoption memo", () => {
+  it("re-runs for a data dir it has not seen yet", async () => {
+    // It used to be ONE process-wide promise keyed on nothing, so once the
+    // adoption above had run, a legacy events.db in any LATER data dir was
+    // invisible: the frozen-path bug of #285 in the last place lib/db.ts
+    // still had one. A server never moves its data dir, which is why this
+    // was harmless and why nothing caught it.
+    // Deferred like every other case in this file: the module has to load
+    // after `beforeAll` has written the legacy file, and a static import
+    // would be hoisted above it.
+    const { migrateLegacyDb } = await import("@/lib/db");
+    const second = mkdtempSync(join(tmpdir(), "studio-migrate-second-"));
+    const original = process.env.STUDIO_DATA_DIR;
+    try {
+      process.env.STUDIO_DATA_DIR = second;
+      const legacy = createClient({ url: `file:${join(second, "events.db")}` });
+      await legacy.batch(
+        [
+          `CREATE TABLE studio_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+          `INSERT INTO studio_config (key, value) VALUES ('sync_days', '7')`,
+        ],
+        "write",
+      );
+      legacy.close();
+
+      // No profile is stored in this dir, so the adoption lands on offline.
+      expect(await migrateLegacyDb()).toEqual({
+        migrated: true,
+        adoptedAs: "offline",
+      });
+      expect(existsSync(join(second, "events.db"))).toBe(false);
+      expect(existsSync(join(second, "offline.db"))).toBe(true);
+      // And the settings moved into THIS dir's state file.
+      const state = JSON.parse(
+        readFileSync(join(second, "state.json"), "utf8"),
+      ) as { config: Record<string, string> };
+      expect(state.config.sync_days).toBe("7");
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+      rmSync(second, { recursive: true, force: true });
+    }
   });
 });

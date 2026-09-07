@@ -21,9 +21,11 @@ import { afterAll } from "vitest";
  * per use now, so the deferred `await import(...)` most callers pair this
  * with is belt and braces rather than the load-bearing part.
  *
- * What still matters is that this runs before the first database open: a
- * client is cached per file, and tests/stubs/libsql-guard.ts refuses any
- * open outside the directory this returns.
+ * What still matters is that this runs before the first READ of the data
+ * dir, not just the first database open: a client is cached per file, and
+ * both guards refuse anything outside the directory this returns —
+ * tests/stubs/libsql-guard.ts on the open, tests/stubs/env-flags-guard.ts on
+ * the `dataDir()` call every `state.json` read goes through as well.
  *
  * Returns the directory, for the tests that assert against files on disk.
  */

@@ -39,6 +39,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { dataDir } from "@/lib/env-flags";
 import { envDbPath } from "@/lib/db";
 import { getConfig, setConfig } from "@/lib/state-store";
 import { addSyncRun, getSyncRunTotals } from "@/lib/sync-store";
@@ -141,6 +142,46 @@ describe("a data dir that moves after the first read", () => {
     }
     rmSync(twin, { recursive: true, force: true });
   });
+
+  it("gets its own DATABASE, not the client cached for the previous dir", async () => {
+    // Both cases above go through setConfig/getConfig only, which never call
+    // getDb() — so a connection cache keyed on the file's BASENAME passed
+    // them, and the whole unit project, while handing the `offline.db` opened
+    // against one data dir straight back to a caller asking for another.
+    // That is the frozen-path bug of #285 rebuilt inside the cache, and no
+    // guard can see it: the open that would be refused is the one that never
+    // happens.
+    await addSyncRun({
+      id: "before-the-move",
+      startedAt: "2026-09-02T00:00:00Z",
+      finishedAt: "2026-09-02T00:00:02Z",
+      success: true,
+      error: null,
+      counts: { transactions: 1 },
+      kind: "sync",
+    });
+    const seeded = await getSyncRunTotals();
+    expect(seeded.total).toBeGreaterThan(0);
+
+    const moved = mkdtempSync(join(tmpdir(), "studio-db-moved-"));
+    const original = process.env.STUDIO_DATA_DIR;
+    try {
+      process.env.STUDIO_DATA_DIR = moved;
+      // An empty database, and a file that only a real open could create.
+      expect(await getSyncRunTotals()).toEqual({
+        total: 0,
+        succeeded: 0,
+        failed: 0,
+      });
+      expect(existsSync(join(moved, "offline.db"))).toBe(true);
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+    }
+
+    // And the rows in the first dir were never touched by any of it.
+    expect(await getSyncRunTotals()).toEqual(seeded);
+    rmSync(moved, { recursive: true, force: true });
+  });
 });
 
 describe("the libSQL guard", () => {
@@ -183,5 +224,49 @@ describe("the libSQL guard", () => {
     } finally {
       client.close();
     }
+  });
+});
+
+describe("the data-dir guard", () => {
+  // The other half, and the one the census missed: the libSQL guard only
+  // fires when a database is OPENED, so it counted database openers and
+  // nothing else. Three unit files were reading the developer's real
+  // state.json through readState() with no temp data dir, and two of them
+  // RENAMED it — an unparseable file is moved aside as
+  // `state.json.corrupt-<stamp>`, so a green run could leave their plaintext
+  // credential profiles under a name nothing looks for. This guard fires on
+  // the RESOLUTION, before the read or the write that uses it.
+  it("refuses the real data dir when no temp one is set", () => {
+    const original = process.env.STUDIO_DATA_DIR;
+    delete process.env.STUDIO_DATA_DIR;
+    let message = "";
+    try {
+      dataDir();
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+    }
+
+    expect(message).toContain(REAL_DATA_DIR);
+    expect(message).toContain("no STUDIO_DATA_DIR is set");
+    expect(message).toContain("refuses the real data dir");
+  });
+
+  it("refuses one pointed at the real .studio", () => {
+    // The check is "under the temp root", not "inside STUDIO_DATA_DIR": a
+    // test that pointed the variable at `.studio` would otherwise pass its
+    // own check and be given exactly what the guard exists to withhold.
+    const original = process.env.STUDIO_DATA_DIR;
+    process.env.STUDIO_DATA_DIR = REAL_DATA_DIR;
+    try {
+      expect(() => dataDir()).toThrow(/must be a throwaway one/);
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+    }
+  });
+
+  it("answers with the temp one this file asked for", () => {
+    expect(dataDir()).toBe(dir);
   });
 });

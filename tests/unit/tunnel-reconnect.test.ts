@@ -8,6 +8,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as FsModule from "node:fs";
 import { at } from "../support/at";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// The handover's skip rule asks state-store which profile is active
+// (`handoverNeeded` → `activeProfileIdSync`), and that read goes through
+// state.json in the data dir. Without a throwaway one this file read the
+// developer's real credential file, so their live active profile answered
+// "can this change affect the registration?" (#285). No profile is stored:
+// every id here is fabricated, and the skip cases below mean "not the active
+// one", which only holds if nothing outside the file is active.
+tempDataDir("tunnel-reconnect", { environment: null, credentials: false });
 
 const hoisted = vi.hoisted(() => {
   type Listener = { fn: (...args: unknown[]) => void; once: boolean };

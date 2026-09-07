@@ -199,6 +199,15 @@ export default defineConfig({
         find: /^@libsql\/client$/,
         replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
       },
+      // And every resolution of the data directory itself, which is the half
+      // the open-side guard cannot see: a test that only READS `state.json`
+      // opens no database, and two unit files were renaming the developer's
+      // real credential file aside on a green run (#285). Anchored so the
+      // stub's own import of the real module is not sent back into the stub.
+      {
+        find: /^@\/lib\/env-flags$/,
+        replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
+      },
       // server-only throws outside a React Server context; unit tests run in
       // plain Node, so stub it out.
       {
