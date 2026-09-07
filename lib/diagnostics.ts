@@ -88,9 +88,12 @@ export const FORWARD_ATTEMPT_LIMIT = 10;
  * PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET are deliberately absent: nothing
  * in Studio reads them (credentials are stored profiles — see
  * lib/credential-profiles.ts), so a flag for them would describe the
- * developer's shell, not this process. PAYPAL_ENVIRONMENT stays because the
- * live-intent boot refusal still reads it, and its presence explains a boot
- * that refused.
+ * developer's shell, not this process. PAYPAL_ENVIRONMENT stays because
+ * assertNoLiveIntent in lib/env-flags.ts is still its reader: a non-live
+ * value makes the boot warn that `PAYPAL_ENVIRONMENT=… is no longer read`
+ * (the non-live branch there), so this flag is what answers "why did the
+ * operator's `=offline` not take?" from a bundle. A `live` value never
+ * reaches a bundle at all — that boot exits before one can be built.
  */
 export const DIAGNOSTIC_ENV_VARS = [
   "PAYPAL_ENVIRONMENT",

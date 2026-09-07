@@ -95,7 +95,7 @@ export async function register(): Promise<void> {
     // boot over it would turn "your samples are missing" into "Studio does
     // not start", and the layout's own call still seeds on the next render.
     //
-    // Dynamic for the third time and for the same reason as the two above: a
+    // Dynamic for the second time and for the same reason as the one above: a
     // static import is hoisted out of this branch into the Edge bundle, and
     // this chain reaches SQLite (@libsql/client) and `node:fs` through
     // lib/db, neither of which the Edge runtime has.

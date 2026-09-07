@@ -269,11 +269,10 @@ export async function addCredentialProfile(input: {
  * The ONE writer of `lastTestedAt` / `lastTestOk` / `appId`. Both the
  * save-time proof and the Settings card's "Test credentials" button come
  * through here, which is what makes those fields mean what the UI says they
- * mean. Written only at save time, they could not change: a profile imported
- * from `.env.local` stayed `sandbox ?` and "Verified: Never" however many
- * green tests it passed (and the import's own comment tells the developer to
- * run one), while a secret rotated at PayPal kept its green "Verified: yes"
- * as every call 401'd.
+ * mean. Written only at save time, they could not change: a profile written
+ * into state.json outside the add flow stayed `sandbox ?` and "Verified:
+ * Never" however many green tests it passed, while a secret rotated at
+ * PayPal kept its green "Verified: yes" as every call 401'd.
  *
  * A FAILURE is recorded too, timestamp and all: `lastTestedAt` set with
  * `lastTestOk: false` is the pair the Settings card renders as "Failed", and

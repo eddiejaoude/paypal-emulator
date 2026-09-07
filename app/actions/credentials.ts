@@ -234,11 +234,11 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     typeof exchange.data?.app_id === "string" ? exchange.data.app_id : null;
 
   // Write what the exchange just proved onto the profile it authenticated as,
-  // in BOTH directions. This is what the sidebar badge, the "Verified" line
-  // on the Settings card and the import's own "run Test credentials" advice
-  // read: without it a legacy-imported pair stayed `sandbox ?` forever, and a
-  // secret rotated at PayPal stayed green. The emulator pair is skipped — it
-  // is not a stored profile and has nothing to record against.
+  // in BOTH directions. This is what the sidebar badge and the "Verified"
+  // line on the Settings card read: without it a profile written into
+  // state.json outside the add flow stayed `sandbox ?` forever, and a secret
+  // rotated at PayPal stayed green. The emulator pair is skipped — it is not
+  // a stored profile and has nothing to record against.
   //
   // Only when PayPal ANSWERED, though: `status` is 0 for a timeout, a DNS
   // failure or PayPal being down (lib/paypal-http throws with a null status

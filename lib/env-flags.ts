@@ -107,11 +107,12 @@ export const LIVE_REFUSAL_MESSAGE =
  * the canonical `live` whatever was typed. An exact `=== "live"` let
  * `PAYPAL_ENVIRONMENT=LIVE` (or `Live`, or a quoted `" live "` — dotenv keeps
  * whitespace inside quotes) sail past this check: the server started,
- * envForDataSource mapped it to sandbox.db, and Settings called it "not a
- * recognised value". That is the silent downgrade to sandbox this whole
- * refusal exists to prevent, and the contract suite already normalises the
- * same way (tests/contract/support/config.ts), so an unnormalised compare
- * here made Studio's two refusals disagree about the same variable.
+ * envForDataSource resolved the process to the sandbox environment, and
+ * Settings called it "not a recognised value". That is the silent downgrade
+ * to sandbox this whole refusal exists to prevent, and the contract suite
+ * already normalises the same way (tests/contract/support/config.ts), so an
+ * unnormalised compare here made Studio's two refusals disagree about the
+ * same variable.
  */
 export function liveIntentDeclared(): string | null {
   if ((process.env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() === "live") {

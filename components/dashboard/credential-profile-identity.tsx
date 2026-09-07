@@ -25,17 +25,18 @@ export type ProfileVerification = "verified" | "failed" | "never";
  * "Verified" means PayPal handed Studio a token for this exact pair. The other
  * two are deliberately NOT one state:
  *
- *   • `never` — nothing has been exchanged. A profile imported from the old
- *     `.env.local` pair arrives this way, and it was a working pair, so it is
- *     unproven rather than broken.
+ *   • `never` — nothing has been exchanged. Every UI path proves a pair
+ *     against PayPal before storing it, so this is a profile written into
+ *     state.json outside the add flow: unproven rather than broken.
  *   • `failed` — PayPal was asked and REFUSED. That profile cannot serve a
  *     single call.
  *
- * Collapsing them makes a legacy import look like a failure, and in a switcher
- * the collapse bites the other way round too: a refused profile would sit in
- * the list looking exactly as usable as a working one. Phase 2 split them here
- * and on the Settings card; phase 4 finished the job by pointing the rail's
- * badge at this function instead of at `lastTestOk` alone.
+ * Collapsing them makes an unproven profile look like a failure, and in a
+ * switcher the collapse bites the other way round too: a refused profile
+ * would sit in the list looking exactly as usable as a working one. Phase 2
+ * split them here and on the Settings card; phase 4 finished the job by
+ * pointing the rail's badge at this function instead of at `lastTestOk`
+ * alone.
  */
 export function profileVerification(
   profile: CredentialProfileSummary | null | undefined,

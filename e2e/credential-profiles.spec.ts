@@ -376,9 +376,10 @@ test.describe("Sandbox profiles", () => {
       }).toPass({ timeout: 15_000 });
     };
 
-    // The seeded pair was stored without a test exchange, exactly as one
-    // pasted into the "+" sheet is, so the header must NOT present it as
-    // verified.
+    // The harness (e2e/support/reset-data-dir.mjs) wrote the pair into
+    // `state.json` with no token exchange behind it, which is the only way a
+    // profile reaches Studio unverified — the "+" below proves a pair before
+    // storing it. So the header must NOT present the seeded one as verified.
     await expect(face).toHaveAccessibleName(
       `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
     );

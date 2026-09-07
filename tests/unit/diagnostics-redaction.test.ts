@@ -408,16 +408,26 @@ describe("redactBundle", () => {
     const out = redactBundle({
       ...emptySources(),
       env: {
-        STUDIO_FORWARD_URL: "http://localhost:3000/hooks",
+        // The secret-shaped value sits in a LISTED variable on purpose.
+        // STUDIO_FORWARD_URL is reported on, so the last assertion below is
+        // about a value the bundle had the chance to echo — a forward URL
+        // with credentials in its userinfo is the real shape of that leak.
+        // Carried by an unlisted variable it would prove nothing: an
+        // unlisted variable is dropped whole, so the assertion would hold
+        // even if every listed value were emitted verbatim.
+        STUDIO_FORWARD_URL: `http://u:${CLIENT_SECRET}@localhost/hooks`,
+        // Listed and set-but-empty; and one name nothing asked for.
         PAYPAL_API_BASE: "",
-        SOME_OTHER_SECRET: CLIENT_SECRET,
+        SOME_OTHER_VAR: "unlisted",
       },
     });
     expect(Object.keys(out.config)).toEqual([...DIAGNOSTIC_ENV_VARS]);
     // Set → true, set-but-empty → false, unknown → not carried at all.
     expect(out.config.STUDIO_FORWARD_URL).toBe(true);
     expect(out.config.PAYPAL_API_BASE).toBe(false);
-    expect(out.config.SOME_OTHER_SECRET).toBeUndefined();
+    expect(out.config.SOME_OTHER_VAR).toBeUndefined();
+    // Presence, never the value: the flag above is all a listed variable
+    // contributes, whatever it holds.
     expect(JSON.stringify(out)).not.toContain(CLIENT_SECRET);
   });
 

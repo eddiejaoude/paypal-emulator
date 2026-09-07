@@ -313,7 +313,7 @@ export default async function DashboardLayout({
   //
   // This line used to read `activeProfile?.lastTestOk ? "verified" :
   // "unverified"`, which collapsed "never asked" into "asked and refused".
-  // A legacy .env.local import and a profile whose secret had been rotated at
+  // An unproven profile and a profile whose secret had been rotated at
   // PayPal then wore the same amber `sandbox ?`, while the header chip two
   // hundred pixels away already said ✗ in red. `profileVerification` is the
   // one place that reads those two fields, so the rail and the chip now

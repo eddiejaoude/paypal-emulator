@@ -6,11 +6,11 @@
  * "when this profile was saved", never "when it last worked". That misled a
  * developer in both directions:
  *
- *   • a profile is stored unverified until an exchange proves it, and the
- *     sidebar tooltip and the Settings card both say to run Test
- *     credentials. It passed, and the profile still read `sandbox ?` and
- *     "Verified: Never" — permanently, because delete-and-re-add was the
- *     only way out;
+ *   • a profile written into state.json outside the add flow carries no
+ *     verdict, and the sidebar tooltip and the Settings card both tell the
+ *     developer to run Test credentials. It passed, and the profile still
+ *     read `sandbox ?` and "Verified: Never" — permanently, because
+ *     delete-and-re-add was the only way out;
  *   • a secret rotated or revoked at PayPal after the save kept a green
  *     "Verified: yes <date>" while every real call 401'd.
  *
@@ -42,9 +42,13 @@ import {
   TEST_PROFILE_LABEL,
 } from "../support/temp-data-dir";
 
-// A stored profile that has never been verified — `credentials: true` seeds
-// exactly the shape a freshly added profile has before its first test:
-// `lastTestOk` false, `lastTestedAt` and `appId` null.
+// A stored profile carrying no verdict: `credentials: true` writes the pair
+// straight into state.json with no token exchange behind it, so
+// `lastTestOk` is false and `lastTestedAt` and `appId` are null. Every UI
+// path proves the pair inside `saveCredentialProfile` before storing it, so
+// a profile written into state.json outside the add flow is the only way to
+// reach this shape — which is exactly the shape "Test credentials" has to
+// be able to move.
 tempDataDir("credential-test-verification", {
   environment: "sandbox",
   credentials: true,
@@ -112,8 +116,8 @@ describe("testCredentials records the outcome on the profile", () => {
     vi.stubGlobal("fetch", respond(200, TOKEN_OK));
 
     const before = await activeSummary();
-    // The state every profile starts in, and what the sidebar renders as
-    // `sandbox ?`.
+    // The shape the fixture wrote into state.json with no exchange behind
+    // it, and what the sidebar renders as `sandbox ?`.
     expect(before).toMatchObject({
       id: TEST_PROFILE_ID,
       label: TEST_PROFILE_LABEL,

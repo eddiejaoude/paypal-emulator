@@ -38,6 +38,7 @@ const ENV_CLIENT_ID = `AeEnvPairThatMustNotBeRead${"0".repeat(50)}abcd`;
 const ENV_SECRET = `EEnvSecretThatMustNotBeRead${"0".repeat(50)}wxyz`;
 
 const previousRuntime = process.env.NEXT_RUNTIME;
+const previousAllowLive = process.env.STUDIO_ALLOW_LIVE;
 
 beforeAll(() => {
   process.env.PAYPAL_CLIENT_ID = ENV_CLIENT_ID;
@@ -46,6 +47,12 @@ beforeAll(() => {
   // nothing (see instrumentation.ts). Unset, register() would return early
   // and this file would pass without having exercised the boot path at all.
   process.env.NEXT_RUNTIME = "nodejs";
+  // The same real register() refuses live intent, and this is the only unit
+  // test that calls it. A STUDIO_ALLOW_LIVE inherited from the developer's
+  // shell therefore takes the boot hook's `process.exit(1)` branch, and the
+  // case below dies as `process.exit unexpectedly called with "1"` — a
+  // failure that says nothing about credentials.
+  delete process.env.STUDIO_ALLOW_LIVE;
 });
 
 afterAll(() => {
@@ -53,6 +60,8 @@ afterAll(() => {
   delete process.env.PAYPAL_CLIENT_SECRET;
   if (previousRuntime === undefined) delete process.env.NEXT_RUNTIME;
   else process.env.NEXT_RUNTIME = previousRuntime;
+  if (previousAllowLive === undefined) delete process.env.STUDIO_ALLOW_LIVE;
+  else process.env.STUDIO_ALLOW_LIVE = previousAllowLive;
 });
 
 it("boots with a pair exported and stores no profile from it", async () => {
@@ -75,13 +84,10 @@ it("leaves no credential trace in the state file", async () => {
     ? (JSON.parse(readFileSync(statePath, "utf8")).config ?? {})
     : {};
 
-  // A stored profile list, an active selection, or an import bookkeeping key
-  // would each mean something on the boot path had read the environment.
+  // A stored profile list or an active selection would each mean something
+  // on the boot path had read the environment.
   expect(config.credential_profiles ?? "[]").toBe("[]");
   expect(config.active_credential_profile ?? "").toBe("");
-  expect(Object.keys(config).filter((k) => k.startsWith("legacy_"))).toEqual(
-    [],
-  );
   // And the secret itself is nowhere on disk, whatever key it might arrive
   // under.
   const raw = existsSync(statePath) ? readFileSync(statePath, "utf8") : "";

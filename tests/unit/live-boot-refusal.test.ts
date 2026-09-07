@@ -351,10 +351,12 @@ describe("getApiBase", () => {
       // The former live branch read PAYPAL_ENVIRONMENT to choose between two
       // PayPal hosts. Its replacement reads nothing at all, so there is no
       // value left to type that changes the answer — `live` included, which
-      // is the only one worth typing: a vitest process never runs
-      // instrumentation's `register()`, so this is the one place the
-      // defence-in-depth claim can be made at all. A process that DID
-      // declare live intent and somehow started still resolves the sandbox.
+      // is the only one worth typing: this file loads the resolver directly
+      // rather than going through instrumentation's `register()`, so the
+      // stub below reaches the resolver with the boot refusal bypassed.
+      // (tests/unit/env-credentials-inert.test.ts is the file that does call
+      // the real `register()`.) A process that DID declare live intent and
+      // somehow started still resolves the sandbox.
       vi.stubEnv("PAYPAL_ENVIRONMENT", environment);
       const env = await loadEnv();
       expect(await env.getApiBase()).toBe(SANDBOX);
