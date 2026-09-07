@@ -137,11 +137,12 @@ let warnedIgnoredEnvironment = false;
  * A NON-live PAYPAL_ENVIRONMENT only warns, and this is the one place that
  * can: it is the last reader of the variable, and boot is the only moment the
  * operator is looking. `PAYPAL_ENVIRONMENT=offline` used to resolve offline
- * even with a credential pair present; on this branch the pair is imported as
- * a profile, the pin is `STUDIO_OFFLINE=1` alone, and so the first dashboard
- * load runs a real token exchange — the opposite of what the operator wrote
- * down. Silently ignoring a variable that used to choose the target is not a
- * thing a tool gets to do quietly.
+ * even with a credential pair present; that pair is inert now — Studio takes
+ * credentials from stored profiles only — the pin is `STUDIO_OFFLINE=1`
+ * alone, and so a stored sandbox makes the first dashboard load run a real
+ * token exchange, the opposite of what the operator wrote down. Silently
+ * ignoring a variable that used to choose the target is not a thing a tool
+ * gets to do quietly.
  */
 export function assertNoLiveIntent(): void {
   const declared = liveIntentDeclared();

@@ -54,9 +54,9 @@ const problemsOf = (root: string) => checkDocs({ root }).problems;
 describe("check:docs — env table", () => {
   it("reports an undocumented process.env read at its file and line", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "README.md": readme(["STUDIO_WIDGET_URL"]),
       "lib/thing.ts": [
-        "const a = process.env.PAYPAL_CLIENT_ID;",
+        "const a = process.env.STUDIO_WIDGET_URL;",
         "const b = process.env.STUDIO_NEW_KNOB;",
       ].join("\n"),
     });
@@ -74,8 +74,8 @@ describe("check:docs — env table", () => {
 
   it("reports a documented variable nothing reads any more", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID", "STUDIO_GONE"]),
-      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      "README.md": readme(["STUDIO_WIDGET_URL", "STUDIO_GONE"]),
+      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
     });
 
     const problems = problemsOf(root);
@@ -91,8 +91,8 @@ describe("check:docs — env table", () => {
 
   it("accepts bracket reads and platform variables from the allowlist", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID"]),
-      "lib/thing.ts": 'const a = process.env["PAYPAL_CLIENT_ID"];',
+      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "lib/thing.ts": 'const a = process.env["STUDIO_WIDGET_URL"];',
       "scripts/gate.mjs": "const s = process.env.GITHUB_STEP_SUMMARY;",
     });
 
@@ -105,13 +105,13 @@ describe("check:docs — env table", () => {
     // Configuration table would be a lie in the other direction, so a
     // comment is prose about a variable and not a read of it.
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID"]),
+      "README.md": readme(["STUDIO_WIDGET_URL"]),
       "e2e/support/thing.ts": [
         "/**",
         " * The package reads process.env.SOMEBODY_ELSES_KNOB itself.",
         " */",
         "// and process.env.NOR_THIS_ONE",
-        "const a = process.env.PAYPAL_CLIENT_ID;",
+        "const a = process.env.STUDIO_WIDGET_URL;",
       ].join("\n"),
     });
 
@@ -621,9 +621,9 @@ describe("check:docs — counted claims", () => {
 });
 
 describe("check:docs — .env.example", () => {
-  // A variable with no allowlist entry of its own: PAYPAL_CLIENT_ID and the
-  // rest of the legacy pair are exempted in scripts/check-docs.mjs, so a
-  // fixture built on one would prove the exemption rather than the check.
+  // Fixtures here are built on a variable with no allowlist entry of its
+  // own: an exempted name would prove the exemption in
+  // scripts/check-docs.mjs rather than the check.
   it("reports a documented variable the example file never offers", () => {
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),
@@ -665,9 +665,9 @@ describe("check:docs — .env.example", () => {
     // what makes Studio run offline — so a row is "offered" when the reader
     // can find and uncomment it.
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID"]),
-      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
-      ".env.example": "# PAYPAL_CLIENT_ID=your_client_id\n",
+      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
+      ".env.example": "# STUDIO_WIDGET_URL=https://widgets.example.com\n",
     });
 
     expect(problemsOf(root)).toEqual([]);

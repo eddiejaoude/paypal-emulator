@@ -157,10 +157,10 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     // overflow-hidden clips it rather than scrolling to it.
     await page.goto("/dashboard");
 
-    // Addressed by the trigger, not by a name that would have to know whether
-    // this server ended up with a profile: its data dir is wiped with none
-    // seeded, so an old `.env.local` pair on the developer's machine is
-    // adopted as one and CI has none.
+    // Addressed by the trigger rather than by a name: this server's data dir
+    // is wiped on boot with no profile seeded, and a credential comes only
+    // from a stored profile, so there is no app here for an accessible name
+    // to mention.
     const face = page.locator(
       '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
     );
@@ -216,7 +216,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
       notes: "Subscriptions only",
       accountEmail: "sb-buyer-marketplace@business.example.com",
     },
-    { id: "phone-two", label: "Imported from .env.local", appId: null },
+    { id: "phone-two", label: "Checkout sandbox", appId: null },
     {
       id: "phone-three",
       label: "Marketplace EU staging sandbox account 7",
@@ -265,10 +265,6 @@ test.describe("A long sandbox list on a Pixel 7", () => {
             ...parsed.config,
             credential_profiles: JSON.stringify(SEEDED),
             active_credential_profile: "phone-one",
-            // This server's PayPal pair is blank and it is pinned offline, so
-            // nothing here can reach PayPal; the flag only stops a developer's
-            // own .env.local being adopted as a sixth profile.
-            legacy_env_import_done: "1",
           },
         },
         null,
@@ -346,7 +342,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await expect(
       page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
     ).toHaveAccessibleName(
-      "Sandbox: Imported from .env.local, not verified yet. Choose a sandbox.",
+      "Sandbox: Checkout sandbox, not verified yet. Choose a sandbox.",
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);

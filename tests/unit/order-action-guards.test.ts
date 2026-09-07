@@ -189,9 +189,10 @@ describe("order actions refuse outside offline mode", () => {
     // Studio in sandbox mode (lib/state-store.ts envForDataSource).
     delete process.env.STUDIO_OFFLINE;
     await restoreStoredProfile();
-    // Seed the same order into the now-active sandbox.db, so a missing mode
-    // gate would sail past requireOrder and reach fetch rather than fail with
-    // a not-found. That makes "no PayPal request attempted" the assertion.
+    // Seed the same order into the now-active profile's database, so a
+    // missing mode gate would sail past requireOrder and reach fetch rather
+    // than fail with a not-found. That makes "no PayPal request attempted"
+    // the assertion.
     const store = await storePromise;
     await store.insertPayment({
       kind: "order",

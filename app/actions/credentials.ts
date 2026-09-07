@@ -35,7 +35,6 @@ import {
   setActiveCredentialProfile,
 } from "@/lib/credential-profiles";
 import { deleteProfileDb, envDbPath } from "@/lib/db";
-import { dismissLegacyImportNotice } from "@/lib/legacy-credential-import";
 import {
   type ProfileActivation,
   withTunnelWebhookHandover,
@@ -526,16 +525,4 @@ async function activateProfile<T>(
       await reanchorPolling();
     }
   });
-}
-
-/**
- * Stop showing the "delete those two lines from .env.local" notice. The
- * import itself stays done — dismissing the message must not make it
- * eligible to run again.
- */
-export async function dismissLegacyImport(): Promise<ActionResult> {
-  await assertLocalRequest("credential profile");
-  await dismissLegacyImportNotice();
-  refreshDashboard({ paths: ["/dashboard/settings"] });
-  return { success: true };
 }

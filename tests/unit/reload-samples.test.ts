@@ -97,9 +97,10 @@ describe("reloadSamples in the offline-by-choice state", () => {
 describe("reloadSamples outside offline mode", () => {
   it("refuses, so sample rows are never written into a sandbox database", async () => {
     // A stored profile plus dataSource "real" is sandbox mode, where
-    // `seedOfflineData()` would write the sample set into sandbox.db —
-    // `loadMockData` only flips the source to "mock" AFTER seeding, so the
-    // fence has to be here rather than inferred from the caller.
+    // `seedOfflineData()` would write the sample set into the active
+    // profile's database — `loadMockData` only flips the source to "mock"
+    // AFTER seeding, so the fence has to be here rather than inferred from
+    // the caller.
     const added = await addCredentialProfile({
       label: "Marketplace",
       clientId: "AeXampleClientId0000000000000000000000007890",

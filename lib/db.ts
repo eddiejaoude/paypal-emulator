@@ -70,13 +70,10 @@ const OFFLINE_DB_FILE = "offline.db";
  * them back, so nothing else needs to know the shape.
  *
  * `sandbox.db` deliberately does NOT match — the id group needs at least one
- * character. That file is the pre-per-profile layout, adopted by name
- * (adoptLegacySandboxDb) rather than enumerated as a profile's.
+ * character. Nothing writes or reads that name: it was the single-sandbox
+ * layout, and Studio has only ever had per-profile files.
  */
 const SANDBOX_DB_FILE = /^sandbox\.(.+)\.db$/;
-
-/** The pre-per-profile layout: one shared file for every sandbox app. */
-const LEGACY_SANDBOX_DB_FILE = "sandbox.db";
 
 /** The pre-per-environment layout: one shared file for everything. */
 const LEGACY_DB_FILE = "events.db";
@@ -231,60 +228,6 @@ function removeDbFiles(path: string): void {
     // removes it — its absence is the normal case, not an error.
     rmSync(`${path}${suffix}`, { force: true });
   }
-}
-
-/**
- * The pre-per-profile `sandbox.db`, by absolute path, or null when there is
- * none. The path rather than a boolean because both callers NAME the file:
- * one adopts it, the other has to tell the developer where the data it can no
- * longer reach is sitting (lib/legacy-credential-import.ts). The data dir is
- * configurable (STUDIO_DATA_DIR), so a hard-coded `.studio/sandbox.db` in
- * those sentences would point at the wrong place.
- */
-export function legacySandboxDbPath(): string | null {
-  const path = join(dataDir(), LEGACY_SANDBOX_DB_FILE);
-  return existsSync(path) ? path : null;
-}
-
-/**
- * What a legacy-sandbox adoption did. `target-exists` is a refusal the caller
- * has to be able to SAY: the file is left holding data nothing else will ever
- * open, so the boot log has to name it rather than pass over it in silence.
- */
-export type LegacySandboxAdoption = "adopted" | "absent" | "target-exists";
-
-/**
- * Rename a pre-per-profile `sandbox.db` to `sandbox.<profileId>.db`.
- *
- * Called by the one-shot `.env.local` credential import
- * (lib/legacy-credential-import.ts) with the id of the profile it just
- * created. That file holds the data the old single-sandbox Studio synced with
- * exactly those credentials, so it belongs to that profile and nothing else —
- * left unnamed it would be invisible to every enumeration here, a file full
- * of subscribers PayPal can never hand back.
- *
- * Never clobbers: an existing target means a profile is already using that
- * name, and overwriting it would destroy the newer data to recover the older.
- * The sidecars move with it — a rename that took only the main file would
- * leave a write-ahead log next to a database it no longer belongs to.
- */
-export function adoptLegacySandboxDb(profileId: string): LegacySandboxAdoption {
-  const legacy = join(dataDir(), LEGACY_SANDBOX_DB_FILE);
-  if (!existsSync(legacy)) return "absent";
-  const target = envDbPath({ sandbox: profileId });
-  if (existsSync(target)) return "target-exists";
-  // Sidecars BEFORE the main file. A rename can fail half way — EPERM, EBUSY,
-  // a data dir on another device — and the order decides what a partial run
-  // leaves behind: moving the database first would strand `sandbox.db-wal`
-  // beside a `sandbox.<id>.db`, a write-ahead log named after a file that no
-  // longer exists. This way every piece still on disk is named `sandbox.db*`
-  // and the next boot's adoption picks the whole set up again.
-  for (const suffix of ["-wal", "-shm", ""]) {
-    if (existsSync(`${legacy}${suffix}`)) {
-      renameSync(`${legacy}${suffix}`, `${target}${suffix}`);
-    }
-  }
-  return "adopted";
 }
 
 /**
@@ -602,14 +545,10 @@ async function doMigrateLegacyDb(dir: string): Promise<{
   migrated: boolean;
   adoptedAs?: DbEnv;
 }> {
-  // Already on a per-environment layout, or nothing to adopt. "Already"
-  // includes a pre-per-profile `sandbox.db`: that file came AFTER events.db,
-  // so adopting over it would bury the newer data under the older.
+  // Already on a per-environment layout, or nothing to adopt.
   const legacyPath = join(dir, LEGACY_DB_FILE);
   const anyEnvDb =
-    existsSync(join(dir, OFFLINE_DB_FILE)) ||
-    existsSync(join(dir, LEGACY_SANDBOX_DB_FILE)) ||
-    listSandboxDbFiles().length > 0;
+    existsSync(join(dir, OFFLINE_DB_FILE)) || listSandboxDbFiles().length > 0;
   if (anyEnvDb || !existsSync(legacyPath)) return { migrated: false };
 
   // Recover the persisted data source + shared settings from the legacy file.

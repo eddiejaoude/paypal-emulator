@@ -14,8 +14,7 @@ import { settingsUrl } from "./support/settings";
 /**
  * The sandbox-profile surfaces (#274) — the Settings card and the header
  * switcher: adding, switching and forgetting the credentials Studio
- * authenticates with, plus the upgrade notice that tells a developer their
- * `.env.local` pair has moved.
+ * authenticates with.
  *
  * The card is on Settings' Sandbox tab, so every navigation here names it —
  * the server-rendered-HTML case included, because the secret it looks for
@@ -50,7 +49,6 @@ import { settingsUrl } from "./support/settings";
  * @action saveCredentialProfile
  * @action switchCredentialProfile
  * @action removeCredentialProfile
- * @action dismissLegacyImport
  * @action testCredentials
  */
 
@@ -202,30 +200,6 @@ async function fakeMode(
 test.describe.configure({ mode: "serial" });
 
 test.describe("Sandbox profiles", () => {
-  test("the imported-credentials notice can be dismissed for good", async ({
-    page,
-  }) => {
-    await page.goto(settingsUrl("sandbox"));
-
-    // Studio stopped reading PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET in this
-    // release, so the notice exists to ask for the DELETION of those two
-    // lines, not to announce the import.
-    const notice = page.getByText(/\.env\.local credentials were imported/);
-    await expect(notice).toBeVisible();
-    await expect(page.getByText(/secret in a file for nothing/)).toBeVisible();
-
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect(notice).toHaveCount(0, { timeout: 15_000 });
-
-    // Persisted, not just hidden: a reload must not bring it back.
-    await page.reload();
-    await expect(
-      page.getByText(/\.env\.local credentials were imported/),
-    ).toHaveCount(0);
-    // Dismissing the reminder is not undoing the import.
-    expect(storedProfiles()).toHaveLength(1);
-  });
-
   test("a second sandbox is added, activated, and forgotten again", async ({
     page,
   }) => {
@@ -402,8 +376,9 @@ test.describe("Sandbox profiles", () => {
       }).toPass({ timeout: 15_000 });
     };
 
-    // The seeded pair was stored without a test exchange, exactly as a
-    // `.env.local` import is, so the header must NOT present it as verified.
+    // The seeded pair was stored without a test exchange, exactly as one
+    // pasted into the "+" sheet is, so the header must NOT present it as
+    // verified.
     await expect(face).toHaveAccessibleName(
       `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
     );

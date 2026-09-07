@@ -84,7 +84,7 @@ test.describe("Non-destructive environment switching", () => {
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(email)).toBeVisible();
 
-    // 3) Switch to Sandbox. sandbox.db is a DIFFERENT file — the offline
+    // 3) Switch to Sandbox. The profile's database is a DIFFERENT file — the
     //    subscriber must NOT appear here (proves the files are isolated, and
     //    that switching didn't migrate the row). Sandbox has never synced, so
     //    this first switch also attempts the first sync — the dummy

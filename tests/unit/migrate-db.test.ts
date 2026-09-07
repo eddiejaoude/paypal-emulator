@@ -62,9 +62,6 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
     // profile's file now exists under its own name.
     expect(existsSync(LEGACY)).toBe(false);
     expect(existsSync(join(dir, sandboxDbFile(TEST_PROFILE_ID)))).toBe(true);
-    // Nothing is left called sandbox.db: a file by that name is unreachable
-    // now that every sandbox file is named after its profile.
-    expect(existsSync(join(dir, "sandbox.db"))).toBe(false);
     // The other environment starts fresh — no file until first opened.
     expect(existsSync(join(dir, "offline.db"))).toBe(false);
   });

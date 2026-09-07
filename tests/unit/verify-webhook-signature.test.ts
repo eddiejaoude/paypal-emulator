@@ -14,7 +14,7 @@
  * `fetch` and `@/lib/env` are stubbed; lib/paypal-api and lib/paypal-http are
  * exercised for real.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
 import {
   fakeDelay,
@@ -73,13 +73,6 @@ function verify(budget: { timeoutMs?: number; retries?: number } = ONCE) {
     budget,
   );
 }
-
-beforeEach(() => {
-  // No credentials: a 401's re-authentication attempt cannot mint a token and
-  // the original 401 is what the verifier sees.
-  delete process.env.PAYPAL_CLIENT_ID;
-  delete process.env.PAYPAL_CLIENT_SECRET;
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -220,6 +213,10 @@ describe("PayPal refused the question — REJECTED", () => {
 
 describe("PayPal did not answer usably — UNAVAILABLE", () => {
   it("401 / 403 / 404 (auth or config trouble, Studio-side and temporary)", async () => {
+    // The 401 reaches the verdict rather than a replayed request: the one
+    // re-authentication lib/paypal-http.ts allows itself resolves the active
+    // stored profile, and this file stores none — a credential comes from a
+    // profile, so there is nothing here to mint a fresh token with.
     for (const status of [401, 403, 404]) {
       recordFetch(() => json(status, { name: "NOT_AUTHORIZED" }));
       await expect(verify(), String(status)).resolves.toBe("UNAVAILABLE");

@@ -202,18 +202,18 @@ describe("the bundle built from planted sources", () => {
 
   it("reports env vars as presence flags, never values", () => {
     expect(bundle.config.STUDIO_FORWARD_URL).toBe(true);
-    expect(bundle.config.PAYPAL_CLIENT_SECRET).toBe(false);
+    expect(bundle.config.PAYPAL_ENVIRONMENT).toBe(false);
     for (const value of Object.values(bundle.config)) {
       expect(typeof value).toBe("boolean");
     }
   });
 
   it("still says enough to debug with", () => {
-    expect(bundle.schemaVersion).toBe(2);
+    expect(bundle.schemaVersion).toBe(3);
     expect(bundle.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(bundle.studio.mode).toBe("offline");
-    // Schema 2: the declared PAYPAL_ENVIRONMENT gave way to the two facts
-    // that actually decide the mode now.
+    // The mode is not a declared variable any more, so the bundle carries the
+    // two facts that actually decide it.
     expect(bundle.studio.offlinePinned).toBe(true);
     expect(bundle.studio.profileCount).toBe(0);
     expect(bundle.studio.nodeVersion).toBe(process.version);
@@ -271,8 +271,8 @@ describe("the get_diagnostics MCP tool", () => {
     expect(tool).toBeDefined();
 
     const result = (await tool!.handler({})) as DiagnosticBundle;
-    expect(result.schemaVersion).toBe(2);
-    expect(result.config.PAYPAL_CLIENT_SECRET).toBe(false);
+    expect(result.schemaVersion).toBe(3);
+    expect(result.config.STUDIO_FORWARD_URL).toBe(true);
     expect(result.emulator.webhook_events).toBe(1);
 
     // An agent is a place a bundle can be forwarded from, so it gets the
@@ -408,15 +408,15 @@ describe("redactBundle", () => {
     const out = redactBundle({
       ...emptySources(),
       env: {
-        PAYPAL_CLIENT_SECRET: CLIENT_SECRET,
-        PAYPAL_CLIENT_ID: "",
+        STUDIO_FORWARD_URL: "http://localhost:3000/hooks",
+        PAYPAL_API_BASE: "",
         SOME_OTHER_SECRET: CLIENT_SECRET,
       },
     });
     expect(Object.keys(out.config)).toEqual([...DIAGNOSTIC_ENV_VARS]);
     // Set → true, set-but-empty → false, unknown → not carried at all.
-    expect(out.config.PAYPAL_CLIENT_SECRET).toBe(true);
-    expect(out.config.PAYPAL_CLIENT_ID).toBe(false);
+    expect(out.config.STUDIO_FORWARD_URL).toBe(true);
+    expect(out.config.PAYPAL_API_BASE).toBe(false);
     expect(out.config.SOME_OTHER_SECRET).toBeUndefined();
     expect(JSON.stringify(out)).not.toContain(CLIENT_SECRET);
   });

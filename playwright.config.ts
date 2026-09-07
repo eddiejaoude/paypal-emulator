@@ -134,12 +134,6 @@ type StudioServerSpec = {
    * the one server whose subject is the first-run gate.
    */
   profile?: { clientId: string; secret: string };
-  /**
-   * Leave the ".env.local credentials were imported" notice pending in that
-   * dir, so the Settings notice and its dismissal are reachable. Needs
-   * `profile`.
-   */
-  legacyNotice?: boolean;
   /** the server's exact environment (kept verbatim per entry) */
   env: Record<string, string>;
 };
@@ -151,23 +145,15 @@ type StudioServerSpec = {
  * every later write (SQLITE_READONLY_DBMOVED).
  *
  * The same step seeds the credential profile, because that is where a
- * credential lives now: PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET stopped being
- * read in Phase 2, so a server given only those would boot with zero profiles
- * and redirect every spec to /setup.
+ * credential lives: a credential comes from a stored profile in `state.json`
+ * and from nowhere else, so a server that is given none boots with zero
+ * profiles and redirects every spec to /setup.
  */
-function studioServer({
-  name,
-  port,
-  dataDir,
-  profile,
-  legacyNotice,
-  env,
-}: StudioServerSpec) {
+function studioServer({ name, port, dataDir, profile, env }: StudioServerSpec) {
   const seed = profile ? ` ${profile.clientId} ${profile.secret}` : "";
-  const notice = legacyNotice ? " --legacy-notice" : "";
   return {
     command:
-      `node e2e/support/reset-data-dir.mjs ${dataDir}${seed}${notice} && ` +
+      `node e2e/support/reset-data-dir.mjs ${dataDir}${seed} && ` +
       `${WAIT_FOR_BUILD} && npx next start -p ${port}`,
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
@@ -183,29 +169,24 @@ function studioServer({
       // whether or not `npm run tunnel:install` has been run (#185). Listed
       // first so a server that ever needs something else can override it.
       CLOUDFLARED_BIN: MISSING_CLOUDFLARED_BIN,
-      // The three variables Phase 2 retired, blanked for EVERY server.
-      // `next start` loads .env.local, and Next's loadEnvConfig never
-      // overwrites a variable already present in process.env — so an entry
-      // that simply does not mention them is exactly how the developer's own
-      // values get in. Setting them to the empty string is what keeps them
-      // out, and empty is safe for all three: it is falsy, so
-      // importLegacyEnvCredentials short-circuits, and it is not "live", so
-      // the boot refusal stays quiet. (STUDIO_ALLOW_LIVE is deliberately NOT
-      // listed: it declares live intent however it is set, empty included.)
+      // PAYPAL_ENVIRONMENT, blanked for EVERY server. `next start` loads
+      // .env.local, and Next's loadEnvConfig never overwrites a variable
+      // already present in process.env — so an entry that simply does not
+      // mention it is exactly how the developer's own value gets in. Setting
+      // it to the empty string is what keeps it out, and empty is safe: it is
+      // not "live", so the live-intent boot refusal in lib/env-flags.ts stays
+      // quiet. (STUDIO_ALLOW_LIVE is deliberately NOT listed: it declares
+      // live intent however it is set, empty included.)
       //
-      // Both halves were live bugs on a machine with a real .env.local. The
-      // credential pair was adopted by the one-shot legacy import, so every
-      // server this config declares as having ZERO profiles booted with one
-      // — holding the contributor's own client id and secret, in a throwaway
-      // data dir and in test fixtures — the [setup] project's first-run gate
-      // never fired, and the offline servers resolved to sandbox. And
-      // PAYPAL_ENVIRONMENT=live in a contributor's .env.local would have
-      // killed all 12 servers on boot, with the reason buried in a webServer
-      // log. A suite whose result depends on what is in the developer's
-      // .env.local is not a suite. Listed here rather than per entry so a
-      // 13th server cannot forget it.
-      PAYPAL_CLIENT_ID: "",
-      PAYPAL_CLIENT_SECRET: "",
+      // This was a live bug on a machine with a real .env.local:
+      // PAYPAL_ENVIRONMENT=live in a contributor's file killed all 12 servers
+      // on boot, with the reason buried in a webServer log and nothing on
+      // screen but twelve timeouts. A suite whose result depends on what is
+      // in the developer's .env.local is not a suite. Listed here rather than
+      // per entry so a 13th server cannot forget it. Credentials need no
+      // entry beside it: they are never environment-sourced, so the only
+      // credential a server has is the one seeded into the data dir its
+      // command wipes.
       PAYPAL_ENVIRONMENT: "",
       // The data dir, and the id lockfile inside it. Both derived from the one
       // `dataDir` this entry declares — the dir the command wipes on boot —
@@ -639,10 +620,6 @@ export default defineConfig({
       port: SANDBOX_PORT,
       dataDir: ".studio-sandbox",
       profile: { clientId: "test-client-id", secret: "test-secret" },
-      // The upgrade notice, left pending: credential-profiles.spec.ts is
-      // where it gets read and dismissed, and this is the one server with a
-      // PayPal that can answer the profile form's token exchange.
-      legacyNotice: true,
       env: {
         // A Studio that is genuinely NOT offline: credentials present, mode
         // sandbox, and every PayPal call answered by the fake above with

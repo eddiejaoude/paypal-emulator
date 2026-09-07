@@ -2,12 +2,12 @@
  * The add-profile form's shape checks — the whole of Studio's client-side
  * pre-flight, and the bugs it guards against.
  *
- * 1. The wizard's step gate was `length > 0`, so `x` / `y` walked to the last
- *    step and Studio printed `PAYPAL_CLIENT_ID=x` as if that were a
- *    credential. The gate wants a plausible SHAPE — long enough, unbroken —
- *    without hard-coding 80 characters, because PayPal has changed those
- *    lengths before and a form that refuses a valid credential is worse than
- *    one that accepts a short one.
+ * 1. The wizard's step gate was `length > 0`, so `x` / `y` walked to the
+ *    last step and Studio took them for a credential. The gate wants a
+ *    plausible SHAPE — long enough, unbroken — without hard-coding 80
+ *    characters, because PayPal has changed those lengths before and a form
+ *    that refuses a valid credential is worse than one that accepts a short
+ *    one.
  *
  * 2. Studio used to answer "are these credentials good?" itself, by probing
  *    the server's own environment. It cannot any more and must not try:

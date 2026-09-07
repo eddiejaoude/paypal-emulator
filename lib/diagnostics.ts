@@ -56,8 +56,14 @@ import { scrub } from "@/lib/scrub";
  * question the process could answer, and "is offline pinned, and how many
  * sandboxes are saved" is what actually explains the mode a reader is
  * looking at.
+ *
+ * 3: `config.PAYPAL_CLIENT_ID` / `config.PAYPAL_CLIENT_SECRET` are gone.
+ * Studio reads no credential from the process environment at all now, so
+ * those flags answered a question about the bundle's own reader rather than
+ * about Studio — and a reader who saw `true` would reasonably conclude the
+ * variable was in play.
  */
-export const BUNDLE_SCHEMA_VERSION = 2;
+export const BUNDLE_SCHEMA_VERSION = 3;
 
 /** Sync/mock-load runs included, newest first. */
 export const SYNC_RUN_LIMIT = 20;
@@ -79,16 +85,14 @@ export const FORWARD_ATTEMPT_LIMIT = 10;
  * PRESENCE only — `true`/`false`, never a character of the value — so this
  * list can name a secret without the bundle carrying one.
  *
- * PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET are no longer how Studio is given
- * credentials, but they are still read once on boot by the legacy import, and
- * PAYPAL_ENVIRONMENT is still read by the live-intent boot refusal. Their
- * presence flags stay because they explain what a process did before the
- * reader started looking: an unexpected "Imported from .env.local" profile,
- * or a boot that refused.
+ * PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET are deliberately absent: nothing
+ * in Studio reads them (credentials are stored profiles — see
+ * lib/credential-profiles.ts), so a flag for them would describe the
+ * developer's shell, not this process. PAYPAL_ENVIRONMENT stays because the
+ * live-intent boot refusal still reads it, and its presence explains a boot
+ * that refused.
  */
 export const DIAGNOSTIC_ENV_VARS = [
-  "PAYPAL_CLIENT_ID",
-  "PAYPAL_CLIENT_SECRET",
   "PAYPAL_ENVIRONMENT",
   "STUDIO_OFFLINE",
   "PAYPAL_API_BASE",

@@ -7,33 +7,23 @@
  * deleting the SQLite file under a live connection poisons every later write
  * (SQLITE_READONLY_DBMOVED).
  *
- * The seed is what replaced PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET in the
- * server environment. Credentials are stored profiles now, so a server that
- * used to be "credentialed" by two environment variables is credentialed by a
- * `state.json` holding one profile — and a server that is NOT given one boots
+ * The seed is where a credential lives: a credential comes from a stored
+ * profile and from nowhere else, so a "credentialed" server is one whose
+ * `state.json` holds one profile — and a server that is NOT given one boots
  * into the first-run wizard, which is how every spec on it would fail with an
  * unexpected redirect to /setup.
  *
- *   node e2e/support/reset-data-dir.mjs <dataDir> [clientId] [secret] [--legacy-notice]
+ *   node e2e/support/reset-data-dir.mjs <dataDir> [clientId] [secret]
  *
  * With no pair, the dir is left empty: zero profiles, no data source chosen.
  * Combine that with STUDIO_OFFLINE=1 for an offline server, or leave it unset
  * for the one server whose subject IS the first-run gate.
- *
- * `--legacy-notice` marks the ".env.local credentials were imported" notice as
- * still pending, which is the state `importLegacyEnvCredentials()` leaves
- * behind on the one boot that adopts a pair. Seeded rather than produced,
- * because producing it needs the pair in the server's own environment — and
- * then the imported profile, not the seeded one, would be the active
- * credential.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SEEDED_PROFILE_ID, SEEDED_PROFILE_LABEL } from "./seeded-profile.mjs";
 
-const args = process.argv.slice(2);
-const legacyNotice = args.includes("--legacy-notice");
-const [dataDir, clientId, secret] = args.filter((a) => !a.startsWith("--"));
+const [dataDir, clientId, secret] = process.argv.slice(2);
 
 if (!dataDir) {
   console.error("reset-data-dir: a data directory is required");
@@ -68,11 +58,6 @@ const state = {
   config: {
     credential_profiles: JSON.stringify([profile]),
     active_credential_profile: profile.id,
-    // The one-shot .env.local adoption is marked done: a developer running
-    // the suite with a real pair exported in their shell must not have it
-    // imported as a second profile on every server that boots.
-    legacy_env_import_done: "1",
-    ...(legacyNotice ? { legacy_env_import_notice: "1" } : {}),
   },
 };
 

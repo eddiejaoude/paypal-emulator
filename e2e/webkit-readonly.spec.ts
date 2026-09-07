@@ -156,10 +156,10 @@ test.describe("WebKit", () => {
     // and Escape on a window listener (#274). Read-only here: nothing is
     // switched and nothing is saved.
     //
-    // `End` rather than a count of ArrowDowns, because how many profiles this
-    // server holds is not fixed — its data dir is wiped with none seeded, so
-    // an old `.env.local` pair on the developer's machine is adopted as one
-    // and CI has none. The "+" is the last item either way.
+    // `End` rather than a count of ArrowDowns: this server's data dir is
+    // wiped with no profile seeded, and a credential can only come from a
+    // stored profile, so there is nothing above the "+" — and `End` lands on
+    // it however many rows there are.
     await page.goto("/dashboard");
 
     const face = page.locator(
