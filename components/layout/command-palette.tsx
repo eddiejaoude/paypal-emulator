@@ -6,6 +6,10 @@ import type { SearchItem } from "@/app/api/studio/search/route";
 import type { SyncStatus } from "@/lib/sync-status";
 import { navItems } from "@/components/layout/nav-items";
 import {
+  SETTINGS_SECTIONS,
+  settingsTabLabel,
+} from "@/app/dashboard/settings/tabs";
+import {
   commandActionsForMode,
   commandOutcome,
   resourceForEvent,
@@ -68,8 +72,8 @@ function IconArrow() {
 
 // ─── Item model ────────────────────────────────────────────────────────────────
 
-/** The three groups, in the order they render. */
-type PaletteGroup = "Pages" | "Actions" | "Records";
+/** The four groups, in the order they render. */
+type PaletteGroup = "Pages" | "Settings" | "Actions" | "Records";
 
 /** The badge each record type wears — the page/action badges are fixed. */
 const RECORD_TYPE_LABELS: Record<string, string> = {
@@ -97,7 +101,7 @@ type PaletteItem =
     }
   | {
       key: string;
-      group: "Records";
+      group: "Settings" | "Records";
       badge: string;
       label: string;
       sub: string;
@@ -121,7 +125,12 @@ const LISTBOX_ID = "command-palette-results";
 const optionId = (i: number) => `command-palette-option-${i}`;
 
 /** The order the groups render in. */
-const GROUP_ORDER: readonly PaletteGroup[] = ["Pages", "Actions", "Records"];
+const GROUP_ORDER: readonly PaletteGroup[] = [
+  "Pages",
+  "Settings",
+  "Actions",
+  "Records",
+];
 
 // ─── Building the index ──────────────────────────────────────────────────────
 
@@ -147,6 +156,33 @@ function pageItems(): PaletteItem[] {
     href: item.href,
     shortcut: item.shortcut,
     search: haystack(item.label, item.href, item.key),
+  }));
+}
+
+/**
+ * The Settings page's sections, from the ONE table that also owns their
+ * anchors and which tab mounts them (app/dashboard/settings/tabs.ts).
+ *
+ * Settings shows one tab's panel at a time, so its other sections are not in
+ * the page's text at all: ⌘F for "Reset all data", "Chaos" or "Cassette" on
+ * the default tab finds nothing, and neither did ⌘K before these rows
+ * existed. Each one deep-links to `?tab=…#anchor`, which selects the owning
+ * tab and scrolls to the section — the same URL the tabs themselves use.
+ */
+function settingsSectionItems(): PaletteItem[] {
+  return SETTINGS_SECTIONS.map((section) => ({
+    key: `settings-${section.anchor}`,
+    group: "Settings",
+    badge: "Setting",
+    label: section.label,
+    sub: `Settings · ${settingsTabLabel(section.tab)}`,
+    href: `/dashboard/settings?tab=${section.tab}#${section.anchor}`,
+    search: haystack(
+      section.label,
+      section.keywords,
+      section.anchor,
+      "settings",
+    ),
   }));
 }
 
@@ -337,10 +373,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     [onClose, records, toast],
   );
 
-  // The full index, rebuilt when its inputs change. Pages are static; actions
-  // depend on the mode; records on the fetch.
+  // The full index, rebuilt when its inputs change. Pages and Settings
+  // sections are static; actions depend on the mode; records on the fetch.
   const index = useMemo(
-    () => [...pageItems(), ...actionItems(mode), ...recordItems(records ?? [])],
+    () => [
+      ...pageItems(),
+      ...settingsSectionItems(),
+      ...actionItems(mode),
+      ...recordItems(records ?? []),
+    ],
     [mode, records],
   );
 

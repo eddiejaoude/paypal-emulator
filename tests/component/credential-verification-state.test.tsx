@@ -1,50 +1,46 @@
 /**
- * The two client surfaces that render a profile's verification state, and the
- * combination that used to be impossible: `lastTestOk: false` WITH a
- * `lastTestedAt`.
+ * The three surfaces that report whether the active sandbox app's credentials
+ * work — the header chip, the rail's badge and the Settings profile card — and
+ * the one table all three read.
  *
- * `lastTestedAt` / `lastTestOk` were written only by the insert inside
- * `saveCredentialProfile`, which always set them together as
- * `{ ok: true, <now> }`. So a timestamp implied success, the "failed" branch
- * on the profile row and the "Failed" branch on the Settings status card were
- * unreachable, and a secret rotated at PayPal after the save kept a green
- * "verified" while every real call 401'd. `recordCredentialTest` now records
- * both outcomes, which makes those branches live code.
+ * Two bugs live behind this file.
  *
- * The sidebar badge is asserted in the same file deliberately: it answers the
- * same question from the same two fields, one screen away, and a green rail
- * beside a red card is the version of this bug a developer would trust the
- * wrong half of. The Settings status card is a Server Component and is proved
- * end to end in e2e/setup.spec.ts, against a real rotated-secret exchange.
+ * The first is the data one: `lastTestedAt` / `lastTestOk` were written only
+ * by the insert inside `saveCredentialProfile`, which always set them together
+ * as `{ ok: true, <now> }`. So a timestamp implied success, the "failed"
+ * branches were unreachable, and a secret rotated at PayPal after the save
+ * kept a green "verified" while every real call 401'd. `recordCredentialTest`
+ * now records both outcomes, which makes `lastTestOk: false` WITH a
+ * `lastTestedAt` a state the UI actually meets.
+ *
+ * The second is the one this file mainly exists for. Sharing a component was
+ * not enough: the rail derived its badge from `lastTestOk` alone and knew only
+ * `verified | unverified | none`, so with a REFUSED profile active the header
+ * said ✗ in red and the rail said `sandbox ?` in amber at the same instant,
+ * under a tooltip telling the developer to run the test that had just failed.
+ * Every assertion below therefore reads its expected glyph, word, label and
+ * colour out of VERIFICATION_PRESENTATION rather than retyping it: a surface
+ * that goes back to deriving its own answer disagrees with the table and fails
+ * here, whichever way round the drift happens.
+ *
+ * The Settings status card (the Test credentials result) is a Server Component
+ * and is proved end to end in e2e/setup.spec.ts, against a real rotated-secret
+ * exchange.
  */
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { CredentialsSection } from "@/components/dashboard/settings-credentials";
+import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
 import { Sidebar } from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
-import type { CredentialState } from "@/components/layout/sidebar";
+import {
+  profileVerification,
+  VERIFICATION_PRESENTATION,
+  VERIFICATION_TONE,
+  type ProfileVerification,
+} from "@/components/dashboard/credential-profile-identity";
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
-
-/**
- * The rail, inside the two providers the dashboard layout mounts around it:
- * the toast host its environment toggle reports through, and the drawer
- * context the mobile copy of the panel shares with the header's menu button.
- * Both throw rather than degrade, which is the contract those hooks want.
- */
-function renderSidebar(credentialState: CredentialState) {
-  render(
-    <ToastProvider>
-      <NavDrawerProvider>
-        <Sidebar
-          environment="sandbox"
-          credentialState={credentialState}
-          activeProfileLabel="Marketplace"
-        />
-      </NavDrawerProvider>
-    </ToastProvider>,
-  );
-}
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/settings",
@@ -53,6 +49,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/actions/credentials", () => ({
   dismissLegacyImport: vi.fn(),
   removeCredentialProfile: vi.fn(),
+  saveCredentialProfile: vi.fn(),
   switchCredentialProfile: vi.fn(),
   testCredentials: vi.fn(),
 }));
@@ -97,24 +94,180 @@ function renderRow(summary: CredentialProfileSummary) {
     .querySelector<HTMLElement>('[data-profile-id="marketplace"]')!;
 }
 
-describe("a profile whose secret stopped working", () => {
-  it("reads failed, with the date, once a refused test has been recorded", () => {
-    const row = renderRow(
+/**
+ * The rail, inside the two providers the dashboard layout mounts around it:
+ * the toast host its environment toggle reports through, and the drawer
+ * context the mobile copy of the panel shares with the header's menu button.
+ * Both throw rather than degrade, which is the contract those hooks want.
+ *
+ * The state is passed the way `app/dashboard/layout.tsx` passes it — straight
+ * out of `profileVerification` — so a test cannot accidentally assert a state
+ * the layout can no longer produce.
+ */
+function renderSidebar(summary: CredentialProfileSummary | null) {
+  render(
+    <ToastProvider>
+      <NavDrawerProvider>
+        <Sidebar
+          environment="sandbox"
+          credentialState={profileVerification(summary)}
+          activeProfileLabel={summary?.label ?? null}
+        />
+      </NavDrawerProvider>
+    </ToastProvider>,
+  );
+  // One rail per viewport: the desktop aside and the drawer copy render the
+  // same panel, so the badge exists twice and both must say the same thing.
+  return screen
+    .getAllByRole("link", { name: /^Settings/ })
+    .map((link) => within(link).getByText(/^(sandbox |no sandbox)/));
+}
+
+/**
+ * The header chip face, which is the switcher's own trigger button. Inside a
+ * toast host: a switch that fails after the menu has closed reports there
+ * rather than into a menu nobody is looking at, so the switcher asks for one.
+ */
+function renderChip(summary: CredentialProfileSummary | null) {
+  render(
+    <ToastProvider>
+      <SandboxSwitcher profiles={summary ? [summary] : []} />
+    </ToastProvider>,
+  );
+  return screen.getByRole("button", { name: /^Sandbox:|^No sandbox/ });
+}
+
+/** One profile per state, plus the state the table calls `none`. */
+const CASES: {
+  state: ProfileVerification;
+  summary: CredentialProfileSummary;
+  /** What the identity block's `Verified` row says in words. */
+  rowText: string;
+}[] = [
+  {
+    state: "verified",
+    summary: profile({ lastTestedAt: TESTED_AT, lastTestOk: true }),
+    rowText: "yes",
+  },
+  {
+    state: "never",
+    summary: profile({ lastTestedAt: null, lastTestOk: false }),
+    rowText: "never",
+  },
+  {
+    state: "failed",
+    summary: profile({ lastTestedAt: TESTED_AT, lastTestOk: false }),
+    rowText: "failed",
+  },
+];
+
+/** Every glyph and word the table knows, to prove a surface shows only one. */
+const ALL_STATES = Object.keys(VERIFICATION_PRESENTATION) as (
+  ProfileVerification | "none"
+)[];
+
+describe("profileVerification is the only reader of the two test fields", () => {
+  it.each(CASES)("maps $state from lastTestedAt and lastTestOk", (c) => {
+    expect(profileVerification(c.summary)).toBe(c.state);
+  });
+
+  it("answers none for no active profile at all", () => {
+    // The layout no longer counts profiles: nothing stored and nothing ACTIVE
+    // are one badge, decided here so neither caller has a null branch.
+    expect(profileVerification(null)).toBe("none");
+    expect(profileVerification(undefined)).toBe("none");
+  });
+});
+
+describe("the rail badge reads the shared table", () => {
+  it.each(CASES)("shows the $state label and colour", (c) => {
+    const badges = renderSidebar(c.summary);
+    const { badgeLabel, badgeClass } = VERIFICATION_PRESENTATION[c.state];
+
+    expect(badges.length).toBeGreaterThan(0);
+    for (const badge of badges) {
+      expect(badge.textContent).toBe(badgeLabel);
+      // The class string, not a colour word: the rail used to keep its own
+      // CREDENTIAL_BADGE_CLASS map, and this is what caught the copy.
+      expect(badge.className).toContain(badgeClass);
+    }
+
+    // And no other state's label is on screen at the same time.
+    for (const other of ALL_STATES.filter((s) => s !== c.state)) {
+      expect(
+        screen.queryAllByText(VERIFICATION_PRESENTATION[other].badgeLabel),
+      ).toHaveLength(0);
+    }
+  });
+
+  it.each(CASES)(
+    "names the $state profile and its state in the tooltip",
+    (c) => {
+      const badges = renderSidebar(c.summary);
+      const title = badges[0]!.closest("a")!.getAttribute("title")!;
+
+      expect(title).toContain('"Marketplace"');
+      expect(title).toContain(VERIFICATION_PRESENTATION[c.state].word);
+    },
+  );
+
+  it("never calls a refused profile unverified", () => {
+    // The exact sentence the rail used to show for a profile PayPal had
+    // REFUSED: it was tested, so "never verified" was a lie, and "run Test
+    // credentials" was advice to repeat the test that had just failed.
+    const badges = renderSidebar(
       profile({ lastTestedAt: TESTED_AT, lastTestOk: false }),
     );
+    const title = badges[0]!.closest("a")!.getAttribute("title")!;
 
-    // The branch nothing could reach before: a timestamp no longer implies
-    // success, so the row states the failure rather than the freshness.
-    expect(row.textContent).toContain("failed");
-    expect(row.textContent).not.toContain("yes");
-    expect(row.textContent).not.toContain("never");
+    expect(title).not.toContain("never verified");
+    expect(title).toContain("refused by PayPal");
+    expect(badges[0]!.textContent).toBe("sandbox ✗");
+  });
 
-    // Amber, not green. The colour is the part a developer reads first.
-    const verified = [...row.querySelectorAll("dd")].find((dd) =>
-      dd.textContent?.startsWith("failed"),
+  it("stays neutral with nothing stored", () => {
+    const badges = renderSidebar(null);
+    expect(badges[0]!.textContent).toBe("no sandbox");
+    expect(badges[0]!.className).toContain(
+      VERIFICATION_PRESENTATION.none.badgeClass,
     );
-    expect(verified?.className).toContain("text-amber-400");
-    expect(verified?.className).not.toContain("text-green-400");
+  });
+});
+
+describe("the header chip reads the shared table", () => {
+  it.each(CASES)("marks $state with the table's glyph and word", (c) => {
+    const chip = renderChip(c.summary);
+    const { glyph, word } = VERIFICATION_PRESENTATION[c.state];
+
+    expect(chip.textContent).toContain(glyph);
+    expect(chip.getAttribute("aria-label")).toContain(word);
+
+    // Nothing from another row of the table leaks in. This is what fails if
+    // the chip goes back to a local `lastTestOk ? "✓" : "?"`.
+    for (const other of ALL_STATES.filter((s) => s !== c.state)) {
+      const otherPresentation = VERIFICATION_PRESENTATION[other];
+      if (otherPresentation.glyph) {
+        expect(chip.textContent).not.toContain(otherPresentation.glyph);
+      }
+      expect(chip.getAttribute("aria-label")).not.toContain(
+        otherPresentation.word,
+      );
+    }
+  });
+});
+
+describe("the Settings card reads the shared table", () => {
+  it.each(CASES)("states $state in words and in the table's tone", (c) => {
+    const row = renderRow(c.summary);
+    const verified = [...row.querySelectorAll("dd")].find((dd) =>
+      dd.textContent?.startsWith(c.rowText),
+    );
+
+    expect(verified).toBeDefined();
+    expect(verified!.className).toContain(VERIFICATION_TONE[c.state]);
+    for (const other of CASES.filter((o) => o.state !== c.state)) {
+      expect(verified!.className).not.toContain(VERIFICATION_TONE[other.state]);
+    }
 
     // The app the pair belongs to is still named: a refused exchange carries
     // no `app_id`, and dropping it would lose the one identity that says
@@ -122,51 +275,65 @@ describe("a profile whose secret stopped working", () => {
     expect(row.textContent).toContain("APP-80W284485P519543T");
   });
 
-  it("is distinguishable from one that has simply never been tested", () => {
-    const row = renderRow(profile({ lastTestedAt: null, lastTestOk: false }));
-
-    // "never" is the legacy-import state, and it means something different:
-    // unproven, not proven-bad. Collapsing the two is what a single
-    // `lastTestOk` boolean would do.
-    expect(row.textContent).toContain("never");
-    expect(row.textContent).not.toContain("failed");
-  });
-
-  it("still reads yes when the last test succeeded", () => {
+  it("says failed with the date, not yes and not never", () => {
     const row = renderRow(
-      profile({ lastTestedAt: TESTED_AT, lastTestOk: true }),
+      profile({ lastTestedAt: TESTED_AT, lastTestOk: false }),
     );
 
-    expect(row.textContent).toContain("yes");
-    expect(row.textContent).not.toContain("failed");
-    const verified = [...row.querySelectorAll("dd")].find((dd) =>
-      dd.textContent?.startsWith("yes"),
-    );
-    expect(verified?.className).toContain("text-green-400");
+    expect(row.textContent).toContain("failed");
+    expect(row.textContent).not.toContain("yes");
+    expect(row.textContent).not.toContain("never");
   });
 });
 
-describe("the sidebar badge agrees with the row", () => {
-  it("shows sandbox ? and says to run the test when the profile is not verified", () => {
-    renderSidebar("unverified");
+describe("all three surfaces agree about one profile", () => {
+  it.each(CASES)(
+    "the chip, the rail and the card tell the same $state story",
+    (c) => {
+      const { glyph, word, badgeLabel } = VERIFICATION_PRESENTATION[c.state];
 
-    // One badge per rendered rail; the drawer copy mounts the same panel.
-    const badges = screen.getAllByText("sandbox ?");
-    expect(badges.length).toBeGreaterThan(0);
-    expect(screen.queryByText("sandbox ✓")).toBeNull();
+      const chip = renderChip(c.summary);
+      expect(chip.textContent).toContain(glyph);
+      expect(chip.getAttribute("aria-label")).toContain(word);
 
-    // The tooltip names the profile and the fix, and the fix is a place that
-    // exists in this phase — not the header "+" that arrives in Phase 4.
-    const link = badges[0]!.closest("a");
-    expect(link?.getAttribute("title")).toBe(
-      'Authenticating as "Marketplace", never verified. Run Test credentials in Settings.',
-    );
-  });
+      const badges = renderSidebar(c.summary);
+      expect(badges[0]!.textContent).toBe(badgeLabel);
+      // The badge's glyph IS the chip's glyph — same character, same table.
+      if (glyph) expect(badgeLabel).toContain(glyph);
+      expect(badges[0]!.closest("a")!.getAttribute("title")).toContain(word);
 
-  it("shows sandbox ✓ only when the active profile really is verified", () => {
-    renderSidebar("verified");
+      const row = renderRow(c.summary);
+      expect(row.textContent).toContain(c.rowText);
+    },
+  );
+});
 
-    expect(screen.getAllByText("sandbox ✓").length).toBeGreaterThan(0);
-    expect(screen.queryByText("sandbox ?")).toBeNull();
+describe("every truncating identity value can still be read", () => {
+  it("carries a title on the masked id, the app id, the account email and the note", () => {
+    // The first three are `truncate` and the menu row is 320px: a 52-character
+    // sandbox account email was cut in the menu AND in the Settings card, so
+    // the value could not be read anywhere in the product. The note is capped
+    // at two lines for the same reason plus one more — uncapped it made one
+    // menu row twice the height of its neighbour.
+    const summary = profile({
+      accountEmail: "sb-47ktz1099263847@business.example.com",
+      notes: "Subscriptions only. ".repeat(10).trim(),
+      lastTestedAt: TESTED_AT,
+      lastTestOk: true,
+    });
+    const row = renderRow(summary);
+
+    expect(
+      row.querySelector(`[title="${summary.maskedClientId}"]`),
+    ).not.toBeNull();
+    expect(row.querySelector(`[title="${summary.appId}"]`)).not.toBeNull();
+    expect(
+      row.querySelector(`[title="${summary.accountEmail}"]`),
+    ).not.toBeNull();
+    const note = row.querySelector(`[title="${summary.notes}"]`);
+    expect(note).not.toBeNull();
+    // Capped, not merely titled: without the clamp the title is decoration on
+    // a value that was already fully visible, and the row height is the bug.
+    expect(note!.className).toContain("line-clamp-2");
   });
 });

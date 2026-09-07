@@ -1,67 +1,92 @@
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { createOrder } from "./support/api";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
-import type { Page } from "@playwright/test";
+import { appPageRoutes } from "./support/routes";
 
 /**
  * The automated accessibility audit (#73 §2.8): axe over every surface Studio
  * ships, failing on serious/critical violations.
  *
- * The routes are DERIVED from the navigation, not listed here — the dashboard
- * rail and the docs nav are the same lists the app renders, so a page added
- * to either is audited without touching this spec. The three that no nav
- * links to (the landing page, the setup wizard, the buyer approval
- * interstitial) are named explicitly, and the two detail routes are reached
- * the way a user reaches them: by following a row.
+ * The routes come from the FILESYSTEM — the same walk over app/ that
+ * scripts/check-docs.mjs audits internal links against, reached through
+ * ./support/routes.ts because that module is ESM with an `import.meta` CLI
+ * guard and Playwright compiles a spec's imports to CJS, which makes a
+ * direct import a SyntaxError (the helper says so at more length; do not
+ * "simplify" it back) — and not from the rendered navigation. They used to come from `nav a`, which sounds derived and is
+ * not: a page nothing in the nav links to was silently absent from a suite
+ * reporting an axe pass over "every route". /dashboard/settings hangs off the
+ * sidebar FOOTER, so the busiest page in Studio had never been audited once,
+ * and a critical unlabelled input sat there behind that pass. A page added
+ * under app/ is now audited whether or not anything links to it.
  *
  * Interactive state gets its own audits. axe sees only what is on screen, so
  * a dialog that is closed is a dialog that was not audited — the webhook
  * payload drawer, the keyboard-shortcut overlay and the ⌘K palette are each
- * opened and audited in place.
+ * opened and audited in place. The Settings page is the same problem in a
+ * route: it mounts one of four tabs, so the bare route audits a quarter of it
+ * and the other three tabs get a loop of their own.
  */
 
-/** Every dashboard route, from the rail itself. */
-async function dashboardRoutes(page: Page): Promise<string[]> {
-  await page.goto("/dashboard");
-  const hrefs = await page
-    .locator("nav a")
-    .evaluateAll((links) =>
-      links
-        .map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? "")
-        .filter((href) => href.startsWith("/dashboard")),
-    );
-  const unique = [...new Set(hrefs)];
-  expect(unique.length).toBeGreaterThan(5);
-  return unique;
-}
+/** Every static page route in app/, whether or not a nav links to it. */
+const PAGE_ROUTES: string[] = appPageRoutes();
 
-/** Every docs page, from the docs nav itself. */
-async function docsRoutes(page: Page): Promise<string[]> {
-  await page.goto("/docs");
-  const hrefs = await page
-    .locator("nav a")
-    .evaluateAll((links) =>
-      links
-        .map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? "")
-        .filter((href) => href === "/docs" || href.startsWith("/docs/")),
-    );
-  const unique = [...new Set(hrefs)];
-  expect(unique.length).toBeGreaterThan(5);
-  return unique;
-}
+/**
+ * The routes the generic loop cannot simply open, and where each is audited
+ * instead. Keyed by route so an exemption for a page that no longer exists is
+ * caught rather than carried.
+ */
+const AUDITED_ELSEWHERE: Record<string, string> = {
+  // A buyer arrives from PayPal's approve link, which needs an order to
+  // exist: audited below, against one this spec creates.
+  "/approve": "audited below, on an order this spec creates",
+  // Both throw on purpose, and both 404 on every server but the one that
+  // sets STUDIO_E2E (lib/e2e-only.ts) — which is not this project's. The
+  // boundaries they render are audited where they actually render, in
+  // e2e/error-boundary.spec.ts.
+  "/studio-throw": "audited in e2e/error-boundary.spec.ts",
+  "/dashboard/studio-throw": "audited in e2e/error-boundary.spec.ts",
+};
 
 test.describe("Accessibility", () => {
-  test("the landing page and the setup wizard have no serious violations", async ({
-    page,
-  }) => {
-    for (const route of ["/", "/setup"]) {
+  test("the audited route list is the app's own, not a rendered menu", () => {
+    // The guard on the derivation itself, because the failure mode was not a
+    // wrong assertion but a plausible list: `nav a` returned sixteen
+    // dashboard routes and eighteen docs pages, and the page it left out was
+    // the one carrying an unlabelled input.
+    expect(PAGE_ROUTES).toContain("/");
+    expect(PAGE_ROUTES).toContain("/setup");
+    expect(PAGE_ROUTES).toContain("/dashboard/settings");
+    // The app has more pages than any one menu lists.
+    expect(PAGE_ROUTES.length).toBeGreaterThan(30);
+    // An exemption for a page that no longer exists is a route quietly
+    // dropped from the audit.
+    for (const route of Object.keys(AUDITED_ELSEWHERE)) {
+      expect(PAGE_ROUTES, `${route} is exempted but is not a route`).toContain(
+        route,
+      );
+    }
+  });
+
+  test("every page route has no serious violations", async ({ page }) => {
+    // One test walking every route in the app, each with a settle and a full
+    // axe pass. It fitted the default budget while the list came from the
+    // rendered nav; deriving it from the filesystem added the pages no menu
+    // links, and under a full parallel suite the run measured 30-32s against
+    // a 30s timeout — failing on three retries while passing in isolation,
+    // which reads as a real violation and is not one. Playwright triples the
+    // budget for a slow test; the alternative, splitting the loop into a
+    // test per route, would multiply the fixture cost by forty.
+    test.slow();
+    for (const route of PAGE_ROUTES) {
+      if (AUDITED_ELSEWHERE[route]) continue;
       await page.goto(route);
-      // Both pages carry the structure every other route has: one <main>
-      // and one <h1>. The setup wizard used to have neither, which axe
-      // reported as moderate (landmark-one-main, page-has-heading-one,
-      // region) — asserted here, not merely printed, so it cannot regress
-      // silently (#134). The landing page's own heading is level 1 too.
+      // Audit the settled page: a route audited mid-stream is an audit of a
+      // skeleton (#99). Every page carries one <main> and one <h1> — the
+      // setup wizard used to have neither, which axe reported as moderate
+      // (landmark-one-main, page-has-heading-one, region), so the structure
+      // is asserted here and not merely printed (#134).
       await expect(page.locator("main")).toBeVisible();
       await expect(
         page.getByRole("heading", { level: 1 }).first(),
@@ -78,13 +103,21 @@ test.describe("Accessibility", () => {
     }
   });
 
-  test("every dashboard route has no serious violations", async ({ page }) => {
-    for (const route of await dashboardRoutes(page)) {
-      await page.goto(route);
-      // Audit the settled page: a route audited mid-stream is an audit of a
-      // skeleton (#99).
+  test("every Settings tab has no serious violations", async ({ page }) => {
+    // The loop above audits `/dashboard/settings`, which renders the default
+    // tab and nothing else — three quarters of this page's controls, the
+    // chaos form and the cassette radio group included, are only in the
+    // document with their own `?tab=` on the URL.
+    for (const { id, label } of SETTINGS_TABS) {
+      await page.goto(settingsUrl(id));
       await expect(page.locator("main")).toBeVisible();
-      await expectNoSeriousA11yViolations(page, route);
+      // The tab this URL asked for really is the one showing: four audits of
+      // a page that fell back to the default would report "no violations"
+      // four times over the same panel.
+      await expect(
+        page.getByRole("tab", { name: label, selected: true }),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(page, settingsUrl(id));
     }
   });
 
@@ -111,20 +144,12 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(page, page.url());
   });
 
-  test("every docs page has no serious violations", async ({ page }) => {
-    for (const route of await docsRoutes(page)) {
-      await page.goto(route);
-      await expect(page.locator("h1").first()).toBeVisible();
-      await expectNoSeriousA11yViolations(page, route);
-    }
-  });
-
   test("the buyer approval interstitial has no serious violations", async ({
     page,
     request,
   }) => {
-    // The one route with no navigation to it: a buyer arrives from PayPal's
-    // approve link, which needs an order to exist.
+    // A buyer arrives from PayPal's approve link, which needs an order to
+    // exist — the reason this route is exempt from the loop above.
     const order = await createOrder(request, { amount: "55.00" });
     await page.goto(`/approve?token=${order.id}`);
 
@@ -181,5 +206,43 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("ControlOrMeta+k");
     await expect(palette).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the ⌘K command palette");
+  });
+
+  test("the sandbox switcher and its add-a-sandbox sheet have no serious violations", async ({
+    page,
+  }) => {
+    // Two more states axe cannot see from a route on its own (#274): the
+    // header's profile menu and the sheet the "+" opens.
+    //
+    // How many profiles this server has is NOT fixed — its data dir is wiped
+    // on boot with no profile seeded, so a developer whose `.env.local` still
+    // holds the old credential pair gets it adopted as one on the first boot
+    // and CI gets none. The menu is therefore addressed by its trigger rather
+    // than by a label naming an app, and nothing here counts rows: what is
+    // audited is the menu, whatever it happens to list.
+    await page.goto("/dashboard");
+    // The settled page, heading included: /dashboard streams its content, so
+    // an audit that only waited for <main> can still be an audit of the
+    // skeleton — and it reports the skeleton's missing <h1> against a page
+    // that has one (#99).
+    await expect(page.locator("main")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    const face = page.locator(
+      '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
+    );
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    // Retried: a click before hydration is swallowed, as elsewhere in this
+    // suite.
+    await expect(async () => {
+      await face.click();
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    await expectNoSeriousA11yViolations(page, "the sandbox switcher menu");
+
+    await menu.getByRole("menuitem", { name: "Add sandbox" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    await expect(sheet).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "the add-a-sandbox sheet");
   });
 });

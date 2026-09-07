@@ -10,7 +10,9 @@ import { chaosEnabled, chaosSummary, type ChaosSettings } from "@/lib/chaos";
  * outlives the tab that set it — a 30% error rate configured on Monday is
  * still there on Tuesday, turning every capture into a mystery. So while it
  * is on, every dashboard page says so, in amber, next to the other status
- * chips, and links straight to the switch that turns it off.
+ * chips, and links straight to the switch that turns it off — the Testing tab
+ * that holds it, plus the `#chaos` anchor so the section is scrolled to
+ * rather than merely on screen somewhere.
  *
  * Server-rendered from the settings the layout already read (#94): no mount
  * fetch, no pop-in, and nothing to keep in sync — the chip cannot disagree
@@ -21,7 +23,7 @@ export function ChaosChip({ chaos }: { chaos: ChaosSettings }) {
 
   return (
     <Link
-      href="/dashboard/settings#chaos"
+      href="/dashboard/settings?tab=testing#chaos"
       data-testid="chaos-chip"
       title={`Chaos is on: ${chaosSummary(chaos)}. Click to change it in Settings.`}
       className="flex h-11 items-center gap-1.5 rounded-md border border-amber-900/50 bg-amber-950/30 px-2.5 text-xs font-medium text-amber-300 transition-colors hover:border-amber-700 hover:bg-amber-950/60 md:h-auto md:py-1.5"

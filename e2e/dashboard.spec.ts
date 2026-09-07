@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { settingsUrl } from "./support/settings";
 import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 
@@ -272,6 +273,10 @@ test.describe("Dashboard shell & offline mode", () => {
       ["/dashboard/connect", "Connect"],
       ["/dashboard/catalog", "Catalog"],
       ["/dashboard/accounts", "Accounts"],
+      // Settings stays on the BARE url: it is the one navigation left that
+      // proves `/dashboard/settings` with no `?tab=` still renders — one h1,
+      // one title, the default tab's sections. Which tab that is, and what a
+      // stale `?tab=` does, is e2e/settings-tabs.spec.ts.
       ["/dashboard/settings", "Settings"],
       ["/dashboard", "Overview"],
       ["/dashboard/requests", "API Requests"],
@@ -583,7 +588,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // same `sync_days` the next sync will use. The old Overview read
     // "Captured payments, all time" over a table every sync replaces.
     async function setSyncWindow(days: string) {
-      await page.goto("/dashboard/settings");
+      await page.goto(settingsUrl("webhooks"));
       const input = page.getByRole("spinbutton").first();
       await input.fill(days);
       await page.getByRole("button", { name: "Save", exact: true }).click();

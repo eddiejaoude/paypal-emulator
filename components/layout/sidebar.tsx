@@ -13,6 +13,10 @@ import {
   type NavKey,
 } from "@/components/layout/nav-items";
 import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
+import {
+  VERIFICATION_PRESENTATION,
+  type ProfileVerification,
+} from "@/components/dashboard/credential-profile-identity";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
   IconAccounts,
@@ -131,36 +135,34 @@ function NavRow({
 // ─── Component ───────────────────────────────────────────────────────────────
 
 /**
- * What the rail's credential badge reports.
+ * What the rail's credential badge reports: exactly the four states
+ * `profileVerification()` yields, and nothing of its own.
  *
- * "unverified" is its own state on purpose: a profile imported from the old
- * `.env.local` pair is stored but has never had its credentials exchanged for
- * a token by Studio, and a green tick there would claim a check that never
- * ran.
+ * It used to be a three-state enum of its own making — `verified | unverified
+ * | none` — fed from `activeProfile?.lastTestOk`. That has no room for
+ * `failed`, so an active profile PayPal had REFUSED at a recorded timestamp
+ * badged `sandbox ?` in amber and told the developer, in the tooltip, to go
+ * and run the Test credentials that had already run and failed. The header
+ * chip two hundred pixels away said ✗ in red at the same instant. The label,
+ * the colour and the word now all come from VERIFICATION_PRESENTATION, so
+ * there is no local copy left to drift.
  */
-export type CredentialState = "none" | "unverified" | "verified";
-
-const CREDENTIAL_BADGE: Record<CredentialState, string> = {
-  verified: "sandbox ✓",
-  unverified: "sandbox ?",
-  none: "no sandbox",
-};
-
-/** No sandbox at all is a fully supported state, so it is neutral, not red. */
-const CREDENTIAL_BADGE_CLASS: Record<CredentialState, string> = {
-  verified: "border-green-900 bg-green-950 text-green-400",
-  unverified: "border-amber-900 bg-amber-950 text-amber-400",
-  none: "border-zinc-700 bg-zinc-800 text-zinc-400",
-};
+export type CredentialState = ProfileVerification | "none";
 
 function credentialTitle(state: CredentialState, label: string | null): string {
   if (state === "none") {
     return `No sandbox stored. Studio runs offline against the built-in emulator; add a sandbox ${ADD_SANDBOX_HINT}.`;
   }
   const named = label ? `"${label}"` : "the active sandbox";
-  return state === "verified"
-    ? `Authenticating as ${named}, verified against PayPal's sandbox`
-    : `Authenticating as ${named}, never verified. Run Test credentials in Settings.`;
+  // What to DO about it, per state. The state itself is described by the
+  // shared word, so the rail cannot call a refusal "never verified" again.
+  const remedy =
+    state === "verified"
+      ? ""
+      : state === "failed"
+        ? " That app cannot serve a single call until you paste its current secret in Settings."
+        : " Run Test credentials in Settings.";
+  return `Authenticating as ${named}, ${VERIFICATION_PRESENTATION[state].word}.${remedy}`;
 }
 
 interface SidebarProps {
@@ -294,8 +296,11 @@ function SidebarPanel({
             question — can Studio authenticate as the sandbox it says it is —
             which is why "stored but never verified" is amber rather than
             green: an imported .env.local pair has never been exchanged for a
-            token by Studio. No sandbox at all is offline mode, a supported
-            state, so it stays neutral. */}
+            token by Studio, and why a refused pair is red rather than amber:
+            it was asked and it cannot serve a call. No sandbox at all is
+            offline mode, a supported state, so it stays neutral. Label and
+            colours come from the header chip's own table so the two cannot
+            say different things about the same profile. */}
         <Link
           href="/dashboard/settings"
           title={credentialTitle(credentialState, activeProfileLabel)}
@@ -306,9 +311,9 @@ function SidebarPanel({
           <IconSettings />
           Settings
           <span
-            className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${CREDENTIAL_BADGE_CLASS[credentialState]}`}
+            className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${VERIFICATION_PRESENTATION[credentialState].badgeClass}`}
           >
-            {CREDENTIAL_BADGE[credentialState]}
+            {VERIFICATION_PRESENTATION[credentialState].badgeLabel}
           </span>
         </Link>
       </div>

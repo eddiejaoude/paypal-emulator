@@ -1,16 +1,33 @@
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
-import type { Locator } from "@playwright/test";
+import {
+  existsSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import type { APIRequestContext, Locator } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { settingsUrl } from "./support/settings";
 
 /**
- * The Settings sandbox-profile card (#274) — adding, switching and forgetting
- * the credentials Studio authenticates with, plus the upgrade notice that
- * tells a developer their `.env.local` pair has moved.
+ * The sandbox-profile surfaces (#274) — the Settings card and the header
+ * switcher: adding, switching and forgetting the credentials Studio
+ * authenticates with, plus the upgrade notice that tells a developer their
+ * `.env.local` pair has moved.
+ *
+ * The card is on Settings' Sandbox tab, so every navigation here names it —
+ * the server-rendered-HTML case included, because the secret it looks for
+ * could only travel in a payload the page actually renders.
  *
  * Rides the sandbox project because saving a profile runs a REAL sandbox token
  * exchange before it persists anything, and this is the one server with a
  * PayPal that can answer it. On the offline server the same form would dial
- * api-m.sandbox.paypal.com, which is not something a test suite may do.
+ * api-m.sandbox.paypal.com, which is not something a test suite may do. It is
+ * also the only server in the suite with a profile to switch BETWEEN once a
+ * second one is added, which is why the header switcher's populated states
+ * are proven here rather than on the surfaces server the axe project uses.
  *
  * The secret case is the one that matters most: the profile list crosses to
  * the browser, and the secret must not cross with it. Asserted against the
@@ -24,13 +41,17 @@ import { test, expect } from "./support/coverage-fixture";
  * by webhook and have no list API — cannot be synced back.
  *
  * Each test leaves the server as it found it: one profile, "E2E sandbox",
- * active, with its database file. The sync spec on this same server asserts
- * against that state.
+ * active, UNTESTED, with its database file. The sync spec on this same server
+ * asserts against that state, and the refused-profile test below is the one
+ * that has to put a state file back by hand: `recordCredentialTest` only ever
+ * writes a verdict forward, so a recorded refusal cannot be un-recorded
+ * through the UI.
  *
  * @action saveCredentialProfile
  * @action switchCredentialProfile
  * @action removeCredentialProfile
  * @action dismissLegacyImport
+ * @action testCredentials
  */
 
 /** This server's data dir — the state file and one SQLite file per profile. */
@@ -45,6 +66,9 @@ const SEEDED_LABEL = "E2E sandbox";
 const ADDED_LABEL = "Second sandbox app";
 const ADDED_CLIENT_ID = `AeSecondApp${"0".repeat(65)}4242`;
 const ADDED_SECRET = `ESecondSecretMustNotRender${"0".repeat(50)}9999`;
+const HEADER_LABEL = "Header sandbox app";
+const HEADER_CLIENT_ID = `AeHeaderApp${"0".repeat(65)}7777`;
+const HEADER_SECRET = `EHeaderSecretMustNotRender${"0".repeat(50)}8888`;
 
 /**
  * The id the FIRST profile added under that label gets: the label, slugged.
@@ -54,6 +78,27 @@ const ADDED_SECRET = `ESecondSecretMustNotRender${"0".repeat(50)}9999`;
  * account's subscribers to another (see lib/credential-profiles).
  */
 const ADDED_ID = "second-sandbox-app";
+
+/**
+ * A profile the browser can be shown and the server can then be made to
+ * forget: the "on screen but not on disk" state a delete in another tab
+ * leaves behind, and the only state a refused SWITCH is reachable from
+ * without a PayPal call. Its `lastTestedAt` + `lastTestOk: false` also make
+ * it the refused-by-PayPal row, so the menu's red treatment is on screen for
+ * the axe audit at the same time.
+ */
+const GHOST_PROFILE = {
+  id: "ghost",
+  label: "Ghost sandbox",
+  clientId: `AeGhostApp${"0".repeat(66)}3333`,
+  secret: `EGhostSecretMustNotRender${"0".repeat(51)}4444`,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  appId: "APP-FAKEGHOST8834",
+  lastTestedAt: "2026-04-02T09:10:11.000Z",
+  lastTestOk: false,
+  notes: "Deleted from another tab while the menu was open",
+  accountEmail: "sb-ghost@business.example.com",
+};
 
 interface StoredProfile {
   id: string;
@@ -67,6 +112,20 @@ function storedProfiles(): StoredProfile[] {
   };
   const raw = state.config.credential_profiles;
   return raw ? (JSON.parse(raw) as StoredProfile[]) : [];
+}
+
+/**
+ * Put a profile list back on disk, leaving the rest of the state alone. By
+ * hand because no action can produce the state the refusal test needs — a row
+ * the open menu still shows for a profile the server can no longer find — and
+ * `readState` is mtime-cached, so the very next request sees the change.
+ */
+function writeStoredProfiles(profiles: readonly unknown[]): void {
+  const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as {
+    config: Record<string, string>;
+  };
+  state.config.credential_profiles = JSON.stringify(profiles);
+  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }
 
 /** Where a profile's rows live. One file per profile since #274 phase 3. */
@@ -113,13 +172,40 @@ async function deleteProfile(
     .click();
 }
 
+/**
+ * The persisted offline/sandbox choice. Read from disk rather than inferred
+ * from the UI: the claim is that adding a sandbox from the header does not
+ * touch it, and only the file can settle that.
+ */
+function storedDataSource(): unknown {
+  return (
+    JSON.parse(readFileSync(STATE_FILE, "utf8")) as { dataSource: unknown }
+  ).dataSource;
+}
+
+/**
+ * Point this project's fake PayPal at one answer for the next exchange. The
+ * refused state is only reachable through a REAL refusal — `lastTestOk: false`
+ * is written by `recordCredentialTest`, and nothing else writes it — so the
+ * only honest way to test it is to make PayPal say no.
+ */
+async function fakeMode(
+  request: APIRequestContext,
+  mode: "SUCCESS" | "BAD_CREDENTIALS",
+): Promise<void> {
+  const res = await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+    data: { mode },
+  });
+  expect(res.ok()).toBe(true);
+}
+
 test.describe.configure({ mode: "serial" });
 
 test.describe("Sandbox profiles", () => {
   test("the imported-credentials notice can be dismissed for good", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
 
     // Studio stopped reading PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET in this
     // release, so the notice exists to ask for the DELETION of those two
@@ -143,7 +229,7 @@ test.describe("Sandbox profiles", () => {
   test("a second sandbox is added, activated, and forgotten again", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
 
     // The seeded profile is the active one until told otherwise.
@@ -205,7 +291,7 @@ test.describe("Sandbox profiles", () => {
     page,
     request,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
 
     await profiles.getByRole("button", { name: "Add sandbox" }).click();
@@ -229,7 +315,7 @@ test.describe("Sandbox profiles", () => {
     // boundary, and a `secret` field added to it would ship the credential to
     // every open tab whether or not anything rendered it.
     const settingsHtml = await (
-      await request.get("/dashboard/settings")
+      await request.get(settingsUrl("sandbox"))
     ).text();
     expect(settingsHtml).not.toContain(ADDED_SECRET);
     expect(settingsHtml).not.toContain("test-secret");
@@ -273,7 +359,7 @@ test.describe("Sandbox profiles", () => {
   test("the delete confirmation defaults to keeping the data, and Cancel keeps everything", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
     const seeded = profiles.locator('[data-profile-id="e2e"]');
 
@@ -298,5 +384,276 @@ test.describe("Sandbox profiles", () => {
     await expect(seeded.getByText("active")).toBeVisible();
     expect(storedProfiles().map((p) => p.label)).toEqual([SEEDED_LABEL]);
     expect(existsSync(profileDbPath("e2e"))).toBe(true);
+  });
+
+  test("the header switcher shows each app's identity, adds one and switches between them", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+
+    const face = page.getByRole("button", { name: /^Sandbox:/ });
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    // Retried: a click before hydration is swallowed, as elsewhere in this
+    // suite.
+    const open = async () => {
+      await expect(async () => {
+        await face.click();
+        await expect(menu).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 15_000 });
+    };
+
+    // The seeded pair was stored without a test exchange, exactly as a
+    // `.env.local` import is, so the header must NOT present it as verified.
+    await expect(face).toHaveAccessibleName(
+      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+    );
+    await open();
+
+    const seeded = menu.locator('[data-profile-id="e2e"]');
+    await expect(seeded.getByRole("menuitemradio")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    // Label, masked client id, app_id and the verified verdict — the identity
+    // a developer needs before switching. maskClientId("test-client-id").
+    await expect(seeded).toContainText("test-c••••••••t-id");
+    await expect(seeded).toContainText("not reported");
+    await expect(seeded).toContainText("never");
+    await expectNoSeriousA11yViolations(
+      page,
+      "the sandbox switcher menu with a profile listed",
+    );
+
+    // The "+" opens the shared form in a sheet. It activates what it saves
+    // and nothing else: the offline/sandbox choice stays the developer's.
+    const dataSourceBefore = storedDataSource();
+    await menu.getByRole("menuitem", { name: "Add sandbox" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    const form = sheet.getByTestId("credential-profile-form");
+    await form.getByLabel("Name").fill(HEADER_LABEL);
+    await form.getByLabel("Client ID").fill(HEADER_CLIENT_ID);
+    await form.getByLabel("Secret").fill(HEADER_SECRET);
+    await form.getByRole("button", { name: "Add sandbox" }).click();
+
+    // PayPal accepted it, so the sheet closes and the header names the app
+    // Studio is now authenticated as — with the tick the exchange earned.
+    await expect(sheet).toHaveCount(0, { timeout: 30_000 });
+    await expect(face).toHaveAccessibleName(
+      `Sandbox: ${HEADER_LABEL}, verified with PayPal. Choose a sandbox.`,
+    );
+    expect(storedDataSource()).toBe(dataSourceBefore);
+
+    // Switching back happens through the same activate action the Settings
+    // card uses, and the whole shell follows: the sidebar badge is read from
+    // the active profile on the server.
+    await open();
+    // The row the save added carries the app_id the exchange reported.
+    await expect(
+      menu.locator("[data-profile-id]").filter({ hasText: HEADER_LABEL }),
+    ).toContainText("APP-FAKE80W287665Y");
+    await menu
+      .getByRole("menuitemradio", {
+        name: new RegExp(`^Use sandbox ${SEEDED_LABEL},`),
+      })
+      .click();
+    await expect(face).toHaveAccessibleName(
+      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+      { timeout: 15_000 },
+    );
+    await expect(page.locator("aside")).toContainText("sandbox ?");
+
+    // Leave the server as found. Delete is the confirm strip since phase 3,
+    // so this goes through the helper rather than one click — and it ticks
+    // the data box, because activating this profile opened its own
+    // `sandbox.<id>.db` and nothing later re-claims it.
+    await page.goto(settingsUrl("sandbox"));
+    const profiles = page.getByTestId("credential-profiles");
+    const headerDb = profileDbPath(storedIdFor(HEADER_LABEL));
+    await deleteProfile(profiles, HEADER_LABEL, { deleteData: true });
+    await expect(
+      profiles.locator("[data-profile-id]").filter({ hasText: HEADER_LABEL }),
+    ).toHaveCount(0, { timeout: 15_000 });
+    expect(storedProfiles().map((p) => p.label)).toEqual([SEEDED_LABEL]);
+    expect(existsSync(headerDb)).toBe(false);
+  });
+
+  test("a refused profile says the same thing in the chip, the rail and the Settings card", async ({
+    page,
+    request,
+  }) => {
+    // The three surfaces used to disagree about exactly this profile: the
+    // header chip read ✗ in red while the rail read `sandbox ?` in amber,
+    // under a tooltip telling the developer to run the Test credentials that
+    // had just failed. The rail derived its badge from `lastTestOk` alone and
+    // had no `failed` state to land in. One recorded refusal, three surfaces,
+    // one answer.
+    const savedState = readFileSync(STATE_FILE, "utf8");
+    try {
+      await fakeMode(request, "BAD_CREDENTIALS");
+      await page.goto(settingsUrl("sandbox"));
+      await page.getByRole("button", { name: "Test credentials" }).click();
+
+      // The explainer's `invalid_client` entry, which only renders once the
+      // exchange has come back refused — so the recorded write has happened
+      // by the time the reload asks the three surfaces what they think.
+      await expect(
+        page.getByText(
+          "The OAuth token exchange rejected the client credentials.",
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      await page.reload();
+
+      const row = page
+        .getByTestId("credential-profiles")
+        .locator('[data-profile-id="e2e"]');
+      await expect(row).toContainText("failed,");
+      await expect(row).not.toContainText("never");
+
+      const rail = page.locator("aside");
+      await expect(rail).toContainText("sandbox ✗");
+      await expect(rail).not.toContainText("sandbox ?");
+      await expect(
+        rail.getByRole("link", { name: /^Settings/ }),
+      ).toHaveAttribute("title", /refused by PayPal/);
+      await expect(
+        rail.getByRole("link", { name: /^Settings/ }),
+      ).not.toHaveAttribute("title", /never verified/);
+
+      const face = page.getByRole("button", { name: /^Sandbox:/ });
+      await expect(face).toHaveAccessibleName(
+        `Sandbox: ${SEEDED_LABEL}, refused by PayPal. Choose a sandbox.`,
+      );
+      await expect(face).toContainText("✗");
+    } finally {
+      // Back to the untested pair the rest of this file and the sync spec on
+      // this server expect. `recordCredentialTest` only ever writes forward,
+      // so the timestamp it stamped can only be taken off from the file.
+      writeFileSync(STATE_FILE, savedState);
+      await fakeMode(request, "SUCCESS");
+    }
+
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("button", { name: /^Sandbox:/ }),
+    ).toHaveAccessibleName(
+      `Sandbox: ${SEEDED_LABEL}, not verified yet. Choose a sandbox.`,
+    );
+    await expect(page.locator("aside")).toContainText("sandbox ?");
+  });
+
+  test("a refused switch names its app, stays on screen and keeps the menu valid for axe", async ({
+    page,
+  }) => {
+    // The refusal is the only state of this panel that renders a
+    // `role="alert"`, and a `role="menu"` may own nothing but menu items — an
+    // alert rendered inside the chosen row was a critical
+    // `aria-required-children` on the menu, the very violation the identity
+    // `dl` is kept outside the menu for. The audit of the merely-open menu
+    // (above, and in e2e/a11y.spec.ts) cannot see it, so it is reached here.
+    //
+    // Reached the way a developer reaches it: a row the browser can still see
+    // for a profile the server can no longer find, which is what a delete in
+    // another tab leaves behind. Written straight into the state file both
+    // times — the form would spend a real token exchange on a profile this
+    // test immediately takes away, and no action produces "on screen but not
+    // on disk" at all.
+    const savedState = readFileSync(STATE_FILE, "utf8");
+    try {
+      writeStoredProfiles([...storedProfiles(), GHOST_PROFILE]);
+      await page.goto("/dashboard");
+      // The settled page, heading included: /dashboard streams its content, so
+      // an audit that only waited for the menu still reports the skeleton's
+      // missing <h1> against a page that has one (e2e/a11y.spec.ts, #99).
+      await expect(page.locator("main")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+      const face = page.getByRole("button", { name: /^Sandbox:/ });
+      const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+      await expect(async () => {
+        await face.click();
+        await expect(menu).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 15_000 });
+      const ghostRow = menu.locator('[data-profile-id="ghost"]');
+      await expect(ghostRow).toBeVisible();
+
+      // Gone from disk, still on screen.
+      writeStoredProfiles(storedProfiles().filter((p) => p.id !== "ghost"));
+      await ghostRow.getByRole("menuitemradio").click();
+
+      // Named after the app it refused, and pinned above the scrolling list
+      // where a long list cannot carry it away. Not inside the row: at the
+      // foot of the panel it was 260px from the choice that raised it, and
+      // inside the row it was a forbidden child of the menu.
+      const refusal = page
+        .getByTestId("sandbox-menu")
+        .getByRole("alert")
+        .filter({ hasText: "No credential profile named" });
+      await expect(refusal).toHaveText(
+        `${GHOST_PROFILE.label}: No credential profile named "ghost".`,
+        { timeout: 15_000 },
+      );
+      await expect(menu.getByRole("alert")).toHaveCount(0);
+      await expect(refusal).toBeInViewport();
+      await expectNoSeriousA11yViolations(
+        page,
+        "the sandbox switcher menu showing a refusal",
+      );
+    } finally {
+      writeFileSync(STATE_FILE, savedState);
+      // Nothing should have opened it — the switch never got past the lookup
+      // — but a file named after a profile that no longer exists would be
+      // handed to the next profile slugged "ghost".
+      for (const suffix of ["", "-wal", "-shm"]) {
+        rmSync(`${profileDbPath("ghost")}${suffix}`, { force: true });
+      }
+    }
+  });
+
+  test("the switcher is operable from the keyboard alone", async ({ page }) => {
+    await page.goto("/dashboard");
+
+    const face = page.getByRole("button", { name: /^Sandbox:/ });
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+
+    // ArrowDown opens the menu ON the first row: an open menu that left focus
+    // on the trigger would have nothing for the arrows to move.
+    await expect(async () => {
+      await face.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    await expect(
+      menu.locator('[data-profile-id="e2e"]').getByRole("menuitemradio"),
+    ).toBeFocused();
+
+    // Down again wraps onto the "+", the last item; Escape closes and hands
+    // focus back to the control that opened it.
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      menu.getByRole("menuitem", { name: "Add sandbox" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(face).toBeFocused();
+
+    // And the sheet: opened from the keyboard, focus inside it, Escape out and
+    // back onto the face. The menu row that opened it is gone by then, so a
+    // sheet that simply re-focused "whatever was focused before" left a
+    // keyboard user on <body>, at the top of the document.
+    await page.keyboard.press("ArrowUp");
+    await expect(
+      menu.getByRole("menuitem", { name: "Add sandbox" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Add a sandbox" });
+    await expect(sheet).toBeVisible();
+    await expect(
+      sheet.getByRole("button", { name: "Close add sandbox" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(face).toBeFocused();
+    // Nothing was added by looking at the form.
+    expect(storedProfiles().map((p) => p.label)).toEqual([SEEDED_LABEL]);
   });
 });

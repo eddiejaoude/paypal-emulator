@@ -36,7 +36,10 @@ export default function DashboardError({
           <Button size="lg" onClick={() => reset()} className="rounded-md">
             Try again
           </Button>
-          <p className="text-xs text-zinc-500">
+          {/* zinc-400, not zinc-500: 3.67:1 at 12px is a serious axe
+              finding, and secondary text is zinc-400 everywhere else in
+              Studio (AA-asserted in e2e/dashboard.spec.ts). */}
+          <p className="text-xs text-zinc-400">
             Still failing? Stop Studio, delete{" "}
             <code className="font-mono">.studio/</code>, and restart.
           </p>

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
+import { settingsUrl } from "./support/settings";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
 
@@ -15,6 +16,9 @@ import { at } from "@/tests/support/at";
  * That server's STUDIO_FORWARD_URL also points at a port nothing binds, which
  * is the only honest way to reach the "unreachable" verdict of the header's
  * forward-target check.
+ *
+ * The two Settings sections it drives sit on different tabs: the sync window
+ * on "Webhooks & sync", the reset on "Maintenance".
  *
  * @action resetAllData
  * @action updateSyncDays
@@ -75,7 +79,7 @@ test.describe("Sync window", () => {
   test("saving the window persists it and the chip reflects it", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("webhooks"));
 
     const days = page.locator('input[type="number"][max="31"]');
     await days.fill("13");
@@ -99,7 +103,7 @@ test.describe("Sync window", () => {
   test("a window wider than PayPal allows is clamped, in the input too", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("webhooks"));
     const days = page.locator('input[type="number"][max="31"]');
     // 45 days is a 400 from Transaction Search. Saving it silently while the
     // input kept showing 45 is the bug this clamp exists for.
@@ -123,7 +127,7 @@ test.describe("Reset all data", () => {
     await page.goto("/dashboard/webhooks");
     await expect(page.getByText(id).first()).toBeVisible();
 
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Reset all data" }).click();
     // The confirm names the environment whose file is about to be deleted.
     await expect(
@@ -171,7 +175,7 @@ test.describe("Reset all data", () => {
     const unattributed = `${DATA_DIR}/sandbox.ghost-profile.db`;
     writeFileSync(unattributed, "rows of a profile Studio cannot place");
 
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Reset all data" }).click();
 
     const confirm = page

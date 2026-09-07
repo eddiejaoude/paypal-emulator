@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { KeyboardEvent } from "react";
 import Link from "next/link";
 import { CopyButton } from "@/components/ui/copy-button";
 import { SnippetCard } from "@/components/ui/snippet-card";
 import { Button } from "@/components/ui/button";
+import { onTabKeyDown } from "@/components/ui/tab-keys";
 import {
   envOffline,
   fetchClient,
@@ -70,34 +70,8 @@ const stepPanelId = (id: number) => `connect-step-panel-${id}`;
 const flavourTabId = (value: Lang) => `connect-flavour-tab-${value}`;
 const flavourPanelId = (value: Lang) => `connect-flavour-panel-${value}`;
 
-/**
- * ←/→ move between the tabs of whichever tablist the event came from, in the
- * ARIA "selection follows focus" style: focus the neighbour and click it, so
- * each group keeps its own single `onClick` as the one place selection
- * changes. Both groups here are horizontal, so up/down are left alone.
- */
-function onTabKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-  const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-  if (delta === 0) return;
-  e.preventDefault();
-  const tabs = Array.from(
-    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-  );
-  // Anchor on the tab the key came from, not on the selected one: they are
-  // the same during normal roving-focus use, and this still does the right
-  // thing if focus was moved some other way.
-  const target = tabs.indexOf(e.target as HTMLButtonElement);
-  const from =
-    target >= 0
-      ? target
-      : tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
-  const next = tabs[(from + delta + tabs.length) % tabs.length];
-  // A tablist with no tabs at all has no neighbour to move to — the modulo
-  // above is NaN there, which used to reach `.focus()` on undefined.
-  if (!next) return;
-  next.focus();
-  next.click();
-}
+// The tablist keyboard layer lives in components/ui/tab-keys.ts — the
+// Settings page is the third tablist to need it (#274).
 
 export function ConnectWizard({
   mode,

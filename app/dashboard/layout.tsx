@@ -7,6 +7,7 @@ import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { PreservedStateNotice } from "@/components/layout/preserved-state-notice";
 import { ToastProvider } from "@/components/ui/toast";
+import { profileVerification } from "@/components/dashboard/credential-profile-identity";
 import { isOffline } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
@@ -41,7 +42,7 @@ const STRIP_LANDMARK = "Data source";
  *
  * States:
  *   offline      — sample data, with a stored sandbox to switch to
- *   no-profiles  — sample data and nowhere else to go: nudge at Settings
+ *   no-profiles  — sample data and nowhere else to go: nudge at the header "+"
  *   never-synced — a sandbox is selected, prompt to click Sync in the header
  *   synced       — real data loaded, nothing shown
  *
@@ -100,7 +101,18 @@ function DataSourceAlert({ state }: { state: DataSourceState }) {
             Connect
           </Link>
           {state === "no-profiles" ? (
-            <>. Add a sandbox {ADD_SANDBOX_HINT}.</>
+            /* The docs set this glyph bold, and the sentence is useless
+               unless the eye finds the character it names. The house
+               treatment for naming a control is the mono span three lines
+               below on "Sync real data", so the glyph wears it here too
+               rather than sitting as a bare "+" in running prose. Split out
+               of ADD_SANDBOX_HINT rather than retyped: the words still have
+               exactly one definition (lib/setup-credentials.ts). */
+            <>
+              . Add a sandbox {ADD_SANDBOX_HINT.split("+")[0]}
+              <span className="font-mono text-violet-200">+</span>
+              {ADD_SANDBOX_HINT.split("+")[1]}.
+            </>
           ) : (
             <>
               . Your sandbox is stored, so open the sync menu (top-right) and
@@ -296,16 +308,20 @@ export default async function DashboardLayout({
   // What the rail's credential badge says. A fraction of two environment
   // variables used to answer this; with credentials in profiles the only
   // question worth a badge is whether the app Studio authenticates as has
-  // ever exchanged a token successfully. A profile imported from the old
-  // .env.local pair has not — and that is precisely the case a green tick
-  // would have hidden.
+  // ever exchanged a token successfully — and, just as importantly, whether
+  // it was asked and REFUSED.
+  //
+  // This line used to read `activeProfile?.lastTestOk ? "verified" :
+  // "unverified"`, which collapsed "never asked" into "asked and refused".
+  // A legacy .env.local import and a profile whose secret had been rotated at
+  // PayPal then wore the same amber `sandbox ?`, while the header chip two
+  // hundred pixels away already said ✗ in red. `profileVerification` is the
+  // one place that reads those two fields, so the rail and the chip now
+  // answer from the same sentence. No stored profile and no ACTIVE stored
+  // profile are the same badge, and `profileVerification(null)` is where that
+  // is decided, so there is no length check here either.
   const activeProfile = profiles.find((p) => p.active) ?? null;
-  const credentialState: CredentialState =
-    profiles.length === 0
-      ? "none"
-      : activeProfile?.lastTestOk
-        ? "verified"
-        : "unverified";
+  const credentialState: CredentialState = profileVerification(activeProfile);
 
   const neverSynced = syncStatus.meta.every((m) => !m.lastSynced);
 
@@ -370,6 +386,7 @@ export default async function DashboardLayout({
               initialSyncStatus={syncStatus}
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
+              profiles={profiles}
             />
             {/* Above the data-source strip, and on the dashboard as well as
                 the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,

@@ -149,4 +149,35 @@ test.describe("WebKit", () => {
       page.getByRole("heading", { level: 1, name: "Webhooks" }).first(),
     ).toBeVisible();
   });
+
+  test("the sandbox switcher opens, arrows and closes", async ({ page }) => {
+    // A hand-rolled menu is exactly the kind of control that works in one
+    // engine and not another: roving `tabIndex`, a `focus()` from an effect,
+    // and Escape on a window listener (#274). Read-only here: nothing is
+    // switched and nothing is saved.
+    //
+    // `End` rather than a count of ArrowDowns, because how many profiles this
+    // server holds is not fixed — its data dir is wiped with none seeded, so
+    // an old `.env.local` pair on the developer's machine is adopted as one
+    // and CI has none. The "+" is the last item either way.
+    await page.goto("/dashboard");
+
+    const face = page.locator(
+      '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
+    );
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    const add = menu.getByRole("menuitem", { name: "Add sandbox" });
+
+    await expect(async () => {
+      await face.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    await page.keyboard.press("End");
+    await expect(add).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(face).toBeFocused();
+  });
 });

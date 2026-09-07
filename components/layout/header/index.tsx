@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * The dashboard's top bar: search, the sync chip, the forward-target chip, the
- * relay toggle and the MCP toggle — each its own module in this directory —
- * plus the SSE stream that re-renders the dashboard's server components. All
- * five controls are seeded by server-read state handed down from
- * app/dashboard/layout.tsx (#94).
+ * The dashboard's top bar: search, the sandbox switcher, the sync chip, the
+ * forward-target chip, the relay toggle and the MCP toggle — each its own
+ * module in this directory — plus the SSE stream that re-renders the
+ * dashboard's server components. All six controls are seeded by server-read
+ * state handed down from app/dashboard/layout.tsx (#94).
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -27,6 +27,8 @@ import { AppIndicator } from "@/components/layout/header/forward-target-chip";
 import { TunnelToggle } from "@/components/layout/header/tunnel-toggle";
 import { ChaosChip } from "@/components/layout/header/chaos-chip";
 import type { ChaosSettings } from "@/lib/chaos";
+import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
+import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
@@ -37,6 +39,7 @@ export function Header({
   initialSyncStatus,
   initialForwardTarget,
   initialChaos,
+  profiles,
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
@@ -62,6 +65,12 @@ export function Header({
    * down this same path rather than polling for itself (#40).
    */
   initialChaos: ChaosSettings;
+  /**
+   * Every stored sandbox profile, in the order they were added — the switcher
+   * beside the search box. Summaries, so the whole list can cross to the
+   * client: a masked client id and no secret at all (#274).
+   */
+  profiles: CredentialProfileSummary[];
 }) {
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -141,6 +150,11 @@ export function Header({
               </kbd>
             </span>
           </Button>
+
+          {/* Which sandbox app Studio is authenticated as, and the "+" every
+              "add a sandbox with + in the header" sentence points at. First in
+              the chip row: it is the identity the rest of them are about. */}
+          <SandboxSwitcher profiles={profiles} />
 
           {/* Chaos warning — renders nothing at all unless chaos is on */}
           <ChaosChip chaos={initialChaos} />

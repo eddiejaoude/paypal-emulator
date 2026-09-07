@@ -40,6 +40,14 @@
  * network is a flaky test), and `localhost` ports other than Studio's own
  * 2999 — `http://localhost:3000/api/webhooks/paypal` is the reader's app, not
  * a route of ours.
+ *
+ * This file is also a LIBRARY, on purpose and in two directions. `checkDocs`
+ * is what tests/unit/check-docs.test.ts drives, and `staticPageRoutes` is
+ * what e2e/a11y.spec.ts audits (through e2e/support/routes.ts): the walk over
+ * app/ that answers "is this a route?" is the same question "which routes are
+ * there?" asks, and a second copy of it in the e2e suite is how the audit
+ * came to be missing a page in the first place. Both exports are contracts —
+ * changing their shape means changing those callers, not only this script.
  */
 import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
@@ -548,6 +556,29 @@ function routeTable(root) {
   return routes;
 }
 
+/**
+ * Every STATIC page route in app/ — no dynamic segments, no route handlers,
+ * no metadata routes.
+ *
+ * Exported because the accessibility audit needs the same list this file
+ * audits links against. e2e/a11y.spec.ts used to derive its routes from the
+ * rendered `nav a`, which silently missed every page no nav links to:
+ * /dashboard/settings hangs off the sidebar footer, so the suite reported an
+ * axe pass over "every route" having never once loaded the page these tabs
+ * are on. One walker, so a page added under app/ is audited without an edit
+ * to the spec.
+ *
+ * Dynamic routes are left out on purpose: `/dashboard/payments/[id]` has no
+ * URL until a spec picks a record, and a11y.spec.ts reaches those the way a
+ * user does, by following a row.
+ */
+export function staticPageRoutes(root = process.cwd()) {
+  return routeTable(root)
+    .filter((r) => /^page\./.test(basename(r.file)) && !r.path.includes("["))
+    .map((r) => r.path)
+    .sort();
+}
+
 function toPattern(segments) {
   const body = segments
     .map((s) => {
@@ -732,7 +763,17 @@ export function checkDocs({ root = process.cwd() } = {}) {
 
     // Absolute path: an app route.
     if (pathPart.startsWith("/")) {
-      const match = routes.find((r) => r.pattern.test(pathPart));
+      // A query is not part of a route. `/dashboard/settings?tab=testing` is
+      // answered by app/dashboard/settings/page.tsx exactly as the bare path
+      // is — the parameter only tells the page which of its sections to show.
+      // The Settings tabs made the header's chaos chip the first href in this
+      // repo to carry a query, and this check called it a route nothing
+      // answers, because it matched the whole `path?query` against the route
+      // pattern. Dropped for the LOOKUP only: the path in front of the `?` is
+      // still audited, so a typo still fails, and the anchor behind it is
+      // still checked against the page it names.
+      const routePart = pathPart.split("?")[0];
+      const match = routes.find((r) => r.pattern.test(routePart));
       if (!match) {
         fail(
           "routes",

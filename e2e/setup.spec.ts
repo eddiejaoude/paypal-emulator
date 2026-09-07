@@ -4,6 +4,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MOCK, PROXY, mintToken } from "./support/api";
+import { settingsUrl } from "./support/settings";
 
 /**
  * Onboarding (#274) — the first-run gate and the four-step wizard behind it.
@@ -143,6 +144,9 @@ test.describe("First-run onboarding", () => {
   test("a deep dashboard link is gated too, not just the overview", async ({
     page,
   }) => {
+    // The bare url, deliberately: the gate is in the dashboard layout, above
+    // any page's own query handling, so naming a Settings tab here would test
+    // the tabs rather than the redirect.
     await page.goto("/dashboard/settings");
     await expect(page).toHaveURL(/\/setup$/);
   });
@@ -292,7 +296,9 @@ test.describe("First-run onboarding", () => {
     // banner is also the only thing in the panel carrying a Dismiss button,
     // so its absence covers any other failure the reseed could have hit.
     await expect(
-      page.getByText("No sandbox credentials: add a sandbox in Settings."),
+      page.getByText(
+        "No sandbox credentials: add a sandbox with + in the header.",
+      ),
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
 
@@ -322,6 +328,9 @@ test.describe("First-run onboarding", () => {
 
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/dashboard$/);
+    // Bare, and it STAYS bare: the Settings tabs resolve `?tab=` when it is
+    // absent instead of redirecting to add it, so this assertion is also
+    // what would catch a tab redirect appearing under the first-run gate.
     await page.goto("/dashboard/settings");
     await expect(page).toHaveURL(/\/dashboard\/settings$/);
   });
@@ -371,7 +380,7 @@ test.describe("First-run onboarding", () => {
   }) => {
     // The profile saved above is verified: PayPal issued a token for it, so
     // `recordCredentialTest` wrote lastTestOk true with a timestamp.
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     await expect(page.getByTestId("verified-card")).toContainText("Yes");
     await expect(page.locator("aside").getByText("sandbox ✓")).toBeVisible();
 
@@ -394,17 +403,21 @@ test.describe("First-run onboarding", () => {
       timeout: 30_000,
     });
 
-    // The card, the profile row and the sidebar badge read the same two
-    // fields, so they must agree — a green rail beside a red card is the
-    // version of this bug a developer would trust the wrong half of.
+    // The card, the profile row and the sidebar badge read one shared table
+    // (VERIFICATION_PRESENTATION), so they must agree — a green rail beside a
+    // red card is the version of this bug a developer would trust the wrong
+    // half of. This assertion used to expect `sandbox ?` on the rail, which
+    // was the defect: the badge collapsed "refused" into "never tried", so a
+    // pair PayPal had just rejected was reported as merely unverified.
     await expect(
       page
         .getByTestId("credential-profiles")
         .locator("[data-profile-id]")
         .filter({ hasText: "Marketplace sandbox" }),
     ).toContainText("failed");
-    await expect(page.locator("aside").getByText("sandbox ?")).toBeVisible();
+    await expect(page.locator("aside").getByText("sandbox ✗")).toBeVisible();
     await expect(page.locator("aside").getByText("sandbox ✓")).toHaveCount(0);
+    await expect(page.locator("aside").getByText("sandbox ?")).toHaveCount(0);
 
     // The app id is still on the row: a refused exchange carries no app_id,
     // and forgetting it would drop the one identity that says WHICH PayPal
@@ -424,7 +437,7 @@ test.describe("First-run onboarding", () => {
   test("deleting the last profile does not re-open the wizard", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
     const row = profiles.locator("[data-profile-id]").filter({
       hasText: "Marketplace sandbox",

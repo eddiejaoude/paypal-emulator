@@ -26,7 +26,13 @@ export default function RootError({
           <Button size="lg" onClick={() => reset()} className="rounded-md">
             Try again
           </Button>
-          <p className="text-xs text-zinc-500">
+          {/* zinc-400, not zinc-500: #71717b on this card is 3.67:1 at 12px,
+              which axe rates serious and which the rest of Studio already
+              avoids — secondary text is zinc-400 everywhere else, asserted
+              for AA in e2e/dashboard.spec.ts. Found the day the audit stopped
+              deriving its routes from the navigation and started seeing the
+              two error boundaries. */}
+          <p className="text-xs text-zinc-400">
             Still failing? Stop Studio, delete{" "}
             <code className="font-mono">.studio/</code>, and restart.
           </p>

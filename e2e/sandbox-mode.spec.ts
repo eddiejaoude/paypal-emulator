@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { settingsUrl } from "./support/settings";
 import { at } from "@/tests/support/at";
 
 /**
@@ -469,7 +470,7 @@ test.describe("Sandbox mode", () => {
     request,
   }) => {
     test.slow();
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const panel = page.getByTestId("test-credentials");
 
     // A real exchange against the API base Studio is pointed at: what PayPal
@@ -634,7 +635,7 @@ test.describe("Sandbox mode", () => {
   test("Settings can restore the samples, and Sandbox can be re-entered", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("webhooks"));
 
     // The window save works in sandbox mode too, and this is the only server
     // where the restore button below is enabled — it needs synced data.

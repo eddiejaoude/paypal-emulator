@@ -4,7 +4,7 @@ The [recording proxy](/docs/api-proxy) already sees every request your app makes
 
 ## Three states
 
-Set them under **Settings → Cassette record & replay**:
+Set them under **Settings → Testing → Cassette record & replay**:
 
 | Mode       | Available | What the proxy does                                                                                              |
 | ---------- | --------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -94,16 +94,16 @@ Every replayed answer carries `x-studio-cassette: replay`, and its row on the **
 ## A recorded session, end to end
 
 ```bash
-# 1. Studio in Sandbox mode, Settings → Cassette mode → Record
+# 1. Studio in Sandbox mode, Settings → Testing → Cassette mode → Record
 curl -X POST localhost:2999/api/paypal/v2/checkout/orders \
   -H 'authorization: Bearer $PAYPAL_ACCESS_TOKEN' \
   -H 'content-type: application/json' \
   --data '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"42.00"}}]}'
-# …capture it, refund it, then Settings → Cassette mode → Off
+# …capture it, refund it, then Settings → Testing → Cassette mode → Off
 
 # 2. Copy the cassette wherever the tests run
 cp .studio/cassettes/2026-03-17T14-23-45-123Z.json ../ci-fixtures/checkout.json
 
-# 3. Studio offline, Settings → Cassette mode → Replay (+ Strict for CI)
+# 3. Studio offline, Settings → Testing → Cassette mode → Replay (+ Strict for CI)
 #    The same three calls now answer identically, with no network involved.
 ```

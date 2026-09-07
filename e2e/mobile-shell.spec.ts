@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { test, expect } from "./support/coverage-fixture";
 import type { Page } from "@playwright/test";
 
@@ -143,5 +145,210 @@ test.describe("Dashboard shell on a Pixel 7", () => {
         `${route} widened the document when its table was scrolled`,
       ).toBeLessThanOrEqual(after.innerWidth);
     }
+  });
+
+  test("the sandbox switcher opens by tap and stays inside the viewport", async ({
+    page,
+  }) => {
+    // The header's profile menu is a 20rem panel anchored to the right of a
+    // 412px screen (#274). Two ways that goes wrong on a phone and nowhere
+    // else: a control wired to `mousedown` alone is untappable, and a fixed
+    // desktop width pushes the panel off the edge — where the shell's
+    // overflow-hidden clips it rather than scrolling to it.
+    await page.goto("/dashboard");
+
+    // Addressed by the trigger, not by a name that would have to know whether
+    // this server ended up with a profile: its data dir is wiped with none
+    // seeded, so an old `.env.local` pair on the developer's machine is
+    // adopted as one and CI has none.
+    const face = page.locator(
+      '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
+    );
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    await expect(async () => {
+      await face.tap();
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+
+    const panel = (await page.getByTestId("sandbox-menu").boundingBox())!;
+    const width = page.viewportSize()!.width;
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+
+    // And the "+" inside it is reachable by touch: it is the last item of the
+    // menu whatever the list above it holds.
+    await menu.getByRole("menuitem", { name: "Add sandbox" }).tap();
+    await expect(
+      page.getByRole("dialog", { name: "Add a sandbox" }),
+    ).toBeVisible();
+  });
+});
+
+/**
+ * The same header control once the list is long enough to be a problem.
+ *
+ * The surfaces server boots with zero profiles, and the panel's failure mode
+ * only appears past about four: rows run 100–205px depending on how much
+ * identity a profile carries, so five of them were 779px of panel hanging off
+ * the bottom of the screen with the shell's `overflow-hidden` refusing to
+ * scroll to them (#274). The list is therefore seeded into this server's state
+ * file and put back afterwards, the way approval-real-return.spec.ts and
+ * catalog-lockfile-isolation.spec.ts already borrow their server's state.
+ */
+test.describe("A long sandbox list on a Pixel 7", () => {
+  test.describe.configure({ mode: "serial" });
+
+  const STATE_FILE = ".studio-surfaces/state.json";
+
+  /** Five apps with the identity spread that makes the rows uneven. */
+  const SEEDED = [
+    {
+      id: "phone-one",
+      label: "Marketplace sandbox",
+      lastTestedAt: "2026-09-01T10:00:00.000Z",
+      lastTestOk: true,
+      notes: "Subscriptions only",
+      accountEmail: "sb-buyer-marketplace@business.example.com",
+    },
+    { id: "phone-two", label: "Imported from .env.local", appId: null },
+    {
+      id: "phone-three",
+      label: "Marketplace EU staging sandbox account 7",
+      lastTestedAt: "2026-08-28T09:15:00.000Z",
+      accountEmail: "sb-eu-staging-team-account-99331122@business.example.com",
+    },
+    {
+      id: "phone-four",
+      label: "Billing sandbox",
+      lastTestedAt: "2026-08-30T12:00:00.000Z",
+      lastTestOk: true,
+      notes:
+        "The billing squad's app: recurring payments and plan revisions, never pointed at the shared marketplace account because the webhooks collide.",
+    },
+    { id: "phone-five", label: "Chaos rig" },
+  ].map((over) => ({
+    clientId: `AePhone${"0".repeat(64)}4242`,
+    secret: `EPhoneSecret${"0".repeat(58)}9999`,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    appId: "APP-80W284485P519543T",
+    lastTestedAt: null,
+    lastTestOk: false,
+    notes: null,
+    accountEmail: null,
+    ...over,
+  }));
+
+  let savedState: string | null = null;
+
+  test.beforeAll(() => {
+    try {
+      savedState = readFileSync(STATE_FILE, "utf8");
+    } catch {
+      savedState = null;
+    }
+    const parsed = savedState
+      ? JSON.parse(savedState)
+      : { dataSource: null, config: {} };
+    mkdirSync(dirname(STATE_FILE), { recursive: true });
+    writeFileSync(
+      STATE_FILE,
+      `${JSON.stringify(
+        {
+          ...parsed,
+          config: {
+            ...parsed.config,
+            credential_profiles: JSON.stringify(SEEDED),
+            active_credential_profile: "phone-one",
+            // This server's PayPal pair is blank and it is pinned offline, so
+            // nothing here can reach PayPal; the flag only stops a developer's
+            // own .env.local being adopted as a sixth profile.
+            legacy_env_import_done: "1",
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      { mode: 0o600 },
+    );
+  });
+
+  test.afterAll(() => {
+    // Put the server back the way the next spec sharing it expects: zero
+    // profiles, no state file at all.
+    if (savedState !== null) writeFileSync(STATE_FILE, savedState);
+    else rmSync(STATE_FILE, { force: true });
+  });
+
+  /** Open the menu by touch, retrying until hydration has caught up. */
+  async function tapOpenMenu(page: Page) {
+    const face = page.locator(
+      '[data-testid="sandbox-switcher"] button[aria-haspopup="menu"]',
+    );
+    const menu = page.getByRole("menu", { name: "Sandbox profiles" });
+    await expect(async () => {
+      await face.tap();
+      await expect(menu).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    return menu;
+  }
+
+  test("caps the panel, scrolls the list and keeps + Add sandbox reachable", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const menu = await tapOpenMenu(page);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(5);
+
+    const box = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="sandbox-menu"]')!;
+      const list = panel.querySelector('[role="menu"]')!;
+      return {
+        panelBottom: panel.getBoundingClientRect().bottom,
+        innerHeight: window.innerHeight,
+        overflowY: getComputedStyle(list).overflowY,
+        clientHeight: list.clientHeight,
+        scrollHeight: list.scrollHeight,
+      };
+    });
+    // The panel ends on screen…
+    expect(box.panelBottom).toBeLessThanOrEqual(box.innerHeight);
+    // …because the LIST took the overflow instead of the document.
+    expect(box.overflowY).toBe("auto");
+    expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+
+    // And the entry every "add a sandbox with + in the header" sentence points
+    // at is still reachable at the bottom of that list: Playwright scrolls it
+    // into view the way a thumb would, then taps it.
+    await menu.getByRole("menuitem", { name: "Add sandbox" }).tap();
+    await expect(
+      page.getByRole("dialog", { name: "Add a sandbox" }),
+    ).toBeVisible();
+    // The panel scrolled, not the page behind it.
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("selects a profile from a tap on its identity block", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const menu = await tapOpenMenu(page);
+
+    // The five identity lines under the name, which is the part of a 100–205px
+    // row a thumb actually lands on. Only the top 32px used to respond.
+    await menu.locator('[data-profile-id="phone-two"] dl').tap();
+
+    await expect(
+      page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
+    ).toHaveAccessibleName(
+      "Sandbox: Imported from .env.local, not verified yet. Choose a sandbox.",
+      { timeout: 15_000 },
+    );
+    await expect(menu).toHaveCount(0);
   });
 });
