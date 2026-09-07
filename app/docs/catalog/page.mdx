@@ -84,21 +84,24 @@ If a key has no id yet, `planId` throws a directed error telling you to run `cat
 
 ## The lockfile
 
-`paypal.catalog.lock.json` is committed next to the catalog. It records the PayPal-assigned **plan** ids per environment:
+`paypal.catalog.lock.json` is committed next to the catalog. It records the PayPal-assigned **plan** ids per environment, and a sandbox environment is one **profile**, not "sandbox" in general — each profile is a different PayPal account, so a plan created in one does not exist in another:
 
 ```json
 {
   "version": 1,
   "plans": {
-    "pro-monthly@USD": { "sandbox": "P-5ML4271244454362WXNWU5NQ" }
+    "pro-monthly@USD": {
+      "sandbox:marketplace": "P-5ML4271244454362WXNWU5NQ"
+    }
   }
 }
 ```
 
 - **Offline is absent** — those ids are deterministic.
 - **Products are absent** — their ids are set explicitly on create, so they're the same everywhere and derived from the key (`studio-pro` → `STUDIO_PRO`).
+- **A flat `"sandbox"` entry** is what a pre-per-profile Studio wrote. It is still read, and when you have exactly one sandbox profile it is adopted into that profile's slot on first read, so an existing lockfile keeps working and no plan is created twice.
 
-Sharing the catalog file and its lockfile gives a teammate everything they need; they run Apply against their own environment and get the same plans.
+Sharing the catalog file and its lockfile gives a teammate everything they need; they run Apply against their own environment and get the same plans. The slot names your profile id, so a teammate whose profile is named differently applies into a slot of their own rather than reading ids from an account they cannot reach.
 
 ## Drift
 

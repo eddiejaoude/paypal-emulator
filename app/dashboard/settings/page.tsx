@@ -8,6 +8,7 @@ import { CHAOS_OFF } from "@/lib/chaos";
 import { getChaosSettings } from "@/lib/emulator/chaos";
 import { getEventCount } from "@/lib/webhook-store";
 import { getConfig, getAllSyncMeta } from "@/lib/sync-store";
+import { listOrphanedEnvDbs } from "@/lib/db";
 import {
   API_REQUEST_LIMIT,
   SYNC_RUN_LIMIT,
@@ -130,6 +131,12 @@ export default async function SettingsPage() {
   const forwardUrl = getForwardUrl();
   const forwardSet = hasForwardUrl();
   const activeProfile = profiles.find((p) => p.active) ?? null;
+  // What Reset would delete besides this environment's own file, named in the
+  // confirm strip. A synchronous directory read (it opens nothing), and it
+  // names a reason in `unswept` for each state where Studio cannot tell an
+  // orphaned sandbox file from a live one — the strip has to say so rather
+  // than promise the sweep it cannot perform.
+  const orphaned = listOrphanedEnvDbs();
 
   // Placeholders, not values. Studio reads no credentials from the process
   // environment any more, so `$PAYPAL_CLIENT_ID` would expand to nothing in
@@ -512,7 +519,11 @@ export default async function SettingsPage() {
             />
             <div className="rounded-lg border border-red-900/30 bg-zinc-900 divide-y divide-red-900/20">
               <div className="px-4 py-4">
-                <ResetButton eventCount={eventCount} mode={mode} />
+                <ResetButton
+                  eventCount={eventCount}
+                  mode={mode}
+                  orphaned={orphaned}
+                />
               </div>
             </div>
           </section>

@@ -9,7 +9,12 @@ import { PreservedStateNotice } from "@/components/layout/preserved-state-notice
 import { ToastProvider } from "@/components/ui/toast";
 import { isOffline } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
-import { firstRunUnanswered, hasStoredCredentials } from "@/lib/state-store";
+import {
+  activeProfileIdSync,
+  type DbEnv,
+  firstRunUnanswered,
+  hasStoredCredentials,
+} from "@/lib/state-store";
 import { listProfileSummaries } from "@/lib/credential-profiles";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { hasSynced } from "@/lib/sync-store";
@@ -175,16 +180,21 @@ export const metadata: Metadata = {
  * (empty dashboards) — the first-switch affordance, which runs that first
  * sync as part of the switch.
  *
+ * Asked of the ACTIVE PROFILE, because that is the file the switch would
+ * open: each profile has its own `sandbox.<id>.db`, so a developer who has
+ * synced one sandbox and then adds a second must still be offered the first
+ * sync for the second one.
+ *
  * `offer` is false unless the toggle can actually offer that direction, and
- * the file-existence short-circuit avoids creating sandbox.db just to look.
+ * the file-existence short-circuit avoids creating the file just to look.
  * A function rather than an inline await so it can join the layout's
  * Promise.all below.
  */
 async function sandboxNeedsFirstSync(offer: boolean): Promise<boolean> {
-  if (!offer) return false;
-  return (
-    !envDbExists("sandbox") || !(await withDbEnv("sandbox", () => hasSynced()))
-  );
+  const profileId = activeProfileIdSync();
+  if (!offer || !profileId) return false;
+  const env: DbEnv = { sandbox: profileId };
+  return !envDbExists(env) || !(await withDbEnv(env, () => hasSynced()));
 }
 
 export default async function DashboardLayout({

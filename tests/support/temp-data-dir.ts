@@ -47,6 +47,14 @@ export interface TempDataDirOptions {
    */
   credentials?: boolean;
   /**
+   * How many profiles `credentials: true` seeds (default 1, max 2). Two is
+   * what a per-profile-database test needs: each profile has its own
+   * `sandbox.<id>.db`, and "the files do not mix" is only assertable with
+   * more than one of them. The FIRST is the active one, so a one-profile file
+   * behaves identically either way.
+   */
+  profiles?: 1 | 2;
+  /**
    * Delete STUDIO_FORWARD_URL. Set this whenever the file exercises webhook
    * emission: with no forward target `emitWebhook` records into Studio's own
    * feed in-process instead of trying to POST anywhere.
@@ -64,13 +72,33 @@ export const TEST_PROFILE_ID = "test";
 /** The label of the profile `credentials: true` seeds. */
 export const TEST_PROFILE_LABEL = "Test sandbox";
 
+/** The id of the SECOND profile, seeded only with `profiles: 2`. */
+export const SECOND_PROFILE_ID = "test-two";
+
+/** The label of that second profile. */
+export const SECOND_PROFILE_LABEL = "Second sandbox";
+
 /**
- * The seeded profile, written straight to disk rather than through
+ * The SECOND profile's pair. A different app, which is the point: a test that
+ * cares whose token or whose file a write used cannot tell two profiles apart
+ * while they share credentials — and the webhook fake now answers by app
+ * (see `tokenForClient` in webhook-ingest-harness).
+ */
+export const SECOND_CLIENT_ID = `${TEST_CLIENT_ID}-two`;
+export const SECOND_CLIENT_SECRET = `${TEST_CLIENT_SECRET}-two`;
+
+/** The database file basename a profile's data lives in (see lib/db.ts). */
+export function sandboxDbFile(profileId: string): string {
+  return `sandbox.${profileId}.db`;
+}
+
+/**
+ * The seeded profiles, written straight to disk rather than through
  * `addCredentialProfile`: the helper runs before the modules under test are
  * imported, and importing the (server-only) profile store here would resolve
  * its data dir against the previous file's directory.
  */
-function seedProfile(dir: string): void {
+function seedProfiles(dir: string, count: 1 | 2): void {
   const profile = {
     id: TEST_PROFILE_ID,
     label: TEST_PROFILE_LABEL,
@@ -83,12 +111,20 @@ function seedProfile(dir: string): void {
     notes: null,
     accountEmail: null,
   };
+  const second = {
+    ...profile,
+    id: SECOND_PROFILE_ID,
+    label: SECOND_PROFILE_LABEL,
+    clientId: SECOND_CLIENT_ID,
+    secret: SECOND_CLIENT_SECRET,
+  };
+  const profiles = count === 2 ? [profile, second] : [profile];
   const state = {
     // "real", not null: a credentialed file is asking for sandbox mode, and
     // "no choice made yet" is not that.
     dataSource: "real",
     config: {
-      credential_profiles: JSON.stringify([profile]),
+      credential_profiles: JSON.stringify(profiles),
       active_credential_profile: TEST_PROFILE_ID,
       // Mark the one-shot .env.local adoption as already done. A file that
       // boots instrumentation would otherwise import whatever pair the
@@ -123,7 +159,7 @@ export function tempDataDir(
   if (options.credentials !== undefined) {
     delete process.env.PAYPAL_CLIENT_ID;
     delete process.env.PAYPAL_CLIENT_SECRET;
-    if (options.credentials) seedProfile(dir);
+    if (options.credentials) seedProfiles(dir, options.profiles ?? 1);
   }
 
   if (options.noForwardUrl) delete process.env.STUDIO_FORWARD_URL;

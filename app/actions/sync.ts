@@ -41,7 +41,12 @@ import {
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { isOffline } from "@/lib/env";
-import { hasStoredCredentials } from "@/lib/state-store";
+import {
+  type DataSource,
+  hasStoredCredentials,
+  resolveDbEnv,
+} from "@/lib/state-store";
+import { withDbEnv } from "@/lib/db";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
@@ -102,6 +107,25 @@ export async function syncAll(): Promise<SyncResult> {
   const prevSource = await getDataSource();
   await setDataSource("real");
 
+  // The environment is resolved ONCE, here — after the flip, before the token,
+  // so the file and the credentials come from the same instant — and the whole
+  // run is pinned to it. Every store write underneath calls getDb(), which
+  // re-resolved the ACTIVE profile at write time: clicking "Use" on another
+  // profile while a sync was in flight ran profile A's
+  // `DELETE FROM synced_transactions` + inserts against profile B's file and
+  // marked B synced with A's data. `withDbEnv` is AsyncLocalStorage, so the
+  // pin holds across every await in the run, the failure record included —
+  // that row belongs to the environment the sync was attempted against.
+  const env = resolveDbEnv();
+  return withDbEnv(env, () => runFullSync(runId, startedAt, prevSource));
+}
+
+/** The body of {@link syncAll}, pinned to one environment by its caller. */
+async function runFullSync(
+  runId: string,
+  startedAt: string,
+  prevSource: DataSource | null,
+): Promise<SyncResult> {
   try {
     const [token, days, filters] = await Promise.all([
       getPayPalToken(),
@@ -200,6 +224,19 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   const prevSource = await getDataSource();
   await setDataSource("real");
 
+  // Pinned to one environment for the whole run, exactly as in syncAll and
+  // for the same reason: the token and the file have to be the same profile's.
+  const env = resolveDbEnv();
+  return withDbEnv(env, () => runTypeSync(type, runId, startedAt, prevSource));
+}
+
+/** The body of {@link syncDataType}, pinned to one environment by its caller. */
+async function runTypeSync(
+  type: SyncDataType,
+  runId: string,
+  startedAt: string,
+  prevSource: DataSource | null,
+): Promise<SyncResult> {
   try {
     const [token, days] = await Promise.all([getPayPalToken(), getSyncDays()]);
 
@@ -343,7 +380,7 @@ export async function reloadSamples(): Promise<ActionResult> {
  * seeds the sample dataset only if that file is empty. Nothing is wiped: a real
  * environment's data lives in its own file and is untouched, and returning to
  * offline later shows the same offline.db state as before. Switching to Sandbox
- * (with credentials) points back at sandbox.db.
+ * (with a stored profile) points back at that profile's own file.
  */
 export async function loadMockData(): Promise<void> {
   await setDataSource("mock");
@@ -354,8 +391,9 @@ export async function loadMockData(): Promise<void> {
 /**
  * Switch to sandbox mode — non-destructive, and does NOT sync.
  *
- * Just points every store at sandbox.db by flipping the data source to "real",
- * so the last-synced sandbox state (subscribers included) shows immediately.
+ * Just points every store at the ACTIVE PROFILE's file by flipping the data
+ * source to "real", so the last-synced sandbox state (subscribers included)
+ * shows immediately.
  * Syncing is the caller's move: the EnvToggle runs syncAll() itself right
  * after this when sandbox has never synced (so the first switch lands on
  * data), and otherwise leaves refreshing to the header's Sync button.

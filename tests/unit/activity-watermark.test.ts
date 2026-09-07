@@ -18,7 +18,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
 import { join } from "node:path";
-import { tempDataDir } from "../support/temp-data-dir";
+import {
+  sandboxDbFile,
+  tempDataDir,
+  TEST_PROFILE_ID,
+} from "../support/temp-data-dir";
+import type { DbEnv } from "@/lib/state-store";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 import type { PaymentRecord, Subscriber } from "@/types";
 
@@ -27,6 +32,10 @@ const dir = tempDataDir("activity-watermark", {
   credentials: false,
   noForwardUrl: true,
 });
+
+// The adopted file below is a PROFILE's file: sandbox data is per-profile, so
+// both the path on disk and the explicit routing name the same id.
+const SANDBOX_ENV: DbEnv = { sandbox: TEST_PROFILE_ID };
 
 /** Business time: PayPal's clock, deliberately old. */
 const LONG_AGO = "2026-01-05T09:00:00.000Z";
@@ -179,7 +188,7 @@ describe("the activity watermark", () => {
 });
 
 describe("a database adopted from a build without ingest time", () => {
-  const legacyPath = join(dir, "sandbox.db");
+  const legacyPath = join(dir, sandboxDbFile(TEST_PROFILE_ID));
 
   beforeAll(async () => {
     // The shipped schema minus first_seen_at, with one row per source. Only
@@ -234,7 +243,7 @@ describe("a database adopted from a build without ingest time", () => {
 
   it("backfills ingest time from each row's own business time", async () => {
     const { getDbForEnv, ensureSchema } = await import("@/lib/db");
-    const db = await getDbForEnv("sandbox");
+    const db = await getDbForEnv(SANDBOX_ENV);
     // Idempotency: the whole migration again must change nothing.
     await ensureSchema(db);
 
@@ -255,9 +264,9 @@ describe("a database adopted from a build without ingest time", () => {
     const { getDbForEnv, withDbEnv } = await import("@/lib/db");
     const { countActivityIngestedSince, getActivitySeenAt } =
       await import("@/lib/activity-store");
-    await getDbForEnv("sandbox");
+    await getDbForEnv(SANDBOX_ENV);
 
-    const unseen = await withDbEnv("sandbox", async () =>
+    const unseen = await withDbEnv(SANDBOX_ENV, async () =>
       countActivityIngestedSince(await getActivitySeenAt()),
     );
     expect(unseen).toBe(0);

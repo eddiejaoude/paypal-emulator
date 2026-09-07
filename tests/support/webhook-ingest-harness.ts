@@ -61,6 +61,11 @@ export interface FetchRouter {
    * a test can override the default token / verify answers below.
    */
   on(fragment: string, answer: Answer | ((call: RecordedCall) => Answer)): void;
+  /**
+   * Declare which PayPal app owns a webhook endpoint, so the default verify
+   * answer can refuse another app's token — see `tokenForClient`.
+   */
+  ownWebhook(webhookId: string, clientId: string): void;
   /** Forget the recorded calls, keeping the registered answers. */
   clearCalls(): void;
 }
@@ -102,14 +107,51 @@ function headerRecord(init: RequestInit): Record<string, string> {
 }
 
 /**
+ * The bearer token the fake token endpoint mints for one credential pair.
+ *
+ * Real PayPal tokens are app-scoped, and that is the whole of the delivery
+ * bug this harness used to hide: an endpoint lives inside ONE app, so
+ * verifying its deliveries with another profile's token cannot succeed. A
+ * fake that answered SUCCESS to any bearer made that indistinguishable from
+ * correct behaviour — the owner-routing tests passed while ingest verified
+ * the owner's `webhook_id` with the ACTIVE profile's token. So the token
+ * names the app it was minted for, and the verify answer reads it back.
+ */
+export function tokenForClient(clientId: string): string {
+  return `studio-test-token-${clientId}`;
+}
+
+/** The `webhook_id` a verify request asked about, if it named one. */
+function askedWebhookId(body: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body || "{}");
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || !("webhook_id" in parsed)) {
+    return null;
+  }
+  const id = parsed.webhook_id;
+  return typeof id === "string" ? id : null;
+}
+
+/**
  * Install the routing `fetch` stub, with the token exchange already answered
  * (every PayPal call needs one, and no test is about it) and
- * verify-webhook-signature answering SUCCESS. Anything else is a thrown
- * "no stub" — an unrouted call must be a loud failure, never a real request.
+ * verify-webhook-signature answering SUCCESS for the app that owns the
+ * endpoint. Anything else is a thrown "no stub" — an unrouted call must be a
+ * loud failure, never a real request.
  *
  * The token answer reports `expires_in: 0` on purpose: getPayPalToken caches
  * on globalThis, and a cached token would let one test skip the exchange the
- * next one is about.
+ * next one is about. It mints a DIFFERENT token per credential pair
+ * (`tokenForClient`), which is what lets the verify default discriminate:
+ * once a test has said who owns a `webhook_id` (`ownWebhook`), a verify
+ * carrying another app's bearer answers FAILURE, exactly as PayPal does. An
+ * endpoint no test claimed is UNKNOWN to the fake rather than owned by
+ * nobody, so it still answers SUCCESS; the files that override VERIFY_PATH
+ * outright are unaffected either way, since a later route wins.
  */
 export function routeFetch(): FetchRouter {
   const calls: RecordedCall[] = [];
@@ -117,18 +159,37 @@ export function routeFetch(): FetchRouter {
     fragment: string;
     answer: Answer | ((call: RecordedCall) => Answer);
   }> = [];
+  // Which app each endpoint belongs to. Declared per test, at runtime, so a
+  // Map rather than a table: nothing here is known statically.
+  const owners = new Map<string, string>();
 
   const router: FetchRouter = {
     calls,
     to: (fragment) => calls.filter((c) => c.url.includes(fragment)),
     on: (fragment, answer) => routes.push({ fragment, answer }),
+    ownWebhook: (webhookId, clientId) => owners.set(webhookId, clientId),
     clearCalls: () => calls.splice(0, calls.length),
   };
 
-  router.on(TOKEN_PATH, {
-    json: { access_token: "studio-test-token", expires_in: 0 },
+  router.on(TOKEN_PATH, (call) => {
+    // Which pair asked decides which token comes back, so the verify answer
+    // below can tell one app's bearer from another's.
+    const basic = call.headers.authorization ?? "";
+    const pair = basic.startsWith("Basic ")
+      ? Buffer.from(basic.slice("Basic ".length), "base64").toString("utf8")
+      : "";
+    const clientId = pair.slice(0, pair.indexOf(":")) || "anon";
+    return { json: { access_token: tokenForClient(clientId), expires_in: 0 } };
   });
-  router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
+  router.on(VERIFY_PATH, (call) => {
+    // Only a KNOWN owner can be contradicted: PayPal answers FAILURE for an
+    // endpoint the presented token's app cannot even see.
+    const owner = owners.get(askedWebhookId(call.body) ?? "");
+    const wrongApp =
+      owner !== undefined &&
+      call.headers.authorization !== `Bearer ${tokenForClient(owner)}`;
+    return { json: { verification_status: wrongApp ? "FAILURE" : "SUCCESS" } };
+  });
 
   vi.stubGlobal(
     "fetch",

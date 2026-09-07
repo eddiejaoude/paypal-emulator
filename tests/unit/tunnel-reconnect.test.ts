@@ -6,6 +6,7 @@
  * loudly after the attempt cap.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as FsModule from "node:fs";
 import { at } from "../support/at";
 
 const hoisted = vi.hoisted(() => {
@@ -51,7 +52,13 @@ const hoisted = vi.hoisted(() => {
       return t;
     },
     existsSync: vi.fn(() => true),
-    registerTunnelWebhook: vi.fn(async () => "WH-NEW"),
+    // The registration answer carries the profile whose app holds the
+    // endpoint, so deliveries can be filed against that account.
+    registerTunnelWebhook: vi.fn(async () => ({
+      id: "WH-NEW",
+      profileId: "test",
+    })),
+    unregisterTunnelWebhook: vi.fn(async () => undefined),
   };
 });
 
@@ -59,16 +66,29 @@ vi.mock("cloudflared", () => ({
   Tunnel: { quick: hoisted.quick },
   bin: "/fake/cloudflared",
 }));
-vi.mock("node:fs", () => ({ existsSync: hoisted.existsSync }));
+// PARTIAL, and it has to be: `existsSync` is faked because the cloudflared
+// binary is an opt-in download this file must be able to say is missing, but
+// the rest of node:fs stays real. lib/tunnel now asks lib/state-store which
+// profile is active (the handover's skip rule), and state-store's
+// "move an unreadable state.json aside" path searches for a free
+// `.corrupt-<stamp>` name with existsSync — against a stub that answers true
+// for every path, that search never ends and the run dies on a heap limit
+// rather than a failed assertion.
+vi.mock("node:fs", async (importOriginal) => ({
+  ...(await importOriginal<typeof FsModule>()),
+  existsSync: hoisted.existsSync,
+}));
 vi.mock("@/lib/tunnel-webhook", () => ({
   registerTunnelWebhook: hoisted.registerTunnelWebhook,
+  unregisterTunnelWebhook: hoisted.unregisterTunnelWebhook,
 }));
-
 import {
-  startCloudflared,
-  stopCloudflared,
+  getRegisteredTunnelWebhook,
   getTunnelState,
   setTunnelWebhookId,
+  startCloudflared,
+  stopCloudflared,
+  withTunnelWebhookHandover,
 } from "@/lib/tunnel";
 
 /** Flush pending microtasks under fake timers. */
@@ -87,8 +107,15 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   hoisted.existsSync.mockReturnValue(true);
-  hoisted.registerTunnelWebhook.mockResolvedValue("WH-NEW");
+  hoisted.registerTunnelWebhook.mockResolvedValue({
+    id: "WH-NEW",
+    profileId: "test",
+  });
   hoisted.spawned.length = 0;
+  // The receive route's testing seam. Left set (a developer's shell can
+  // export it), `getRegisteredTunnelWebhook` would report an endpoint this
+  // file never registered.
+  delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
   // All manager state lives on globalThis — reset it for full isolation.
   delete (globalThis as { __studioTunnel?: unknown }).__studioTunnel;
 });
@@ -131,7 +158,7 @@ describe("startup", () => {
 describe("auto-recovery", () => {
   it("an unexpected exit flips to reconnecting and drops the dead webhook id", async () => {
     const tunnel = await startActive();
-    setTunnelWebhookId("WH-OLD");
+    setTunnelWebhookId("WH-OLD", "test");
 
     tunnel.emit("exit");
 
@@ -146,7 +173,7 @@ describe("auto-recovery", () => {
 
   it("respawns after backoff and re-registers the webhook on the new URL", async () => {
     const tunnel = await startActive();
-    setTunnelWebhookId("WH-OLD");
+    setTunnelWebhookId("WH-OLD", "test");
     tunnel.emit("exit");
 
     // First attempt fires after 1s
@@ -228,6 +255,160 @@ describe("auto-recovery", () => {
     // ...and stays given-up: no further spawns however long we wait.
     await vi.advanceTimersByTimeAsync(600_000);
     expect(hoisted.spawned).toHaveLength(9);
+  });
+});
+
+/**
+ * Handing the registration to another PayPal app — the wrapper every profile
+ * activation runs through (app/actions/credentials.ts calls nothing else, so
+ * no path can perform half of it).
+ *
+ * A webhook endpoint lives inside ONE app, so the delete has to go out under
+ * the credentials that created it, while they are still the active ones.
+ * Leaving it registered means PayPal keeps delivering to an endpoint the
+ * developer has switched away from, it counts against that app's ten-webhook
+ * cap with nothing able to remove it, and Studio verifies those deliveries
+ * with the new profile's token — a question PayPal can only refuse.
+ */
+describe("moving the registration to another app", () => {
+  it("deletes the old registration and re-registers under the new app", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-OLD", "profile-a");
+    hoisted.registerTunnelWebhook.mockResolvedValueOnce({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenCalledExactlyOnceWith(
+      "WH-OLD",
+    );
+    expect(getTunnelState()).toMatchObject({
+      webhookId: "WH-B",
+      webhookError: null,
+    });
+    // The owner is what the receive route files deliveries by, and what
+    // verification asks PayPal as.
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-B",
+      profileId: "profile-b",
+    });
+  });
+
+  it("keeps a registration PayPal refused to delete, with its routing", async () => {
+    // No tunnel up, so nothing re-registers over it: this is the state the
+    // failed delete leaves behind, on its own.
+    setTunnelWebhookId("WH-STUCK", "profile-a");
+    hoisted.unregisterTunnelWebhook.mockRejectedValueOnce(
+      new Error("RESOURCE_NOT_FOUND"),
+    );
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    // The endpoint is still live at PayPal whatever Studio managed to do.
+    // Forgetting it made Studio blind twice over: its deliveries were then
+    // verified against whatever replaced it and filed against whatever was
+    // active, and the record that this endpoint is Studio's to remove was
+    // gone from tunnel state.
+    expect(getTunnelState().webhookId).toBe("WH-STUCK");
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-STUCK",
+      profileId: "profile-a",
+    });
+    expect(getTunnelState().webhookError).toMatch(/RESOURCE_NOT_FOUND/);
+    expect(getTunnelState().webhookError).toMatch(/WH-STUCK/);
+  });
+
+  it("registers no second endpoint while the first one is stuck", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-STUCK", "profile-a");
+    hoisted.unregisterTunnelWebhook.mockRejectedValueOnce(
+      new Error("RESOURCE_NOT_FOUND"),
+    );
+    hoisted.registerTunnelWebhook.mockClear();
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    // Creating WH-NEW in app B with WH-STUCK still live in app A would put
+    // TWO endpoints on one tunnel URL and one (id, owner) slot to file their
+    // deliveries by: A's deliveries would land in B's database file, unable
+    // even to verify, which is the exact mixing this phase exists to prevent.
+    // One live endpoint, still routed and verifiable for its owner, is the
+    // recoverable state — and `registerTunnelWebhook` adopts that endpoint
+    // again when the same tunnel URL comes back.
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+    expect(getTunnelState().webhookId).toBe("WH-STUCK");
+    expect(getTunnelState().webhookError).toMatch(/WH-STUCK/);
+    expect(getTunnelState().webhookError).toMatch(
+      /did not register a second endpoint/,
+    );
+  });
+
+  it("does nothing at all when the change cannot affect the registration", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-A", "profile-a");
+    hoisted.registerTunnelWebhook.mockClear();
+    hoisted.unregisterTunnelWebhook.mockClear();
+
+    // Deleting a profile that neither owns the endpoint nor is the active one
+    // used to tear the registration down and build it again: a new webhook
+    // id and a window in which PayPal delivers to an endpoint Studio has
+    // already forgotten, for a profile the tunnel never knew about.
+    await withTunnelWebhookHandover(
+      { removing: "profile-c" },
+      async () => undefined,
+    );
+
+    expect(hoisted.unregisterTunnelWebhook).not.toHaveBeenCalled();
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-A",
+      profileId: "profile-a",
+    });
+  });
+
+  it("registers nothing when no tunnel is up", async () => {
+    setTunnelWebhookId("WH-OLD", "profile-a");
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    // The endpoint still has to go — it is live at PayPal whether or not a
+    // tunnel is publishing a URL — but there is nothing to register at.
+    expect(hoisted.unregisterTunnelWebhook).toHaveBeenCalledExactlyOnceWith(
+      "WH-OLD",
+    );
+    expect(hoisted.registerTunnelWebhook).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a refused re-registration instead of failing silently", async () => {
+    await startActive();
+    setTunnelWebhookId("WH-OLD", "profile-a");
+    hoisted.registerTunnelWebhook.mockRejectedValueOnce(
+      new Error("WEBHOOK_NUMBER_LIMIT_EXCEEDED"),
+    );
+
+    await withTunnelWebhookHandover(
+      { activating: "profile-b" },
+      async () => undefined,
+    );
+
+    expect(getTunnelState().webhookId).toBeNull();
+    expect(getTunnelState().webhookError).toMatch(
+      /WEBHOOK_NUMBER_LIMIT_EXCEEDED/,
+    );
   });
 });
 

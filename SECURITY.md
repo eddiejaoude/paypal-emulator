@@ -223,10 +223,36 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
 - **Local data lives in the data directory** — one SQLite file per
-  environment (`.studio/offline.db`, `.studio/sandbox.db`). This is the case
-  in every mode; there is no external database and nothing is synced to a
-  cloud. Treat the files like any other local dev data — after a sync they
-  hold your sandbox account's transaction metadata.
+  environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
+  for every stored sandbox profile. This is the case in every mode; there is
+  no external database and nothing is synced to a cloud. Treat the files like
+  any other local dev data — after a sync they hold that sandbox account's
+  transaction metadata, and its subscribers' email addresses. Deleting a
+  profile keeps its file unless you tick **Also delete its data**, and
+  re-adding the same name later mints a NEW profile id, so a kept file is
+  never handed to a different PayPal account: it stays at
+  `.studio/sandbox.<profileId>.db` under the old id until you delete it or
+  rename it yourself. **Reset all data** deletes the current environment's
+  file plus the files of profiles that no longer exist, and its confirmation
+  names each one before you click. There are two exceptions, and in both it
+  deletes no sandbox file at all, says which case it is in the confirmation,
+  and repeats it in the server log: a `state.json` Studio cannot read (it
+  then cannot tell an orphaned sandbox file from a live one), and a
+  `state.json` that stores no profiles while sandbox database files are
+  sitting next to it. The second is the state a recreated state.json leaves
+  after the unreadable one was preserved aside: an empty list is only
+  evidence that no profile exists if nothing was lost on the way to it, so
+  those files stay and you remove them by hand.
+- **A machine upgraded from a single-sandbox Studio may still hold a
+  `.studio/sandbox.db`.** Nothing in this version opens that name, so it is
+  adopted (renamed) where the owner is certain: by the one-shot `.env.local`
+  credential import, for the profile it just created, and otherwise on boot
+  when exactly one sandbox profile is stored and has no file of its own.
+  Where the owner is not certain — no stored profile, several of them, or a
+  target file that already exists — the file is left exactly where it is and
+  the server log names it on every boot, with the stored profile ids, so you
+  can rename it to the profile it belongs to or delete it. Nothing is ever
+  overwritten to recover it.
 - **A pre-live-removal machine has one more file, and it holds real-account
   data.** A Studio that still had live mode wrote `.studio/live.db`, and a
   live sync filled it with your production transaction metadata and

@@ -9,7 +9,7 @@
 import "server-only";
 
 import { isOffline } from "@/lib/env";
-import { hasStoredCredentials } from "@/lib/state-store";
+import { activeProfileIdSync, hasStoredCredentials } from "@/lib/state-store";
 import {
   getPayPalToken,
   fetchPayPalWebhookEndpoints,
@@ -17,47 +17,83 @@ import {
   deletePayPalWebhookEndpoint,
 } from "@/lib/paypal-api";
 import {
-  getOwnedTunnelWebhookIds,
-  addOwnedTunnelWebhookId,
-  removeOwnedTunnelWebhookId,
+  getOwnedTunnelWebhooks,
+  addOwnedTunnelWebhook,
+  removeOwnedTunnelWebhook,
 } from "@/lib/sync-store";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 
 export const WEBHOOK_PATH = "/api/webhooks/paypal";
 
+/** A registered tunnel endpoint, and the profile whose app holds it. */
+export interface RegisteredTunnelWebhook {
+  id: string;
+  /**
+   * null when the id came from STUDIO_TUNNEL_WEBHOOK_ID: nothing registered
+   * it, so nothing knows which app it belongs to. The receive route falls
+   * back to the active profile for that case.
+   */
+  profileId: string | null;
+}
+
 /**
  * Quick Tunnel URLs are ephemeral, so endpoints registered in previous
  * sessions are dead weight — and PayPal caps webhooks at 10 per app, so
- * leftovers eventually make every new registration fail.
+ * leftovers eventually make every new registration fail. Deletes those, and
+ * returns the id of an owned endpoint that is ALREADY registered at the
+ * current URL, for the caller to adopt instead of creating a second one.
  *
- * Only endpoints Studio itself registered (tracked by id in the local DB)
+ * That adoption is the retry path for an endpoint Studio could not delete.
+ * The old code skipped a same-URL endpoint and then created another for the
+ * same URL, which PayPal refuses as a duplicate — so after a failed release
+ * (the tunnel URL has not changed; only the profile has), switching back to
+ * the app that still holds the endpoint could not re-register at all until
+ * the tunnel was restarted, and the live endpoint kept answering deliveries
+ * that Studio no longer recognised.
+ *
+ * Only endpoints Studio itself registered (tracked by id in the state file)
  * are swept. A *.trycloudflare.com URL is NOT proof of ownership — a
  * teammate's Studio or any other tunnel-based tool may have registered it
  * against the same PayPal app, and deleting it would break them silently.
  * Unknown endpoints are left alone; the Webhooks page lists them for an
  * explicit, human-confirmed delete.
+ *
+ * Scoped to the endpoints this app can actually see: `endpoints` came from
+ * ONE profile's token, so an owned id belonging to another profile is
+ * legitimately absent from it. Judging those against this list would delete
+ * the only record that they are Studio's to clean up, leaking them against
+ * the other app's cap for good.
  */
-async function deleteStaleTunnelWebhooks(
+async function reconcileTunnelWebhooks(
   token: string,
   currentUrl: string,
-): Promise<void> {
-  const owned = await getOwnedTunnelWebhookIds();
-  if (owned.length === 0) return;
+  profileId: string,
+): Promise<string | null> {
+  const owned = (await getOwnedTunnelWebhooks()).filter(
+    (entry) => entry.profileId === null || entry.profileId === profileId,
+  );
+  if (owned.length === 0) return null;
 
+  const ownedIds = new Set(owned.map((entry) => entry.id));
   const endpoints = await fetchPayPalWebhookEndpoints(token);
+  let adoptable: string | null = null;
   for (const ep of endpoints) {
-    if (!owned.includes(ep.id)) continue;
-    if (ep.url.startsWith(currentUrl)) continue;
+    if (!ownedIds.has(ep.id)) continue;
+    if (ep.url.startsWith(currentUrl)) {
+      adoptable = ep.id;
+      continue;
+    }
     await deletePayPalWebhookEndpoint(token, ep.id)
-      .then(() => removeOwnedTunnelWebhookId(ep.id))
+      .then(() => removeOwnedTunnelWebhook(ep.id))
       .catch(() => undefined);
   }
 
   // Owned ids that PayPal no longer knows about are stale bookkeeping.
   const knownIds = new Set(endpoints.map((ep) => ep.id));
-  for (const id of owned) {
-    if (!knownIds.has(id)) await removeOwnedTunnelWebhookId(id);
+  for (const entry of owned) {
+    if (!knownIds.has(entry.id)) await removeOwnedTunnelWebhook(entry.id);
   }
+  return adoptable;
 }
 
 /**
@@ -71,26 +107,36 @@ async function deleteStaleTunnelWebhooks(
  * health check compared its critical types against the literal list and
  * reported the tunnel endpoint as missing events it was in fact receiving.
  *
- * Returns the webhook id, or null when registration doesn't apply (offline
- * mode has no PayPal to register with, and with no stored sandbox profile
- * there are no credentials to register under). Throws when PayPal refuses
- * the registration.
+ * Returns the webhook id AND the profile it was registered under, or null
+ * when registration doesn't apply (offline mode has no PayPal to register
+ * with, and with no stored sandbox profile there are no credentials to
+ * register under). Throws when PayPal refuses the registration.
+ *
+ * The profile is part of the answer because the endpoint lives inside that
+ * one PayPal app: its deliveries belong to that app's database file for as
+ * long as the endpoint exists, whatever the developer switches to next.
  */
 export async function registerTunnelWebhook(
   url: string,
-): Promise<string | null> {
-  if (!hasStoredCredentials() || (await isOffline())) return null;
+): Promise<RegisteredTunnelWebhook | null> {
+  const profileId = activeProfileIdSync();
+  if (!profileId || (await isOffline())) return null;
 
   const token = await getPayPalToken();
-  await deleteStaleTunnelWebhooks(token, url).catch(() => undefined);
+  const adoptable = await reconcileTunnelWebhooks(token, url, profileId).catch(
+    () => null,
+  );
+  // An endpoint of this app's, already pointing here and already owned: reuse
+  // it. Creating a second one for the same URL is what PayPal refuses.
+  if (adoptable) return { id: adoptable, profileId };
 
   const endpoint = await createPayPalWebhookEndpoint(
     token,
     `${url}${WEBHOOK_PATH}`,
     [...TRACKED_EVENT_TYPES],
   );
-  await addOwnedTunnelWebhookId(endpoint.id);
-  return endpoint.id;
+  await addOwnedTunnelWebhook(endpoint.id, profileId);
+  return { id: endpoint.id, profileId };
 }
 
 /**
@@ -105,5 +151,5 @@ export async function unregisterTunnelWebhook(
   if (!hasStoredCredentials()) return;
   const token = await getPayPalToken();
   await deletePayPalWebhookEndpoint(token, webhookId);
-  await removeOwnedTunnelWebhookId(webhookId);
+  await removeOwnedTunnelWebhook(webhookId);
 }

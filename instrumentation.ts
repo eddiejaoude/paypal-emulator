@@ -90,13 +90,19 @@ export async function register(): Promise<void> {
       process.exit(1);
     }
 
-    // Same reason for the dynamic import: this one reaches `node:path` and
-    // the "server-only" fence through lib/credential-profiles →
-    // lib/state-store. (It does NOT open the database — nothing in that
-    // chain touches lib/db — so the reason is the module fences, not SQLite.)
-    const { importLegacyEnvCredentials } =
+    // Same reason for the dynamic import: this chain reaches `node:path`,
+    // `node:fs` and the "server-only" fence — through lib/credential-profiles
+    // → lib/state-store, and through lib/db, which it imports for the
+    // `sandbox.db` adoptions below. It still OPENS no database: the two
+    // functions called here rename and enumerate files, and nothing on the
+    // path calls getDb(). The Edge bundle is the reason for the shape either
+    // way, and @libsql/client is now one more thing it must not contain.
+    const { adoptStrandedSandboxDb, importLegacyEnvCredentials } =
       await import("@/lib/legacy-credential-import");
     await importLegacyEnvCredentials();
+    // After the import, so the profile it just created is the "exactly one
+    // stored profile" a leftover sandbox.db can be adopted for.
+    await adoptStrandedSandboxDb();
 
     // Runs AFTER the credential import, because that import is what decides
     // whether a profile exists — and `seedOfflineData()` asks the same
