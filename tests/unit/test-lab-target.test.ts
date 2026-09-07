@@ -4,6 +4,7 @@ import {
   TEST_LAB_TARGET_LABELS,
   type TestLabTarget,
 } from "@/lib/test-lab";
+import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
  * The Test Lab's target (#6, narrowed by #274).
@@ -35,9 +36,17 @@ describe("the Test Lab target", () => {
 
   it("labels every target, so no target can render as undefined", () => {
     const targets: TestLabTarget[] = ["emulator", "sandbox"];
+    // The SAME two words the sidebar's API-target control and the mode
+    // strips use — the Test Lab's target IS Studio's API target, and a
+    // second spelling of it here ("Offline Emulator" against "Offline") was
+    // two names for one state on two screens.
     expect(targets.map((t) => TEST_LAB_TARGET_LABELS[t])).toEqual([
-      "Offline Emulator",
-      "PayPal Sandbox",
+      MODE_LABEL.offline,
+      MODE_LABEL.sandbox,
+    ]);
+    expect([MODE_LABEL.offline, MODE_LABEL.sandbox]).toEqual([
+      "Local emulator",
+      "PayPal sandbox",
     ]);
   });
 

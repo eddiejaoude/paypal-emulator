@@ -113,6 +113,6 @@ describe("reloadSamples outside offline mode", () => {
     const result = await reloadSamples();
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("switch to Offline");
+    expect(result.error).toContain("Switch to the local emulator");
   });
 });

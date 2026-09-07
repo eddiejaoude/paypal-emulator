@@ -292,7 +292,7 @@ function ProfileSwitcher({
         </div>
         {!adding && (
           <Button onClick={() => setAdding(true)} className="flex-shrink-0">
-            Add sandbox
+            Add sandbox app
           </Button>
         )}
       </div>

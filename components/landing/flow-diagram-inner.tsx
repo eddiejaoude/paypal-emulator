@@ -362,7 +362,7 @@ const CAPTIONS: Record<Mode, string> = {
   offline:
     "No credentials: the emulator answers — orders, approvals, captures, and signed webhooks, entirely on your machine. No PayPal account, no internet.",
   tunnel:
-    "Add sandbox credentials and the same base URL forwards to real PayPal. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time — no deploy, no ngrok config.",
+    "Add a sandbox app, switch Studio's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time — no deploy, no ngrok config.",
   poll: "No tunnel, no inbound connectivity: Studio polls PayPal for new webhook events every few seconds — works behind any firewall — and forwards them to your local handler, signed by Studio.",
 };
 

@@ -118,11 +118,19 @@ export function SandboxSheet({
         <div className="flex items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4">
           <div>
             <h2 id={titleId} className="text-sm font-semibold text-zinc-100">
-              Add a sandbox
+              Add a sandbox app
             </h2>
+            {/* Both halves of what a save does, because only one of them was
+                ever stated: PayPal is contacted (whichever API target is set),
+                and the app is SELECTED — which is not the same as being
+                switched to. A developer told the app "becomes the one Studio
+                authenticates as" had every reason to expect the dashboard to
+                move, and offline it does not. */}
             <p className="mt-0.5 text-xs text-zinc-400">
-              PayPal has to accept the pair before Studio keeps it, and the app
-              you add becomes the one Studio authenticates as. Nothing restarts.
+              PayPal has to accept the pair before Studio keeps it — that check
+              runs even while the local emulator is the API target. The app you
+              add is then selected, but Studio stays on whatever API target it
+              is on. Nothing restarts.
             </p>
           </div>
           <Button
@@ -130,7 +138,7 @@ export function SandboxSheet({
             variant="ghost"
             size="none"
             onClick={onClose}
-            aria-label="Close add sandbox"
+            aria-label="Close add sandbox app"
             className="h-11 w-11 flex-shrink-0 rounded-md hover:bg-zinc-800 sm:h-auto sm:w-auto sm:p-1.5"
           >
             <IconX />

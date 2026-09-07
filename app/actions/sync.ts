@@ -40,6 +40,11 @@ import {
 } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import {
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+  OFFLINE_PIN_HINT,
+} from "@/lib/mode-copy";
 import { isOffline } from "@/lib/env";
 import {
   type DataSource,
@@ -364,8 +369,10 @@ async function runTypeSync(
 export async function reloadSamples(): Promise<ActionResult> {
   if (!(await isOffline())) {
     return fail(
-      "Studio is pointed at the sandbox: switch to Offline before reloading " +
-        "the samples.",
+      `Studio is pointed at PayPal's sandbox, so reseeding here would pour ` +
+        `sample rows into the active sandbox app's database. Switch to the ` +
+        `${MODE_LABEL.offline.toLowerCase()} with ${MODE_CONTROL_LABEL} in ` +
+        `the sidebar first.`,
     );
   }
   await seedOfflineData();
@@ -374,13 +381,13 @@ export async function reloadSamples(): Promise<ActionResult> {
 }
 
 /**
- * Switch to offline mode — non-destructive.
+ * Switch to the local emulator ("offline" mode) — non-destructive.
  *
  * Flips the data source to "mock" (which points every store at offline.db) and
- * seeds the sample dataset only if that file is empty. Nothing is wiped: a real
- * environment's data lives in its own file and is untouched, and returning to
- * offline later shows the same offline.db state as before. Switching to Sandbox
- * (with a stored profile) points back at that profile's own file.
+ * seeds the sample dataset only if that file is empty. Nothing is wiped: a
+ * sandbox app's data lives in its own file and is untouched, and coming back
+ * later shows the same offline.db state as before. Switching to PayPal's
+ * sandbox (with a stored profile) points back at that profile's own file.
  */
 export async function loadMockData(): Promise<void> {
   await setDataSource("mock");
@@ -389,7 +396,8 @@ export async function loadMockData(): Promise<void> {
 }
 
 /**
- * Switch to sandbox mode — non-destructive, and does NOT sync.
+ * Switch to PayPal's sandbox ("sandbox" mode) — non-destructive, and does NOT
+ * sync.
  *
  * Just points every store at the ACTIVE PROFILE's file by flipping the data
  * source to "real", so the last-synced sandbox state (subscribers included)
@@ -404,12 +412,7 @@ export async function loadMockData(): Promise<void> {
  * had. Each refusal now names the thing that actually has to change.
  */
 export async function switchToSandbox(): Promise<SyncResult> {
-  if (pinnedOfflineByEnv()) {
-    return fail(
-      "STUDIO_OFFLINE=1 pins offline mode — remove it from your environment " +
-        "and restart Studio to use the sandbox.",
-    );
-  }
+  if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
   await setDataSource("real");
   refreshDashboard({ broadcast: true });

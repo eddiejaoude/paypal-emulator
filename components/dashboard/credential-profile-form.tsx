@@ -287,7 +287,7 @@ export function CredentialProfileForm({
           disabled={isPending || !ready}
           className="font-medium"
         >
-          {isPending ? "Checking with PayPal…" : "Add sandbox"}
+          {isPending ? "Checking with PayPal…" : "Add sandbox app"}
         </Button>
         {isPending && (
           <span className="text-[11px] text-zinc-400">

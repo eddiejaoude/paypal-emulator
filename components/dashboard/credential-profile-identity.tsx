@@ -17,13 +17,18 @@
 
 import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { fmtDateTimeFull } from "@/lib/format";
+import { VERIFIED_MEANING } from "@/lib/mode-copy";
 
 /** How much Studio actually knows about a profile's credentials working. */
 export type ProfileVerification = "verified" | "failed" | "never";
 
 /**
- * "Verified" means PayPal handed Studio a token for this exact pair. The other
- * two are deliberately NOT one state:
+ * "Verified" means PayPal handed Studio a token for this exact pair AT SOME
+ * POINT — it is a record of a past exchange, not a live connection. Studio
+ * holds no session with PayPal between calls, and the tick is shown
+ * identically while the local emulator is answering every request, so every
+ * surface that renders it says which of the two it means (VERIFIED_MEANING in
+ * lib/mode-copy.ts). The other two states are deliberately NOT one state:
  *
  *   • `never` — nothing has been exchanged. Every UI path proves a pair
  *     against PayPal before storing it, so this is a profile written into
@@ -105,7 +110,9 @@ export const VERIFICATION_PRESENTATION: Record<
 > = {
   verified: {
     glyph: "✓",
-    word: "verified with PayPal",
+    // "credentials verified", not "verified": the shorter word made the tick
+    // a claim about Studio's CONNECTION, which it has never been.
+    word: "credentials verified with PayPal",
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "sandbox ✓",
     badgeClass: "border-green-900 bg-green-950 text-green-400",
@@ -113,7 +120,7 @@ export const VERIFICATION_PRESENTATION: Record<
   },
   failed: {
     glyph: "✗",
-    word: "refused by PayPal",
+    word: "credentials refused by PayPal",
     chipClass: "border-red-800 bg-red-950/40 text-red-400 hover:bg-red-950/60",
     badgeLabel: "sandbox ✗",
     badgeClass: "border-red-800 bg-red-950/40 text-red-400",
@@ -121,7 +128,7 @@ export const VERIFICATION_PRESENTATION: Record<
   },
   never: {
     glyph: "?",
-    word: "not verified yet",
+    word: "credentials not verified yet",
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "sandbox ?",
     badgeClass: "border-amber-900 bg-amber-950 text-amber-400",
@@ -131,7 +138,7 @@ export const VERIFICATION_PRESENTATION: Record<
     // No glyph rather than a fourth one: the chip drops the mark entirely
     // instead of inventing a symbol for "nothing is stored".
     glyph: "",
-    word: "no sandbox stored",
+    word: "no sandbox app stored",
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "no sandbox",
     badgeClass: "border-zinc-700 bg-zinc-800 text-zinc-400",
@@ -180,8 +187,17 @@ export function CredentialProfileIdentity({
         >
           {profile.appId ?? "not reported"}
         </dd>
-        <dt className="text-zinc-400">Verified</dt>
-        <dd className={VERIFICATION_TONE[verification]}>
+        {/* The row answers "did PayPal accept this pair when it was last
+            tested", and the heading now says so: a bare "Verified: yes" beside
+            a green tick was read as "connected", which is a claim Studio
+            cannot make — it mints a token per call and keeps no session. */}
+        <dt className="text-zinc-400" title={VERIFIED_MEANING}>
+          Credentials verified
+        </dt>
+        <dd
+          className={VERIFICATION_TONE[verification]}
+          title={VERIFIED_MEANING}
+        >
           {verificationText(profile)}
         </dd>
         {profile.accountEmail && (

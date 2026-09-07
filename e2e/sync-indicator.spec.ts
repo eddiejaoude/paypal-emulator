@@ -36,7 +36,8 @@ test.describe("Sync indicator, offline", () => {
     await expect(panel).toBeVisible();
 
     // No credentials on this server, so the honest label is "Reload samples",
-    // not "Sync real data" — the copy is the promise about what the click does.
+    // not the switch action — the copy is the promise about what the click
+    // does, and there is nowhere to switch to.
     const reload = page.getByRole("button", { name: "Reload samples" });
     await expect(reload).toBeVisible();
     await expect(reload).toHaveAttribute(

@@ -1,5 +1,10 @@
 import { IconCheck } from "@/app/setup/steps/step-icons";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import {
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
 
 /**
  * Step 4: the sandbox is connected. Nothing is pending by the time this
@@ -68,13 +73,22 @@ export function Step3({ appId }: { appId: string | null }) {
         <p className="text-xs font-medium text-zinc-300">What next</p>
         <ul className="mt-2 space-y-1.5 text-xs text-zinc-400">
           <li>
-            Press <span className="font-mono text-zinc-300">Sync</span> in the
-            header to pull your sandbox orders, plans and webhooks.
+            Open the sync menu in the header and press{" "}
+            <span className="font-mono text-zinc-300">
+              {SYNC_SANDBOX_ACTION}
+            </span>{" "}
+            to pull your sandbox orders, plans and webhooks.
           </li>
-          <li>Add another sandbox app any time {ADD_SANDBOX_HINT}.</li>
           <li>
-            Switch back to the offline emulator from the environment control at
-            the foot of the sidebar.
+            Add another sandbox app any time {ADD_SANDBOX_HINT}. That stores and
+            selects it; it does not change where Studio sends requests.
+          </li>
+          <li>
+            Switch back to the {MODE_LABEL.offline.toLowerCase()} from{" "}
+            <span className="font-mono text-zinc-300">
+              {MODE_CONTROL_LABEL}
+            </span>{" "}
+            at the foot of the sidebar.
           </li>
         </ul>
       </div>

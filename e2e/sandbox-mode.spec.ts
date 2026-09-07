@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
@@ -96,7 +97,7 @@ test.beforeAll(async ({ request }) => {
 test.describe("Sandbox mode", () => {
   test("boots credentialed and never-synced", async ({ page, request }) => {
     await page.goto("/dashboard");
-    await expect(page.getByTestId("env-badge")).toHaveText("Sandbox");
+    await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
 
     const status = await syncStatus(request);
     expect(status.mode).toBe("sandbox");
@@ -669,7 +670,7 @@ test.describe("Sandbox mode", () => {
     // Back to Sandbox from the sidebar toggle: non-destructive, and the
     // synced data is still there because it lives in its own file.
     await page.getByTestId("env-toggle").click();
-    await expect(page.getByTestId("env-badge")).toHaveText("Sandbox", {
+    await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox, {
       timeout: 30_000,
     });
     await page.goto("/dashboard/subscriptions");

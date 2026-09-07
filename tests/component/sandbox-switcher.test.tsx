@@ -86,12 +86,11 @@ const ALL = [
 ];
 
 const face = () =>
-  screen.getByRole("button", { name: /^Sandbox:|^No sandbox/ });
-const menu = () => screen.getByRole("menu", { name: "Sandbox profiles" });
-const closedMenu = () =>
-  screen.queryByRole("menu", { name: "Sandbox profiles" });
+  screen.getByRole("button", { name: /^Sandbox app:|^No sandbox app/ });
+const menu = () => screen.getByRole("menu", { name: "Sandbox apps" });
+const closedMenu = () => screen.queryByRole("menu", { name: "Sandbox apps" });
 const row = (name: RegExp) => screen.getByRole("menuitemradio", { name });
-const addItem = () => screen.getByRole("menuitem", { name: "Add sandbox" });
+const addItem = () => screen.getByRole("menuitem", { name: "Add sandbox app" });
 
 /** The row box: the menu item PLUS the identity block it describes. */
 const rowBox = (id: string) =>
@@ -179,9 +178,9 @@ const detailsOf = (item: HTMLElement) =>
  * so.
  */
 async function addFromSheet(user: UserEvent, label: string) {
-  await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
+  await user.click(screen.getByRole("button", { name: "Add a sandbox app" }));
   const form = within(
-    screen.getByRole("dialog", { name: "Add a sandbox" }),
+    screen.getByRole("dialog", { name: "Add a sandbox app" }),
   ).getByTestId("credential-profile-form");
   await user.type(within(form).getByLabelText("Name"), label);
   await user.type(
@@ -192,7 +191,9 @@ async function addFromSheet(user: UserEvent, label: string) {
     within(form).getByLabelText("Secret"),
     `EThirdSecret${"0".repeat(58)}8888`,
   );
-  await user.click(within(form).getByRole("button", { name: "Add sandbox" }));
+  await user.click(
+    within(form).getByRole("button", { name: "Add sandbox app" }),
+  );
 }
 
 beforeEach(() => {
@@ -205,7 +206,7 @@ describe("SandboxSwitcher", () => {
     renderSwitcher(ALL);
 
     expect(face().getAttribute("aria-label")).toBe(
-      "Sandbox: Marketplace sandbox, verified with PayPal. Choose a sandbox.",
+      "Sandbox app: Marketplace sandbox, credentials verified with PayPal. Choose a sandbox app.",
     );
     expect(face().getAttribute("aria-expanded")).toBe("false");
     expect(face().getAttribute("aria-haspopup")).toBe("menu");
@@ -226,7 +227,7 @@ describe("SandboxSwitcher", () => {
       "false",
     ]);
     expect(rows[0]!.getAttribute("aria-label")).toBe(
-      "Use sandbox Marketplace sandbox, verified with PayPal",
+      "Use sandbox app Marketplace sandbox, credentials verified with PayPal",
     );
 
     // Label, masked client id, app_id, verified time, account and notes — the
@@ -234,7 +235,7 @@ describe("SandboxSwitcher", () => {
     const details = detailsOf(rows[0]!).textContent ?? "";
     expect(details).toContain("AeA1QI••••••••4242");
     expect(details).toContain("APP-80W284485P519543T");
-    expect(details).toMatch(/Verifiedyes, Mar 17, 2026/);
+    expect(details).toMatch(/Credentials verifiedyes, Mar 17, 2026/);
     expect(details).toContain("sb-buyer@business.example.com");
     expect(details).toContain("Subscriptions only");
   });
@@ -248,10 +249,10 @@ describe("SandboxSwitcher", () => {
     // An untested profile was never asked; a rotated secret was asked and
     // refused. Neither may read as proven, and they are not each other.
     expect(rows[1]!.getAttribute("aria-label")).toBe(
-      "Use sandbox Checkout sandbox, not verified yet",
+      "Use sandbox app Checkout sandbox, credentials not verified yet",
     );
     expect(rows[2]!.getAttribute("aria-label")).toBe(
-      "Use sandbox Rotated app, refused by PayPal",
+      "Use sandbox app Rotated app, credentials refused by PayPal",
     );
 
     const verified = (item: HTMLElement) =>
@@ -386,11 +387,11 @@ describe("SandboxSwitcher", () => {
 
     // The "+" beside the face: the control every "add a sandbox with + in the
     // header" sentence in the app points at.
-    await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
-    const sheet = screen.getByRole("dialog", { name: "Add a sandbox" });
+    await user.click(screen.getByRole("button", { name: "Add a sandbox app" }));
+    const sheet = screen.getByRole("dialog", { name: "Add a sandbox app" });
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(
-      within(sheet).getByRole("button", { name: "Close add sandbox" }),
+      within(sheet).getByRole("button", { name: "Close add sandbox app" }),
     );
 
     // The shared form, not a copy of it.
@@ -404,7 +405,9 @@ describe("SandboxSwitcher", () => {
       within(form).getByLabelText("Secret"),
       `EThirdSecret${"0".repeat(58)}8888`,
     );
-    await user.click(within(form).getByRole("button", { name: "Add sandbox" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Add sandbox app" }),
+    );
 
     expect(actions.saveCredentialProfile).toHaveBeenCalledTimes(1);
     // A profile added from the header ACTIVATES; it does not decide for the
@@ -415,7 +418,7 @@ describe("SandboxSwitcher", () => {
     });
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Add a sandbox" }),
+        screen.queryByRole("dialog", { name: "Add a sandbox app" }),
       ).toBeNull(),
     );
   });
@@ -424,14 +427,16 @@ describe("SandboxSwitcher", () => {
     const user = userEvent.setup();
     renderSwitcher(ALL);
 
-    const add = screen.getByRole("button", { name: "Add a sandbox" });
+    const add = screen.getByRole("button", { name: "Add a sandbox app" });
     await user.click(add);
     expect(
-      screen.queryByRole("dialog", { name: "Add a sandbox" }),
+      screen.queryByRole("dialog", { name: "Add a sandbox app" }),
     ).not.toBeNull();
 
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Add a sandbox" })).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Add a sandbox app" }),
+    ).toBeNull();
     expect(document.activeElement).toBe(add);
   });
 
@@ -449,13 +454,15 @@ describe("SandboxSwitcher", () => {
     expect(document.activeElement).toBe(addItem());
     await user.keyboard("{Enter}");
 
-    const sheet = screen.getByRole("dialog", { name: "Add a sandbox" });
+    const sheet = screen.getByRole("dialog", { name: "Add a sandbox app" });
     expect(document.activeElement).toBe(
-      within(sheet).getByRole("button", { name: "Close add sandbox" }),
+      within(sheet).getByRole("button", { name: "Close add sandbox app" }),
     );
 
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Add a sandbox" })).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Add a sandbox app" }),
+    ).toBeNull();
     expect(document.activeElement).toBe(face());
   });
 
@@ -469,7 +476,7 @@ describe("SandboxSwitcher", () => {
     // Nothing to choose between, so the name says what the control does: the
     // menu it opens offers the "+" and nothing else.
     expect(face().getAttribute("aria-label")).toBe(
-      "No sandbox stored. Add a sandbox.",
+      "No sandbox app stored. Add one.",
     );
     await user.click(face());
 
@@ -477,21 +484,23 @@ describe("SandboxSwitcher", () => {
     // The sentence lives on the panel around the menu: a paragraph a menu
     // OWNS is a child assistive technology has no rule for.
     const panel = screen.getByTestId("sandbox-menu");
-    expect(panel.textContent).toContain("No sandbox stored");
+    expect(panel.textContent).toContain("No sandbox app stored");
     // Reachable in focus mode as well as browse mode: the menu opens with
     // focus on the "+", where a sibling <p> outside the widget is never
     // announced, so the panel's sentence is the menu's DESCRIPTION.
     expect(
       document.getElementById(menu().getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toContain("No sandbox stored");
-    expect(menu().getAttribute("aria-label")).toBe("Sandbox profiles");
+    ).toContain("No sandbox app stored");
+    expect(menu().getAttribute("aria-label")).toBe("Sandbox apps");
     // And it is the ONLY note. The offline note is about which app a later
     // sync authenticates as, which is not a question an empty list can ask:
     // two paragraphs, one of them naming a control the sync menu calls
     // "Reload samples" in this state, and nothing to choose between.
     expect(within(panel).queryByText(/Choosing an app/)).toBeNull();
-    expect(within(panel).queryByText(/Sync real data/)).toBeNull();
+    expect(
+      within(panel).queryByText(/Switch to PayPal sandbox & sync/),
+    ).toBeNull();
     expect(within(menu()).getAllByRole("menuitem")).toHaveLength(1);
     expect(document.activeElement).toBe(addItem());
   });
@@ -642,8 +651,8 @@ describe("SandboxSwitcher", () => {
     const user = userEvent.setup();
     const { refresh } = renderSwitcher(ALL);
 
-    await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
-    const sheet = screen.getByRole("dialog", { name: "Add a sandbox" });
+    await user.click(screen.getByRole("button", { name: "Add a sandbox app" }));
+    const sheet = screen.getByRole("dialog", { name: "Add a sandbox app" });
     const name = within(sheet).getByLabelText("Name");
     await user.click(name);
     await user.type(name, "Half typed");
@@ -658,7 +667,7 @@ describe("SandboxSwitcher", () => {
     expect((name as HTMLInputElement).value).toBe("Half typed");
     await user.keyboard("{Enter}");
     expect(
-      screen.queryByRole("dialog", { name: "Add a sandbox" }),
+      screen.queryByRole("dialog", { name: "Add a sandbox app" }),
     ).not.toBeNull();
   });
 
@@ -671,8 +680,8 @@ describe("SandboxSwitcher", () => {
 
     // The switch runs the tunnel handover before it returns, so the developer
     // has time to give up on it and add a sandbox instead.
-    await user.click(screen.getByRole("button", { name: "Add a sandbox" }));
-    const sheet = screen.getByRole("dialog", { name: "Add a sandbox" });
+    await user.click(screen.getByRole("button", { name: "Add a sandbox app" }));
+    const sheet = screen.getByRole("dialog", { name: "Add a sandbox app" });
     const name = within(sheet).getByLabelText("Name");
     await user.click(name);
     await user.type(name, "Typed while switching");
@@ -681,7 +690,7 @@ describe("SandboxSwitcher", () => {
 
     expect(document.activeElement).toBe(name);
     expect(
-      screen.queryByRole("dialog", { name: "Add a sandbox" }),
+      screen.queryByRole("dialog", { name: "Add a sandbox app" }),
     ).not.toBeNull();
   });
 
@@ -743,15 +752,19 @@ describe("SandboxSwitcher", () => {
 
       await user.click(face());
 
-      // Outside the `role="menu"`, which may own nothing but menu items — and
-      // naming the control by where it can be FOUND. Offline the sync chip's
+      // Outside the `role="menu"`, which may own nothing but menu items —
+      // and it has to carry BOTH facts: that this click does not leave the
+      // emulator, and where the control that does can be found. Naming the
+      // sync action by where it lives matters because offline the sync chip's
       // face reads "Sample data" and the action is only on screen once its
-      // chevron menu is open, so quoting the label alone pointed at nothing
-      // the developer could see. Same phrasing as the offline strip
-      // (app/dashboard/layout.tsx).
+      // chevron menu is open.
+      const panel = within(screen.getByTestId("sandbox-menu"));
       expect(
-        within(screen.getByTestId("sandbox-menu")).getByText(
-          /shows the emulator's sample data[\s\S]*open the sync menu \(top-right\) and click Sync real data/,
+        panel.getByText(/does not leave the local emulator/),
+      ).not.toBeNull();
+      expect(
+        panel.getByText(
+          /API target control in the sidebar[\s\S]*Switch to PayPal sandbox & sync/,
         ),
       ).not.toBeNull();
     });
@@ -771,11 +784,11 @@ describe("SandboxSwitcher", () => {
       );
       expect(described).toHaveLength(1);
       expect(document.getElementById(described[0]!)?.textContent).toMatch(
-        /open the sync menu \(top-right\) and click Sync real data/,
+        /open the sync menu \(top-right\) and click Switch to PayPal sandbox & sync/,
       );
       // Description, not name: swept into the name, the whole paragraph would
       // be announced again every time focus entered the widget.
-      expect(menu().getAttribute("aria-label")).toBe("Sandbox profiles");
+      expect(menu().getAttribute("aria-label")).toBe("Sandbox apps");
     });
 
     it("confirms the switch in one sentence, because the dashboard cannot", async () => {
@@ -783,7 +796,7 @@ describe("SandboxSwitcher", () => {
       renderSwitcher(ALL, { offline: true });
 
       await user.click(face());
-      await user.click(row(/^Use sandbox Checkout sandbox/));
+      await user.click(row(/^Use sandbox app Checkout sandbox/));
 
       // Politely announced and self-clearing after a window sized to read ONE
       // sentence (components/ui/toast.tsx), so the receipt is the fact and
@@ -795,7 +808,9 @@ describe("SandboxSwitcher", () => {
         ),
       );
       expect(receipt.textContent).toBe(
-        "Studio will authenticate as “Checkout sandbox” the next time it reaches PayPal.",
+        "Saved for PayPal sandbox mode. Studio is still using the local " +
+          "emulator; it will authenticate as “Checkout sandbox” the next time " +
+          "it reaches PayPal.",
       );
       expect(actions.switchCredentialProfile).toHaveBeenCalledWith("checkout");
     });
@@ -807,14 +822,15 @@ describe("SandboxSwitcher", () => {
       await user.click(face());
       // No click here can leave offline, so the note must not tell the
       // developer to press a control that will refuse them (switchToSandbox
-      // in app/actions/sync.ts refuses with the same fact). "Sync real data"
-      // is the string that DISCRIMINATES: the unpinned note sends the
-      // developer to it, this one must not.
+      // in app/actions/sync.ts refuses with the same fact). The two switch
+      // controls are the strings that DISCRIMINATE: the unpinned note sends
+      // the developer to them, this one must not.
       const panel = within(screen.getByTestId("sandbox-menu"));
       expect(panel.getByText(/STUDIO_OFFLINE=1/)).not.toBeNull();
-      expect(panel.queryByText(/Sync real data/)).toBeNull();
+      expect(panel.queryByText(/Switch to PayPal sandbox & sync/)).toBeNull();
+      expect(panel.queryByText(/API target control in the sidebar/)).toBeNull();
 
-      await user.click(row(/^Use sandbox Checkout sandbox/));
+      await user.click(row(/^Use sandbox app Checkout sandbox/));
 
       const receipt = await waitFor(() =>
         within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
@@ -822,7 +838,8 @@ describe("SandboxSwitcher", () => {
         ),
       );
       expect(receipt.textContent).toBe(
-        "Studio will authenticate as “Checkout sandbox” once STUDIO_OFFLINE=1 is removed.",
+        "Saved. Studio will authenticate as “Checkout sandbox” once " +
+          "STUDIO_OFFLINE=1 is removed — it is still using the local emulator.",
       );
     });
 
@@ -832,7 +849,9 @@ describe("SandboxSwitcher", () => {
       // A screen-reader user was told which app Studio is authenticated as
       // and never that nothing it does reaches PayPal.
       expect(face().getAttribute("aria-label")).toBe(
-        "Sandbox: Marketplace sandbox, verified with PayPal. Studio is offline. Choose a sandbox.",
+        "Sandbox app: Marketplace sandbox, credentials verified with PayPal. " +
+          "Not in use: Studio is using the local emulator, and this choice is " +
+          "saved for PayPal sandbox mode. Choose a sandbox app.",
       );
     });
 
@@ -844,7 +863,7 @@ describe("SandboxSwitcher", () => {
       expect(
         within(screen.getByTestId("sandbox-menu")).queryByText(/offline/i),
       ).toBeNull();
-      await user.click(row(/^Use sandbox Checkout sandbox/));
+      await user.click(row(/^Use sandbox app Checkout sandbox/));
 
       await waitFor(() =>
         expect(actions.switchCredentialProfile).toHaveBeenCalledWith(
@@ -874,10 +893,12 @@ describe("SandboxSwitcher", () => {
         ),
       );
       expect(receipt.textContent).toBe(
-        "Studio will authenticate as “Third sandbox” the next time it reaches PayPal.",
+        "Saved for PayPal sandbox mode. Studio is still using the local " +
+          "emulator; it will authenticate as “Third sandbox” the next time it " +
+          "reaches PayPal.",
       );
       expect(
-        screen.queryByRole("dialog", { name: "Add a sandbox" }),
+        screen.queryByRole("dialog", { name: "Add a sandbox app" }),
       ).toBeNull();
     });
 
@@ -889,7 +910,7 @@ describe("SandboxSwitcher", () => {
 
       await waitFor(() =>
         expect(
-          screen.queryByRole("dialog", { name: "Add a sandbox" }),
+          screen.queryByRole("dialog", { name: "Add a sandbox app" }),
         ).toBeNull(),
       );
       // `saveCredentialProfile` revalidates the dashboard, so it re-renders as

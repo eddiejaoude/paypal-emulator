@@ -30,6 +30,7 @@ import {
   VERIFICATION_PRESENTATION,
   VERIFICATION_TONE,
 } from "@/components/dashboard/credential-profile-identity";
+import { MODE_CONTROL_LOCATION, MODE_LABEL } from "@/lib/mode-copy";
 import { Button } from "@/components/ui/button";
 import { InlineError } from "@/components/ui/inline-error";
 
@@ -198,13 +199,19 @@ export function SandboxMenu({
       className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl"
     >
       <p className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-        Sandbox profiles
+        Sandbox apps
       </p>
 
       {profiles.length === 0 && (
+        // Two steps, not one. "Add one to reach PayPal's sandbox" read as a
+        // single act, and it is not: adding stores and selects an app, and
+        // the API target is still the emulator afterwards (the first-run
+        // wizard is the one add that also switches). A developer who saw the
+        // dashboard stay exactly as it was had been told to expect otherwise.
         <p id={emptyStateId} className="px-2 pb-2 text-xs text-amber-300">
-          No sandbox stored, so every call is answered by the built-in emulator.
-          Add one to reach PayPal&apos;s sandbox.
+          No sandbox app stored, so every call is answered by the built-in
+          emulator. Add one here, then switch with {MODE_CONTROL_LOCATION} to
+          reach PayPal&apos;s sandbox.
         </p>
       )}
 
@@ -231,7 +238,7 @@ export function SandboxMenu({
 
       <div
         role="menu"
-        aria-label="Sandbox profiles"
+        aria-label="Sandbox apps"
         // Painted order, so the description reads the way the panel does. The
         // menu opens by FOCUSING a row, and focus mode reads the widget and
         // its items: a sibling <p> outside the `role="menu"` is browse-mode
@@ -257,7 +264,7 @@ export function SandboxMenu({
         className="max-h-[min(60vh,24rem)] overflow-y-auto"
       >
         {profiles.length > 0 && (
-          <div role="group" aria-label="Stored sandboxes">
+          <div role="group" aria-label="Stored sandbox apps">
             {profiles.map((profile, index) => {
               const verification = profileVerification(profile);
               const presentation = VERIFICATION_PRESENTATION[verification];
@@ -302,7 +309,7 @@ export function SandboxMenu({
                     size="none"
                     role="menuitemradio"
                     aria-checked={profile.active}
-                    aria-label={`Use sandbox ${profile.label}, ${presentation.word}`}
+                    aria-label={`Use sandbox app ${profile.label}, ${presentation.word}`}
                     aria-describedby={`${detailsId}-${profile.id}`}
                     tabIndex={index === activeIndex ? 0 : -1}
                     // Deliberately not `disabled` while the switch is in
@@ -327,8 +334,16 @@ export function SandboxMenu({
                       // accepted these credentials"; "chosen" is a different
                       // claim, and in green it was the loudest object in the
                       // panel — louder than any profile name.
-                      <span className="flex-shrink-0 rounded border border-zinc-600 bg-zinc-700 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100">
-                        active
+                      <span
+                        // "selected", not "active": offline nothing is
+                        // active at all — the emulator is answering and this
+                        // app authenticates nothing until the API target
+                        // moves. The word has to be true in both modes,
+                        // because the menu renders identically in both.
+                        title={`Selected. Studio authenticates as this app in ${MODE_LABEL.sandbox} mode.`}
+                        className="flex-shrink-0 rounded border border-zinc-600 bg-zinc-700 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100"
+                      >
+                        selected
                       </span>
                     )}
                     <span
@@ -386,7 +401,7 @@ export function SandboxMenu({
           <span aria-hidden className="font-mono text-sm text-zinc-400">
             +
           </span>
-          Add sandbox
+          Add sandbox app
         </Button>
       </div>
     </div>

@@ -199,6 +199,11 @@ describe("whether a sandbox profile is saved", () => {
       "hasProfiles",
       "meta",
       "mode",
+      // Two booleans about the ENVIRONMENT, not about a credential: whether
+      // anything is stored, and whether STUDIO_OFFLINE pins the emulator.
+      // The chip derives its action from the pair, and derived it wrongly
+      // for as long as it had to guess the second one.
+      "offlinePinned",
       "syncDays",
     ]);
   });
@@ -214,6 +219,7 @@ describe("a database that has no tables yet", () => {
       syncDays: DEFAULT_SYNC_DAYS,
       mode: "offline",
       hasProfiles: false,
+      offlinePinned: false,
     });
   });
 });

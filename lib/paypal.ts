@@ -116,6 +116,12 @@ import {
   getMode,
 } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
+import {
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+  OFFLINE_PIN_HINT,
+  SWITCH_AND_SYNC_ACTION,
+} from "@/lib/mode-copy";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
@@ -1290,19 +1296,19 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     // 1. Mode — why Studio is offline
     checks.push({
       id: "environment",
-      label: "Offline mode active",
+      label: `${MODE_LABEL.offline} active`,
       description:
-        "Studio is serving the built-in PayPal emulator with sample data. No real API calls are made.",
+        "Studio is answering every PayPal API call from its built-in emulator, with sample data. No dashboard call reaches PayPal.",
       status: "pass",
       // The operator's pin is reported first when it is set: it is the one
       // reason adding a sandbox profile will NOT move Studio online, so a
       // developer who sees "no profile saved" instead would fix the wrong
       // thing and be surprised.
       detail: pinnedOfflineByEnv()
-        ? "STUDIO_OFFLINE=1 pins offline mode"
+        ? OFFLINE_PIN_HINT
         : !credOk
-          ? "No sandbox profile saved — offline is the default"
-          : "Sample data is loaded — open the sync menu and click “Sync real data” to go online",
+          ? "No sandbox app saved — the emulator is the default"
+          : `A sandbox app is saved but not in use. Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”.`,
     });
 
     // 2. Emulator reachability — a real request to the same OAuth endpoint a
@@ -1348,13 +1354,13 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     checks.push({
       id: "credentials",
       label: credOk
-        ? "Sandbox profile saved (not used offline)"
-        : "No sandbox profile (not needed offline)",
+        ? "Sandbox app saved (not in use by the emulator)"
+        : "No sandbox app (not needed by the emulator)",
       description:
-        "Offline mode needs no PayPal account. A saved sandbox profile only matters when you switch to real data.",
+        "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox — though SAVING one does verify it with PayPal, in either mode.",
       status: credOk ? "pass" : "warn",
       detail: credOk
-        ? "Open the sync menu and click “Sync real data” to use it."
+        ? `Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”, to start using it.`
         : NO_SANDBOX_CREDENTIALS_MESSAGE,
       fixUrl: credOk ? undefined : "/dashboard/settings",
       fixLabel: credOk ? undefined : "Open Settings",

@@ -11,13 +11,21 @@
  * can exercise both targets without a database.
  */
 
+import { MODE_LABEL } from "@/lib/mode-copy";
+
 /** Where a Test Lab action's HTTP call actually goes. */
 export type TestLabTarget = "emulator" | "sandbox";
 
-/** The name every surface uses for a target — page, console, docs, tests. */
+/**
+ * The name every surface uses for a target — page, console, docs, tests.
+ *
+ * Taken from MODE_LABEL rather than spelled again: this page's target IS the
+ * mode, so a second spelling of it ("Offline Emulator" here against
+ * "Offline" in the rail) was two names for one state on two screens.
+ */
 export const TEST_LAB_TARGET_LABELS: Record<TestLabTarget, string> = {
-  emulator: "Offline Emulator",
-  sandbox: "PayPal Sandbox",
+  emulator: MODE_LABEL.offline,
+  sandbox: MODE_LABEL.sandbox,
 };
 
 export interface TestLabMode {

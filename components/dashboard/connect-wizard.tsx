@@ -15,7 +15,8 @@ import {
   serverAction,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
-import type { StudioMode } from "@/lib/env";
+import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
+import type { StudioMode } from "@/lib/mode-copy";
 import { Card } from "@/components/ui/card";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
@@ -92,12 +93,12 @@ export function ConnectWizard({
     mode === "offline" ? (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-800/60 bg-violet-950/40 px-2.5 py-1 font-mono text-xs text-violet-300">
         <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
-        Offline · emulator running
+        {MODE_LABEL.offline}
       </span>
     ) : (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-green-900 bg-green-950/40 px-2.5 py-1 font-mono text-xs text-green-400">
         <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
-        Sandbox
+        {MODE_LABEL.sandbox}
       </span>
     );
 
@@ -116,9 +117,16 @@ export function ConnectWizard({
             </>
           ) : (
             <>
-              You&apos;re connected to PayPal&apos;s {mode} environment. The
-              offline emulator activates automatically when you remove your
-              credentials or load sample data.
+              Studio&apos;s API target is PayPal&apos;s sandbox, so the{" "}
+              <code className="font-mono text-zinc-200">/api/paypal</code> proxy
+              forwards there and the emulator at{" "}
+              <code className="font-mono text-zinc-200">/api/mock</code> is
+              disabled. Switch back with{" "}
+              <span className="font-mono text-zinc-200">
+                {MODE_CONTROL_LABEL}
+              </span>{" "}
+              in the sidebar (or load sample data in Settings) to bring the
+              emulator back.
             </>
           )}
         </p>
@@ -415,8 +423,14 @@ export function ConnectWizard({
               <span>
                 Swap the three values in your app&apos;s{" "}
                 <code className="font-mono text-zinc-300">.env</code> and
-                restart. If you use the official SDK, it now talks to the real
-                sandbox automatically.
+                restart. This is YOUR app&apos;s configuration: pointing it
+                straight at PayPal bypasses Studio, and Studio never rewrites
+                it. Keep{" "}
+                <code className="font-mono text-zinc-300">
+                  PAYPAL_API_BASE=http://localhost:2999/api/paypal
+                </code>{" "}
+                instead and the proxy follows Studio&apos;s own API target, so
+                the calls stay recorded.
               </span>
             </li>
           </ol>
@@ -429,9 +443,15 @@ export function ConnectWizard({
 
           <p className="text-xs text-zinc-400">
             Want this dashboard to show your real sandbox data too? Add the same
-            app to Studio {ADD_SANDBOX_HINT}. Studio keeps its own copy of the
-            credentials, so there is no second .env file to edit and nothing to
-            restart.
+            app to Studio {ADD_SANDBOX_HINT}, then switch Studio&apos;s own API
+            target with{" "}
+            <span className="font-mono text-zinc-300">
+              {MODE_CONTROL_LABEL}
+            </span>{" "}
+            in the sidebar — adding an app stores and selects it, and does not
+            move Studio off the emulator by itself. Studio keeps its own copy of
+            the credentials, so there is no second .env file to edit and nothing
+            to restart.
           </p>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">

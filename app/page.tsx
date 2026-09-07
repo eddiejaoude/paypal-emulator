@@ -54,27 +54,33 @@ const STATS: Array<{ value: string; label: string }> = [
 ];
 
 /**
- * What actually leaves your machine, per mode. The stats strip used to claim
- * "100% local — data stays on your machine" unconditionally, which is only
- * true of offline mode: sandbox sends API data to PayPal, the tunnel
- * routes webhook traffic through Cloudflare, and poll mode calls PayPal on an
- * interval. What holds in every mode is that the database is local — so that
- * is the part the stat claims, and the per-mode detail is stated here rather
- * than left to the reader.
+ * What actually leaves your machine, per API target. The stats strip used to
+ * claim "100% local — data stays on your machine" unconditionally, which is
+ * only true of the local emulator: PayPal's sandbox sends API data to PayPal,
+ * the tunnel routes webhook traffic through Cloudflare, and poll mode calls
+ * PayPal on an interval. What holds in every mode is that the database is
+ * local — so that is the part the stat claims, and the per-target detail is
+ * stated here rather than left to the reader.
+ *
+ * "No calls to PayPal" is qualified on the emulator row for the same reason
+ * the strip stopped claiming 100%: saving a sandbox app exchanges the pair for
+ * a real token against PayPal's sandbox before storing it, whichever target is
+ * set (app/actions/credentials.ts). An unqualified claim would be the same
+ * kind of overstatement one line further down.
  *
  * The wording is kept in step with /docs/modes, the README, and SECURITY.md,
  * so the four surfaces can be diffed by eye.
  */
 const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
-    mode: "Offline",
+    mode: "Local emulator",
     detail:
-      "No PayPal account and no calls to PayPal — the emulator answers on your machine.",
+      "No PayPal account, and no call from the dashboard, the emulator or your integration reaches PayPal — it all answers on your machine. Saving a sandbox app is the one exception: Studio verifies the pair with PayPal before storing it.",
   },
   {
-    mode: "Sandbox",
+    mode: "PayPal sandbox",
     detail:
-      "Your API calls go to PayPal, like any integration. Poll mode calls PayPal on an interval.",
+      "Your API calls go to PayPal's sandbox as the sandbox app you selected, like any integration — simulated money, never real. Poll mode calls PayPal on an interval.",
   },
   {
     mode: "Tunnel",

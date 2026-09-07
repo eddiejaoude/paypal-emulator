@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { StudioMode } from "@/lib/mode-copy";
 import { resolveDbEnv } from "@/lib/state-store";
 import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
@@ -13,14 +14,21 @@ export const DEFAULT_PORT = "2999";
 
 /**
  * Studio's two operating modes:
- *   offline — no credentials. Studio serves a local PayPal API emulator backed
- *             by seeded sample data, so the developer can build with no account.
- *   sandbox — real credentials against PayPal's sandbox.
+ *   offline — no credentials are used. Studio serves a local PayPal API
+ *             emulator backed by seeded sample data, so the developer can
+ *             build with no account. On screen it is the **Local emulator**.
+ *   sandbox — the active credential profile against PayPal's sandbox. On
+ *             screen it is the **PayPal sandbox**.
  *
  * There is no third mode: Studio never targets live PayPal, and a process
  * that asks for it is refused at boot (lib/env-flags.ts assertNoLiveIntent).
+ *
+ * Defined in lib/mode-copy.ts and re-exported here. That module is
+ * client-safe, so the Client Components that render the mode share ONE
+ * definition with the server that resolves it; this file is `server-only` and
+ * could never have been the shared home.
  */
-export type StudioMode = "offline" | "sandbox";
+export type { StudioMode };
 
 /**
  * True when Studio should run fully offline against the built-in emulator.

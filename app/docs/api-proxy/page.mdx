@@ -9,7 +9,7 @@ When a real sandbox call fails, the first thing you need is exactly what your SD
 PAYPAL_API_BASE=http://localhost:2999/api/paypal
 ```
 
-Studio forwards each request to the current target — the **emulator** offline, **PayPal's sandbox** when credentials are set — so switching modes never touches your app's config again. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
+Studio forwards each request to **Studio's own API target** — the **local emulator** while that is the target, **PayPal's sandbox** once you switch to it. Storing a sandbox app is not what reroutes it; changing the API target is, from the control at the foot of the sidebar or from **Switch to PayPal sandbox & sync** in the header's sync menu. Either way your app's config never changes again. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
 
 ## What gets recorded
 
@@ -72,4 +72,4 @@ Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent
 
 Like everything in Studio, the proxy is localhost-only — the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 
-> Calls made directly to `/api/mock` still work but skip recording; Studio's own sync traffic is deliberately not logged. The API Requests page shows _your app's_ behaviour — plus, offline, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
+> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour — plus, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.

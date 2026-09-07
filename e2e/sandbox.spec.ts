@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { approveOrder } from "./support/api";
+import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
  * The Test Lab's API tester driven through the UI — create, fail an unapproved
@@ -11,7 +12,7 @@ import { approveOrder } from "./support/api";
  */
 
 test.describe("Test Lab", () => {
-  test("names the Offline Emulator as its target, twice, and offers no card tables", async ({
+  test("names the local emulator as its target, twice, and offers no card tables", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
@@ -21,17 +22,19 @@ test.describe("Test Lab", () => {
 
     // ONE offline callout: the dashboard-wide strip. The page's own violet
     // card said the same thing 80px lower (#97).
-    await expect(page.locator("p", { hasText: /Offline mode/ })).toHaveCount(1);
+    await expect(
+      page.locator("p", { hasText: new RegExp(MODE_LABEL.offline) }),
+    ).toHaveCount(1);
     await expect(page.getByText(/Sample data is loaded/)).toBeVisible();
 
     // The target, named before any control that makes a call (#6) — and again
     // beside the console, which is what is on screen once you have scrolled
     // to a form.
     const target = page.getByTestId("test-lab-target");
-    await expect(target).toContainText("Target: Offline Emulator");
+    await expect(target).toContainText(`Target: ${MODE_LABEL.offline}`);
     await expect(target).toBeInViewport();
     await expect(page.getByTestId("console-target")).toHaveText(
-      "Offline Emulator",
+      MODE_LABEL.offline,
     );
     await expect(page.getByText(/PayPal Sandbox/)).toHaveCount(0);
 

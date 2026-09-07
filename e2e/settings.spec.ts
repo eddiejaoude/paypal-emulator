@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import {
@@ -39,7 +40,7 @@ test.describe("Settings & subscriptions pages", () => {
     // A fully supported state, so it gets the violet offline framing rather
     // than a warning that contradicts the offline banner one screen up.
     await expect(
-      page.getByText("Offline mode, no sandbox needed"),
+      page.getByText(`${MODE_LABEL.offline} — no sandbox app needed`),
     ).toBeVisible();
     await expect(page.getByText("Missing", { exact: true })).not.toBeVisible();
     // The status bar says which sandbox is active. There is none. Scoped to
