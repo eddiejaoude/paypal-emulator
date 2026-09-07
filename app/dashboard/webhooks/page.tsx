@@ -85,11 +85,7 @@ export default async function WebhooksPage({
         acceptanceOf: health.attempted,
         seededSamples: health.skippedSeeded,
       }}
-      forwardPolicy={{
-        overrideRequested: override.requested,
-        overrideActive: override.active,
-        overrideBlockedBy: override.blockedBy,
-      }}
+      overrideActive={override}
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
       initialEventId={event ?? null}

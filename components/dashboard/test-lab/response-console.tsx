@@ -29,7 +29,6 @@ export type Report = (result: SandboxResult) => void;
 export const CHIP_TONE: Record<TestLabTarget, string> = {
   emulator: "border-violet-900/50 bg-violet-950/30 text-violet-400",
   sandbox: "border-amber-900/50 bg-amber-950/30 text-amber-400",
-  live: "border-red-900/50 bg-red-950/30 text-red-400",
 };
 
 /**

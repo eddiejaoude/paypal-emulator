@@ -19,23 +19,15 @@ import {
   SubmitButton,
   SandboxSection,
 } from "@/components/dashboard/test-lab/section";
-import {
-  ConfirmPrompt,
-  LockedNotice,
-  useLiveConfirm,
-  type WriteGate,
-} from "@/components/dashboard/test-lab/live-gate";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
 
 export function SubscriptionsSection({
   plans,
   report,
-  gate,
 }: {
   plans: BillingPlan[];
   report: Report;
-  gate: WriteGate;
 }) {
   const [result, setResult] = useState<SandboxResult | null>(null);
   const [planId, setPlanId] = useState(plans[0]?.id ?? "");
@@ -44,8 +36,6 @@ export function SubscriptionsSection({
   const [surname, setSurname] = useState("Buyer");
 
   const [pending, startTransition] = useTransition();
-
-  const confirm = useLiveConfirm(gate.confirmLive);
 
   // `plans[0]` seeds the select once, so a reset (or a plan created from the
   // Plans page) left this pointing at an id the server no longer has, and the
@@ -58,24 +48,16 @@ export function SubscriptionsSection({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const plan = plans.find((p) => p.id === planId);
-    const priced = plan
-      ? `${plan.name} — ${plan.currency} ${plan.price.toFixed(2)} every ${plan.intervalCount} ${plan.interval.toLowerCase()}`
-      : planId;
-    confirm.request(
-      `Subscribe ${email} to ${priced} on your live PayPal account? This bills them for real once they approve.`,
-      () =>
-        startTransition(async () => {
-          const res = await sandboxCreateSubscription(
-            planId,
-            email,
-            givenName,
-            surname,
-          );
-          setResult(res);
-          report(res);
-        }),
-    );
+    startTransition(async () => {
+      const res = await sandboxCreateSubscription(
+        planId,
+        email,
+        givenName,
+        surname,
+      );
+      setResult(res);
+      report(res);
+    });
   }
 
   if (plans.length === 0) {
@@ -166,7 +148,6 @@ export function SubscriptionsSection({
             pending={pending}
             label="POST /v1/billing/subscriptions"
             pendingLabel="Creating subscription…"
-            locked={gate.blocked}
           />
           {result?.success &&
             result.meta?.approveUrl &&
@@ -186,10 +167,6 @@ export function SubscriptionsSection({
             )}
         </div>
       </form>
-      {gate.blocked && <LockedNotice />}
-      {confirm.pending && (
-        <ConfirmPrompt pending={confirm.pending} onDismiss={confirm.dismiss} />
-      )}
     </SandboxSection>
   );
 }

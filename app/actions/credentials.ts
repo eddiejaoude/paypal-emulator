@@ -38,12 +38,12 @@ import { nowIso } from "@/lib/now";
 /**
  * What the credential test reports. `explanation` is the plain-language
  * reading of the failure from lib/paypal-errors — for a 401 that is the
- * Sandbox-vs-Live tab sentence, which is the single commonest cause.
+ * wrong-environment-credentials sentence, which is the commonest cause.
  */
 export type TestCredentialsResult = ActionResult<{
   /** The profile the credentials came from. */
   profile?: string;
-  /** Where the exchange went: the emulator, sandbox, or live. */
+  /** Where the exchange went: the emulator or sandbox. */
   mode?: string;
   status?: number;
   appId?: string;
@@ -131,7 +131,8 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     status = apiError?.status ?? 0;
     rawBody = apiError?.rawBody() ?? "";
     // The explainer's first entry is the most specific match — `invalid_client`
-    // for a rejected exchange, which is where the Sandbox/Live tab is named.
+    // for a rejected exchange, which is where credentials from the wrong
+    // environment are named.
     const [explanation] = explainPayPalError(status, rawBody);
     result = {
       success: false,

@@ -44,7 +44,7 @@ const PROBE_TIMEOUT_MS = 2_000;
  */
 export function forwardTargetConfig(): ForwardTargetHealth {
   const forwardUrl = getForwardUrl();
-  const unverifiedBypass = getUnverifiedForwardOverride().active;
+  const unverifiedBypass = getUnverifiedForwardOverride();
 
   if (!forwardUrl) {
     return {

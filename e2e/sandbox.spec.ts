@@ -33,7 +33,7 @@ test.describe("Test Lab", () => {
     await expect(page.getByTestId("console-target")).toHaveText(
       "Offline Emulator",
     );
-    await expect(page.getByText(/PayPal Live|PayPal Sandbox/)).toHaveCount(0);
+    await expect(page.getByText(/PayPal Sandbox/)).toHaveCount(0);
 
     // What the dashboard strip cannot say: where the calls actually go.
     await expect(target).toContainText("built-in emulator at");
@@ -50,7 +50,6 @@ test.describe("Test Lab", () => {
     await expect(page.getByText("CCREJECT-REFUSED")).toHaveCount(0);
 
     // Nothing is locked offline: the emulator is the safe place to press things.
-    await expect(page.getByTestId("live-writes-locked")).toHaveCount(0);
     await expect(
       page.getByRole("button", {
         name: "POST /v2/checkout/orders",

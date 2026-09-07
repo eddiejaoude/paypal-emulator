@@ -219,10 +219,8 @@ function buildNodes(mode: Mode): LandingNode[] {
       type: "card",
       position: { x: 760, y: 40 },
       data: {
-        title: "PayPal sandbox / live",
-        // Both hosts, because the node's title names both environments — one
-        // host read as "sandbox / live" is the kind of detail a reader copies.
-        sub: "api-m.sandbox.paypal.com · api-m.paypal.com",
+        title: "PayPal sandbox",
+        sub: "api-m.sandbox.paypal.com",
         tone: "blue",
         dimmed: mode === "offline",
       },

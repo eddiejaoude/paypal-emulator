@@ -12,14 +12,14 @@
  *     and replays the request once with a freshly-exchanged one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
  *     reused across retries, so a retried create can never double-create
- *   • the live-mode gate: mutations against api-m.paypal.com require the
- *     STUDIO_ALLOW_LIVE=true opt-in (see lib/env.ts)
+ *   • one base: the URL is built from getApiBase() and refused unless it
+ *     resolves inside that base, and a redirect is an error rather than a hop
  */
 
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { getApiBase, assertLiveMutationAllowed } from "@/lib/env";
+import { getApiBase } from "@/lib/env";
 import { sleep } from "@/lib/sleep";
 
 export type PayPalHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -138,20 +138,107 @@ const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 5_000;
 
 /**
- * Verification and auth never mutate account state, so they stay available in
- * live mode without the opt-in — blocking them would break reads entirely.
+ * The OAuth exchange. Named so the 401 re-authentication below can skip it:
+ * a 401 FROM the token endpoint means the credentials are wrong, and asking
+ * for another token with the same pair would only earn a second 401.
  */
 const TOKEN_PATH = "/v1/oauth2/token";
-
-export const LIVE_GATE_EXEMPT_PATHS = [
-  TOKEN_PATH,
-  "/v1/notifications/verify-webhook-signature",
-];
 
 /** The response's Retry-After in ms, when it carried a usable one. */
 function retryAfterMs(res: Response | null): number | null {
   const seconds = Number(res?.headers.get("retry-after"));
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
+/**
+ * Join the configured API base and a request path so the request can never
+ * leave that base — neither its host nor the path prefix it was configured
+ * with.
+ *
+ * Plain concatenation did not guarantee that. `nextWebhookEventsPage`
+ * (lib/paypal-api.ts) passes on the path of a PayPal-supplied
+ * `links[rel="next"]` href, and for a NON-SPECIAL scheme the WHATWG parser
+ * leaves a pathname with no leading slash: `mailto:evil.example/v1/x` parses
+ * to pathname `evil.example/v1/x`, and `${base}${path}` turned that into a
+ * request to `https://api-m.sandbox.paypal.comevil.example/v1/x` — a
+ * subdomain of `comevil.example`, which anyone can register and get a
+ * certificate for — carrying the sandbox `Authorization: Bearer` header, once
+ * per page for up to 20 pagination pages.
+ *
+ * So the joined string is PARSED and measured against the base: same origin,
+ * and still under the base's own pathname. The check is unconditional, which
+ * is the point — it makes "the base cannot be escaped" a property of the
+ * transport rather than a convention every caller has to remember. That
+ * catches the rest of the family too: a userinfo `@host`, a scheme-relative
+ * `//host`, an authority the parser rejects outright, and — because the
+ * offline base carries a path (`http://127.0.0.1:2999/api/mock`) — a `../`
+ * that the parser normalises away, which would have left the emulator behind
+ * and hit Studio's own routes on loopback instead.
+ */
+function apiRequestUrl(base: string, path: string): string {
+  const baseUrl = new URL(base);
+  // Compared on a SEGMENT boundary, not as a raw string prefix: with the
+  // emulator base `/api/mock`, a pathname of `/api/mockevil.example/v1/x`
+  // (the non-special-scheme case above) shares the prefix while naming a
+  // different resource entirely.
+  const basePrefix = baseUrl.pathname.endsWith("/")
+    ? baseUrl.pathname
+    : `${baseUrl.pathname}/`;
+  let joined: URL | null = null;
+  try {
+    joined = new URL(`${base}${path}`);
+  } catch {
+    // Same refusal as an escaped base below: an authority the parser rejects
+    // is no more dialable than one naming somebody else.
+  }
+  if (
+    !joined ||
+    joined.origin !== baseUrl.origin ||
+    (joined.pathname !== baseUrl.pathname &&
+      !joined.pathname.startsWith(basePrefix))
+  ) {
+    throw new Error(
+      `Refusing a PayPal request to "${path}": it does not resolve inside ` +
+        `the configured PayPal API base (${base}).`,
+    );
+  }
+  return joined.href;
+}
+
+/**
+ * The message undici puts on the `cause` of a fetch that refused a redirect.
+ *
+ * With `redirect: "error"` undici answers a 3xx with
+ * `makeNetworkError('unexpected redirect')`
+ * (undici/lib/web/fetch/index.js), and a network error reaches the caller as
+ * a bare `TypeError: fetch failed` — the reason survives only on `cause`.
+ * Confirmed against the undici Node 22 bundles by driving a real loopback
+ * 307, not assumed from the source string.
+ */
+const REFUSED_REDIRECT_MESSAGE = "unexpected redirect";
+
+/**
+ * Did this fetch failure come from the redirect fence rather than the network?
+ *
+ * Both fetches that can reach the configured PayPal base set
+ * `redirect: "error"` — paypalRequest below and the recording proxy
+ * (app/api/paypal/[...path]/route.ts) — and both used to report the refusal
+ * as "fetch failed", which is also what a DNS failure says. A guard whose
+ * failure is indistinguishable from a flaky network is not the loud failure
+ * it exists to be, so the two share this predicate rather than each reading
+ * `cause` its own way.
+ *
+ * The thrown error is checked as well as its `cause`: a runtime that names
+ * the refusal on the error itself still reads as a redirect instead of
+ * falling through to the transient path.
+ */
+export function isUnexpectedRedirect(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.message === REFUSED_REDIRECT_MESSAGE ||
+    (err.cause instanceof Error &&
+      err.cause.message === REFUSED_REDIRECT_MESSAGE)
+  );
 }
 
 /**
@@ -198,11 +285,8 @@ export async function paypalRequest<T = unknown>(
   const method = init.method ?? "GET";
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retries = init.retries ?? DEFAULT_RETRIES;
-
+  /** Path without its query string — matched against TOKEN_PATH below. */
   const bareTargetPath = path.split("?")[0] ?? path;
-  if (!LIVE_GATE_EXEMPT_PATHS.includes(bareTargetPath)) {
-    await assertLiveMutationAllowed(method);
-  }
 
   const headers: Record<string, string> = { ...init.headers };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
@@ -229,7 +313,8 @@ export async function paypalRequest<T = unknown>(
     headers["PayPal-Request-Id"] = init.requestId;
   }
 
-  const url = `${await getApiBase()}${path}`;
+  const base = await getApiBase();
+  const url = apiRequestUrl(base, path);
 
   let lastError: PayPalApiError | null = null;
 
@@ -245,25 +330,47 @@ export async function paypalRequest<T = unknown>(
           body,
           cache: "no-store",
           signal: controller.signal,
+          // A redirect is a FAILURE, not a hop. None of these endpoints
+          // redirects — PayPal's REST API answers directly, and so do the
+          // offline emulator and the loopback STUDIO_PAYPAL_API_BASE
+          // stand-in — so a 3xx here means something is answering for the
+          // configured base that should not be. Following it would move the
+          // request off the host apiRequestUrl() just pinned; undici drops
+          // the Authorization header cross-origin, so the hop would arrive
+          // unauthenticated and fail confusingly instead of loudly. The
+          // refusal is named in the catch below — undici reports it as a
+          // plain network error, so saying so is the whole of "loudly".
+          redirect: "error",
         });
       } finally {
         clearTimeout(timer);
       }
     } catch (err) {
-      // Network failure or timeout — transient by definition; retry.
+      // A refused redirect is a MISCONFIGURATION, not a blip. It went to the
+      // transient branch below and was dialled `retries + 1` times, ~1s of
+      // backoff apart, and then reported as `status: null, detail: "fetch
+      // failed"` — the same words a DNS failure gets, from a fence that
+      // exists to be unmistakable. The stand-in would answer the same 3xx to
+      // every attempt anyway, so it is named and thrown on the first one.
+      const refusedRedirect = isUnexpectedRedirect(err);
       lastError = new PayPalApiError({
         method,
         path,
         status: null,
         body: null,
         debugId: null,
-        detail:
-          err instanceof Error && err.name === "AbortError"
+        detail: refusedRedirect
+          ? `refused to follow a redirect away from the configured PayPal ` +
+            `API base (${base}): something other than PayPal is answering ` +
+            `for it`
+          : err instanceof Error && err.name === "AbortError"
             ? `no response within ${timeoutMs}ms`
             : err instanceof Error
               ? err.message
               : String(err),
       });
+      if (refusedRedirect) break;
+      // Network failure or timeout — transient by definition; retry.
       if (attempt < retries) await sleep(backoffDelayMs(attempt));
       continue;
     }
@@ -367,6 +474,7 @@ export async function paypalRequest<T = unknown>(
     throw lastError;
   }
 
-  // Only reachable when every attempt failed at the network layer.
+  // Reached when every attempt failed at the network layer, and when the
+  // redirect refusal above broke out of the loop on the first one.
   throw lastError;
 }

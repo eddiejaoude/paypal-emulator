@@ -337,9 +337,8 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByTestId("console-target")).toHaveText(
       "PayPal Sandbox",
     );
-    // Nothing is disabled here — the live gate is the only thing that locks
-    // controls, and this is not live.
-    await expect(page.getByTestId("live-writes-locked")).toHaveCount(0);
+    // Every control that writes is enabled: there is no target Studio can
+    // reach that it may not write to.
     await expect(
       page.getByRole("button", {
         name: "POST /v2/checkout/orders",
@@ -465,7 +464,7 @@ test.describe("Sandbox mode", () => {
     await expect(card.getByText("emulator")).toHaveCount(0);
   });
 
-  test("the credential test reads the token, and names the Sandbox/Live mistake when PayPal refuses", async ({
+  test("the credential test reads the token, and names the production-app mistake when PayPal refuses", async ({
     page,
     request,
   }) => {
@@ -491,8 +490,10 @@ test.describe("Sandbox mode", () => {
     await expect(inspector).not.toContainText("FAKE-TOKEN");
 
     // Now the failure the issue is about: PayPal answers 401 invalid_client,
-    // which is what a sandbox pair sent to live earns. The card must say so
-    // in words — that mistake is the commonest cause of this exact 401.
+    // which is what a production app's credentials earn against the sandbox
+    // host. The card must say so in words — that mistake is the commonest
+    // cause of this exact 401, and it is the only way live credentials can
+    // reach Studio at all.
     await fakeMode(request, "BAD_CREDENTIALS");
     try {
       await page.reload();
@@ -508,10 +509,10 @@ test.describe("Sandbox mode", () => {
       await expect(
         failure.getByText(/rejected the client credentials/),
       ).toBeVisible();
-      await expect(failure.getByText(/sandbox vs live/)).toBeVisible();
       await expect(
-        failure.getByText(/environment tab matches PAYPAL_ENVIRONMENT/),
+        failure.getByText(/credentials from a production app/),
       ).toBeVisible();
+      await expect(failure.getByText(/Sandbox tab selected/)).toBeVisible();
     } finally {
       await fakeMode(request, "SUCCESS");
     }

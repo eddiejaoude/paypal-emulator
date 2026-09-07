@@ -7,11 +7,11 @@
  *
  *   • Product ids — PayPal lets us SET the product id on create
  *     (POST /v1/catalogs/products accepts an optional `id`), so we derive a
- *     stable id from the key and use the SAME id in offline, sandbox, and live.
+ *     stable id from the key and use the SAME id offline and in sandbox.
  *     Products drop out of the id-mapping problem entirely.
  *
  *   • Offline plan ids — PayPal generates plan ids (create ignores any id you
- *     send), so sandbox/live ids must be captured in a lockfile (a later
+ *     send), so sandbox ids must be captured in a lockfile (a later
  *     phase). Offline is Studio's own emulator, so there we derive the id and
  *     the emulator honors it — making offline reproducible with zero shared
  *     state.

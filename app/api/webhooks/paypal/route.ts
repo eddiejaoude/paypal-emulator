@@ -1,5 +1,4 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { getEnvironment } from "@/lib/env";
 import { withDbEnv } from "@/lib/db";
 import { type DeliveryOrigin } from "@/lib/webhook-policy";
 import { getRegisteredWebhookId } from "@/lib/tunnel";
@@ -53,15 +52,14 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const origin: DeliveryOrigin = isTunnelOrigin ? "tunnel" : "local";
 
-  // A tunnel delivery is a REAL PayPal webhook — it must be written to the real
-  // environment's database file, not whatever mode is on screen. A subscriber
-  // event arriving through the tunnel while the UI sits in offline mode belongs
-  // in sandbox.db (or live.db); misfiling it into offline.db would silently
-  // lose data PayPal can never hand back. Local-origin deliveries (the emulator
-  // and Sandbox simulator) follow the current mode via the default resolution.
+  // A tunnel delivery is a REAL PayPal webhook — it must be written to the
+  // sandbox database file, not whatever mode is on screen. A subscriber event
+  // arriving through the tunnel while the UI sits in offline mode belongs in
+  // sandbox.db; misfiling it into offline.db would silently lose data PayPal
+  // can never hand back. Local-origin deliveries (the emulator and Sandbox
+  // simulator) follow the current mode via the default resolution.
   if (isTunnelOrigin) {
-    const deliveryEnv = getEnvironment() === "live" ? "live" : "sandbox";
-    return withDbEnv(deliveryEnv, () =>
+    return withDbEnv("sandbox", () =>
       handleDelivery(req, tunnelWebhookId, origin),
     );
   }

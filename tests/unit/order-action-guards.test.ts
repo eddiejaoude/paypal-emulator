@@ -51,8 +51,8 @@ const ACTIONS = [
 ] as const;
 
 // Any network call means the guard failed — fail loudly, not silently. This
-// traps the emulator (127.0.0.1) as much as api-m.paypal.com: lib/paypal-api
-// reaches both through fetch.
+// traps the emulator (127.0.0.1) as much as PayPal's sandbox host:
+// lib/paypal-api reaches both through fetch.
 const fetchTrap = vi.fn(async () => {
   throw new Error("network call reached fetch — the guard did not fire");
 });

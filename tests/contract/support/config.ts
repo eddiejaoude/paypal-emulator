@@ -20,9 +20,10 @@
  *     hard-coded; `PAYPAL_CONTRACT_API_BASE` exists only so a proxy or a
  *     recorded stand-in can be pointed at (the same seam lib/env.ts offers
  *     Studio itself), and it is validated BEFORE any client is constructed.
- *     A live host — or any host that is not PayPal's sandbox — throws, which
- *     is what makes "this suite cannot touch live" a checked claim rather than
- *     an intention.
+ *     Any host that is not PayPal's sandbox throws. Studio has no live mode
+ *     to be pointed at any more (#274), but this suite carries real
+ *     credentials to a real account, so "it cannot reach production" is
+ *     checked here rather than inherited from somebody else's refusal.
  *
  * Nothing here logs a credential. The values are read, length-checked and
  * handed to the client; every message this module can print names variables
@@ -213,9 +214,11 @@ function resolveApiBase(env: ContractEnv): string {
  * indistinguishable by inspection — both are 80-character opaque strings, and
  * PayPal publishes no prefix or checksum that separates them. So the guard is
  * the HOST: live credentials sent to `api-m.sandbox.paypal.com` earn a 401 and
- * move no money. What IS detectable is the developer having declared live
- * intent for Studio itself, and that is refused below rather than trusted to
- * be about a different set of variables.
+ * move no money. The PAYPAL_ENVIRONMENT check below is the second half, and
+ * it is deliberately not inherited: Studio itself refuses to boot when that
+ * variable declares live intent (lib/env-flags.ts), but this suite is a plain
+ * vitest process that never loads Studio's env leaf, so a shell carrying the
+ * declaration has to be refused again here.
  */
 export function resolveContractConfig(env: ContractEnv): ContractConfig {
   if ((env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() === "live") {
@@ -226,7 +229,7 @@ export function resolveContractConfig(env: ContractEnv): ContractConfig {
     );
   }
 
-  // Validated first, and unconditionally: a live base with no credentials
+  // Validated first, and unconditionally: a refused base with no credentials
   // must still fail loudly rather than skip quietly, because the next thing
   // the developer does is add the credentials.
   const apiBase = resolveApiBase(env);

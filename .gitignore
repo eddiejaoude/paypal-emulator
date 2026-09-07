@@ -49,19 +49,16 @@ next-env.d.ts
 # PayPal Studio local data — persists across restarts, never commit
 .studio/
 
-# e2e artifacts
-/.studio-e2e/
-/.studio-switch/
-/.studio-forward/
-/.studio-bypass/
-/.studio-tunnel/
-/.studio-surfaces/
-/.studio-visual/
-/.studio-live-refused/
-/.studio-sandbox/
-/.studio-destructive/
-/.studio-cassette-record/
-/.studio-cassette-replay/
+# e2e artifacts — every Playwright project gets its own throwaway data dir
+# (playwright.config.ts, `dataDir`). Matched by shape rather than listed one
+# by one: the list only stayed complete while somebody remembered to edit it,
+# and removing a project left its directory BEHIND but no longer ignored, so
+# a machine that had run the old suite would stage `.studio-live-refused/`
+# with the next `git add -A` (#274 security review). The clean-tree reporter
+# (e2e/support/clean-tree-reporter.ts) reads `git status`, so an ignored dir
+# is also the difference between a green run and a phantom "the suite dirtied
+# the tree".
+/.studio-*/
 /playwright-report/
 /test-results/
 

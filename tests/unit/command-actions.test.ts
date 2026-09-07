@@ -27,9 +27,9 @@ import { at } from "../support/at";
  *      of the exported Server Actions.
  *
  *   2. The mode gate offers the right verbs. Journeys fabricate history, so
- *      they are offline-only; sync and poll-mode need a live PayPal, so they
- *      are online-only. A drift in either would put a verb in front of the
- *      developer that the Server Action then refuses.
+ *      they are offline-only; sync and poll-mode need a real PayPal account,
+ *      so they are sandbox-only. A drift in either would put a verb in front
+ *      of the developer that the Server Action then refuses.
  *
  * Plus: SIMULATABLE_EVENT_TYPES is a client-safe mirror of lib/coverage's
  * server-only catalogue, so it is checked against the source of truth here.
@@ -56,7 +56,7 @@ function serverActionNames(): Set<string> {
   return names;
 }
 
-const MODES: readonly StudioMode[] = ["offline", "sandbox", "live"];
+const MODES: readonly StudioMode[] = ["offline", "sandbox"];
 
 describe("command action registry", () => {
   it("is non-trivial", () => {
@@ -96,7 +96,6 @@ describe("commandActionsForMode gating", () => {
       commandActionsForMode(mode).some((d) => d.action === "runJourneyAction");
     expect(journeyId("offline")).toBe(true);
     expect(journeyId("sandbox")).toBe(false);
-    expect(journeyId("live")).toBe(false);
   });
 
   it("offers sync and poll-mode online but never offline", () => {
@@ -105,7 +104,6 @@ describe("commandActionsForMode gating", () => {
     for (const action of ["syncAll", "startPollingAction"]) {
       expect(has("offline", action)).toBe(false);
       expect(has("sandbox", action)).toBe(true);
-      expect(has("live", action)).toBe(true);
     }
   });
 
@@ -288,7 +286,7 @@ describe("commandOutcome — poll mode", () => {
 });
 
 describe("commandOutcome — sync and mode", () => {
-  it("confirms a sync, and names the live-escalation refusal", () => {
+  it("confirms a sync, and passes the action's own refusal through", () => {
     expect(
       commandOutcome(def("sync-all"), {
         kind: "sync",
@@ -296,7 +294,10 @@ describe("commandOutcome — sync and mode", () => {
       }),
     ).toEqual({ ok: true, message: "Synced real PayPal data." });
 
-    const refusal = "Refusing to leave offline mode: PAYPAL_ENVIRONMENT=live.";
+    // Whatever the Server Action said, verbatim: a message the palette
+    // invented instead would drift from what every other surface reports
+    // for the same failure.
+    const refusal = "PayPal rejected the client credentials (invalid_client).";
     expect(
       commandOutcome(def("sync-all"), {
         kind: "sync",
@@ -371,12 +372,12 @@ describe("commandOutcome — sandbox mutations", () => {
       result: {
         ...base,
         success: false,
-        error: "Blocked a live-mode mutation.",
+        error: "PayPal refused the order (UNPROCESSABLE_ENTITY).",
       },
     });
     expect(outcome).toEqual({
       ok: false,
-      message: "Blocked a live-mode mutation.",
+      message: "PayPal refused the order (UNPROCESSABLE_ENTITY).",
     });
   });
 

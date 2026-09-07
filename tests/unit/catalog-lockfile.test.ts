@@ -20,13 +20,15 @@ beforeAll(() => rmSync(DIR, { recursive: true, force: true }));
 afterAll(() => rmSync(DIR, { recursive: true, force: true }));
 
 describe("lockfile helpers (pure)", () => {
-  it("get/set are immutable and keyed by env", () => {
+  it("get/set are immutable and keyed by plan", () => {
     const empty = emptyLockfile();
     const a = setPlanId(empty, "sandbox", "pro-monthly@USD", "P-1");
-    const b = setPlanId(a, "live", "pro-monthly@USD", "P-2");
+    const b = setPlanId(a, "sandbox", "pro-annual@USD", "P-2");
     expect(getPlanId(b, "sandbox", "pro-monthly@USD")).toBe("P-1");
-    expect(getPlanId(b, "live", "pro-monthly@USD")).toBe("P-2");
-    // Original untouched.
+    expect(getPlanId(b, "sandbox", "pro-annual@USD")).toBe("P-2");
+    // Neither earlier value was written in place: an apply that mutated the
+    // lockfile it was handed would lose the ids it did not touch.
+    expect(getPlanId(a, "sandbox", "pro-annual@USD")).toBeUndefined();
     expect(getPlanId(empty, "sandbox", "pro-monthly@USD")).toBeUndefined();
   });
 

@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * Sync Server Actions — pull live PayPal data into Studio's local SQLite store.
+ * Sync Server Actions — pull real PayPal data into Studio's local SQLite store.
  *
  * Called directly from client components (Next.js 14+ Server Actions).
  * revalidatePath() ensures server components re-render with fresh data after sync.
@@ -39,7 +39,7 @@ import {
   type SyncRunCounts,
 } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
-import { forcedOfflineByEnv, getEnvironment } from "@/lib/env";
+import { forcedOfflineByEnv } from "@/lib/env";
 import { DEFAULT_SYNC_DAYS, parseSyncDays } from "@/lib/dashboard-metrics";
 import { seedOfflineData, ensureOfflineSeed } from "@/lib/emulator/seed";
 import { nowIso } from "@/lib/now";
@@ -60,35 +60,11 @@ async function getSyncDays(): Promise<number> {
   return parseSyncDays(await getConfig("sync_days", String(DEFAULT_SYNC_DAYS)));
 }
 
-/**
- * Refuse a data-source flip that would silently move a LIVE-configured Studio
- * out of offline and onto the live account. syncAll/syncDataType/switchToSandbox
- * all do `setDataSource("real")`, which resolves to "live" when
- * PAYPAL_ENVIRONMENT=live — so an agent (or a stray click) asking to "sync" or
- * "switch to sandbox" while parked offline would land on live.
- *
- * Only the offline-by-choice case (`dataSource === "mock"`) is blocked: a null
- * or "real" source already resolves to live in a live-configured process, so
- * this is genuinely the offline→live jump, and a deliberately-live Studio can
- * still sync its live data. Mirrors the dashboard, which locks its EnvToggle
- * whenever `isLiveEnv` (app/dashboard/layout.tsx).
- */
-function liveEscalationBlocked(currentSource: string | null): string | null {
-  if (getEnvironment() === "live" && currentSource === "mock") {
-    return (
-      "Refusing to leave offline mode: Studio is configured for the LIVE " +
-      "environment (PAYPAL_ENVIRONMENT=live), so syncing real data now would " +
-      "target your live account. Set PAYPAL_ENVIRONMENT=sandbox to sync safely."
-    );
-  }
-  return null;
-}
-
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 /**
  * Sync all PayPal data types in parallel.
- * On success, all dashboard pages re-render with live data.
+ * On success, all dashboard pages re-render with the freshly synced data.
  */
 export async function syncAll(): Promise<SyncResult> {
   const runId = `run-${Date.now()}`;
@@ -108,8 +84,6 @@ export async function syncAll(): Promise<SyncResult> {
   // getPayPalToken would still resolve to the emulator. Revert on failure so a
   // transient error doesn't strand the developer out of their working samples.
   const prevSource = await getDataSource();
-  const escalation = liveEscalationBlocked(prevSource);
-  if (escalation) return fail(escalation);
   await setDataSource("real");
 
   try {
@@ -204,8 +178,6 @@ export async function syncDataType(type: SyncDataType): Promise<SyncResult> {
   // Pulling real data exits mock mode (see syncAll). Flip first so the API
   // client resolves to PayPal, not the emulator; revert on failure.
   const prevSource = await getDataSource();
-  const escalation = liveEscalationBlocked(prevSource);
-  if (escalation) return fail(escalation);
   await setDataSource("real");
 
   try {
@@ -344,16 +316,6 @@ export async function switchToSandbox(): Promise<SyncResult> {
     return {
       success: false,
       error: "Add sandbox credentials in Settings to switch to Sandbox.",
-    };
-  }
-  // "Sandbox" is unreachable in a live-configured process — setDataSource("real")
-  // would resolve to LIVE, not sandbox. Refuse rather than silently escalate.
-  if (getEnvironment() === "live") {
-    return {
-      success: false,
-      error:
-        "Studio is configured for the LIVE environment (PAYPAL_ENVIRONMENT=live), " +
-        "so Sandbox is not available. Set PAYPAL_ENVIRONMENT=sandbox to use it.",
     };
   }
   await setDataSource("real");

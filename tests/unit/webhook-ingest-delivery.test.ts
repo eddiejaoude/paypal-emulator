@@ -549,25 +549,6 @@ describe("handleDelivery — a delivery that reached loopback", () => {
     );
   });
 
-  it("refuses the bypass outright in live mode", async () => {
-    // Forwarding forged events at production money movement is never a dev
-    // convenience.
-    process.env.STUDIO_FORWARD_UNVERIFIED = "true";
-    process.env.PAYPAL_ENVIRONMENT = "live";
-    const { transmissionId, rawBody, headers } = await tamperedStudioDelivery();
-
-    const { body } = await deliver({
-      rawBody,
-      transmissionId,
-      origin: "local",
-      headers,
-    });
-
-    expect(body.blocked).toBe(true);
-    expect(body.overridden).toBe(undefined);
-    expect(router.to(FORWARD_URL)).toHaveLength(0);
-  });
-
   it("never holds a local delivery, whatever PayPal is doing", async () => {
     // The pending state exists for tunnel deliveries only: a local one is
     // judged by a local scheme, and PayPal is never asked.

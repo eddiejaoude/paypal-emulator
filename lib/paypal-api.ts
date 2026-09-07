@@ -4,9 +4,9 @@
  * All functions accept a pre-fetched access token so token exchange
  * only happens once per syncAll() call.
  *
- * Transport (timeouts, retries, idempotency keys, normalized errors, the
- * live-mode mutation gate) lives in lib/paypal-http.ts — functions here only
- * describe endpoints and map responses.
+ * Transport (timeouts, retries, idempotency keys, normalized errors) lives in
+ * lib/paypal-http.ts — functions here only describe endpoints and map
+ * responses.
  *
  * API references:
  *   Transaction Search:  /v1/reporting/transactions
@@ -45,11 +45,11 @@ import { nowIso } from "@/lib/now";
  * Process-wide token cache. PayPal access tokens live 9 hours (expires_in
  * 32400), so re-exchanging credentials on every call just adds a PayPal
  * round-trip — noticeable on the webhook path, where it delays every forward.
- * Keyed by API base + client id + a hash of the secret, so switching
- * sandbox/live or editing EITHER credential never reuses a stale token (the
- * secret is only ever hashed — the cache key never carries it). Stored on
- * globalThis so dev-server HMR doesn't wipe it. Invalidated eagerly by
- * clearPayPalToken() when PayPal answers 401 to a bearer call.
+ * Keyed by API base + client id + a hash of the secret, so switching between
+ * the emulator and the sandbox, or editing EITHER credential, never reuses a
+ * stale token (the secret is only ever hashed — the cache key never carries
+ * it). Stored on globalThis so dev-server HMR doesn't wipe it. Invalidated
+ * eagerly by clearPayPalToken() when PayPal answers 401 to a bearer call.
  */
 interface TokenCacheEntry {
   token: string;
@@ -148,7 +148,8 @@ export async function getPayPalToken(): Promise<string> {
     if (err instanceof PayPalApiError && err.status === 401) {
       throw new Error(
         "PayPal rejected the credentials (401). Check PAYPAL_CLIENT_ID and " +
-          "PAYPAL_CLIENT_SECRET in .env.local (Sandbox vs Live tab matters), " +
+          "PAYPAL_CLIENT_SECRET in .env.local — Studio only accepts the pair " +
+          "from the Sandbox tab of the PayPal developer dashboard — " +
           `then restart Studio. PayPal response: ${err.rawBody()}`,
       );
     }
@@ -600,8 +601,8 @@ export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
 // ─── Catalog: products + plans (catalog-as-code) ─────────────────────────────
 //
 // Everything here goes through paypalRequest, so it routes to the emulator
-// offline (getApiBase) and is blocked against live without STUDIO_ALLOW_LIVE —
-// the same apply code works in all three modes.
+// offline and to the sandbox otherwise (getApiBase) — one apply path, both
+// modes.
 
 export interface CreateProductInput {
   /** Explicit product id (PayPal honors it on create; stable across envs). */
@@ -1107,9 +1108,9 @@ export interface PayPalOrderDetail {
 /**
  * Fetch one order by id (GET /v2/checkout/orders/{id}), or null when the id
  * names nothing — the read the buyer-approval page runs after a real PayPal
- * return so the approved order lands in the dashboard. A read, so it is never
- * blocked in live mode; still routed through getApiBase, so offline it would
- * hit the emulator (the caller guards against that).
+ * return so the approved order lands in the dashboard. Routed through
+ * getApiBase, so offline it would hit the emulator (the caller guards
+ * against that).
  */
 export async function fetchPayPalOrderById(
   token: string,
@@ -1598,11 +1599,32 @@ interface RawWebhookEventsPage {
 }
 
 /**
- * The path+query of `links[rel="next"]`, or null when the list offered none.
- * PayPal returns an ABSOLUTE href (api-m.paypal.com …); paypalRequest builds
- * its URL from the configured API base, so only the path may be passed on —
- * handing it the absolute href would escape the base and, in offline mode,
- * bypass the emulator entirely.
+ * The path+query of `links[rel="next"]`, or null when the list offered none
+ * (or offered one that cannot be a path on the API base).
+ *
+ * PayPal returns an ABSOLUTE href; paypalRequest builds its URL from the
+ * configured API base, so only the path may be passed on — handing it the
+ * absolute href would escape the base and, in offline mode, bypass the
+ * emulator entirely.
+ *
+ * A pathname that does not start with `/` is REFUSED rather than returned.
+ * For an http(s) href the parser always yields a leading slash, but a
+ * non-special scheme keeps the rest of the href in the pathname verbatim:
+ * `mailto:evil.example/v1/x` (equally `urn:`, `data:`, `x:`) parses to
+ * pathname `evil.example/v1/x`, which the base then absorbed into its own
+ * authority — the poller dialled
+ * `https://api-m.sandbox.paypal.comevil.example/v1/x`, a host anyone can
+ * register, with the sandbox bearer token attached, once per page for up to
+ * MAX_PAGES pages. paypalRequest now refuses that join outright
+ * (apiRequestUrl in lib/paypal-http.ts); this check keeps the intent legible
+ * where the untrusted href is read, and stops pagination cleanly instead of
+ * throwing mid-window.
+ *
+ * A refusal WARNS, like the MAX_PAGES cap below and for the same reason: the
+ * caller advances the poll watermark on the strength of a fully consumed
+ * window, so a stopped page reads as "no more events" and everything behind
+ * it is dropped. Silent, that is a poisoned page truncating a poll window
+ * with no symptom at all.
  */
 function nextWebhookEventsPage(
   links: RawWebhookEventsPage["links"],
@@ -1613,9 +1635,27 @@ function nextWebhookEventsPage(
     }
     if (typeof link.href !== "string" || !link.href) continue;
     try {
-      const url = new URL(link.href, "https://api-m.paypal.com");
+      // A base is required to parse a relative href and is then discarded —
+      // only pathname + search are read. Deliberately not a PayPal host: no
+      // request is ever made to it, and naming one here would put a
+      // production URL in the source for a string nobody dials.
+      const url = new URL(link.href, "https://placeholder.invalid");
+      if (!url.pathname.startsWith("/")) {
+        console.warn(
+          `[paypal] webhooks-events: refused a next link with a ` +
+            `"${url.protocol}" scheme — only a path on the configured API ` +
+            `base can be followed, so pagination stopped here and events ` +
+            `behind it were not fetched this pass.`,
+        );
+        return null;
+      }
       return `${url.pathname}${url.search}`;
     } catch {
+      console.warn(
+        `[paypal] webhooks-events: refused a next link that does not parse ` +
+          `as a URL — pagination stopped here and events behind it were not ` +
+          `fetched this pass.`,
+      );
       return null;
     }
   }

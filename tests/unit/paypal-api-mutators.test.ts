@@ -12,9 +12,9 @@
  * carrying an idempotency key so a retry double-charges.
  *
  * `fetch` is mocked; the module under test is not (Part 3 mocking policy).
- * lib/env is mocked away because it resolves credentials and the live-mode
- * gate off the real filesystem — the same seam paypal-http-auth-retry.test.ts
- * uses.
+ * lib/env is mocked away because it resolves the API base and the offline
+ * decision off the real filesystem — the same seam
+ * paypal-http-auth-retry.test.ts uses.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
@@ -30,7 +30,6 @@ const env = vi.hoisted(() => ({
 
 vi.mock("@/lib/env", () => ({
   getApiBase: async () => env.API_BASE,
-  assertLiveMutationAllowed: async () => undefined,
   isOffline: async () => false,
   getApprovalReturnUrls: () => ({
     returnUrl: "http://localhost:2999/approve",

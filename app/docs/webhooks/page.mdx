@@ -158,10 +158,8 @@ While it is on, nothing about it is quiet:
 - The event keeps its rejection reason in the feed — it reads "Forwarded despite
   failing verification", never "delivered successfully".
 
-It is **ignored outright when `PAYPAL_ENVIRONMENT=live`** — the Webhooks page
-says the flag was ignored rather than pretending it took effect — and, like
-`STUDIO_ALLOW_LIVE`, it can only be set by whoever starts the process: no UI
-toggle, no browser session, no request header can turn it on.
+It can only be set by whoever starts the process: no UI toggle, no browser
+session, no request header can turn it on.
 
 It also does **not** lift a `verification-pending` hold. That is not a verdict
 to override — the answer is still on its way, and forwarding early would break

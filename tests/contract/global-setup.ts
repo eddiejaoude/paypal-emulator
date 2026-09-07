@@ -4,8 +4,9 @@
  * Vitest runs a globalSetup in the main process BEFORE any test file is
  * loaded, which is exactly where the two decisions belong:
  *
- *   • a non-sandbox API base (or a live-declaring environment) THROWS here, so
- *     the run dies before a client exists and before a single request is made;
+ *   • a non-sandbox API base — or a shell that has declared live intent —
+ *     THROWS here, so the run dies before a client exists and before a
+ *     single request is made;
  *   • no credentials prints the setup instructions ONCE, rather than once per
  *     test file, and the suite then reports skipped tests and exits 0.
  *

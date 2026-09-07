@@ -1,22 +1,46 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import type * as DbModule from "@/lib/db";
-import type * as EnvModule from "@/lib/env";
-import { POST } from "@/app/api/paypal/[...path]/route";
+import { tempDataDir } from "../support/temp-data-dir";
 
 /**
  * The recording proxy (app/api/paypal/[...path]/route.ts) against a stubbed
- * target and a stubbed database, so the four things that cannot be seen from
- * e2e can be asserted directly: the live gate's exemptions (live is not
- * reachable from the offline test server), what actually lands in the
- * api_logs row, that binary bodies cross unmangled, and the upstream deadline.
+ * target and a stubbed database, so the things e2e cannot see get asserted
+ * directly: that a NON-OFFLINE process forwards to the sandbox API base and
+ * records the row as "sandbox" — every e2e server is either offline or
+ * pointed at a loopback fake, so no suite covers the real base — what
+ * actually lands in the api_logs row, that binary bodies cross unmangled,
+ * and the upstream deadline.
+ *
+ * lib/env is NOT mocked, deliberately. Stubbing `getApiBase` to the sandbox
+ * literal made every URL assertion below a reading of the stub: the file
+ * claimed to prove where a credentialed call goes and proved only what the
+ * mock was told to say (#274 review). Credentials and PAYPAL_ENVIRONMENT=sandbox
+ * in a throwaway data directory put the real resolution on the non-offline
+ * branch instead, so `getApiBase()` runs its own code and the expected URL
+ * is the one Studio would really dial.
  */
+tempDataDir("proxy-route", {
+  environment: "sandbox",
+  credentials: true,
+  noForwardUrl: true,
+});
+
+/**
+ * The one seam that could still move the base out from under the assertions:
+ * a loopback STUDIO_PAYPAL_API_BASE exported in the developer's shell would
+ * be honoured by the real `getApiBase()`. Cleared for the same reason
+ * tempDataDir clears STUDIO_FORWARD_URL — a test must not read the
+ * environment it was launched from.
+ */
+delete process.env.STUDIO_PAYPAL_API_BASE;
+
+/** The one base a non-offline Studio resolves with no override set. */
+const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 
 const hoisted = vi.hoisted(() => ({
   /** Statements addApiLog handed the (fake) database. */
   executed: [] as { sql: string; args: unknown[] }[],
-  /** Whether assertLiveMutationAllowed refuses — i.e. live, no opt-in. */
-  liveGateClosed: true,
 }));
 
 vi.mock("@/lib/db", async (importOriginal) => ({
@@ -29,31 +53,30 @@ vi.mock("@/lib/db", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("@/lib/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof EnvModule>()),
-  isOffline: async () => false,
-  getEnvironment: () => "live",
-  getApiBase: async () => "https://api-m.paypal.com",
-  assertLiveMutationAllowed: async (method: string) => {
-    if (hoisted.liveGateClosed && method !== "GET") {
-      throw new Error("Live mutations are disabled");
-    }
-  },
-}));
-
 /** Positional args of the api_logs INSERT, in column order. */
+const TARGET_ARG = 5;
 const REQUEST_BODY_ARG = 8;
 const RESPONSE_BODY_ARG = 9;
 
+/** The target column of the recorded api_logs row. */
+function loggedTarget(): string {
+  return String(loggedInsert().args[TARGET_ARG]);
+}
+
 function storedLog(): { requestBody: string; responseBody: string } {
-  const insert = hoisted.executed.find((statement) =>
-    statement.sql.includes("INSERT OR REPLACE INTO api_logs"),
-  );
-  if (!insert) throw new Error("nothing was recorded");
+  const insert = loggedInsert();
   return {
     requestBody: String(insert.args[REQUEST_BODY_ARG]),
     responseBody: String(insert.args[RESPONSE_BODY_ARG]),
   };
+}
+
+function loggedInsert(): { sql: string; args: unknown[] } {
+  const insert = hoisted.executed.find((statement) =>
+    statement.sql.includes("INSERT OR REPLACE INTO api_logs"),
+  );
+  if (!insert) throw new Error("nothing was recorded");
+  return insert;
 }
 
 function proxyRequest(path: string, init: RequestInit = {}): Request {
@@ -63,11 +86,21 @@ function proxyRequest(path: string, init: RequestInit = {}): Request {
   });
 }
 
+/**
+ * The route module, imported per call rather than at the top of the file:
+ * lib/state-store resolves `.studio` at module load, so a static import
+ * would be evaluated before `tempDataDir` above had redirected it and the
+ * mode would be read from the developer's own data directory.
+ */
+async function post(request: Request): Promise<Response> {
+  const { POST } = await import("@/app/api/paypal/[...path]/route");
+  return POST(request);
+}
+
 let fetchMock: Mock;
 
 beforeEach(() => {
   hoisted.executed.length = 0;
-  hoisted.liveGateClosed = true;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -76,8 +109,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("live-mode gate", () => {
-  it("lets verify-webhook-signature through — it is on the shared exempt list", async () => {
+describe("forwarding to PayPal's sandbox", () => {
+  it("sends an ordinary mutation to the sandbox base and records it there", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ id: "ORD-1", status: "CREATED" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      `${SANDBOX_BASE}/v2/checkout/orders`,
+    );
+    // The Requests page names where the call went, and "sandbox" is the only
+    // non-offline answer there is.
+    expect(loggedTarget()).toBe("sandbox");
+  });
+
+  it("forwards verify-webhook-signature to PayPal, not to the emulator", async () => {
+    // The one path with a Studio-signed shortcut (a poll-mode transmission id
+    // is answered locally), so a real PayPal transmission id has to be seen
+    // leaving for PayPal rather than verified in-process.
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ verification_status: "SUCCESS" }), {
         status: 200,
@@ -85,7 +145,7 @@ describe("live-mode gate", () => {
       }),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v1/notifications/verify-webhook-signature", {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ transmission_id: "8b2fd090-real-paypal" }),
@@ -95,11 +155,12 @@ describe("live-mode gate", () => {
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      "https://api-m.paypal.com/v1/notifications/verify-webhook-signature",
+      `${SANDBOX_BASE}/v1/notifications/verify-webhook-signature`,
     );
+    expect(loggedTarget()).toBe("sandbox");
   });
 
-  it("lets the OAuth exchange through", async () => {
+  it("forwards the OAuth exchange", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ token_type: "Bearer" }), {
         status: 200,
@@ -107,7 +168,7 @@ describe("live-mode gate", () => {
       }),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v1/oauth2/token", {
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: "grant_type=client_credentials",
@@ -117,21 +178,6 @@ describe("live-mode gate", () => {
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
-  it("still blocks an ordinary mutation", async () => {
-    const res = await POST(
-      proxyRequest("v2/checkout/orders", {
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ intent: "CAPTURE" }),
-      }),
-    );
-
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_LIVE_MUTATIONS_DISABLED",
-    );
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
 });
 
 describe("what gets recorded", () => {
@@ -139,7 +185,7 @@ describe("what gets recorded", () => {
     fetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({
-          access_token: "A21AAJ-live-bearer-token",
+          access_token: "A21AAJ-real-bearer-token",
           token_type: "Bearer",
           expires_in: 32400,
           scope: "https://uri.paypal.com/services/payments/payment",
@@ -148,7 +194,7 @@ describe("what gets recorded", () => {
       ),
     );
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v1/oauth2/token", {
         headers: {
           "content-type": "application/x-www-form-urlencoded",
@@ -160,11 +206,11 @@ describe("what gets recorded", () => {
 
     // The caller gets the real token — the proxy is transparent.
     expect(((await res.json()) as { access_token: string }).access_token).toBe(
-      "A21AAJ-live-bearer-token",
+      "A21AAJ-real-bearer-token",
     );
 
     const stored = storedLog();
-    expect(stored.responseBody).not.toContain("A21AAJ-live-bearer-token");
+    expect(stored.responseBody).not.toContain("A21AAJ-real-bearer-token");
     expect(stored.responseBody).toContain("••••••••");
     expect(stored.responseBody).toContain("32400");
     expect(stored.requestBody).not.toContain("EL1tVxAjhT7c");
@@ -181,9 +227,8 @@ describe("what gets recorded", () => {
         headers: { "content-type": "image/png" },
       }),
     );
-    hoisted.liveGateClosed = false;
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/invoicing/invoices/INV-1/generate-qr-code", {
         headers: { "content-type": "image/png" },
         body: png,
@@ -202,9 +247,7 @@ describe("what gets recorded", () => {
 
 describe("limits", () => {
   it("answers 413 for a request body over the cap", async () => {
-    hoisted.liveGateClosed = false;
-
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/checkout/orders", {
         headers: { "content-type": "application/json" },
         body: "x".repeat(1_100_000),
@@ -226,9 +269,8 @@ describe("limits", () => {
         "TimeoutError",
       ),
     );
-    hoisted.liveGateClosed = false;
 
-    const res = await POST(
+    const res = await post(
       proxyRequest("v2/checkout/orders", {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ intent: "CAPTURE" }),
@@ -243,5 +285,39 @@ describe("limits", () => {
     const signal = (fetchMock.mock.calls[0]?.[1] as { signal: AbortSignal })
       .signal;
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe("a target that misbehaves", () => {
+  it("refuses a redirect off the target and says so", async () => {
+    // targetUrl is built from getApiBase(), and a loopback
+    // STUDIO_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
+    // developer's request to a host Studio was never pointed at — while the
+    // Requests-page row went on naming the configured target (#274 security
+    // review residual). Undici reports the refusal exactly as it reports a
+    // DNS failure, `TypeError: fetch failed` with the reason on `cause`, so
+    // that is what the route has to recognise.
+    fetchMock.mockRejectedValue(
+      new TypeError("fetch failed", {
+        cause: new Error("unexpected redirect"),
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { name: string; message: string };
+    // Named, not an opaque gateway error: "fetch failed" would send the
+    // developer looking for a network fault that is not there.
+    expect(body.name).toBe("STUDIO_PROXY_REDIRECT_REFUSED");
+    expect(body.message).toContain("with a redirect");
+    expect(body.message).toContain(`${SANDBOX_BASE}/v2/checkout/orders`);
+    expect(storedLog().responseBody).toContain("redirect");
   });
 });

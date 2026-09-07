@@ -234,7 +234,7 @@ function fieldList(fields: PlanFieldChange[]): string {
 /**
  * Diff a normalized catalog against live state. `resolveTargetId` maps each
  * plan to the id it should occupy in this environment (offline: deterministic;
- * sandbox/live: the lockfile, in a later phase).
+ * sandbox: the lockfile).
  */
 export function diffCatalog(
   desired: NormalizedCatalog,

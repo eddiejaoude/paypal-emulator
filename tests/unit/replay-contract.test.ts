@@ -115,10 +115,12 @@ describe("normaliseReplayPath", () => {
 
   it("refuses anything that would leave the proxy", () => {
     expect(
-      normaliseReplayPath("https://api-m.paypal.com/v2/checkout/orders"),
+      normaliseReplayPath(
+        "https://api-m.sandbox.paypal.com/v2/checkout/orders",
+      ),
     ).toBeNull();
     expect(
-      normaliseReplayPath("//api-m.paypal.com/v2/checkout/orders"),
+      normaliseReplayPath("//api-m.sandbox.paypal.com/v2/checkout/orders"),
     ).toBeNull();
     expect(normaliseReplayPath("/v2/../../etc/passwd")).toBeNull();
     expect(normaliseReplayPath("")).toBeNull();

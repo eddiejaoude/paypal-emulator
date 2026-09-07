@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { dataDir, forcedOfflineByEnv, isLiveEnv } from "@/lib/env-flags";
+import { dataDir, forcedOfflineByEnv } from "@/lib/env-flags";
 
 /**
  * Shared, cross-environment state — the one thing that must live OUTSIDE the
@@ -18,8 +18,8 @@ import { dataDir, forcedOfflineByEnv, isLiveEnv } from "@/lib/env-flags";
  * Two reasons it can't live in a database:
  *   1. The active data source decides WHICH database file to open, so it can't
  *      itself be read from that file (chicken-and-egg).
- *   2. Settings like the sync window are shared across offline / sandbox / live
- *      — a developer sets "14 days" once, not once per environment.
+ *   2. Settings like the sync window are shared across offline / sandbox — a
+ *      developer sets "14 days" once, not once per environment.
  *
  * It's a tiny JSON file (.studio/state.json). Reads/writes are synchronous so a
  * setConfig never interleaves with a concurrent one across an await boundary.
@@ -30,12 +30,12 @@ const DATA_DIR = dataDir();
 const STATE_FILE = join(DATA_DIR, "state.json");
 
 /** Which environment's data a database file holds. Also the DB file basename. */
-export type DbEnv = "offline" | "sandbox" | "live";
+export type DbEnv = "offline" | "sandbox";
 
 /**
  * Which dataset the dashboard + emulator are pointed at. "mock" forces offline
  * behaviour even when credentials are present (so loading sample data never
- * fires real API calls); "real" means use the live PayPal credentials. Unset
+ * fires real API calls); "real" means use the PayPal credentials. Unset
  * falls back to credential-based detection.
  */
 export type DataSource = "mock" | "real";
@@ -109,13 +109,13 @@ function writeState(state: StudioState): void {
 // implementation rather than by keeping two copies in step.
 
 /**
- * The environment (hence database file) a given data source maps to. Extracted
- * so live resolution and legacy-file adoption share one mapping.
+ * The environment (hence database file) a given data source maps to.
+ * Extracted so mode resolution and legacy-file adoption share one mapping.
  */
 export function envForDataSource(ds: DataSource | null): DbEnv {
   if (forcedOfflineByEnv()) return "offline";
   if (ds === "mock") return "offline";
-  return isLiveEnv() ? "live" : "sandbox";
+  return "sandbox";
 }
 
 /** The database file the current process should be reading and writing. */

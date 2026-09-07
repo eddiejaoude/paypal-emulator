@@ -152,7 +152,7 @@ run npm run lint
 run npm run typecheck
 
 # A focused test is the one way a green suite means nothing, and neither runner
-# refuses one locally: playwright.config.ts:296 sets `forbidOnly` from $CI, and
+# refuses one locally: playwright.config.ts:358 sets `forbidOnly` from $CI, and
 # vitest's `allowOnly` defaults to ON when $CI is unset. So a `test.only` made
 # the e2e step pass on a handful of tests and an `it.only` made the unit step
 # pass on one, and the only symptom was a coverage floor "regression" at step 10
@@ -169,11 +169,11 @@ run npm run typecheck
 #
 # `--list` loads the config and every spec, starts no servers and runs nothing:
 # 0.7s here rather than a 4-minute suite that proved a handful of tests. With no
-# `--project` filter it enumerates ALL of them — 497 tests in 63 files across
-# a11y, cassette, chromium, destructive, forward, forward-bypass, live-refused,
-# mobile, sandbox, switch, tunnel, visual and webkit, the same 497 the suite
-# runs — so a `.only` in a spec only one non-default project owns is caught
-# too (checked by seeding one in visual.spec.ts and in webkit-readonly.spec.ts).
+# `--project` filter it enumerates ALL of them — 495 tests in 62 files across
+# a11y, cassette, chromium, destructive, forward, forward-bypass, mobile,
+# sandbox, switch, tunnel, visual and webkit, the same 495 the suite runs — so
+# a `.only` in a spec only one non-default project owns is caught too (checked
+# by seeding one in visual.spec.ts and in webkit-readonly.spec.ts).
 # It is a separate step because `test:e2e:coverage` ends in `&& node
 # scripts/coverage-e2e.mjs`, so an appended `--forbid-only` would land on the
 # wrong command. The unit half needs no separate step: `test:unit` is a single
@@ -183,7 +183,7 @@ run npm run typecheck
 # focused run is exactly what CI-gating those flags keeps allowed while you
 # iterate. It is this hook that claims CI parity, so it is this hook that pays.
 no_focused_e2e_tests() {
-	# stdout is the list of 497 tests; the refusal goes to stderr with file:line.
+	# stdout is the list of 495 tests; the refusal goes to stderr with file:line.
 	npx playwright test --forbid-only --list >/dev/null
 }
 run no_focused_e2e_tests

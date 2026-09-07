@@ -115,9 +115,9 @@ function CredentialRow({
  *
  * The mode resolver gets the last word, so the note has to defer to it too:
  * without credentials there is nothing to call, and loading sample data parks
- * Studio offline even when credentials are present. Announcing "real money"
- * while every request goes to the emulator would be the same class of lie this
- * row exists to remove — and would contradict the Mode card above it.
+ * Studio offline even when credentials are present. Naming PayPal's sandbox
+ * while every request goes to the emulator would be the same class of lie
+ * this row exists to remove — and would contradict the Mode card above it.
  */
 function environmentNote(
   raw: string | null,
@@ -132,9 +132,7 @@ function environmentNote(
       ? "Unset → sandbox"
       : raw === "sandbox"
         ? "PayPal's sandbox"
-        : raw === "live"
-          ? "PayPal live (real money)"
-          : "Not a recognised value → sandbox";
+        : "Not a recognised value → sandbox";
 
   if (mode === "offline") {
     const why = credentialsOk
@@ -326,15 +324,9 @@ export default async function SettingsPage() {
         </Card>
         <Card>
           <p className="text-xs text-zinc-400">Mode</p>
-          {/* Live is the dangerous mode — real money moves — so it must never
-              be styled with reassuring green. */}
           <p
             className={`mt-2 font-mono text-sm font-semibold ${
-              mode === "live"
-                ? "text-red-400"
-                : mode === "offline"
-                  ? "text-violet-400"
-                  : "text-green-400"
+              mode === "offline" ? "text-violet-400" : "text-green-400"
             }`}
           >
             {mode}

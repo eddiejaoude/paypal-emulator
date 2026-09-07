@@ -30,11 +30,9 @@ export default async function RequestsPage() {
           currently forwarding to{" "}
           <span
             className={
-              mode === "live"
-                ? "font-mono text-red-400"
-                : mode === "offline"
-                  ? "font-mono text-violet-400"
-                  : "font-mono text-green-400"
+              mode === "offline"
+                ? "font-mono text-violet-400"
+                : "font-mono text-green-400"
             }
           >
             {mode === "offline" ? "the emulator" : `PayPal ${mode}`}

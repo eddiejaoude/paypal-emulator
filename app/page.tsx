@@ -56,7 +56,7 @@ const STATS: Array<{ value: string; label: string }> = [
 /**
  * What actually leaves your machine, per mode. The stats strip used to claim
  * "100% local — data stays on your machine" unconditionally, which is only
- * true of offline mode: sandbox and live send API data to PayPal, the tunnel
+ * true of offline mode: sandbox sends API data to PayPal, the tunnel
  * routes webhook traffic through Cloudflare, and poll mode calls PayPal on an
  * interval. What holds in every mode is that the database is local — so that
  * is the part the stat claims, and the per-mode detail is stated here rather
@@ -72,7 +72,7 @@ const DATA_FLOW: Array<{ mode: string; detail: string }> = [
       "No PayPal account and no calls to PayPal — the emulator answers on your machine.",
   },
   {
-    mode: "Sandbox & live",
+    mode: "Sandbox",
     detail:
       "Your API calls go to PayPal, like any integration. Poll mode calls PayPal on an interval.",
   },

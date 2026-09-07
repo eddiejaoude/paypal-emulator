@@ -10,8 +10,8 @@ import {
   envOffline,
   fetchClient,
   forwardEnv,
-  goLiveEnv,
-  goLiveStudioEnv,
+  sandboxAppEnv,
+  sandboxStudioEnv,
   sdkInit,
   serverAction,
   webhookHandler,
@@ -118,14 +118,7 @@ export function ConnectWizard({
     mode === "offline" ? (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-800/60 bg-violet-950/40 px-2.5 py-1 font-mono text-xs text-violet-300">
         <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
-        Offline · emulator live
-      </span>
-    ) : mode === "live" ? (
-      // Live moves real money — style it as the mode to be careful in, never
-      // with reassuring green.
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-900 bg-red-950/40 px-2.5 py-1 font-mono text-xs text-red-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
-        Live
+        Offline · emulator running
       </span>
     ) : (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-green-900 bg-green-950/40 px-2.5 py-1 font-mono text-xs text-green-400">
@@ -245,9 +238,8 @@ export function ConnectWizard({
               <>
                 <SnippetCard code={sdkInit} label="lib/paypal.ts" lang="ts" />
                 <p className="text-xs text-zinc-400">
-                  The official SDK only targets PayPal&apos;s sandbox and
-                  production hosts. For offline work against the emulator,
-                  switch to the{" "}
+                  The official SDK only targets PayPal&apos;s own hosts. For
+                  offline work against the emulator, switch to the{" "}
                   <Button
                     variant="link"
                     size="none"
@@ -455,7 +447,11 @@ export function ConnectWizard({
             </li>
           </ol>
 
-          <SnippetCard code={goLiveEnv} label=".env (your app)" lang="bash" />
+          <SnippetCard
+            code={sandboxAppEnv}
+            label=".env (your app)"
+            lang="bash"
+          />
 
           <p className="text-xs text-zinc-400">
             Want this dashboard to show your real sandbox data too? Add the same
@@ -465,7 +461,7 @@ export function ConnectWizard({
           </p>
 
           <SnippetCard
-            code={goLiveStudioEnv}
+            code={sandboxStudioEnv}
             label=".env.local (Studio)"
             lang="bash"
           />

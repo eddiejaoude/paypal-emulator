@@ -124,7 +124,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
             <p className="text-xs text-zinc-400">
               Local only. The agent drives the same tools as this dashboard — in
-              whatever mode Studio is in. Live-mode writes stay blocked.
+              whatever mode Studio is in.
             </p>
           </div>
 

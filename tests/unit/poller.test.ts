@@ -19,9 +19,7 @@ const hoisted = vi.hoisted(() => ({
   hasCredentials: vi.fn(() => true),
   isOffline: vi.fn(async () => false),
   getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
-  assertLiveMutationAllowed: vi.fn(async () => undefined),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
-  getEnvironment: vi.fn((): "sandbox" | "live" => "sandbox"),
   /** The shared config store, standing in for .studio/state.json. */
   config: new Map<string, string>(),
   paypalRequest: vi.fn(),
@@ -70,11 +68,9 @@ vi.mock("@/lib/env", () => ({
   hasCredentials: hoisted.hasCredentials,
   isOffline: hoisted.isOffline,
   getForwardUrl: hoisted.getForwardUrl,
-  getEnvironment: hoisted.getEnvironment,
   // The real lib/paypal-api and lib/paypal-http (imported for the pagination
-  // and Retry-After tests) pull these in at module load.
+  // and Retry-After tests) pull this in at module load.
   getApiBase: hoisted.getApiBase,
-  assertLiveMutationAllowed: hoisted.assertLiveMutationAllowed,
 }));
 // Everything but the transport is real, so the poller narrows on the same
 // PayPalApiError class the tests construct.
@@ -142,7 +138,6 @@ beforeEach(() => {
   hoisted.hasCredentials.mockReturnValue(true);
   hoisted.isOffline.mockResolvedValue(false);
   hoisted.getForwardUrl.mockReturnValue("http://localhost:3000/hook");
-  hoisted.getEnvironment.mockReturnValue("sandbox");
   hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValue([]);
   hoisted.addEventIfNew.mockResolvedValue(true);
   hoisted.hasEventWithPayloadId.mockResolvedValue(false);
@@ -504,7 +499,7 @@ describe("windows, pagination and the persisted cursor", () => {
 
     // The whole window was consumed, so the watermark advanced to this
     // poll's own anchor (every event in it is older) and was written
-    // through to the config store, under THIS environment's key.
+    // through to the config store, under the one cursor key there is.
     expect(Number(hoisted.config.get("poll_cursor:sandbox"))).toBe(Date.now());
     expect(Date.parse(String(at(events, 119).create_time))).toBeLessThan(
       Date.now(),
@@ -524,6 +519,89 @@ describe("windows, pagination and the persisted cursor", () => {
     expect(hoisted.paypalRequest).toHaveBeenCalledTimes(20);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("stopped after 20 pages"),
+    );
+    warn.mockRestore();
+  });
+
+  it.each([
+    "mailto:evil.example/v1/notifications/webhooks-events",
+    "urn:evil.example/v1/x",
+    "data:text/plain,evil.example/v1/x",
+  ])(
+    "stops paginating, loudly, rather than pass on a next href that leaves the base: %s",
+    async (href) => {
+      // A non-special scheme keeps the rest of the href in the pathname with
+      // NO leading slash, so `evil.example/v1/x` used to be concatenated
+      // straight onto the API base and dialled as
+      // `api-m.sandbox.paypal.comevil.example` — a registrable host, handed
+      // the sandbox bearer token once per page (#274 security review). The
+      // href comes from the response body of whatever host Studio is
+      // configured to talk to, which is the only reason this is Low.
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      hoisted.paypalRequest.mockImplementation(async () => ({
+        status: 200,
+        data: {
+          events: windowEvents(1),
+          count: 1,
+          links: [{ rel: "next", href }],
+        },
+        rawText: "",
+        debugId: null,
+      }));
+      await useRealFetcher();
+
+      await startPolling();
+      await flush();
+
+      // One request, built by Studio: pagination ended instead of following
+      // the href. A regression here loops to the 20-page cap on the same
+      // poisoned link, so the count is the assertion that fails.
+      const paths = hoisted.paypalRequest.mock.calls.map((c) => String(c[0]));
+      expect(paths).toHaveLength(1);
+      expect(paths[0]?.startsWith("/v1/notifications/webhooks-events?")).toBe(
+        true,
+      );
+      expect(paths.join()).not.toContain("evil.example");
+
+      // And it is not silent. Refusing the link truncates the window while
+      // the poller advances its watermark past the pages behind it, so a
+      // poisoned page that dropped events with no log would be a data loss
+      // nobody could explain — the page cap warns for the same reason.
+      const scheme = `${href.slice(0, href.indexOf(":") + 1)}`;
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `refused a next link with a "${scheme}" scheme`,
+        ),
+      );
+      warn.mockRestore();
+    },
+  );
+
+  it("stops paginating, loudly, on a next href that is not a URL at all", async () => {
+    // `http://[` is an authority the parser rejects outright rather than a
+    // scheme it accepts and leaves in the pathname, so it takes the other
+    // refusal branch — and drops the rest of the window just the same.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    hoisted.paypalRequest.mockImplementation(async () => ({
+      status: 200,
+      data: {
+        events: windowEvents(1),
+        count: 1,
+        links: [{ rel: "next", href: "http://[" }],
+      },
+      rawText: "",
+      debugId: null,
+    }));
+    await useRealFetcher();
+
+    await startPolling();
+    await flush();
+
+    expect(hoisted.paypalRequest).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("refused a next link that does not parse"),
     );
     warn.mockRestore();
   });
@@ -585,38 +663,6 @@ describe("windows, pagination and the persisted cursor", () => {
 
     expect(hoisted.config.get("poll_cursor:sandbox")).toBe(
       String(Date.now() - 5_000),
-    );
-  });
-
-  it("ignores a cursor written by another environment", async () => {
-    // A week of sandbox polling — whatever key that writes.
-    await startPolling();
-    await flush();
-    const sandboxCursor = Date.now();
-    stopPolling();
-    delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
-    vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60 * 1_000);
-
-    // ...then the developer flips to live and starts the relay there.
-    hoisted.getEnvironment.mockReturnValue("live");
-    hoisted.fetchPayPalWebhookEventsRaw.mockClear();
-    await startPolling();
-    await flush();
-
-    // Relaying begins NOW, the documented first-run semantic for an
-    // environment. Sandbox and live event streams have no relationship, so
-    // one shared watermark would replay a week of REAL events into the
-    // developer's handler on the first tick.
-    const startTime = String(
-      at(hoisted.fetchPayPalWebhookEventsRaw.mock.calls, 0)[1],
-    );
-    expect(Date.parse(startTime)).toBe(Date.now() - 60_000);
-
-    // Each environment keeps its own watermark: live's is written, sandbox's
-    // is left exactly where it was.
-    expect(Number(hoisted.config.get("poll_cursor:live"))).toBe(Date.now());
-    expect(Number(hoisted.config.get("poll_cursor:sandbox"))).toBe(
-      sandboxCursor,
     );
   });
 });

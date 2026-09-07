@@ -455,13 +455,15 @@ describe("repeated syncs", () => {
 });
 
 describe("upgrading a post-split, pre-row-key database", () => {
-  const LIVE_DB = join(dir, "live.db");
+  // The offline file, which nothing above has opened: the upgrade has to be
+  // observed on a database whose schema no other case in this file created.
+  const LEGACY_DB = join(dir, "offline.db");
 
   beforeAll(async () => {
     // The shape Studio shipped between the Order/PaymentTransaction split and
     // the row-key change: `kind` present, `intent` nullable, but `id` (i.e.
     // PayPal's transaction_id) still the primary key.
-    const legacy = createClient({ url: `file:${LIVE_DB}` });
+    const legacy = createClient({ url: `file:${LEGACY_DB}` });
     await legacy.batch(
       [
         `CREATE TABLE synced_transactions (
@@ -499,7 +501,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
 
   it("adds the identity columns without losing or re-keying a row", async () => {
     const { getDbForEnv } = await dbPromise;
-    const db = await getDbForEnv("live");
+    const db = await getDbForEnv("offline");
 
     const res = await db.execute(
       `SELECT row_key, transaction_id, kind, event_code, updated_at, status,
@@ -538,7 +540,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const rows = await withDbEnv("live", async () => {
+    const rows = await withDbEnv("offline", async () => {
       await store.replacePayments([PAID, FEE]);
       return store.getSyncedPayments();
     });
@@ -548,7 +550,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
 
   it("is idempotent — re-running ensureSchema changes nothing", async () => {
     const { getDbForEnv, ensureSchema } = await dbPromise;
-    const db = await getDbForEnv("live");
+    const db = await getDbForEnv("offline");
 
     const before = await db.execute(
       `SELECT row_key, transaction_id FROM synced_transactions ORDER BY row_key`,

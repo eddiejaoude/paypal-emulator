@@ -43,7 +43,7 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
     const { migrateLegacyDb } = await import("@/lib/db");
     const result = await migrateLegacyDb();
 
-    // data_source was "real" (+ credentials, non-live) → sandbox
+    // data_source was "real", and credentials are present → sandbox
     expect(result).toEqual({ migrated: true, adoptedAs: "sandbox" });
 
     // The legacy file is gone (renamed, not copied or deleted) and the sandbox
@@ -90,7 +90,7 @@ describe("envForDataSource — data source → database file mapping", () => {
     else process.env.PAYPAL_ENVIRONMENT = save.PAYPAL_ENVIRONMENT;
   });
 
-  it("maps mock → offline, real → sandbox, and honours live/no-creds", async () => {
+  it("maps mock → offline and real → sandbox, never live, and honours the no-creds case", async () => {
     const { envForDataSource } = await import("@/lib/state-store");
 
     // Credentials present, environment defaults to sandbox.
@@ -101,10 +101,16 @@ describe("envForDataSource — data source → database file mapping", () => {
     expect(envForDataSource("real")).toBe("sandbox");
     expect(envForDataSource(null)).toBe("sandbox"); // creds, never chose mock
 
-    // Explicit live environment.
+    // A live-declaring process: `assertNoLiveIntent` refuses that boot, but
+    // a vitest process never runs the instrumentation hook and neither does
+    // anything else that imports this mapping directly — so the mapping
+    // itself has to have no live answer to give. This is the assertion that
+    // says no code path can open a live.db (#274): the value the deleted
+    // branch keyed on now resolves the sandbox file like any other.
     process.env.PAYPAL_ENVIRONMENT = "live";
-    expect(envForDataSource("real")).toBe("live");
+    expect(envForDataSource("real")).toBe("sandbox");
     expect(envForDataSource("mock")).toBe("offline"); // mock always offline
+    expect(envForDataSource(null)).toBe("sandbox");
 
     // No credentials → always offline, whatever the data source says.
     delete process.env.PAYPAL_ENVIRONMENT;

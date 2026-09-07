@@ -39,7 +39,7 @@ interface Props {
   /** Whether `.env.local` carries a usable pair — profiles cannot change it. */
   envConfigured: boolean;
   /** The mode a credential test would run against. */
-  mode: "offline" | "sandbox" | "live";
+  mode: "offline" | "sandbox";
 }
 
 export function CredentialsSection({
@@ -196,7 +196,7 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
     setResult(null);
     // The result is taken from the thunk rather than from the hook's
     // handlers, because BOTH outcomes are the same rich payload: a refusal
-    // carries the status and the error explainer — the Sandbox-vs-Live
+    // carries the status and the error explainer — the wrong-environment
     // sentence a 401 needs — and `onError` is handed the message alone,
     // which would throw the explanation away. `onError` is still passed so
     // the hook does not ALSO render that bare message under the card.

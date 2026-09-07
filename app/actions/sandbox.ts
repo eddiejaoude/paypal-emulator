@@ -84,8 +84,9 @@ export async function sandboxCreateOrder(
   intent: "CAPTURE" | "AUTHORIZE",
 ): Promise<SandboxResult> {
   const endpoint = "/v2/checkout/orders";
-  // Parsed, not forwarded: this body is a POST to Orders v2, which in live
-  // mode moves real money, and `amount` arrives from a public POST of its own.
+  // Parsed, not forwarded: `amount` arrives from a public POST of its own, and
+  // this body goes to Orders v2 at PayPal — an unvalidated value would create
+  // a real sandbox order instead of being refused here.
   const value = parseMoney(amount);
   if (value === null) {
     return refuse(

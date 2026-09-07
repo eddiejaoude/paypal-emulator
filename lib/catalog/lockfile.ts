@@ -5,7 +5,7 @@
  * logical plan differs per environment and can't be derived. The lockfile
  * records the PayPal-assigned ids apply captured, keyed by logical plan, so the
  * runtime resolver and drift detection can map "pro-monthly@USD" to the right
- * P-… in sandbox (and live).
+ * P-… in sandbox.
  *
  * Offline is deliberately absent — offline ids are deterministic (lib/catalog/
  * ids), so there is nothing to record and nothing to drift on a reset.
@@ -22,11 +22,11 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /** Environments whose ids PayPal assigns (offline is deterministic). */
-export type LockEnv = "sandbox" | "live";
+export type LockEnv = "sandbox";
 
 export interface Lockfile {
   version: number;
-  /** logical plan key ("pro-monthly@USD") → { sandbox?, live? } PayPal ids. */
+  /** logical plan key ("pro-monthly@USD") → { sandbox? } PayPal ids. */
   plans: Record<string, Partial<Record<LockEnv, string>>>;
 }
 

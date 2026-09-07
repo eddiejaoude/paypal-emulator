@@ -3,7 +3,7 @@
  *
  * Since #66 Studio hands PayPal its own `/approve` route as the
  * return_url/cancel_url. Offline that lands back on the emulator flow, whose
- * ids are deterministic (lib/emulator/wire.ts). In sandbox/live a REAL PayPal
+ * ids are deterministic (lib/emulator/wire.ts). In sandbox a REAL PayPal
  * buyer is redirected here after approving on paypal.com, and the query shape
  * PayPal appends is how we tell the two apart:
  *

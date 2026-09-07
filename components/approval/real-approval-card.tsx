@@ -9,7 +9,7 @@ import type { Order, Subscriber } from "@/types";
 import { SectionLabel } from "@/components/ui/section-label";
 
 /**
- * The buyer-approval card for a REAL PayPal return (sandbox/live). A buyer who
+ * The buyer-approval card for a REAL PayPal sandbox return. A buyer who
  * approved on paypal.com is redirected back to Studio's /approve route; this
  * fetches the single resource, upserts it so the dashboard shows it, and
  * renders the real status in the same chrome the emulator flow uses.
@@ -134,13 +134,7 @@ function SubscriptionApproved({ sub }: { sub: Subscriber }) {
   );
 }
 
-function OrderApproved({
-  order,
-  writesAllowed,
-}: {
-  order: Order;
-  writesAllowed: boolean;
-}) {
+function OrderApproved({ order }: { order: Order }) {
   const captureNext = order.status === "APPROVED";
   return (
     <>
@@ -172,25 +166,16 @@ function OrderApproved({
               : "It now appears on your Payments page. "}
           </p>
         </ApprovedPanel>
-        {captureNext &&
-          (writesAllowed ? (
-            <Link
-              href={`/dashboard/payments/${order.id}`}
-              className="mt-3 block min-h-11 w-full rounded-md bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition-colors hover:bg-blue-500"
-            >
-              {order.intent === "AUTHORIZE"
-                ? "Authorize this order →"
-                : "Capture this order →"}
-            </Link>
-          ) : (
-            <p className="mt-3 rounded-md border border-zinc-700 bg-zinc-800/60 px-4 py-3 text-xs text-zinc-400">
-              Live mode is read-only. Set{" "}
-              <code className="font-mono text-zinc-300">
-                STUDIO_ALLOW_LIVE=true
-              </code>{" "}
-              to capture from Studio, or capture from your own server.
-            </p>
-          ))}
+        {captureNext && (
+          <Link
+            href={`/dashboard/payments/${order.id}`}
+            className="mt-3 block min-h-11 w-full rounded-md bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition-colors hover:bg-blue-500"
+          >
+            {order.intent === "AUTHORIZE"
+              ? "Authorize this order →"
+              : "Capture this order →"}
+          </Link>
+        )}
       </div>
     </>
   );
@@ -198,10 +183,8 @@ function OrderApproved({
 
 export async function RealApprovalCard({
   ret,
-  writesAllowed,
 }: {
   ret: Exclude<ApprovalReturn, { kind: "emulator" }>;
-  writesAllowed: boolean;
 }) {
   if (ret.kind === "real-cancelled") return <CancelledPanel />;
 
@@ -217,5 +200,5 @@ export async function RealApprovalCard({
   if (ret.cancelled) return <CancelledPanel id={ret.id} kind="order" />;
   const order = await syncApprovedOrder(ret.id);
   if (!order) return <NotFound id={ret.id} kind="order" />;
-  return <OrderApproved order={order} writesAllowed={writesAllowed} />;
+  return <OrderApproved order={order} />;
 }

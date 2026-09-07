@@ -16,7 +16,7 @@ test.describe("Dashboard shell & offline mode", () => {
       page.getByRole("main").getByRole("heading", { name: "Overview" }),
     ).toBeVisible();
 
-    // Environment badge reads Offline (violet mode), never Sandbox/Live
+    // Environment badge reads Offline (violet mode), never Sandbox
     await expect(
       page.locator("aside").getByText("Offline", { exact: true }),
     ).toBeVisible();

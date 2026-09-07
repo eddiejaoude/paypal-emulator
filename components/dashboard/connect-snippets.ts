@@ -10,7 +10,7 @@
  * strings themselves carry no markup.
  */
 
-export const sdkInit = `// lib/paypal.ts — the official PayPal server SDK (sandbox + production)
+export const sdkInit = `// lib/paypal.ts — the official PayPal server SDK, pointed at the sandbox
 import { Client, Environment } from "@paypal/paypal-server-sdk";
 
 export const paypal = new Client({
@@ -18,15 +18,12 @@ export const paypal = new Client({
     oAuthClientId: process.env.PAYPAL_CLIENT_ID!,
     oAuthClientSecret: process.env.PAYPAL_CLIENT_SECRET!,
   },
-  environment:
-    process.env.PAYPAL_ENVIRONMENT === "live"
-      ? Environment.Production
-      : Environment.Sandbox,
+  environment: Environment.Sandbox,
 });
 
-// The SDK talks to PayPal's sandbox/production hosts. For offline development
-// against the emulator, use the Fetch client tab: the same Orders/Subscriptions
-// calls, pointed at PAYPAL_API_BASE. Ship the SDK for sandbox and live.`;
+// The SDK talks to PayPal's own hosts. For offline development against the
+// emulator, use the Fetch client tab: the same Orders/Subscriptions calls,
+// pointed at PAYPAL_API_BASE.`;
 
 export function envOffline(mockUrl: string): string {
   return `# .env — point the fetch client at Studio's emulator (no account needed)
@@ -36,7 +33,7 @@ PAYPAL_CLIENT_SECRET=studio-mock`;
 }
 
 export const fetchClient = `// lib/paypal-offline.ts — one tiny client that works against the emulator
-// AND PayPal. Only PAYPAL_API_BASE changes between offline and live.
+// AND PayPal. Only PAYPAL_API_BASE changes between offline and the sandbox.
 import { randomUUID } from "node:crypto";
 
 const API = process.env.PAYPAL_API_BASE ?? "https://api-m.sandbox.paypal.com";
@@ -142,14 +139,14 @@ export async function POST(req: Request) {
   return new Response("ok");
 }`;
 
-export const goLiveEnv = `# .env (your app) — switch from the emulator to PayPal's sandbox.
+export const sandboxAppEnv = `# .env (your app) — switch from the emulator to PayPal's sandbox.
 # Grab the values from your sandbox app at
 # developer.paypal.com/dashboard → Apps & Credentials → Sandbox.
 PAYPAL_API_BASE=https://api-m.sandbox.paypal.com
 PAYPAL_CLIENT_ID=<your sandbox client id>
 PAYPAL_CLIENT_SECRET=<your sandbox secret>`;
 
-export const goLiveStudioEnv = `# .env.local (Studio) — add the same credentials so this dashboard
+export const sandboxStudioEnv = `# .env.local (Studio) — add the same credentials so this dashboard
 # shows your real sandbox data instead of the offline sample set.
 PAYPAL_CLIENT_ID=<your sandbox client id>
 PAYPAL_CLIENT_SECRET=<your sandbox secret>

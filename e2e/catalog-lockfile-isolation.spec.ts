@@ -34,9 +34,9 @@ import { test, expect } from "./support/coverage-fixture";
  * .studio/ is invisible to it. Which is also why the structural unit test
  * exists, and why this spec asserts a path rather than a tree.
  *
- * Runs on the credentialed "sandbox" server: apply refuses live, and offline
- * derives its plan ids (lib/catalog/ids.ts) instead of recording them, so
- * sandbox is the only mode in which a lockfile is written at all.
+ * Runs on the credentialed "sandbox" server: offline derives its plan ids
+ * (lib/catalog/ids.ts) instead of recording them, so sandbox is the only mode
+ * in which a lockfile is written at all.
  *
  * @route /api/catalog/[action]
  */

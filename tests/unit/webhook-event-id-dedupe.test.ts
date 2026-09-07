@@ -54,7 +54,12 @@ function delivery(opts: {
       "paypal-auth-algo": "SHA256withRSA",
       "paypal-cert-url":
         opts.certUrl ??
-        "https://api.paypal.com/v1/notifications/certs/CERT-OLD",
+        // The sandbox cert host, because that is the only PayPal Studio
+        // talks to — and the live spelling is a string the tree no longer
+        // holds anywhere (tests/unit/no-live-host.test.ts, #274). Which
+        // host it is makes no difference to the dedupe under test; the
+        // rotation between two URLs is the whole point.
+        "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-OLD",
     },
     rawBody: JSON.stringify({
       id: opts.eventId,
@@ -92,7 +97,8 @@ describe("addEventIfNew — event-id dedupe", () => {
         delivery({
           eventId,
           transmissionId: `tx-b-${eventId}`,
-          certUrl: "https://api.paypal.com/v1/notifications/certs/CERT-ROTATED",
+          certUrl:
+            "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-ROTATED",
         }),
       ),
     ]);

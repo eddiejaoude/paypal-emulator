@@ -55,7 +55,7 @@ export default defineCatalog({
 
 ## Applying
 
-The CLI is a thin client to Studio's own API, so there is exactly one code path to PayPal (retries, idempotency, and the live-mutation gate are all reused). **Studio must be running** (`npm run dev`), and the environment you pass must match the mode Studio is in.
+The CLI is a thin client to Studio's own API, so there is exactly one code path to PayPal (retries and idempotency are reused). **Studio must be running** (`npm run dev`), and the environment you pass must match the mode Studio is in.
 
 | Command                           | Does                                                      |
 | --------------------------------- | --------------------------------------------------------- |
@@ -143,7 +143,7 @@ One blocked change refuses the whole apply: half-reconciling would leave the fil
 The **Catalog** page mirrors the CLI and adds a form:
 
 - **Browse** the products and plans in your catalog file, with per-currency prices and trial badges.
-- **Live in _env_** — the products and plans actually in the environment, pulled back from PayPal (or the emulator) and shown as first-class data: real ids, prices, and status, each tagged **in catalog** or **unmanaged** (exists in the environment but isn't in your file). Plans you apply also appear on the **Subscriptions** page.
+- **Currently in _env_** — the products and plans actually in the environment, pulled back from PayPal (or the emulator) and shown as first-class data: real ids, prices, and status, each tagged **in catalog** or **unmanaged** (exists in the environment but isn't in your file). Plans you apply also appear on the **Subscriptions** page.
 - **Edit** a plan in the form; the `paypal.catalog.ts` source regenerates live, and the code panel shows a **diff of your unsaved changes**.
 - **Save** writes the file; **Copy** hands you the code to paste into a PR yourself.
 - **Apply** reconciles the environment, exactly like the CLI.
@@ -183,5 +183,4 @@ Offline state in CI is throwaway, so the interesting assertion is the apply itse
 
 ## Not yet
 
-- **Live apply** is intentionally disabled — a browser session (or the CLI) can't mutate production without the revision flow and CI safeguards of a later phase. The resolver and lockfile are ready for it.
 - **`catalog:pull`** (generate a catalog from an existing account) is planned — clean adoption needs environment-specific product id mapping.

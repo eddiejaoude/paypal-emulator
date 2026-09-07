@@ -1,10 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  assertLiveMutationAllowed,
-  getApiBase,
-  getEnvironment,
-  isOffline,
-} from "@/lib/env";
+import { getApiBase, isOffline } from "@/lib/env";
 import { addApiLog } from "@/lib/api-log-store";
 import { redactForStorage } from "@/lib/redact";
 import {
@@ -12,7 +7,6 @@ import {
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
-import { LIVE_GATE_EXEMPT_PATHS } from "@/lib/paypal-http";
 import { forbiddenOrigin } from "@/lib/request-origin";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -24,6 +18,7 @@ import {
   recordExchange,
 } from "@/lib/cassette-store";
 import { nowIso } from "@/lib/now";
+import { isUnexpectedRedirect } from "@/lib/paypal-http";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -31,7 +26,7 @@ import { nowIso } from "@/lib/now";
  *   PAYPAL_API_BASE=http://localhost:2999/api/paypal
  *
  * Every request is forwarded to the current target (the emulator offline,
- * real PayPal sandbox/live otherwise) and recorded — method, path, status,
+ * the real PayPal sandbox otherwise) and recorded — method, path, status,
  * latency, bodies, and PayPal's debug_id — on the API Requests page. One
  * base URL works in every mode, so switching offline ↔ sandbox never
  * changes your app's config again.
@@ -43,8 +38,8 @@ import { nowIso } from "@/lib/now";
  *
  * Nothing credential-bearing is stored: recorded headers mask the caller's
  * Authorization value, and both bodies go through redactForStorage() — so a
- * live token exchange through the proxy records `expires_in` and `scope`, not
- * the nine-hour bearer token it just minted.
+ * token exchange through the proxy records `expires_in` and `scope`, not the
+ * nine-hour bearer token it just minted.
  *
  * Cassette mode adds record/replay on top of that recording (lib/cassette.ts):
  * recording a sandbox session writes every exchange to a file, and replaying it
@@ -210,7 +205,7 @@ async function handle(req: Request): Promise<Response> {
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
   const pathWithQuery = `/${path}${url.search}`;
 
-  const target = (await isOffline()) ? "emulator" : getEnvironment();
+  const target = (await isOffline()) ? "emulator" : "sandbox";
   const targetUrl = `${await getApiBase()}/${path}${url.search}`;
 
   /** Set once the body has been read — every recording below reads it. */
@@ -248,26 +243,6 @@ async function handle(req: Request): Promise<Response> {
     }).catch(() => undefined);
     eventBus.emit(REFRESH_UI);
   };
-
-  // Live-mode mutations require the server-side STUDIO_ALLOW_LIVE opt-in. The
-  // exemptions are the shared client's own list (lib/paypal-http.ts): the
-  // OAuth exchange is how reads authenticate and signature verification only
-  // reads, so gating either would break the safe paths along with the risky
-  // ones — an app that verifies through the proxy would get a Studio 403.
-  if (!LIVE_GATE_EXEMPT_PATHS.includes(`/${path}`)) {
-    try {
-      await assertLiveMutationAllowed(req.method);
-    } catch (err) {
-      return NextResponse.json(
-        {
-          name: "STUDIO_LIVE_MUTATIONS_DISABLED",
-          message:
-            err instanceof Error ? err.message : "Live mutations disabled",
-        },
-        { status: 403 },
-      );
-    }
-  }
 
   // Forward the request as-is (selected headers only, no hop-by-hop noise).
   // content-length is deliberately absent: fetch derives it from the body we
@@ -419,22 +394,44 @@ async function handle(req: Request): Promise<Response> {
       ...(requestBytes.byteLength > 0 ? { body: requestBytes } : {}),
       cache: "no-store",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      // Same fence as the PayPal client (lib/paypal-http.ts): a redirect is a
+      // FAILURE, not a hop. targetUrl is built from getApiBase(), so a
+      // loopback STUDIO_PAYPAL_API_BASE stand-in answering 307 could send the
+      // developer's request — and the Requests-page row that claims to
+      // describe it — to a host Studio was never pointed at. Undici drops the
+      // caller's Authorization cross-origin, so the hop would arrive
+      // unauthenticated; refusing it is both safer and honest about where the
+      // call went.
+      redirect: "error",
     });
     responseBuffer = await res.arrayBuffer();
   } catch (err) {
-    // Network failure (or a silent target) — record it and surface a 502
+    // Recorded and surfaced as a 502 either way. A refused redirect is the
+    // target misbehaving rather than the network failing, and undici reports
+    // both as "fetch failed" — so it is named instead of reaching the
+    // developer as an unexplained gateway error.
+    const refusedRedirect = isUnexpectedRedirect(err);
     const message = isTimeout(err)
       ? `Target did not answer within ${UPSTREAM_TIMEOUT_MS / 1000}s`
-      : err instanceof Error
-        ? err.message
-        : "Network error";
+      : refusedRedirect
+        ? `Target answered ${targetUrl} with a redirect, which the proxy ` +
+          `refuses to follow: the request would leave the configured PayPal ` +
+          `API base, and its credentials would be stripped on the way`
+        : err instanceof Error
+          ? err.message
+          : "Network error";
     await record({
       status: 0,
       durationMs: Date.now() - start,
       responseBody: message,
     });
     return NextResponse.json(
-      { name: "STUDIO_PROXY_ERROR", message },
+      {
+        name: refusedRedirect
+          ? "STUDIO_PROXY_REDIRECT_REFUSED"
+          : "STUDIO_PROXY_ERROR",
+        message,
+      },
       { status: 502 },
     );
   }

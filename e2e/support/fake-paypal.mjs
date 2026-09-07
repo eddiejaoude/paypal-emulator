@@ -65,8 +65,9 @@
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
  *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
  *        exchange itself fails) · BAD_CREDENTIALS (HTTP 401 invalid_client —
- *        the wrong client id/secret, or a sandbox pair sent to live, which
- *        is the mistake the credential test has to name, #49) ·
+ *        the wrong client id/secret, or a production app's pair sent to the
+ *        sandbox host, which is the mistake the credential test has to
+ *        name, #49) ·
  *        INVALID (HTTP 400 — the verification REQUEST is rejected) ·
  *        HANG (never answers, so the caller's own timeout is the only thing
  *        that ends the call).
@@ -77,7 +78,8 @@
  * touches /_mode, and it must not have to.
  *
  * Studio only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
- * which is loopback-only and refused in live mode (see lib/env.ts).
+ * which is loopback-only (see lib/env.ts) — the only PayPal host Studio can
+ * resolve without it is the sandbox.
  */
 import { createServer } from "node:http";
 
@@ -294,7 +296,8 @@ function webhookEventsPage(query) {
   const window = query.get("start_time")
     ? `&start_time=${encodeURIComponent(query.get("start_time"))}`
     : "";
-  const base = "https://api-m.paypal.com/v1/notifications/webhooks-events";
+  const base =
+    "https://api-m.sandbox.paypal.com/v1/notifications/webhooks-events";
   const links = [
     {
       href: `${base}?page_size=${pageSize}&index_id=${from}${window}`,
@@ -507,7 +510,7 @@ createServer((req, res) => {
         return json(res, 500, { error: "server_error" });
       }
       // PayPal's own answer to a wrong client id/secret — including the
-      // commonest version of "wrong", a sandbox pair sent to the live base.
+      // commonest version of "wrong", a production app's pair sent here.
       if (mode === "BAD_CREDENTIALS") {
         return json(res, 401, {
           error: "invalid_client",

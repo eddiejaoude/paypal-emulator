@@ -2,7 +2,7 @@ import "server-only";
 
 import { createClient, type Client } from "@libsql/client";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir } from "@/lib/env-flags";
 import {
@@ -16,10 +16,10 @@ import { nowIso } from "@/lib/now";
 /**
  * LibSQL (SQLite) client for PayPal Studio — one database file PER environment.
  *
- * Each of offline / sandbox / live gets its own file in the data dir
- * (offline.db, sandbox.db, live.db), so switching modes just switches files and
- * never destroys anything. This matters because subscribers cannot be
- * re-fetched — PayPal has no list-subscribers API; they only accumulate from
+ * Each of offline / sandbox gets its own file in the data dir (offline.db,
+ * sandbox.db), so switching modes just switches files and never destroys
+ * anything. This matters because subscribers cannot be re-fetched — PayPal
+ * has no list-subscribers API; they only accumulate from
  * BILLING.SUBSCRIPTION.* webhook deliveries — so a shared file that got wiped
  * on a mode switch permanently lost real data.
  *
@@ -35,7 +35,20 @@ import { nowIso } from "@/lib/now";
 // see dataDir() in lib/state-store.
 const DATA_DIR = dataDir();
 
-const ALL_ENVS: DbEnv[] = ["offline", "sandbox", "live"];
+const ALL_ENVS: DbEnv[] = ["offline", "sandbox"];
+
+/**
+ * Database files an EARLIER Studio wrote that this one can never open.
+ *
+ * `live.db` is the only member: before live mode was removed, a sync against
+ * a real account wrote production transaction metadata and subscriber emails
+ * into it. It stays out of ALL_ENVS on purpose — no code path may open it
+ * again — but "out of ALL_ENVS" also meant no surface could SEE it, so the
+ * file sat on disk holding real-account data with nothing left that could
+ * reset or even mention it. Invisible-and-kept is the worse of the two
+ * defaults, so the factory reset deletes it (removeOrphanedEnvDbs below).
+ */
+const ORPHANED_DB_FILES = ["live.db"];
 
 /** Absolute path to an environment's SQLite file. */
 function envDbPath(env: DbEnv): string {
@@ -49,6 +62,33 @@ function envDbPath(env: DbEnv): string {
  */
 export function envDbExists(env: DbEnv): boolean {
   return existsSync(envDbPath(env));
+}
+
+/**
+ * Delete the database files of environments Studio no longer has, and name
+ * the ones that were there. Called by the factory reset (resetAllStudioData
+ * in lib/sync-store.ts), whose promise to the developer is "delete
+ * everything" — a pre-removal `live.db` is the one file that promise could
+ * no longer keep.
+ *
+ * The `-wal` / `-shm` sidecars go with it: every file is opened with
+ * journal_mode=WAL, so a delete that took only `live.db` would leave its
+ * write-ahead log and shared-memory index behind, still holding rows.
+ */
+export function removeOrphanedEnvDbs(): string[] {
+  const removed: string[] = [];
+  for (const name of ORPHANED_DB_FILES) {
+    const path = join(DATA_DIR, name);
+    if (!existsSync(path)) continue;
+    for (const suffix of ["", "-wal", "-shm"]) {
+      // force: a sidecar is only present while the file has been opened, and
+      // a clean close removes it — its absence is the normal case, not an
+      // error.
+      rmSync(`${path}${suffix}`, { force: true });
+    }
+    removed.push(name);
+  }
+  return removed;
 }
 
 /** The pre-per-environment layout: one shared file for everything. */

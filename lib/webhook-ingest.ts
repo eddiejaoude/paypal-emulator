@@ -529,11 +529,10 @@ export async function handleDelivery(
   }
 
   // What may leave Studio is decided ONCE, here, and recorded on the event.
-  const override = getUnverifiedForwardOverride();
   const decision = decideForward({
     verification,
     origin,
-    overrideActive: override.active,
+    overrideActive: getUnverifiedForwardOverride(),
   });
 
   const event: ReceivedEvent = {
@@ -672,13 +671,12 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   // stored before it existed: trusting it would let a pre-upgrade `failed`
   // delivery retry straight past the policy. An origin Studio never recorded
   // reads as "unknown", which fails closed.
-  const override = getUnverifiedForwardOverride();
   const verification = event.verification ?? "unverified";
   const origin = event.origin ?? "unknown";
   const decision = decideForward({
     verification,
     origin,
-    overrideActive: override.active,
+    overrideActive: getUnverifiedForwardOverride(),
   });
 
   if (!decision.forward) {

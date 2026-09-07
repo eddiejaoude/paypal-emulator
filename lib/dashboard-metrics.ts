@@ -47,7 +47,7 @@ export function parseSyncDays(raw: string | number | null | undefined): number {
  * `kind` is decided by the database file being read, not by a flag: offline
  * mode reads offline.db, whose payment rows are the seeded samples plus
  * anything the emulator created — never a Transaction Search window. Sandbox
- * and live read a table a sync replaced with `days` days of reporting rows.
+ * reads a table a sync replaced with `days` days of reporting rows.
  *
  * `days` is carried in every case: in offline mode it is still the window the
  * NEXT real sync will fetch, which is what the disclosure promises.

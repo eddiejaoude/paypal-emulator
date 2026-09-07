@@ -171,7 +171,7 @@ describe("isPayPalId", () => {
     ["percent-encoding", "ORD%2F1234"],
     ["a leading hyphen", "-ORD-1234"],
     ["a newline", "ORD-1234\ncapture"],
-    ["an absolute URL", "https://api-m.paypal.com/v2"],
+    ["an absolute URL", "https://api-m.sandbox.paypal.com/v2"],
     ["one character past the 64-character cap", "A".repeat(65)],
     ["undefined", undefined],
     ["null", null],

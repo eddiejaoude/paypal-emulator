@@ -18,7 +18,7 @@ describe("redactForStorage — OAuth token exchange", () => {
       requestBody: "",
       responseBody: JSON.stringify({
         scope: "https://uri.paypal.com/services/payments/payment",
-        access_token: "A21AAJ-live-bearer-token",
+        access_token: "A21AAJ-real-bearer-token",
         refresh_token: "R21AAJ-refresh",
         id_token: "eyJhbGciOi.payload.sig",
         token_type: "Bearer",
@@ -28,7 +28,7 @@ describe("redactForStorage — OAuth token exchange", () => {
       }),
     });
 
-    expect(responseBody).not.toContain("A21AAJ-live-bearer-token");
+    expect(responseBody).not.toContain("A21AAJ-real-bearer-token");
     expect(responseBody).not.toContain("R21AAJ-refresh");
     expect(responseBody).not.toContain("eyJhbGciOi.payload.sig");
 

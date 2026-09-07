@@ -371,10 +371,14 @@ by `tests/contract/global-setup.ts`.
   local proxy and accepts nothing but a sandbox host: anything else throws in
   configuration resolution, **before any request is made**
   (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
-  fail). A shell with `PAYPAL_ENVIRONMENT=live` is refused outright.
+  fail). Nothing about that is special to the suite — Studio itself refuses to
+  boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or
+  `STUDIO_ALLOW_LIVE` set to anything at all), so a shell that could aim the
+  suite at live could not have started Studio either.
 - A sandbox client id and a live one are indistinguishable by inspection —
-  both are opaque 80-character strings — so the **host** is the guard. Live
-  credentials sent to the sandbox host earn a 401 and move nothing.
+  both are opaque 80-character strings — so the **host** is the guard.
+  Credentials from the live tab of the developer dashboard, sent to the
+  sandbox host, earn a 401 and move nothing.
 - **Credentials are never printed.** Everything the suite prints goes through
   `tests/contract/support/redact.ts`, which composes Studio's two existing
   gates: `lib/redact.ts` (credentials, by key) and `lib/scrub.ts` (secrets and
@@ -412,7 +416,7 @@ reading.
   (`tests/unit/emulator-money-path.test.ts` and the Playwright suite), and the
   one post-create call here is the **refusal**: capturing an unapproved order
   must answer `422 ORDER_NOT_APPROVED`. Revisit if ACDC is ever enabled.
-- **Live webhook delivery.** Proving a delivery arrives needs a public URL, so
+- **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
   the suite contracts endpoint CRUD, the event-type catalogue,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
   answer `FAILURE`) — and registers a deliberately unreachable
@@ -696,7 +700,8 @@ on purpose: the point is to catch the copy, not the code.
   (#186).
 
 - **Honest UI.** Errors surface; sample data is always visibly labeled
-  (violet = offline everywhere); "live" is styled as the dangerous mode.
+  (violet = offline everywhere); a control that makes a real sandbox call
+  names its target before you press it.
 - **Security posture.** Anything reachable through the tunnel is
   internet-facing: keep the `proxy.ts` allowlist to exactly one route, and
   keep the webhook route fail-closed. Server-side modules that touch

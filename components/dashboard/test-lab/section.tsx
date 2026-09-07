@@ -6,7 +6,6 @@
 
 import React from "react";
 import { Button } from "@/components/ui/button";
-import { MUTATIONS_BLOCKED_REASON } from "@/lib/test-lab";
 
 export function Label({
   htmlFor,
@@ -29,22 +28,18 @@ export function SubmitButton({
   pending,
   label,
   pendingLabel,
-  locked,
 }: {
   pending: boolean;
   label: string;
   pendingLabel: string;
-  /** Live target without the write opt-in — the control cannot be pressed. */
-  locked?: boolean;
 }) {
   return (
     <Button
       type="submit"
       variant="primary"
       size="lg"
-      disabled={pending || locked}
-      title={locked ? MUTATIONS_BLOCKED_REASON : undefined}
-      className={`font-medium ${locked ? "disabled:cursor-not-allowed disabled:hover:bg-blue-950/40" : ""}`}
+      disabled={pending}
+      className="font-medium"
     >
       {pending && (
         <svg

@@ -1,15 +1,11 @@
 import "server-only";
 
-import type { PayPalEnvironment } from "@/types";
 import { resolveDbEnv } from "@/lib/state-store";
-import { isLiveEnv, rawEnvironment } from "@/lib/env-flags";
+import { rawEnvironment } from "@/lib/env-flags";
 import { maskClientId } from "@/lib/credential-profiles";
 export { forcedOfflineByEnv, hasCredentials } from "@/lib/env-flags";
 import { isLocalOrigin } from "@/lib/request-origin";
-import {
-  resolveUnverifiedForwardOverride,
-  type UnverifiedForwardOverride,
-} from "@/lib/webhook-policy";
+import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
 /**
  * The port Studio runs on in dev — the one place it is written down. The
@@ -19,13 +15,15 @@ import {
 export const DEFAULT_PORT = "2999";
 
 /**
- * Studio's three operating modes:
+ * Studio's two operating modes:
  *   offline — no credentials. Studio serves a local PayPal API emulator backed
  *             by seeded sample data, so the developer can build with no account.
  *   sandbox — real credentials against PayPal's sandbox.
- *   live    — real credentials against production.
+ *
+ * There is no third mode: Studio never targets live PayPal, and a process
+ * that asks for it is refused at boot (lib/env-flags.ts assertNoLiveIntent).
  */
-export type StudioMode = "offline" | "sandbox" | "live";
+export type StudioMode = "offline" | "sandbox";
 
 /**
  * True when Studio should run fully offline against the built-in emulator.
@@ -44,19 +42,14 @@ export async function getMode(): Promise<StudioMode> {
   return resolveDbEnv();
 }
 
-/** Returns the configured environment (defaults to sandbox for safety). */
-export function getEnvironment(): PayPalEnvironment {
-  return isLiveEnv() ? "live" : "sandbox";
-}
-
 /**
  * The literal PAYPAL_ENVIRONMENT value the process was started with, or null
  * when it is unset (or set to an empty string, which configures nothing).
  *
- * Display surfaces must report this rather than getEnvironment(): that narrows
- * to the two values the PayPal API client can target, so it answers "sandbox"
- * for `offline`, for an unset variable, and for a typo alike. Never use this
- * for routing — use getEnvironment() / getMode().
+ * Display surfaces must report this rather than getMode(): the mode answers
+ * "which database and API base is in use", so it reads "offline" for an
+ * uncredentialed process whatever the variable says, and "sandbox" for an
+ * unset variable and for a typo alike. Never use this for routing.
  */
 export function getRawEnvironmentSetting(): string | null {
   return rawEnvironment();
@@ -151,9 +144,7 @@ export async function getApiBase(): Promise<string> {
   if (await isOffline()) return getMockBaseUrl();
   const override = getApiBaseOverride();
   if (override) return override;
-  return getEnvironment() === "live"
-    ? "https://api-m.paypal.com"
-    : "https://api-m.sandbox.paypal.com";
+  return "https://api-m.sandbox.paypal.com";
 }
 
 /**
@@ -165,24 +156,13 @@ export async function getApiBase(): Promise<string> {
  * never become a production bypass:
  *
  *   • environment variable only — a browser session, or anything that reaches
- *     Studio's unauthenticated UI, can never set it (same rule as
- *     STUDIO_ALLOW_LIVE);
+ *     Studio's unauthenticated UI, can never set it;
  *   • LOOPBACK ONLY — the value must resolve to this machine, so it cannot
- *     redirect Studio's credentialed calls to somebody else's host;
- *   • inert in live mode — with PAYPAL_ENVIRONMENT=live it is ignored
- *     outright, so production traffic always goes to PayPal.
+ *     redirect Studio's credentialed calls to somebody else's host.
  */
 export function getApiBaseOverride(): string | null {
   const raw = process.env.STUDIO_PAYPAL_API_BASE?.trim();
   if (!raw) return null;
-  if (getEnvironment() === "live") {
-    warnOnce(
-      "live-api-base-override",
-      "[studio] Ignoring STUDIO_PAYPAL_API_BASE: Studio is pointed at live " +
-        "PayPal, where the API base is never overridden.",
-    );
-    return null;
-  }
   if (!isLocalOrigin(raw)) {
     warnOnce(
       "remote-api-base-override",
@@ -204,8 +184,8 @@ export function getApiBaseOverride(): string | null {
 /**
  * Log a given warning once per process, so a per-request check stays quiet.
  *
- * Exported for the same reason the env checks below use it: a fallback the
- * developer needs to know about (an ignored override, a catalog file that
+ * Exported for the same reason the override check above uses it: a fallback
+ * the developer needs to know about (an ignored override, a catalog file that
  * wouldn't evaluate) must say so exactly once, not on every render.
  */
 const warned = new Set<string>();
@@ -213,42 +193,6 @@ export function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
   warned.add(key);
   console.warn(message);
-}
-
-/**
- * The live-write opt-in itself: STUDIO_ALLOW_LIVE=true, and nothing else.
- *
- * Exported so a surface that has to say whether writes are possible BEFORE
- * one is attempted — the Test Lab reads the same answer the gate below will
- * give — cannot invent a second reading of the variable. Server-only by
- * construction: this module never reaches the browser, so no client can
- * derive it (and a client-derived answer would be a suggestion, not a gate).
- */
-export function liveWritesEnabled(): boolean {
-  return process.env.STUDIO_ALLOW_LIVE === "true";
-}
-
-/**
- * Server-enforced opt-in for live-mode mutations.
- *
- * Reads are always allowed, but anything that would move real money or change
- * real PayPal account state (POST/PUT/PATCH/DELETE against api-m.paypal.com)
- * requires STUDIO_ALLOW_LIVE=true. Deliberately an environment variable, not
- * a UI toggle: only whoever operates the process can grant it, so a browser
- * session (or anything that reaches an unauthenticated Studio) can never
- * flip Studio into mutating production.
- */
-export async function assertLiveMutationAllowed(method: string): Promise<void> {
-  const m = method.toUpperCase();
-  if (m === "GET" || m === "HEAD" || m === "OPTIONS") return;
-  if ((await getMode()) !== "live") return;
-  if (liveWritesEnabled()) return;
-  throw new Error(
-    "Blocked a live-mode PayPal mutation. Studio is running with " +
-      "PAYPAL_ENVIRONMENT=live, and write operations against the live API " +
-      "are disabled unless STUDIO_ALLOW_LIVE=true is also set. Set it only " +
-      "if you intend Studio to modify your production PayPal account.",
-  );
 }
 
 /**
@@ -291,18 +235,17 @@ export function hasForwardUrl(): boolean {
 }
 
 /**
- * Resolved state of the development-only forward bypass.
+ * Whether the development-only forward bypass is on.
  *
  * By default Studio does NOT relay a delivery it could not authenticate (see
  * lib/webhook-policy.ts). STUDIO_FORWARD_UNVERIFIED=true lifts that for local
  * development — so you can drive your handler's own rejection path with a
- * payload Studio has already judged forged — and is refused outright in live
- * mode. Like STUDIO_ALLOW_LIVE it is an environment variable, never a UI
- * toggle: only whoever starts the process can grant it.
+ * payload Studio has already judged forged. An environment variable, never a
+ * UI toggle: only whoever starts the process can grant it, and Studio itself
+ * only ever binds loopback.
  */
-export function getUnverifiedForwardOverride(): UnverifiedForwardOverride {
-  return resolveUnverifiedForwardOverride({
-    flag: process.env.STUDIO_FORWARD_UNVERIFIED,
-    environment: getEnvironment(),
-  });
+export function getUnverifiedForwardOverride(): boolean {
+  return resolveUnverifiedForwardOverride(
+    process.env.STUDIO_FORWARD_UNVERIFIED,
+  );
 }

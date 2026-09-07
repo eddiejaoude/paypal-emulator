@@ -27,7 +27,7 @@ export interface TempDataDirOptions {
    * the mode falls out of the credential check alone. Omitted leaves whatever
    * the process already had.
    */
-  environment?: "offline" | "sandbox" | "live" | null;
+  environment?: "offline" | "sandbox" | null;
   /**
    * `false` deletes both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET (no
    * account reachable → offline is forced); `true` sets the test pair, which

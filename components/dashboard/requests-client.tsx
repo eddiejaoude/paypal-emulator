@@ -72,8 +72,7 @@ const METHOD_STYLES: Record<string, string> = {
 const TARGET_STYLES: Record<string, string> = {
   emulator: "border-violet-900/50 bg-violet-950/40 text-violet-400",
   sandbox: "border-green-900/50 bg-green-950/40 text-green-400",
-  live: "border-red-900/50 bg-red-950/40 text-red-400",
-  // A request answered from a recorded cassette rather than a live target
+  // A request answered from a recorded cassette rather than a real one
   // (#44). Teal, so a replayed exchange never reads as one that just
   // happened against PayPal.
   cassette: "border-teal-900/50 bg-teal-950/40 text-teal-300",

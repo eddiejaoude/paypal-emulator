@@ -101,7 +101,7 @@ export const navItems: readonly NavItem[] = [
   },
   {
     key: "sandbox",
-    // "Test Lab" (#6): the page targets the emulator, sandbox OR live, so the
+    // "Test Lab" (#6): the page targets the emulator OR the sandbox, so the
     // label cannot claim one of them. The ROUTE stays /dashboard/sandbox —
     // every ?simulate= deep link and spec depends on it.
     label: "Test Lab",

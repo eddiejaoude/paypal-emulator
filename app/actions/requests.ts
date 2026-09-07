@@ -4,10 +4,10 @@
  * Edit-and-resend for a recorded request.
  *
  * The replay goes back through the recording proxy (`/api/paypal`) rather
- * than straight at the target, for two reasons: the proxy is where the live
- * gate, the header allow-list and the redaction live, and it records the
- * replay — so an edited request lands on the page as a NEW row beside the
- * original and the two can be compared.
+ * than straight at the target, for two reasons: the proxy is where the
+ * header allow-list and the redaction live, and it records the replay — so
+ * an edited request lands on the page as a NEW row beside the original and
+ * the two can be compared.
  *
  * The recorded Authorization value is a mask (`Bearer ••••••••`), so the
  * replay mints a token the way Studio mints its own: the emulator's token
@@ -22,7 +22,6 @@
  */
 
 import { headers } from "next/headers";
-import { assertLiveMutationAllowed } from "@/lib/env";
 import { getPayPalToken } from "@/lib/paypal-api";
 import { redactForStorage } from "@/lib/redact";
 import {
@@ -82,14 +81,6 @@ export async function replayRecordedRequest(
         "pair Studio never stores. Studio mints the bearer token for every " +
         "other replay itself.",
     );
-  }
-
-  // The same gate the proxy applies, applied early so a live-mode refusal
-  // reads as Studio's message instead of a 403 body in the response pane.
-  try {
-    await assertLiveMutationAllowed(method);
-  } catch (err) {
-    return fail(err instanceof Error ? err.message : "Live mutations disabled");
   }
 
   let token: string;

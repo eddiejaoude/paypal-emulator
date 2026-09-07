@@ -41,8 +41,6 @@ export default function SetupPage() {
   const [step, setStep] = useState(0);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
-  // Studio is sandbox-only for now — the .env still records the environment.
-  const environment = "sandbox";
 
   // Step 2 is the only gated step: a Client ID or Secret that cannot be one
   // (too short, or broken by whitespace) would otherwise sail through to a
@@ -91,11 +89,7 @@ export default function SetupPage() {
             />
           )}
           {step === 3 && (
-            <Step3
-              clientId={clientId}
-              clientSecret={clientSecret}
-              environment={environment}
-            />
+            <Step3 clientId={clientId} clientSecret={clientSecret} />
           )}
 
           {/* Navigation */}

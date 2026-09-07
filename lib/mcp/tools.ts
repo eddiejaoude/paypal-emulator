@@ -17,11 +17,11 @@
  * error, so every mutating handler routes the result through `unwrap` (or the
  * tunnel/poller equivalents) to turn a failed action into an isError result.
  *
- * Safety: nothing here can escalate Studio into sandbox/live it isn't already
- * configured for. `set_mode`/`sync` are refused server-side when that would move
- * a live-configured Studio onto the live account (app/actions/sync.ts), and
- * every write still passes assertLiveMutationAllowed, which blocks live-mode
- * mutations unless STUDIO_ALLOW_LIVE=true — unreachable from a tool call.
+ * Safety: nothing here can escalate Studio into sandbox it isn't already
+ * configured for. `set_mode`/`sync` need credentials, and switching to
+ * sandbox is refused server-side without them (app/actions/sync.ts).
+ * Production PayPal is not reachable by any tool call: a process configured
+ * for it never starts (lib/env-flags.ts assertNoLiveIntent).
  */
 
 import type { McpTool } from "@/lib/mcp/server";
@@ -116,7 +116,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_status",
     description:
-      "Studio's current mode (offline/sandbox/live), whether credentials are " +
+      "Studio's current mode (offline/sandbox), whether credentials are " +
       "present, the webhook forward URL, and whether the tunnel or poller is " +
       "running. Call this first to understand what data reads will reflect.",
     inputSchema: NO_ARGS,
@@ -131,7 +131,6 @@ export const TOOLS: McpTool[] = [
         mode,
         offline: mode === "offline",
         hasCredentials: env.hasCredentials(),
-        environment: env.getEnvironment(),
         forwardUrl: env.getForwardUrl() || null,
         tunnel: {
           active: tunnel.active,
@@ -267,7 +266,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "sync",
     description:
-      "Pull live PayPal data into Studio's local mirror so reads reflect real " +
+      "Pull real PayPal data into Studio's local mirror so reads reflect real " +
       "sandbox state. If Studio is parked offline but credentials are present, " +
       "this LEAVES offline mode and calls the real PayPal API — pass " +
       "exitOffline:true to confirm. With no credentials (or " +
@@ -293,17 +292,10 @@ export const TOOLS: McpTool[] = [
       const { getDataSource } = await import("@/lib/state-store");
 
       // Refuse a surprise exit from offline-by-choice: credentials present,
-      // parked on the sample data, and the agent didn't opt in. Skip the
-      // confirmation demand under PAYPAL_ENVIRONMENT=live — the action layer
-      // hard-refuses that sync regardless, and asking for a confirmation that
-      // would then be refused anyway is misleading.
+      // parked on the sample data, and the agent didn't opt in.
       const offlineByChoice =
         !env.forcedOfflineByEnv() && (await getDataSource()) === "mock";
-      if (
-        offlineByChoice &&
-        env.getEnvironment() !== "live" &&
-        args.exitOffline !== true
-      ) {
+      if (offlineByChoice && args.exitOffline !== true) {
         throw new Error(
           "Studio is parked in offline mode. Syncing will leave offline and " +
             "call the real PayPal API. Pass exitOffline:true to confirm.",
@@ -322,8 +314,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Switch Studio between 'offline' (built-in emulator + samples) and " +
       "'sandbox' (real credentials). Non-destructive. Switching to sandbox " +
-      "needs PAYPAL_CLIENT_ID/SECRET and is refused when PAYPAL_ENVIRONMENT=live. " +
-      "Live mode cannot be entered from here.",
+      "needs PAYPAL_CLIENT_ID/SECRET. Studio has no production mode.",
     inputSchema: object(
       {
         mode: {

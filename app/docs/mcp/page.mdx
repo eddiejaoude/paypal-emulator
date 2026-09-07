@@ -52,7 +52,7 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 | `list_webhook_endpoints`                                                                 | Registered PayPal webhooks (the id feeds `simulate_webhook`)                                                                                                 |
 | `get_health` · `get_dashboard_stats`                                                     | Health checks and headline stats                                                                                                                             |
 | `get_diagnostics`                                                                        | The redacted diagnostic bundle — version, mode, config presence flags, recent syncs, health, API request metadata, webhook delivery outcomes                 |
-| `sync`                                                                                   | Pull live PayPal data into the mirror (all, or one type)                                                                                                     |
+| `sync`                                                                                   | Pull real PayPal data into the mirror (all, or one type)                                                                                                     |
 | `set_mode`                                                                               | Switch `offline` ⇄ `sandbox` (non-destructive)                                                                                                               |
 | `start_tunnel` · `stop_tunnel`                                                           | Cloudflare tunnel + PayPal webhook registration                                                                                                              |
 | `start_polling` · `stop_polling`                                                         | Tunnel-free poll relay                                                                                                                                       |
@@ -69,8 +69,7 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 
 - **Opt-in.** The endpoint answers a bare 404 until you enable it, and you can disable it any time from the same toolbar control.
 - **Local only.** Bound to `127.0.0.1`, and the endpoint itself refuses any request not addressed to localhost (so a custom `-H 0.0.0.0` bind doesn't expose it to the LAN). Browser requests are additionally checked against a fixed loopback `Origin` allowlist (resistant to DNS-rebinding).
-- **No live escalation.** `set_mode` and `sync` are refused server-side when Studio is configured for the live environment (`PAYPAL_ENVIRONMENT=live`) and parked offline — a tool call can't silently move Studio onto your live account.
-- **Live writes stay blocked.** Even in live mode, every write additionally passes the live-mutation gate, which requires `STUDIO_ALLOW_LIVE=true` in the process env — unsettable from a tool call.
+- **There is no live account to reach.** Studio refuses to boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything), so `set_mode` has `offline` and `sandbox` to choose between and nothing else. No tool call can escalate past the sandbox.
 
 ## Troubleshooting
 
@@ -80,5 +79,4 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 - **A tool call fails with "Unknown argument"** — the argument name isn't in that tool's schema. Studio refuses undeclared arguments rather than dropping them, so a typo can't quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
 - **Agent created something in sandbox but a list is empty** — the mirror is stale; run the `sync` tool.
 - **`sync` refuses with "parked in offline mode"** — Studio has credentials but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
-- **`set_mode`/`sync` refused for the live environment** — Studio is running with `PAYPAL_ENVIRONMENT=live`; switching onto the live account from a tool call is blocked. Set `PAYPAL_ENVIRONMENT=sandbox` to use sandbox.
 - **`Add sandbox credentials in Settings to switch to Sandbox.`** — Studio has no `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` in its environment. The Settings page walks you through adding them to `.env.local`; restart Studio afterwards (credentials can't be injected into a running process).

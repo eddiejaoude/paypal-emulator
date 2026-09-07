@@ -93,10 +93,9 @@ test.describe("Landing page", () => {
     await expect(flow.getByText("Webhook relay")).toBeVisible();
     await expect(flow.getByText("Cloudflare tunnel")).toBeVisible();
 
-    // Both PayPal hosts, because the node's title names both environments.
-    await expect(
-      flow.getByText("api-m.sandbox.paypal.com · api-m.paypal.com"),
-    ).toBeVisible();
+    // The one PayPal host Studio can reach — the diagram names it rather
+    // than "PayPal", so a reader can see where the calls go.
+    await expect(flow.getByText("api-m.sandbox.paypal.com")).toBeVisible();
 
     // Offline is the default story — the caption says so, and the offline
     // edges are the animated ones.
@@ -209,8 +208,8 @@ test.describe("Landing page", () => {
 
 /**
  * Issue #2. The stats strip used to read "100% local — data stays on your
- * machine", which is only true of offline mode: sandbox and live send API
- * data to PayPal, the tunnel routes webhook traffic through Cloudflare, and
+ * machine", which is only true of offline mode: sandbox sends API data to
+ * PayPal, the tunnel routes webhook traffic through Cloudflare, and
  * poll mode calls PayPal on an interval. The absence of the old claim is
  * asserted as well as the presence of the new one — a regression here is
  * someone re-adding a sentence, not deleting one.

@@ -17,9 +17,7 @@
  *
  * Mode-awareness is the point: journeys are offline-only (they fabricate
  * history), sync and poll-mode are online-only (there is nothing to pull
- * offline), and the rest are offered everywhere — in live the Server Actions
- * themselves refuse writes unless STUDIO_ALLOW_LIVE is set (lib/env.ts
- * assertLiveMutationAllowed), so the palette never has to encode that gate.
+ * offline), and the rest are offered everywhere.
  */
 
 import { WEBHOOK_EVENTS } from "@/types";
@@ -35,12 +33,12 @@ import type { CatalogApplyActionResult } from "@/app/actions/catalog";
 import type { SearchItem } from "@/app/api/studio/search/route";
 
 /** Studio's operating mode, as reported by /api/studio/sync-status. */
-export type StudioMode = "offline" | "sandbox" | "live";
+export type StudioMode = "offline" | "sandbox";
 
-/** Every mode — the default for verbs that work in all three. */
-export const ALL_MODES: readonly StudioMode[] = ["offline", "sandbox", "live"];
-/** Modes where a live PayPal API is reachable (tunnel, poll, sync). */
-export const ONLINE_MODES: readonly StudioMode[] = ["sandbox", "live"];
+/** Every mode — the default for verbs that work in both. */
+export const ALL_MODES: readonly StudioMode[] = ["offline", "sandbox"];
+/** Modes where the PayPal API is reachable (tunnel, poll, sync). */
+export const ONLINE_MODES: readonly StudioMode[] = ["sandbox"];
 
 /**
  * The Server Actions the palette may invoke, by name.
@@ -310,7 +308,7 @@ const FEED_LINK: CommandOutcomeLink = {
  * palette reports.
  *
  * Every refusal string comes from the action itself — the tunnel's missing
- * binary, poll mode's "online-only", the live-escalation block — because only
+ * binary, poll mode's "online-only", a missing credential — because only
  * the action knows why it said no. This function never invents a reason; it
  * supplies wording only for the paths that carry no message of their own.
  */

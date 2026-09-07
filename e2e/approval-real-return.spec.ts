@@ -86,10 +86,10 @@ test.describe("Buyer approval — real PayPal return", () => {
     await expect(page.getByText(id)).toBeVisible();
     await expect(page.getByText("$42.00")).toBeVisible();
 
-    // Sandbox is not live, so the capture next step is offered — a CTA to the
-    // payment detail page where the real capture action lives. (The payments
-    // list itself stays sample-backed until a transactions sync, so the CTA,
-    // not the list, is what proves the order was upserted and linked.)
+    // The capture next step is offered — a CTA to the payment detail page
+    // where the real capture action lives. (The payments list itself stays
+    // sample-backed until a transactions sync, so the CTA, not the list, is
+    // what proves the order was upserted and linked.)
     const cta = page.getByRole("link", { name: /Capture this order/ });
     await expect(cta).toBeVisible();
     await expect(cta).toHaveAttribute("href", `/dashboard/payments/${id}`);
