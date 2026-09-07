@@ -1,0 +1,53 @@
+/**
+ * The data-dir guard is armed in THIS project too, not just in `unit`.
+ *
+ * Both guards are `resolve.alias` entries at the root of vitest.config.ts,
+ * and the component project picks them up through `extends: true` — one word,
+ * in a config block that is edited for unrelated reasons, and no component
+ * test reaches `dataDir()` today. So nothing would notice its removal until a
+ * component test grew a store import and started reading the developer's
+ * real `.studio`, which is the shape of #285: the file that armed the bug was
+ * three modules away and added for an unrelated reason.
+ *
+ * A jsdom project can do this damage as easily as a node one — the modules
+ * under `lib/` are the same files, and `readState` renames an unparseable
+ * `state.json` (plaintext credential profiles) aside on a plain READ.
+ *
+ * Deliberately does not touch `@libsql/client`: the open-side guard is the
+ * unit suite's to exercise, and pulling libSQL's native build into a jsdom
+ * worker to re-assert the same alias mechanism buys nothing.
+ */
+import { describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dataDir } from "@/lib/env-flags";
+
+describe("the data dir a component test can reach", () => {
+  it("is refused when it is not a throwaway one", () => {
+    const original = process.env.STUDIO_DATA_DIR;
+    delete process.env.STUDIO_DATA_DIR;
+    try {
+      expect(() => dataDir()).toThrow(/no STUDIO_DATA_DIR is set/);
+      // The path and the test, because a guard that only throws leaves the
+      // developer hunting for which file did it.
+      expect(() => dataDir()).toThrow(/\.studio/);
+      expect(() => dataDir()).toThrow(/is refused when it is not a throwaway/);
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+    }
+  });
+
+  it("is allowed when it is", () => {
+    const original = process.env.STUDIO_DATA_DIR;
+    // Not tempDataDir(): nothing here writes a file, so this asserts the
+    // guard's boundary rather than needing a directory to exist.
+    const throwaway = join(tmpdir(), "studio-component-guard");
+    process.env.STUDIO_DATA_DIR = throwaway;
+    try {
+      expect(dataDir()).toBe(throwaway);
+    } finally {
+      if (original === undefined) delete process.env.STUDIO_DATA_DIR;
+      else process.env.STUDIO_DATA_DIR = original;
+    }
+  });
+});

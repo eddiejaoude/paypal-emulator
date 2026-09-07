@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { dataDir, pinnedOfflineByEnv } from "@/lib/env-flags";
 
 /**
@@ -30,8 +30,50 @@ import { dataDir, pinnedOfflineByEnv } from "@/lib/env-flags";
  * The functions stay async to preserve their previous (DB-backed) signatures.
  */
 
-const DATA_DIR = dataDir();
-const STATE_FILE = join(DATA_DIR, "state.json");
+/**
+ * The state file's basename, and the prefix every preserved copy of it starts
+ * with. Both derived from ONE name so the writer and the reader below cannot
+ * describe two different sets of files. Names only — a DIRECTORY may never be
+ * frozen here; see paths() below.
+ */
+const STATE_FILE_NAME = "state.json";
+const PRESERVED_PREFIX = `${STATE_FILE_NAME}.corrupt-`;
+
+// Where the state file IS, answered on every use rather than once at import.
+//
+// This was `const DATA_DIR = dataDir()`, and that froze the answer at the
+// instant the first static import chain reached this module. ESM hoists
+// imports above every statement, so a unit test whose FIRST line redirected
+// STUDIO_DATA_DIR was already too late if anything it imported reached this
+// file — and the whole suite then read, and WROTE, the developer's real
+// .studio: unrecoverable webhook-only rows, deleted by tests that DELETE
+// (#285). The import that armed it was three modules away and added for an
+// unrelated reason, which is the point: nothing must capture a data-dir path
+// at module scope again, here or in lib/db.ts.
+//
+// Memoised because readState() runs on every getDb() call, i.e. every query,
+// and keyed on BOTH inputs dataDir() reads: a changed STUDIO_DATA_DIR has to
+// MISS, or this is the frozen constant again with extra steps. The two
+// fields are compared as they are read rather than folded into one string —
+// same answer, no allocation per call: 213ns against the 1.09µs statSync
+// readState() performs on that same path regardless.
+let pathCache: {
+  cwd: string;
+  env: string | undefined;
+  dir: string;
+  file: string;
+} | null = null;
+
+function paths(): { dir: string; file: string } {
+  const cwd = process.cwd();
+  const env = process.env.STUDIO_DATA_DIR;
+  if (pathCache && pathCache.cwd === cwd && pathCache.env === env) {
+    return pathCache;
+  }
+  const dir = dataDir();
+  pathCache = { cwd, env, dir, file: join(dir, STATE_FILE_NAME) };
+  return pathCache;
+}
 
 /**
  * Which database file the current process reads and writes.
@@ -63,11 +105,17 @@ interface StudioState {
   config: Record<string, string>;
 }
 
-// Parsed-state cache keyed by the file's mtime: readState runs on every
-// getDb() call (i.e. every query), so skip the parse when the file hasn't
-// changed. Callers get a copy — the cached object is never handed out to be
-// mutated in place.
-let cache: { mtimeMs: number; state: StudioState } | null = null;
+// Parsed-state cache keyed by the file's PATH and mtime: readState runs on
+// every getDb() call (i.e. every query), so skip the parse when the file
+// hasn't changed. Callers get a copy — the cached object is never handed out
+// to be mutated in place.
+//
+// The path is half the key because the data dir is resolved per call (see
+// paths() above): two state files in two directories can share an mtime to
+// the millisecond, and an mtime-only key would then serve one directory's
+// state for the other's — the frozen-path bug (#285) rebuilt inside the
+// cache.
+let cache: { file: string; mtimeMs: number; state: StudioState } | null = null;
 
 function copyOf(state: StudioState): StudioState {
   return { dataSource: state.dataSource, config: { ...state.config } };
@@ -78,13 +126,6 @@ function copyOf(state: StudioState): StudioState {
 // read-only data dir) would print its warning on all of them; cleared by the
 // next successful read, so a later corruption is still reported.
 let unmovableStateReported = false;
-
-/**
- * The name every preserved copy starts with. Derived from the state file's
- * own name so the writer below and the reader above cannot describe two
- * different sets of files.
- */
-const PRESERVED_PREFIX = `${basename(STATE_FILE)}.corrupt-`;
 
 /**
  * The newest `state.json.corrupt-<timestamp>` sitting in the data dir, or
@@ -110,9 +151,10 @@ const PRESERVED_PREFIX = `${basename(STATE_FILE)}.corrupt-`;
  * sits on.
  */
 export function preservedStateFile(): string | null {
+  const dir = paths().dir;
   let entries: string[];
   try {
-    entries = readdirSync(DATA_DIR);
+    entries = readdirSync(dir);
   } catch {
     // No data dir yet (or unreadable): nothing was preserved into it.
     return null;
@@ -124,7 +166,7 @@ export function preservedStateFile(): string | null {
     .filter((entry) => entry.startsWith(PRESERVED_PREFIX))
     .sort()
     .at(-1);
-  return newest ? join(DATA_DIR, newest) : null;
+  return newest ? join(dir, newest) : null;
 }
 
 /**
@@ -141,8 +183,9 @@ export function preservedStateFile(): string | null {
  * that write creates a new file and destroys nothing.
  */
 function preserveUnreadableState(reason: string): void {
+  const { dir, file } = paths();
   const base = join(
-    DATA_DIR,
+    dir,
     `${PRESERVED_PREFIX}${new Date().toISOString().replace(/[:.]/g, "-")}`,
   );
   // Two corruptions inside the same millisecond share a timestamp, and
@@ -151,12 +194,12 @@ function preserveUnreadableState(reason: string): void {
   let preserved = base;
   for (let n = 2; existsSync(preserved); n++) preserved = `${base}-${n}`;
   try {
-    renameSync(STATE_FILE, preserved);
+    renameSync(file, preserved);
   } catch (err) {
     if (unmovableStateReported) return;
     unmovableStateReported = true;
     console.error(
-      `[studio] ${STATE_FILE} could not be read as JSON: ${reason}. Moving it ` +
+      `[studio] ${file} could not be read as JSON: ${reason}. Moving it ` +
         `aside failed too (${err instanceof Error ? err.message : String(err)}), ` +
         "so Studio is starting from an empty state and the next write may " +
         "replace it. Copy the file somewhere safe before using the dashboard.",
@@ -164,19 +207,22 @@ function preserveUnreadableState(reason: string): void {
     return;
   }
   console.error(
-    `[studio] ${STATE_FILE} could not be read as JSON: ${reason}. It has been ` +
+    `[studio] ${file} could not be read as JSON: ${reason}. It has been ` +
       `preserved as ${preserved} and Studio is starting from an empty state. ` +
       "Fix the JSON and rename it back to keep your sandbox profiles.",
   );
 }
 
 function readState(): StudioState {
+  const file = paths().file;
   let raw: string;
   let mtimeMs: number;
   try {
-    mtimeMs = statSync(STATE_FILE).mtimeMs;
-    if (cache && cache.mtimeMs === mtimeMs) return copyOf(cache.state);
-    raw = readFileSync(STATE_FILE, "utf8");
+    mtimeMs = statSync(file).mtimeMs;
+    if (cache && cache.file === file && cache.mtimeMs === mtimeMs) {
+      return copyOf(cache.state);
+    }
+    raw = readFileSync(file, "utf8");
   } catch (err) {
     // Three failures, and telling them apart is the whole job of this catch.
     //
@@ -207,7 +253,7 @@ function readState(): StudioState {
     // app/error.tsx renders the message. Unreadable bytes we HAVE seen are a
     // different answer, below: those are corruption, and they go aside.
     throw new Error(
-      `Studio could not read ${STATE_FILE}: ` +
+      `Studio could not read ${file}: ` +
         `${err instanceof Error ? err.message : String(err)}. The file has ` +
         "not been changed, so your sandbox profiles are still in it. Fix " +
         "what is blocking the read (file permissions, or too many open " +
@@ -241,13 +287,14 @@ function readState(): StudioState {
         ? (shape.config as Record<string, string>)
         : {},
   };
-  cache = { mtimeMs, state };
+  cache = { file, mtimeMs, state };
   unmovableStateReported = false;
   return copyOf(state);
 }
 
 function writeState(state: StudioState): void {
-  mkdirSync(DATA_DIR, { recursive: true });
+  const { dir, file } = paths();
+  mkdirSync(dir, { recursive: true });
   // Write-then-rename so a crash mid-write can't leave a truncated state.json
   // (which would silently reset the mode on the next boot).
   //
@@ -277,21 +324,21 @@ function writeState(state: StudioState): void {
   // by a Studio that predates this becomes 0600 on its first write without a
   // chmod of its own — the same choice lib/emulator/cert.ts makes for the
   // signing key.
-  const tmp = `${STATE_FILE}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   try {
     writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, {
       mode: 0o600,
       flag: "wx",
     });
     chmodSync(tmp, 0o600);
-    renameSync(tmp, STATE_FILE);
+    renameSync(tmp, file);
   } catch (err) {
     // Never leave the fragment behind: it carries the same secrets, and a
     // leftover tmp is exactly what the fixed name turned into a mode hole.
     rmSync(tmp, { force: true });
     throw err;
   }
-  cache = { mtimeMs: statSync(STATE_FILE).mtimeMs, state: copyOf(state) };
+  cache = { file, mtimeMs: statSync(file).mtimeMs, state: copyOf(state) };
 }
 
 // ─── Environment resolution ────────────────────────────────────────────────
@@ -530,10 +577,10 @@ let idCollisionReported: string | null = null;
  *
  * Compared lowercased, not literally: macOS and Windows filesystems are
  * case-insensitive, so `Acme` and `acme` are one `sandbox.<id>.db` inode
- * while lib/db.ts's connection cache — keyed by the basename it was asked
- * for — holds a separate client for each. Two clients writing one file is
- * the shared-database case the per-profile layout exists to make
- * unrepresentable, arrived at from the other end.
+ * while lib/db.ts's connection cache — keyed by the path it was asked for,
+ * character for character — holds a separate client for each. Two clients
+ * writing one file is the shared-database case the per-profile layout exists
+ * to make unrepresentable, arrived at from the other end.
  */
 function collidingIds(
   profiles: readonly CredentialProfile[],
@@ -596,7 +643,7 @@ function parsedProfiles(): readonly CredentialProfile[] {
     if (idCollisionReported !== raw) {
       idCollisionReported = raw;
       console.error(
-        `[studio] ${STATE_FILE} lists two sandbox profiles whose ids differ ` +
+        `[studio] ${paths().file} lists two sandbox profiles whose ids differ ` +
           `only by case ("${collision[0]}" and "${collision[1]}"). On a ` +
           "case-insensitive filesystem both name one sandbox database file, " +
           "so two connections would overwrite each other's rows. Studio is " +
@@ -611,7 +658,7 @@ function parsedProfiles(): readonly CredentialProfile[] {
   // read the broken entry rather than on every database call.
   if (profilesDropped) {
     console.error(
-      `[studio] ${STATE_FILE} lists ${normalised.length} sandbox profiles ` +
+      `[studio] ${paths().file} lists ${normalised.length} sandbox profiles ` +
         `but ${normalised.length - profiles.length} of them could not be ` +
         "read. An entry needs an id Studio can name a file with, a client " +
         "id and a secret. Studio is carrying on with the " +
@@ -680,7 +727,7 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
  *     list still reads "clean", and that profile is simply missing from it,
  *     so its file looked exactly like the file of a profile the developer had
  *     deleted. A blanked `"secret": ""` mid-rotation is all it takes.
- *   • `existsSync(STATE_FILE)` — a data dir with no state.json at all
+ *   • `existsSync(paths().file)` — a data dir with no state.json at all
  *     (STUDIO_DATA_DIR pointed at a restored or foreign directory) parses to
  *     the empty state with nothing malformed about it, and the database files
  *     sitting next to it are exactly the ones that must not be swept.
@@ -692,7 +739,7 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
 export function profileListAuthoritative(): boolean {
   // parsedProfiles() is what sets the two flags, so it has to run first.
   parsedProfiles();
-  return !profilesUnreadable && !profilesDropped && existsSync(STATE_FILE);
+  return !profilesUnreadable && !profilesDropped && existsSync(paths().file);
 }
 
 /**

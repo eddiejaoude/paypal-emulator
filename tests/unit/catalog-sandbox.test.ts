@@ -8,6 +8,18 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { rmSync } from "node:fs";
 import { at } from "../support/at";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// The apply path asks which profile is active to pick the lockfile slot, and
+// that read goes through state.json in the data dir. Without a throwaway one
+// it was the developer's real credential file, which `readState` moves aside
+// as `state.json.corrupt-<stamp>` when it does not parse — a green run that
+// hides their plaintext profiles under a name nothing looks for (#285).
+// `credentials: false` (no stored profile) is also what every `"sandbox"`
+// slot assertion below needs: with a profile stored the ids are recorded
+// under `sandbox:<id>` instead, so the developer's own `.studio` decided
+// whether this file passed.
+tempDataDir("catalog-sandbox", { environment: "sandbox", credentials: false });
 
 const DIR = ".tmp-sandbox-unit";
 process.env.STUDIO_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;

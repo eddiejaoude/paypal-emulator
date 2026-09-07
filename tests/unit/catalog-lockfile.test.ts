@@ -12,6 +12,18 @@ import {
   emptyLockfile,
   lockfilePath,
 } from "@/lib/catalog/lockfile";
+import { tempDataDir } from "../support/temp-data-dir";
+
+// A throwaway data dir even though nothing here is about the data dir:
+// `readLockfile` asks how many credential profiles are stored before it can
+// decide whether a flat `sandbox` slot is adoptable, and that read goes
+// through state.json. Without this the suite read the developer's real
+// credential file — and `readState` moves an unparseable one aside as
+// `state.json.corrupt-<stamp>`, so a green run could leave their plaintext
+// profiles under a name nothing looks for (#285). Zero profiles is also what
+// the assertions below assume: with one, the flat ids get adopted into that
+// profile's slot, so a developer's own `.studio` decided the behaviour.
+tempDataDir("catalog-lockfile", { environment: null, credentials: false });
 
 const DIR = ".tmp-lockfile-unit";
 process.env.STUDIO_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
