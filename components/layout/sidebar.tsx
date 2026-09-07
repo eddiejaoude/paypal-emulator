@@ -221,7 +221,13 @@ function SidebarPanel({
         <span className="text-sm font-semibold tracking-tight text-zinc-50">
           PayPal Studio
         </span>
-        <span className="rounded-full border border-blue-300 bg-blue-500 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-500/30">
+        {/* blue-700, not blue-500: white on blue-500 measures 3.76:1, and at
+            10px bold this pill is SMALL text, which WCAG AA holds to 4.5:1 —
+            axe reports it as a serious color-contrast violation on every
+            dashboard route, and e2e/a11y.spec.ts fails the whole suite on
+            serious findings. blue-700 is 6.83:1, so the pill keeps its bright
+            treatment with headroom rather than sitting on the threshold. */}
+        <span className="rounded-full border border-blue-400 bg-blue-700 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-700/30">
           Beta
         </span>
       </div>
