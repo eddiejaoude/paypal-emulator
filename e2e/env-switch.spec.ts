@@ -134,15 +134,17 @@ test.describe("Undoing an environment switch", () => {
     await expect(badge(page)).toHaveText(MODE_LABEL.offline);
 
     // The acceptance copy, in the polite region: the confirmation and the way
-    // back are one announcement.
+    // back are one announcement. Matched on the target it landed on (the
+    // shared label) rather than on the sentence — the wording is incidental,
+    // and the DIRECTION is proved by the badge and by the Undo's presence.
     const announced = page.getByRole("status", { name: "Action updates" });
-    await expect(announced).toContainText("Switched to Offline");
+    await expect(announced).toContainText(label("offline"));
     const undo = announced.getByRole("button", { name: "Undo" });
     await expect(undo).toBeVisible();
 
     await undo.click();
     await expect(badge(page)).toHaveText(MODE_LABEL.sandbox);
-    await expect(announced).toContainText("Restored Sandbox");
+    await expect(announced).toContainText(label("sandbox"));
 
     // Undo is a flip, not a switch-and-sync: no first-sync attempt, so no
     // failure to report and no new run. The inline error is the surface a
@@ -188,7 +190,7 @@ test.describe("Undoing an environment switch", () => {
     // Sandbox → Offline, then straight back through the toast.
     await page.getByTestId("env-toggle").click();
     await expect(badge(page)).toHaveText(MODE_LABEL.offline);
-    await expect(announced).toContainText("Switched to Offline");
+    await expect(announced).toContainText(label("offline"));
 
     const undo = announced.getByRole("button", { name: "Undo" });
     // Focus holds the dismiss window open: the success window is 4s, so a
@@ -205,7 +207,7 @@ test.describe("Undoing an environment switch", () => {
 
     await undo.click();
     await expect(badge(page)).toHaveText(MODE_LABEL.sandbox);
-    await expect(announced).toContainText("Restored Sandbox");
+    await expect(announced).toContainText(label("sandbox"));
     // One step back, no ping-pong: the Undo's own confirmation offers none.
     await expect(announced.getByRole("button", { name: "Undo" })).toHaveCount(
       0,
@@ -215,7 +217,7 @@ test.describe("Undoing an environment switch", () => {
     // the inverse copy of the pair.
     await page.getByTestId("env-toggle").click();
     await expect(badge(page)).toHaveText(MODE_LABEL.offline);
-    await expect(announced).toContainText("Switched to Offline");
+    await expect(announced).toContainText(label("offline"));
     await expect(announced.getByRole("button", { name: "Undo" })).toBeVisible();
 
     // Escape is the keyboard route off the card, and it must not undo

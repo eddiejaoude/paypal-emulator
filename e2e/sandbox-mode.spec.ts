@@ -329,17 +329,18 @@ test.describe("Sandbox mode", () => {
     });
   });
 
-  test("names PayPal Sandbox as its target and carries PayPal's card tables, not the emulator's", async ({
+  test("names PayPal's sandbox as its target and carries PayPal's card tables, not the emulator's", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox");
     // Credentials present and not offline: the calls really do leave for
-    // PayPal's sandbox, and the page says so in both places (#6).
+    // PayPal's sandbox, and the page says so in both places (#6). Addressed
+    // through the shared label, so a rewording is one edit in lib/mode-copy.
     await expect(page.getByTestId("test-lab-target")).toContainText(
-      "Target: PayPal Sandbox",
+      `Target: ${MODE_LABEL.sandbox}`,
     );
     await expect(page.getByTestId("console-target")).toHaveText(
-      "PayPal Sandbox",
+      MODE_LABEL.sandbox,
     );
     // Every control that writes is enabled: there is no target Studio can
     // reach that it may not write to.
@@ -650,13 +651,15 @@ test.describe("Sandbox mode", () => {
     const restore = page.getByRole("button", { name: "Load sample data" });
     await expect(restore).toBeEnabled();
     await restore.click();
-    // Destructive-sounding, so it confirms first and says what it clears.
-    await expect(
-      page.getByText(/This will clear all synced PayPal data/),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Yes, restore sample data" })
-      .click();
+    // It confirms before acting. The confirm strip itself is the invariant —
+    // not its sentence, which no longer promises a deletion because the
+    // switch deletes nothing (the sandbox file is left untouched, as the
+    // re-entry at the end of this test proves).
+    const confirm = page.getByRole("button", {
+      name: "Yes, restore sample data",
+    });
+    await expect(confirm).toBeVisible();
+    await confirm.click();
 
     await expect(page.getByText(/Sample data restored/)).toBeVisible({
       timeout: 30_000,

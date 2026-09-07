@@ -16,7 +16,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 - **Runs fully offline** in offline mode, with a built-in PayPal API emulator and a complete seeded dataset serving every page, so you can build with no PayPal account and no internet
 - **Syncs your PayPal data** (transactions via Transaction Search, billing plans, webhook endpoints) into a local SQLite database and shows it in a clean dashboard — subscribers accumulate from webhook events. Orders v2 orders and reporting transactions stay [distinct records](#two-payment-models-orders-and-transactions), so nothing is displayed that PayPal never sent
-- **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. Or use **poll mode** (no tunnel, sandbox target only): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
+- **Opens a public tunnel** via Cloudflare and auto-registers it as a PayPal webhook endpoint — so webhook events hit your machine in real time. The tunnel itself starts on either API target; the registration needs a stored sandbox app **and** the sandbox target. Or use **poll mode** (no tunnel, sandbox target only): Studio pulls new events from PayPal's API every few seconds — works behind any firewall
 - **Forwards those events** to your local app's webhook handler so you can test it without ngrok config or a deployed URL
 - **Lets you fire real API calls** from the Test Lab (`/dashboard/sandbox`) — create orders, create subscriptions, and simulate webhook events seeded with your actual data
 

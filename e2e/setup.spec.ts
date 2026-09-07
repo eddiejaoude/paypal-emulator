@@ -457,7 +457,7 @@ test.describe("First-run onboarding", () => {
     // take the rows with it.
     await profiles
       .getByRole("button", {
-        name: "Delete sandbox profile Marketplace sandbox",
+        name: "Delete sandbox app Marketplace sandbox",
       })
       .click();
     await row.getByRole("button", { name: "Yes, delete profile" }).click();

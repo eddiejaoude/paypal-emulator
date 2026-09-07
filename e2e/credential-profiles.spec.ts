@@ -158,7 +158,7 @@ async function deleteProfile(
 ): Promise<void> {
   const row = profiles.locator("[data-profile-id]").filter({ hasText: label });
   await profiles
-    .getByRole("button", { name: `Delete sandbox profile ${label}` })
+    .getByRole("button", { name: `Delete sandbox app ${label}` })
     .click();
   if (deleteData) {
     await row.getByRole("checkbox", { name: /Also delete its data/ }).check();
@@ -338,7 +338,7 @@ test.describe("Sandbox apps", () => {
     const seeded = profiles.locator('[data-profile-id="e2e"]');
 
     await profiles
-      .getByRole("button", { name: `Delete sandbox profile ${SEEDED_LABEL}` })
+      .getByRole("button", { name: `Delete sandbox app ${SEEDED_LABEL}` })
       .click();
 
     // Off, and it has to stay off: a sandbox file's subscribers arrived by
