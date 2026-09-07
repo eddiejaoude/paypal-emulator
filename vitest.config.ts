@@ -187,11 +187,25 @@ export default defineConfig({
     } as never,
   },
   resolve: {
-    alias: {
+    // An array, not the object form, because one of these has to be anchored:
+    // an object key matches the id AND everything under it, which would send
+    // the guard's own `@libsql/client/node` import back into the guard.
+    alias: [
+      // Every database open in the unit and component suites, checked against
+      // the temp data dir the test file asked for. The suite used to reach
+      // the developer's real .studio whenever a static import froze the path
+      // (#285); this is what makes that fail instead of pass quietly.
+      {
+        find: /^@libsql\/client$/,
+        replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
+      },
       // server-only throws outside a React Server context; unit tests run in
       // plain Node, so stub it out.
-      "server-only": resolve(__dirname, "tests/stubs/server-only.ts"),
-      "@": resolve(__dirname),
-    },
+      {
+        find: "server-only",
+        replacement: resolve(__dirname, "tests/stubs/server-only.ts"),
+      },
+      { find: "@", replacement: resolve(__dirname) },
+    ],
   },
 });

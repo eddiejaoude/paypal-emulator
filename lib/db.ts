@@ -44,9 +44,15 @@ import { nowIso } from "@/lib/now";
  * whose app registered the webhook, whatever the UI is pointed at.
  */
 
-// One definition of where the data lives, shared with the state file —
-// see dataDir() in lib/state-store.
-const DATA_DIR = dataDir();
+// Where the data lives is asked of dataDir() on every use, never captured in
+// a module constant. This was `const DATA_DIR = dataDir()`, which froze the
+// answer at the moment the first static import chain reached this file:
+// because ESM hoists imports above every statement, a unit test that
+// redirected STUDIO_DATA_DIR on its first line had already lost, and the
+// suite opened — and wrote — the developer's real .studio (#285). The paths
+// below are cheap and off the query path (getDb() hits the client cache), so
+// there is nothing here to memoise; lib/state-store.ts, whose readState()
+// IS on that path, keys its memo on the current STUDIO_DATA_DIR.
 
 /** The offline environment's file. The one basename with no profile in it. */
 const OFFLINE_DB_FILE = "offline.db";
@@ -104,7 +110,7 @@ function envDbFile(env: DbEnv): string {
 
 /** Absolute path to an environment's SQLite file. */
 export function envDbPath(env: DbEnv): string {
-  return join(DATA_DIR, envDbFile(env));
+  return join(dataDir(), envDbFile(env));
 }
 
 /**
@@ -126,8 +132,9 @@ export function envDbExists(env: DbEnv): boolean {
  * not an error.
  */
 export function listSandboxDbFiles(): string[] {
-  if (!existsSync(DATA_DIR)) return [];
-  return readdirSync(DATA_DIR)
+  const dir = dataDir();
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
     .filter((name) => SANDBOX_DB_FILE.test(name))
     .sort();
 }
@@ -166,10 +173,11 @@ export function listSandboxDbProfileIds(): string[] {
  */
 export async function deleteProfileDb(profileId: string): Promise<void> {
   // Named before anything is closed or unlinked: an id this cannot name is
-  // not a file this may delete, and envDbFile refuses those outright.
-  const file = envDbFile({ sandbox: profileId });
-  await closeEnvDb(file);
-  removeDbFiles(join(DATA_DIR, file));
+  // not a file this may delete, and envDbFile (through envDbPath) refuses
+  // those outright.
+  const path = envDbPath({ sandbox: profileId });
+  await closeEnvDb(path);
+  removeDbFiles(path);
 }
 
 /**
@@ -190,8 +198,8 @@ export async function deleteProfileDb(profileId: string): Promise<void> {
  * and fails loudly on its next query instead of quietly writing to a file
  * that is about to disappear.
  */
-async function closeEnvDb(file: string): Promise<void> {
-  const open = clients.get(file);
+async function closeEnvDb(path: string): Promise<void> {
+  const open = clients.get(path);
   if (!open) return;
   try {
     (await open).close();
@@ -202,7 +210,7 @@ async function closeEnvDb(file: string): Promise<void> {
     // Only if it is still the same attempt: openDb's rejection handler drops
     // a failed open on the same terms, and a re-open that happened while the
     // close was in flight is not ours to evict.
-    if (clients.get(file) === open) clients.delete(file);
+    if (clients.get(path) === open) clients.delete(path);
   }
 }
 
@@ -224,7 +232,7 @@ function removeDbFiles(path: string): void {
  * those sentences would point at the wrong place.
  */
 export function legacySandboxDbPath(): string | null {
-  const path = join(DATA_DIR, LEGACY_SANDBOX_DB_FILE);
+  const path = join(dataDir(), LEGACY_SANDBOX_DB_FILE);
   return existsSync(path) ? path : null;
 }
 
@@ -251,7 +259,7 @@ export type LegacySandboxAdoption = "adopted" | "absent" | "target-exists";
  * leave a write-ahead log next to a database it no longer belongs to.
  */
 export function adoptLegacySandboxDb(profileId: string): LegacySandboxAdoption {
-  const legacy = join(DATA_DIR, LEGACY_SANDBOX_DB_FILE);
+  const legacy = join(dataDir(), LEGACY_SANDBOX_DB_FILE);
   if (!existsSync(legacy)) return "absent";
   const target = envDbPath({ sandbox: profileId });
   if (existsSync(target)) return "target-exists";
@@ -332,7 +340,7 @@ export function listOrphanedEnvDbs(): {
       ? "unattributed-files"
       : null;
   const files = ORPHANED_DB_FILES.filter((name) =>
-    existsSync(join(DATA_DIR, name)),
+    existsSync(join(dataDir(), name)),
   );
   if (!unswept) {
     const stored = new Set(readCredentialProfiles().map((p) => p.id));
@@ -379,15 +387,18 @@ export async function removeOrphanedEnvDbs(): Promise<string[]> {
 
   const removed: string[] = [];
   for (const name of files) {
-    await closeEnvDb(name);
-    removeDbFiles(join(DATA_DIR, name));
+    const path = join(dataDir(), name);
+    await closeEnvDb(path);
+    removeDbFiles(path);
     removed.push(name);
   }
   return removed;
 }
 
 /** The pre-per-environment layout: one shared file for everything. */
-const LEGACY_DB_PATH = join(DATA_DIR, "events.db");
+function legacyDbPath(): string {
+  return join(dataDir(), "events.db");
+}
 
 // ─── Connection cache ──────────────────────────────────────────────────────
 //
@@ -404,11 +415,20 @@ const LEGACY_DB_PATH = join(DATA_DIR, "events.db");
 // awaits, so two callers racing it would both snapshot the pre-rebuild shape
 // and the second would rebuild from a table the first had already dropped.
 //
-// Keyed by the file BASENAME, never by a DbEnv value: DbEnv is an object for
-// a sandbox, so a Map keyed by it would miss on every `{ sandbox: "a" }`
-// built freshly per request and open the same file again and again. Keying by
-// what is opened also makes the collision impossible in the other direction —
-// two profiles can never share a handle, and therefore never a dataset.
+// Keyed by the file's ABSOLUTE PATH, never by a DbEnv value: DbEnv is an
+// object for a sandbox, so a Map keyed by it would miss on every
+// `{ sandbox: "a" }` built freshly per request and open the same file again
+// and again. Keying by what is opened also makes the collision impossible in
+// the other direction — two profiles can never share a handle, and therefore
+// never a dataset.
+//
+// The path, not the basename it used to be, because the data dir is resolved
+// per call now (see the top of this file) and this Map outlives a change of
+// it: it is cached on globalThis, which a Next.js hot reload and a Vitest
+// worker running one file after another both keep. Under a basename key,
+// `offline.db` opened against one data dir was handed straight back to a
+// caller asking for a DIFFERENT one — the frozen-path bug of #285 with the
+// freeze moved into the cache.
 
 declare global {
   var __studioDbs: Map<string, Promise<Client>> | undefined;
@@ -440,7 +460,7 @@ function currentEnv(): DbEnv {
 // ─── Client factory ────────────────────────────────────────────────────────
 
 function openDb(env: DbEnv): Promise<Client> {
-  const key = envDbFile(env);
+  const key = envDbPath(env);
   let opening = clients.get(key);
   if (!opening) {
     opening = bootstrapDb(env);
@@ -462,7 +482,7 @@ function openDb(env: DbEnv): Promise<Client> {
  */
 async function bootstrapDb(env: DbEnv): Promise<Client> {
   await migrateLegacyDb();
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(dataDir(), { recursive: true });
   const client = createClient({ url: `file:${envDbPath(env)}` });
 
   // Connection pragmas, set before the first query touches the file:
@@ -545,17 +565,19 @@ async function doMigrateLegacyDb(): Promise<{
   // Already on a per-environment layout, or nothing to adopt. "Already"
   // includes a pre-per-profile `sandbox.db`: that file came AFTER events.db,
   // so adopting over it would bury the newer data under the older.
+  const dir = dataDir();
+  const legacyPath = legacyDbPath();
   const anyEnvDb =
-    existsSync(join(DATA_DIR, OFFLINE_DB_FILE)) ||
-    existsSync(join(DATA_DIR, LEGACY_SANDBOX_DB_FILE)) ||
+    existsSync(join(dir, OFFLINE_DB_FILE)) ||
+    existsSync(join(dir, LEGACY_SANDBOX_DB_FILE)) ||
     listSandboxDbFiles().length > 0;
-  if (anyEnvDb || !existsSync(LEGACY_DB_PATH)) return { migrated: false };
+  if (anyEnvDb || !existsSync(legacyPath)) return { migrated: false };
 
   // Recover the persisted data source + shared settings from the legacy file.
   let legacyDataSource: string | null = null;
   const legacyConfig: Record<string, string> = {};
   try {
-    const legacy = createClient({ url: `file:${LEGACY_DB_PATH}` });
+    const legacy = createClient({ url: `file:${legacyPath}` });
     const res = await legacy.execute(`SELECT key, value FROM studio_config`);
     for (const row of res.rows) {
       legacyConfig[String(row.key)] = String(row.value);
@@ -573,7 +595,7 @@ async function doMigrateLegacyDb(): Promise<{
   const adoptedAs = envForDataSource(dataSource);
 
   adoptLegacyState(dataSource, legacyConfig);
-  renameSync(LEGACY_DB_PATH, envDbPath(adoptedAs));
+  renameSync(legacyPath, envDbPath(adoptedAs));
 
   return { migrated: true, adoptedAs };
 }

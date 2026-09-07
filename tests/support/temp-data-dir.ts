@@ -13,10 +13,17 @@ import { afterAll } from "vitest";
  * shell had exported, which silently turned `emitWebhook` from "record
  * in-process" into "POST to a real URL".
  *
- * MUST be called at module top level, before the modules under test are
- * imported: lib/db and lib/state-store resolve their file paths at module
- * load, so a data dir set inside `beforeAll` arrives too late. That is why
- * every caller pairs this with a deferred `await import(...)`.
+ * Call it at module top level, before anything under test can run. It used
+ * to be a hard requirement for the wrong reason: lib/db and lib/state-store
+ * resolved their paths at module LOAD, so a data dir set even one statement
+ * after an import that reached them was already too late, and the suite read
+ * and wrote the developer's real `.studio` (#285). Those paths are resolved
+ * per use now, so the deferred `await import(...)` most callers pair this
+ * with is belt and braces rather than the load-bearing part.
+ *
+ * What still matters is that this runs before the first database open: a
+ * client is cached per file, and tests/stubs/libsql-guard.ts refuses any
+ * open outside the directory this returns.
  *
  * Returns the directory, for the tests that assert against files on disk.
  */
