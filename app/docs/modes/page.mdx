@@ -37,7 +37,7 @@ Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service b
 The two header controls behave differently, and it is worth keeping them apart:
 
 - **Tunnel** is an opt-in you can start on either target, and it reaches Cloudflare either way. Registering the URL as a webhook endpoint with PayPal is the part that is conditional: it happens only when a sandbox app is stored **and** the API target is PayPal's sandbox. On the emulator there is no PayPal side to register against, so the tunnel comes up unregistered.
-- **Poll mode** cannot run on the emulator at all. Starting it refuses unless a sandbox app is stored **and** the API target is PayPal's sandbox, because polling asks PayPal for its own event history and there is nothing to poll locally: the emulator already delivers straight to your forward URL. Switching sandbox _apps_ re-anchors a relay that is already running through that same guard, so activating an app that cannot poll stops it instead of leaving it ticking under the old one.
+- **Poll mode** refuses to start unless a sandbox app is stored **and** the API target is PayPal's sandbox, because polling asks PayPal for its own event history and there is nothing to poll locally: the emulator already delivers straight to your forward URL. Switching sandbox _apps_ re-anchors a relay that is already running through that same guard, so activating an app that cannot poll stops it instead of leaving it ticking under the old one.
 
 And in **every** mode:
 
