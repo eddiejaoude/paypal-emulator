@@ -71,8 +71,9 @@ export function SandboxMenu({
    * implies. Offline the selection changes which app a LATER sync
    * authenticates as and nothing on screen, so the panel says so BEFORE the
    * click; the switcher raises the matching receipt after it
-   * (sandbox-switcher.tsx owns both strings). Null in sandbox mode, where the
-   * revalidated dashboard is the answer.
+   * (sandbox-switcher.tsx owns the strings and decides when they apply).
+   * Null in sandbox mode, where the revalidated dashboard is the answer, and
+   * null with nothing stored, where there is no app to choose.
    */
   note: string | null;
   onSelect: (id: string) => void;
@@ -82,6 +83,11 @@ export function SandboxMenu({
 }) {
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   const detailsId = useId();
+  // The panel's own sentences: what the rows will DO, as opposed to what they
+  // are called. Both are referenced by the `role="menu"` below, so they reach
+  // a screen reader arrowing the list — see the `aria-describedby` there.
+  const emptyStateId = `${detailsId}-empty`;
+  const noteId = `${detailsId}-note`;
   // The "+" is the last item, so the arrow keys walk into it rather than
   // stopping at the bottom profile.
   const last = profiles.length;
@@ -167,6 +173,15 @@ export function SandboxMenu({
   // and it is the only attribution left in the case that raises most refusals:
   // a profile another tab deleted, whose row is already gone.
 
+  // Both sentences can be absent, and either can stand alone, so the list is
+  // built in the order they are painted: the empty state first, then the
+  // note. Empty means no attribute at all rather than an id pointing at
+  // nothing, which a screen reader reports as a broken reference.
+  const descriptions: string[] = [];
+  if (profiles.length === 0) descriptions.push(emptyStateId);
+  if (note) descriptions.push(noteId);
+  const describedBy = descriptions.length ? descriptions.join(" ") : undefined;
+
   return (
     // The panel is the box; the menu inside it is the WIDGET. A `menu` may own
     // nothing but menu items, so the section heading, the empty-state sentence
@@ -187,7 +202,7 @@ export function SandboxMenu({
       </p>
 
       {profiles.length === 0 && (
-        <p className="px-2 pb-2 text-xs text-amber-300">
+        <p id={emptyStateId} className="px-2 pb-2 text-xs text-amber-300">
           No sandbox stored, so every call is answered by the built-in emulator.
           Add one to reach PayPal&apos;s sandbox.
         </p>
@@ -201,7 +216,9 @@ export function SandboxMenu({
           (app/dashboard/layout.tsx), rather than amber: offline is a state a
           developer chose, not a problem with the panel. */}
       {note && (
-        <p className="px-2 pb-2 text-xs text-violet-300/90">{note}</p>
+        <p id={noteId} className="px-2 pb-2 text-xs text-violet-300/90">
+          {note}
+        </p>
       )}
 
       {error && (
@@ -215,6 +232,19 @@ export function SandboxMenu({
       <div
         role="menu"
         aria-label="Sandbox profiles"
+        // Painted order, so the description reads the way the panel does. The
+        // menu opens by FOCUSING a row, and focus mode reads the widget and
+        // its items: a sibling <p> outside the `role="menu"` is browse-mode
+        // only, so a screen-reader user arrowing this list heard the app names
+        // and never what a click would do. Out of the NAME on purpose —
+        // `aria-label` stays "Sandbox profiles", or the whole paragraph would
+        // be announced again on entering the widget.
+        //
+        // How much of a container's description is spoken varies by screen
+        // reader, which is why the chip's own accessible name carries the mode
+        // as well ("Studio is offline", sandbox-switcher.tsx) rather than this
+        // being the only place it is said.
+        aria-describedby={describedBy}
         onKeyDown={onKeyDown}
         // The LIST scrolls, not the panel: the heading and the refusal above
         // it stay put. Rows run 101–204px depending on how much identity

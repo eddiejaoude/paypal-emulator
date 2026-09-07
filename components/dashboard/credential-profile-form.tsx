@@ -40,8 +40,18 @@ import { useServerAction } from "@/components/ui/use-server-action";
 export interface CredentialProfileFormProps {
   /** Wizard sets dataSource = "real" on success; header "+" and Settings do not. */
   activateAsDataSource?: boolean;
-  /** Called with the created profile's id and app_id after a successful save. */
-  onSaved?: (result: { profileId: string; appId: string | null }) => void;
+  /**
+   * Called after a successful save with the created profile's id, the `app_id`
+   * PayPal reported, and the name that was submitted. The label is reported
+   * because the caller cannot look it up yet: the header sheet raises a
+   * receipt naming the app it just activated (components/layout/header/
+   * sandbox-switcher.tsx) before the revalidated profile list has arrived.
+   */
+  onSaved?: (result: {
+    profileId: string;
+    appId: string | null;
+    label: string;
+  }) => void;
   /** Rendered under the submit row — the wizard puts "Start offline instead" here. */
   footer?: React.ReactNode;
   /** Compact styling for the header sheet; the wizard uses the roomy default. */
@@ -141,6 +151,10 @@ export function CredentialProfileForm({
             onSaved?.({
               profileId: result.profileId,
               appId: result.appId ?? null,
+              // The name as it was SENT, captured from this render's closure
+              // rather than read back from state: the fields are cleared two
+              // lines above, so `label` is already "" by the next render.
+              label: trimmedLabel,
             });
           }
         },

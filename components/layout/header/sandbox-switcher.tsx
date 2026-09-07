@@ -69,27 +69,46 @@ function IconKey() {
 }
 
 /**
- * What choosing an app offline actually does, said once and used twice: as the
- * note above the list (before the click) and as the confirmation toast (after
- * it). Two sentences that drifted apart would be worse than one of them
- * missing — the note promises what the toast has to confirm.
+ * The two sentences the offline switcher says, and the division of labour
+ * between them: the panel note carries the INSTRUCTION — what choosing an app
+ * does, and where the control that acts on it can be found — and the toast
+ * carries the RECEIPT, which app Studio will authenticate as.
  *
- * The pinned wording names the variable rather than offering a route out of
- * offline, because there is none from the UI: `pinnedOfflineByEnv()` is read
- * from the process environment and `switchToSandbox` refuses with the same
- * fact (app/actions/sync.ts).
+ * That split is the toast host's contract rather than a preference: a success
+ * is announced politely and dismisses itself after a window sized to read one
+ * sentence, while instructions are what the error channel stays on screen for
+ * (components/ui/toast.tsx). A receipt that also instructed was a second
+ * sentence on a 4s timer.
+ *
+ * What the two have to agree about is narrower than "the same words": which
+ * app, and whether offline is pinned. Pinned, both sides name
+ * STUDIO_OFFLINE=1 instead of offering a route out of offline, because there
+ * is none from the UI — `pinnedOfflineByEnv()` is read from the process
+ * environment and `switchToSandbox` refuses with the same fact
+ * (app/actions/sync.ts).
  */
 function offlineNote(pinned: boolean): string {
   return pinned
     ? "Offline is pinned by STUDIO_OFFLINE=1: the dashboard shows the emulator's sample data. Choosing an app only decides who a later sync would authenticate as — remove the variable and restart to reach PayPal."
-    : "Studio is offline, so the dashboard shows the emulator's sample data. Choosing an app decides who Sync real data authenticates as; it does not leave offline on its own.";
+    : // The control is named by where it can be FOUND, not just by its label.
+      // Offline the sync chip's face reads "Sample data" and the action is
+      // only on screen once its chevron menu is open — and with nothing
+      // stored it is not even called this (sync-indicator.tsx labels it
+      // "Reload samples"), so quoting the label alone pointed at something
+      // the developer could not see. Same phrasing the offline strip already
+      // uses for the same reason (app/dashboard/layout.tsx).
+      "Studio is offline, so the dashboard shows the emulator's sample data. Choosing an app decides who the next sync authenticates as, and takes effect when you open the sync menu (top-right) and click Sync real data.";
 }
 
-/** The same fact as a receipt, once a switch offline has landed. */
+/**
+ * The receipt: one sentence, carrying the only fact the dashboard cannot show
+ * for itself — which app a later sync will authenticate as, and pinned, what
+ * has to change before that happens at all.
+ */
 function offlineSwitchConfirmation(label: string, pinned: boolean): string {
   return pinned
-    ? `Studio will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed. Nothing on screen changes while offline is pinned.`
-    : `Studio will authenticate as “${label}” the next time it reaches PayPal. Still offline: use Sync real data to switch to it.`;
+    ? `Studio will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed.`
+    : `Studio will authenticate as “${label}” the next time it reaches PayPal.`;
 }
 
 export function SandboxSwitcher({
@@ -146,18 +165,36 @@ export function SandboxSwitcher({
   );
 
   /**
-   * Stable, and the SAME function for both of the sheet's exits. The sheet's
-   * lifecycle effect no longer keys on it — it runs on `[]` and reads the
-   * current handler through a ref (sandbox-sheet.tsx) — so this is the second
-   * belt rather than the only one, and it is kept because this component
-   * re-renders on every SSE `router.refresh()` the header takes: one per
-   * emulated delivery, per tunnel or poll delivery, per cross-tab broadcast.
-   * A fresh arrow function per render is exactly what re-ran that effect
-   * mid-typing: the cleanup handed focus back to the chip behind the backdrop
-   * and the effect then landed it on "Close add sandbox", so the next Enter
-   * threw away a half-filled form (#274).
+   * Stable, both of them. The sheet's lifecycle effect no longer keys on its
+   * exit handler — it runs on `[]` and reads the current one through a ref
+   * (sandbox-sheet.tsx) — so this is the second belt rather than the only
+   * one, and it is kept because this component re-renders on every SSE
+   * `router.refresh()` the header takes: one per emulated delivery, per
+   * tunnel or poll delivery, per cross-tab broadcast. A fresh arrow function
+   * per render is exactly what re-ran that effect mid-typing: the cleanup
+   * handed focus back to the chip behind the backdrop and the effect then
+   * landed it on "Close add sandbox", so the next Enter threw away a
+   * half-filled form (#274).
    */
   const closeSheet = useCallback(() => setSheetOpen(false), []);
+
+  /**
+   * A save is not just a close. A sandbox added from the header ACTIVATES
+   * (sandbox-sheet.tsx), so offline it lands in the very state this control
+   * exists to explain: the chip renames itself to an app the dashboard is not
+   * reading as, and nothing else on screen moves. The receipt is the same
+   * sentence a switch offline raises, from the same function — a second copy
+   * of it is a second thing to keep in step with the panel note.
+   */
+  const saveSheet = useCallback(
+    (label: string) => {
+      setSheetOpen(false);
+      if (offline) {
+        toast.success(offlineSwitchConfirmation(label, offlinePinned));
+      }
+    },
+    [offline, offlinePinned, toast],
+  );
 
   useOutsideClick(wrapRef, () => setMenuOpen(false));
 
@@ -357,14 +394,25 @@ export function SandboxSwitcher({
           switching={isPending}
           error={error}
           openAt={openAt}
-          note={offline ? offlineNote(offlinePinned) : null}
+          // ONE place decides whether that sentence applies, and `offline`
+          // alone was never it. `envForDataSource` (lib/state-store.ts)
+          // resolves offline before it reads the active profile, so a
+          // developer with nothing stored is ALWAYS offline — and the empty
+          // panel showed them "choosing an app decides who the next sync
+          // authenticates as" next to its own "No sandbox stored", with no app
+          // to choose and the sync menu offering "Reload samples" rather than
+          // the control this names (header/sync-indicator.tsx). The note is
+          // about a choice; it needs something to choose.
+          note={
+            offline && profiles.length > 0 ? offlineNote(offlinePinned) : null
+          }
           onSelect={select}
           onAdd={() => openSheet(true)}
           onClose={closeMenu}
         />
       )}
 
-      {sheetOpen && <SandboxSheet onClose={closeSheet} onSaved={closeSheet} />}
+      {sheetOpen && <SandboxSheet onClose={closeSheet} onSaved={saveSheet} />}
     </div>
   );
 }

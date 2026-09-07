@@ -34,8 +34,14 @@ export function SandboxSheet({
 }: {
   /** Escape, the backdrop, ✕ and Cancel all land here. */
   onClose: () => void;
-  /** PayPal accepted a pair and Studio stored it. */
-  onSaved: () => void;
+  /**
+   * PayPal accepted a pair and Studio stored it, with the name the developer
+   * typed. The LABEL travels out because a save from here also ACTIVATES the
+   * profile, and offline that changes nothing the dashboard can show — the
+   * switcher answers with the same receipt a switch offline gets, and it has
+   * to name the app (sandbox-switcher.tsx).
+   */
+  onSaved: (label: string) => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -133,7 +139,11 @@ export function SandboxSheet({
         <div className="px-5 py-4">
           <CredentialProfileForm
             dense
-            onSaved={onSaved}
+            // The form reports what it saved; only the name is this surface's
+            // business, and it comes from the field the developer filled in
+            // rather than a re-read of the profile list, which has not been
+            // revalidated yet at this point.
+            onSaved={(result) => onSaved(result.label)}
             footer={
               <Button
                 variant="ghost"
