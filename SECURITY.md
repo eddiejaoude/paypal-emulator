@@ -45,14 +45,34 @@ machine, by mode" below. Understanding both helps you judge what matters:
   `scripts/postinstall.cjs` — which npm runs last — deletes any binary it
   cannot match to a verified install of the pinned release. Everything except
   the tunnel works without the binary.
-- **Credentials stay on your machine.** The pair in `.env.local` is read
-  server-side only (`server-only` guards enforce this), never sent to the
-  browser (only masked values render), and never leaves your machine except in
-  requests to PayPal's API — Studio never rewrites your env file. Credential
-  profiles added in Settings are the one thing stored elsewhere: their client
-  id and secret are written in plain text to Studio's data directory
-  (`.studio/state.json`), which is gitignored and created with mode 0600, so
-  only your account can read it. Deleting the profile removes them.
+- **Credentials stay on your machine, in plaintext, at mode 0600.** Studio's
+  PayPal credentials live in sandbox profiles, and a profile's client id and
+  secret are written **unencrypted** to Studio's data directory
+  (`.studio/state.json`), which is gitignored and created with mode 0600 by a
+  write-then-rename, so only your account can read it. That mode is a POSIX
+  guarantee: on Windows neither the write mode nor `chmod` sets an ACL, so the
+  file inherits the data directory's ACL instead; keep the checkout under your
+  own user profile there. There is no keychain
+  and no encryption, and that is deliberate: this is exactly the posture of
+  the `.env.local` file profiles replaced — a plaintext file readable by your
+  own account — and reversible obfuscation would only make the storage look
+  safer than it is. Nothing weaker than the old arrangement, and nothing
+  claimed that isn't true. The pair is read server-side only (`server-only`
+  guards enforce this), never sent to the browser (only masked values render),
+  and never leaves your machine except in requests to PayPal's API. Deleting
+  the profile removes it. Studio never writes to your `.env.local`; a legacy
+  pair still in there is imported once as a profile and then never read again.
+- **A profile must authenticate against PayPal's sandbox before it can be
+  saved.** Adding a sandbox runs a real `POST /v1/oauth2/token` against
+  `api-m.sandbox.paypal.com` — never the current mode's base, which offline is
+  Studio's own emulator and would accept anything — and nothing is persisted
+  unless PayPal issues a token. Live credentials earn `invalid_client` there,
+  so they are refused with a sandbox-only message rather than stored and left
+  to fail later. A profile you added through Studio is therefore a pair PayPal
+  itself has accepted at least once. The one exception is the legacy pair
+  imported from a pre-existing `.env.local`, three lines above: that import
+  deliberately runs no exchange, so it is stored unverified and shown as
+  `sandbox ?` until **Test credentials** proves it.
 - **Recorded traffic is redacted before it is stored.** Everything the
   recording proxy (`/api/paypal`) writes to `api_logs` goes through
   `redactForStorage()` (`lib/redact.ts`) first: Authorization values,
@@ -203,10 +223,36 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
 - **Local data lives in the data directory** — one SQLite file per
-  environment (`.studio/offline.db`, `.studio/sandbox.db`). This is the case
-  in every mode; there is no external database and nothing is synced to a
-  cloud. Treat the files like any other local dev data — after a sync they
-  hold your sandbox account's transaction metadata.
+  environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
+  for every stored sandbox profile. This is the case in every mode; there is
+  no external database and nothing is synced to a cloud. Treat the files like
+  any other local dev data — after a sync they hold that sandbox account's
+  transaction metadata, and its subscribers' email addresses. Deleting a
+  profile keeps its file unless you tick **Also delete its data**, and
+  re-adding the same name later mints a NEW profile id, so a kept file is
+  never handed to a different PayPal account: it stays at
+  `.studio/sandbox.<profileId>.db` under the old id until you delete it or
+  rename it yourself. **Reset all data** deletes the current environment's
+  file plus the files of profiles that no longer exist, and its confirmation
+  names each one before you click. There are two exceptions, and in both it
+  deletes no sandbox file at all, says which case it is in the confirmation,
+  and repeats it in the server log: a `state.json` Studio cannot read (it
+  then cannot tell an orphaned sandbox file from a live one), and a
+  `state.json` that stores no profiles while sandbox database files are
+  sitting next to it. The second is the state a recreated state.json leaves
+  after the unreadable one was preserved aside: an empty list is only
+  evidence that no profile exists if nothing was lost on the way to it, so
+  those files stay and you remove them by hand.
+- **A machine upgraded from a single-sandbox Studio may still hold a
+  `.studio/sandbox.db`.** Nothing in this version opens that name, so it is
+  adopted (renamed) where the owner is certain: by the one-shot `.env.local`
+  credential import, for the profile it just created, and otherwise on boot
+  when exactly one sandbox profile is stored and has no file of its own.
+  Where the owner is not certain — no stored profile, several of them, or a
+  target file that already exists — the file is left exactly where it is and
+  the server log names it on every boot, with the stored profile ids, so you
+  can rename it to the profile it belongs to or delete it. Nothing is ever
+  overwritten to recover it.
 - **A pre-live-removal machine has one more file, and it holds real-account
   data.** A Studio that still had live mode wrote `.studio/live.db`, and a
   live sync filled it with your production transaction metadata and
@@ -275,7 +321,8 @@ otherwise.
 ## Out of scope
 
 - Anything requiring an attacker who already has code execution or shell
-  access on your machine (they can read `.env.local` directly).
+  access on your machine (they can read `.studio/state.json` directly, and
+  0600 does not stop your own account).
 - Denial of service against your own local instance.
 - Vulnerabilities in PayPal's own APIs or in cloudflared itself (report
   upstream).

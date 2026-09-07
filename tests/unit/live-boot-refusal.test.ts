@@ -171,6 +171,89 @@ describe("assertNoLiveIntent", () => {
   });
 });
 
+/**
+ * The warning is emitted once per process, guarded by a module-level flag,
+ * and the cases above already call `assertNoLiveIntent()` with
+ * PAYPAL_ENVIRONMENT set — which spends it. Re-importing after
+ * `vi.resetModules()` is the only way to observe the FIRST warning, so the
+ * specifier is deliberately loaded at runtime here rather than statically.
+ */
+async function freshAssertNoLiveIntent(): Promise<() => void> {
+  vi.resetModules();
+  const mod = await import("@/lib/env-flags");
+  return mod.assertNoLiveIntent;
+}
+
+describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
+  /**
+   * A pre-Phase-2 install could carry `PAYPAL_ENVIRONMENT=offline` next to a
+   * real pair in `.env.local` and no recorded data source, and it resolved
+   * OFFLINE. On this branch the pair is imported as a profile,
+   * `pinnedOfflineByEnv()` is false because the only pin is STUDIO_OFFLINE,
+   * and so the first dashboard load runs a real token exchange against
+   * PayPal — the exact opposite of what the operator wrote down. Sandbox
+   * money, so not dangerous; silently inverting an operator's instruction is
+   * still not something a tool gets to do quietly, and this is the one place
+   * that already reads the variable.
+   */
+  it.each(["offline", "sandbox"])(
+    "warns that PAYPAL_ENVIRONMENT=%s is ignored, and points at STUDIO_OFFLINE",
+    async (value) => {
+      env({ PAYPAL_ENVIRONMENT: value });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const assertFresh = await freshAssertNoLiveIntent();
+
+      // Still starts: a non-live value is not live intent, so the boot is
+      // not refused — the operator is told, not stopped.
+      expect(assertFresh).not.toThrow();
+
+      expect(warn).toHaveBeenCalledWith(
+        `[studio] PAYPAL_ENVIRONMENT=${value} is no longer read: Studio runs ` +
+          "against the PayPal sandbox or fully offline. Pin offline with " +
+          "STUDIO_OFFLINE=1 instead.",
+      );
+    },
+  );
+
+  it("warns once per process, not on every call", async () => {
+    env({ PAYPAL_ENVIRONMENT: "offline" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assertFresh = await freshAssertNoLiveIntent();
+
+    assertFresh();
+    assertFresh();
+    assertFresh();
+
+    // `register()` is not the only caller, and a line repeated on every
+    // resolution is a line an operator learns to scroll past.
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing when the variable is unset or empty", async () => {
+    for (const value of [undefined, "", "   "]) {
+      env({ PAYPAL_ENVIRONMENT: value });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const assertFresh = await freshAssertNoLiveIntent();
+
+      expect(assertFresh).not.toThrow();
+      // Nothing was written down, so there is nothing to tell anyone about.
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    }
+  });
+
+  it("does not warn when the value is live: that is the refusal's job", async () => {
+    env({ PAYPAL_ENVIRONMENT: "live" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const assertFresh = await freshAssertNoLiveIntent();
+
+    expect(assertFresh).toThrow(LIVE_REFUSAL_MESSAGE);
+    // "is no longer read" next to a refusal that just named the same
+    // variable would read as two contradictory verdicts on one line.
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
 describe("LIVE_REFUSAL_MESSAGE", () => {
   it("says what Studio does run against, and what to do about it", () => {
     // The refusal is the only place an operator learns that live is not a
@@ -280,7 +363,9 @@ describe("getApiBase", () => {
   );
 
   it("resolves the emulator, never a PayPal host, when pinned offline", async () => {
-    vi.stubEnv("PAYPAL_ENVIRONMENT", "offline");
+    // STUDIO_OFFLINE=1 is the pin now; PAYPAL_ENVIRONMENT=offline does
+    // nothing, which is why the stub below is the one that has to work.
+    vi.stubEnv("STUDIO_OFFLINE", "1");
     const env = await loadEnv();
     const { hostname } = new URL(await env.getApiBase());
     expect(["127.0.0.1", "localhost", "[::1]"]).toContain(hostname);

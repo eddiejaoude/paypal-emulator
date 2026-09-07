@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
@@ -21,8 +21,11 @@ import { at } from "@/tests/support/at";
  * @action loadMockData
  */
 
+/** This server's data dir — its own, which is why it may delete everything. */
+const DATA_DIR = ".studio-destructive";
+
 /** This server's state file — where the data source and config actually live. */
-const STATE_FILE = ".studio-destructive/state.json";
+const STATE_FILE = `${DATA_DIR}/state.json`;
 
 interface StudioState {
   dataSource: "mock" | "real" | null;
@@ -142,6 +145,56 @@ test.describe("Reset all data", () => {
     // the promise ("The sample dataset reloads automatically afterwards").
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
+  });
+
+  test("the confirm names the file it sweeps, and keeps the one it cannot attribute", async ({
+    page,
+  }) => {
+    // Two leftovers, and the reset treats them differently on purpose.
+    //
+    // `live.db` needs no profile list: no profile can ever claim that name,
+    // so it is swept whatever state.json says — and it holds a real
+    // account's rows from a Studio that still had live mode, which is why
+    // the sweep is part of what "delete everything" means and therefore part
+    // of what the confirmation has to SAY. The strip used to promise that
+    // other environments were untouched while this very click removed them.
+    //
+    // The sandbox file is the opposite case: this server stores NO profiles,
+    // so Studio cannot tell whether that file belongs to a profile the
+    // developer deleted or to one sitting in a state.json it has not read.
+    // Deleting it would destroy subscribers that arrive only by webhook and
+    // that PayPal has no API to hand back, so it stays and the confirm says
+    // why.
+    const live = `${DATA_DIR}/live.db`;
+    writeFileSync(live, "rows a live sync wrote");
+    writeFileSync(`${live}-wal`, "and its write-ahead log");
+    const unattributed = `${DATA_DIR}/sandbox.ghost-profile.db`;
+    writeFileSync(unattributed, "rows of a profile Studio cannot place");
+
+    await page.goto("/dashboard/settings");
+    await page.getByRole("button", { name: "Reset all data" }).click();
+
+    const confirm = page
+      .getByRole("alert")
+      .filter({ hasText: /permanently delete/ });
+    await expect(confirm).toContainText("live.db");
+    await expect(confirm).not.toContainText("other environments");
+    // The refusal is stated before the click, not discovered after it.
+    await expect(confirm).toContainText("no sandbox profiles");
+
+    await page
+      .getByRole("button", { name: "Yes, delete offline data" })
+      .click();
+    await expect(page.getByText("Offline data cleared.")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Named and then actually removed, sidecar included: a write-ahead log
+    // left behind still holds rows.
+    expect(existsSync(live)).toBe(false);
+    expect(existsSync(`${live}-wal`)).toBe(false);
+    // And the one it would have had to guess about is exactly where it was.
+    expect(existsSync(unattributed)).toBe(true);
   });
 });
 

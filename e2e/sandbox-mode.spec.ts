@@ -53,8 +53,7 @@ interface SyncStatus {
   globalStatus: "never" | "stale" | "recent";
   syncDays: number;
   mode: string;
-  hasCredentials: boolean;
-  clientIdFingerprint: string | null;
+  hasProfiles: boolean;
 }
 
 async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
@@ -100,11 +99,12 @@ test.describe("Sandbox mode", () => {
 
     const status = await syncStatus(request);
     expect(status.mode).toBe("sandbox");
-    expect(status.hasCredentials).toBe(true);
-    // A fingerprint, not the id: the setup wizard compares it to what was
-    // typed, so it has to be present and it has to be a window, not the key.
-    expect(status.clientIdFingerprint).toBeTruthy();
-    expect(status.clientIdFingerprint).not.toContain("test-client-id");
+    expect(status.hasProfiles).toBe(true);
+    // The status crosses to the browser, so nothing derived from the
+    // credential may ride along with it — the client-id fingerprint that used
+    // to is gone with the probe it fed.
+    expect(JSON.stringify(status)).not.toContain("test-client-id");
+    expect(JSON.stringify(status)).not.toContain("test-secret");
     expect(status.globalStatus).toBe("never");
     expect(status.meta.every((m) => m.lastSynced === null)).toBe(true);
   });
@@ -473,10 +473,15 @@ test.describe("Sandbox mode", () => {
     const panel = page.getByTestId("test-credentials");
 
     // A real exchange against the API base Studio is pointed at: what PayPal
-    // granted, not what the cache remembers.
+    // granted, not what the cache remembers. The card names the PROFILE the
+    // pair came from — this server's seeded "E2E sandbox"
+    // (e2e/support/reset-data-dir.mjs). It used to read ".env.local", the
+    // implicit profile the environment pair got; that profile is gone, so a
+    // card still saying so would be naming a credential source Studio no
+    // longer has.
     await panel.getByRole("button", { name: "Test credentials" }).click();
     await expect(
-      page.getByText(/\.env\.local works against sandbox/),
+      page.getByText(/E2E sandbox works against sandbox/),
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/for app APP-FAKE80W287665Y/)).toBeVisible();
 

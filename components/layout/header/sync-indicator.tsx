@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { IconClock, IconRefresh } from "@/components/layout/header/icons";
 import { IconX } from "@/components/ui/icons";
-import { syncAll, syncDataType } from "@/app/actions/sync";
+import { reloadSamples, syncAll, syncDataType } from "@/app/actions/sync";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-status";
@@ -109,12 +109,33 @@ export function SyncIndicator({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // ── What the full-sync action actually is ──────────────────────────────────
+
+  // Offline = the data on screen is the local sample set, not real synced data.
+  // It gets its own distinct (non-green) treatment so it's never mistaken for
+  // a fresh sync of real data.
+  const offline = status.mode === "offline";
+  // A stored sandbox profile is what makes "Sync real data" possible now:
+  // there is no env credential pair to fall back on.
+  const hasProfiles = status.hasProfiles;
+
+  // ONE condition decides both the label and the click. It used to be two:
+  // the button read "Reload samples" whenever no profile was stored, while
+  // the click always called syncAll() — which reseeds only when
+  // STUDIO_OFFLINE pins offline, and otherwise refuses with "no sandbox
+  // credentials". So the state the wizard's own "Start offline instead"
+  // produces (a data source on record, zero profiles, no pin) answered a
+  // button promising to reload the samples with a red banner asking for
+  // credentials, and reseeded nothing. Splitting the promise from the action
+  // is what made that possible, so they are derived together here.
+  const reloadingSamples = offline && !hasProfiles;
+
   // ── Sync handlers ──────────────────────────────────────────────────────────
 
   async function handleSyncAll() {
     setSyncing("all");
     setError(null);
-    const result = await syncAll();
+    const result = reloadingSamples ? await reloadSamples() : await syncAll();
     setSyncing(null);
     if (!result.success)
       setError(result.error ?? "Sync failed — check credentials");
@@ -134,12 +155,6 @@ export function SyncIndicator({
   // ── Chip appearance ────────────────────────────────────────────────────────
 
   const globalStatus = status.globalStatus;
-
-  // Offline = the data on screen is the local sample set, not real synced data.
-  // It gets its own distinct (non-green) treatment so it's never mistaken for
-  // a fresh sync of real data.
-  const offline = status.mode === "offline";
-  const hasCreds = status.hasCredentials;
 
   // Sync freshness IS the chip's colour, so the state picks the variant:
   // violet for "these are samples, not real data", then red / amber / green
@@ -162,9 +177,10 @@ export function SyncIndicator({
           new Date(b.lastSynced!).getTime() - new Date(a.lastSynced!).getTime(),
       )[0]?.lastSynced ?? null;
 
-  // In offline mode the full-sync action either pulls real data (credentials
-  // present) or just reloads the samples.
-  const offlineActionLabel = hasCreds ? "Sync real data" : "Reload samples";
+  // The same flag the click reads, so the promise and the action cannot drift.
+  const offlineActionLabel = reloadingSamples
+    ? "Reload samples"
+    : "Sync real data";
 
   const chipLabel =
     syncing === "all"
@@ -236,14 +252,14 @@ export function SyncIndicator({
               </p>
             </div>
             <Button
-              variant={offline && hasCreds ? "ok" : "primary"}
+              variant={offline && !reloadingSamples ? "ok" : "primary"}
               onClick={handleSyncAll}
               disabled={!!syncing}
               title={
-                offline && hasCreds
-                  ? "Pull your real PayPal data and leave offline mode"
+                reloadingSamples
+                  ? "Reload the offline sample dataset"
                   : offline
-                    ? "Reload the offline sample dataset"
+                    ? "Pull your real PayPal data and leave offline mode"
                     : "Sync all data from PayPal"
               }
               className="font-medium"

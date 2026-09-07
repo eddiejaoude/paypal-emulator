@@ -9,25 +9,36 @@
  * stale (over an hour), abandoned (over a day), and the partial sync where one
  * data type has never been fetched while the rest are fresh.
  *
- * The store is the seam: `getAllSyncMeta`/`getConfig` are replaced so a test
- * can name an age directly, and time is frozen so the boundaries are exact
- * rather than "about an hour".
+ * Two seams: `getAllSyncMeta`/`getConfig` are replaced so a test can name an
+ * age directly, and `storedProfileCount`/`getMode` so it can say how many
+ * sandbox profiles are saved without a state file on disk. Time is frozen so
+ * the boundaries are exact rather than "about an hour".
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SYNC_DAYS } from "@/lib/dashboard-metrics";
 import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
 import type { SyncMeta } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
-import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
-
-tempDataDir("sync-status", { environment: "offline", credentials: false });
 
 /** The store's answers, per test. */
 const h = vi.hoisted(() => ({
   meta: [] as SyncMeta[],
   syncDays: null as string | null,
   storeFails: { value: false },
+  profileCount: 0,
+  mode: "offline" as "offline" | "sandbox",
+}));
+
+// The two reads sync-status makes outside the sync store. Mocked rather than
+// backed by a temp data dir because both are resolved at module load: a
+// static import of lib/state-store is hoisted above any setup this file could
+// run, so it would answer from the developer's real .studio.
+vi.mock("@/lib/state-store", () => ({
+  storedProfileCount: (): number => h.profileCount,
+}));
+vi.mock("@/lib/env", () => ({
+  getMode: async (): Promise<"offline" | "sandbox"> => h.mode,
 }));
 
 vi.mock("@/lib/sync-store", () => ({
@@ -74,12 +85,13 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   h.meta = allAged(MINUTE);
   h.syncDays = null;
+  h.profileCount = 0;
+  h.mode = "offline";
   h.storeFails.value = false;
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllEnvs();
 });
 
 describe("the global status", () => {
@@ -159,24 +171,36 @@ describe("the sync window", () => {
   );
 });
 
-describe("the credential fingerprint", () => {
-  it("is null when Studio has no client id", async () => {
+describe("whether a sandbox profile is saved", () => {
+  it("is false when Studio has no stored profile", async () => {
     await expect(buildSyncStatus()).resolves.toMatchObject({
-      hasCredentials: false,
-      clientIdFingerprint: null,
+      hasProfiles: false,
     });
   });
 
-  it("describes the client id without containing it", async () => {
-    const clientId = "AeXampleClientIdValue1234567890";
-    vi.stubEnv("PAYPAL_CLIENT_ID", clientId);
-    vi.stubEnv("PAYPAL_CLIENT_SECRET", "test-secret");
+  it("is true as soon as one profile is stored", async () => {
+    h.profileCount = 1;
+    h.mode = "sandbox";
 
     const status = await buildSyncStatus();
 
-    expect(status.hasCredentials).toBe(true);
-    expect(status.clientIdFingerprint).toBe(`${clientId.length}:AeXamp:7890`);
-    expect(status.clientIdFingerprint).not.toContain(clientId);
+    expect(status.hasProfiles).toBe(true);
+    expect(status.mode).toBe("sandbox");
+  });
+
+  it("carries no credential material of its own", async () => {
+    // The chip is rendered on the client. Phase 2 dropped the client-id
+    // fingerprint the status used to carry; nothing derived from a credential
+    // may take its place.
+    h.profileCount = 2;
+
+    expect(Object.keys(await buildSyncStatus()).sort()).toEqual([
+      "globalStatus",
+      "hasProfiles",
+      "meta",
+      "mode",
+      "syncDays",
+    ]);
   });
 });
 
@@ -189,8 +213,7 @@ describe("a database that has no tables yet", () => {
       globalStatus: "never",
       syncDays: DEFAULT_SYNC_DAYS,
       mode: "offline",
-      hasCredentials: false,
-      clientIdFingerprint: null,
+      hasProfiles: false,
     });
   });
 });

@@ -72,7 +72,14 @@ test.describe("Webhook relay mode menu", () => {
 
     chip.click();
     await expect(page.getByText("Poll mode unavailable")).toBeVisible();
-    await expect(page.getByText(/PAYPAL_CLIENT_ID/).first()).toBeVisible();
+    // The refusal names what is missing and where to add it. It used to name
+    // PAYPAL_CLIENT_ID; nothing reads that variable any more, so a message
+    // mentioning it would send a developer to edit a file Studio ignores.
+    // Same sentence as every other sandbox-only refusal
+    // (NO_SANDBOX_CREDENTIALS_MESSAGE), so the fix is stated once.
+    await expect(
+      page.getByText("No sandbox credentials: add a sandbox in Settings."),
+    ).toBeVisible();
 
     await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(

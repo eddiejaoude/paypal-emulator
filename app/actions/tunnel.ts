@@ -52,8 +52,8 @@ export async function startTunnel(): Promise<TunnelState> {
     // twice); the helper itself skips offline/credential-less modes.
     if (!getTunnelState().webhookId) {
       try {
-        const webhookId = await registerTunnelWebhook(url);
-        if (webhookId) setTunnelWebhookId(webhookId);
+        const registered = await registerTunnelWebhook(url);
+        if (registered) setTunnelWebhookId(registered.id, registered.profileId);
       } catch (err) {
         // Surface the failure — silently swallowing it leaves the developer
         // waiting for events that will never arrive.

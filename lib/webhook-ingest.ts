@@ -3,9 +3,9 @@ import { type NextRequest, NextResponse } from "next/server";
 import {
   getForwardUrl,
   getUnverifiedForwardOverride,
-  hasCredentials,
   isOffline,
 } from "@/lib/env";
+import { hasStoredCredentials } from "@/lib/state-store";
 import {
   addEventIfNew,
   addAttempt,
@@ -26,7 +26,12 @@ import {
   type ForwardDecision,
 } from "@/lib/webhook-policy";
 import { eventBus, WEBHOOK_RECEIVED } from "@/lib/event-bus";
-import { getPayPalToken, verifyPayPalWebhookSignature } from "@/lib/paypal-api";
+import {
+  getPayPalToken,
+  getPayPalTokenForProfile,
+  verifyPayPalWebhookSignature,
+} from "@/lib/paypal-api";
+import { getRegisteredTunnelWebhook } from "@/lib/tunnel";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { processWebhookEvent } from "@/lib/webhook-processing";
 import {
@@ -162,14 +167,29 @@ export async function resolveVerification(opts: {
 }): Promise<EventVerification> {
   if (opts.origin === "tunnel") {
     // Needs the id of the endpoint PayPal delivered to — the tunnel's
-    // auto-registered webhook. Without credentials or while offline there is
-    // no way to ask PayPal, and no retry will change that, so the delivery is
-    // terminally unverified (and unrelayed) rather than held.
+    // auto-registered webhook. With no stored sandbox profile, or while
+    // offline, there is no way to ask PayPal, and no retry will change that,
+    // so the delivery is terminally unverified (and unrelayed) rather than
+    // held.
     if (!opts.tunnelWebhookId) return "unverified";
-    if (!hasCredentials() || (await isOffline())) return "unverified";
+    if (!hasStoredCredentials() || (await isOffline())) return "unverified";
     let status;
     try {
-      const token = await getPayPalToken();
+      // Asked as the app that OWNS the endpoint, not as the active profile.
+      // A webhook endpoint lives inside one PayPal app, and only that app can
+      // be asked about a signature for it: with two profiles and a tunnel up,
+      // verifying the owner's `webhook_id` with the active profile's token
+      // made PayPal answer FAILURE for every genuine delivery, so each one
+      // was recorded as a signature failure and never forwarded while the
+      // header showed a healthy tunnel. A seeded id (STUDIO_TUNNEL_WEBHOOK_ID)
+      // records no owner, so it falls back to the active profile — the same
+      // rule the receiver routes by (app/api/webhooks/paypal/route.ts).
+      const registered = getRegisteredTunnelWebhook();
+      const owner =
+        registered?.id === opts.tunnelWebhookId ? registered.profileId : null;
+      const token = owner
+        ? await getPayPalTokenForProfile(owner)
+        : await getPayPalToken();
       status = await verifyPayPalWebhookSignature(
         token,
         opts.tunnelWebhookId,
@@ -747,12 +767,12 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
       { verification: event.verification ?? "unverified" },
     );
   }
-  if (!hasCredentials() || (await isOffline())) {
+  if (!hasStoredCredentials() || (await isOffline())) {
     return jsonError(
       409,
       "STUDIO_REVERIFY_NEEDS_PAYPAL",
-      "Re-verification asks PayPal directly, so it needs credentials and " +
-        "an online mode.",
+      "Re-verification asks PayPal directly, so it needs a saved sandbox " +
+        "profile and an online mode.",
       { verification: event.verification },
     );
   }

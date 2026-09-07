@@ -1,13 +1,31 @@
 /**
- * Environment flags — the zero-import leaf that lib/env.ts and lib/state-store.ts
- * both read, so the credential / offline / data-dir logic the two "must agree"
- * on lives in exactly ONE place instead of being copied between them.
+ * Environment flags — the zero-import leaf lib/env.ts and lib/state-store.ts
+ * both read, so the offline / data-dir logic the two "must agree" on lives in
+ * exactly ONE place instead of being copied between them.
  *
- * Deliberately importless (only node built-ins): lib/db.ts imports state-store
- * to decide which file to open and lib/env.ts imports state-store too, so a
- * shared leaf both sit under must never reach back into either — that would be
- * a cycle. No `import "server-only"` for the same reason: state-store already
- * carries the fence, and pulling it in twice from a plain leaf buys nothing.
+ * It used to answer "does Studio have credentials?" too. It cannot any more:
+ * credentials are stored profiles in the state file, so the question is a
+ * state read, and this leaf may not import lib/state-store — state-store
+ * imports THIS module for `dataDir()`, so the dependency only runs one way.
+ * `hasStoredCredentials()` / `storedProfileCount()` therefore live in
+ * lib/state-store.ts, next to the synchronous mtime-cached read they need,
+ * and this file no longer looks at PAYPAL_CLIENT_ID or PAYPAL_CLIENT_SECRET
+ * at all.
+ *
+ * PAYPAL_ENVIRONMENT is likewise no longer an input: offline is pinned by
+ * STUDIO_OFFLINE=1 and the target is always the sandbox. The variable is only
+ * still READ in the refusal below — a process started with
+ * `PAYPAL_ENVIRONMENT=live` must still be refused, because reading a declared
+ * live intent as "sandbox" is how a developer ends up trusting a gate that no
+ * longer exists, and any other value is warned about once so "offline" in a
+ * pre-Phase-2 `.env.local` cannot be ignored in silence.
+ *
+ * Deliberately importless (only node built-ins): lib/db.ts imports
+ * state-store to decide which file to open and lib/env.ts imports state-store
+ * too, so a shared leaf both sit under must never reach back into either —
+ * that would be a cycle. No `import "server-only"` for the same reason:
+ * state-store already carries the fence, and pulling it in twice from a plain
+ * leaf buys nothing.
  *
  * NOT where every `process.env` read gathers — this file holds the flags the
  * two "must agree" modules share, plus the live-intent refusal (which the
@@ -47,25 +65,21 @@ export function dataDir(): string {
 }
 
 /**
- * Checks if the required PayPal credentials are present in env.
- * Only call this in Server Components or Server Actions.
+ * Offline is pinned by the environment. Replaces `PAYPAL_ENVIRONMENT=offline`:
+ * that variable also used to select live, and a single value of it deciding
+ * both "which account" and "run detached from PayPal" is what made the old
+ * mode resolution hard to reason about. STUDIO_OFFLINE=1 says only the one
+ * thing.
+ *
+ * Exactly "1" — not "true", not any non-empty value. A flag that accepts
+ * `STUDIO_OFFLINE=false` as "yes, offline" is a trap, and the e2e suite and
+ * the README both quote the single documented form.
+ *
+ * Synchronous and consults nothing: lib/state-store.ts calls it while
+ * deciding which database file to open, before any await is possible.
  */
-export function hasCredentials(): boolean {
-  return !!(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET);
-}
-
-/**
- * Offline is forced by the environment when there are no credentials, or when
- * PAYPAL_ENVIRONMENT=offline is set explicitly. This check is synchronous and
- * does not consult the database.
- */
-export function forcedOfflineByEnv(): boolean {
-  return process.env.PAYPAL_ENVIRONMENT === "offline" || !hasCredentials();
-}
-
-/** True when PAYPAL_ENVIRONMENT explicitly pins offline (not the no-creds case). */
 export function pinnedOfflineByEnv(): boolean {
-  return process.env.PAYPAL_ENVIRONMENT === "offline";
+  return process.env.STUDIO_OFFLINE === "1";
 }
 
 /**
@@ -107,6 +121,11 @@ export function liveIntentDeclared(): string | null {
   return null;
 }
 
+// Warned once per process, not per call: assertNoLiveIntent runs at boot, but
+// nothing stops a second caller, and a line repeated on every request reads
+// as a fault rather than as a note about configuration.
+let warnedIgnoredEnvironment = false;
+
 /**
  * Refuse the boot when the environment declares live intent. Wired into the
  * root instrumentation.ts `register()`, which Next runs at startup in
@@ -114,29 +133,31 @@ export function liveIntentDeclared(): string | null {
  * app code serves that request (see instrumentation.ts for the trace). The
  * refusal has to fail the process, because a warning on a variable nobody
  * reads any more is indistinguishable from being ignored.
+ *
+ * A NON-live PAYPAL_ENVIRONMENT only warns, and this is the one place that
+ * can: it is the last reader of the variable, and boot is the only moment the
+ * operator is looking. `PAYPAL_ENVIRONMENT=offline` used to resolve offline
+ * even with a credential pair present; on this branch the pair is imported as
+ * a profile, the pin is `STUDIO_OFFLINE=1` alone, and so the first dashboard
+ * load runs a real token exchange — the opposite of what the operator wrote
+ * down. Silently ignoring a variable that used to choose the target is not a
+ * thing a tool gets to do quietly.
  */
 export function assertNoLiveIntent(): void {
   const declared = liveIntentDeclared();
-  if (!declared) return;
+  if (!declared) {
+    const environment = (process.env.PAYPAL_ENVIRONMENT ?? "").trim();
+    if (environment && !warnedIgnoredEnvironment) {
+      warnedIgnoredEnvironment = true;
+      console.warn(
+        `[studio] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
+          "Studio runs against the PayPal sandbox or fully offline. Pin " +
+          "offline with STUDIO_OFFLINE=1 instead.",
+      );
+    }
+    return;
+  }
   throw new Error(
     `Refusing to start: ${declared} is set. ${LIVE_REFUSAL_MESSAGE}`,
   );
-}
-
-/**
- * The literal PAYPAL_ENVIRONMENT value the process was started with, or null
- * when unset.
- */
-export function rawEnvironment(): string | null {
-  return process.env.PAYPAL_ENVIRONMENT || null;
-}
-
-/** The raw client id, or undefined when unset. */
-export function paypalClientId(): string | undefined {
-  return process.env.PAYPAL_CLIENT_ID;
-}
-
-/** The raw client secret, or undefined when unset. Never logged or exposed. */
-export function paypalClientSecret(): string | undefined {
-  return process.env.PAYPAL_CLIENT_SECRET;
 }

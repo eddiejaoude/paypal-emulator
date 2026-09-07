@@ -1,128 +1,465 @@
-import type { Page } from "@playwright/test";
+import { existsSync, readFileSync } from "node:fs";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
+import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import { MOCK, PROXY, mintToken } from "./support/api";
 
 /**
- * Setup wizard — the credential step is the wizard's only gate, and the last
- * step's banner is the only thing that tells a developer they are done.
+ * Onboarding (#274) — the first-run gate and the four-step wizard behind it.
  *
- * This server runs offline with no credentials (PAYPAL_CLIENT_ID=""), so the
- * probe's "not detected" branch is the real one here. The mismatch branch
- * needs a server that actually has a different id: setup-probe-mismatch.spec.ts
- * runs against the credentialed server for that.
+ * This is the ONLY server in the suite that boots the way a fresh clone does:
+ * zero stored credential profiles, no data source chosen, and nothing pinning
+ * offline. That triple is exactly what the dashboard layout redirects on, so
+ * it is the only place the wizard is reachable at all.
+ *
+ * Serial, and ordered deliberately. Every interesting thing the wizard does
+ * moves this server OUT of the first-run state — the offline escape records a
+ * data source, the save stores a profile — so the cases that need the gate
+ * armed run before the ones that spend it, and the last two prove the state
+ * the developer is left in:
+ *
+ *   1. the gate fires
+ *   2. the gate is dashboard-only: the emulator, the proxy, the webhook
+ *      receiver and the MCP endpoint all still answer mid-onboarding
+ *   3. a pair PayPal refuses persists NOTHING and the gate still fires
+ *   4. "Start offline instead" lands on a POPULATED offline dashboard
+ *   5. …and "Reload samples" actually reseeds in that state, which no other
+ *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
+ *   6. …and the gate does not fire again, because a choice is on record
+ *   7. a pair PayPal accepts reaches the success screen with its app_id
+ *   8. …and a secret rotated at PayPal afterwards stops it looking verified
+ *   9. deleting the last profile does not throw the developer back here
+ *
+ * Credentials are proved against this project's own fake PayPal, not the real
+ * sandbox: a spec that can only pass with somebody's real sandbox app is a
+ * spec that never runs in CI.
+ *
+ * @action saveCredentialProfile
+ * @action testCredentials
+ * @action loadMockData
+ * @action reloadSamples
  */
 
-/** Walk to the credential step — steps 1 and 2 are read-only instructions. */
-async function gotoCredentialStep(page: Page) {
+/** This server's state file — profiles and the data source, on disk. */
+const STATE_FILE = ".studio-setup/state.json";
+
+/** 80 unbroken characters, so the shape check passes and PayPal decides. */
+const CLIENT_ID = `AeSetupClientId${"0".repeat(60)}7890`;
+const SECRET = `ESetupSecret${"0".repeat(63)}1234`;
+
+interface StudioState {
+  dataSource: "mock" | "real" | null;
+  config: Record<string, string>;
+}
+
+/**
+ * The state on disk, or the empty state when there is no file — which is what
+ * a fresh clone really looks like. lib/state-store.ts returns exactly this
+ * default from its own missing-file catch, and reset-data-dir.mjs writes no
+ * state.json for a server with no seeded profile, so on the first case here
+ * the file does not exist at all. Reading it unconditionally passed only
+ * while the developer's own .env.local pair was leaking into this server and
+ * the legacy import was writing a profile on boot (see studioServer() in
+ * playwright.config.ts): an ENOENT here means the state file came back, not
+ * that the wizard is broken.
+ */
+function state(): StudioState {
+  try {
+    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+  } catch {
+    return { dataSource: null, config: {} };
+  }
+}
+
+/** The profiles actually on disk — the only place a saved credential lives. */
+function storedProfiles(): Array<{ id: string; label: string }> {
+  const raw = state().config.credential_profiles;
+  return raw ? (JSON.parse(raw) as Array<{ id: string; label: string }>) : [];
+}
+
+/**
+ * The one profile on disk. Throws rather than handing back `undefined`, so a
+ * caller naming its database file cannot end up with "sandbox.undefined.db"
+ * and an assertion that quietly proves nothing.
+ */
+function soleStoredProfile(): { id: string; label: string } {
+  const [only] = storedProfiles();
+  if (!only) throw new Error("no credential profile is stored");
+  return only;
+}
+
+/** Point this project's fake PayPal at one answer for the next exchange. */
+async function fakeMode(
+  request: APIRequestContext,
+  mode: "SUCCESS" | "BAD_CREDENTIALS",
+): Promise<void> {
+  const res = await request.post(`${SETUP_FAKE_PAYPAL_URL}/_mode`, {
+    data: { mode },
+  });
+  expect(res.ok()).toBe(true);
+}
+
+/** Walk the wizard to step 3, the add-sandbox form. Steps 1-2 are prose. */
+async function gotoAddSandbox(page: Page): Promise<void> {
   await page.goto("/setup");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByLabel("Client ID")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Add your sandbox" }),
+  ).toBeVisible();
 }
 
-test.describe("Setup wizard credential step", () => {
-  test("a single character cannot proceed, and the field says why", async ({
-    page,
-  }) => {
-    await gotoCredentialStep(page);
-    const continueButton = page.getByRole("button", { name: "Continue" });
+async function fillSandboxForm(page: Page, label: string): Promise<void> {
+  const form = page.getByTestId("credential-profile-form");
+  await form.getByLabel("Name").fill(label);
+  await form.getByLabel("Client ID").fill(CLIENT_ID);
+  await form.getByLabel("Secret").fill(SECRET);
+}
 
-    // Untouched: gated, but not yet scolded
-    await expect(continueButton).toBeDisabled();
-    await expect(page.getByText(/around 80 characters/)).toHaveCount(0);
+test.describe.configure({ mode: "serial" });
 
-    await page.getByLabel("Client ID").fill("x");
-    await page.getByLabel("Client Secret").fill("y");
+test.describe("First-run onboarding", () => {
+  test("a fresh clone is sent to the wizard", async ({ page }) => {
+    // Zero profiles + no data source + no STUDIO_OFFLINE. There is no
+    // dashboard worth rendering, so the layout redirects.
+    expect(storedProfiles()).toEqual([]);
+    expect(state().dataSource).toBeNull();
 
-    await expect(continueButton).toBeDisabled();
+    await page.goto("/dashboard");
+
+    await expect(page).toHaveURL(/\/setup$/);
     await expect(
-      page.getByText(
-        "That looks too short — a PayPal Client ID is around 80 characters.",
-      ),
+      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
     ).toBeVisible();
+    // Every step offers the escape, and it is a Button because it has to
+    // RECORD the choice: a plain link to /dashboard would bounce straight
+    // back here.
     await expect(
-      page.getByText(
-        "That looks too short — a PayPal Client Secret is around 80 characters.",
-      ),
+      page.getByRole("button", { name: "Start offline instead" }),
     ).toBeVisible();
-
-    // The hint is wired to the field it belongs to, not just floating near it
-    await expect(page.getByLabel("Client ID")).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    );
   });
 
-  test("a value broken by whitespace cannot proceed", async ({ page }) => {
-    await gotoCredentialStep(page);
+  test("a deep dashboard link is gated too, not just the overview", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    await expect(page).toHaveURL(/\/setup$/);
+  });
+
+  test("the emulator, the proxy, the webhook receiver and MCP keep serving", async ({
+    request,
+  }) => {
+    // The gate lives in the dashboard layout, NOT in middleware, precisely so
+    // an app already pointed at Studio does not stop working because the
+    // dashboard has not been set up yet. Moving it up a layer would turn every
+    // assertion below into a 307 to /setup.
+    const token = await mintToken(request);
+    expect(token).toBeTruthy();
+
+    const orders = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "12.00" } }],
+      },
+    });
+    expect(orders.status()).toBe(201);
+
+    // The recording proxy answers on the same surface.
+    const proxied = await request.get(`${PROXY}/v1/reporting/balances`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(proxied.status()).toBeLessThan(500);
+    expect(proxied.headers().location).toBeUndefined();
+
+    // A webhook arriving mid-onboarding is recorded, not dropped.
+    const transmissionId = `setup-tx-${Date.now()}`;
+    const hook = await request.post("/api/webhooks/paypal", {
+      headers: { "paypal-transmission-id": transmissionId },
+      data: {
+        id: `EVT-${transmissionId}`,
+        event_type: "PAYMENT.CAPTURE.COMPLETED",
+        resource_type: "capture",
+        resource: {
+          id: `CAP-${transmissionId}`,
+          status: "COMPLETED",
+          amount: { value: "12.00", currency_code: "USD" },
+        },
+      },
+    });
+    expect(hook.status()).toBe(200);
+    expect(((await hook.json()) as { received: boolean }).received).toBe(true);
+
+    // MCP answers with its OWN inert 404 (it is off by default), which is the
+    // point: a 307 to /setup here would mean the gate had escaped the layout.
+    const mcp = await request.post("/api/mcp", {
+      data: { jsonrpc: "2.0", id: 1, method: "ping" },
+    });
+    expect(mcp.status()).toBe(404);
+    expect(mcp.headers().location).toBeUndefined();
+
+    // None of that counted as setting Studio up.
+    expect(storedProfiles()).toEqual([]);
+    expect(state().dataSource).toBeNull();
+  });
+
+  test("a pair PayPal refuses is named as the Live mix-up and stored nowhere", async ({
+    page,
+    request,
+  }) => {
+    await fakeMode(request, "BAD_CREDENTIALS");
+    await gotoAddSandbox(page);
+    await fillSandboxForm(page, "Live pair by mistake");
+
+    const form = page.getByTestId("credential-profile-form");
+    await form.getByRole("button", { name: "Add sandbox" }).click();
+
+    await expect(form.getByRole("alert")).toHaveText(
+      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only — check you copied them from the Sandbox tab of your PayPal app, not Live.",
+      { timeout: 30_000 },
+    );
+
+    // Nothing persisted: the exchange runs BEFORE the write, so a refused pair
+    // never becomes a stored-but-broken profile.
+    expect(storedProfiles()).toEqual([]);
+    // Still on the form, and the success screen was never reached.
+    await expect(
+      page.getByRole("heading", { name: "You're connected" }),
+    ).toHaveCount(0);
+    // And the gate is still armed, because nothing about Studio changed.
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/setup$/);
+  });
+
+  test("Start offline instead lands on a populated offline dashboard", async ({
+    page,
+  }) => {
+    await page.goto("/setup");
+    await page
+      .getByRole("button", { name: "Start offline instead" })
+      .first()
+      .click();
+
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
+    // The choice is on record — that is what the button is for. A plain link
+    // to /dashboard would have bounced straight back to the wizard.
+    expect(state().dataSource).toBe("mock");
+    expect(storedProfiles()).toEqual([]);
+
+    // Populated, not fourteen empty tables: `loadMockData` seeds the sample
+    // set, and landing on an empty dashboard is the failure this asserts
+    // against. Real seeded rows, addressed by the ids the seed writes.
+    await expect(
+      page.locator("aside").getByText("Offline", { exact: true }),
+    ).toBeVisible();
+    await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
+    await expect(
+      page.getByText(SAMPLE_TRANSACTIONS.completed).first(),
+    ).toBeVisible();
+    await page.goto("/dashboard/customers");
+    await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
+  });
+
+  test("Reload samples reseeds with a data source chosen and no sandbox", async ({
+    page,
+  }) => {
+    // Exactly the state the escape above leaves behind, and the one the
+    // reseed used to refuse in: a data source on record, ZERO profiles, and
+    // nothing pinning offline.
+    //
+    // Every other offline server in the suite runs STUDIO_OFFLINE=1, so
+    // e2e/sync-indicator.spec.ts only ever exercised the PINNED branch of
+    // syncAll() and could not see this. The chip derived "Reload samples"
+    // from `!hasProfiles` alone while the click called syncAll(), which
+    // reseeds for the pin and otherwise fails with
+    // NO_SANDBOX_CREDENTIALS_MESSAGE — so the one button a zero-profile
+    // developer is left with answered a red banner asking for credentials
+    // and reseeded nothing. The label and the action now come from one
+    // condition, and the click calls reloadSamples().
+    expect(storedProfiles()).toEqual([]);
+    expect(state().dataSource).toBe("mock");
+
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: /Sample data/ }).click();
+
+    const reload = page.getByRole("button", { name: "Reload samples" });
+    await expect(reload).toBeVisible();
+    await reload.click();
+    await expect(reload).toBeEnabled({ timeout: 30_000 });
+
+    // The refusal, verbatim, is what this case exists to catch. The error
+    // banner is also the only thing in the panel carrying a Dismiss button,
+    // so its absence covers any other failure the reseed could have hit.
+    await expect(
+      page.getByText("No sandbox credentials: add a sandbox in Settings."),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+
+    // Reloading samples is not a mode change: still offline, still "mock".
+    await expect(
+      page.getByRole("button", { name: /Sample data/ }),
+    ).toBeVisible();
+    expect(state().dataSource).toBe("mock");
+    expect(storedProfiles()).toEqual([]);
+
+    // And the rows are really there: a reseed that quietly wrote nothing
+    // would leave the dashboard empty, which is the other half of the claim
+    // the button's label makes.
+    await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
+    await expect(
+      page.getByText(SAMPLE_TRANSACTIONS.completed).first(),
+    ).toBeVisible();
+  });
+
+  test("the gate does not fire again once offline has been chosen", async ({
+    page,
+  }) => {
+    // Zero profiles, but a data source IS on record. Being sent back to a
+    // first-run wizard mid-session would read as data loss.
+    expect(storedProfiles()).toEqual([]);
+    expect(state().dataSource).toBe("mock");
+
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto("/dashboard/settings");
+    await expect(page).toHaveURL(/\/dashboard\/settings$/);
+  });
+
+  test("a pair PayPal accepts reaches the success screen with its app id", async ({
+    page,
+    request,
+  }) => {
+    await fakeMode(request, "SUCCESS");
+    await gotoAddSandbox(page);
+    await fillSandboxForm(page, "Marketplace sandbox");
+
+    const form = page.getByTestId("credential-profile-form");
+    await form.getByRole("button", { name: "Add sandbox" }).click();
+
+    // Step 4 is a finished fact, not an instruction to restart anything.
+    await expect(
+      page.getByRole("heading", { name: "You're connected" }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Sandbox connected")).toBeVisible();
+    // `app_id` is the one identity a client-credentials exchange hands back,
+    // and it is shown at the moment it is verified.
+    await expect(page.getByText("APP-FAKE80W287665Y")).toBeVisible();
+    // Nothing about restarting a dev server, because there is nothing to
+    // restart: the credential lives in the data dir, not in .env.local.
+    await expect(page.getByText(/There is nothing to restart/)).toBeVisible();
+    await expect(page.getByText(/\.env\.local/)).toHaveCount(0);
+
+    // Stored, active, and the wizard's save is the one that also connects.
+    expect(storedProfiles().map((p) => p.label)).toEqual([
+      "Marketplace sandbox",
+    ]);
+    expect(state().dataSource).toBe("real");
+
+    // The secret was typed into a Client Component and sent as a Server
+    // Action argument. It must not come back in the wizard's own HTML.
+    const wizard = await request.get("/setup");
+    expect(await wizard.text()).not.toContain(SECRET);
+
+    await page.getByRole("link", { name: "Go to dashboard" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
+  test("a secret rotated at PayPal stops the profile looking verified", async ({
+    page,
+    request,
+  }) => {
+    // The profile saved above is verified: PayPal issued a token for it, so
+    // `recordCredentialTest` wrote lastTestOk true with a timestamp.
+    await page.goto("/dashboard/settings");
+    await expect(page.getByTestId("verified-card")).toContainText("Yes");
+    await expect(page.locator("aside").getByText("sandbox ✓")).toBeVisible();
+
+    // Now the pair is revoked or rotated at PayPal. Nothing about Studio's
+    // stored copy changes — the next exchange just 401s.
+    await fakeMode(request, "BAD_CREDENTIALS");
 
     await page
-      .getByLabel("Client ID")
-      .fill(`${"A".repeat(20)} ${"B".repeat(20)}`);
-    await page.getByLabel("Client Secret").fill("C".repeat(25));
+      .getByTestId("test-credentials")
+      .getByRole("button", { name: "Test credentials" })
+      .click();
 
-    await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
-    await expect(page.getByText(/contains a space/)).toBeVisible();
-  });
-
-  test("25-character values proceed and reach the .env snippet", async ({
-    page,
-  }) => {
-    await gotoCredentialStep(page);
-    const id = "A".repeat(25);
-    const secret = "B".repeat(25);
-
-    await page.getByLabel("Client ID").fill(id);
-    await page.getByLabel("Client Secret").fill(secret);
-
-    // Well short of PayPal's current ~80, and deliberately still accepted:
-    // the gate is a shape check, not a length specification.
-    await expect(page.getByText(/around 80 characters/)).toHaveCount(0);
-    const continueButton = page.getByRole("button", { name: "Continue" });
-    await expect(continueButton).toBeEnabled();
-    await continueButton.click();
-
-    await expect(page.getByText("Add to your .env file")).toBeVisible();
-    const snippet = page
-      .locator("pre")
-      .filter({ hasText: "PAYPAL_CLIENT_ID=" });
-    await expect(snippet).toContainText(`PAYPAL_CLIENT_ID=${id}`);
-    await expect(snippet).toContainText(`PAYPAL_CLIENT_SECRET=${secret}`);
-  });
-
-  test("the credential inputs show a visible focus ring", async ({ page }) => {
-    await gotoCredentialStep(page);
-
-    for (const label of ["Client ID", "Client Secret"]) {
-      const field = page.getByLabel(label);
-      await field.focus();
-      const ring = await field.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return {
-          style: style.outlineStyle,
-          width: parseFloat(style.outlineWidth),
-          color: style.outlineColor,
-        };
-      });
-      // The old `focus:outline-none focus:border-zinc-600` left this at
-      // none / 0px, with only a 2.29:1 border change to see it by.
-      expect(ring.style).not.toBe("none");
-      expect(ring.width).toBeGreaterThanOrEqual(2);
-      expect(ring.color).not.toBe("rgba(0, 0, 0, 0)");
-    }
-  });
-
-  test("the probe refuses to claim success with no credentials on the server", async ({
-    page,
-  }) => {
-    await gotoCredentialStep(page);
-    await page.getByLabel("Client ID").fill("A".repeat(25));
-    await page.getByLabel("Client Secret").fill("B".repeat(25));
-    await page.getByRole("button", { name: "Continue" }).click();
-
-    await expect(page.getByText(/Not detected yet/)).toBeVisible({
-      timeout: 15_000,
+    // The verification indicator has to be able to go DOWN. It used to be
+    // written only by the insert inside saveCredentialProfile, so a profile
+    // whose secret had stopped working kept a green "Verified: yes <date>"
+    // while every real call 401'd — and the "Failed" branch here was
+    // unreachable, because nothing ever wrote a timestamp together with
+    // lastTestOk false.
+    await expect(page.getByTestId("verified-card")).toContainText("Failed", {
+      timeout: 30_000,
     });
-    await expect(page.getByText(/Credentials detected/)).toHaveCount(0);
-    await expect(page.getByText(/don't match what you entered/)).toHaveCount(0);
+
+    // The card, the profile row and the sidebar badge read the same two
+    // fields, so they must agree — a green rail beside a red card is the
+    // version of this bug a developer would trust the wrong half of.
+    await expect(
+      page
+        .getByTestId("credential-profiles")
+        .locator("[data-profile-id]")
+        .filter({ hasText: "Marketplace sandbox" }),
+    ).toContainText("failed");
+    await expect(page.locator("aside").getByText("sandbox ?")).toBeVisible();
+    await expect(page.locator("aside").getByText("sandbox ✓")).toHaveCount(0);
+
+    // The app id is still on the row: a refused exchange carries no app_id,
+    // and forgetting it would drop the one identity that says WHICH PayPal
+    // app just stopped authenticating.
+    await expect(
+      page
+        .getByTestId("credential-profiles")
+        .locator("[data-profile-id]")
+        .filter({ hasText: "Marketplace sandbox" }),
+    ).toContainText("APP-FAKE80W287665Y");
+
+    // Put the fake back, so the delete case below is not left reasoning
+    // about a server that refuses every exchange.
+    await fakeMode(request, "SUCCESS");
+  });
+
+  test("deleting the last profile does not re-open the wizard", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/settings");
+    const profiles = page.getByTestId("credential-profiles");
+    const row = profiles.locator("[data-profile-id]").filter({
+      hasText: "Marketplace sandbox",
+    });
+    await expect(row).toHaveCount(1);
+
+    // Connecting the sandbox opened its own SQLite file, named after the
+    // profile id since #274 phase 3.
+    const profileDb = `.studio-setup/sandbox.${soleStoredProfile().id}.db`;
+    await expect
+      .poll(() => existsSync(profileDb), { timeout: 15_000 })
+      .toBe(true);
+
+    // Delete is two clicks now: the confirm strip carries an "also delete its
+    // data" checkbox, left untouched here. A sandbox file holds subscribers
+    // PayPal has no API to hand back, so forgetting the credential must not
+    // take the rows with it.
+    await profiles
+      .getByRole("button", {
+        name: "Delete sandbox profile Marketplace sandbox",
+      })
+      .click();
+    await row.getByRole("button", { name: "Yes, delete profile" }).click();
+
+    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    expect(storedProfiles()).toEqual([]);
+    expect(existsSync(profileDb)).toBe(true);
+
+    // Zero profiles again — but a data source is still chosen, so the layout
+    // falls back offline and nudges instead of throwing the developer at a
+    // first-run wizard for a sandbox they deliberately removed.
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(
+      page.locator("aside").getByText("Offline", { exact: true }),
+    ).toBeVisible();
   });
 });

@@ -37,13 +37,22 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { createClient } from "@libsql/client";
 import { join } from "node:path";
-import { tempDataDir } from "../support/temp-data-dir";
+import {
+  sandboxDbFile,
+  tempDataDir,
+  TEST_PROFILE_ID,
+} from "../support/temp-data-dir";
+import type { DbEnv } from "@/lib/state-store";
 import { transactionRowKey, withRowKey, withRowKeys } from "@/lib/payment-key";
 import type { PaymentTransaction } from "@/types";
 import { at } from "../support/at";
 
 const dir = tempDataDir("txn-identity");
-const SANDBOX_DB = join(dir, "sandbox.db");
+const SANDBOX_DB = join(dir, sandboxDbFile(TEST_PROFILE_ID));
+
+// Sandbox data lives in ONE PROFILE'S file now, so the explicit routing these
+// tests do has to name the profile it is writing as.
+const SANDBOX_ENV: DbEnv = { sandbox: TEST_PROFILE_ID };
 
 // Import AFTER the env var is set — lib/db resolves its path at module load.
 const storePromise = import("@/lib/sync-store");
@@ -236,7 +245,7 @@ describe("a row whose status advances between syncs", () => {
   beforeAll(async () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
-    await withDbEnv("sandbox", () => store.replacePayments([PENDING]));
+    await withDbEnv(SANDBOX_ENV, () => store.replacePayments([PENDING]));
   });
 
   it("keeps the same Studio row key across the update", () => {
@@ -247,7 +256,7 @@ describe("a row whose status advances between syncs", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const rows = await withDbEnv("sandbox", async () => {
+    const rows = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments([SETTLED]);
       return store.getSyncedPayments();
     });
@@ -267,7 +276,7 @@ describe("a row whose status advances between syncs", () => {
 
     // The row key IS the /dashboard/payments/<id> segment, so resolving it is
     // exactly what the detail page does.
-    const found = await withDbEnv("sandbox", () =>
+    const found = await withDbEnv(SANDBOX_ENV, () =>
       store.getPaymentById(PENDING.id),
     );
     expect(found).toMatchObject({ id: PENDING.id, status: "COMPLETED" });
@@ -277,7 +286,7 @@ describe("a row whose status advances between syncs", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const [before, after] = await withDbEnv("sandbox", async () => {
+    const [before, after] = await withDbEnv(SANDBOX_ENV, async () => {
       const first = await store.getSyncedPayments();
       await store.replacePayments([SETTLED]);
       return [first, await store.getSyncedPayments()];
@@ -290,14 +299,14 @@ describe("two valid rows with the same transaction id", () => {
   beforeAll(async () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
-    await withDbEnv("sandbox", () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
   });
 
   it("persists both instead of one overwriting the other", async () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const rows = await withDbEnv("sandbox", () => store.getSyncedPayments());
+    const rows = await withDbEnv(SANDBOX_ENV, () => store.getSyncedPayments());
     expect(rows).toHaveLength(3);
 
     const shared = rows.filter(
@@ -315,7 +324,7 @@ describe("two valid rows with the same transaction id", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const [paid, fee] = await withDbEnv("sandbox", () =>
+    const [paid, fee] = await withDbEnv(SANDBOX_ENV, () =>
       Promise.all([
         store.getPaymentById(PAID.id),
         store.getPaymentById(FEE.id),
@@ -337,7 +346,7 @@ describe("two valid rows with the same transaction id", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const [ambiguous, count, unique] = await withDbEnv("sandbox", () =>
+    const [ambiguous, count, unique] = await withDbEnv(SANDBOX_ENV, () =>
       Promise.all([
         // Two rows answer to this id, so no single row is "the" match —
         // returning one arbitrarily would show the wrong record.
@@ -357,7 +366,7 @@ describe("two valid rows with the same transaction id", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const [page, total] = await withDbEnv("sandbox", () =>
+    const [page, total] = await withDbEnv(SANDBOX_ENV, () =>
       Promise.all([
         store.getPaymentsPage(50, 0, { q: PAID.transactionId }),
         store.countPayments({ q: PAID.transactionId }),
@@ -371,7 +380,7 @@ describe("two valid rows with the same transaction id", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const records = await withDbEnv("sandbox", () =>
+    const records = await withDbEnv(SANDBOX_ENV, () =>
       store.getCustomerRecords("shared.id@example.com"),
     );
     expect(records.payments).toHaveLength(2);
@@ -396,7 +405,7 @@ describe("two valid rows with the same transaction id", () => {
         createdAt: "2026-08-09T12:00:00Z",
       })),
     );
-    const seen = await withDbEnv("sandbox", async () => {
+    const seen = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments(sameInstant);
       const first = await store.getPaymentsPage(2, 0);
       const second = await store.getPaymentsPage(2, 2);
@@ -406,7 +415,7 @@ describe("two valid rows with the same transaction id", () => {
     expect(new Set(seen).size).toBe(3);
 
     // Restore the dataset the other cases share.
-    await withDbEnv("sandbox", () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
   });
 });
 
@@ -415,10 +424,12 @@ describe("repeated syncs", () => {
     const store = await storePromise;
     const { withDbEnv } = await dbPromise;
 
-    const before = await withDbEnv("sandbox", () => store.getSyncedPayments());
-    await withDbEnv("sandbox", () => store.replacePayments(DATASET));
-    await withDbEnv("sandbox", () => store.replacePayments(DATASET));
-    const after = await withDbEnv("sandbox", () => store.getSyncedPayments());
+    const before = await withDbEnv(SANDBOX_ENV, () =>
+      store.getSyncedPayments(),
+    );
+    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
+    const after = await withDbEnv(SANDBOX_ENV, () => store.getSyncedPayments());
 
     expect(after).toHaveLength(3);
     expect(after).toEqual(before);
@@ -431,7 +442,7 @@ describe("repeated syncs", () => {
     // withRowKeys() is what a real sync goes through; an exact repeat from a
     // paging overlap is reconciled away before storage sees it.
     const withOverlap = withRowKeys([...DATASET, PAID, FEE]);
-    const rows = await withDbEnv("sandbox", async () => {
+    const rows = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments(withOverlap);
       return store.getSyncedPayments();
     });
@@ -443,14 +454,14 @@ describe("repeated syncs", () => {
     const { withDbEnv } = await dbPromise;
 
     const settled: PaymentTransaction = { ...OTHER, status: "REFUNDED" };
-    const rows = await withDbEnv("sandbox", async () => {
+    const rows = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments([PAID, FEE, settled]);
       return store.getSyncedPayments();
     });
     expect(rows).toHaveLength(3);
     expect(rows.find((r) => r.id === OTHER.id)?.status).toBe("REFUNDED");
 
-    await withDbEnv("sandbox", () => store.replacePayments(DATASET));
+    await withDbEnv(SANDBOX_ENV, () => store.replacePayments(DATASET));
   });
 });
 

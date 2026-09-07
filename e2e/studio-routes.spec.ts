@@ -123,7 +123,7 @@ test.describe("/api/studio/search", () => {
 });
 
 test.describe("/api/studio/sync-status", () => {
-  test("reports offline mode, the window, and no credentials", async ({
+  test("reports offline mode, the window, and no stored sandbox", async ({
     request,
   }) => {
     const res = await request.get("/api/studio/sync-status");
@@ -133,15 +133,24 @@ test.describe("/api/studio/sync-status", () => {
       globalStatus: string;
       syncDays: number;
       mode: string;
-      hasCredentials: boolean;
-      clientIdFingerprint: string | null;
+      hasProfiles: boolean;
     };
 
     expect(status.mode).toBe("offline");
-    expect(status.hasCredentials).toBe(false);
-    // No credentials means no fingerprint to compare — a placeholder string
-    // here would let the setup wizard claim a match that never happened.
-    expect(status.clientIdFingerprint).toBeNull();
+    // This server stores no credential profile, so there is nothing to sync
+    // real data with and the chip must not offer it.
+    expect(status.hasProfiles).toBe(false);
+    // The client-id fingerprint the status used to carry is gone with the
+    // probe it fed. Nothing derived from a credential may travel to the
+    // browser in its place.
+    expect(JSON.stringify(status)).not.toContain("Fingerprint");
+    expect(Object.keys(status).sort()).toEqual([
+      "globalStatus",
+      "hasProfiles",
+      "meta",
+      "mode",
+      "syncDays",
+    ]);
     expect(status.syncDays).toBeGreaterThanOrEqual(1);
     expect(status.syncDays).toBeLessThanOrEqual(31);
     expect(["never", "stale", "recent"]).toContain(status.globalStatus);
@@ -151,6 +160,20 @@ test.describe("/api/studio/sync-status", () => {
       "webhook_endpoints",
       "webhook_events",
     ]);
+  });
+
+  test("serves the dashboard rather than the wizard when STUDIO_OFFLINE pins it", async ({
+    page,
+  }) => {
+    // The first-run gate wants zero profiles AND no data source chosen AND no
+    // offline pin. This server has the first two and STUDIO_OFFLINE=1, which
+    // is Studio's way of saying the choice was made in the environment — so
+    // the wizard must not fire.
+    await page.goto("/dashboard");
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox" }),
+    ).toHaveCount(0);
   });
 });
 

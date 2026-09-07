@@ -1,26 +1,54 @@
 /**
- * Credential shape checks and probe reconciliation for the setup wizard.
+ * Credential shape checks for the add-profile form.
  *
- * Pure and client-safe (no "server-only" import): the wizard imports the shape
- * checks and `reconcileProbe`, and /api/studio/sync-status imports
- * `clientIdFingerprint` to describe the client id the server itself booted
- * with. Keeping both halves of the comparison in one module is the point — the
- * two sides have to agree on the fingerprint format, or the wizard would
- * report a mismatch for every correct paste.
+ * Pure and client-safe — no `import "server-only"`, and nothing here reads
+ * `process.env` or touches state. That matters: the add-profile form is a
+ * Client Component used by the first-run wizard, the header "+" and Settings,
+ * and it cannot import `lib/credential-profiles.ts` (server-only, and it
+ * imports the state store, which fences too). So this module is where the
+ * constants and hints BOTH sides need live, and there is exactly one copy of
+ * each.
+ *
+ * These are shape hints, not a verdict. PayPal decides whether a pair is
+ * usable, and `saveCredentialProfile` asks it — a real sandbox token exchange
+ * before anything is persisted. The checks below only catch "I pasted the
+ * wrong thing" before a network round trip is spent on it.
  *
  * Every value is trimmed before it is judged: credentials arrive by paste, and
  * a paste often carries a trailing newline. Trimming is what the developer
- * meant, so the trimmed value is the credential everywhere — the shape check,
- * the comparison, and the .env snippet the wizard hands back.
+ * meant, so the trimmed value is the credential everywhere — the shape check
+ * here and the pair the token exchange is run with.
  */
 
 /**
- * Shortest value the wizard accepts. A sandbox Client ID and Client Secret are
+ * Shortest value the form accepts. A sandbox Client ID and Client Secret are
  * both around 80 characters today, but PayPal has changed those lengths
  * before, so the gate sits well below it: this catches "I pasted the wrong
  * thing" (a name, a single character, half a copy), not a format that drifted.
  */
 export const MIN_CREDENTIAL_LENGTH = 20;
+
+/**
+ * Longest label a profile may carry — a name for a sandbox app, not prose.
+ * Lives in this client-safe leaf rather than beside the profile store because
+ * the add-profile form is a Client Component and cannot import past that
+ * module's "server-only" fence; one constant, both sides.
+ */
+export const MAX_PROFILE_LABEL = 40;
+
+/**
+ * Where a developer is told to go to add a sandbox. ONE definition, composed
+ * into every sentence that names the place — server messages
+ * (lib/credential-profiles.ts's NO_SANDBOX_CREDENTIALS_MESSAGE, the 401
+ * rewrite in lib/paypal-api.ts) and the Client Components that nudge, alike.
+ *
+ * It is a constant because the place MOVES: Phase 4 adds the header "+" and
+ * flips exactly this line. Fourteen strings said "+ in the header" while that
+ * control did not ship yet, which sent a developer with no profile looking
+ * for a button that was not there — and fourteen copies is how that outlives
+ * the Phase it belonged to.
+ */
+export const ADD_SANDBOX_HINT = "in Settings";
 
 export type CredentialField = "clientId" | "clientSecret";
 
@@ -33,7 +61,7 @@ const FIELD_LABEL: Record<CredentialField, string> = {
  * The inline hint for a field that cannot be holding a PayPal credential, or
  * null when the value is plausible.
  *
- * An empty field gets no hint: the wizard should not scold a field before it
+ * An empty field gets no hint: the form should not scold a field before it
  * has been typed into. `credentialLooksPlausible` still refuses to let it past.
  */
 export function credentialShapeHint(
@@ -55,43 +83,4 @@ export function credentialShapeHint(
 export function credentialLooksPlausible(value: string): boolean {
   const credential = value.trim();
   return credential.length >= MIN_CREDENTIAL_LENGTH && !/\s/.test(credential);
-}
-
-/**
- * A comparable summary of a client id: its length plus the same first-six /
- * last-four window `getMaskedClientId` already shows in Settings. Enough to
- * tell "the server has what you typed" from "the server has something else"
- * — including a truncated paste, which the length catches — while the
- * response still carries no usable credential. Null when there is no id.
- */
-export function clientIdFingerprint(id: string): string | null {
-  const credential = id.trim();
-  if (credential.length === 0) return null;
-  return `${credential.length}:${credential.slice(0, 6)}:${credential.slice(-4)}`;
-}
-
-/** What the setup wizard's credential probe should report. */
-export type ProbeVerdict = "detected" | "missing" | "mismatch";
-
-/**
- * Reconcile the server's answer with what the wizard has in its own fields.
- *
- * "mismatch" is the case the probe used to render as a green "you're ready to
- * go": the server does have credentials, just not these ones — the developer
- * edited a different .env, pasted into the wrong project, or restarted before
- * saving. Reporting success there is worse than reporting nothing.
- *
- * Only the client id is compared, and only as a fingerprint. The secret the
- * wizard holds is never sent anywhere and never leaves the browser.
- */
-export function reconcileProbe(
-  server: { hasCredentials: boolean; clientIdFingerprint: string | null },
-  typedClientId: string,
-): ProbeVerdict {
-  if (!server.hasCredentials) return "missing";
-  const typed = clientIdFingerprint(typedClientId);
-  // Nothing typed — or a server that reports credentials without an id, which
-  // `hasCredentials` shouldn't allow — leaves nothing to contradict.
-  if (!typed || !server.clientIdFingerprint) return "detected";
-  return typed === server.clientIdFingerprint ? "detected" : "mismatch";
 }

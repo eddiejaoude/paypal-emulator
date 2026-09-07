@@ -20,13 +20,23 @@
  * state — so a stale process death or a slow respawn can never clobber a
  * newer session.
  *
+ * A PROFILE change is the other thing that moves the registration, and it has
+ * one entry point: `withTunnelWebhookHandover`. The endpoint lives inside one
+ * PayPal app, so the delete has to go out under the credentials that created
+ * it — which is why the two halves are private and the wrapper is not.
+ *
  * No Cloudflare account needed — Quick Tunnels are ephemeral and free.
  */
 
 import { Tunnel, bin } from "cloudflared";
 import { existsSync } from "node:fs";
 import type { TunnelState } from "@/types";
-import { registerTunnelWebhook } from "@/lib/tunnel-webhook";
+import {
+  registerTunnelWebhook,
+  unregisterTunnelWebhook,
+  type RegisteredTunnelWebhook,
+} from "@/lib/tunnel-webhook";
+import { activeProfileIdSync } from "@/lib/state-store";
 import { DEFAULT_PORT } from "@/lib/env";
 
 /** Backoff schedule: 1s, 2s, 4s, 8s, 16s, then 30s — ~2 minutes total. */
@@ -44,6 +54,17 @@ const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;
 interface TunnelGlobal {
   instance: Tunnel | null;
   state: TunnelState;
+  /**
+   * The profile whose PayPal app holds `state.webhookId`, so a delivery can
+   * be filed against the account it belongs to rather than whichever profile
+   * is active when it arrives (app/api/webhooks/paypal/route.ts).
+   *
+   * Only ever read through `getRegisteredTunnelWebhook`, which requires
+   * `state.webhookId` — the two are written together by
+   * `setTunnelWebhookId`, so a value left here by a previous registration is
+   * unreachable once the state has been reset.
+   */
+  webhookProfileId: string | null;
   /** Bumped on every user start/stop; stale async continuations bail out. */
   generation: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
@@ -70,6 +91,7 @@ function getGlobal(): TunnelGlobal {
     globalThis.__studioTunnel = {
       instance: null,
       state: emptyState(),
+      webhookProfileId: null,
       generation: 0,
       reconnectTimer: null,
     };
@@ -78,8 +100,9 @@ function getGlobal(): TunnelGlobal {
 }
 
 /**
- * The webhook endpoint id the receive route verifies tunnel deliveries
- * against — normally the one Studio registered when the tunnel came up.
+ * The webhook endpoint the receive route verifies tunnel deliveries
+ * against — normally the one Studio registered when the tunnel came up —
+ * together with the profile it was registered under.
  *
  * STUDIO_TUNNEL_WEBHOOK_ID seeds it for tests, which otherwise cannot reach
  * the registered-tunnel path at all (registration needs a real tunnel and a
@@ -87,11 +110,13 @@ function getGlobal(): TunnelGlobal {
  * and it only ever names an endpoint id — signatures are still checked
  * against whatever the PayPal API base answers.
  */
-export function getRegisteredWebhookId(): string | null {
-  const registered = getGlobal().state.webhookId;
-  if (registered) return registered;
+export function getRegisteredTunnelWebhook(): RegisteredTunnelWebhook | null {
+  const g = getGlobal();
+  if (g.state.webhookId) {
+    return { id: g.state.webhookId, profileId: g.webhookProfileId };
+  }
   const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID?.trim();
-  return seeded ? seeded : null;
+  return seeded ? { id: seeded, profileId: null } : null;
 }
 
 /** Returns a snapshot of the current tunnel state. */
@@ -99,10 +124,168 @@ export function getTunnelState(): TunnelState {
   return { ...getGlobal().state };
 }
 
-/** Stores the PayPal webhook ID so it can be deleted on stop. */
-export function setTunnelWebhookId(webhookId: string): void {
-  getGlobal().state.webhookId = webhookId;
-  getGlobal().state.webhookError = null;
+/**
+ * Store the PayPal webhook ID so it can be deleted on stop, with the profile
+ * whose app it was registered under so deliveries can be routed to that
+ * profile's database file.
+ */
+export function setTunnelWebhookId(
+  webhookId: string,
+  profileId: string | null,
+): void {
+  const g = getGlobal();
+  g.state.webhookId = webhookId;
+  g.state.webhookError = null;
+  g.webhookProfileId = profileId;
+}
+
+/**
+ * A change to WHICH profile Studio authenticates as: activating one, or
+ * removing one. Both can leave the tunnel's PayPal registration behind, and
+ * the two need different questions asked of the current owner — see
+ * `withTunnelWebhookHandover`.
+ */
+export type ProfileActivation = { activating: string } | { removing: string };
+
+/**
+ * Run a profile change with the tunnel's PayPal registration moved to match
+ * it: released while the OLD profile can still authorise the delete,
+ * re-registered under the new one once it is active.
+ *
+ * The order is the whole point. A webhook endpoint lives inside ONE PayPal
+ * app and only that app's token can delete it, so the teardown has to run
+ * while the old profile is still the one Studio authenticates as. A
+ * registration left behind belongs to the old app, which keeps delivering to
+ * it — and those deliveries are filed against the profile that owns the
+ * endpoint (app/api/webhooks/paypal), so the developer would sit in front of
+ * a switched Studio watching events land in the file they just switched away
+ * from. Worse, verification would then check the OWNER's `webhook_id` with
+ * the ACTIVE profile's token, which PayPal can only refuse, so every one of
+ * those deliveries is recorded unverified and never forwarded.
+ *
+ * This wrapper exists because the pair was open-coded at the call sites, and
+ * one of the three forgot it: `saveCredentialProfile` activates the app it
+ * just stored, and it moved the token cache but not the registration. Every
+ * activation path goes through here, so a fourth one cannot make the same
+ * mistake by omission.
+ *
+ * Doing NOTHING is a real answer. The pair costs a delete, a create and a
+ * ~1-2s window in which PayPal delivers to an endpoint Studio has already
+ * forgotten, so it runs only when the registration is actually affected:
+ * activating a profile that already owns it changes nothing, and deleting a
+ * profile that neither owns it nor is active changes nothing either. With no
+ * registration at all the claim still runs — that is the retry for a
+ * registration that failed earlier.
+ */
+export async function withTunnelWebhookHandover<T>(
+  change: ProfileActivation,
+  apply: () => Promise<T>,
+): Promise<T> {
+  const released = handoverNeeded(change)
+    ? await releaseTunnelWebhook()
+    : { url: null, released: false };
+  try {
+    return await apply();
+  } finally {
+    // Claimed in a finally, so a refused switch or a failing data delete puts
+    // the registration back instead of leaving the tunnel registered nowhere:
+    // the profile would be gone, the endpoint deleted, and nothing left to
+    // re-register it until the developer restarted the tunnel by hand.
+    //
+    // Not claimed when the delete FAILED, though. That endpoint is still live
+    // in the other app and still delivering here, so Studio keeps its id and
+    // its routing (releaseTunnelWebhook) and those deliveries stay
+    // verifiable and correctly filed. Registering a second endpoint for the
+    // same URL on top of it would add a leak against the new app's
+    // ten-webhook cap and make the deliveries of one of the two unverifiable
+    // whichever id Studio kept — there is one slot, not two.
+    if (released.url && released.released) {
+      await claimTunnelWebhook(released.url);
+    }
+  }
+}
+
+/**
+ * Whether `change` leaves the current registration in the wrong app.
+ *
+ * Every caller has already established that the change is REAL: an
+ * `activating` id that names no stored profile never reaches
+ * `withTunnelWebhookHandover` at all, because `switchCredentialProfile`
+ * refuses it before the activation machinery runs (app/actions/credentials).
+ * A `removing` id that names nothing is neither the owner nor the active
+ * profile, so both of the tests below already answer no.
+ */
+function handoverNeeded(change: ProfileActivation): boolean {
+  const g = getGlobal();
+  // Nothing registered: the claim is a retry, not a handover, so let it run.
+  if (!g.state.webhookId) return true;
+  const owner = g.webhookProfileId;
+  if ("activating" in change) return owner !== change.activating;
+  return owner === change.removing || change.removing === activeProfileIdSync();
+}
+
+/**
+ * Delete the tunnel's PayPal registration and report whether it went, plus
+ * the live tunnel URL so the caller knows there is a tunnel to re-register at
+ * all (null when none is up). The first half of
+ * `withTunnelWebhookHandover`, which is the only thing that should call it.
+ *
+ * A FAILED delete keeps the id and its profile routing, and says so in
+ * `webhookError`. The endpoint is still live at PayPal whatever this function
+ * managed to do, so forgetting it made Studio blind twice over: its
+ * deliveries were verified against whatever replaced it and filed against
+ * whatever was active, and the record that it is Studio's to remove was gone
+ * from tunnel state. The owned-list entry survives too
+ * (`unregisterTunnelWebhook` only drops it once PayPal confirms), and
+ * `registerTunnelWebhook` ADOPTS an owned endpoint that still points at the
+ * current tunnel URL rather than trying to create a second one for it — which
+ * PayPal refuses as a duplicate. That is what makes the retry real rather
+ * than a comment: switching back to the app that holds it re-adopts it, and a
+ * later start sweeps it.
+ */
+async function releaseTunnelWebhook(): Promise<{
+  url: string | null;
+  released: boolean;
+}> {
+  const g = getGlobal();
+  const { webhookId, url, active } = g.state;
+  let released = true;
+  if (webhookId) {
+    try {
+      await unregisterTunnelWebhook(webhookId);
+      g.state.webhookId = null;
+      g.webhookProfileId = null;
+    } catch (err) {
+      released = false;
+      setTunnelWebhookError(
+        `PayPal webhook ${webhookId} could not be removed from the ` +
+          `previous sandbox app: ${
+            err instanceof Error ? err.message : String(err)
+          }. It is still live, so Studio keeps routing its deliveries to that ` +
+          "profile and did not register a second endpoint for this tunnel.",
+      );
+    }
+  }
+  return { url: active ? url : null, released };
+}
+
+/**
+ * Register the live tunnel URL under whatever profile is active NOW, and
+ * report the failure in the UI rather than leaving the developer waiting for
+ * events that can no longer arrive. Second half of the handover above, and
+ * called only from it.
+ */
+async function claimTunnelWebhook(url: string): Promise<void> {
+  try {
+    const registered = await registerTunnelWebhook(url);
+    if (registered) setTunnelWebhookId(registered.id, registered.profileId);
+  } catch (err) {
+    setTunnelWebhookError(
+      err instanceof Error
+        ? `PayPal webhook registration failed: ${err.message}`
+        : "PayPal webhook registration failed",
+    );
+  }
 }
 
 /**
@@ -255,9 +438,9 @@ async function attemptReconnect(
   // own stale endpoint). Registration failure doesn't kill the tunnel; it
   // surfaces through webhookError exactly like on a manual start.
   try {
-    const webhookId = await registerTunnelWebhook(url);
+    const registered = await registerTunnelWebhook(url);
     if (generation !== g.generation) return;
-    if (webhookId) setTunnelWebhookId(webhookId);
+    if (registered) setTunnelWebhookId(registered.id, registered.profileId);
   } catch (err) {
     if (generation !== g.generation) return;
     setTunnelWebhookError(

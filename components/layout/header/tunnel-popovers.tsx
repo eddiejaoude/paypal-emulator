@@ -8,6 +8,7 @@
 
 import { Button } from "@/components/ui/button";
 import { IconX } from "@/components/ui/icons";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 const WEBHOOK_PATH = "/api/webhooks/paypal";
 
@@ -77,7 +78,8 @@ export function TunnelDetails({
             </p>
           ) : (
             <p className="mt-0.5 text-xs text-zinc-400">
-              Not registered — add PayPal credentials to auto-register on start.
+              Not registered. Add a sandbox {ADD_SANDBOX_HINT} to auto-register
+              on start.
             </p>
           )}
         </div>

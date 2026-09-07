@@ -1,7 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { withDbEnv } from "@/lib/db";
 import { type DeliveryOrigin } from "@/lib/webhook-policy";
-import { getRegisteredWebhookId } from "@/lib/tunnel";
+import { getRegisteredTunnelWebhook } from "@/lib/tunnel";
+import { activeProfileIdSync } from "@/lib/state-store";
 import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
 import { jsonError } from "@/lib/api-error";
 import {
@@ -42,28 +43,38 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (crossOrigin) return crossOrigin;
 
   const isTunnelOrigin = !isLocalHostHeader(req.headers.get("host") ?? "");
-  const tunnelWebhookId = getRegisteredWebhookId();
+  const registered = getRegisteredTunnelWebhook();
 
   // Tunnel traffic with no registered webhook can only be forged or stray —
   // reject it before reading anything. Empty 404, matching the host gate.
-  if (isTunnelOrigin && !tunnelWebhookId) {
+  if (isTunnelOrigin && !registered) {
     return new NextResponse(null, { status: 404 });
   }
 
   const origin: DeliveryOrigin = isTunnelOrigin ? "tunnel" : "local";
 
-  // A tunnel delivery is a REAL PayPal webhook — it must be written to the
-  // sandbox database file, not whatever mode is on screen. A subscriber event
-  // arriving through the tunnel while the UI sits in offline mode belongs in
-  // sandbox.db; misfiling it into offline.db would silently lose data PayPal
-  // can never hand back. Local-origin deliveries (the emulator and Sandbox
-  // simulator) follow the current mode via the default resolution.
-  if (isTunnelOrigin) {
-    return withDbEnv("sandbox", () =>
-      handleDelivery(req, tunnelWebhookId, origin),
-    );
+  // A tunnel delivery is a REAL PayPal webhook, and the endpoint it arrived
+  // through lives inside ONE PayPal app — so it is written to THAT profile's
+  // database file, not to whatever the UI is pointed at. Routing to the
+  // active profile instead is the bug this exists to prevent: switch profiles
+  // with a tunnel up and every later delivery would land in the wrong
+  // account's file, mixing in subscribers PayPal can never hand back and can
+  // never separate again.
+  //
+  // A seeded id (STUDIO_TUNNEL_WEBHOOK_ID) has no recorded owner, so it falls
+  // back to the active profile — never to offline, which would misfile a real
+  // delivery into the emulator's file. Local-origin deliveries (the emulator
+  // and Sandbox simulator) follow the current mode via the default
+  // resolution.
+  if (isTunnelOrigin && registered) {
+    const owner = registered.profileId ?? activeProfileIdSync();
+    if (owner) {
+      return withDbEnv({ sandbox: owner }, () =>
+        handleDelivery(req, registered.id, origin),
+      );
+    }
   }
-  return handleDelivery(req, tunnelWebhookId, origin);
+  return handleDelivery(req, registered?.id ?? null, origin);
 }
 
 /**

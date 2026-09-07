@@ -209,10 +209,13 @@ describe("the bundle built from planted sources", () => {
   });
 
   it("still says enough to debug with", () => {
-    expect(bundle.schemaVersion).toBe(1);
+    expect(bundle.schemaVersion).toBe(2);
     expect(bundle.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(bundle.studio.mode).toBe("offline");
-    expect(bundle.studio.environment).toBe("offline");
+    // Schema 2: the declared PAYPAL_ENVIRONMENT gave way to the two facts
+    // that actually decide the mode now.
+    expect(bundle.studio.offlinePinned).toBe(true);
+    expect(bundle.studio.profileCount).toBe(0);
     expect(bundle.studio.nodeVersion).toBe(process.version);
 
     expect(bundle.apiRequests).toHaveLength(1);
@@ -268,7 +271,7 @@ describe("the get_diagnostics MCP tool", () => {
     expect(tool).toBeDefined();
 
     const result = (await tool!.handler({})) as DiagnosticBundle;
-    expect(result.schemaVersion).toBe(1);
+    expect(result.schemaVersion).toBe(2);
     expect(result.config.PAYPAL_CLIENT_SECRET).toBe(false);
     expect(result.emulator.webhook_events).toBe(1);
 
@@ -289,7 +292,8 @@ function emptySources(): DiagnosticSources {
     generatedAt: "2026-08-01T00:00:00.000Z",
     version: "0.1.0",
     mode: "offline",
-    environment: "offline",
+    offlinePinned: false,
+    profileCount: 0,
     nodeVersion: "v22.0.0",
     platform: "darwin-arm64",
     env: {},

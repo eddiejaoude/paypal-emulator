@@ -12,31 +12,41 @@ import { MOCK, authed } from "./support/api";
 const SAMPLE_ORDER = SAMPLE_ORDERS.chenCaptured;
 
 /**
- * The Settings page: how it frames missing credentials, the reset confirm,
- * the copy buttons, the redacted diagnostic bundle, and the credentials card
- * (#49) — token inspector, credential test, profiles.
+ * The Settings page on the OFFLINE server: how it frames having no sandbox
+ * stored, the reset confirm, the copy buttons, the redacted diagnostic
+ * bundle, and the credentials card's read-only halves (#49) — the token
+ * inspector and the credential test.
+ *
+ * Adding, switching and deleting a profile is NOT here: saving one runs a
+ * real sandbox token exchange, and this server has no PayPal to answer it.
+ * e2e/credential-profiles.spec.ts drives that against the sandbox project's
+ * fake.
  *
  * @action getDiagnosticBundle
  * @action testCredentials
- * @action saveCredentialProfile
- * @action switchCredentialProfile
- * @action removeCredentialProfile
  */
 test.describe("Settings & subscriptions pages", () => {
-  test("settings frames missing credentials as offline mode, not an error", async ({
+  test("settings frames having no sandbox as offline mode, not an error", async ({
     page,
   }) => {
     await page.goto("/dashboard/settings");
+    // A fully supported state, so it gets the violet offline framing rather
+    // than a warning that contradicts the offline banner one screen up.
     await expect(
-      page.getByText("Offline mode — no credentials needed"),
+      page.getByText("Offline mode, no sandbox needed"),
     ).toBeVisible();
-    // Neutral chips, not red "Missing" warnings, for the supported state
-    await expect(page.getByText("Not set").first()).toBeVisible();
     await expect(page.getByText("Missing", { exact: true })).not.toBeVisible();
+    // The status bar says which sandbox is active. There is none.
+    await expect(page.getByText("Offline emulator")).toBeVisible();
+    await expect(page.getByText("No sandbox", { exact: true })).toBeVisible();
     // Mode card names the mode this server is pinned to
     await expect(
       page.getByText("offline", { exact: true }).first(),
     ).toBeVisible();
+    // The profiles card offers the one fix, and says what happens meanwhile.
+    await expect(page.getByTestId("credential-profiles")).toContainText(
+      "No sandbox stored",
+    );
   });
 
   test("the credential test exchanges a token and the inspector shows it", async ({
@@ -54,8 +64,12 @@ test.describe("Settings & subscriptions pages", () => {
       .getByRole("button", { name: "Test credentials" })
       .click();
 
+    // "offline emulator" is the profile name the test reports when there is
+    // no stored sandbox: offline, the emulator's own pair is what the
+    // dashboard authenticates with, so testing anything else would test a
+    // credential Studio does not use.
     await expect(
-      page.getByText(/\.env\.local works against offline/),
+      page.getByText(/offline emulator works against offline/),
     ).toBeVisible({ timeout: 30_000 });
 
     // The exchange is recorded like any other request, which is what puts it
@@ -66,86 +80,41 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(inspector).not.toContainText("access_token");
   });
 
-  test("a credential profile can be added, activated and removed", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/settings");
-    const profiles = page.getByTestId("credential-profiles");
-
-    // .env.local is the default profile, and it is active until told
-    // otherwise. Addressed by its row rather than by the words ".env.local",
-    // which the card's prose above the list uses too.
-    const envRow = profiles.locator('[data-profile-id="env"]');
-    await expect(envRow).toContainText(".env.local");
-    await expect(envRow.getByText("active")).toBeVisible();
-
-    await profiles.getByRole("button", { name: "Add profile" }).click();
-    await profiles.getByLabel("Profile name").fill("E2E sandbox app");
-    await profiles
-      .getByLabel("Profile client ID")
-      .fill("e2e-profile-client-id-4242");
-    await profiles.getByLabel("Profile secret").fill("e2e-profile-secret");
-    await profiles.getByRole("button", { name: "Save profile" }).click();
-
-    // Stored in the data dir, masked on screen, and never echoed back.
-    const added = profiles
-      .locator("[data-profile-id]")
-      .filter({ hasText: "E2E sandbox app" });
-    await expect(added).toHaveCount(1, { timeout: 15_000 });
-    await expect(added.getByText("e2e-pr••••••••4242")).toBeVisible();
-    await expect(profiles).not.toContainText("e2e-profile-secret");
-
-    await profiles
-      .getByRole("button", { name: "Use credential profile E2E sandbox app" })
-      .click();
-    await expect(
-      profiles.getByRole("button", {
-        name: "Use credential profile .env.local",
-      }),
-    ).toBeVisible({ timeout: 15_000 });
-
-    await profiles
-      .getByRole("button", {
-        name: "Delete credential profile E2E sandbox app",
-      })
-      .click();
-    await expect(added).toHaveCount(0, { timeout: 15_000 });
-    // Deleting the ACTIVE profile falls back to .env.local rather than
-    // leaving Studio pointed at a profile that no longer exists.
-    await expect(
-      profiles.getByRole("button", {
-        name: "Use credential profile .env.local",
-      }),
-    ).toHaveCount(0);
-  });
-
-  // The suite's Studio runs with PAYPAL_ENVIRONMENT=offline, and this row is
-  // the one surface that must print that literal rather than the resolved
-  // mode: the note beside it carries the resolved behaviour, and the snapshot
-  // below it is meant to be pasted straight back into .env.local.
-  test("settings reports the process's PAYPAL_ENVIRONMENT verbatim", async ({
+  test("the environment card lists only what Studio still reads from it", async ({
     page,
   }) => {
     await page.goto("/dashboard/settings");
 
-    const envRow = page.locator('[data-credential="PAYPAL_ENVIRONMENT"]');
-    await expect(envRow.getByText("offline", { exact: true })).toBeVisible();
-    await expect(envRow.getByText("sandbox", { exact: true })).toHaveCount(0);
-    // The resolved behaviour belongs in the note, not in the value
-    await expect(envRow).toContainText("the built-in emulator at");
-
-    // The shareable snapshot must be paste-accurate, not the routed value.
-    // Scoped to the snapshot block: the sidebar's lock tooltip names the
-    // variable too.
-    const snapshot = page
-      .locator("pre")
-      .filter({ hasText: "PAYPAL_ENVIRONMENT=" });
-    await expect(snapshot).toContainText("PAYPAL_ENVIRONMENT=offline");
-    await expect(snapshot).not.toContainText("PAYPAL_ENVIRONMENT=sandbox");
-
+    // Credentials left the environment in Phase 2. The card says so, and the
+    // rows that used to print PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and
+    // PAYPAL_ENVIRONMENT are gone with them — a page still echoing those
+    // would send a developer to edit a file nothing reads.
     await expect(
-      page.getByText(/Read from the current process environment/),
+      page.getByText(/Credentials are not on this list any more/),
     ).toBeVisible();
+    await expect(
+      page.locator('[data-credential="PAYPAL_CLIENT_ID"]'),
+    ).toHaveCount(0);
+    await expect(
+      page.locator('[data-credential="PAYPAL_CLIENT_SECRET"]'),
+    ).toHaveCount(0);
+    await expect(
+      page.locator('[data-credential="PAYPAL_ENVIRONMENT"]'),
+    ).toHaveCount(0);
+
+    // The one variable that is still a setting.
+    await expect(
+      page.locator('[data-credential="STUDIO_FORWARD_URL"]'),
+    ).toBeVisible();
+
+    // And no paste-me-back-into-.env.local snapshot of any of it: the
+    // snippet on this page is the cURL that proves a pair by hand.
+    await expect(
+      page.locator("pre").filter({ hasText: "PAYPAL_CLIENT_ID=" }),
+    ).toHaveCount(0);
+    await expect(
+      page.locator("pre").filter({ hasText: "PAYPAL_ENVIRONMENT=" }),
+    ).toHaveCount(0);
   });
 
   test("subscriptions page lists seeded plans and subscribers", async ({
@@ -222,7 +191,12 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(preview).toBeVisible();
 
     const json = (await preview.textContent()) ?? "";
-    expect(json).toContain('"schemaVersion": 1');
+    // Revision 2 (lib/diagnostics.ts): `studio.environment` — the literal
+    // PAYPAL_ENVIRONMENT — gave way to `offlinePinned` + `profileCount` when
+    // credentials became stored profiles, so a bundle still declaring 1 would
+    // be describing fields it no longer carries.
+    expect(json).toContain('"schemaVersion": 2');
+    expect(json).toContain('"profileCount"');
     expect(json).toContain('"config"');
     expect(json).toContain('"webhookDeliveries"');
 
@@ -283,7 +257,7 @@ test.describe("Settings & subscriptions pages", () => {
     const path = await download.path();
     const saved = readFileSync(path, "utf8");
     expect(saved.trim()).toBe(shown.trim());
-    expect(JSON.parse(saved).schemaVersion).toBe(1);
+    expect(JSON.parse(saved).schemaVersion).toBe(2);
   });
 });
 

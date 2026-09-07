@@ -10,6 +10,7 @@ import {
 } from "@/lib/command-actions";
 import { navItems, navItemForShortcut } from "@/components/layout/nav-items";
 import { GLOBAL_SHORTCUTS, ROW_SHORTCUTS } from "@/lib/use-key-sequence";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { gitSandboxEnv } from "../support/git-sandbox";
 
 /**
@@ -653,5 +654,58 @@ describe("the docs index", () => {
       unreachable,
       `${unreachable.join(", ")}: reachable only from the docs nav`,
     ).toEqual([]);
+  });
+});
+
+/**
+ * Sentences the docs quote back to the reader, verbatim, in a code span.
+ *
+ * `ADD_SANDBOX_HINT` is one definition precisely because the place it names
+ * MOVES: Phase 4 adds the header "+" and flips it, and fourteen copies of
+ * "+ in the header" outliving the phase they belonged to is what made it a
+ * constant. Every module composes it now — and then a doc quotes the
+ * finished sentence as a literal, because an MDX code span cannot
+ * interpolate an import.
+ *
+ * That literal is the one copy nothing tells you about. The tests that quote
+ * the same sentence fail the moment the constant changes; the doc just goes
+ * quietly wrong, and a reader matching Studio's error message against the
+ * troubleshooting list finds neither. So the copy is checked here instead of
+ * composed away: a doc may quote the sentence, but only the sentence the
+ * code actually produces.
+ */
+const QUOTED_MESSAGES = [
+  `No sandbox credentials: add a sandbox ${ADD_SANDBOX_HINT}.`,
+];
+
+describe("messages the docs quote in a code span", () => {
+  it("quotes the sentence the code produces, not a copy that has drifted", () => {
+    const drifted: string[] = [];
+    /** Every message a doc really did quote: a guard nothing matches guards nothing. */
+    const quoted: string[] = [];
+
+    for (const file of DOC_FILES) {
+      for (const { line, text } of codeSpans(read(file))) {
+        for (const message of QUOTED_MESSAGES) {
+          // Keyed on the half before the colon — the part that names the
+          // failure rather than the fix — so a span quoting this message with
+          // the WRONG place is caught instead of skipped as unrelated.
+          const stem = message.slice(0, message.indexOf(":") + 1);
+          if (!text.startsWith(stem)) continue;
+          if (text === message) {
+            quoted.push(message);
+            continue;
+          }
+          drifted.push(
+            `${file}:${line}: quotes "${text}", code says "${message}"`,
+          );
+        }
+      }
+    }
+
+    expect(drifted, drifted.join("\n")).toEqual([]);
+    for (const message of QUOTED_MESSAGES) {
+      expect(quoted, `no doc quotes "${message}" any more`).toContain(message);
+    }
   });
 });

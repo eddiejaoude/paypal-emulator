@@ -145,9 +145,3 @@ export const sandboxAppEnv = `# .env (your app) — switch from the emulator to 
 PAYPAL_API_BASE=https://api-m.sandbox.paypal.com
 PAYPAL_CLIENT_ID=<your sandbox client id>
 PAYPAL_CLIENT_SECRET=<your sandbox secret>`;
-
-export const sandboxStudioEnv = `# .env.local (Studio) — add the same credentials so this dashboard
-# shows your real sandbox data instead of the offline sample set.
-PAYPAL_CLIENT_ID=<your sandbox client id>
-PAYPAL_CLIENT_SECRET=<your sandbox secret>
-PAYPAL_ENVIRONMENT=sandbox`;

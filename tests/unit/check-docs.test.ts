@@ -526,10 +526,13 @@ describe("check:docs — counted claims", () => {
 });
 
 describe("check:docs — .env.example", () => {
+  // A variable with no allowlist entry of its own: PAYPAL_CLIENT_ID and the
+  // rest of the legacy pair are exempted in scripts/check-docs.mjs, so a
+  // fixture built on one would prove the exemption rather than the check.
   it("reports a documented variable the example file never offers", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID"]),
-      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
+      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
       ".env.example": "# Nothing to see here.\n",
     });
 
@@ -541,14 +544,14 @@ describe("check:docs — .env.example", () => {
       file: "README.md",
       line: 7,
     });
-    expect(problems[0].message).toContain("PAYPAL_CLIENT_ID");
+    expect(problems[0].message).toContain("STUDIO_WIDGET_URL");
   });
 
   it("reports a variable the example file offers with no row of its own", () => {
     const root = repo({
-      "README.md": readme(["PAYPAL_CLIENT_ID"]),
-      "lib/thing.ts": "const a = process.env.PAYPAL_CLIENT_ID;",
-      ".env.example": "PAYPAL_CLIENT_ID=\nSTUDIO_MYSTERY=1\n",
+      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "lib/thing.ts": "const a = process.env.STUDIO_WIDGET_URL;",
+      ".env.example": "STUDIO_WIDGET_URL=\nSTUDIO_MYSTERY=1\n",
     });
 
     const problems = problemsOf(root);

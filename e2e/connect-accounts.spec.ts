@@ -116,9 +116,25 @@ test.describe("Sandbox Accounts page", () => {
       page.locator('a[href*="developer.paypal.com"]').first(),
     ).toBeVisible();
 
-    // This server has no credentials, so the page has to say Studio cannot
-    // act as the sandbox app the accounts belong to.
-    await expect(page.getByText("No sandbox credentials")).toBeVisible();
+    // This server has no stored profile, so the page has to say Studio cannot
+    // act as the sandbox app the accounts belong to — and where to fix that.
+    // "No sandbox credentials" was the pre-profile wording; the notice now
+    // points at Settings, because that is where a sandbox is added and there
+    // is no .env.local pair to reach for any more. It reads "in Settings"
+    // rather than naming the header "+" that Phase 4 adds: pointing a
+    // zero-profile developer at a control that does not ship yet is worse
+    // than pointing them one click further away.
+    //
+    // The nudge is matched with the sentence that precedes it, not on its
+    // own: the layout's data-source strip carries the identical "add a
+    // sandbox in Settings" wording on this server, so the shorter pattern
+    // resolved to two elements and failed strict mode.
+    await expect(page.getByText("No sandbox yet")).toBeVisible();
+    await expect(
+      page.getByText(
+        /Sandbox accounts belong to a sandbox app\. Add a sandbox in Settings/,
+      ),
+    ).toBeVisible();
   });
 
   test("the sidebar link reaches the page from the dashboard", async ({
@@ -126,7 +142,7 @@ test.describe("Sandbox Accounts page", () => {
   }) => {
     // accounts/loading.tsx is deliberately NOT asserted here: its comment
     // says it covers "a live PayPal API call server-side", but the page has
-    // no async work left (it only reads hasCredentials(), synchronously), so
+    // no async work left (it only reads hasStoredCredentials(), synchronously), so
     // the skeleton has no reachable trigger — slowing the navigation down
     // delays the document rather than showing it. Flagged in the PR rather
     // than covered by a test that would pass without rendering it.

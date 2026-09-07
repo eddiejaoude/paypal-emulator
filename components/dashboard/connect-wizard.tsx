@@ -11,13 +11,13 @@ import {
   fetchClient,
   forwardEnv,
   sandboxAppEnv,
-  sandboxStudioEnv,
   sdkInit,
   serverAction,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 import type { StudioMode } from "@/lib/env";
 import { Card } from "@/components/ui/card";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 interface Props {
   mode: StudioMode;
@@ -455,16 +455,10 @@ export function ConnectWizard({
 
           <p className="text-xs text-zinc-400">
             Want this dashboard to show your real sandbox data too? Add the same
-            credentials to Studio&apos;s own{" "}
-            <code className="font-mono text-zinc-400">.env.local</code> and
-            restart Studio.
+            app to Studio {ADD_SANDBOX_HINT}. Studio keeps its own copy of the
+            credentials, so there is no second .env file to edit and nothing to
+            restart.
           </p>
-
-          <SnippetCard
-            code={sandboxStudioEnv}
-            label=".env.local (Studio)"
-            lang="bash"
-          />
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
             The calls are identical across environments — only the credentials

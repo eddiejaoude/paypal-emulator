@@ -61,6 +61,7 @@ import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
+import { firstRunUnanswered } from "@/lib/state-store";
 import { nowIso } from "@/lib/now";
 
 // ─── Seeding ─────────────────────────────────────────────────────────────────
@@ -180,7 +181,19 @@ export async function seedOfflineData(): Promise<void> {
   // first real sync couldn't tell it needs to purge the sample subscribers
   // and events. "mock" keeps Studio in offline mode — with the explicit
   // "Sync real data" CTA — until the developer pulls their live data.
-  await setDataSource("mock");
+  //
+  // NOT while the first-run question is still open, though. On a fresh clone
+  // this write is indistinguishable from the developer answering it: the
+  // Overview's balance card fetches the emulator, the emulator seeds on its
+  // first request, and App Router renders that page in parallel with the
+  // layout that is redirecting it to the wizard — so the very request that
+  // sent a new developer to /setup recorded "offline, sample data" for them,
+  // and a reload walked straight past the gate. Skipping it costs nothing:
+  // with zero stored profiles and nothing pinned, `envForDataSource(null)`
+  // already resolves to offline, so the rows are served from offline.db
+  // either way, and the provenance concern above only bites once a profile
+  // exists — by which point a data source has been chosen.
+  if (!firstRunUnanswered()) await setDataSource("mock");
 
   // The sample dataset is not news. Every row above was just written, so its
   // ingest time is now and the Activity badge would open a fresh install
@@ -463,6 +476,11 @@ let sampleFreshness: Promise<void> | null = null;
  * is NOT empty, re-base the sample rows a previous boot left behind onto
  * "now" (#104). Cheap to call on every dashboard load and on the first
  * emulator request.
+ *
+ * Whoever needs the rows must AWAIT this before reading them, and a caller in
+ * a sibling render segment does not count: instrumentation.ts calls it at
+ * boot and resetAllData right after emptying the store, precisely because
+ * `app/dashboard/layout.tsx` calling it cannot order the page it wraps (#274).
  */
 export async function ensureOfflineSeed(): Promise<void> {
   if (!(await isOffline())) return;

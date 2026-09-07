@@ -1,12 +1,18 @@
 "use server";
 
 /**
- * Credential Server Actions — the "Test credentials" button and the profile
- * switcher on the Settings page.
+ * Credential Server Actions — the "Test credentials" button, the shared
+ * add-a-sandbox form, and the profile switcher.
  *
- * All four are local-control actions: they read or rewrite the credentials
+ * All of them are local-control actions: they read or rewrite the credentials
  * Studio authenticates with, so they take the same loopback gate the reset
  * and tunnel actions do rather than trusting proxy.ts alone.
+ *
+ * Adding a profile PROVES the pair against PayPal's sandbox before anything
+ * is written. Studio has no other way to tell a sandbox credential from a
+ * live one — the two tabs of a PayPal app hand out identically shaped
+ * strings, and a live pair stored here would sit in the UI looking configured
+ * while every call it made came back 401.
  */
 
 import { randomUUID } from "node:crypto";
@@ -22,10 +28,20 @@ import { redactForStorage } from "@/lib/redact";
 import {
   addCredentialProfile,
   deleteCredentialProfile,
+  NO_SANDBOX_CREDENTIALS_MESSAGE,
+  recordCredentialTest,
   resolveCredentials,
+  SANDBOX_ONLY_REFUSAL_MESSAGE,
   setActiveCredentialProfile,
 } from "@/lib/credential-profiles";
-import { getMode, isOffline } from "@/lib/env";
+import { deleteProfileDb, envDbPath } from "@/lib/db";
+import { dismissLegacyImportNotice } from "@/lib/legacy-credential-import";
+import {
+  type ProfileActivation,
+  withTunnelWebhookHandover,
+} from "@/lib/tunnel";
+import { reanchorPolling } from "@/lib/poller";
+import { getApiBaseOverride, getMode, isOffline } from "@/lib/env";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import {
   clearPayPalToken,
@@ -33,6 +49,14 @@ import {
   OFFLINE_CLIENT_SECRET,
 } from "@/lib/paypal-api";
 import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
+import {
+  readCredentialProfilesForWrite,
+  setDataSource,
+} from "@/lib/state-store";
+import {
+  credentialLooksPlausible,
+  credentialShapeHint,
+} from "@/lib/setup-credentials";
 import { nowIso } from "@/lib/now";
 
 /**
@@ -53,14 +77,126 @@ export type TestCredentialsResult = ActionResult<{
   explanation?: { meaning: string; cause: string; fix: string };
 }>;
 
-export type CredentialProfileResult = ActionResult<{ profileId?: string }>;
+export type CredentialProfileResult = ActionResult<{
+  profileId?: string;
+  /** PayPal's app_id from the exchange that authorised the save. */
+  appId?: string | null;
+}>;
 
-/** The token response, as far as this action reads it. */
+/** The token response, as far as these actions read it. */
 interface TokenResponse {
   access_token?: unknown;
   app_id?: unknown;
   scope?: unknown;
   expires_in?: unknown;
+}
+
+/** The outcome of one token exchange, already recorded in the API log. */
+interface ExchangeOutcome {
+  status: number;
+  /** The response body as text, redacted only on its way to storage. */
+  rawBody: string;
+  /** The parsed body when PayPal answered 2xx, otherwise null. */
+  data: TokenResponse | null;
+  /** The failure, or null when PayPal answered with a token. */
+  error: string | null;
+}
+
+/**
+ * PayPal's sandbox token endpoint. The save-time proof goes here and nowhere
+ * else — not through `getApiBase()`, which resolves to the local emulator
+ * while Studio is offline. The emulator accepts any non-empty pair, so
+ * proving credentials through it would prove nothing and would store a live
+ * pair as if PayPal had blessed it.
+ *
+ * The STUDIO_PAYPAL_API_BASE test seam still wins, because the e2e suite
+ * stands in for PayPal there and is already fenced to loopback origins
+ * (lib/env.ts `getApiBaseOverride`).
+ */
+const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
+
+/**
+ * Exchange one credential pair for a token and record the attempt in the API
+ * log, redacted by the same rule as any other request (lib/api-log-store),
+ * which is what puts it in front of the token inspector on the Settings page.
+ *
+ * Shared by the "Test credentials" button and the save-time proof so the two
+ * cannot drift: one exchange, one redaction, one log shape. Recording is
+ * best-effort — a log write that fails must not turn a successful exchange
+ * into an error.
+ *
+ * One attempt, always: an exchange that quietly retries hides how the
+ * credentials behave, and a wrong secret is not a transient failure.
+ */
+async function exchangeCredentials(args: {
+  clientId: string;
+  secret: string;
+  /** Absolute base, when the exchange must not follow the current mode. */
+  baseUrl?: string;
+  /** The API log's `target` column: emulator | sandbox. */
+  target: string;
+}): Promise<ExchangeOutcome> {
+  const startedAt = Date.now();
+  const outcome: ExchangeOutcome = {
+    status: 0,
+    rawBody: "",
+    data: null,
+    error: null,
+  };
+
+  try {
+    const res = await paypalRequest<TokenResponse>("/v1/oauth2/token", {
+      method: "POST",
+      ...(args.baseUrl && { baseUrl: args.baseUrl }),
+      basicAuth: Buffer.from(`${args.clientId}:${args.secret}`).toString(
+        "base64",
+      ),
+      formBody: "grant_type=client_credentials",
+      retries: 0,
+      // Never re-authenticate: the HTTP client's 401 retry re-exchanges the
+      // ACTIVE profile's pair, so a refused pair could come back looking like
+      // a pass carrying somebody else's token. (The client already excludes
+      // the token path; stating it here keeps the intent on the page.)
+      retryOn401: false,
+    });
+    outcome.status = res.status;
+    outcome.rawBody = res.rawText;
+    outcome.data = res.data;
+    if (typeof res.data.access_token !== "string") {
+      outcome.error = "PayPal answered 200 without an access token.";
+    }
+  } catch (err) {
+    const apiError = err instanceof PayPalApiError ? err : null;
+    outcome.status = apiError?.status ?? 0;
+    outcome.rawBody = apiError?.rawBody() ?? "";
+    outcome.error =
+      err instanceof Error ? err.message : "The token exchange failed.";
+  }
+
+  const redacted = redactForStorage({
+    path: "/v1/oauth2/token",
+    requestBody: "grant_type=client_credentials",
+    responseBody: outcome.rawBody,
+  });
+  await addApiLog({
+    id: `test-${randomUUID()}`,
+    method: "POST",
+    path: "/v1/oauth2/token",
+    status: outcome.status,
+    durationMs: Date.now() - startedAt,
+    target: args.target,
+    requestHeaders: {
+      // The Basic header carries the pair itself, so it is never stored — not
+      // even truncated, since the client id half is recoverable from a prefix.
+      authorization: "Basic ••••••••",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    requestBody: redacted.requestBody,
+    responseBody: redacted.responseBody,
+    createdAt: nowIso(),
+  }).catch(() => undefined);
+
+  return outcome;
 }
 
 /**
@@ -71,11 +207,6 @@ interface TokenResponse {
  * button called "Test credentials" that answers from a cache tests nothing.
  * This performs the exchange every time, and does not populate the cache
  * either — a test is a question, not a login.
- *
- * The exchange is recorded in the API log like any other request, redacted by
- * the same rule (lib/api-log-store), which is what puts it in front of the
- * token inspector one card above. Recording is best-effort: a log write that
- * fails must not turn a successful credential test into an error.
  */
 export async function testCredentials(): Promise<TestCredentialsResult> {
   await assertLocalRequest("credential test");
@@ -86,90 +217,76 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     isOffline(),
   ]);
 
-  const clientId = offline ? OFFLINE_CLIENT_ID : credentials.clientId;
-  const secret = offline ? OFFLINE_CLIENT_SECRET : credentials.secret;
-  if (!clientId || !secret) {
-    return fail(
-      `No credentials to test: profile "${credentials.label}" has no client ID or secret.`,
-    );
-  }
+  // Offline the emulator's own pair is what the dashboard authenticates with,
+  // so testing anything else would test a credential Studio does not use.
+  // Online with no stored profile there is nothing to test at all.
+  if (!offline && !credentials) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
+  const clientId = offline ? OFFLINE_CLIENT_ID : (credentials?.clientId ?? "");
+  const secret = offline ? OFFLINE_CLIENT_SECRET : (credentials?.secret ?? "");
+  const profile = offline ? "offline emulator" : (credentials?.label ?? "");
 
-  const startedAt = Date.now();
-  let status = 0;
-  let rawBody = "";
-  let result: TestCredentialsResult;
-
-  try {
-    const res = await paypalRequest<TokenResponse>("/v1/oauth2/token", {
-      method: "POST",
-      basicAuth: Buffer.from(`${clientId}:${secret}`).toString("base64"),
-      formBody: "grant_type=client_credentials",
-      // One attempt: a credential test that quietly retries hides how the
-      // credentials behave, and a wrong secret is not a transient failure.
-      retries: 0,
-    });
-    status = res.status;
-    rawBody = res.rawText;
-
-    const scope = typeof res.data.scope === "string" ? res.data.scope : "";
-    result = {
-      success: typeof res.data.access_token === "string",
-      profile: credentials.label,
-      mode,
-      status,
-      ...(typeof res.data.app_id === "string" && { appId: res.data.app_id }),
-      scopeCount: scope.split(/\s+/).filter(Boolean).length,
-      ...(typeof res.data.expires_in === "number" && {
-        expiresInSeconds: res.data.expires_in,
-      }),
-      ...(typeof res.data.access_token === "string"
-        ? {}
-        : { error: "PayPal answered 200 without an access token." }),
-    };
-  } catch (err) {
-    const apiError = err instanceof PayPalApiError ? err : null;
-    status = apiError?.status ?? 0;
-    rawBody = apiError?.rawBody() ?? "";
-    // The explainer's first entry is the most specific match — `invalid_client`
-    // for a rejected exchange, which is where credentials from the wrong
-    // environment are named.
-    const [explanation] = explainPayPalError(status, rawBody);
-    result = {
-      success: false,
-      profile: credentials.label,
-      mode,
-      status,
-      error: err instanceof Error ? err.message : "The token exchange failed.",
-      ...(explanation && {
-        explanation: {
-          meaning: explanation.meaning,
-          cause: explanation.cause,
-          fix: explanation.fix,
-        },
-      }),
-    };
-  }
-
-  const redacted = redactForStorage({
-    path: "/v1/oauth2/token",
-    requestBody: "grant_type=client_credentials",
-    responseBody: rawBody,
-  });
-  await addApiLog({
-    id: `test-${randomUUID()}`,
-    method: "POST",
-    path: "/v1/oauth2/token",
-    status,
-    durationMs: Date.now() - startedAt,
+  const exchange = await exchangeCredentials({
+    clientId,
+    secret,
     target: offline ? "emulator" : mode,
-    requestHeaders: {
-      authorization: "Basic ••••••••",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    requestBody: redacted.requestBody,
-    responseBody: redacted.responseBody,
-    createdAt: nowIso(),
-  }).catch(() => undefined);
+  });
+
+  const appId =
+    typeof exchange.data?.app_id === "string" ? exchange.data.app_id : null;
+
+  // Write what the exchange just proved onto the profile it authenticated as,
+  // in BOTH directions. This is what the sidebar badge, the "Verified" line
+  // on the Settings card and the import's own "run Test credentials" advice
+  // read: without it a legacy-imported pair stayed `sandbox ?` forever, and a
+  // secret rotated at PayPal stayed green. The emulator pair is skipped — it
+  // is not a stored profile and has nothing to record against.
+  //
+  // Only when PayPal ANSWERED, though: `status` is 0 for a timeout, a DNS
+  // failure or PayPal being down (lib/paypal-http throws with a null status
+  // for those). Recording `lastTestOk: false` there stated a verdict on the
+  // credentials from evidence about the network, so a dropped wifi
+  // connection turned a perfectly good profile red and left it reading
+  // "Failed" — which on this card means "refused by PayPal" — until the next
+  // successful test. The result below still reports the failure to the
+  // developer; it just does not write it down as something we learned about
+  // the pair.
+  if (!offline && credentials && exchange.status > 0) {
+    await recordCredentialTest(credentials.profileId, {
+      ok: exchange.error === null,
+      appId,
+      testedAt: nowIso(),
+    });
+  }
+
+  // The explainer's first entry is the most specific match — `invalid_client`
+  // for a rejected exchange, which is where credentials from the wrong
+  // environment are named.
+  const [explanation] = exchange.error
+    ? explainPayPalError(exchange.status, exchange.rawBody)
+    : [];
+  const scope =
+    typeof exchange.data?.scope === "string" ? exchange.data.scope : "";
+  const result: TestCredentialsResult = {
+    success: exchange.error === null,
+    profile,
+    mode,
+    status: exchange.status,
+    ...(appId && { appId }),
+    ...(exchange.error === null && {
+      scopeCount: scope.split(/\s+/).filter(Boolean).length,
+    }),
+    ...(typeof exchange.data?.expires_in === "number" && {
+      expiresInSeconds: exchange.data.expires_in,
+    }),
+    ...(exchange.error && { error: exchange.error }),
+    ...(explanation && {
+      explanation: {
+        meaning: explanation.meaning,
+        cause: explanation.cause,
+        fix: explanation.fix,
+      },
+    }),
+  };
 
   // The Settings page reads both the profile list and the recorded exchanges,
   // so it has to re-render for the test to be visible in the inspector.
@@ -177,44 +294,248 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
   return result;
 }
 
-/** Store a new sandbox app as a profile. The secret goes to the data dir. */
+/**
+ * Store a new sandbox app as a profile. The secret goes to the data dir.
+ *
+ * The order is the whole point: shape hints, then a REAL sandbox token
+ * exchange with the submitted pair, and only then a write. Nothing is
+ * persisted for a pair PayPal refuses — a stored-but-broken profile is worse
+ * than no profile, because it makes the dashboard look connected and turns
+ * every subsequent failure into a mystery.
+ *
+ * `activateAsDataSource` separates the two callers. The first-run wizard is
+ * the developer saying "connect me", so it flips the data source to real. The
+ * header "+" and Settings are the developer adding an app while already
+ * running; whether Studio is pointed at sandbox or offline stays their
+ * explicit choice, and silently switching it under them would move the data
+ * every open page is showing.
+ */
 export async function saveCredentialProfile(input: {
   label: string;
   clientId: string;
   secret: string;
+  notes?: string | null;
+  accountEmail?: string | null;
+  activateAsDataSource?: boolean;
 }): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
-  const outcome = await addCredentialProfile(input);
+
+  const label = input.label.trim();
+  const clientId = input.clientId.trim();
+  const secret = input.secret.trim();
+  if (!label) return fail("Give the sandbox a name.");
+  // Shape first, so an obviously truncated paste is answered instantly rather
+  // than after a round trip to PayPal that says the same thing less clearly.
+  // `credentialLooksPlausible` is the gate; the hint is only the wording, and
+  // it says nothing about an empty field — hence the fallback.
+  if (
+    !credentialLooksPlausible(clientId) ||
+    !credentialLooksPlausible(secret)
+  ) {
+    return fail(
+      credentialShapeHint(clientId, "clientId") ??
+        credentialShapeHint(secret, "clientSecret") ??
+        "Both a client ID and a secret are required.",
+    );
+  }
+
+  const exchange = await exchangeCredentials({
+    clientId,
+    secret,
+    baseUrl: getApiBaseOverride() ?? SANDBOX_API_BASE,
+    target: "sandbox",
+  });
+  if (exchange.error) {
+    // A 401, or PayPal naming `invalid_client` under any status, is the
+    // wrong-credentials case — overwhelmingly a Live pair pasted into a
+    // sandbox-only tool, so the message says that rather than repeating
+    // PayPal's own wording, which does not mention environments at all.
+    const refused =
+      exchange.status === 401 || exchange.rawBody.includes("invalid_client");
+    if (refused) return fail(SANDBOX_ONLY_REFUSAL_MESSAGE);
+    const [explanation] = explainPayPalError(exchange.status, exchange.rawBody);
+    return fail(
+      explanation ? `${exchange.error} ${explanation.fix}` : exchange.error,
+    );
+  }
+
+  const appId =
+    typeof exchange.data?.app_id === "string" ? exchange.data.app_id : null;
+  const outcome = await addCredentialProfile({
+    label,
+    clientId,
+    secret,
+    notes: input.notes,
+    accountEmail: input.accountEmail,
+  });
   if ("error" in outcome) return fail(outcome.error);
-  refreshDashboard({ paths: ["/dashboard/settings"] });
-  return { success: true, profileId: outcome.id };
+
+  // The exchange above IS this profile's first verification, recorded through
+  // the same single writer the "Test credentials" button uses. Writing those
+  // fields as part of the insert made this a second writer, and the two
+  // disagreed: a profile saved here looked permanently verified while a test
+  // run later could not change it.
+  await recordCredentialTest(outcome.id, {
+    ok: true,
+    appId,
+    testedAt: nowIso(),
+  });
+
+  // A newly added app is the one the developer wants to be, so it becomes
+  // active either way — and an activation is never just a state write, which
+  // is what `activateProfile` is for. This path used to do the token half
+  // alone: with a tunnel up under the previous app, adding a sandbox through
+  // the form left the PayPal endpoint registered under that app, so its
+  // deliveries were filed against ITS database file and verified with the NEW
+  // profile's token — refused every time, recorded unverified, never
+  // forwarded — while the header showed the tunnel active with no error.
+  await activateProfile({ activating: outcome.id }, async () => {
+    await setActiveCredentialProfile(outcome.id);
+    if (input.activateAsDataSource) await setDataSource("real");
+  });
+
+  refreshDashboard({ broadcast: true });
+  return { success: true, profileId: outcome.id, appId };
 }
 
 /**
- * Switch the app Studio authenticates as. The cached token belongs to the
- * PREVIOUS credentials, so it is dropped here rather than left to expire —
- * otherwise the next call would still be made as the old app for up to nine
- * hours, which is precisely the confusion profiles exist to remove.
+ * Switch the app Studio authenticates as. Everything that has to move with
+ * the switch moves inside `activateProfile` — the tunnel's PayPal
+ * registration, the cached token and the poll watermark.
+ *
+ * An id that names nothing is refused BEFORE any of that runs. A tab left
+ * open across a delete posts a stale id, and the activation machinery then
+ * spent all three on a change that did not happen: the live webhook endpoint
+ * was deleted and re-created under the very same profile (a new id against
+ * that app's cap of ten, and a second or two in which PayPal delivered to an
+ * endpoint Studio had already forgotten), a token good for nine hours was
+ * dropped, and the poll relay was re-anchored and restarted. Read through
+ * the WRITE reader, so an unreadable `credential_profiles` still says so
+ * rather than reporting every stored profile as missing.
  */
 export async function switchCredentialProfile(
   id: string,
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
-  if (!(await setActiveCredentialProfile(id))) {
+  if (!readCredentialProfilesForWrite().some((p) => p.id === id)) {
     return fail(`No credential profile named "${id}".`);
   }
-  clearPayPalToken();
+  const switched = await activateProfile({ activating: id }, () =>
+    setActiveCredentialProfile(id),
+  );
+  // Deleted between that check and this write: rare, and the handover has
+  // already put the registration back under the profile that is still
+  // active, so the developer is told the same thing either way.
+  if (!switched) return fail(`No credential profile named "${id}".`);
   refreshDashboard({ broadcast: true });
   return { success: true, profileId: id };
 }
 
-/** Forget a stored profile. `.env.local` cannot be removed this way. */
+/**
+ * Forget a stored profile, and its data only when asked.
+ *
+ * `deleteData` defaults to keeping the file. The rows in it — subscribers
+ * above all — arrived by webhook and cannot be re-fetched from PayPal, so a
+ * mis-click on a Delete button is not consent to destroy them. The kept file
+ * is reachable by hand (`.studio/sandbox.<id>.db`) rather than
+ * automatically: re-adding the same sandbox app mints a DIFFERENT id, because
+ * ids are minted against the files on disk as well as the stored profiles
+ * (`addCredentialProfile`). It has to be that way round — while the slug was
+ * free again, the second "Marketplace" reopened the first one's database and
+ * showed a new PayPal app the previous account's subscribers.
+ *
+ * The data source is deliberately NOT touched, even when this deletes the
+ * last one. Returning it to null would make the first-run gate
+ * (app/dashboard/layout.tsx) fire again and bounce a developer who is simply
+ * tidying up into the setup wizard. With no profiles left, mode resolution
+ * already reports offline (lib/state-store's `envForDataSource`), so Studio
+ * falls back to the emulator and the layout banner asks for a sandbox.
+ *
+ * Only the id that came BACK from `deleteCredentialProfile` reaches the
+ * filesystem. The id this action is given used to go straight to
+ * `deleteProfileDb`, existing profile or not, and `sandbox.` + `/../offline`
+ * + `.db` joins to `offline.db` — so a delete for a profile that did not
+ * exist destroyed the offline environment's database instead.
+ */
 export async function removeCredentialProfile(
   id: string,
+  options: { deleteData?: boolean } = {},
 ): Promise<CredentialProfileResult> {
   await assertLocalRequest("credential profile");
-  await deleteCredentialProfile(id);
-  clearPayPalToken();
+  const removed = await activateProfile({ removing: id }, async () => {
+    const gone = await deleteCredentialProfile(id);
+    if (gone && options.deleteData) {
+      // Last, and inside the activation: the unlink is the one fallible
+      // destructive step here, and it must not be able to strand the
+      // recoverable ones. It ran BEFORE the tunnel was re-claimed, so a
+      // Windows EBUSY (a handle still open on the file) threw out of this
+      // action with the profile already deleted, the endpoint already
+      // released, and nothing left to re-register it.
+      try {
+        await deleteProfileDb(gone.id);
+      } catch (err) {
+        console.warn(
+          `[studio] Deleted the profile "${gone.id}" but could not delete ` +
+            `its database file: ${
+              err instanceof Error ? err.message : String(err)
+            }. ${envDbPath({
+              sandbox: gone.id,
+            })} is still there; remove it by hand if you meant its data to go.`,
+        );
+      }
+    }
+    return gone;
+  });
+  refreshDashboard({ broadcast: true });
+  return { success: true, profileId: removed?.id ?? id };
+}
+
+/**
+ * Every path that changes WHICH sandbox app Studio authenticates as goes
+ * through here. Three things have to happen around such a change, and a call
+ * site that remembers two of them is a bug that hides for a whole session:
+ *
+ *   • the tunnel's PayPal registration moves to the newly active app
+ *     (`withTunnelWebhookHandover`, which also decides when moving it would
+ *     be pointless churn);
+ *   • the cached token is dropped — it belongs to the app that was active
+ *     before, and it is good for up to nine hours, so the next PayPal call
+ *     would still be made as the old app: exactly the confusion profiles
+ *     exist to remove;
+ *   • the poll relay is re-anchored, because its watermark is per process
+ *     and per profile (`reanchorPolling`).
+ *
+ * That is not hypothetical tidiness. `saveCredentialProfile` activates the
+ * app it just stored and did the token drop only, so adding a sandbox while a
+ * tunnel was up left every delivery unverifiable and unforwarded until the
+ * developer restarted the tunnel.
+ *
+ * The two last steps run in a `finally` for the same reason the handover
+ * claims in one: a change that threw half way through is exactly when a
+ * stale token and a stale watermark are most harmful.
+ */
+async function activateProfile<T>(
+  change: ProfileActivation,
+  apply: () => Promise<T>,
+): Promise<T> {
+  return withTunnelWebhookHandover(change, async () => {
+    try {
+      return await apply();
+    } finally {
+      clearPayPalToken();
+      await reanchorPolling();
+    }
+  });
+}
+
+/**
+ * Stop showing the "delete those two lines from .env.local" notice. The
+ * import itself stays done — dismissing the message must not make it
+ * eligible to run again.
+ */
+export async function dismissLegacyImport(): Promise<ActionResult> {
+  await assertLocalRequest("credential profile");
+  await dismissLegacyImportNotice();
   refreshDashboard({ paths: ["/dashboard/settings"] });
-  return { success: true, profileId: id };
+  return { success: true };
 }

@@ -50,11 +50,21 @@ const studioServers = servers.filter(
 );
 
 describe("e2e Studio servers", () => {
-  it("are the 11 the config and README describe", () => {
-    // A 12th is fine — but playwright.config.ts's header, README's e2e
+  /**
+   * The throwaway dir each server wipes on boot, taken from its own command.
+   * That is the only definition of "its own dir" that cannot be out of step
+   * with what the server actually uses.
+   */
+  function resetArgs(command: string): string[] | undefined {
+    const call = /reset-data-dir\.mjs ([^&]+)/.exec(command)?.[1];
+    return call?.trim().split(/\s+/);
+  }
+
+  it("are the 12 the config and README describe", () => {
+    // A 13th is fine — but playwright.config.ts's header, README's e2e
     // paragraph and e2e/support/ports.ts's map all count them, so adding one
     // is a documentation change too.
-    expect(studioServers).toHaveLength(11);
+    expect(studioServers).toHaveLength(12);
   });
 
   it("never declare live intent", () => {
@@ -76,6 +86,37 @@ describe("e2e Studio servers", () => {
     }
   });
 
+  it.each(["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET", "PAYPAL_ENVIRONMENT"])(
+    "blank %s on every Studio server, rather than leaving it unset",
+    (variable) => {
+      // None of the three decides anything any more: credentials are stored
+      // profiles and the mode is STUDIO_OFFLINE. The requirement is NOT that
+      // the config leaves them out — that is the bug. `npx next start` loads
+      // .env.local, and Next's loadEnvConfig only fills variables that are
+      // ABSENT from process.env, so "unset here" means "whatever the
+      // contributor has in .env.local". Measured on a machine with a real
+      // pair: the legacy import adopted it as a profile called "Imported
+      // from .env.local" on every server, so servers declared as having zero
+      // profiles booted with one and the [setup] project's first-run gate
+      // never fired. Only a value present and falsy shuts that door.
+      for (const server of studioServers) {
+        expect(
+          server.env[variable],
+          `${server.url} leaves ${variable} to .env.local`,
+        ).toBe("");
+      }
+      // The support scripts are plain node, not Next: they read no .env file
+      // and none of these variables, so for them the rule is the simple one
+      // — never handed a credential at all.
+      for (const server of servers.filter((s) => !studioServers.includes(s))) {
+        expect(
+          server.env[variable],
+          `${server.url} is handed ${variable}`,
+        ).toBeUndefined();
+      }
+    },
+  );
+
   // All three throwaway paths together: the data dir the command wipes, the
   // catalog source that was already isolated, and the lockfile beside it that
   // was not — which is the whole of #229's first half.
@@ -85,9 +126,7 @@ describe("e2e Studio servers", () => {
     "STUDIO_CATALOG_LOCKFILE",
   ])("each keep %s inside their own throwaway data dir", (variable) => {
     for (const server of studioServers) {
-      // The dir the command wipes on boot is the only definition of "its
-      // own" that cannot be out of step with what the server actually uses.
-      const wiped = /rmSync\('([^']+)'/.exec(server.command)?.[1];
+      const wiped = resetArgs(server.command)?.[0];
       expect(
         wiped,
         `${server.url}: no wiped data dir in its command`,
@@ -106,19 +145,40 @@ describe("e2e Studio servers", () => {
 
   it("never let a credentialed server resolve the real PayPal API", () => {
     // lib/env.ts resolves api-m.sandbox.paypal.com for any non-offline server
-    // with credentials unless STUDIO_PAYPAL_API_BASE says otherwise, and it
-    // accepts nothing but a loopback host. So "has credentials" must imply
-    // "has a loopback base": that is the check the switch server escaped.
-    const credentialed = studioServers.filter(
-      (server) => (server.env.PAYPAL_CLIENT_ID ?? "") !== "",
-    );
+    // that can authenticate, unless STUDIO_PAYPAL_API_BASE says otherwise,
+    // and it accepts nothing but a loopback host. So "has a seeded profile"
+    // must imply "has a loopback base": that is the check the switch server
+    // escaped. The pair is read off the seeding command now, because that is
+    // where a credential is given to a server (e2e/support/reset-data-dir.mjs).
+    const credentialed = studioServers.filter((server) => {
+      const args = resetArgs(server.command)?.filter(
+        (a) => !a.startsWith("--"),
+      );
+      return (args?.length ?? 0) >= 3;
+    });
     expect(credentialed.length).toBeGreaterThan(0);
     for (const server of credentialed) {
       const base = server.env.STUDIO_PAYPAL_API_BASE ?? "";
       expect(
         base === "" ? "" : new URL(base).hostname,
-        `${server.url} has credentials, so its PayPal base must be loopback`,
+        `${server.url} can authenticate, so its PayPal base must be loopback`,
       ).toMatch(/^(127\.0\.0\.1|localhost|\[::1\])$/);
     }
+  });
+
+  it("only leaves the first-run gate armed on the setup server", () => {
+    // The gate fires when there are zero stored profiles AND no data source
+    // chosen AND nothing pinning offline. Any other server in that state
+    // boots into the wizard and every spec on it fails on an unexpected
+    // redirect, so this is the check that keeps a new entry honest.
+    const armed = studioServers.filter((server) => {
+      const args = resetArgs(server.command)?.filter(
+        (a) => !a.startsWith("--"),
+      );
+      const seeded = (args?.length ?? 0) >= 3;
+      return !seeded && server.env.STUDIO_OFFLINE !== "1";
+    });
+    expect(armed).toHaveLength(1);
+    expect(armed[0]?.env.STUDIO_DATA_DIR).toBe(".studio-setup");
   });
 });

@@ -2,57 +2,109 @@ import "server-only";
 
 import { createClient, type Client } from "@libsql/client";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 import { dataDir } from "@/lib/env-flags";
 import {
   type DbEnv,
   adoptLegacyState,
   envForDataSource,
+  PROFILE_ID_SHAPE,
+  profileListAuthoritative,
+  readCredentialProfiles,
   resolveDbEnv,
 } from "./state-store";
 import { nowIso } from "@/lib/now";
 
 /**
- * LibSQL (SQLite) client for PayPal Studio — one database file PER environment.
+ * LibSQL (SQLite) client for PayPal Studio — one database file PER
+ * environment, where "environment" means offline OR ONE SANDBOX PROFILE.
  *
- * Each of offline / sandbox gets its own file in the data dir (offline.db,
- * sandbox.db), so switching modes just switches files and never destroys
- * anything. This matters because subscribers cannot be re-fetched — PayPal
- * has no list-subscribers API; they only accumulate from
+ * Offline gets `offline.db`; every stored sandbox profile gets its own
+ * `sandbox.<profileId>.db`. Switching modes or profiles just switches files
+ * and never destroys anything. This matters because subscribers cannot be
+ * re-fetched — PayPal has no list-subscribers API; they only accumulate from
  * BILLING.SUBSCRIPTION.* webhook deliveries — so a shared file that got wiped
- * on a mode switch permanently lost real data.
+ * on a mode switch permanently lost real data, and two sandbox ACCOUNTS
+ * sharing one file would mix two sets of those unrecoverable rows together
+ * with no way to separate them afterwards.
  *
- * Clear one environment any time with: rm .studio/<env>.db
+ * Clear one environment any time with: rm .studio/offline.db (or
+ * .studio/sandbox.<profileId>.db)
  *
  * getDb() opens the file for the CURRENT environment (resolved from the shared
  * state file). getDbForEnv() / withDbEnv() open an EXPLICIT one — used by the
- * webhook route so a real sandbox delivery arriving while the UI is offline is
- * still written to sandbox.db, not misfiled or dropped.
+ * webhook route so a tunnel delivery is written to the file of the profile
+ * whose app registered the webhook, whatever the UI is pointed at.
  */
 
 // One definition of where the data lives, shared with the state file —
 // see dataDir() in lib/state-store.
 const DATA_DIR = dataDir();
 
-const ALL_ENVS: DbEnv[] = ["offline", "sandbox"];
+/** The offline environment's file. The one basename with no profile in it. */
+const OFFLINE_DB_FILE = "offline.db";
+
+/**
+ * A per-profile sandbox file, and the id inside it. The naming rule lives
+ * here alone: `envDbFile` writes these names and `listSandboxDbFiles` reads
+ * them back, so nothing else needs to know the shape.
+ *
+ * `sandbox.db` deliberately does NOT match — the id group needs at least one
+ * character. That file is the pre-per-profile layout, adopted by name
+ * (adoptLegacySandboxDb) rather than enumerated as a profile's.
+ */
+const SANDBOX_DB_FILE = /^sandbox\.(.+)\.db$/;
+
+/** The pre-per-profile layout: one shared file for every sandbox app. */
+const LEGACY_SANDBOX_DB_FILE = "sandbox.db";
 
 /**
  * Database files an EARLIER Studio wrote that this one can never open.
  *
- * `live.db` is the only member: before live mode was removed, a sync against
- * a real account wrote production transaction metadata and subscriber emails
- * into it. It stays out of ALL_ENVS on purpose — no code path may open it
- * again — but "out of ALL_ENVS" also meant no surface could SEE it, so the
- * file sat on disk holding real-account data with nothing left that could
- * reset or even mention it. Invisible-and-kept is the worse of the two
- * defaults, so the factory reset deletes it (removeOrphanedEnvDbs below).
+ * `live.db` is the only fixed member: before live mode was removed, a sync
+ * against a real account wrote production transaction metadata and subscriber
+ * emails into it. No code path may open it again — but that also meant no
+ * surface could SEE it, so the file sat on disk holding real-account data
+ * with nothing left that could reset or even mention it. Invisible-and-kept
+ * is the worse of the two defaults, so the factory reset deletes it
+ * (removeOrphanedEnvDbs below).
  */
 const ORPHANED_DB_FILES = ["live.db"];
 
+/**
+ * The basename an environment's data lives in.
+ *
+ * The id is re-checked here, not just where profiles are parsed, because not
+ * every id that reaches this function came from the parse: `deleteProfileDb`
+ * was handed the id straight off a delete request, and `/../offline` joined
+ * between `sandbox.` and `.db` resolves — path.join pops the `sandbox.`
+ * component — to the OFFLINE environment's file. Asking to delete a profile
+ * that did not exist therefore deleted offline.db, events.db, or any *.db a
+ * relative path could reach. A refusal here makes that unrepresentable
+ * whatever a future call site passes in.
+ */
+function envDbFile(env: DbEnv): string {
+  if (env === "offline") return OFFLINE_DB_FILE;
+  if (!PROFILE_ID_SHAPE.test(env.sandbox)) {
+    throw new Error(
+      `Refusing to name a database file for the profile id ${JSON.stringify(
+        env.sandbox,
+      )}: it is not a valid stored-profile id.`,
+    );
+  }
+  return `sandbox.${env.sandbox}.db`;
+}
+
 /** Absolute path to an environment's SQLite file. */
-function envDbPath(env: DbEnv): string {
-  return join(DATA_DIR, `${env}.db`);
+export function envDbPath(env: DbEnv): string {
+  return join(DATA_DIR, envDbFile(env));
 }
 
 /**
@@ -65,27 +117,270 @@ export function envDbExists(env: DbEnv): boolean {
 }
 
 /**
- * Delete the database files of environments Studio no longer has, and name
- * the ones that were there. Called by the factory reset (resetAllStudioData
- * in lib/sync-store.ts), whose promise to the developer is "delete
- * everything" — a pre-removal `live.db` is the one file that promise could
- * no longer keep.
+ * Every per-profile sandbox file in the data dir, by basename, sorted.
  *
- * The `-wal` / `-shm` sidecars go with it: every file is opened with
- * journal_mode=WAL, so a delete that took only `live.db` would leave its
- * write-ahead log and shared-memory index behind, still holding rows.
+ * The enumeration that replaced a fixed environment list: the set of sandbox
+ * files is whatever profiles the developer has added, so anything that used
+ * to iterate `["offline", "sandbox"]` has to read the directory instead.
+ * Returns [] when the data dir does not exist yet — that is a fresh clone,
+ * not an error.
  */
-export function removeOrphanedEnvDbs(): string[] {
-  const removed: string[] = [];
-  for (const name of ORPHANED_DB_FILES) {
-    const path = join(DATA_DIR, name);
-    if (!existsSync(path)) continue;
-    for (const suffix of ["", "-wal", "-shm"]) {
-      // force: a sidecar is only present while the file has been opened, and
-      // a clean close removes it — its absence is the normal case, not an
-      // error.
-      rmSync(`${path}${suffix}`, { force: true });
+export function listSandboxDbFiles(): string[] {
+  if (!existsSync(DATA_DIR)) return [];
+  return readdirSync(DATA_DIR)
+    .filter((name) => SANDBOX_DB_FILE.test(name))
+    .sort();
+}
+
+/**
+ * The profile ids that HAVE a database file, the basenames above with the
+ * naming rule undone.
+ *
+ * Minting an id has to count these as taken (`addCredentialProfile` in
+ * lib/credential-profiles.ts), not just the ids of stored profiles. Deleting
+ * a profile keeps its file by default, which frees the slug while the data
+ * stays: re-adding a sandbox called "Marketplace" then minted `marketplace`
+ * again and handed the DELETED account's subscribers to a different PayPal
+ * app — the cross-account mixing this whole layout exists to prevent,
+ * reached through the default branch of the delete strip.
+ */
+export function listSandboxDbProfileIds(): string[] {
+  return listSandboxDbFiles().flatMap(
+    (name) => SANDBOX_DB_FILE.exec(name)?.[1] ?? [],
+  );
+}
+
+/**
+ * Delete one profile's database file, WAL sidecars included. Called only when
+ * the developer deleting a profile explicitly asks for its data to go too
+ * (app/actions/credentials.ts) — the default is to keep the file, because the
+ * subscribers in it cannot be re-fetched and a mis-click is not consent.
+ *
+ * The cached client is CLOSED first, and that is why this is async. Dropping
+ * the cache entry alone left the client open: a concurrent render (the
+ * deleted profile is usually the active one) kept a descriptor on the
+ * unlinked inode and SQLite recreated `-wal`/`-shm` under the old path on its
+ * next write, so the file the developer asked to destroy came back holding
+ * rows. On Windows the unlink refuses outright with EBUSY while a handle is
+ * open, which threw out of the middle of `removeCredentialProfile`.
+ */
+export async function deleteProfileDb(profileId: string): Promise<void> {
+  // Named before anything is closed or unlinked: an id this cannot name is
+  // not a file this may delete, and envDbFile refuses those outright.
+  const file = envDbFile({ sandbox: profileId });
+  await closeEnvDb(file);
+  removeDbFiles(join(DATA_DIR, file));
+}
+
+/**
+ * Close a cached client and then drop it, so nothing of ours still holds the
+ * inode when the file is unlinked.
+ *
+ * That order is the whole function. Dropping the entry FIRST looks safer —
+ * "a getDb() racing this should open the fresh file" — but the entry holds
+ * the OPEN PROMISE, and a first open is exactly when a delete is most likely
+ * to race it: the profile is being created and destroyed in the same session.
+ * With the entry already gone, that caller missed the cache, started a second
+ * `bootstrapDb` on the same file (two concurrent migrations, the one thing
+ * the promise cache exists to prevent) and kept a live handle across the
+ * unlink, so SQLite wrote the `-wal`/`-shm` back under the deleted path and
+ * the file the developer asked to destroy came back holding rows.
+ *
+ * Awaiting first means the racing caller is handed the SAME client, closed,
+ * and fails loudly on its next query instead of quietly writing to a file
+ * that is about to disappear.
+ */
+async function closeEnvDb(file: string): Promise<void> {
+  const open = clients.get(file);
+  if (!open) return;
+  try {
+    (await open).close();
+  } catch {
+    // A bootstrap that never resolved, or a close that failed, holds nothing
+    // this function can release. The unlink is still the right next step.
+  } finally {
+    // Only if it is still the same attempt: openDb's rejection handler drops
+    // a failed open on the same terms, and a re-open that happened while the
+    // close was in flight is not ours to evict.
+    if (clients.get(file) === open) clients.delete(file);
+  }
+}
+
+/** Unlink a database file and the two sidecars WAL mode keeps beside it. */
+function removeDbFiles(path: string): void {
+  for (const suffix of ["", "-wal", "-shm"]) {
+    // force: a sidecar only exists while the file is open, and a clean close
+    // removes it — its absence is the normal case, not an error.
+    rmSync(`${path}${suffix}`, { force: true });
+  }
+}
+
+/**
+ * The pre-per-profile `sandbox.db`, by absolute path, or null when there is
+ * none. The path rather than a boolean because both callers NAME the file:
+ * one adopts it, the other has to tell the developer where the data it can no
+ * longer reach is sitting (lib/legacy-credential-import.ts). The data dir is
+ * configurable (STUDIO_DATA_DIR), so a hard-coded `.studio/sandbox.db` in
+ * those sentences would point at the wrong place.
+ */
+export function legacySandboxDbPath(): string | null {
+  const path = join(DATA_DIR, LEGACY_SANDBOX_DB_FILE);
+  return existsSync(path) ? path : null;
+}
+
+/**
+ * What a legacy-sandbox adoption did. `target-exists` is a refusal the caller
+ * has to be able to SAY: the file is left holding data nothing else will ever
+ * open, so the boot log has to name it rather than pass over it in silence.
+ */
+export type LegacySandboxAdoption = "adopted" | "absent" | "target-exists";
+
+/**
+ * Rename a pre-per-profile `sandbox.db` to `sandbox.<profileId>.db`.
+ *
+ * Called by the one-shot `.env.local` credential import
+ * (lib/legacy-credential-import.ts) with the id of the profile it just
+ * created. That file holds the data the old single-sandbox Studio synced with
+ * exactly those credentials, so it belongs to that profile and nothing else —
+ * left unnamed it would be invisible to every enumeration here, a file full
+ * of subscribers PayPal can never hand back.
+ *
+ * Never clobbers: an existing target means a profile is already using that
+ * name, and overwriting it would destroy the newer data to recover the older.
+ * The sidecars move with it — a rename that took only the main file would
+ * leave a write-ahead log next to a database it no longer belongs to.
+ */
+export function adoptLegacySandboxDb(profileId: string): LegacySandboxAdoption {
+  const legacy = join(DATA_DIR, LEGACY_SANDBOX_DB_FILE);
+  if (!existsSync(legacy)) return "absent";
+  const target = envDbPath({ sandbox: profileId });
+  if (existsSync(target)) return "target-exists";
+  // Sidecars BEFORE the main file. A rename can fail half way — EPERM, EBUSY,
+  // a data dir on another device — and the order decides what a partial run
+  // leaves behind: moving the database first would strand `sandbox.db-wal`
+  // beside a `sandbox.<id>.db`, a write-ahead log named after a file that no
+  // longer exists. This way every piece still on disk is named `sandbox.db*`
+  // and the next boot's adoption picks the whole set up again.
+  for (const suffix of ["-wal", "-shm", ""]) {
+    if (existsSync(`${legacy}${suffix}`)) {
+      renameSync(`${legacy}${suffix}`, `${target}${suffix}`);
     }
+  }
+  return "adopted";
+}
+
+/**
+ * Why the sandbox half of the sweep did not run, or null when it did.
+ *
+ * A discriminant rather than a boolean because the two refusals have
+ * different fixes and the developer has to be told which one they are in:
+ * `unreadable-list` is a state.json to repair, `unattributed-files` is a set
+ * of files to move or delete by hand.
+ */
+export type UnsweptSandboxDbs = "unreadable-list" | "unattributed-files";
+
+/**
+ * Said out loud when the sweep below skips its sandbox half. A reset that
+ * deletes nothing has to explain itself, or the developer reads "no files
+ * were removed" as "there was nothing to remove". One sentence per refusal:
+ * a shared paraphrase would send half the readers to fix a file that is fine.
+ */
+export const UNSWEPT_SANDBOX_DBS_MESSAGE: Record<UnsweptSandboxDbs, string> = {
+  "unreadable-list":
+    "[studio] Reset left every sandbox database in place: state.json does not say which profiles exist, so Studio cannot tell which files are orphaned. Fix or move that file, then reset again.",
+  "unattributed-files":
+    "[studio] Reset left every sandbox database in place: state.json stores no sandbox profiles, yet the data directory holds sandbox database files. Studio cannot tell whose they are, so it deleted none of them. Add the profile they belong to, or remove the files by hand.",
+};
+
+/**
+ * The database files nothing can reach any more, without deleting them.
+ *
+ * Two kinds: a pre-removal `live.db`, and a `sandbox.<id>.db` whose profile
+ * has been deleted. The second is the per-profile layout's own version of the
+ * first — deleting a profile keeps its file by default, so a data dir
+ * accumulates sandbox data that no page reads and no reset emptied.
+ *
+ * `unswept` is set when the stored profile list cannot be trusted to say
+ * which profiles exist, in which case the sandbox half is not attempted at
+ * all. The Settings confirm strip reads both halves so it can NAME what the
+ * button will remove instead of promising that other environments are
+ * untouched.
+ */
+export function listOrphanedEnvDbs(): {
+  files: string[];
+  unswept: UnsweptSandboxDbs | null;
+} {
+  const sandboxFiles = listSandboxDbFiles();
+  // The two states in which "this file's profile is absent" cannot be read as
+  // "this file is orphaned". The second is the subtler: an EMPTY list only
+  // means "no profiles exist" if nothing was lost on the way to it, and a
+  // state.json with zero profiles sitting beside `sandbox.*.db` files is
+  // itself the evidence that something was. A state.json moved aside as
+  // unreadable is REPLACED by the next writer (the wizard's "Start offline
+  // instead", `setDataSource("mock")`, the legacy import), and from that
+  // moment the list parses cleanly, the file exists, and the profiles are
+  // sitting in a `state.json.corrupt-*` nobody has looked at yet — so the
+  // reset would delete every one of their database files.
+  //
+  // What the rule costs: deleting every profile while keeping its data and
+  // then resetting no longer sweeps those files. The log sentence says to
+  // remove them by hand, which is a cheap price for rows that arrive only by
+  // webhook and that PayPal cannot hand back.
+  const unswept: UnsweptSandboxDbs | null = !profileListAuthoritative()
+    ? "unreadable-list"
+    : sandboxFiles.length > 0 && readCredentialProfiles().length === 0
+      ? "unattributed-files"
+      : null;
+  const files = ORPHANED_DB_FILES.filter((name) =>
+    existsSync(join(DATA_DIR, name)),
+  );
+  if (!unswept) {
+    const stored = new Set(readCredentialProfiles().map((p) => p.id));
+    for (const name of sandboxFiles) {
+      const id = SANDBOX_DB_FILE.exec(name)?.[1];
+      if (id !== undefined && !stored.has(id)) files.push(name);
+    }
+  }
+  return { files, unswept };
+}
+
+/**
+ * Delete the database files nothing can reach any more, and name the ones
+ * that were there. Called by the factory reset (resetAllStudioData in
+ * lib/sync-store.ts), whose promise to the developer is "delete everything" —
+ * these are the files that promise could not otherwise keep.
+ *
+ * The sandbox half runs ONLY while the stored profile list is authoritative
+ * AND says something Studio can act on (`unswept` above), and that gate is
+ * the whole reason this function is worth reading twice. It used to derive
+ * "orphaned" from `readCredentialProfiles()`, the read-only parser that
+ * answers "no profiles" for a hand-broken `credential_profiles`, for a
+ * state.json moved aside as unreadable, and for a data dir that has no
+ * state.json at all. Every listed sandbox file then failed the
+ * `stored.has(id)` test, so ONE stray character in that value turned "Reset
+ * all data" into "delete every sandbox account's subscribers" — rows that
+ * arrive only by webhook and that no PayPal API can hand back. In that state
+ * the mode also resolves to offline, so the confirm strip was promising the
+ * other environments were untouched as it happened. A list Studio cannot
+ * read, or cannot attribute, means it does not know what is orphaned, and the
+ * only safe answer to that is to sweep nothing but `live.db` — which needs no
+ * list, because no profile can ever claim it.
+ *
+ * The `-wal` / `-shm` sidecars go with each: every file is opened with
+ * journal_mode=WAL, so a delete that took only the database would leave its
+ * write-ahead log and shared-memory index behind, still holding rows. The
+ * cached client is closed before the unlink for the reason spelled out in
+ * `deleteProfileDb` — an open handle survives the unlink and writes the
+ * sidecars back.
+ */
+export async function removeOrphanedEnvDbs(): Promise<string[]> {
+  const { files, unswept } = listOrphanedEnvDbs();
+  if (unswept) console.warn(UNSWEPT_SANDBOX_DBS_MESSAGE[unswept]);
+
+  const removed: string[] = [];
+  for (const name of files) {
+    await closeEnvDb(name);
+    removeDbFiles(join(DATA_DIR, name));
     removed.push(name);
   }
   return removed;
@@ -96,24 +391,30 @@ const LEGACY_DB_PATH = join(DATA_DIR, "events.db");
 
 // ─── Connection cache ──────────────────────────────────────────────────────
 //
-// One OPEN PROMISE per environment, cached on globalThis. The promise — not a
-// separate "schema ready" flag — is the readiness signal, which is what makes
-// the bootstrap safe: a first boot fires many getDb() calls concurrently (the
-// layout, the page it wraps, a route handler), and every one of them awaits
-// the SAME open, so the schema work inside it runs exactly once. A resolved
-// promise is also what survives a Next.js hot reload in dev, so an edit
-// doesn't re-run the migrations on every save.
+// One OPEN PROMISE per DATABASE FILE, cached on globalThis. The promise — not
+// a separate "schema ready" flag — is the readiness signal, which is what
+// makes the bootstrap safe: a first boot fires many getDb() calls
+// concurrently (the layout, the page it wraps, a route handler), and every
+// one of them awaits the SAME open, so the schema work inside it runs exactly
+// once. A resolved promise is also what survives a Next.js hot reload in dev,
+// so an edit doesn't re-run the migrations on every save.
 //
 // Caching the promise rather than the client is load-bearing for the payments
 // rebuild especially: migratePaymentsTable reads PRAGMA table_info and then
 // awaits, so two callers racing it would both snapshot the pre-rebuild shape
 // and the second would rebuild from a table the first had already dropped.
+//
+// Keyed by the file BASENAME, never by a DbEnv value: DbEnv is an object for
+// a sandbox, so a Map keyed by it would miss on every `{ sandbox: "a" }`
+// built freshly per request and open the same file again and again. Keying by
+// what is opened also makes the collision impossible in the other direction —
+// two profiles can never share a handle, and therefore never a dataset.
 
 declare global {
-  var __studioDbs: Map<DbEnv, Promise<Client>> | undefined;
+  var __studioDbs: Map<string, Promise<Client>> | undefined;
 }
 
-const clients: Map<DbEnv, Promise<Client>> = globalThis.__studioDbs ??
+const clients: Map<string, Promise<Client>> = globalThis.__studioDbs ??
 new Map();
 if (process.env.NODE_ENV !== "production") {
   globalThis.__studioDbs = clients;
@@ -139,15 +440,16 @@ function currentEnv(): DbEnv {
 // ─── Client factory ────────────────────────────────────────────────────────
 
 function openDb(env: DbEnv): Promise<Client> {
-  let opening = clients.get(env);
+  const key = envDbFile(env);
+  let opening = clients.get(key);
   if (!opening) {
     opening = bootstrapDb(env);
-    clients.set(env, opening);
+    clients.set(key, opening);
     // A failed open must not be cached: every later caller would inherit the
     // rejection forever, turning one transient error into a dead process.
     // Only drop it if it is still the current attempt.
     opening.catch(() => {
-      if (clients.get(env) === opening) clients.delete(env);
+      if (clients.get(key) === opening) clients.delete(key);
     });
   }
   return opening;
@@ -213,7 +515,7 @@ let migrationPromise: Promise<{ migrated: boolean; adoptedAs?: DbEnv }> | null =
  * One-time adoption of a pre-per-environment events.db. If a legacy file exists
  * and no per-env file does yet, read the data source it persisted, move the
  * shared settings into state.json, and rename the file to whichever environment
- * that data source belongs to. The OTHER environment then starts fresh.
+ * that data source belongs to. The OTHER environments then start fresh.
  *
  * Renaming (not copying, not deleting) is deliberate: the legacy file may hold
  * real subscribers that PayPal can never hand back, so it is never discarded.
@@ -240,8 +542,13 @@ async function doMigrateLegacyDb(): Promise<{
   migrated: boolean;
   adoptedAs?: DbEnv;
 }> {
-  // Already on the new layout, or nothing to adopt.
-  const anyEnvDb = ALL_ENVS.some((e) => existsSync(envDbPath(e)));
+  // Already on a per-environment layout, or nothing to adopt. "Already"
+  // includes a pre-per-profile `sandbox.db`: that file came AFTER events.db,
+  // so adopting over it would bury the newer data under the older.
+  const anyEnvDb =
+    existsSync(join(DATA_DIR, OFFLINE_DB_FILE)) ||
+    existsSync(join(DATA_DIR, LEGACY_SANDBOX_DB_FILE)) ||
+    listSandboxDbFiles().length > 0;
   if (anyEnvDb || !existsSync(LEGACY_DB_PATH)) return { migrated: false };
 
   // Recover the persisted data source + shared settings from the legacy file.

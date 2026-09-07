@@ -16,7 +16,8 @@ import "server-only";
 
 import { getMode } from "@/lib/env";
 import { offlinePlanId, productIdForKey } from "@/lib/catalog/ids";
-import { readLockfile, getPlanId } from "@/lib/catalog/lockfile";
+import { readLockfile, getPlanId, sandboxSlot } from "@/lib/catalog/lockfile";
+import { activeProfileIdSync } from "@/lib/state-store";
 
 /** Resolve a plan key + currency to its PayPal plan id for the current mode. */
 export async function planId(
@@ -28,11 +29,17 @@ export async function planId(
 
   if (mode === "offline") return offlinePlanId(planKey, currency);
 
-  // Sandbox: the id was captured by `catalog:apply -- sandbox`.
-  const id = getPlanId(await readLockfile(), "sandbox", key);
+  // Sandbox: the id was captured by `catalog:apply -- sandbox` — under the
+  // slot of the profile whose app assigned it. Another profile's id is not an
+  // answer here: PayPal would refuse it, and a checkout flow handed it would
+  // fail against the wrong account rather than say what was missing.
+  const profileId = activeProfileIdSync();
+  const id = getPlanId(await readLockfile(), sandboxSlot(profileId), key);
   if (!id) {
     throw new Error(
-      `No sandbox id for ${key} yet. Run: npm run catalog:apply -- sandbox`,
+      `No sandbox id for ${key}${
+        profileId ? ` under the sandbox profile "${profileId}"` : ""
+      } yet. Run: npm run catalog:apply -- sandbox`,
     );
   }
   return id;

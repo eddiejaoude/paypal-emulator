@@ -185,6 +185,12 @@ const ALLOWLIST = {
    * there.
    */
   envExample: {
+    PAYPAL_CLIENT_ID:
+      "Documented because a .env.local left over from before dashboard-managed profiles is still read ONCE on boot and imported as a profile. Deliberately not offered in .env.example: credentials are added in the dashboard now, and a blank row in the file you are told to copy would invite the opposite.",
+    PAYPAL_CLIENT_SECRET:
+      "Same as PAYPAL_CLIENT_ID: a legacy-import input, not a setting to add.",
+    PAYPAL_ENVIRONMENT:
+      "Only read by the live-intent boot refusal (lib/env-flags.ts). Offering it in .env.example would advertise a variable whose only remaining value refuses to start.",
     STUDIO_URL:
       "Read by the `npm run catalog:*` CLI, which does not load .env.local.",
     CLOUDFLARED_AUTO_INSTALL:

@@ -130,6 +130,16 @@ export interface PayPalRequestInit {
    * PayPalApiError so callers never propagate a half-shaped object.
    */
   validate?: (data: unknown) => string | null;
+  /**
+   * Absolute API base for this one request, instead of the current mode's
+   * (`getApiBase()`). Exactly one caller: the save-time credential proof in
+   * app/actions/credentials.ts, which must reach PayPal's SANDBOX token
+   * endpoint even while Studio is offline — offline resolves the base to the
+   * local emulator, which accepts any non-empty pair, so proving credentials
+   * through it would prove nothing and store a live pair as if PayPal had
+   * blessed it.
+   */
+  baseUrl?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -313,7 +323,7 @@ export async function paypalRequest<T = unknown>(
     headers["PayPal-Request-Id"] = init.requestId;
   }
 
-  const base = await getApiBase();
+  const base = init.baseUrl ?? (await getApiBase());
   const url = apiRequestUrl(base, path);
 
   let lastError: PayPalApiError | null = null;

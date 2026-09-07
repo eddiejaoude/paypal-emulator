@@ -8,7 +8,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 > **Sandbox and offline only.** Studio has no live mode and cannot be pointed at production: every call resolves to PayPal's sandbox or to the built-in emulator. Declaring live intent — `PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything at all — refuses to run rather than being quietly downgraded: `npm run dev` exits at boot, and a built server refuses the first request instead of serving it (see [SECURITY.md](SECURITY.md) for the threat model).
 
-> **Works with zero setup.** Clone, `npm install`, `npm run dev`. With no credentials, Studio runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
+> **Works with zero setup.** Clone, `npm install`, `npm run dev`. The first run asks for a PayPal sandbox app, and **Start offline instead** skips it: Studio then runs fully offline against a built-in PayPal API emulator and seeded sample data — so you, and anyone who clones your repo, can start building immediately.
 
 ---
 
@@ -24,7 +24,7 @@ A local developer dashboard for your PayPal integration. Think Prisma Studio, bu
 
 ## Run offline (no PayPal account)
 
-Leave `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` blank (the default) and Studio boots in **offline mode**:
+Pick **Start offline instead** on the first run (or set `STUDIO_OFFLINE=1` to pin it, which is what CI wants) and Studio boots in **offline mode**:
 
 - The dashboard is populated with a complete sample dataset (orders, plans, subscribers, webhooks).
 - A local **PayPal API emulator** is served at `http://localhost:2999/api/mock`.
@@ -37,7 +37,7 @@ PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock
 ```
 
-`/api/paypal` is the [recording proxy](#recording-api-proxy): it forwards to the emulator offline and to real PayPal once credentials are set, so it is the last base URL your app needs — and every call it makes lands on the API Requests page. Pointing straight at `/api/mock` works too, it just skips the recording.
+`/api/paypal` is the [recording proxy](#recording-api-proxy): it forwards to the emulator offline and to real PayPal once a sandbox is added, so it is the last base URL your app needs — and every call it makes lands on the API Requests page. Pointing straight at `/api/mock` works too, it just skips the recording.
 
 The emulator is **stateful** and follows the real Orders flow: an order you create is stored and must be **approved** before it can be captured — capturing an unapproved order returns the same `422 ORDER_NOT_APPROVED` real PayPal sends. Opening the order's `approve` link in a **browser** shows a mini checkout where the "buyer" can **Approve or Cancel** — pass `application_context.return_url` / `cancel_url` on create and the page redirects back into your app with `?token=&PayerID=` (approve) or `?token=` (cancel), so your `onCancel` path is testable offline. Scripts and SDKs fetching the same link (`Accept: */*`) still approve instantly. A captured order can be refunded by its capture id, everything shows up live in Studio's Payments tab, and capturing fires `PAYMENT.CAPTURE.COMPLETED` to your `STUDIO_FORWARD_URL`. Open the **Connect** tab in Studio for copy-paste snippets and the one-variable switch to PayPal's real sandbox.
 
@@ -158,30 +158,35 @@ npm run set-repo-url -- https://github.com/you/your-repo
 
 The `cloudflared` binary is **not** downloaded automatically — the upstream package fetches whatever release is newest and verifies nothing, so Studio does the download itself against a per-platform SHA-256 pin and deletes any binary the dependency planted without that provenance. Run `npm run tunnel:install` once to fetch the pinned release from Cloudflare's GitHub releases (or set `CLOUDFLARED_AUTO_INSTALL=1` during `npm install`, e.g. in CI). Everything except the tunnel works without it.
 
-### 2. Add your credentials
-
-```bash
-cp .env.example .env.local
-```
-
-Open `.env.local` and fill in your PayPal credentials:
-
-```env
-PAYPAL_CLIENT_ID=your_client_id_here
-PAYPAL_CLIENT_SECRET=your_client_secret_here
-PAYPAL_ENVIRONMENT=sandbox
-
-# Where Studio forwards incoming webhook events (your local app's handler)
-STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
-```
-
-### 3. Start Studio
+### 2. Start Studio
 
 ```bash
 npm run dev
 ```
 
-Open [localhost:2999](http://localhost:2999) — the landing page opens, with the dashboard one click away (or go straight to [localhost:2999/dashboard](http://localhost:2999/dashboard)). You'll see sample data on first load — click **Sync** in the header to pull your real PayPal data.
+Open [localhost:2999](http://localhost:2999) — the landing page opens, with the dashboard one click away (or go straight to [localhost:2999/dashboard](http://localhost:2999/dashboard)).
+
+### 3. Add a sandbox, or start offline
+
+The first run lands on a short wizard, because Studio has no credentials until you give it some.
+
+- **Add a sandbox** — paste the Client ID and Secret of a PayPal **sandbox** app ([where to find them](#getting-your-paypal-credentials)), give it a name, and Studio exchanges them for a token against PayPal's sandbox before storing anything. If PayPal refuses the pair, nothing is saved and the wizard says so — which is what catches a Live-tab credential rather than letting it fail hours later.
+- **Start offline instead** — every step of the wizard carries this. It lands on a populated dashboard with no PayPal account at all.
+
+Either way there is nothing to restart: credentials go into Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext — see [SECURITY.md](SECURITY.md)), not into `.env.local`. On Windows that mode is not enforced: neither the write mode nor `chmod` sets an ACL there, so the file inherits the data directory's ACL. Add another sandbox at any time from **Settings**, and switch between them from the same card.
+
+`.env.local` is now optional and holds no credentials. Copy `.env.example` to it if you want a webhook forward target:
+
+```bash
+cp .env.example .env.local
+```
+
+```env
+# Where Studio forwards incoming webhook events (your local app's handler)
+STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
+```
+
+On a sandbox dashboard you'll see sample data until the first sync — click **Sync** in the header to pull your real PayPal data.
 
 ---
 
@@ -206,7 +211,7 @@ You can view and manage these at [developer.paypal.com/dashboard/accounts](https
 
 ### Syncing your data
 
-Click **Sync** in the header. Studio fetches your transactions, billing plans, and webhook endpoints from the PayPal API and writes them to a local SQLite database — one file per environment, so offline and sandbox data never mix: `.studio/offline.db` and `.studio/sandbox.db`. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhook events arrive.
+Click **Sync** in the header. Studio fetches your transactions, billing plans, and webhook endpoints from the PayPal API and writes them to a local SQLite database — one file per environment, so no two datasets ever mix: `.studio/offline.db` for offline, and one `.studio/sandbox.<profileId>.db` for each sandbox profile you have added. Subscribers aren't fetched — PayPal has no list-subscribers API — they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhook events arrive, which is why a sandbox profile never shares a file with another: those rows cannot be re-fetched, so two accounts mixed into one file could never be separated again.
 
 The database persists across restarts so the dashboard loads instantly. To reset:
 
@@ -218,17 +223,19 @@ Then click **Sync** again.
 
 **Upgrading from a Studio that still had live mode?** That version wrote a third file, `.studio/live.db`, and this one can never open it: no page reads it, no sync writes to it, and it is absent from every file list Studio enumerates. It is not empty, though. A live sync put your production transaction metadata and subscriber emails there. **Reset all data** in Settings now deletes `.studio/live.db` together with its `-wal` and `-shm` sidecars, and names the file in the server log when it does; `rm .studio/live.db*` does the same job. A machine that never ran live mode has no such file.
 
+**Upgrading from a single-sandbox Studio?** That version kept every sandbox in one `.studio/sandbox.db`, and nothing in this one opens a file by that name. It is adopted (renamed) wherever the owner is certain: on the boot that imports your old `.env.local` credentials as a profile it becomes that profile's `.studio/sandbox.<profileId>.db`, because those rows were synced with exactly those credentials, and with no pair left to import it is adopted on boot for your one stored sandbox profile if that profile has no file yet. Where the owner would be a guess — no stored profile, more than one of them, or a file already under the new name — `sandbox.db` is left exactly where it is and the server log names it on every boot, with your stored profile ids, so you can rename it to the profile it belongs to or delete it. Nothing is ever overwritten to recover it. Deleting a profile keeps its file by default; tick **Also delete its data** in the delete prompt when you want the rows gone too. Adding a sandbox under a name you used before mints a **new** profile id, and therefore a new file, so a kept file is never re-attached to a different PayPal account. **Reset all data** sweeps the files of profiles that no longer exist and names each one in its confirmation, except when `.studio/state.json` cannot be read: Studio then cannot tell which files are orphaned, so it sweeps none of them and says so in the server log.
+
 Two settings shape what that fetch asks for. The **sync window** (Settings) is how many days back Transaction Search covers, and the **transaction filters** on the Payments page — status, event type, currency — are PayPal's own `transaction_status` / `transaction_type` / `transaction_currency` parameters. They narrow what PayPal RETURNS, so a row they exclude is never fetched and never stored; the line under the controls always names what the next sync will ask for. They are saved as settings rather than put in the URL, precisely because they act on the next fetch and not on the table you are looking at.
 
 The **Overview** also shows your account balance per currency, from `GET /v1/reporting/balances` — the one figure on that page that comes from PayPal rather than from the rows Studio synced. PayPal states that balances can lag up to three hours, so the card prints the `last_refresh_time` it was given. Offline the emulator answers it from the payments Studio holds, and the card says `emulator` so the number is never mistaken for a real account.
 
-### Credentials: the inspector, the test, and profiles
+### Credentials: sandbox profiles, the inspector, and the test
 
 Settings carries three tools for the commonest failure in a PayPal integration — a 401 you cannot explain:
 
 - **Token inspector** — every `POST /v1/oauth2/token` the recording proxy saw, with its `app_id`, its granted scopes and a live countdown to expiry. The access token itself is never stored: the proxy redacts the OAuth response by allow-list on the way in, so what you see is what survives that (`token_type`, `expires_in`, `scope`, `app_id`, `nonce`, and the OAuth error fields).
 - **Test credentials** — runs an exchange right now, with no cache, against whichever API base the current mode resolves to, and explains a refusal in plain words. A 401 here is almost always credentials from the wrong tab of the developer dashboard, and the explainer says so.
-- **Credential profiles** — several sandbox apps, switchable in a click. **Their secrets live in Studio's data directory (`.studio/state.json`), not in `.env.local`**: Studio never rewrites your env file. `.env.local` stays the default profile, and it alone decides whether Studio can go online at all — a profile chooses WHICH app Studio authenticates as, not whether it has an account. Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose. Profiles are shared across environments and survive **Reset all data** (which clears one environment's database, not your settings); delete a profile from the same card to remove its secret.
+- **Sandbox profiles** — several sandbox apps, switchable in a click from Settings. A profile is the ONLY way Studio holds a PayPal credential: there is no env fallback, and adding one through Studio requires PayPal's sandbox to accept the pair first, so a profile you added that way is a pair that has authenticated at least once. A legacy pair imported from a pre-existing `.env.local` is the exception: that import runs no exchange, so it is stored unverified, reads `sandbox ?` in the sidebar, and stays that way until **Test credentials** proves it. Studio records the `app_id` PayPal reported and when it last worked, next to the name and notes you typed, because two sandbox apps are otherwise indistinguishable. **Secrets live in Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext), and Studio never writes to your `.env.local`.** Switching profiles drops the cached access token immediately, so the next call is made as the app you just chose, and it moves the tunnel's webhook registration to that app. Each profile also has its own database file (`.studio/sandbox.<profileId>.db`), so two sandbox accounts never share a dataset. Profiles are shared across environments and survive **Reset all data** (which clears one environment's database, not your settings); delete a profile from the same card to remove its secret, and tick **Also delete its data** there when you want its database file gone too.
 
 ### Editing a webhook endpoint
 
@@ -275,11 +282,14 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 
 ## Configuration
 
+There are no credential variables here: PayPal sandbox credentials are added in the dashboard and stored in `.studio/state.json`, never read from the environment. Everything below is optional.
+
 | Variable                    | Required | Description                                                                                                                          |
 | --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `PAYPAL_CLIENT_ID`          | No       | Your PayPal app's Client ID. Leave blank to run offline against the built-in emulator                                                |
-| `PAYPAL_CLIENT_SECRET`      | No       | Your PayPal app's Client Secret. Leave blank to run offline                                                                          |
-| `PAYPAL_ENVIRONMENT`        | No       | `offline` or `sandbox`. Defaults to `offline` with no credentials, otherwise `sandbox`. There is no live value                       |
+| `STUDIO_OFFLINE`            | No       | Set to `1` to pin offline mode: the emulator and sample data whatever profiles are stored, no first-run wizard, and a locked toggle  |
+| `PAYPAL_ENVIRONMENT`        | No       | Refuses startup when set to `live` — Studio never targets live. Nothing else reads it; pin offline with `STUDIO_OFFLINE=1` instead   |
+| `PAYPAL_CLIENT_ID`          | No       | Legacy: a pair still in `.env.local` is imported ONCE on boot as a profile named "Imported from .env.local", then delete both lines  |
+| `PAYPAL_CLIENT_SECRET`      | No       | Legacy: the other half of that one-time import. Never read again once a profile exists                                               |
 | `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                          |
 | `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`                |
 | `STUDIO_ALLOW_LIVE`         | No       | Refuses to run if set: Studio never targets live                                                                                     |
@@ -487,7 +497,7 @@ and what a run leaves in the sandbox account:
 - [Geist](https://vercel.com/font) — the typeface, self-hosted from the `geist` package rather than fetched at runtime
 - [cloudflared](https://github.com/JacobLinCool/node-cloudflared) — tunnel binary, opt-in download via `npm run tunnel:install`
 
-No external database. No auth service. No hosted service behind Studio. Credentials live in `.env.local`, are read server-side only, and are sent nowhere except PayPal's own API.
+No external database. No auth service. No hosted service behind Studio. Credentials live in Studio's own data directory, are read server-side only, and are sent nowhere except PayPal's own API.
 
 ---
 

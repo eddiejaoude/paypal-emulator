@@ -15,6 +15,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { Client, InStatement } from "@libsql/client";
@@ -140,5 +141,46 @@ describe("getDb — memoized bootstrap", () => {
     expect(String(at(journal.rows, 0).journal_mode).toLowerCase()).toBe("wal");
     const busy = await db.execute(`PRAGMA busy_timeout`);
     expect(Number(at(busy.rows, 0).timeout)).toBe(5000);
+  });
+});
+
+/**
+ * The same promise cache, from the other end: a profile deleted while its
+ * file is being opened for the FIRST time.
+ *
+ * Dropping the cache entry before awaiting the pending open let a racing
+ * getDb() miss the cache, start a SECOND bootstrapDb on the same file — two
+ * concurrent migrations, the exact thing the block above proves cannot
+ * happen — and hold a live handle across the unlink, so SQLite wrote the WAL
+ * sidecars back under the deleted path and the file the developer asked to
+ * destroy came back holding rows.
+ *
+ * Last in the file deliberately: this opens a second database, which would
+ * add rebuild probes to the counter the cases above assert on.
+ */
+describe("deleteProfileDb — a delete racing a first open", () => {
+  it("hands the racing caller the same client, closed, not a second one", async () => {
+    const { getDbForEnv, deleteProfileDb } = await import("@/lib/db");
+    const file = join(dir, "sandbox.race.db");
+
+    // Nothing cached for this file yet, which is the whole setup: the open
+    // below is the first one, and the delete lands while it is still pending.
+    const first = getDbForEnv({ sandbox: "race" });
+    const deleting = deleteProfileDb("race");
+    // Synchronously after, before any await: this is the caller that used to
+    // find an empty cache and open the file all over again.
+    const racing = getDbForEnv({ sandbox: "race" });
+    await deleting;
+
+    expect(await racing).toBe(await first);
+    // Closed, so it fails loudly rather than quietly writing to a file that
+    // is already gone.
+    await expect((await racing).execute(`SELECT 1`)).rejects.toThrow();
+    // Asserted on the disk, because the symptom was a file coming back: a
+    // second client's first write recreates the database and its sidecars
+    // under the path the unlink had just emptied.
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(`${file}-wal`)).toBe(false);
+    expect(existsSync(`${file}-shm`)).toBe(false);
   });
 });

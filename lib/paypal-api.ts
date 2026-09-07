@@ -20,7 +20,12 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getApiBase, isOffline, getApprovalReturnUrls } from "@/lib/env";
-import { ENV_PROFILE_ID, resolveCredentials } from "@/lib/credential-profiles";
+import {
+  NO_SANDBOX_CREDENTIALS_MESSAGE,
+  resolveCredentials,
+} from "@/lib/credential-profiles";
+import { readCredentialProfiles } from "@/lib/state-store";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -49,26 +54,34 @@ import { nowIso } from "@/lib/now";
  * the emulator and the sandbox, or editing EITHER credential, never reuses a
  * stale token (the secret is only ever hashed — the cache key never carries
  * it). Stored on globalThis so dev-server HMR doesn't wipe it. Invalidated
- * eagerly by clearPayPalToken() when PayPal answers 401 to a bearer call.
+ * wholesale by `clearPayPalToken` below.
+ *
+ * A MAP rather than the single slot it used to be, because two profiles'
+ * tokens are legitimately in use at once: a tunnel delivery is verified with
+ * the token of the profile that OWNS the endpoint it arrived through
+ * (lib/webhook-ingest.ts), which is not always the active one. With one slot
+ * those two exchanges evicted each other on every delivery — two extra token
+ * calls per webhook against PayPal's rate limit, for tokens that were both
+ * still valid.
  */
 interface TokenCacheEntry {
   token: string;
-  key: string;
   expiresAt: number;
 }
 
 const globalForToken = globalThis as unknown as {
-  __studioTokenCache?: TokenCacheEntry;
+  __studioTokenCache?: Map<string, TokenCacheEntry>;
 };
 
 /** Refresh this long before the reported expiry, to absorb clock skew. */
 const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
 /**
- * Drop the cached token, so the next getPayPalToken() re-exchanges
+ * Drop every cached token, so the next getPayPalToken() re-exchanges
  * credentials. Called by the HTTP client when a bearer-authenticated call
  * comes back 401 — a token PayPal has stopped honouring (rotated secret,
- * revoked app) would otherwise keep being replayed for its whole 9-hour TTL.
+ * revoked app) would otherwise keep being replayed for its whole 9-hour TTL —
+ * and by every profile activation (app/actions/credentials.ts).
  */
 export function clearPayPalToken(): void {
   delete globalForToken.__studioTokenCache;
@@ -95,37 +108,68 @@ export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
  * the exchange rot. The cache keys on the API base, so the offline token and
  * a sandbox one never stand in for each other.
  *
- * Online, the credentials come from the ACTIVE profile
- * (lib/credential-profiles.ts), which is `.env.local` unless the developer
- * switched to another sandbox app in Settings. The cache key already carries
- * the client id and a hash of the secret, so a profile switch invalidates it
- * for free.
+ * Online, the credentials come from the ACTIVE stored profile
+ * (lib/credential-profiles.ts). The cache key carries the client id and a
+ * hash of the secret, so a profile switch invalidates it for free.
  *
- * Throws if credentials are missing in a non-offline mode, or the request
- * fails.
+ * With no stored profile at all this REFUSES, naming where that is fixed. It
+ * must not quietly fall through to the emulator pair — that would
+ * authenticate a sandbox call as the offline placeholder and report PayPal's
+ * 401 as the problem — and it must not send the empty pair the old
+ * `.env.local` fallback produced, which turned "you have not added a sandbox
+ * yet" into an indistinguishable authentication failure.
  */
 export async function getPayPalToken(): Promise<string> {
   const offline = await isOffline();
   const active = offline ? null : await resolveCredentials();
-  const clientId = active ? active.clientId : OFFLINE_CLIENT_ID;
-  const secret = active ? active.secret : OFFLINE_CLIENT_SECRET;
-  if (!clientId || !secret) {
+  if (!offline && !active) throw new Error(NO_SANDBOX_CREDENTIALS_MESSAGE);
+  return exchangeToken(
+    active ? active.clientId : OFFLINE_CLIENT_ID,
+    active ? active.secret : OFFLINE_CLIENT_SECRET,
+    active?.label ?? null,
+  );
+}
+
+/**
+ * A token for ONE stored profile by id, whichever profile is active.
+ *
+ * For work that belongs to a profile the developer is not currently looking
+ * at. The webhook receiver is the caller: a tunnel delivery arrives at an
+ * endpoint that lives inside one PayPal app, and only that app's token can
+ * ask verify-webhook-signature about its signatures. Asked with the ACTIVE
+ * profile's token instead, PayPal cannot recognise the webhook id, so every
+ * delivery for the other profile was recorded as a signature FAILURE and
+ * never forwarded — with the header showing a healthy tunnel.
+ *
+ * Throws when the id names nothing: a caller that cannot say who it is
+ * asking as must not fall back to asking as somebody else.
+ */
+export async function getPayPalTokenForProfile(
+  profileId: string,
+): Promise<string> {
+  const profile = readCredentialProfiles().find((p) => p.id === profileId);
+  if (!profile) {
     throw new Error(
-      active && active.profileId !== ENV_PROFILE_ID
-        ? `Credential profile "${active.label}" is missing a client ID or secret`
-        : "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required to sync",
+      `No credential profile named "${profileId}" to authenticate as.`,
     );
   }
+  return exchangeToken(profile.clientId, profile.secret, profile.label);
+}
 
+/** The exchange itself, for one credential pair. `label` names it in a 401. */
+async function exchangeToken(
+  clientId: string,
+  secret: string,
+  label: string | null,
+): Promise<string> {
   const apiBase = await getApiBase();
   // The secret is part of the identity of a token but must never be written
   // anywhere, not even into a process-local key — hash it.
   const secretHash = createHash("sha256").update(secret).digest("hex");
   const cacheKey = `${apiBase}|${clientId}|${secretHash}`;
-  const cached = globalForToken.__studioTokenCache;
-  if (cached && cached.key === cacheKey && Date.now() < cached.expiresAt) {
-    return cached.token;
-  }
+  const tokens = (globalForToken.__studioTokenCache ??= new Map());
+  const cached = tokens.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) return cached.token;
 
   let data: { access_token: string; expires_in?: number };
   try {
@@ -145,12 +189,17 @@ export async function getPayPalToken(): Promise<string> {
   } catch (err) {
     // 401 here is almost always bad credentials, not a transient failure —
     // translate it instead of surfacing PayPal's raw invalid_client JSON.
+    // It names the PROFILE, not `.env.local`: the variables are gone, and a
+    // 401 on a stored pair is fixed by re-adding the sandbox, not by editing
+    // a file and restarting. Where that is done comes from the one constant
+    // (lib/setup-credentials) so this sentence cannot outlive the control it
+    // points at.
     if (err instanceof PayPalApiError && err.status === 401) {
       throw new Error(
-        "PayPal rejected the credentials (401). Check PAYPAL_CLIENT_ID and " +
-          "PAYPAL_CLIENT_SECRET in .env.local — Studio only accepts the pair " +
-          "from the Sandbox tab of the PayPal developer dashboard — " +
-          `then restart Studio. PayPal response: ${err.rawBody()}`,
+        `PayPal refused the credentials in "${label ?? "the offline emulator"}" (401). ` +
+          "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
+          `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}. ` +
+          `PayPal response: ${err.rawBody()}`,
       );
     }
     throw err;
@@ -158,11 +207,10 @@ export async function getPayPalToken(): Promise<string> {
 
   const ttlMs = (data.expires_in ?? 0) * 1000 - TOKEN_EXPIRY_MARGIN_MS;
   if (ttlMs > 0) {
-    globalForToken.__studioTokenCache = {
+    tokens.set(cacheKey, {
       token: data.access_token,
-      key: cacheKey,
       expiresAt: Date.now() + ttlMs,
-    };
+    });
   }
 
   return data.access_token;

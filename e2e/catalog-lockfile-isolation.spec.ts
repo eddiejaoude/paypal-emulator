@@ -8,6 +8,7 @@ import {
 import { dirname, join } from "node:path";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
 
 /**
  * The catalog lockfile a sandbox apply writes lands in THIS SERVER'S data dir,
@@ -171,10 +172,16 @@ test.describe("catalog apply — where the lockfile lands", () => {
       "paypal.catalog.lock.json": false,
     });
 
-    // And it holds the ids from THIS apply's response, not an earlier run's.
+    // And it holds the ids from THIS apply's response, not an earlier run's,
+    // under the slot of the profile that applied them. The slot is
+    // `sandbox:<profileId>` rather than a bare `sandbox`: plan ids belong to
+    // one PayPal app, so a shared slot handed account B account A's ids,
+    // reconciled them against B's token, and overwrote A's mapping.
     expect(JSON.parse(readFileSync(ISOLATED_LOCKFILE, "utf8"))).toEqual({
       version: 1,
-      plans: Object.fromEntries(created.map((c) => [c.key, { sandbox: c.id }])),
+      plans: Object.fromEntries(
+        created.map((c) => [c.key, { [`sandbox:${SEEDED_PROFILE_ID}`]: c.id }]),
+      ),
     });
   });
 

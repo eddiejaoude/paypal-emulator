@@ -13,6 +13,7 @@ import {
   type NavKey,
 } from "@/components/layout/nav-items";
 import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
   IconAccounts,
   IconActivity,
@@ -129,10 +130,44 @@ function NavRow({
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
+/**
+ * What the rail's credential badge reports.
+ *
+ * "unverified" is its own state on purpose: a profile imported from the old
+ * `.env.local` pair is stored but has never had its credentials exchanged for
+ * a token by Studio, and a green tick there would claim a check that never
+ * ran.
+ */
+export type CredentialState = "none" | "unverified" | "verified";
+
+const CREDENTIAL_BADGE: Record<CredentialState, string> = {
+  verified: "sandbox ✓",
+  unverified: "sandbox ?",
+  none: "no sandbox",
+};
+
+/** No sandbox at all is a fully supported state, so it is neutral, not red. */
+const CREDENTIAL_BADGE_CLASS: Record<CredentialState, string> = {
+  verified: "border-green-900 bg-green-950 text-green-400",
+  unverified: "border-amber-900 bg-amber-950 text-amber-400",
+  none: "border-zinc-700 bg-zinc-800 text-zinc-400",
+};
+
+function credentialTitle(state: CredentialState, label: string | null): string {
+  if (state === "none") {
+    return `No sandbox stored. Studio runs offline against the built-in emulator; add a sandbox ${ADD_SANDBOX_HINT}.`;
+  }
+  const named = label ? `"${label}"` : "the active sandbox";
+  return state === "verified"
+    ? `Authenticating as ${named}, verified against PayPal's sandbox`
+    : `Authenticating as ${named}, never verified. Run Test credentials in Settings.`;
+}
+
 interface SidebarProps {
   environment?: "offline" | "sandbox";
-  credSet?: number;
-  credTotal?: number;
+  credentialState?: CredentialState;
+  /** The active profile's name, for the badge's tooltip. */
+  activeProfileLabel?: string | null;
   activityItems?: ActivityItem[];
   /**
    * Items ingested since the developer last opened the Activity page. Drawn
@@ -157,8 +192,8 @@ interface SidebarProps {
  */
 function SidebarPanel({
   environment = "sandbox",
-  credSet = 0,
-  credTotal = 2,
+  credentialState = "none",
+  activeProfileLabel = null,
   activityItems = [],
   activityUnseen = 0,
   envSwitchable = false,
@@ -236,7 +271,7 @@ function SidebarPanel({
       {/* Footer */}
       <div className="border-t border-zinc-800 px-3 py-3 space-y-2">
         {/* Environment toggle — flips Offline ⇄ Sandbox, or a locked badge
-            when the mode is pinned (no credentials / env-forced). */}
+            when the mode is pinned (no stored sandbox / env-forced). */}
         <EnvToggle
           mode={environment}
           switchable={envSwitchable}
@@ -255,18 +290,15 @@ function SidebarPanel({
           Docs
         </Link>
 
-        {/* Settings link with credential status badge.
-            No credentials at all (offline mode) is a supported state → neutral
-            chip; only a half-configured pair is a genuine warning. */}
+        {/* Settings link with credential status badge. The badge answers one
+            question — can Studio authenticate as the sandbox it says it is —
+            which is why "stored but never verified" is amber rather than
+            green: an imported .env.local pair has never been exchanged for a
+            token by Studio. No sandbox at all is offline mode, a supported
+            state, so it stays neutral. */}
         <Link
           href="/dashboard/settings"
-          title={
-            credSet === credTotal
-              ? "PayPal credentials configured (Client ID + Secret)"
-              : credSet > 0
-                ? "Credentials incomplete — one of PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET is missing"
-                : "No PayPal credentials — Studio runs offline against the built-in emulator. Add them in .env.local to go online."
-          }
+          title={credentialTitle(credentialState, activeProfileLabel)}
           className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
             touch ? "py-3" : "py-1.5"
           }`}
@@ -274,19 +306,9 @@ function SidebarPanel({
           <IconSettings />
           Settings
           <span
-            className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-              credSet === credTotal
-                ? "border-green-900 bg-green-950 text-green-400"
-                : credSet > 0
-                  ? "border-amber-900 bg-amber-950 text-amber-400"
-                  : "border-zinc-700 bg-zinc-800 text-zinc-400"
-            }`}
+            className={`ml-auto rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${CREDENTIAL_BADGE_CLASS[credentialState]}`}
           >
-            {credSet === credTotal
-              ? "keys ✓"
-              : credSet > 0
-                ? "keys ½"
-                : "no keys"}
+            {CREDENTIAL_BADGE[credentialState]}
           </span>
         </Link>
       </div>

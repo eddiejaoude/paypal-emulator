@@ -1,20 +1,26 @@
 import "server-only";
 
 /**
- * Credential profiles — several PayPal sandbox apps, switchable from
- * Settings, without editing `.env.local` and restarting.
+ * Credential profiles — the ONLY way Studio holds a PayPal sandbox app.
  *
- * `.env.local` stays the DEFAULT profile and keeps its job of deciding
- * whether Studio can go online at all: `hasCredentials()` (lib/env-flags.ts)
- * is a synchronous read of `process.env`, and lib/db.ts resolves which SQLite
- * file to open from it before any await is possible. A profile therefore
- * overrides WHICH app Studio authenticates as; it never turns an offline
- * Studio online. That split is documented in the README and stated on the
- * Settings card, because a switch that silently did nothing would be worse
- * than no switch at all.
+ * `.env.local` used to be the default profile, and the presence of
+ * PAYPAL_CLIENT_ID in the process env used to be what decided whether Studio
+ * could go online at all. Both are gone. A developer adds a sandbox in the UI,
+ * Studio proves the pair against PayPal's sandbox token endpoint before it is
+ * stored (app/actions/credentials.ts), and a restart is never part of getting
+ * connected. The old split — "a profile changes WHICH app you are, but only
+ * `.env.local` can turn you online" — was the single most confusing thing
+ * about the feature, and it existed only because the env read was synchronous.
+ * It no longer needs to be: lib/state-store.ts answers "are there
+ * credentials?" synchronously from the mtime-cached state file.
+ *
+ * A pair still present in the process env is imported ONCE, as an ordinary
+ * profile, by lib/legacy-credential-import.ts. Nothing else here reads the
+ * environment.
  *
  * Profiles live in the shared state file (the data dir's `state.json`, via
- * lib/state-store.ts) rather than in `.env.local`:
+ * lib/state-store.ts, which owns the persisted shape and the parser) rather
+ * than in `.env.local`:
  *
  *   • `.env.local` is the developer's file. Studio writing to it — reordering
  *     it, dropping a comment, clobbering an edit made while the server ran —
@@ -22,44 +28,45 @@ import "server-only";
  *   • The data dir is already where Studio's own state lives, is already
  *     gitignored, and is already wiped by "Reset all data".
  *
- * The secret is stored in plain text, exactly as `.env.local` holds it: this
- * is a local developer tool with a local-only HTTP surface, and pretending
- * otherwise with reversible obfuscation would only make the storage look
- * safer than it is. Nothing in this module hands a secret to the client —
+ * Nothing in this module hands a secret to the client —
  * {@link CredentialProfileSummary} is what the UI receives.
  */
 
-import { paypalClientId, paypalClientSecret } from "@/lib/env-flags";
-import { getConfig, setConfig } from "@/lib/state-store";
+import {
+  ACTIVE_PROFILE_KEY,
+  activeProfileIdSync,
+  CREDENTIAL_PROFILES_KEY,
+  type CredentialProfile,
+  readCredentialProfiles,
+  readCredentialProfilesForWrite,
+  setConfig,
+  UNREADABLE_PROFILE_LIST_MESSAGE,
+} from "@/lib/state-store";
+import { listSandboxDbProfileIds } from "@/lib/db";
+import { ADD_SANDBOX_HINT, MAX_PROFILE_LABEL } from "@/lib/setup-credentials";
 import { nowIso } from "@/lib/now";
 
-/** The state-store key holding the profile list, as JSON. */
-const PROFILES_KEY = "credential_profiles";
+export type { CredentialProfile };
 
-/** The state-store key holding the active profile's id. */
-const ACTIVE_KEY = "active_credential_profile";
+// ADD_SANDBOX_HINT is defined in lib/setup-credentials.ts, not here: half the
+// sentences that name the place are Client Components, and they cannot import
+// past this module's "server-only" fence. One definition, both sides.
 
 /**
- * The id of the implicit `.env.local` profile. Never stored in the list — it
- * IS the environment, and it is what an unset (or dangling) active id falls
- * back to.
+ * What every caller says when there is nothing to authenticate as. One
+ * constant because the token fetch, the sync actions and the MCP mode switch
+ * all have to say the same thing — the hint names a specific place, and three
+ * paraphrases of it would send the developer looking in three.
  */
-export const ENV_PROFILE_ID = "env";
+export const NO_SANDBOX_CREDENTIALS_MESSAGE = `No sandbox credentials: add a sandbox ${ADD_SANDBOX_HINT}.`;
 
-/** How the `.env.local` profile is labelled everywhere it is shown. */
-export const ENV_PROFILE_LABEL = ".env.local";
-
-/** Longest label a profile may carry — a name for a sandbox app, not prose. */
-export const MAX_PROFILE_LABEL = 40;
-
-/** A stored profile, secret included. Server-side only. */
-export interface CredentialProfile {
-  id: string;
-  label: string;
-  clientId: string;
-  secret: string;
-  createdAt: string;
-}
+/**
+ * What PayPal refusing the pair means, said in full. Live credentials are the
+ * overwhelmingly likely cause of a 401 here — the Sandbox and Live tabs of a
+ * PayPal app look identical — so the message names that before anything else.
+ */
+export const SANDBOX_ONLY_REFUSAL_MESSAGE =
+  "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only — check you copied them from the Sandbox tab of your PayPal app, not Live.";
 
 /** What the UI is given: enough to choose a profile, never enough to be one. */
 export interface CredentialProfileSummary {
@@ -68,10 +75,15 @@ export interface CredentialProfileSummary {
   /** First 6 + last 4 of the client id, or "••••••••" when it is too short. */
   maskedClientId: string;
   active: boolean;
-  /** True for the implicit `.env.local` profile, which cannot be deleted. */
-  isEnv: boolean;
-  /** ISO timestamp, or null for the `.env.local` profile. */
-  createdAt: string | null;
+  createdAt: string;
+  /** PayPal's `app_id`, from the last exchange that reported one. */
+  appId: string | null;
+  /** When the pair was last exchanged for a token, pass or fail. */
+  lastTestedAt: string | null;
+  /** Whether that last exchange succeeded. */
+  lastTestOk: boolean;
+  notes: string | null;
+  accountEmail: string | null;
 }
 
 /** The credentials a PayPal call should authenticate with. */
@@ -85,9 +97,8 @@ export interface ResolvedCredentials {
 
 /**
  * A client id, masked for display: first 6 and last 4 characters. The one
- * implementation — lib/env.ts's `getMaskedClientId()` is this function
- * applied to `process.env.PAYPAL_CLIENT_ID`, so a profile's id and the
- * environment's are masked identically on the same card.
+ * implementation, so a profile's id is masked identically wherever it is
+ * shown.
  */
 export function maskClientId(clientId: string): string {
   if (clientId.length < 8) return "••••••••";
@@ -95,18 +106,23 @@ export function maskClientId(clientId: string): string {
 }
 
 /**
- * A stable, readable id for a new profile: the label, slugged, with a short
- * suffix so two profiles called "Marketplace" never collide. Never `env`,
- * which belongs to `.env.local`.
+ * A stable, readable id for a new profile: the label, slugged, with a numeric
+ * suffix so two profiles called "Marketplace" never collide.
+ *
+ * `taken` must hold every id that OWNS SOMETHING, not just the ids of stored
+ * profiles — see `addCredentialProfile` below, which unions the stored ids
+ * with the ids of the sandbox database files on disk. Compared lowercased,
+ * because the ids name files and macOS and Windows treat `Acme` and `acme` as
+ * one name (lib/state-store's `collidingIds` refuses a stored list that does
+ * the same thing).
  */
-function profileId(label: string, taken: ReadonlySet<string>): string {
-  const slug =
+function nextProfileId(label: string, taken: ReadonlySet<string>): string {
+  const base =
     label
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 24) || "profile";
-  const base = slug === ENV_PROFILE_ID ? `${slug}-profile` : slug;
   if (!taken.has(base)) return base;
   for (let n = 2; ; n++) {
     const candidate = `${base}-${n}`;
@@ -114,108 +130,93 @@ function profileId(label: string, taken: ReadonlySet<string>): string {
   }
 }
 
-/** Every stored profile. Malformed state is treated as no profiles at all. */
+/**
+ * Every stored profile. Malformed state is treated as no profiles at all —
+ * the parse and the normalisation of profiles written before Phase 2 both
+ * live in lib/state-store.ts, so this module and the synchronous first-run
+ * gate can never disagree about what counts as a profile.
+ *
+ * Async purely to keep the signature its callers already await; the read
+ * underneath is synchronous.
+ */
 export async function listCredentialProfiles(): Promise<CredentialProfile[]> {
-  const raw = await getConfig(PROFILES_KEY, "[]");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter(
-    (entry): entry is CredentialProfile =>
-      !!entry &&
-      typeof entry === "object" &&
-      typeof (entry as CredentialProfile).id === "string" &&
-      typeof (entry as CredentialProfile).label === "string" &&
-      typeof (entry as CredentialProfile).clientId === "string" &&
-      typeof (entry as CredentialProfile).secret === "string",
-  );
+  return readCredentialProfiles();
 }
 
 /**
- * The active profile's id. Falls back to `.env.local` when nothing is
- * selected, or when the selection names a profile that has since been
- * deleted — a dangling id must never leave Studio unable to authenticate.
+ * The active profile's id, or null when none is stored. A selection naming a
+ * deleted profile resolves to the first stored one — see
+ * `activeProfileIdSync`, which is the single implementation of that rule.
  */
-export async function getActiveProfileId(): Promise<string> {
-  const active = await getConfig(ACTIVE_KEY, ENV_PROFILE_ID);
-  if (active === ENV_PROFILE_ID) return ENV_PROFILE_ID;
-  const profiles = await listCredentialProfiles();
-  return profiles.some((p) => p.id === active) ? active : ENV_PROFILE_ID;
+export async function getActiveProfileId(): Promise<string | null> {
+  return activeProfileIdSync();
 }
 
 /**
- * The credentials every PayPal call should use: the active profile's, or
- * `.env.local`'s when that is the active one. Missing values come back as
- * empty strings — the caller (getPayPalToken) owns the "not configured yet"
- * message, because what that means depends on the mode.
+ * The credentials every PayPal call should use, or null when there are no
+ * profiles. There is no environment fallback to return instead: the caller
+ * (getPayPalToken) refuses with {@link NO_SANDBOX_CREDENTIALS_MESSAGE}, which
+ * names where that is fixed. Returning an empty pair instead — which is
+ * what the `.env.local` fallback did once the env was unset — sent an empty
+ * Basic header to PayPal and turned a missing credential into an
+ * indistinguishable 401.
  */
-export async function resolveCredentials(): Promise<ResolvedCredentials> {
-  const activeId = await getActiveProfileId();
-  if (activeId !== ENV_PROFILE_ID) {
-    const profile = (await listCredentialProfiles()).find(
-      (p) => p.id === activeId,
-    );
-    if (profile) {
-      return {
-        clientId: profile.clientId,
-        secret: profile.secret,
-        profileId: profile.id,
-        label: profile.label,
-      };
-    }
-  }
+export async function resolveCredentials(): Promise<ResolvedCredentials | null> {
+  const profiles = readCredentialProfiles();
+  const activeId = activeProfileIdSync();
+  const profile = profiles.find((p) => p.id === activeId);
+  if (!profile) return null;
   return {
-    clientId: paypalClientId() ?? "",
-    secret: paypalClientSecret() ?? "",
-    profileId: ENV_PROFILE_ID,
-    label: ENV_PROFILE_LABEL,
+    clientId: profile.clientId,
+    secret: profile.secret,
+    profileId: profile.id,
+    label: profile.label,
   };
 }
 
-/**
- * The profile list as the Settings card renders it: `.env.local` first (it is
- * the default and cannot be removed), then the stored profiles in the order
- * they were added.
- */
+/** The profile list as the UI renders it, in the order the profiles were added. */
 export async function listProfileSummaries(): Promise<
   CredentialProfileSummary[]
 > {
-  const [profiles, activeId] = await Promise.all([
-    listCredentialProfiles(),
-    getActiveProfileId(),
-  ]);
-  return [
-    {
-      id: ENV_PROFILE_ID,
-      label: ENV_PROFILE_LABEL,
-      maskedClientId: maskClientId(paypalClientId() ?? ""),
-      active: activeId === ENV_PROFILE_ID,
-      isEnv: true,
-      createdAt: null,
-    },
-    ...profiles.map((p) => ({
-      id: p.id,
-      label: p.label,
-      maskedClientId: maskClientId(p.clientId),
-      active: activeId === p.id,
-      isEnv: false,
-      createdAt: p.createdAt,
-    })),
-  ];
+  const activeId = activeProfileIdSync();
+  return readCredentialProfiles().map((p) => ({
+    id: p.id,
+    label: p.label,
+    maskedClientId: maskClientId(p.clientId),
+    active: activeId === p.id,
+    createdAt: p.createdAt,
+    appId: p.appId,
+    lastTestedAt: p.lastTestedAt,
+    lastTestOk: p.lastTestOk,
+    notes: p.notes,
+    accountEmail: p.accountEmail,
+  }));
+}
+
+/** A submitted optional field: trimmed, or null when it holds nothing. */
+function optionalText(value: string | null | undefined): string | null {
+  return value?.trim() || null;
 }
 
 /**
- * Add a profile. Returns its id, or a message naming what was wrong — the
- * caller is a Server Action and turns either into an ActionResult.
+ * Add a profile, UNVERIFIED. Returns its id, or a message naming what was
+ * wrong — the caller is a Server Action and turns either into an
+ * ActionResult.
+ *
+ * Nothing here records `appId` / `lastTestedAt` / `lastTestOk`, and this
+ * function performs no exchange either: the legacy import has none to report
+ * (lib/legacy-credential-import.ts), and `saveCredentialProfile` has just
+ * run one, so it reports the result through {@link recordCredentialTest} —
+ * the one writer of those three fields. Passing them in here made
+ * `saveCredentialProfile` a second writer, which is how the badge came to
+ * mean "when the profile was saved" rather than "when it last worked".
  */
 export async function addCredentialProfile(input: {
   label: string;
   clientId: string;
   secret: string;
+  notes?: string | null;
+  accountEmail?: string | null;
 }): Promise<{ id: string } | { error: string }> {
   const label = input.label.trim().slice(0, MAX_PROFILE_LABEL);
   const clientId = input.clientId.trim();
@@ -225,43 +226,133 @@ export async function addCredentialProfile(input: {
     return { error: "Both a client ID and a secret are required." };
   }
 
-  const profiles = await listCredentialProfiles();
-  const id = profileId(label, new Set(profiles.map((p) => p.id)));
+  let profiles: CredentialProfile[];
+  try {
+    profiles = readCredentialProfilesForWrite();
+  } catch {
+    // Unreadable stored text: appending to "no profiles" would serialise the
+    // new pair over the old ones and delete them. The form has somewhere to
+    // put a sentence, so it gets one instead.
+    return { error: UNREADABLE_PROFILE_LIST_MESSAGE };
+  }
+  // Every id with a FILE counts as taken, not just every id with a profile.
+  // A delete keeps the database by default, so the stored list alone frees
+  // the slug while the data is still there: the next "Marketplace" reused
+  // `marketplace`, opened the deleted account's `sandbox.marketplace.db`, and
+  // showed one PayPal app another app's subscribers — rows that only arrive
+  // by webhook and cannot be re-fetched to tell them apart afterwards.
+  const taken = new Set(
+    [...profiles.map((p) => p.id), ...listSandboxDbProfileIds()].map((id) =>
+      id.toLowerCase(),
+    ),
+  );
+  const id = nextProfileId(label, taken);
   profiles.push({
     id,
     label,
     clientId,
     secret,
     createdAt: nowIso(),
+    appId: null,
+    lastTestedAt: null,
+    lastTestOk: false,
+    notes: optionalText(input.notes),
+    accountEmail: optionalText(input.accountEmail),
   });
-  await setConfig(PROFILES_KEY, JSON.stringify(profiles));
+  await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(profiles));
   return { id };
 }
 
 /**
- * Delete a profile. Deleting the ACTIVE one falls back to `.env.local` rather
- * than leaving the selection dangling.
+ * Record the outcome of a token exchange against a stored profile.
+ *
+ * The ONE writer of `lastTestedAt` / `lastTestOk` / `appId`. Both the
+ * save-time proof and the Settings card's "Test credentials" button come
+ * through here, which is what makes those fields mean what the UI says they
+ * mean. Written only at save time, they could not change: a profile imported
+ * from `.env.local` stayed `sandbox ?` and "Verified: Never" however many
+ * green tests it passed (and the import's own comment tells the developer to
+ * run one), while a secret rotated at PayPal kept its green "Verified: yes"
+ * as every call 401'd.
+ *
+ * A FAILURE is recorded too, timestamp and all: `lastTestedAt` set with
+ * `lastTestOk: false` is the pair the Settings card renders as "Failed", and
+ * recording only successes left that branch unreachable.
+ *
+ * What is NOT recorded is a failure to ASK. Every call here is a verdict
+ * PayPal returned, which is what lets "Failed" mean "refused" on the card
+ * and in the sidebar badge; a timeout or a DNS failure teaches us nothing
+ * about the pair, so the caller (testCredentials in
+ * app/actions/credentials.ts) reports it and writes nothing.
+ *
+ * `appId: null` leaves a stored app id alone. A refused exchange returns no
+ * `app_id`, and forgetting which PayPal app the pair belongs to is not part
+ * of the news that it stopped working.
+ *
+ * An id that names nothing is a no-op: the profile can be deleted between the
+ * exchange and the write.
  */
-export async function deleteCredentialProfile(id: string): Promise<void> {
-  if (id === ENV_PROFILE_ID) return;
-  const profiles = await listCredentialProfiles();
-  const remaining = profiles.filter((p) => p.id !== id);
-  if (remaining.length === profiles.length) return;
-  await setConfig(PROFILES_KEY, JSON.stringify(remaining));
-  if ((await getConfig(ACTIVE_KEY, ENV_PROFILE_ID)) === id) {
-    await setConfig(ACTIVE_KEY, ENV_PROFILE_ID);
-  }
+export async function recordCredentialTest(
+  profileId: string,
+  outcome: { ok: boolean; appId: string | null; testedAt: string },
+): Promise<void> {
+  const profiles = readCredentialProfilesForWrite();
+  const index = profiles.findIndex((p) => p.id === profileId);
+  const profile = profiles[index];
+  if (!profile) return;
+  // Replaced, not mutated in place: the ARRAY is this caller's copy, but the
+  // entries are the ones lib/state-store's parse cache is holding, and
+  // editing one would publish an uncommitted value to every reader.
+  profiles[index] = {
+    ...profile,
+    lastTestOk: outcome.ok,
+    lastTestedAt: outcome.testedAt,
+    appId: optionalText(outcome.appId) ?? profile.appId,
+  };
+  await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(profiles));
+}
+
+/**
+ * Delete a profile, and RETURN the entry that was removed — or null when the
+ * id named nothing. Deleting the ACTIVE one clears the selection, which
+ * `activeProfileIdSync` reads as "the first remaining profile" — or as "none"
+ * when that was the last one. The data source is deliberately left alone by
+ * the caller; see removeCredentialProfile in app/actions/credentials.ts.
+ *
+ * The return value is what makes the "delete its data too" branch safe. That
+ * caller used to pass the id it was GIVEN to `deleteProfileDb`, whether or
+ * not it named a profile, and `sandbox.` + `/../offline` + `.db` joins to the
+ * offline environment's file: a delete for a profile that did not exist
+ * destroyed a database that did. Handing back the stored profile means the
+ * only id that can reach a filesystem path is one that passed
+ * `PROFILE_ID_SHAPE` on its way into the list.
+ *
+ * "Was it active?" is asked BEFORE the list is written. Asked after, the
+ * answer could never be yes — `activeProfileIdSync` only ever returns an id
+ * that is still in the stored list — so the selection was left dangling on
+ * disk and this comment described something the code did not do.
+ */
+export async function deleteCredentialProfile(
+  id: string,
+): Promise<CredentialProfile | null> {
+  const profiles = readCredentialProfilesForWrite();
+  const removed = profiles.find((p) => p.id === id) ?? null;
+  if (!removed) return null;
+  const wasActive = activeProfileIdSync() === id;
+  await setConfig(
+    CREDENTIAL_PROFILES_KEY,
+    JSON.stringify(profiles.filter((p) => p.id !== id)),
+  );
+  if (wasActive) await setConfig(ACTIVE_PROFILE_KEY, "");
+  return removed;
 }
 
 /**
  * Switch the active profile. Returns false when the id names nothing — the
- * caller reports that rather than silently selecting the environment.
+ * caller reports that rather than silently selecting something else.
  */
 export async function setActiveCredentialProfile(id: string): Promise<boolean> {
-  if (id !== ENV_PROFILE_ID) {
-    const profiles = await listCredentialProfiles();
-    if (!profiles.some((p) => p.id === id)) return false;
-  }
-  await setConfig(ACTIVE_KEY, id);
+  if (!readCredentialProfilesForWrite().some((p) => p.id === id)) return false;
+  await setConfig(ACTIVE_PROFILE_KEY, id);
   return true;
 }

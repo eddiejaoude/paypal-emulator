@@ -1,5 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll } from "vitest";
 
 /**
@@ -7,11 +8,10 @@ import { afterAll } from "vitest";
  *
  * Thirty test files opened a real SQLite database and each hand-rolled the
  * same five-line preamble: mkdtemp, point STUDIO_DATA_DIR at it, force the
- * mode by setting/clearing PAYPAL_ENVIRONMENT and the credential pair, and
- * register an afterAll to delete it. Copy-pasted, it drifted — some files
- * forgot STUDIO_FORWARD_URL and so ran with whatever the developer's shell
- * had exported, which silently turned `emitWebhook` from "record in-process"
- * into "POST to a real URL".
+ * mode, and register an afterAll to delete it. Copy-pasted, it drifted — some
+ * files forgot STUDIO_FORWARD_URL and so ran with whatever the developer's
+ * shell had exported, which silently turned `emitWebhook` from "record
+ * in-process" into "POST to a real URL".
  *
  * MUST be called at module top level, before the modules under test are
  * imported: lib/db and lib/state-store resolve their file paths at module
@@ -22,18 +22,38 @@ import { afterAll } from "vitest";
  */
 export interface TempDataDirOptions {
   /**
-   * What PAYPAL_ENVIRONMENT should say. `"offline"` is the usual choice (the
-   * emulator-backed mode most stores are exercised in); `null` DELETES it, so
-   * the mode falls out of the credential check alone. Omitted leaves whatever
+   * Which of Studio's two modes the file runs in. `"offline"` (the usual
+   * choice: the emulator-backed mode most stores are exercised in) pins it
+   * with STUDIO_OFFLINE=1; `"sandbox"` and `null` both unpin it, leaving the
+   * mode to fall out of whether a profile is stored. Omitted leaves whatever
    * the process already had.
+   *
+   * PAYPAL_ENVIRONMENT is not what decides this any more, and is deleted
+   * whenever this option is passed: the only thing Studio still reads it for
+   * is the live-intent boot refusal, so a value inherited from the
+   * developer's shell would refuse the run rather than change the mode.
    */
   environment?: "offline" | "sandbox" | null;
   /**
-   * `false` deletes both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET (no
-   * account reachable → offline is forced); `true` sets the test pair, which
-   * is what puts Studio in a credentialed mode. Omitted leaves them alone.
+   * `true` seeds ONE stored credential profile into `state.json` before the
+   * modules under test load it — that is what puts Studio in a credentialed
+   * mode now that `.env.local` is not a credential source. `false` leaves the
+   * data dir empty (no profile reachable → offline is forced).
+   *
+   * Either value also deletes PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET. They
+   * no longer authenticate anything, but `importLegacyEnvCredentials()` still
+   * adopts them, so a pair exported in the developer's shell would otherwise
+   * appear as an extra profile in whichever file happened to trigger a boot.
    */
   credentials?: boolean;
+  /**
+   * How many profiles `credentials: true` seeds (default 1, max 2). Two is
+   * what a per-profile-database test needs: each profile has its own
+   * `sandbox.<id>.db`, and "the files do not mix" is only assertable with
+   * more than one of them. The FIRST is the active one, so a one-profile file
+   * behaves identically either way.
+   */
+  profiles?: 1 | 2;
   /**
    * Delete STUDIO_FORWARD_URL. Set this whenever the file exercises webhook
    * emission: with no forward target `emitWebhook` records into Studio's own
@@ -46,6 +66,83 @@ export interface TempDataDirOptions {
 export const TEST_CLIENT_ID = "test-client-id";
 export const TEST_CLIENT_SECRET = "test-secret";
 
+/** The id of the profile `credentials: true` seeds. */
+export const TEST_PROFILE_ID = "test";
+
+/** The label of the profile `credentials: true` seeds. */
+export const TEST_PROFILE_LABEL = "Test sandbox";
+
+/** The id of the SECOND profile, seeded only with `profiles: 2`. */
+export const SECOND_PROFILE_ID = "test-two";
+
+/** The label of that second profile. */
+export const SECOND_PROFILE_LABEL = "Second sandbox";
+
+/**
+ * The SECOND profile's pair. A different app, which is the point: a test that
+ * cares whose token or whose file a write used cannot tell two profiles apart
+ * while they share credentials — and the webhook fake now answers by app
+ * (see `tokenForClient` in webhook-ingest-harness).
+ */
+export const SECOND_CLIENT_ID = `${TEST_CLIENT_ID}-two`;
+export const SECOND_CLIENT_SECRET = `${TEST_CLIENT_SECRET}-two`;
+
+/** The database file basename a profile's data lives in (see lib/db.ts). */
+export function sandboxDbFile(profileId: string): string {
+  return `sandbox.${profileId}.db`;
+}
+
+/**
+ * The seeded profiles, written straight to disk rather than through
+ * `addCredentialProfile`: the helper runs before the modules under test are
+ * imported, and importing the (server-only) profile store here would resolve
+ * its data dir against the previous file's directory.
+ */
+function seedProfiles(dir: string, count: 1 | 2): void {
+  const profile = {
+    id: TEST_PROFILE_ID,
+    label: TEST_PROFILE_LABEL,
+    clientId: TEST_CLIENT_ID,
+    secret: TEST_CLIENT_SECRET,
+    createdAt: "2025-01-01T00:00:00.000Z",
+    appId: null,
+    lastTestedAt: null,
+    lastTestOk: false,
+    notes: null,
+    accountEmail: null,
+  };
+  const second = {
+    ...profile,
+    id: SECOND_PROFILE_ID,
+    label: SECOND_PROFILE_LABEL,
+    clientId: SECOND_CLIENT_ID,
+    secret: SECOND_CLIENT_SECRET,
+  };
+  const profiles = count === 2 ? [profile, second] : [profile];
+  const state = {
+    // "real", not null: a credentialed file is asking for sandbox mode, and
+    // "no choice made yet" is not that.
+    dataSource: "real",
+    config: {
+      credential_profiles: JSON.stringify(profiles),
+      active_credential_profile: TEST_PROFILE_ID,
+      // Mark the one-shot .env.local adoption as already done. A file that
+      // boots instrumentation would otherwise import whatever pair the
+      // developer's shell exported and end up with a second profile.
+      legacy_env_import_done: "1",
+    },
+  };
+  // 0600 for the same reason lib/state-store writes it that way: the file
+  // holds a secret, even a fake one — and a harness that created it 0644
+  // would make tests/unit/state-file-permissions.test.ts pass on its own
+  // first write instead of on the store's.
+  writeFileSync(
+    join(dir, "state.json"),
+    `${JSON.stringify(state, null, 2)}\n`,
+    { mode: 0o600 },
+  );
+}
+
 export function tempDataDir(
   label: string,
   options: TempDataDirOptions = {},
@@ -54,18 +151,15 @@ export function tempDataDir(
   process.env.STUDIO_DATA_DIR = dir;
 
   if ("environment" in options) {
-    if (options.environment === null) delete process.env.PAYPAL_ENVIRONMENT;
-    else if (options.environment !== undefined) {
-      process.env.PAYPAL_ENVIRONMENT = options.environment;
-    }
+    delete process.env.PAYPAL_ENVIRONMENT;
+    if (options.environment === "offline") process.env.STUDIO_OFFLINE = "1";
+    else delete process.env.STUDIO_OFFLINE;
   }
 
-  if (options.credentials === true) {
-    process.env.PAYPAL_CLIENT_ID = TEST_CLIENT_ID;
-    process.env.PAYPAL_CLIENT_SECRET = TEST_CLIENT_SECRET;
-  } else if (options.credentials === false) {
+  if (options.credentials !== undefined) {
     delete process.env.PAYPAL_CLIENT_ID;
     delete process.env.PAYPAL_CLIENT_SECRET;
+    if (options.credentials) seedProfiles(dir, options.profiles ?? 1);
   }
 
   if (options.noForwardUrl) delete process.env.STUDIO_FORWARD_URL;

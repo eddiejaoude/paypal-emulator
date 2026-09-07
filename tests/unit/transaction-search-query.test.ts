@@ -34,7 +34,8 @@
  * payment", T0107 "Payment fee").
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tempDataDir } from "../support/temp-data-dir";
+import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
+import type { DbEnv } from "@/lib/state-store";
 import { toUtcIso, transactionRowKey } from "@/lib/payment-key";
 import { at } from "../support/at";
 
@@ -54,6 +55,10 @@ vi.mock("@/lib/paypal-http", () => ({
 }));
 
 tempDataDir("txn-search");
+
+// Sandbox rows live in one PROFILE's file, so explicit routing names it.
+const SANDBOX_ENV: DbEnv = { sandbox: TEST_PROFILE_ID };
+
 const apiPromise = import("@/lib/paypal-api");
 const storePromise = import("@/lib/sync-store");
 const dbPromise = import("@/lib/db");
@@ -337,7 +342,7 @@ describe("initiation dates are normalised to UTC at ingest", () => {
     respondWith(MIXED);
 
     const rows = await fetchPayPalTransactions("TOKEN", 7);
-    const paged = await withDbEnv("sandbox", async () => {
+    const paged = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments(rows);
       return store.getPaymentsPage(10, 0);
     });
@@ -379,7 +384,7 @@ describe("initiation dates are normalised to UTC at ingest", () => {
     ]);
 
     const rows = await fetchPayPalTransactions("TOKEN", 7);
-    const inRange = await withDbEnv("sandbox", async () => {
+    const inRange = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments(rows);
       return store.getPaymentsPage(10, 0, {
         from: "2026-08-01",
@@ -418,7 +423,7 @@ describe("the inclusive to-date bound", () => {
       }),
     );
 
-    const inRange = await withDbEnv("sandbox", async () => {
+    const inRange = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments(rows);
       return store.getPaymentsPage(10, 0, { to: "2026-08-01" });
     });
@@ -447,7 +452,7 @@ describe("the inclusive to-date bound", () => {
       },
     ];
 
-    const inRange = await withDbEnv("sandbox", async () => {
+    const inRange = await withDbEnv(SANDBOX_ENV, async () => {
       await store.replacePayments(rows);
       return store.getPaymentsPage(10, 0, { to: "2026-08-01" });
     });
