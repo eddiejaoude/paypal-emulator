@@ -29,6 +29,8 @@ import { recentTokenExchanges } from "@/lib/token-inspector";
 import { IconExternal, IconWarn } from "@/components/ui/icons";
 import { fmtDateTimeFull } from "@/lib/format";
 import { IconCheck, IconWizard } from "@/app/dashboard/settings/icons";
+import { SettingsTabs } from "@/components/dashboard/settings-tabs";
+import { resolveSettingsTab } from "@/app/dashboard/settings/tabs";
 
 import type { Metadata } from "next";
 import { Card } from "@/components/ui/card";
@@ -103,7 +105,30 @@ function CredentialRow({
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // `?tab=` decides which group of sections is showing — ./tabs.ts says why
+  // the selection lives in the URL and not in client state. Reading
+  // searchParams also keeps this page dynamic.
+  const params = await searchParams;
+  // `chosen`, not "the parameter was present": `?tab=nonsense#chaos` chose
+  // no tab, so the hash fallback in settings-tabs.tsx must still get to
+  // select the one that owns the anchor.
+  const { tab, chosen } = resolveSettingsTab(params.tab);
+  // Every other parameter, carried across a tab switch — a tab is one more
+  // thing in the query string, not a reason to drop what was already there.
+  const carried = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (key === "tab" || value === undefined) continue;
+    for (const one of Array.isArray(value) ? value : [value]) {
+      carried.append(key, one);
+    }
+  }
+  const query = carried.toString();
+
   // Safe to call even before npm install — all catch(() => ...) below
   const [
     eventCount,
@@ -153,8 +178,14 @@ export default async function SettingsPage() {
   // environment any more, so `$PAYPAL_CLIENT_ID` would expand to nothing in
   // the developer's shell and the 401 that followed would read as PayPal's
   // fault rather than an empty variable's.
+  // The URL gets its own continuation line so the widest line fits the
+  // column this block sits in: on one line, `curl -X POST <base>/v1/oauth2/
+  // token \` measured 486px of content in a 444px box and was cut mid-URL at
+  // `…/v1/oauth2/tok`. The `pre` still scrolls (and takes focus so it can be
+  // scrolled from the keyboard) for the narrower breakpoints below 1280.
   const curlSnippet =
-    `curl -X POST ${apiBase}/v1/oauth2/token \\\n` +
+    `curl -X POST \\\n` +
+    `  ${apiBase}/v1/oauth2/token \\\n` +
     `  -u "<client id>:<secret>" \\\n` +
     `  -d "grant_type=client_credentials"`;
 
@@ -234,9 +265,21 @@ export default async function SettingsPage() {
               Offline mode, no sandbox needed
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Studio is running against the built-in emulator. Add a sandbox app
-              below to connect to PayPal&apos;s sandbox.{" "}
-              <Link href="/setup" className="text-violet-400 hover:underline">
+              Studio is running against the built-in emulator.{" "}
+              {/* On the Sandbox tab, "go to the Sandbox tab" was a circular
+                  instruction printed 100px above the button it means. */}
+              {tab === "sandbox"
+                ? "Add a sandbox app with the Add sandbox button below to connect to PayPal's sandbox."
+                : "Add a sandbox app on the Sandbox tab to connect to PayPal's sandbox."}{" "}
+              {/* Underlined, not `hover:underline`: violet-400 link text on
+                  zinc-400 prose is 1.08:1, so until the pointer arrives there
+                  is nothing but colour to say this is a link (axe:
+                  link-in-text-block, serious). Same pair the "Webhooks page"
+                  link below already uses. */}
+              <Link
+                href="/setup"
+                className="text-violet-400 underline underline-offset-2 hover:text-violet-300"
+              >
                 Run the setup wizard →
               </Link>
             </p>
@@ -245,289 +288,369 @@ export default async function SettingsPage() {
       )}
 
       {/* ── Status bar ────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Card>
-          <p className="text-xs text-zinc-400">Active sandbox</p>
-          <p className="mt-2 truncate text-sm font-semibold text-zinc-100">
-            {activeProfile?.label ?? "None"}
-          </p>
-          <p className="mt-1 truncate font-mono text-xs text-zinc-400">
-            {activeProfile?.maskedClientId ?? "Offline emulator"}
-          </p>
-        </Card>
+      {/* One line, not three Cards. These three facts are page-level state,
+          so they belong above the tabs — but as Cards they were 122px of
+          chrome that repeated the header's profile chip, the sidebar's
+          Environment pill and the Sandbox tab's own profile row, timestamp
+          for timestamp, and pushed the tablist to y=323 of a 720px window
+          (y=680 of 915 at 412px). Same facts, one row; the verification
+          timestamp now lives only where the profile it belongs to does. */}
+      <Card className="flex flex-wrap items-center gap-x-8 gap-y-2 py-3">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="text-xs text-zinc-400">Active sandbox</span>
+          {/* `title` on every truncation, as the profile rows do
+              (credential-profile-identity.tsx, subscriber-actions.tsx:188):
+              a cut label that cannot be read anywhere answers half the
+              question it exists for. */}
+          <span
+            className="truncate text-sm font-semibold text-zinc-100"
+            title={activeProfile?.maskedClientId ?? undefined}
+          >
+            {activeProfile?.label ?? "Offline emulator"}
+          </span>
+        </div>
         {/* Addressable by test id: "Yes" / "Failed" / "Never" are one-word
             values that also occur elsewhere on this page, and the Failed
             branch only became reachable once `recordCredentialTest` started
             writing `lastTestedAt` together with `lastTestOk: false` — a
             rotated secret. Before that, nothing could produce it. */}
-        <Card data-testid="verified-card">
-          <p className="text-xs text-zinc-400">Verified</p>
-          <p
-            className={`mt-2 text-sm font-semibold ${VERIFICATION_TONE[verification]}`}
+        <div
+          data-testid="verified-card"
+          className="flex items-baseline gap-2"
+          title={
+            activeProfile?.lastTestedAt
+              ? `Last checked ${fmtDateTimeFull(activeProfile.lastTestedAt)}`
+              : undefined
+          }
+        >
+          <span className="text-xs text-zinc-400">Verified</span>
+          <span
+            className={`text-sm font-semibold ${VERIFICATION_TONE[verification]}`}
           >
             {VERIFICATION_PRESENTATION[verification].cardLabel}
-          </p>
-          <p className="mt-1 truncate text-xs text-zinc-400">
-            {activeProfile?.lastTestedAt
-              ? fmtDateTimeFull(activeProfile.lastTestedAt)
-              : "PayPal has not issued a token for it yet"}
-          </p>
-        </Card>
-        <Card>
-          <p className="text-xs text-zinc-400">Mode</p>
-          <p
-            className={`mt-2 font-mono text-sm font-semibold ${
+          </span>
+        </div>
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="text-xs text-zinc-400">Mode</span>
+          <span
+            className={`font-mono text-sm font-semibold ${
               mode === "offline" ? "text-violet-400" : "text-green-400"
             }`}
           >
             {mode}
-          </p>
-          <p className="mt-1 font-mono text-xs text-zinc-400 truncate">
+          </span>
+          <span className="truncate font-mono text-xs text-zinc-400">
             {apiBase}
-          </p>
-        </Card>
-      </div>
-
-      {/* ── Two-column main content ────────────────────────────────────── */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
-        {/* Left column — environment detail + webhook config */}
-        <div className="flex flex-col gap-6 lg:col-span-3">
-          {/* Environment detail */}
-          <section>
-            <SectionLabel
-              title="Environment"
-              description="What Studio still reads from the process environment. Credentials are not on this list any more: they live in the sandbox profiles below."
-            />
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-              <CredentialRow
-                label="STUDIO_FORWARD_URL"
-                value={forwardUrl || "—"}
-                configured={forwardSet}
-                note={
-                  forwardSet
-                    ? "Studio proxies received webhooks to this address"
-                    : "Optional — set to forward webhooks to your local app"
-                }
-                neutralWhenMissing
-              />
-            </div>
-          </section>
-
-          {/* Test credentials */}
-          <section>
-            <SectionLabel
-              title="The same call, by hand"
-              description="What Studio does when it adds a sandbox: paste your own Client ID and Secret in to confirm PayPal accepts them outside Studio too."
-            />
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-              <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
-                <span className="font-mono text-xs text-zinc-400">
-                  Terminal
-                </span>
-                <CopyButton text={curlSnippet} label="Copy cURL" size="md" />
-              </div>
-              <pre className="overflow-x-auto px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre">
-                {curlSnippet}
-              </pre>
-              <div className="border-t border-zinc-800 px-4 py-3">
-                <p className="text-xs text-zinc-400">
-                  A 200 returns{" "}
-                  <span className="font-mono text-zinc-400">
-                    {'{"access_token":"..."}'}
-                  </span>
-                  . A 401 with <span className="font-mono">invalid_client</span>{" "}
-                  usually means the credentials came from the Live tab, which
-                  Studio has no use for.
-                </p>
-              </div>
-            </div>
-          </section>
+          </span>
         </div>
+      </Card>
 
-        {/* Right column — webhook config + resources */}
-        <div className="flex flex-col gap-6 lg:col-span-2">
-          {/* Webhook configuration */}
-          <section>
-            <SectionLabel
-              title="Webhook proxy"
-              description="PayPal sends events to Studio, which stores them and forwards to your app."
-            />
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-              {/* Step 1 — Studio receives */}
-              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
-                <div>
-                  <p className="font-mono text-xs font-medium text-zinc-400">
-                    Studio receives at
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    Registered with PayPal via Cloudflare tunnel
-                  </p>
-                </div>
-                <div className="flex flex-shrink-0 items-center gap-2">
-                  <span className="font-mono text-xs text-zinc-300">
-                    /api/webhooks/paypal
-                  </span>
-                  <CopyButton text="/api/webhooks/paypal" label="Copy" />
-                </div>
-              </div>
-
-              {/* Step 2 — Studio forwards */}
-              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
-                <div>
-                  <p className="font-mono text-xs font-medium text-zinc-400">
-                    Studio forwards to
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    {forwardSet
-                      ? "STUDIO_FORWARD_URL in .env.local"
-                      : "Not configured — events are stored but not forwarded"}
-                  </p>
-                </div>
-                {forwardSet ? (
-                  <div className="flex flex-shrink-0 items-center gap-2">
-                    <span className="font-mono text-xs text-zinc-300 break-all text-right max-w-[160px]">
-                      {forwardUrl}
-                    </span>
-                    <CopyButton text={forwardUrl} label="Copy" />
-                  </div>
-                ) : (
-                  <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
-                    optional
-                  </span>
-                )}
-              </div>
-
-              {/* Info note */}
-              <div className="px-4 py-3">
-                <p className="text-xs text-zinc-400">
-                  Studio stores every event regardless — use the{" "}
-                  <Link
-                    href="/dashboard/webhooks"
-                    className="text-zinc-400 hover:text-zinc-300 underline underline-offset-2"
-                  >
-                    Webhooks page
-                  </Link>{" "}
-                  to inspect payloads and retry delivery to your app without
-                  involving PayPal.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* Resources */}
-          <section>
-            <SectionLabel
-              title="Resources"
-              description="The PayPal docs you'll reach for most during development."
-            />
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900 divide-y divide-zinc-800">
-              {resources.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between px-4 py-3 transition-colors hover:bg-zinc-800/60"
-                >
-                  <div>
-                    <p className="text-xs font-medium text-zinc-300">
-                      {link.label}
-                    </p>
-                    <p className="mt-0.5 text-xs text-zinc-400">{link.sub}</p>
-                  </div>
-                  <span className="flex-shrink-0 text-zinc-500 ml-2">
-                    <IconExternal size={11} />
-                  </span>
-                </a>
-              ))}
-            </div>
-          </section>
-
-          {/* Sync configuration */}
-          <section>
-            <SectionLabel
-              title="Sync configuration"
-              description="Control how Studio fetches data from the PayPal API."
-            />
-            <SyncSettingsForm
-              currentDays={syncDays}
-              hasSyncedData={hasSyncedData}
-            />
-          </section>
-
-          {/* Diagnostic bundle */}
-          <section>
-            <SectionLabel
-              title="Diagnostic bundle"
-              description={
-                `A support-ready JSON snapshot: version and mode, which ` +
-                `variables are set (never their values), the last ` +
-                `${SYNC_RUN_LIMIT} syncs, the health checks, ` +
-                `${API_REQUEST_LIMIT} API requests and ` +
-                `${WEBHOOK_DELIVERY_LIMIT} webhook deliveries — metadata ` +
-                `only, no bodies or headers.`
-              }
-            />
-            <DiagnosticBundleSection />
-          </section>
-
-          {/* Cassettes — record & replay */}
-          <section>
-            <SectionLabel
-              title="Cassette record & replay"
-              description="Record a sandbox session through the API proxy, then replay it offline for deterministic tests."
-            />
-            <CassetteSettings
-              mode={cassette.mode}
-              strict={cassette.strict}
-              session={cassette.session}
-              cassettes={cassette.cassettes}
-              offline={mode === "offline"}
-            />
-          </section>
-
-          {/* Failure simulation — global chaos */}
-          {/* id: the header's chaos chip links straight here. */}
-          <section id="chaos" className="scroll-mt-6">
-            <SectionLabel
-              title="Chaos"
-              description="Latency, errors and throttling applied to every emulated call, so a whole flow can be tested against a PayPal that is having a bad day."
-            />
-            <ChaosSettingsForm initial={chaos} />
-          </section>
-
-          {/* Sandbox profiles: token inspector, credential test, the list */}
-          <section>
-            <SectionLabel
-              title="Sandbox profiles"
-              description="What the last token exchanges granted, a test that runs one now, and the sandbox apps Studio can switch between."
-            />
-            <CredentialsSection
-              profiles={profiles}
-              exchanges={tokenExchanges}
-              legacyImportPending={legacyImportPending}
-              mode={mode}
-            />
-          </section>
-
-          {/* Danger zone */}
-          <section>
-            <SectionLabel
-              title="Danger zone"
-              description="Destructive actions. Cannot be undone."
-            />
-            <div className="rounded-lg border border-red-900/30 bg-zinc-900 divide-y divide-red-900/20">
-              <div className="px-4 py-4">
-                <ResetButton
-                  eventCount={eventCount}
-                  mode={mode}
-                  orphaned={orphaned}
+      {/* ── Tabs ──────────────────────────────────────────────────────── */}
+      {/* The header, the banner and the status row above describe the page's
+          state rather than one tab's, so they stay put and every tab shows
+          them. Below here, only the selected tab is rendered. */}
+      <SettingsTabs selected={tab} explicit={chosen} query={query}>
+        {/* The sandbox apps are the tallest block on the page, so they take
+            the WIDE column — the inversion that made this page 3157px long
+            put them in the narrow one. Every section carries the `id` its
+            entry in ./tabs.ts names, so each is deep-linkable and reachable
+            from ⌘K; `scroll-mt` keeps the heading clear of the top edge when
+            one is scrolled to. */}
+        {tab === "sandbox" && (
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
+            <div className="flex flex-col gap-6 lg:col-span-3">
+              {/* Sandbox profiles: token inspector, credential test, the list */}
+              <section id="sandbox-profiles" className="scroll-mt-6">
+                <SectionLabel
+                  title="Sandbox profiles"
+                  description="What the last token exchanges granted, a test that runs one now, and the sandbox apps Studio can switch between."
                 />
-              </div>
+                <CredentialsSection
+                  profiles={profiles}
+                  exchanges={tokenExchanges}
+                  legacyImportPending={legacyImportPending}
+                  mode={mode}
+                />
+              </section>
             </div>
-          </section>
-        </div>
-      </div>
+
+            <div className="flex flex-col gap-6 lg:col-span-2">
+              {/* Test credentials */}
+              <section id="credential-check" className="scroll-mt-6">
+                <SectionLabel
+                  title="The same call, by hand"
+                  description="What Studio does when it adds a sandbox: paste your own Client ID and Secret in to confirm PayPal accepts them outside Studio too."
+                />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+                  <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
+                    <span className="font-mono text-xs text-zinc-400">
+                      Terminal
+                    </span>
+                    <CopyButton
+                      text={curlSnippet}
+                      label="Copy cURL"
+                      size="md"
+                    />
+                  </div>
+                  {/* tabIndex 0, as components/ui/code-block.tsx does it: a
+                      scroll container that cannot take focus cannot be
+                      scrolled from the keyboard at all (axe:
+                      scrollable-region-focusable, serious). The snippet is
+                      wrapped so it does not NEED that scroll in this column
+                      — see curlSnippet above. */}
+                  <pre
+                    tabIndex={0}
+                    className="overflow-x-auto px-4 py-4 font-mono text-xs leading-relaxed text-zinc-300 whitespace-pre focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                  >
+                    {curlSnippet}
+                  </pre>
+                  <div className="border-t border-zinc-800 px-4 py-3">
+                    <p className="text-xs text-zinc-400">
+                      A 200 returns{" "}
+                      <span className="font-mono text-zinc-400">
+                        {'{"access_token":"..."}'}
+                      </span>
+                      . A 401 with{" "}
+                      <span className="font-mono">invalid_client</span> usually
+                      means the credentials came from the Live tab, which Studio
+                      has no use for.
+                    </p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* Everything about where an event goes is in the left column:
+            Studio's own endpoint, the address it forwards to, and the
+            variable that sets that address. Environment used to be on the
+            Sandbox tab, which meant changing the forward URL took two tabs —
+            the tab a developer correctly guessed showed the target as "Not
+            configured" and had no control on it at all. */}
+        {tab === "webhooks" && (
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+            <div className="flex flex-col gap-6">
+              {/* Webhook configuration */}
+              <section id="webhook-proxy" className="scroll-mt-6">
+                <SectionLabel
+                  title="Webhook proxy"
+                  description="PayPal sends events to Studio, which stores them and forwards to your app."
+                />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+                  {/* Step 1 — Studio receives */}
+                  <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
+                    <div>
+                      <p className="font-mono text-xs font-medium text-zinc-400">
+                        Studio receives at
+                      </p>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        Registered with PayPal via Cloudflare tunnel
+                      </p>
+                    </div>
+                    <div className="flex flex-shrink-0 items-center gap-2">
+                      <span className="font-mono text-xs text-zinc-300">
+                        /api/webhooks/paypal
+                      </span>
+                      <CopyButton text="/api/webhooks/paypal" label="Copy" />
+                    </div>
+                  </div>
+
+                  {/* Step 2 — Studio forwards */}
+                  <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
+                    <div>
+                      <p className="font-mono text-xs font-medium text-zinc-400">
+                        Studio forwards to
+                      </p>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        {forwardSet
+                          ? "STUDIO_FORWARD_URL in .env.local"
+                          : "Not configured — events are stored but not forwarded"}
+                      </p>
+                    </div>
+                    {forwardSet ? (
+                      <div className="flex flex-shrink-0 items-center gap-2">
+                        <span className="font-mono text-xs text-zinc-300 break-all text-right max-w-[160px]">
+                          {forwardUrl}
+                        </span>
+                        <CopyButton text={forwardUrl} label="Copy" />
+                      </div>
+                    ) : (
+                      <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
+                        optional
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Info note */}
+                  <div className="px-4 py-3">
+                    <p className="text-xs text-zinc-400">
+                      Studio stores every event regardless — use the{" "}
+                      <Link
+                        href="/dashboard/webhooks"
+                        className="text-zinc-400 hover:text-zinc-300 underline underline-offset-2"
+                      >
+                        Webhooks page
+                      </Link>{" "}
+                      to inspect payloads and retry delivery to your app without
+                      involving PayPal.
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              {/* Environment detail — the variable the row above reports */}
+              <section id="environment" className="scroll-mt-6">
+                <SectionLabel
+                  title="Environment"
+                  description="What Studio still reads from the process environment. Credentials are not on this list any more: they live in Sandbox profiles."
+                />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900">
+                  <CredentialRow
+                    label="STUDIO_FORWARD_URL"
+                    value={forwardUrl || "—"}
+                    configured={forwardSet}
+                    note={
+                      forwardSet
+                        ? "Studio proxies received webhooks to this address"
+                        : "Optional — set to forward webhooks to your local app"
+                    }
+                    neutralWhenMissing
+                  />
+                </div>
+              </section>
+            </div>
+
+            {/* Sync configuration */}
+            <section id="sync-configuration" className="scroll-mt-6">
+              <SectionLabel
+                title="Sync configuration"
+                description="Control how Studio fetches data from the PayPal API."
+              />
+              <SyncSettingsForm
+                currentDays={syncDays}
+                hasSyncedData={hasSyncedData}
+              />
+            </section>
+          </div>
+        )}
+
+        {/* Cassettes carry the wider table, chaos the narrower form. */}
+        {tab === "testing" && (
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
+            <div className="flex flex-col gap-6 lg:col-span-3">
+              {/* Cassettes — record & replay */}
+              <section id="cassettes" className="scroll-mt-6">
+                <SectionLabel
+                  title="Cassette record & replay"
+                  description="Record a sandbox session through the API proxy, then replay it offline for deterministic tests."
+                />
+                <CassetteSettings
+                  mode={cassette.mode}
+                  strict={cassette.strict}
+                  session={cassette.session}
+                  cassettes={cassette.cassettes}
+                  offline={mode === "offline"}
+                />
+              </section>
+            </div>
+
+            <div className="flex flex-col gap-6 lg:col-span-2">
+              {/* Failure simulation — global chaos */}
+              {/* The header's chaos chip links straight here. The section
+                  table in ./tabs.ts is what makes a bare `#chaos` select
+                  this tab, so the anchor cannot be hidden by the wrong panel. */}
+              <section id="chaos" className="scroll-mt-6">
+                <SectionLabel
+                  title="Chaos"
+                  description="Latency, errors and throttling applied to every emulated call, so a whole flow can be tested against a PayPal that is having a bad day."
+                />
+                <ChaosSettingsForm initial={chaos} />
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* The two sections that touch your data first, side by side, and the
+            doc links after them. Resources had the 682px column while
+            "Reset all data" sat in the 446px rail — at 412px that put Danger
+            zone 614px below the fold, behind a list of links to
+            developer.paypal.com. Gating an irreversible action behind a tab
+            is the right call; gating it behind a tab whose visible bulk is
+            harmless links is what made it read as "misc". */}
+        {tab === "maintenance" && (
+          <div className="flex flex-col gap-6">
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
+              {/* Diagnostic bundle */}
+              <section
+                id="diagnostic-bundle"
+                className="scroll-mt-6 lg:col-span-3"
+              >
+                <SectionLabel
+                  title="Diagnostic bundle"
+                  description={
+                    `A support-ready JSON snapshot: version and mode, which ` +
+                    `variables are set (never their values), the last ` +
+                    `${SYNC_RUN_LIMIT} syncs, the health checks, ` +
+                    `${API_REQUEST_LIMIT} API requests and ` +
+                    `${WEBHOOK_DELIVERY_LIMIT} webhook deliveries — metadata ` +
+                    `only, no bodies or headers.`
+                  }
+                />
+                <DiagnosticBundleSection />
+              </section>
+
+              {/* Danger zone */}
+              <section id="danger-zone" className="scroll-mt-6 lg:col-span-2">
+                <SectionLabel
+                  title="Danger zone"
+                  description="Destructive actions. Cannot be undone."
+                />
+                <div className="rounded-lg border border-red-900/30 bg-zinc-900 divide-y divide-red-900/20">
+                  <div className="px-4 py-4">
+                    <ResetButton
+                      eventCount={eventCount}
+                      mode={mode}
+                      orphaned={orphaned}
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            {/* Resources — the one block on this page that changes nothing.
+                Full width and last, in two columns so eight links are two
+                screens' worth of nothing above the settings. */}
+            <section id="resources" className="scroll-mt-6">
+              <SectionLabel
+                title="Resources"
+                description="The PayPal docs you'll reach for most during development."
+              />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {resources.map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 transition-colors hover:border-zinc-700 hover:bg-zinc-800/60"
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-zinc-300">
+                        {link.label}
+                      </p>
+                      <p className="mt-0.5 text-xs text-zinc-400">{link.sub}</p>
+                    </div>
+                    <span className="flex-shrink-0 text-zinc-500 ml-2">
+                      <IconExternal size={11} />
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+      </SettingsTabs>
     </div>
   );
 }

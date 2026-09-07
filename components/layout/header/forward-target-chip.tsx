@@ -78,8 +78,10 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
 
   if (!health.configured) {
     return (
+      // `?tab=webhooks`: Settings mounts one tab's sections, and
+      // STUDIO_FORWARD_URL is on that one.
       <Link
-        href="/dashboard/settings"
+        href="/dashboard/settings?tab=webhooks"
         title="Webhook forwarding is off. Set STUDIO_FORWARD_URL to deliver incoming PayPal webhook events to your app's handler. Click to configure."
         className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-300"
       >
@@ -135,7 +137,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   // Configured but not reachable — link to settings so they can check/fix it
   return (
     <Link
-      href="/dashboard/settings"
+      href="/dashboard/settings?tab=webhooks"
       title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
       className="flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 transition-colors hover:bg-red-950/30"
     >

@@ -36,9 +36,16 @@ test.describe("Handler coverage", () => {
         "Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env to your handler, then capture an order from the Test Lab.",
       ),
     ).toBeVisible();
-    await expect(
-      section.getByRole("link", { name: /Open Settings/ }),
-    ).toHaveAttribute("href", "/dashboard/settings");
+    // `?tab=webhooks`: the STUDIO_FORWARD_URL row lives on the tab a
+    // developer looking for webhook forwarding would pick, and Settings
+    // mounts one tab's sections at a time. Followed rather than only read,
+    // because an href that resolves to a tab without that row would still
+    // pass the attribute check.
+    const openSettings = section.getByRole("link", { name: /Open Settings/ });
+    await expect(openSettings).toHaveAttribute(
+      "href",
+      "/dashboard/settings?tab=webhooks",
+    );
 
     // No red gap count, and nothing per-type to read a verdict from —
     // neither the chip strip nor the cards behind it: none of it says
@@ -49,6 +56,12 @@ test.describe("Handler coverage", () => {
     await expect(section.getByTestId("coverage-chips")).toHaveCount(0);
     await expect(section.getByTestId("coverage-detail")).toHaveCount(0);
     await expect(section.locator("li")).toHaveCount(0);
+
+    await openSettings.click();
+    await expect(page).toHaveURL(/\/dashboard\/settings\?tab=webhooks$/);
+    await expect(
+      page.locator('[data-credential="STUDIO_FORWARD_URL"]'),
+    ).toBeVisible();
   });
 
   test("the Test Lab simulator is still reachable with the type preselected", async ({

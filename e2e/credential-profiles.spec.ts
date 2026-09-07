@@ -9,12 +9,17 @@ import type { APIRequestContext, Locator } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+import { settingsUrl } from "./support/settings";
 
 /**
  * The sandbox-profile surfaces (#274) — the Settings card and the header
  * switcher: adding, switching and forgetting the credentials Studio
  * authenticates with, plus the upgrade notice that tells a developer their
  * `.env.local` pair has moved.
+ *
+ * The card is on Settings' Sandbox tab, so every navigation here names it —
+ * the server-rendered-HTML case included, because the secret it looks for
+ * could only travel in a payload the page actually renders.
  *
  * Rides the sandbox project because saving a profile runs a REAL sandbox token
  * exchange before it persists anything, and this is the one server with a
@@ -200,7 +205,7 @@ test.describe("Sandbox profiles", () => {
   test("the imported-credentials notice can be dismissed for good", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
 
     // Studio stopped reading PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET in this
     // release, so the notice exists to ask for the DELETION of those two
@@ -224,7 +229,7 @@ test.describe("Sandbox profiles", () => {
   test("a second sandbox is added, activated, and forgotten again", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
 
     // The seeded profile is the active one until told otherwise.
@@ -286,7 +291,7 @@ test.describe("Sandbox profiles", () => {
     page,
     request,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
 
     await profiles.getByRole("button", { name: "Add sandbox" }).click();
@@ -310,7 +315,7 @@ test.describe("Sandbox profiles", () => {
     // boundary, and a `secret` field added to it would ship the credential to
     // every open tab whether or not anything rendered it.
     const settingsHtml = await (
-      await request.get("/dashboard/settings")
+      await request.get(settingsUrl("sandbox"))
     ).text();
     expect(settingsHtml).not.toContain(ADDED_SECRET);
     expect(settingsHtml).not.toContain("test-secret");
@@ -354,7 +359,7 @@ test.describe("Sandbox profiles", () => {
   test("the delete confirmation defaults to keeping the data, and Cancel keeps everything", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
     const seeded = profiles.locator('[data-profile-id="e2e"]');
 
@@ -461,7 +466,7 @@ test.describe("Sandbox profiles", () => {
     // so this goes through the helper rather than one click — and it ticks
     // the data box, because activating this profile opened its own
     // `sandbox.<id>.db` and nothing later re-claims it.
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     const profiles = page.getByTestId("credential-profiles");
     const headerDb = profileDbPath(storedIdFor(HEADER_LABEL));
     await deleteProfile(profiles, HEADER_LABEL, { deleteData: true });
@@ -485,7 +490,7 @@ test.describe("Sandbox profiles", () => {
     const savedState = readFileSync(STATE_FILE, "utf8");
     try {
       await fakeMode(request, "BAD_CREDENTIALS");
-      await page.goto("/dashboard/settings");
+      await page.goto(settingsUrl("sandbox"));
       await page.getByRole("button", { name: "Test credentials" }).click();
 
       // The explainer's `invalid_client` entry, which only renders once the

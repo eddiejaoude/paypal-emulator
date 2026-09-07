@@ -1266,7 +1266,9 @@ function forwardUrlCheck(): HealthCheck {
     detail: fwdConfigured
       ? `Forwarding to: ${getForwardUrl()}`
       : "Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.",
-    fixUrl: fwdConfigured ? undefined : "/dashboard/settings",
+    // `?tab=webhooks`: Settings mounts one tab's sections at a time, and the
+    // STUDIO_FORWARD_URL row is on that one.
+    fixUrl: fwdConfigured ? undefined : "/dashboard/settings?tab=webhooks",
     fixLabel: fwdConfigured ? undefined : "Open Settings",
   };
 }

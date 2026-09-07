@@ -1,5 +1,6 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SWITCH_PORT } from "./support/ports";
 
 /**
@@ -11,6 +12,12 @@ import { SWITCH_PORT } from "./support/ports";
  * experience. The throw comes from the test-only routes gated in
  * lib/e2e-only.ts, armed per browser tab so `reset()` has something to recover
  * TO — see components/dev/throw-on-render.tsx.
+ *
+ * Each boundary is also put through axe here rather than in e2e/a11y.spec.ts.
+ * That project's server does not set STUDIO_E2E, so these two routes 404
+ * there and its route loop exempts them — this is the only place a boundary
+ * is on screen at all, and a failure screen nobody can read is a bad day
+ * made worse.
  */
 
 /** Disarm the throw for this tab, so the next render succeeds. */
@@ -43,6 +50,8 @@ test.describe("Error boundaries", () => {
       page.getByRole("link", { name: "Overview" }).first(),
     ).toBeVisible();
 
+    await expectNoSeriousA11yViolations(page, "the dashboard error boundary");
+
     await disarm(page, "dashboard");
     await page.getByRole("button", { name: "Try again" }).click();
 
@@ -63,6 +72,8 @@ test.describe("Error boundaries", () => {
       page.getByRole("heading", { name: "Studio hit an unexpected error" }),
     ).toBeVisible();
     await expect(page.getByText(/Forced root failure/)).toBeVisible();
+
+    await expectNoSeriousA11yViolations(page, "the root error boundary");
 
     await disarm(page, "root");
     await page.getByRole("button", { name: "Try again" }).click();

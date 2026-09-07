@@ -7,6 +7,7 @@ import {
   SAMPLE_PLAN_NAMES,
 } from "@/lib/sample-ids";
 import { MOCK, authed } from "./support/api";
+import { settingsUrl } from "./support/settings";
 
 /** A seeded order — the chaos tests only need a call that normally 200s. */
 const SAMPLE_ORDER = SAMPLE_ORDERS.chenCaptured;
@@ -16,6 +17,11 @@ const SAMPLE_ORDER = SAMPLE_ORDERS.chenCaptured;
  * stored, the reset confirm, the copy buttons, the redacted diagnostic
  * bundle, and the credentials card's read-only halves (#49) — the token
  * inspector and the credential test.
+ *
+ * Each test opens the TAB that mounts the section it is about — Sandbox for
+ * the profiles card and the cURL snippet, Maintenance for the bundle and the
+ * danger zone — because the page mounts one tab's sections and no more, so a
+ * bare /dashboard/settings would put "Preview bundle" out of reach.
  *
  * Adding, switching and deleting a profile is NOT here: saving one runs a
  * real sandbox token exchange, and this server has no PayPal to answer it.
@@ -29,7 +35,7 @@ test.describe("Settings & subscriptions pages", () => {
   test("settings frames having no sandbox as offline mode, not an error", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
     // A fully supported state, so it gets the violet offline framing rather
     // than a warning that contradicts the offline banner one screen up.
     await expect(
@@ -59,7 +65,7 @@ test.describe("Settings & subscriptions pages", () => {
   test("the credential test exchanges a token and the inspector shows it", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
 
     // Offline, the test targets the emulator's own token endpoint — Studio
     // lives under the rule it hands the developer, so the exchange is real.
@@ -90,7 +96,10 @@ test.describe("Settings & subscriptions pages", () => {
   test("the environment card lists only what Studio still reads from it", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    // Webhooks & sync, not Sandbox: the card holds exactly one row and that
+    // row is the webhook forward target, so it sits with the proxy it
+    // configures rather than a tab away from it.
+    await page.goto(settingsUrl("webhooks"));
 
     // Credentials left the environment in Phase 2. The card says so, and the
     // rows that used to print PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET and
@@ -114,8 +123,10 @@ test.describe("Settings & subscriptions pages", () => {
       page.locator('[data-credential="STUDIO_FORWARD_URL"]'),
     ).toBeVisible();
 
-    // And no paste-me-back-into-.env.local snapshot of any of it: the
-    // snippet on this page is the cURL that proves a pair by hand.
+    // And no paste-me-back-into-.env.local snapshot of any of it: the one
+    // snippet on this page is the cURL on the Sandbox tab that proves a pair
+    // by hand.
+    await page.goto(settingsUrl("sandbox"));
     await expect(
       page.locator("pre").filter({ hasText: "PAYPAL_CLIENT_ID=" }),
     ).toHaveCount(0);
@@ -135,7 +146,7 @@ test.describe("Settings & subscriptions pages", () => {
   });
 
   test("reset all data requires explicit confirmation", async ({ page }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Reset all data" }).click();
     await expect(page.getByText(/This will permanently delete/)).toBeVisible();
     // Cancel — never actually destroy the seeded state mid-suite
@@ -148,7 +159,7 @@ test.describe("Settings & subscriptions pages", () => {
   test("the reset confirm takes focus to the safe choice and announces itself", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Reset all data" }).click();
 
     // The confirm REPLACES the button that opened it — focus used to fall to
@@ -173,7 +184,7 @@ test.describe("Settings & subscriptions pages", () => {
     // Chromium can actually grant this, so the assertion below is about the
     // clipboard's contents — not about a label the button set optimistically.
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("sandbox"));
 
     await page.getByRole("button", { name: "Copy cURL" }).click();
 
@@ -191,7 +202,7 @@ test.describe("Settings & subscriptions pages", () => {
   test("the diagnostic bundle is previewed in full, with its size", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Preview bundle" }).click();
 
     const preview = page.locator("pre[data-diagnostic-bundle]");
@@ -225,7 +236,7 @@ test.describe("Settings & subscriptions pages", () => {
   });
 
   test("cancel discards the preview without downloading", async ({ page }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Preview bundle" }).click();
 
     const preview = page.locator("pre[data-diagnostic-bundle]");
@@ -245,7 +256,7 @@ test.describe("Settings & subscriptions pages", () => {
   test("download writes the previewed JSON to a named file", async ({
     page,
   }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Preview bundle" }).click();
 
     const preview = page.locator("pre[data-diagnostic-bundle]");
@@ -273,6 +284,9 @@ test.describe("Settings & subscriptions pages", () => {
  * the settings SURVIVE a reload, the emulator actually OBEYS them, and the
  * header says so while they are on.
  *
+ * Chaos is on the Testing tab. The chip's `#chaos` deep link into it, and
+ * the tabs themselves, are e2e/settings-tabs.spec.ts.
+ *
  * Every test here restores chaos to off before it finishes — this Studio is
  * shared with the rest of the suite, and a stray 100% error rate would fail
  * every spec that runs after it.
@@ -286,7 +300,7 @@ test.describe("Chaos settings", () => {
     page: Page,
     values: { latency?: number; errors?: number; throttle?: number },
   ) {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("testing"));
     await page.getByLabel("Added latency").fill(String(values.latency ?? 0));
     await page.getByLabel("Error rate").fill(String(values.errors ?? 0));
     await page.getByLabel("429 rate").fill(String(values.throttle ?? 0));

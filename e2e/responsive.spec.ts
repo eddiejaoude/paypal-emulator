@@ -1,5 +1,10 @@
 import { test, expect } from "./support/coverage-fixture";
 import { createOrder } from "./support/api";
+import {
+  DEFAULT_SETTINGS_TAB,
+  SETTINGS_TABS,
+  settingsUrl,
+} from "./support/settings";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import type { Locator, Page } from "@playwright/test";
 
@@ -235,13 +240,19 @@ test.describe("Dashboard on a phone", () => {
   }) => {
     // Stricter than the document check above: <main> is itself a scroll
     // container, so a page can stay inside the document and still hide its
-    // right-hand half. These four carry the wide tables, the request
-    // inspector and the catalog editor — the surfaces that used to.
+    // right-hand half. These carry the wide tables, the request inspector,
+    // the catalog editor and the cURL snippet — the surfaces that used to.
     for (const route of [
       "/dashboard/payments",
       "/dashboard/requests",
       "/dashboard/catalog",
+      // The bare URL, which is the default Sandbox tab — and the tab that
+      // carries the widest thing on the page, the cURL snippet. The other
+      // three tabs get their own row below.
       "/dashboard/settings",
+      ...SETTINGS_TABS.filter((t) => t.id !== DEFAULT_SETTINGS_TAB).map((t) =>
+        settingsUrl(t.id),
+      ),
     ]) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();

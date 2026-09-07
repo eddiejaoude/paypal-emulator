@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { CASSETTE_REPLAY_PORT } from "./support/ports";
+import { settingsUrl } from "./support/settings";
 import { at, key } from "@/tests/support/at";
 
 /**
@@ -16,6 +17,9 @@ import { at, key } from "@/tests/support/at";
  * commit it, and that Studio replays it byte-for-byte with no PayPal in reach.
  *
  * Serial: every step is the next one's precondition.
+ *
+ * Cassette record & replay is on the Settings page's Testing tab, on both
+ * Studios — the tab has to be named, or the radio group is not mounted.
  *
  * @action updateCassetteMode
  * @action updateCassetteStrict
@@ -99,7 +103,7 @@ function cassetteFiles(dir: string): string[] {
 
 test.describe("Recording a sandbox session", () => {
   test("switching to Record opens a cassette", async ({ page }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("testing"));
     const section = page.getByRole("group", { name: "Cassette mode" });
     await expect(section).toBeVisible();
 
@@ -210,7 +214,7 @@ test.describe("Recording a sandbox session", () => {
   });
 
   test("switching to Off closes the session", async ({ page }) => {
-    await page.goto("/dashboard/settings");
+    await page.goto(settingsUrl("testing"));
     await chooseMode(page, "Off");
     await expect(page.getByText(/Recording to/)).toHaveCount(0);
     await expect(page.getByText(cassetteName)).toBeVisible();
@@ -229,7 +233,7 @@ test.describe("Replaying it offline", () => {
       join(REPLAY_DIR, "cassettes", cassetteName),
     );
 
-    await page.goto(`${REPLAY_URL}/dashboard/settings`);
+    await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
     // Offline, so Record is the unavailable one.
     await expect(page.getByRole("radio", { name: /^Record/ })).toBeDisabled();
     await expect(page.getByText("4 exchanges")).toBeVisible();
@@ -347,7 +351,7 @@ test.describe("Strict replay", () => {
     page,
     request,
   }) => {
-    await page.goto(`${REPLAY_URL}/dashboard/settings`);
+    await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
     await page.getByRole("checkbox", { name: /Strict replay/ }).check();
     await expect(
       page.getByRole("checkbox", { name: /Strict replay/ }),
@@ -391,7 +395,7 @@ test.describe("Strict replay", () => {
     page,
     request,
   }) => {
-    await page.goto(`${REPLAY_URL}/dashboard/settings`);
+    await page.goto(`${REPLAY_URL}${settingsUrl("testing")}`);
     await page.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("None yet")).toBeVisible();
 
