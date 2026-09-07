@@ -387,6 +387,8 @@ export default async function DashboardLayout({
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
               profiles={profiles}
+              offline={offline}
+              offlinePinned={forcedOfflineEnv}
             />
             {/* Above the data-source strip, and on the dashboard as well as
                 the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,

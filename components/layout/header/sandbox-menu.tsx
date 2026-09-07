@@ -39,6 +39,7 @@ export function SandboxMenu({
   switching,
   error,
   openAt,
+  note,
   onSelect,
   onAdd,
   onClose,
@@ -65,6 +66,15 @@ export function SandboxMenu({
    * last row for ArrowUp — the two directions a keyboard user means.
    */
   openAt: number;
+  /**
+   * What choosing an app does right now, when that is not what the panel
+   * implies. Offline the selection changes which app a LATER sync
+   * authenticates as and nothing on screen, so the panel says so BEFORE the
+   * click; the switcher raises the matching receipt after it
+   * (sandbox-switcher.tsx owns both strings). Null in sandbox mode, where the
+   * revalidated dashboard is the answer.
+   */
+  note: string | null;
   onSelect: (id: string) => void;
   onAdd: () => void;
   /** Escape or Tab: the switcher closes and takes focus back. */
@@ -181,6 +191,17 @@ export function SandboxMenu({
           No sandbox stored, so every call is answered by the built-in emulator.
           Add one to reach PayPal&apos;s sandbox.
         </p>
+      )}
+
+      {/* Above the list and outside the `role="menu"` — the same placement
+          and the same reason as the refusal below: a menu may own nothing but
+          menu items, and a note carried off screen by a long list of profiles
+          is a note nobody reads. Violet, the colour the offline strip and the
+          sidebar badge already use for "this is the emulator"
+          (app/dashboard/layout.tsx), rather than amber: offline is a state a
+          developer chose, not a problem with the panel. */}
+      {note && (
+        <p className="px-2 pb-2 text-xs text-violet-300/90">{note}</p>
       )}
 
       {error && (

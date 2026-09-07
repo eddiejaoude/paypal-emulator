@@ -22,6 +22,18 @@
  * belongs to the app Studio just stopped being — and revalidates the dashboard
  * itself. Nothing here calls `router.refresh()`: that would be a second RSC
  * render of the whole shell for one action (see use-server-action).
+ *
+ * OFFLINE is the case this control has to explain rather than perform. The
+ * mode resolver answers offline before it ever reads the active profile
+ * (`envForDataSource` in lib/state-store.ts), and `getPayPalToken` sends the
+ * emulator's own placeholder pair while offline (lib/paypal-api.ts), so
+ * choosing an app offline changes which app a LATER sync authenticates as and
+ * nothing that is on screen. Unexplained that is indistinguishable from a
+ * broken control: the chip renamed itself, the dashboard did not move, and
+ * #274 phase 5 was opened to merge this menu with the sidebar's environment
+ * toggle over it. Merging would have cost the state a developer with no
+ * PayPal account starts in, so the two controls stay and the menu says what
+ * this one just did instead.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -56,10 +68,40 @@ function IconKey() {
   );
 }
 
+/**
+ * What choosing an app offline actually does, said once and used twice: as the
+ * note above the list (before the click) and as the confirmation toast (after
+ * it). Two sentences that drifted apart would be worse than one of them
+ * missing — the note promises what the toast has to confirm.
+ *
+ * The pinned wording names the variable rather than offering a route out of
+ * offline, because there is none from the UI: `pinnedOfflineByEnv()` is read
+ * from the process environment and `switchToSandbox` refuses with the same
+ * fact (app/actions/sync.ts).
+ */
+function offlineNote(pinned: boolean): string {
+  return pinned
+    ? "Offline is pinned by STUDIO_OFFLINE=1: the dashboard shows the emulator's sample data. Choosing an app only decides who a later sync would authenticate as — remove the variable and restart to reach PayPal."
+    : "Studio is offline, so the dashboard shows the emulator's sample data. Choosing an app decides who Sync real data authenticates as; it does not leave offline on its own.";
+}
+
+/** The same fact as a receipt, once a switch offline has landed. */
+function offlineSwitchConfirmation(label: string, pinned: boolean): string {
+  return pinned
+    ? `Studio will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed. Nothing on screen changes while offline is pinned.`
+    : `Studio will authenticate as “${label}” the next time it reaches PayPal. Still offline: use Sync real data to switch to it.`;
+}
+
 export function SandboxSwitcher({
   profiles,
+  offline,
+  offlinePinned,
 }: {
   profiles: CredentialProfileSummary[];
+  /** True when reads and writes are going to `offline.db`, whatever is stored. */
+  offline: boolean;
+  /** True when STUDIO_OFFLINE=1 pins that, so no click here can leave it. */
+  offlinePinned: boolean;
 }) {
   const [menuOpen, setMenuOpenState] = useState(false);
   const [openAt, setOpenAt] = useState(0);
@@ -174,6 +216,16 @@ export function SandboxSwitcher({
     run(() => switchCredentialProfile(id), {
       onSuccess: () => {
         setPending(null);
+        // Offline the dashboard cannot answer for this action: it goes on
+        // rendering offline.db, so the only thing that moved is the chip's
+        // own label. The receipt is what makes that a switch rather than a
+        // dead control, and it is announced politely because it confirms
+        // rather than instructs (components/ui/toast.tsx). In sandbox mode
+        // the revalidated dashboard IS the confirmation, so there is nothing
+        // to say.
+        if (offline) {
+          toast.success(offlineSwitchConfirmation(label, offlinePinned));
+        }
         // Only take the focus back if the menu still owns it. The switch runs
         // the tunnel handover before it resolves, so the developer may have
         // moved on — to the sheet the "+" just opened, or to another field
@@ -226,7 +278,14 @@ export function SandboxSwitcher({
           aria-expanded={menuOpen}
           aria-label={
             active
-              ? `Sandbox: ${active.label}, ${presentation.word}. Choose a sandbox.`
+              ? // The mode belongs in the NAME, not only in the panel the
+                // click opens: "Sandbox: Marketplace, verified with PayPal"
+                // reads as the app Studio is calling PayPal as, which offline
+                // it is not. A screen-reader user was told the app and never
+                // the fact that nothing it does is reaching PayPal.
+                `Sandbox: ${active.label}, ${presentation.word}.${
+                  offline ? " Studio is offline." : ""
+                } Choose a sandbox.`
               : // Nothing to choose between: the menu this opens offers the
                 // "+" and nothing else, so the name says what the control
                 // does rather than what it usually does.
@@ -298,6 +357,7 @@ export function SandboxSwitcher({
           switching={isPending}
           error={error}
           openAt={openAt}
+          note={offline ? offlineNote(offlinePinned) : null}
           onSelect={select}
           onAdd={() => openSheet(true)}
           onClose={closeMenu}

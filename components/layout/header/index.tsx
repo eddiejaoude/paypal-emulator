@@ -40,6 +40,8 @@ export function Header({
   initialForwardTarget,
   initialChaos,
   profiles,
+  offline,
+  offlinePinned,
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
@@ -71,6 +73,16 @@ export function Header({
    * client: a masked client id and no secret at all (#274).
    */
   profiles: CredentialProfileSummary[];
+  /**
+   * Which database the dashboard behind this toolbar is actually reading, and
+   * whether the environment pins it. The switcher needs both: offline it can
+   * only say what a selection WILL mean, because the mode resolver answers
+   * offline before it reads the active profile (lib/state-store.ts
+   * `envForDataSource`). Server-read like everything else here, so the note
+   * is right in the first paint.
+   */
+  offline: boolean;
+  offlinePinned: boolean;
 }) {
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -154,7 +166,11 @@ export function Header({
           {/* Which sandbox app Studio is authenticated as, and the "+" every
               "add a sandbox with + in the header" sentence points at. First in
               the chip row: it is the identity the rest of them are about. */}
-          <SandboxSwitcher profiles={profiles} />
+          <SandboxSwitcher
+            profiles={profiles}
+            offline={offline}
+            offlinePinned={offlinePinned}
+          />
 
           {/* Chaos warning — renders nothing at all unless chaos is on */}
           <ChaosChip chaos={initialChaos} />
