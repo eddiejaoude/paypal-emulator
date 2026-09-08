@@ -53,7 +53,10 @@ import { envDbPath } from "@/lib/db";
 import { getConfig, setConfig } from "@/lib/state-store";
 import { addSyncRun, getSyncRunTotals } from "@/lib/sync-store";
 import { MAX_TRANSACTION_SEARCH_DAYS } from "@/lib/paypal-api";
-import { QUARANTINE_DATA_DIR } from "../stubs/data-dir-check";
+import {
+  QUARANTINE_DATA_DIR,
+  refuseChildDataDir,
+} from "../stubs/data-dir-check";
 import { tempDataDir } from "../support/temp-data-dir";
 
 // Every import above is evaluated before this line runs. That is the point.
@@ -430,17 +433,21 @@ describe("the data dir a child process gets", () => {
     expect(answer).toBe(dir);
   });
 
-  it("is never absent, even for a file that asked for nothing", () => {
-    // The quarantine, which is what the previous case would answer in a file
-    // with no tempDataDir() call. Asserted through a child because that is
-    // the only place an absent variable did its damage unobserved.
-    const answer = execFileSync("node", printDataDir, {
-      encoding: "utf8",
-      env: { ...process.env, STUDIO_DATA_DIR: QUARANTINE_DATA_DIR },
-    }).trim();
-
-    expect(answer).toBe(QUARANTINE_DATA_DIR);
-    expect(answer.startsWith(REAL_DATA_DIR)).toBe(false);
+  it("may be the quarantine, which is what a file with no tempDataDir() gets", () => {
+    // The permissive half of `refuseChildDataDir`, whose refusing half is the
+    // case below. It has to be asserted from both sides: a guard proven only
+    // by what it refuses is one that could refuse everything, and the
+    // quarantine is exactly what tests/setup.ts hands a file that never
+    // called tempDataDir() while it still launches children.
+    //
+    // This case used to hand `execFileSync` a STUDIO_DATA_DIR and read the
+    // same value back, which passed against a setup that never set the
+    // variable at all (found in review of #305). What it now asserts is the
+    // decision, and the value the guard is protecting is named beside it.
+    expect(refuseChildDataDir(QUARANTINE_DATA_DIR)).toBeNull();
+    expect(refuseChildDataDir(dir)).toBeNull();
+    expect(refuseChildDataDir(REAL_DATA_DIR)).not.toBeNull();
+    expect(refuseChildDataDir(undefined)).not.toBeNull();
   });
 
   it("refuses a hand-built environment that drops it", () => {

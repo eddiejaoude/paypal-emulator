@@ -6,7 +6,7 @@
  * has to be protected from is not "a gate is missing" but "a gate stopped
  * aborting": someone wraps a step in `|| true`, or moves a `run` call into a
  * pipeline where the exit status no longer propagates, and the hook keeps
- * printing that ten gates passed while proving less every push.
+ * printing that every gate passed while proving less every push.
  *
  * So the hook is run for real — the file in `.husky/`, under `sh -e` (its own
  * shebang is `sh`, and the `set -e` at its top is the same thing) and under
@@ -228,7 +228,7 @@ function writeStubs(): void {
 let headSha = "";
 let parentSha = "";
 
-/** Two commits on `main`, and an `origin` that step 10 can really fetch. */
+/** Two commits on `main`, and an `origin` the coverage step can really fetch. */
 async function buildTemplate(): Promise<void> {
   for (const dir of [template, repoDir, logDir])
     mkdirSync(dir, { recursive: true });
@@ -255,8 +255,8 @@ async function buildTemplate(): Promise<void> {
 let repos = 0;
 
 /**
- * A fresh clone per invocation. Not an extravagance: step 10 runs a real
- * `git fetch`, which takes a lock on FETCH_HEAD, so two hook runs sharing a
+ * A fresh clone per invocation. Not an extravagance: the coverage step runs a
+ * real `git fetch`, which takes a lock on FETCH_HEAD, so two hook runs sharing a
  * repository would fight each other once these all run in parallel.
  */
 async function scratchRepo(tree: Tree): Promise<string> {
@@ -316,8 +316,8 @@ function headLine(): string {
  * Git's own argv for the hook: remote name, remote URL. The URL is deliberately
  * unreachable rather than the real `git@github.com:…` — the hook does not use
  * `$2` today, and if an edit ever does, it must not be able to reach GitHub
- * from inside the gate. The `origin` the hook's step 10 fetches is the scratch
- * clone's own, which points at the local template.
+ * from inside the gate. The `origin` the hook's coverage step fetches is the
+ * scratch clone's own, which points at the local template.
  */
 const GIT_ARGS = ["origin", "file:///nonexistent/paypal-dev-studio.git"];
 

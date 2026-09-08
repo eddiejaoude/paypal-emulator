@@ -68,8 +68,8 @@ run() {
 # at the sha being pushed prove nothing — running the suite for them is five
 # minutes of heat. And a push of something that is NOT HEAD (`git push origin
 # other-branch`, or a refspec like HEAD~1:main) would have the gates measure
-# the checked-out tree while git publishes a different commit, with step 10
-# diffing the wrong branch on top.
+# the checked-out tree while git publishes a different commit, with the
+# coverage step diffing the wrong branch on top.
 #
 # The ARGUMENTS, not the stdin lines, say whether git is calling: `$#` is 2
 # under git (which passes the remote name and URL straight to this file, since
@@ -133,7 +133,7 @@ if [ "$pushing" -eq 0 ]; then
 	exit 0
 fi
 
-# A tracked file modified or staged means the ten gates below measure a tree
+# A tracked file modified or staged means the gates below measure a tree
 # that is not the commit being pushed: the push can be broken in exactly the
 # way the gates are there to catch, and the hook would still say "passed".
 # Refused, not warned.
@@ -159,8 +159,8 @@ printf '\n\033[1m[pre-push]\033[0m Gating %s with %d steps (~5 min).\n' \
 # ------------------------------------------------------------------ checks job
 # Whole-tree, exactly as CI runs them. pre-commit narrows format and lint to
 # the staged files, so a rename or a config change can leave the tree
-# unformatted while every commit passed. `build` stays in even though step 9
-# builds as well: that one is COVERAGE=1, a different compile
+# unformatted while every commit passed. `build` stays in even though the
+# e2e step builds as well: that one is COVERAGE=1, a different compile
 # (productionBrowserSourceMaps), and the plain production build is what ships.
 run npm run format:check
 run npm run check:docs
@@ -171,8 +171,8 @@ run npm run typecheck
 # refuses one locally: playwright.config.ts:358 sets `forbidOnly` from $CI, and
 # vitest's `allowOnly` defaults to ON when $CI is unset. So a `test.only` made
 # the e2e step pass on a handful of tests and an `it.only` made the unit step
-# pass on one, and the only symptom was a coverage floor "regression" at step 10
-# that sends you hunting in the wrong place.
+# pass on one, and the only symptom was a coverage floor "regression" at the
+# coverage step that sends you hunting in the wrong place.
 #
 # Both halves are enforced by the RUNNERS, not by a pattern over the test
 # files. The first draft of this hook grepped for `.only`, and the seeded
@@ -220,8 +220,8 @@ run npm run audit:prod
 
 # -------------------------------------------------------------- Playwright job
 # pretest:e2e:coverage rebuilds with COVERAGE=1 and clears coverage/e2e; the
-# run writes coverage/e2e/raw, which step 10 merges with the coverage/unit/raw
-# step 6 produced. On a busy machine E2E_PORT shifts the whole port window
+# run writes coverage/e2e/raw, which the coverage step merges with the
+# coverage/unit/raw the unit step produced. On a busy machine E2E_PORT shifts the whole port window
 # (see e2e/support/ports.ts) — that is the knob, not skipping the suite.
 #
 # ci.yml has one more step here, `node scripts/flaky-report.mjs`, and it is
@@ -232,7 +232,7 @@ run npm run audit:prod
 # Worse, the list reporter never clears that directory, so a results.json left
 # by an earlier CI=1 run would be re-read and reported as today's flakes. An
 # inert step that can only ever print stale data does not belong in a banner
-# that says ten gates passed.
+# that says every gate passed.
 run npm run test:e2e:coverage
 
 # ------------------------------------------------------- merge & gate coverage
