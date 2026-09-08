@@ -333,10 +333,20 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     const gapMs =
       Date.parse(String(capturable.created_at)) -
       Date.parse(String(authorized.created_at));
+
+    // Exact, because this is the invariant: the re-base moves every row by
+    // one offset, so whatever the two were apart before it they are apart
+    // after it.
     expect(gapMs).toBe(
       Date.parse(seededBefore.capturable) - Date.parse(seededBefore.authorized),
     );
-    expect(gapMs).toBe(3 * 3_600_000);
+    // To the second, because this is the fixtures' INTENT rather than an
+    // invariant: each authored timestamp comes from its own `Date.now()` read
+    // in lib/mock.ts, so the pair is 3h apart give or take the millisecond
+    // that passed between those two reads. Asserted exact, this failed about
+    // one run in N with `expected 10799999 to be 10800000`, and it failed
+    // inside the pre-push gate, where a flake costs a whole push (#271).
+    expect(Math.round(gapMs / 1_000)).toBe(3 * 3_600);
   });
 
   it("re-bases the sample reporting rows, which have no fixed row key", async () => {
