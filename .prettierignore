@@ -13,3 +13,14 @@ node_modules/
 package-lock.json
 next-env.d.ts
 *.tsbuildinfo
+
+# Generated diagram output (skill-authored standalone HTML, regenerated whole).
+# Formatting it produces a 700 kB diff that the next regeneration undoes, and
+# the generator does not run prettier (#303).
+docs/architecture/*.html
+
+# Playwright's own output, written by pre-push step 10 and read by nobody
+# here: the HTML reporter ships a bundled trace viewer, so a second run of
+# the gate formats and lints Playwright's minified JavaScript (#245).
+playwright-report/
+test-results/

@@ -48,8 +48,9 @@ const dir = tempDataDir("per-profile-db", {
 const FIRST: DbEnv = { sandbox: TEST_PROFILE_ID };
 const SECOND: DbEnv = { sandbox: SECOND_PROFILE_ID };
 
-// Deferred imports, the pattern tempDataDir documents: lib/db and
-// lib/state-store resolve their paths at module load.
+// Deferred imports, the pattern tempDataDir documents: they load after the
+// data dir is set. Belt and braces since #285, when lib/db and
+// lib/state-store started resolving their paths per use.
 const openDb = () => import("@/lib/db");
 const openStore = () => import("@/lib/sync-store");
 const openWebhookStore = () => import("@/lib/webhook-store");

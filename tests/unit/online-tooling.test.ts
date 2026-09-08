@@ -36,9 +36,9 @@ import {
   restoreStoredProfile,
 } from "../support/credential-profiles";
 
-// lib/state-store resolves its file path at module load, so the data dir has
-// to be set before credential-profiles is imported — hence the deferred
-// import below, which is the pattern every store test in this suite uses.
+// tempDataDir() first, then the import: the data dir is set before
+// credential-profiles reaches lib/state-store. Belt and braces since #285,
+// when lib/state-store started resolving its file path per use.
 tempDataDir("online-tooling", { environment: "sandbox", credentials: true });
 const {
   addCredentialProfile,

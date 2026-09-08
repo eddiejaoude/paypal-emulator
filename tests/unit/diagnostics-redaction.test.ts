@@ -75,8 +75,9 @@ let bundle: DiagnosticBundle;
 let serialized: string;
 
 beforeAll(async () => {
-  // Imported after STUDIO_DATA_DIR is set: lib/db resolves the data directory
-  // at module load.
+  // Imported here so tempDataDir() has already set STUDIO_DATA_DIR before
+  // these modules first read it. Belt and braces since #285: lib/db resolves
+  // the data dir per use.
   const events = await import("@/lib/webhook-store");
   const apiLogs = await import("@/lib/api-log-store");
   const store = await import("@/lib/sync-store");

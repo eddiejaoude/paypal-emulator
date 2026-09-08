@@ -24,9 +24,9 @@ tempDataDir("credential-profile-store", {
   credentials: false,
 });
 
-// Deferred, as every store test here is: lib/state-store resolves its file
-// path at module load, so a static import would be hoisted above the
-// tempDataDir() call and open the developer's real .studio.
+// Deferred, as every store test here is, so the tempDataDir() call above runs
+// before lib/state-store first reads the data dir. Belt and braces since
+// #285: it resolves that path per use, so a static import would work too.
 const {
   ACTIVE_PROFILE_KEY,
   activeProfileIdSync,

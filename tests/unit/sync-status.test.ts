@@ -31,9 +31,9 @@ const h = vi.hoisted(() => ({
 }));
 
 // The two reads sync-status makes outside the sync store. Mocked rather than
-// backed by a temp data dir because both are resolved at module load: a
-// static import of lib/state-store is hoisted above any setup this file could
-// run, so it would answer from the developer's real .studio.
+// backed by a temp data dir because every test sets both answers directly.
+// A temp data dir would also serve since #285: lib/state-store resolves the
+// data dir per use, so the hoisted static import does not freeze it.
 vi.mock("@/lib/state-store", () => ({
   storedProfileCount: (): number => h.profileCount,
 }));

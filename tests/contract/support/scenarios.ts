@@ -1000,8 +1000,9 @@ const webhookSteps: ScenarioStep[] = [
       "fires its own signed deliveries instead (lib/emulator/events.ts), so " +
       "there is nothing to compare",
     request: async (context) => {
-      // Deferred import: lib/paypal-api resolves Studio's environment at
-      // module load, and the contract suite sets its temp data dir first.
+      // Deferred import: the contract suite's temp data dir is in place
+      // before lib/paypal-api first reads Studio's environment. Belt and
+      // braces since #285: that answer is read per call, not at module load.
       // The builder is reused rather than copied so the request this suite
       // contracts is byte-for-byte the one Studio's Test Lab sends.
       const { simulateEventBody } = await import("@/lib/paypal-api");

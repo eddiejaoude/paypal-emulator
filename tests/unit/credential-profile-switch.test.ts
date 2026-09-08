@@ -41,7 +41,8 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
-// Deferred: lib/state-store and lib/db resolve their paths at module load.
+// Deferred so the tempDataDir() call above runs first. Belt and braces since
+// #285: lib/state-store and lib/db resolve their paths per use.
 const { activeProfileIdSync } = await import("@/lib/state-store");
 const { removeCredentialProfile, switchCredentialProfile } =
   await import("@/app/actions/credentials");

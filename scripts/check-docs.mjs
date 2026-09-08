@@ -4,13 +4,18 @@
  *
  *   npm run check:docs
  *
- * Eight deterministic, repository-local checks. No network, no crawler, no
+ * Nine deterministic, repository-local checks. No network, no crawler, no
  * deployment: everything is answered from the files in the working tree, so it
  * runs in CI and in a pre-push loop identically.
  *
  *   env          Every `process.env.<NAME>` read under lib/, app/, scripts/,
  *                e2e/ or a root config appears in the README Configuration
  *                table.
+ *   env-lazy     No module under lib/, app/ or components/ captures an
+ *                environment answer as it loads — neither a `process.env`
+ *                read nor a call to a module that answers from one — unless
+ *                ALLOWLIST.envAtLoad says why it cannot change within the
+ *                process (#285, #286).
  *   env-example  Every variable in that table is offered in .env.example,
  *                and every variable .env.example offers has a row.
  *   links        Internal Markdown/MDX links resolve — relative files exist,
@@ -52,6 +57,7 @@
 import { join, resolve, dirname, relative, extname, basename } from "node:path";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
@@ -80,6 +86,29 @@ const ENV_ROOTS = ["lib", "app", "scripts", "e2e"];
 
 /** How the env failures name the audited surface. */
 const ENV_SURFACE = "lib/, app/, scripts/, e2e/ or a root config";
+
+/**
+ * Where an environment answer captured at module load is a bug (check:
+ * env-lazy): the modules that load inside Studio's long-lived process. ESM
+ * hoists imports above every statement, so a constant initialized as one of
+ * these loads is answered before any caller — a test, a route, a second
+ * profile — can say what it should have been (#285, #286).
+ *
+ * `instrumentation.ts` and `proxy.ts` are named individually because they
+ * are the two root modules the server itself loads and keeps. The other root
+ * files are configs (next, vitest, playwright), and scripts/ and e2e/ are one
+ * shot: a CLI invocation, one build, one test run. A value read as any of
+ * those loads cannot outlive the answer it was read for, which is the whole
+ * hazard, so auditing them would collect reasons that all say the same thing
+ * and bury the ones that matter.
+ */
+const ENV_LAZY_ROOTS = [
+  "lib",
+  "app",
+  "components",
+  "instrumentation.ts",
+  "proxy.ts",
+];
 
 /**
  * Numbers the docs state about the tree, and how to count them for real.
@@ -184,6 +213,22 @@ const ALLOWLIST = {
       "Set by playwright.config.ts for the visual server's frozen clock.",
     STUDIO_E2E_VISUAL_PLATFORM:
       "Test seam in e2e/visual.spec.ts so the baseline-platform guard can be exercised on a Mac; nothing in the app reads it.",
+  },
+
+  /**
+   * Environment answers a module under lib/, app/ or components/ is allowed
+   * to capture as it loads, keyed `<file>:<what>`. This is the audit list
+   * item 1 of #286 asked for, kept where the check that produces it can call
+   * a stale entry out.
+   *
+   * An entry earns its place by naming a value that CANNOT change within the
+   * process: a build/runtime mode the framework fixes before application
+   * modules load, not an operator setting. Anything an operator or a test
+   * sets belongs inside the function that needs it.
+   */
+  envAtLoad: {
+    "lib/db.ts:NODE_ENV":
+      "Decides whether the development hot-reload client cache is retained. Next fixes the build/runtime mode before application modules load, so there is no later answer to miss; the data-directory paths beside it are resolved per call.",
   },
 
   /**
@@ -338,6 +383,233 @@ function rootCodeFiles(root) {
   return entries
     .filter((entry) => entry.isFile() && CODE_EXT.has(extname(entry.name)))
     .map((entry) => join(root, entry.name));
+}
+
+/** The source kinds the env-lazy walk can parse. */
+const TS_EXT = new Set([".ts", ".tsx"]);
+
+const FUNCTION_LIKE = new Set([
+  ts.SyntaxKind.FunctionDeclaration,
+  ts.SyntaxKind.FunctionExpression,
+  ts.SyntaxKind.ArrowFunction,
+  ts.SyntaxKind.MethodDeclaration,
+  ts.SyntaxKind.GetAccessor,
+  ts.SyntaxKind.SetAccessor,
+  ts.SyntaxKind.Constructor,
+]);
+
+/** The `process.env` of a `process.env.X` or `process.env["X"]`. */
+function isProcessEnv(node) {
+  return (
+    ts.isPropertyAccessExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === "process" &&
+    node.name.text === "env"
+  );
+}
+
+/** The variable a `process.env` access names, or the access itself. */
+function envVarName(node) {
+  const parent = node.parent;
+  if (
+    parent &&
+    ts.isPropertyAccessExpression(parent) &&
+    parent.expression === node
+  )
+    return parent.name.text;
+  if (
+    parent &&
+    ts.isElementAccessExpression(parent) &&
+    parent.expression === node &&
+    parent.argumentExpression &&
+    ts.isStringLiteralLike(parent.argumentExpression)
+  )
+    return parent.argumentExpression.text;
+  return "process.env";
+}
+
+/**
+ * A function called where it is written: `(() => …)()`. Its body runs at
+ * module load like any other statement, so the walk must not treat it as the
+ * lazy boundary a named function is — "wrap it in an arrow" is the shape a
+ * frozen answer hides in most easily.
+ */
+function isImmediatelyInvoked(node) {
+  let outer = node;
+  while (outer.parent && ts.isParenthesizedExpression(outer.parent))
+    outer = outer.parent;
+  return Boolean(
+    outer.parent &&
+    ts.isCallExpression(outer.parent) &&
+    outer.parent.expression === outer,
+  );
+}
+
+/** The file an import specifier names, or null when it names a package. */
+function importedFile(spec, fromAbs, root, known) {
+  let base = null;
+  if (spec.startsWith("@/")) base = join(root, spec.slice(2));
+  else if (spec.startsWith(".")) base = resolve(dirname(fromAbs), spec);
+  if (base === null) return null;
+  for (const candidate of [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    join(base, "index.ts"),
+    join(base, "index.tsx"),
+  ])
+    if (known.has(candidate)) return candidate;
+  return null;
+}
+
+/**
+ * Every environment answer a module in `ENV_LAZY_ROOTS` captures at module
+ * load: a direct `process.env` read outside any function, and a call to an
+ * accessor exported by a module that answers from the environment.
+ *
+ * The second half is the "one step removed" case #285 was, and the reason
+ * this is an AST walk rather than a grep: `lib/state-store.ts` froze the
+ * developer's real data directory in `PRESERVED_PREFIX`, a module constant
+ * derived from `basename(STATE_FILE)`, with no `process.env` anywhere near
+ * the line. What made it a landmine was the CALL at module load, so that is
+ * what is caught, and the accessor set is derived rather than listed: any
+ * module in the surface that reads the environment anywhere exports answers
+ * that depend on when they were asked for.
+ *
+ * Scoped to the modules that load inside Studio's long-lived process.
+ * scripts/, e2e/ and the root configs are deliberately out: each is one shot
+ * (a CLI invocation, a Playwright or Vitest run, one build), so a value read
+ * as they load cannot outlive the answer it was read for.
+ */
+function envUsesAtModuleLoad(root) {
+  const sources = new Map();
+  for (const abs of filesUnder(root, ENV_LAZY_ROOTS)) {
+    if (!TS_EXT.has(extname(abs))) continue;
+    sources.set(
+      abs,
+      ts.createSourceFile(
+        abs,
+        readFileSync(abs, "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+        extname(abs) === ".tsx" ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      ),
+    );
+  }
+
+  /**
+   * Local name -> the environment-answering module it was imported from, for
+   * the modules currently known to answer from the environment.
+   */
+  const accessorsIn = (abs, source, answersFromEnv) => {
+    const accessors = new Map();
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement)) continue;
+      if (!ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+      const from = importedFile(
+        statement.moduleSpecifier.text,
+        abs,
+        root,
+        sources,
+      );
+      if (from === null || from === abs || !answersFromEnv.has(from)) continue;
+      const bindings = statement.importClause?.namedBindings;
+      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      for (const element of bindings.elements)
+        if (!element.isTypeOnly && !statement.importClause?.isTypeOnly)
+          accessors.set(element.name.text, relative(root, from));
+    }
+    return accessors;
+  };
+
+  /** Whether `source` calls any of `names` anywhere, lazily or not. */
+  const callsAny = (source, names) => {
+    let found = false;
+    const look = (node) => {
+      if (found) return;
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        names.has(node.expression.text)
+      ) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(node, look);
+    };
+    ts.forEachChild(source, look);
+    return found;
+  };
+
+  const answersFromEnv = new Set();
+  for (const [abs, source] of sources) {
+    let found = false;
+    const look = (node) => {
+      if (found) return;
+      if (isProcessEnv(node)) found = true;
+      else ts.forEachChild(node, look);
+    };
+    look(source);
+    if (found) answersFromEnv.add(abs);
+  }
+
+  // Then to a FIXPOINT, because the property is transitive and the audit was
+  // one hop deep: a module answers from the environment if it calls something
+  // that does, however many modules along that chain never spell
+  // `process.env` themselves. The case that proved it (found in review of
+  // #305): lib/sample-events.ts builds SAMPLE_RECEIVED_EVENTS at load through
+  // buildCapture() in lib/emulator/wire.ts, which composes its links from
+  // getMockPublicUrl() in lib/env.ts, which reads STUDIO_MOCK_URL. wire.ts
+  // never mentions process.env, so the chain was invisible and fourteen
+  // frozen answers were reported as none.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [abs, source] of sources) {
+      if (answersFromEnv.has(abs)) continue;
+      const accessors = accessorsIn(abs, source, answersFromEnv);
+      if (accessors.size === 0) continue;
+      if (!callsAny(source, new Set(accessors.keys()))) continue;
+      answersFromEnv.add(abs);
+      grew = true;
+    }
+  }
+
+  const findings = [];
+  for (const [abs, source] of sources) {
+    const accessors = accessorsIn(abs, source, answersFromEnv);
+
+    const at = (node) => ({
+      file: abs,
+      line:
+        source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+    });
+
+    const visit = (node, lazy) => {
+      if (!lazy && isProcessEnv(node)) {
+        findings.push({ ...at(node), what: envVarName(node), kind: "read" });
+      } else if (
+        !lazy &&
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        accessors.has(node.expression.text)
+      ) {
+        findings.push({
+          ...at(node),
+          what: `${node.expression.text}()`,
+          kind: "call",
+          from: accessors.get(node.expression.text),
+        });
+      }
+      // Only a real function defers its body. A field initializer runs when
+      // the class is instantiated and a static one when the class is
+      // defined, so neither is a lazy boundary.
+      const deeper =
+        lazy || (FUNCTION_LIKE.has(node.kind) && !isImmediatelyInvoked(node));
+      ts.forEachChild(node, (child) => visit(child, deeper));
+    };
+    ts.forEachChild(source, (child) => visit(child, false));
+  }
+  return findings;
 }
 
 /** Lines with fenced code blocks blanked out, so examples are never parsed. */
@@ -594,6 +866,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
   const warnings = [];
   const used = {
     env: new Set(),
+    envAtLoad: new Set(),
     envExample: new Set(),
     tree: new Set(),
     placeholders: new Set(),
@@ -656,6 +929,32 @@ export function checkDocs({ root = process.cwd() } = {}) {
         `${name} is documented in the Configuration table but never read under ${ENV_SURFACE} — stale row?`,
       );
     }
+  }
+
+  // ── env-lazy: environment answers captured at module load ────────────────
+  // The class of bug behind #285, rather than the one instance of it: a
+  // module under lib/, app/ or components/ that answers from the environment
+  // as it LOADS has frozen that answer for the whole process, and ESM hoists
+  // imports above every statement, so nothing downstream can correct it. It
+  // put the unit suite's fixtures in the developer's live database, and the
+  // suite was green on every machine that had no `.studio/` to damage.
+  const envAtLoad = envUsesAtModuleLoad(root);
+  for (const finding of envAtLoad) {
+    const key = `${rel(finding.file)}:${finding.what}`;
+    if (ALLOWLIST.envAtLoad[key]) {
+      used.envAtLoad.add(key);
+      continue;
+    }
+    const subject =
+      finding.kind === "read"
+        ? `${finding.what} is read at module load here`
+        : `${finding.what} is called at module load here, and ${finding.from} answers from the environment`;
+    fail(
+      "env-lazy",
+      finding.file,
+      finding.line,
+      `${subject} — read it inside the function that needs it, or allowlist \`${key}\` in scripts/check-docs.mjs with the reason it cannot change within the process.`,
+    );
   }
 
   // ── env-example: the Configuration table vs. .env.example ────────────────
@@ -919,6 +1218,11 @@ export function checkDocs({ root = process.cwd() } = {}) {
       warnings.push(
         `stale allowlist: env ${name} is no longer read anywhere — drop it from scripts/check-docs.mjs.`,
       );
+  for (const key of Object.keys(ALLOWLIST.envAtLoad))
+    if (!used.envAtLoad.has(key))
+      warnings.push(
+        `stale allowlist: env-at-load ${key} is no longer captured at module load — drop it from scripts/check-docs.mjs.`,
+      );
   for (const name of Object.keys(ALLOWLIST.envExample))
     if (!used.envExample.has(name))
       warnings.push(
@@ -948,6 +1252,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       routes: routes.length,
       docs: docFiles.length,
       env: reads.size,
+      envAtLoad: envAtLoad.length,
       tree: treeCount,
     },
   };
@@ -984,7 +1289,7 @@ function main() {
 
   if (problems.length === 0) {
     console.log(
-      `  ✓ check:docs — ${counts.env} env reads, ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths; no drift.`,
+      `  ✓ check:docs — ${counts.env} env reads (${counts.envAtLoad} at module load, each with a reason), ${counts.docs} doc files, ${counts.routes} routes, ${counts.tree} tree paths; no drift.`,
     );
     return 0;
   }

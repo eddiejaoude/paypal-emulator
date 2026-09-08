@@ -110,7 +110,7 @@ export async function getWebhookEventDetail(
   const stored = await getEvent(id);
   if (stored) return toWebhookEvent(stored);
   // Pre-sync static fallback events don't exist in the store
-  return mockWebhookEvents.find((e) => e.id === id) ?? null;
+  return mockWebhookEvents().find((e) => e.id === id) ?? null;
 }
 
 /**

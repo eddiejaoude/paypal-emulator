@@ -77,9 +77,9 @@ function onlyCassette(): string {
     "utf8",
   );
 }
-// Deferred on purpose (see tests/support/temp-data-dir): lib/state-store and
-// lib/env-flags resolve the data directory at module load, so a static import
-// would bind to the developer's real .studio before tempDataDir ran.
+// Deferred so the data dir above is in place before these modules first read
+// it. Belt and braces since #285 (see tests/support/temp-data-dir):
+// lib/state-store and lib/env-flags resolve the data directory per use.
 
 beforeAll(async () => {
   store = await import("@/lib/cassette-store");

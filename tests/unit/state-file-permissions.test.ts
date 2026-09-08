@@ -36,9 +36,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// MUST precede the import of the module under test: lib/state-store resolves
-// its file path at module load (see tests/support/temp-data-dir), which is why
-// the imports below are deferred into each test.
+// MUST precede the store's first READ of the data dir, which is why the
+// imports below are deferred into each test. Belt and braces since #285:
+// lib/state-store resolves the dir per use (see tests/support/temp-data-dir).
 const dir = tempDataDir("state-perms", {
   environment: "sandbox",
   credentials: true,

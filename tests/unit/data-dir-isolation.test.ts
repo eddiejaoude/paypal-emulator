@@ -29,21 +29,34 @@
  * same binding is used by tests that DELETE.
  */
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  closeSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   utimesSync,
+  writeFileSync,
 } from "node:fs";
+import { open as openFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
+import { createClient as createNodeClient } from "@libsql/client/node";
+import { createClient as createSqlite3Client } from "@libsql/client/sqlite3";
 import { dataDir } from "@/lib/env-flags";
 import { envDbPath } from "@/lib/db";
 import { getConfig, setConfig } from "@/lib/state-store";
 import { addSyncRun, getSyncRunTotals } from "@/lib/sync-store";
 import { MAX_TRANSACTION_SEARCH_DAYS } from "@/lib/paypal-api";
+import {
+  QUARANTINE_DATA_DIR,
+  refuseChildDataDir,
+} from "../stubs/data-dir-check";
 import { tempDataDir } from "../support/temp-data-dir";
 
 // Every import above is evaluated before this line runs. That is the point.
@@ -213,6 +226,34 @@ describe("the libSQL guard", () => {
     }
   });
 
+  it("refuses the explicit Node entrypoint too", () => {
+    const outside = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-node-client",
+      "offline.db",
+    );
+
+    expect(() => createNodeClient({ url: `file:${outside}` })).toThrow(outside);
+    expect(() => createNodeClient({ url: `file:${outside}` })).toThrow(
+      "refuses the explicit Node entrypoint",
+    );
+  });
+
+  it("refuses the native sqlite3 entrypoint, which no fs guard can see", () => {
+    // The entrypoint `.` and `/node` hand a `file:` url to. It opens the
+    // database through libSQL's own native handle, so neither the filesystem
+    // guard nor `dataDir()` ever sees the path: an import of it used to be
+    // the one local open nothing in this suite checked.
+    const outside = join(REAL_DATA_DIR, "guard-must-fail-before-sqlite3.db");
+
+    expect(() => createSqlite3Client({ url: `file:${outside}` })).toThrow(
+      outside,
+    );
+    expect(() => createSqlite3Client({ url: `file:${outside}` })).toThrow(
+      "refuses the native sqlite3 entrypoint",
+    );
+  });
+
   it("opens one inside it", async () => {
     const client = createClient({ url: `file:${join(dir, "guarded.db")}` });
     try {
@@ -224,6 +265,85 @@ describe("the libSQL guard", () => {
     } finally {
       client.close();
     }
+  });
+});
+
+describe("the filesystem guard", () => {
+  it("refuses a direct file open under the real data directory", () => {
+    const outside = join(REAL_DATA_DIR, "guard-must-fail-before-open.db");
+    let message = "";
+    try {
+      openSync(outside, "r");
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(message).toContain(outside);
+    expect(message).toContain("refuses a direct file open");
+  });
+
+  it.each([
+    ["Buffer", Buffer.from(join(REAL_DATA_DIR, "guard-buffer-open.db"))],
+    ["file URL", pathToFileURL(join(REAL_DATA_DIR, "guard-url-open.db"))],
+  ])("refuses a %s path under the real data directory", (kind, path) => {
+    let message = "";
+    try {
+      openSync(path, "r");
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(message).toContain(
+      join(
+        REAL_DATA_DIR,
+        `guard-${kind === "Buffer" ? "buffer" : "url"}-open.db`,
+      ),
+    );
+    expect(message).toContain(`refuses a ${kind} path`);
+  });
+
+  it("refuses a promise file open under the real data directory", async () => {
+    const outside = join(REAL_DATA_DIR, "guard-must-reject-before-open.db");
+    const attempt = Promise.resolve().then(() => openFile(outside, "r"));
+
+    await expect(attempt).rejects.toThrow(outside);
+    await expect(attempt).rejects.toThrow("refuses a promise file open");
+  });
+
+  it("refuses a state file write before reaching disk", () => {
+    // The missing parent keeps this non-destructive even if the guard is
+    // removed: unguarded Node would answer ENOENT rather than create a file.
+    const stateFile = join(
+      REAL_DATA_DIR,
+      "guard-must-fail-before-write",
+      "state.json",
+    );
+
+    expect(() => writeFileSync(stateFile, "{}")).toThrow(stateFile);
+    expect(() => writeFileSync(stateFile, "{}")).toThrow(
+      "refuses a state file write",
+    );
+  });
+
+  it("refuses the second implementation hanging off a guarded function", () => {
+    // `realpathSync.native` is a property of the function the guard wraps,
+    // and a Proxy forwards property reads to its target: reading it used to
+    // hand back the unwrapped implementation, which is a guard with a
+    // documented way around it.
+    const outside = join(REAL_DATA_DIR, "guard-must-fail-before-realpath.db");
+
+    expect(() => realpathSync.native(outside)).toThrow(outside);
+    expect(() => realpathSync.native(outside)).toThrow(
+      "refuses the second implementation",
+    );
+  });
+
+  it("allows a direct file open inside the temporary data directory", () => {
+    const allowed = join(dir, "direct-open.txt");
+    const descriptor = openSync(allowed, "w");
+    closeSync(descriptor);
+
+    expect(existsSync(allowed)).toBe(true);
   });
 });
 
@@ -268,5 +388,95 @@ describe("the data-dir guard", () => {
 
   it("answers with the temp one this file asked for", () => {
     expect(dataDir()).toBe(dir);
+  });
+
+  it("refuses one left at the quarantine directory", () => {
+    // What a file that never called tempDataDir() inherits, since
+    // tests/setup.ts points every file at the quarantine before it runs. It
+    // is under the temp root, so it passes the throwaway check and has to be
+    // refused by name: the alternative is a file with no data dir of its own
+    // quietly sharing one with every other file in the worker.
+    const original = process.env.STUDIO_DATA_DIR;
+    process.env.STUDIO_DATA_DIR = QUARANTINE_DATA_DIR;
+    try {
+      expect(() => dataDir()).toThrow(/quarantine directory/);
+      expect(() => dataDir()).toThrow(/call tempDataDir\(\)/);
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+    }
+  });
+
+  it("refuses a file inside the quarantine directory as well", () => {
+    const original = process.env.STUDIO_DATA_DIR;
+    process.env.STUDIO_DATA_DIR = join(QUARANTINE_DATA_DIR, "nested");
+    try {
+      expect(() => dataDir()).toThrow(/quarantine directory/);
+    } finally {
+      process.env.STUDIO_DATA_DIR = original;
+    }
+  });
+});
+
+describe("the data dir a child process gets", () => {
+  // The hole no in-process guard can close: five unit files launch `node`,
+  // `git` or the pre-push hook, and a child resolves its own paths in its own
+  // process. With STUDIO_DATA_DIR simply absent, anything of Studio's it ran
+  // would resolve the developer's real `.studio` and write there with nothing
+  // watching. tests/setup.ts therefore leaves the variable set at all times.
+  const printDataDir = ["-p", "process.env.STUDIO_DATA_DIR ?? 'unset'"];
+
+  it("is the one this file asked for, inherited", () => {
+    const answer = execFileSync("node", printDataDir, {
+      encoding: "utf8",
+    }).trim();
+
+    expect(answer).toBe(dir);
+  });
+
+  it("may be the quarantine, which is what a file with no tempDataDir() gets", () => {
+    // The permissive half of `refuseChildDataDir`, whose refusing half is the
+    // case below. It has to be asserted from both sides: a guard proven only
+    // by what it refuses is one that could refuse everything, and the
+    // quarantine is exactly what tests/setup.ts hands a file that never
+    // called tempDataDir() while it still launches children.
+    //
+    // This case used to hand `execFileSync` a STUDIO_DATA_DIR and read the
+    // same value back, which passed against a setup that never set the
+    // variable at all (found in review of #305). What it now asserts is the
+    // decision, and the value the guard is protecting is named beside it.
+    expect(refuseChildDataDir(QUARANTINE_DATA_DIR)).toBeNull();
+    expect(refuseChildDataDir(dir)).toBeNull();
+    expect(refuseChildDataDir(REAL_DATA_DIR)).not.toBeNull();
+    expect(refuseChildDataDir(undefined)).not.toBeNull();
+  });
+
+  it("refuses a hand-built environment that drops it", () => {
+    // An inherited environment is safe by construction, so this is the one
+    // remaining way to hand a child the real `.studio`:
+    // tests/support/git-sandbox.ts builds an environment from scratch, and a
+    // copy of it that forgot this variable would take the guard off.
+    let message = "";
+    try {
+      execFileSync("node", printDataDir, {
+        encoding: "utf8",
+        // NODE_ENV because this repo's ProcessEnv requires it, and this is a
+        // hand-built environment: it carries what it is given and nothing else.
+        env: { PATH: process.env.PATH ?? "", NODE_ENV: process.env.NODE_ENV },
+      });
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(message).toContain("Refusing to launch execFileSync");
+    expect(message).toContain("no STUDIO_DATA_DIR is set");
+    expect(message).toContain("refuses a hand-built environment");
+  });
+
+  it("refuses a hand-built environment pointed at the real one", () => {
+    expect(() =>
+      execFileSync("node", printDataDir, {
+        env: { ...process.env, STUDIO_DATA_DIR: REAL_DATA_DIR },
+      }),
+    ).toThrow(/must be a throwaway one/);
   });
 });

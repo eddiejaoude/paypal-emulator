@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
  * The two onboarding pages no spec ever opened (#73 §2.5): the Connect wizard
@@ -16,8 +17,14 @@ test.describe("Connect wizard", () => {
     ).toBeVisible();
 
     // Offline is what this server is, and the wizard must say so rather than
-    // implying an account is already wired up.
-    await expect(page.getByText("Offline · emulator running")).toBeVisible();
+    // implying an account is already wired up. Scoped to <main> and exact:
+    // the sidebar's API-target badge and its pin reason carry the same words
+    // (#298 named both controls after the target). The label comes from
+    // lib/mode-copy so it cannot drift from the pill it asserts; the wording
+    // this line used to carry, "Offline · emulator running", outlived #298.
+    await expect(
+      page.getByRole("main").getByText(MODE_LABEL.offline, { exact: true }),
+    ).toBeVisible();
 
     const tabs = page.getByRole("tablist", { name: "Connect steps" });
     const steps: Array<[string, string]> = [

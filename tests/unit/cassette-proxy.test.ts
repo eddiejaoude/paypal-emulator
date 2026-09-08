@@ -57,8 +57,9 @@ const ORDER_BODY = JSON.stringify({
 
 const RECORDED_ANSWER = JSON.stringify({ id: "ORD-REAL-1", status: "CREATED" });
 
-// Deferred so the data dir above is in place first: lib/state-store resolves
-// its file path at module load, and the route imports it transitively.
+// Deferred so the data dir above is in place before the route first reads it.
+// Belt and braces since #285: lib/state-store, which the route imports
+// transitively, resolves its file path per use.
 let route: typeof ProxyRoute;
 let store: typeof CassetteStore;
 let fetchMock: Mock;

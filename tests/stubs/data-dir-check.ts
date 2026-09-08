@@ -1,14 +1,14 @@
 /**
- * The one definition of "inside the test's throwaway data directory", shared
- * by both guards that enforce it: tests/stubs/libsql-guard.ts (which sees
- * every database open) and tests/stubs/env-flags-guard.ts (which sees every
- * `dataDir()` resolution, database or not).
+ * The definitions of protected test data paths, shared by every guard:
+ * tests/stubs/libsql-guard.ts sees native database opens,
+ * tests/stubs/env-flags-guard.ts sees every `dataDir()` resolution, and
+ * tests/setup.ts wraps Node's filesystem APIs and quarantines the inherited
+ * `STUDIO_DATA_DIR` before test modules load.
  *
- * Shared rather than copied because two guards that disagree about what
- * counts as inside is a bug waiting to happen: the looser one would pass a
- * path the stricter one refuses, and whichever fires first would decide
- * whether the suite is allowed to touch the developer's real `.studio`. One
- * predicate, two call sites.
+ * Shared rather than copied because guards that disagree about what counts
+ * as inside are a bug waiting to happen: the looser one would pass a path the
+ * stricter one refuses, and whichever fires first would decide whether the
+ * suite is allowed to touch the developer's real `.studio`.
  *
  * Why any of this exists: `lib/state-store.ts` and `lib/db.ts` used to
  * resolve the data dir into a module-level constant, so any static import
@@ -23,7 +23,156 @@
  */
 import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
+
+/**
+ * Vitest evaluates the policy setup before each test module, while cwd is the
+ * repository root. Capture that root before any test can change directories.
+ */
+const REAL_DATA_DIR = resolve(process.cwd(), ".studio");
+
+/**
+ * The directory tests/setup.ts points `STUDIO_DATA_DIR` at before each test
+ * file, so that a file which never calls `tempDataDir()` inherits this
+ * instead of whatever the process was started with or the previous file left
+ * behind. `checkDataDir` refuses it, which is the point: it is a dead end
+ * that reads as a missing `tempDataDir()` rather than as a silent pass.
+ *
+ * Per process, because Vitest runs the files of one project in a shared
+ * worker and two concurrent runs must not answer for each other. Never
+ * created here: a child process that resolves it makes it, and that is the
+ * only way anything should ever appear in it.
+ */
+export const QUARANTINE_DATA_DIR = resolve(
+  tmpdir(),
+  `studio-test-quarantine-${process.pid}`,
+);
+
+export interface RefusedDataPath {
+  path: string;
+  reason: string;
+}
+
+/**
+ * Refuse a filesystem argument that names the repository's real data dir.
+ *
+ * Unlike `refuse`, this policy cannot require every filesystem call to stay
+ * under STUDIO_DATA_DIR: unit tests legitimately read source and fixtures.
+ * It protects the one directory no test may touch, even when that directory
+ * does not exist, so the check is lexical and runs before Node reaches disk.
+ */
+export function refuseRealDataPath(pathLike: unknown): RefusedDataPath | null {
+  if (Array.isArray(pathLike)) {
+    for (const candidate of pathLike) {
+      const denied = refuseRealDataPath(candidate);
+      if (denied !== null) return denied;
+    }
+    return null;
+  }
+
+  let path: string;
+  if (typeof pathLike === "string") {
+    path = pathLike;
+  } else if (Buffer.isBuffer(pathLike)) {
+    path = pathLike.toString();
+  } else if (pathLike instanceof URL && pathLike.protocol === "file:") {
+    path = fileURLToPath(pathLike);
+  } else {
+    // File descriptors have already been opened. Non-file URLs are not local
+    // filesystem paths, and other argument shapes belong to the wrapped API.
+    return null;
+  }
+
+  const target = resolve(path);
+  if (
+    target !== REAL_DATA_DIR &&
+    !target.startsWith(`${REAL_DATA_DIR}${sep}`)
+  ) {
+    return null;
+  }
+  return {
+    path: target,
+    reason: `it is inside the repository's real data directory ${REAL_DATA_DIR}`,
+  };
+}
+
+/**
+ * The verdict on a `STUDIO_DATA_DIR` value: the resolved throwaway directory,
+ * or why it is not one. A discriminated union rather than a nullable string
+ * so a caller that needs the directory cannot reach for it unchecked.
+ */
+export type DataDirVerdict =
+  { ok: true; dir: string } | { ok: false; reason: string };
+
+/**
+ * Whether `dir` is a throwaway data directory a unit test may be given.
+ *
+ * Takes the value rather than reading `process.env` itself, because the
+ * quarantine directory has to be judged by the same rules and because a
+ * caller may be asking about an environment other than this process's own.
+ */
+export function checkDataDir(dir: string | undefined): DataDirVerdict {
+  if (!dir) {
+    return {
+      ok: false,
+      reason:
+        "no STUDIO_DATA_DIR is set, so this resolved to whatever `.studio` the " +
+        "process happened to be pointed at, which is the developer's real " +
+        "one. Call tempDataDir() at the top of the test file",
+    };
+  }
+  // The temp root, not just "inside STUDIO_DATA_DIR": a test that pointed the
+  // variable at `.studio` itself would otherwise pass its own check.
+  const root = resolve(tmpdir());
+  const target = resolve(dir);
+  if (target !== root && !target.startsWith(root + sep)) {
+    return {
+      ok: false,
+      reason: `STUDIO_DATA_DIR is ${target}, which is not under ${root}. A unit test's data directory must be a throwaway one (tempDataDir())`,
+    };
+  }
+  if (
+    target === QUARANTINE_DATA_DIR ||
+    target.startsWith(QUARANTINE_DATA_DIR + sep)
+  ) {
+    return {
+      ok: false,
+      reason:
+        `STUDIO_DATA_DIR is still the quarantine directory ${QUARANTINE_DATA_DIR} ` +
+        "that tests/setup.ts points every test file at. Nothing set a real one: " +
+        "call tempDataDir() at the top of the test file",
+    };
+  }
+  return { ok: true, dir: target };
+}
+
+/**
+ * Why a child process may not be launched with `dir` as its data directory,
+ * or null when it may be.
+ *
+ * Looser than the in-process policy in exactly one place: the quarantine is
+ * allowed here. In this process the quarantine means "this test file never
+ * called tempDataDir()", and that has to fail loudly, because the file's own
+ * assertions would otherwise read a directory it shares with every other
+ * file in the worker. A child inheriting it is the quarantine working as
+ * intended: whatever it writes lands in a throwaway directory instead of the
+ * developer's real `.studio`, which is the only outcome that matters once
+ * the work has left this process and no guard can watch it.
+ */
+export function refuseChildDataDir(dir: string | undefined): string | null {
+  if (dir !== undefined) {
+    const target = resolve(dir);
+    if (
+      target === QUARANTINE_DATA_DIR ||
+      target.startsWith(QUARANTINE_DATA_DIR + sep)
+    ) {
+      return null;
+    }
+  }
+  const verdict = checkDataDir(dir);
+  return verdict.ok ? null : verdict.reason;
+}
 
 /**
  * Why `path` may not be touched by a unit or component test, or null when it
@@ -33,24 +182,11 @@ import { expect } from "vitest";
  * and `refuse(<the file being opened>)` are both meaningful.
  */
 export function refuse(path: string): string | null {
-  const dir = process.env.STUDIO_DATA_DIR;
-  if (!dir) {
-    return (
-      "no STUDIO_DATA_DIR is set, so this resolved to whatever `.studio` the " +
-      "process happened to be pointed at, which is the developer's real " +
-      "one. Call tempDataDir() at the top of the test file"
-    );
-  }
-  // The temp root, not just "inside STUDIO_DATA_DIR": a test that pointed the
-  // variable at `.studio` itself would otherwise pass its own check.
-  const root = resolve(tmpdir());
-  const target = resolve(dir);
-  if (target !== root && !target.startsWith(root + sep)) {
-    return `STUDIO_DATA_DIR is ${target}, which is not under ${root}. A unit test's data directory must be a throwaway one (tempDataDir())`;
-  }
+  const verdict = checkDataDir(process.env.STUDIO_DATA_DIR);
+  if (!verdict.ok) return verdict.reason;
   const full = resolve(path);
-  if (full !== target && !full.startsWith(target + sep)) {
-    return `it is outside the test's data directory ${target}`;
+  if (full !== verdict.dir && !full.startsWith(verdict.dir + sep)) {
+    return `it is outside the test's data directory ${verdict.dir}`;
   }
   return null;
 }

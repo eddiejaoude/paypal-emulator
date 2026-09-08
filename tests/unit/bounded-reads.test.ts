@@ -141,8 +141,9 @@ function repeatSubscriber(n: number): Subscriber {
 }
 
 beforeAll(async () => {
-  // Imported here, not at the top: lib/db resolves its data directory at
-  // module load, so it must not load before STUDIO_DATA_DIR is set.
+  // Imported here, not at the top, so STUDIO_DATA_DIR is set before lib/db
+  // first reads it. Belt and braces since #285: lib/db resolves the data
+  // directory per use, so a static import would find the temp dir too.
   const store = await import("@/lib/sync-store");
   const events = await import("@/lib/webhook-store");
 

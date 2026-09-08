@@ -41,8 +41,9 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 const FIRST: DbEnv = { sandbox: TEST_PROFILE_ID };
 const SECOND: DbEnv = { sandbox: SECOND_PROFILE_ID };
 
-// Deferred: lib/state-store, lib/db and lib/poller resolve their paths and
-// read their env at module load.
+// Deferred so the tempDataDir() above has set STUDIO_DATA_DIR before these
+// modules first read it. Belt and braces since #285: they resolve the data
+// dir per use, so static imports would work too.
 const openDb = () => import("@/lib/db");
 const openStore = () => import("@/lib/sync-store");
 const openWebhookStore = () => import("@/lib/webhook-store");

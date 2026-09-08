@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dataDir } from "@/lib/env-flags";
+import { QUARANTINE_DATA_DIR } from "../stubs/data-dir-check";
 
 describe("the data dir a component test can reach", () => {
   it("is refused when it is not a throwaway one", () => {
@@ -35,6 +36,17 @@ describe("the data dir a component test can reach", () => {
     } finally {
       process.env.STUDIO_DATA_DIR = original;
     }
+  });
+
+  it("is the quarantine one until a file asks for its own", () => {
+    // Nothing in this file calls tempDataDir(), which makes it the proof
+    // that tests/setup.ts reset the variable: without the reset the value
+    // here would be whatever the previous file in the worker left, or
+    // nothing at all, and either answer decides by file order whether a
+    // forgotten tempDataDir() is caught.
+    expect(process.env.STUDIO_DATA_DIR).toBe(QUARANTINE_DATA_DIR);
+    expect(() => dataDir()).toThrow(/quarantine directory/);
+    expect(() => dataDir()).toThrow(/call tempDataDir\(\)/);
   });
 
   it("is allowed when it is", () => {

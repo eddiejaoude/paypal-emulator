@@ -11,7 +11,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
   ["/docs/keyboard", "Keyboard shortcuts"],
-  ["/docs/emulator", "Orders & payments"],
+  ["/docs/emulator", "Emulator API coverage and behavior"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],
   ["/docs/disputes", "Disputes"],

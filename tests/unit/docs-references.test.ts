@@ -146,7 +146,8 @@ if (!TRACKED_FILES.has(SELF)) refuseWrongIndex(`${SELF} is not in the index`);
  * does not. Taking `HEAD` alone would fire on a staged deletion; taking disk
  * alone would fire on a docs page a contributor has written but not staged,
  * which is work this guard has no business blocking, and a guard that blocks
- * unrelated work is one that gets bypassed with `HUSKY=0`.
+ * unrelated work is one that gets bypassed with `--no-verify` (which is the
+ * only bypass left since #288 removed husky and its `HUSKY=0`).
  *
  * What this cannot see, and the self check has to: an index gutted by a leaked
  * write that ALSO moved the branch (#232 did both), because then `HEAD` has no
@@ -204,9 +205,15 @@ const MODULE_EXTENSIONS = ["", ".ts", ".tsx", ".mts", ".mjs", ".cjs", ".js"];
 
 /**
  * Paths a doc names that legitimately are not in the tree — a file the reader
- * creates, say. Empty today: every path resolves, patterns included.
+ * creates, or one whose ABSENCE is the thing being documented.
  */
-const PATH_ALLOWLIST: Record<string, string> = {};
+const PATH_ALLOWLIST: Record<string, string> = {
+  // husky's generated shim directory, gitignored and no longer generated at
+  // all: README and CONTRIBUTING name it because a push from a linked
+  // worktree found nothing there and ran no gates (#288). The point of the
+  // reference is that the tree does not answer for it.
+  ".husky/_": "husky's generated directory, absent by design since #288",
+};
 
 /** `` `lib/db.ts` `` — inline code spans, which is how docs write a path. */
 function codeSpans(source: string): Array<{ line: number; text: string }> {
@@ -279,6 +286,27 @@ describe("file paths the docs write in backticks", () => {
     }
 
     expect(missing, missing.join("\n")).toEqual([]);
+  });
+
+  it("carries no allowlist entry the docs have stopped naming", () => {
+    // An allowlist that only grows stops describing anything. Each entry
+    // exists because a doc names a path the tree does not answer for, so
+    // when the doc stops naming it the entry is dead and the next path that
+    // needs excusing gets added beside a stale one.
+    const named = new Set<string>();
+    for (const file of DOC_FILES) {
+      for (const { text } of codeSpans(read(file))) {
+        const path = repoPathOf(text);
+        if (path !== null) named.add(path);
+      }
+    }
+
+    const stale = Object.keys(PATH_ALLOWLIST).filter((p) => !named.has(p));
+
+    expect(
+      stale,
+      `allowlisted but no longer named by any doc: ${stale.join(", ")}`,
+    ).toEqual([]);
   });
 
   it("reads the docs it claims to: the doc list is not empty and covers app/docs", () => {

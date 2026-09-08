@@ -21,8 +21,9 @@ import { at } from "../support/at";
 tempDataDir("destructive-gate", { environment: "offline" });
 
 // The actions are imported INSIDE each test, the deferred-import pattern
-// tempDataDir documents: the modules under it resolve their data-dir paths at
-// module load, so the temp dir has to be in place first.
+// tempDataDir documents: the temp dir is in place before the modules under
+// it first read their data-dir paths. Belt and braces since #285, when those
+// paths stopped being captured at module load and started resolving per use.
 
 /** The headers the mocked `headers()` answers with for the next call. */
 let requestHeaders: Record<string, string> = {};

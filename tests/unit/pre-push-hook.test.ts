@@ -6,11 +6,12 @@
  * has to be protected from is not "a gate is missing" but "a gate stopped
  * aborting": someone wraps a step in `|| true`, or moves a `run` call into a
  * pipeline where the exit status no longer propagates, and the hook keeps
- * printing that ten gates passed while proving less every push.
+ * printing that every gate passed while proving less every push.
  *
- * So the hook is run for real — the file in `.husky/`, under `sh -e` exactly as
- * `.husky/_/h` runs it, and under `bash -e` as well, because #225's review
- * verified both by hand and the two must not diverge. What is faked is only the
+ * So the hook is run for real — the file in `.husky/`, under `sh -e` (its own
+ * shebang is `sh`, and the `set -e` at its top is the same thing) and under
+ * `bash -e` as well, because #225's review verified both by hand and the two
+ * must not diverge. What is faked is only the
  * three programs it drives: `npm`, `npx` and `node` are replaced by stubs on
  * PATH that append their argv to a log and exit 0, except for one chosen
  * command which exits 1. Every assertion below is on the DECISION the hook made
@@ -23,8 +24,11 @@
  * every case runs against a scratch clone with two commits and an `origin` it
  * can fetch, and answers the question a real push asks.
  *
- * Out of scope, by the issue: the hook's own bypasses. `--no-verify` is git's
- * and `HUSKY=0` is husky's `_/h`; neither is this file's to control.
+ * Out of scope, by the issue: the hook's own bypass. `--no-verify` is git's,
+ * and it is the only one left — husky, and with it `HUSKY=0`, went when
+ * `core.hooksPath` moved to the tracked `.husky` (#288). What IS in scope
+ * since then is whether git runs the hook at all: see "hook delivery" at the
+ * bottom of this file.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
@@ -34,7 +38,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,7 +80,7 @@ const CI_WORKFLOW = fileUnderTest(
 );
 
 /**
- * Every command the hook runs, in order, with the step it belongs to. Step 10
+ * Every command the hook runs, in order, with the step it belongs to. Step 11
  * is two commands because `coverage_merge_and_gate` chains merge into gate.
  * This list is not documentation: the happy-path case asserts the invocation
  * log EQUALS it, so a gate added, removed, reordered or renamed lands here.
@@ -86,16 +92,17 @@ const GATES = [
   { step: 4, command: "npm run typecheck" },
   { step: 5, command: "npx playwright test --forbid-only --list" },
   { step: 6, command: "npm run test:unit -- --allowOnly=false" },
-  { step: 7, command: "npm run build" },
-  { step: 8, command: "npm run audit:prod" },
-  { step: 9, command: "npm run test:e2e:coverage" },
-  { step: 10, command: "npm run coverage:merge" },
-  { step: 10, command: "npm run coverage:gate -- origin/main" },
+  { step: 7, command: "npm run test:unit:populated" },
+  { step: 8, command: "npm run build" },
+  { step: 9, command: "npm run audit:prod" },
+  { step: 10, command: "npm run test:e2e:coverage" },
+  { step: 11, command: "npm run coverage:merge" },
+  { step: 11, command: "npm run coverage:gate -- origin/main" },
 ] as const;
 
 const ALL_GATES = GATES.map((g) => g.command);
 
-/** Husky runs `sh -e`; #225 verified bash by hand, so both are held here. */
+/** The hook's shebang is `sh`; #225 verified bash by hand, so both are held. */
 const SHELLS = ["sh", "bash"] as const;
 type Shell = (typeof SHELLS)[number];
 
@@ -221,7 +228,7 @@ function writeStubs(): void {
 let headSha = "";
 let parentSha = "";
 
-/** Two commits on `main`, and an `origin` that step 10 can really fetch. */
+/** Two commits on `main`, and an `origin` the coverage step can really fetch. */
 async function buildTemplate(): Promise<void> {
   for (const dir of [template, repoDir, logDir])
     mkdirSync(dir, { recursive: true });
@@ -248,8 +255,8 @@ async function buildTemplate(): Promise<void> {
 let repos = 0;
 
 /**
- * A fresh clone per invocation. Not an extravagance: step 10 runs a real
- * `git fetch`, which takes a lock on FETCH_HEAD, so two hook runs sharing a
+ * A fresh clone per invocation. Not an extravagance: the coverage step runs a
+ * real `git fetch`, which takes a lock on FETCH_HEAD, so two hook runs sharing a
  * repository would fight each other once these all run in parallel.
  */
 async function scratchRepo(tree: Tree): Promise<string> {
@@ -309,8 +316,8 @@ function headLine(): string {
  * Git's own argv for the hook: remote name, remote URL. The URL is deliberately
  * unreachable rather than the real `git@github.com:…` — the hook does not use
  * `$2` today, and if an edit ever does, it must not be able to reach GitHub
- * from inside the gate. The `origin` the hook's step 10 fetches is the scratch
- * clone's own, which points at the local template.
+ * from inside the gate. The `origin` the hook's coverage step fetches is the
+ * scratch clone's own, which points at the local template.
  */
 const GIT_ARGS = ["origin", "file:///nonexistent/paypal-dev-studio.git"];
 
@@ -446,13 +453,13 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
   // "The hook's pinned order" — this asserts the GATES list above, which is
   // the hook's own sequence. Nothing here enforces ci.yml's ordering; parity
   // below only requires that every CI command is present.
-  it("runs all ten steps, in the hook's pinned order, when every one passes", () => {
+  it("runs all eleven steps, in the hook's pinned order, when every one passes", () => {
     for (const shell of SHELLS) {
       const run = outcome(`pre:${shell}:a ref line at HEAD`);
       expect(run.code).toBe(0);
       expect(run.log).toEqual(ALL_GATES);
     }
-    expect(new Set(GATES.map((g) => g.step)).size).toBe(10);
+    expect(new Set(GATES.map((g) => g.step)).size).toBe(11);
   });
 });
 
@@ -1335,4 +1342,301 @@ describe("pre-push parity: every gate ci.yml runs", () => {
       expect(why.length).toBeGreaterThan(20);
     }
   });
+});
+
+// ───────────────────────────────────── delivery: does git run this hook at all?
+//
+// Everything above runs the hook directly, which answers "does it decide
+// correctly" and cannot answer "does git ever call it". #288 is the second
+// question, and for four of the #274 stack's five PRs the answer was no.
+//
+// `core.hooksPath` used to be husky's `.husky/_`: a RELATIVE path, resolved
+// against each worktree's root, to a directory husky's `prepare` generates
+// during `npm install` and `.gitignore`s. Config is shared between
+// worktrees, so a linked worktree that was never installed had the setting
+// and not the directory: git looked for `<worktree>/.husky/_/pre-push`, found
+// nothing, and pushed in silence — exit 0, no output, no gates. Every agent
+// worktree in this repo is created without an install (the populated-data-dir
+// gate borrows `node_modules` by symlink), so that was the normal state here
+// rather than an accident.
+//
+// Nothing inside a hook can catch that; the hook is what did not run. So this
+// section pushes FOR REAL — from a scratch clone and from a linked worktree
+// of it that was never installed — and reads the stub log to see whether the
+// eleven gates ran. The husky layout is kept as the seeded fault: same
+// repository, same push, and the log stays empty.
+
+/**
+ * husky 9's `_/h`, reduced to the two lines that decide this: it resolves the
+ * real hook relative to `$0`, and exits 0 when that file is missing. Written
+ * rather than imported because the point of the case is a directory that is
+ * NOT in the repository, and this one has to exist in the main checkout only.
+ */
+const HUSKY_SHIM = [
+  "#!/usr/bin/env sh",
+  'n=$(basename "$0")',
+  's=$(dirname "$(dirname "$0")")/$n',
+  '[ ! -f "$s" ] && exit 0',
+  'export PATH="node_modules/.bin:$PATH"',
+  'sh -e "$s" "$@"',
+  "",
+].join("\n");
+
+/** One repository with `layout`'s hooks, plus a linked worktree of it. */
+async function deliveryRepo(
+  layout: "tracked" | "husky",
+): Promise<{ checkout: string; worktree: string }> {
+  const checkout = await scratchRepo("clean");
+  const worktree = `${checkout}-worktree`;
+  mkdirSync(join(checkout, ".husky"), { recursive: true });
+  const hook = join(checkout, ".husky", "pre-push");
+  writeFileSync(hook, readFileSync(HOOK, "utf8"));
+  // Committed 100755, because that is what has to survive a clone and a
+  // `worktree add`: git ignores a hook file that is not executable.
+  chmodSync(hook, 0o755);
+  // Committed BEFORE core.hooksPath is set, so no hook runs during setup.
+  await git(checkout, "add", ".husky/pre-push");
+  await git(checkout, "commit", "--quiet", "-m", "hooks");
+  if (layout === "tracked") {
+    await git(checkout, "config", "core.hooksPath", ".husky");
+  } else {
+    // The generated directory, in the main checkout only: untracked, so a
+    // worktree of this commit does not get it. Exactly what `npm install`
+    // leaves behind, and exactly what a worktree lacks.
+    mkdirSync(join(checkout, ".husky", "_"), { recursive: true });
+    for (const name of ["pre-push", "h"]) {
+      const path = join(checkout, ".husky", "_", name);
+      writeFileSync(
+        path,
+        name === "h"
+          ? HUSKY_SHIM
+          : '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n',
+      );
+      chmodSync(path, 0o755);
+    }
+    await git(checkout, "config", "core.hooksPath", ".husky/_");
+  }
+  await git(checkout, "worktree", "add", "--quiet", "-b", "wt", worktree);
+  return { checkout, worktree };
+}
+
+/**
+ * The repository's own `prepare` script, the string `npm install` runs. Read
+ * rather than restated, so what the cases below execute is what ships.
+ */
+function prepareScript(): string {
+  const manifest = JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+  ) as { scripts: Record<string, string> };
+  const script = manifest.scripts.prepare;
+  if (script === undefined)
+    throw new Error("package.json has no prepare script");
+  return script;
+}
+
+let pushes = 0;
+
+/** A real `git push` of HEAD onto its own branch, and what the gates logged. */
+async function pushFrom(
+  cwd: string,
+): Promise<{ code: number; stderr: string; log: string[] }> {
+  const log = join(logDir, `push-${pushes++}.log`);
+  const { code, stderr } = await exec(
+    "git",
+    ["push", "--quiet", "origin", `HEAD:refs/heads/pushed-${pushes}`],
+    {
+      cwd,
+      env: gitSandboxEnv({
+        PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+        STUB_LOG: log,
+        STUB_FAIL: "",
+      }),
+    },
+  );
+  return {
+    code,
+    stderr,
+    log: existsSync(log)
+      ? readFileSync(log, "utf8").split("\n").filter(Boolean)
+      : [],
+  };
+}
+
+describe("hook delivery: this checkout's hooks are the tracked ones", () => {
+  it("resolves core.hooksPath to the directory the hooks are committed in", async () => {
+    // The migration check, and the one assertion that speaks for the machine
+    // it runs on: a clone that has not reinstalled since #288 still points at
+    // `.husky/_`, where nothing regenerates the shims any more. `npm install`
+    // (the `prepare` script) is the fix, and this is what says so.
+    const hooks = await git(
+      ROOT,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      "hooks",
+    );
+
+    expect(
+      hooks,
+      "git hooks are not the tracked .husky directory: run `npm install` once, whose `prepare` script sets core.hooksPath (#288)",
+    ).toBe(join(ROOT, ".husky"));
+    // Executable on disk, or git skips it with a hint and pushes anyway.
+    expect(statSync(join(hooks, "pre-push")).mode & 0o111).toBeGreaterThan(0);
+  });
+
+  it("tracks both hooks executable, so a clone and a worktree get them", async () => {
+    // `git ls-files -s` is the mode in the INDEX: what a fresh checkout and
+    // `git worktree add` write out. An exec bit that only exists on this
+    // machine is not delivery.
+    const staged = await git(ROOT, "ls-files", "-s", ".husky");
+    const tracked = staged
+      .split("\n")
+      .map((line) => {
+        const [meta = "", path = ""] = line.split("\t");
+        return { mode: meta.split(" ")[0], path };
+      })
+      .sort((a, b) => a.path.localeCompare(b.path));
+
+    expect(tracked).toEqual([
+      { mode: "100755", path: ".husky/pre-commit" },
+      { mode: "100755", path: ".husky/pre-push" },
+    ]);
+  });
+
+  it("wires the tracked directory when `prepare` runs in a checkout", async () => {
+    // Run the real script rather than reading it: an assertion on the string
+    // passes for `"prepare": "echo core.hooksPath .husky"`, which wires
+    // nothing. What has to be true is the config AFTER it runs, in a
+    // repository that is not this one.
+    const clone = await scratchRepo("clean");
+
+    const { code } = await exec("sh", ["-c", prepareScript()], { cwd: clone });
+
+    expect(code).toBe(0);
+    expect(
+      await git(
+        clone,
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "hooks",
+      ),
+      // realpath both sides: macOS puts temp directories under /var, a
+      // symlink to /private/var, so git's answer never matches textually.
+    ).toBe(join(realpathSync(clone), ".husky"));
+  });
+
+  it("wires nothing, and says so, in a tree that has no .git of its own", async () => {
+    // The failure this guard exists for. `git rev-parse --git-dir` answers
+    // from ANY enclosing repository, so a copy of this tree without its own
+    // `.git` (a downloaded zip, a `git archive` export, a copy inside
+    // another checkout or a git-managed home directory) had `npm install`
+    // point the ENCLOSING repository's hooks at a `.husky` it does not have,
+    // disabling every hook it owns, silently: exactly the failure class this
+    // commit removes, exported to a bystander. Reported in review of #288.
+    const enclosing = await scratchRepo("clean");
+    const inner = join(enclosing, "vendored-copy");
+    mkdirSync(inner, { recursive: true });
+
+    const { code, stdout } = await exec("sh", ["-c", prepareScript()], {
+      cwd: inner,
+    });
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("no .git here");
+    // The bystander is untouched. `--get` exits 1 on an unset key, so `git()`
+    // throwing IS the assertion.
+    await expect(
+      git(enclosing, "config", "--get", "core.hooksPath"),
+    ).rejects.toThrow();
+  });
+});
+
+describe("hook delivery: a real push", () => {
+  it("runs the eleven gates from the checkout that was set up", async () => {
+    const { checkout } = await deliveryRepo("tracked");
+
+    const push = await pushFrom(checkout);
+
+    expect(push.code).toBe(0);
+    expect(push.log).toEqual(ALL_GATES);
+  }, 60_000);
+
+  it("runs them from a linked worktree that was never installed", async () => {
+    // The case #288 is about. No `npm install` ever ran in this directory:
+    // the hook is there because it is tracked, and the config it is found
+    // through is the one the main checkout set.
+    const { worktree } = await deliveryRepo("tracked");
+
+    const push = await pushFrom(worktree);
+
+    expect(push.code).toBe(0);
+    expect(push.log).toEqual(ALL_GATES);
+  }, 60_000);
+
+  it("is refused loudly from a worktree when a gate fails", async () => {
+    // Running is only half of it: the worktree's push has to be ABORTED by a
+    // failure, not merely observed by it. Seeded on step 1 so the assertion
+    // is about the abort rather than about the ordering above.
+    const { worktree } = await deliveryRepo("tracked");
+    const log = join(logDir, "worktree-fail.log");
+    const { code } = await exec(
+      "git",
+      ["push", "--quiet", "origin", "HEAD:refs/heads/refused"],
+      {
+        cwd: worktree,
+        env: gitSandboxEnv({
+          PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+          STUB_LOG: log,
+          STUB_FAIL: "npm run format:check",
+        }),
+      },
+    );
+
+    expect(code).toBeGreaterThan(0);
+    expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
+      "npm run format:check",
+    ]);
+    // And the branch never reached the remote.
+    await expect(
+      git(
+        await scratchRepo("clean"),
+        "rev-parse",
+        "--verify",
+        "origin/refused",
+      ),
+    ).rejects.toThrow();
+  }, 60_000);
+
+  it("ran nothing at all under the layout this issue is about", async () => {
+    // The seeded fault, which is also the reproduction: husky's generated
+    // directory exists in the checkout and cannot exist in the worktree. The
+    // checkout push proves the layout works where it was installed, so the
+    // empty log below is the worktree's doing and not a broken fixture.
+    const { checkout, worktree } = await deliveryRepo("husky");
+
+    const installed = await pushFrom(checkout);
+    const uninstalled = await pushFrom(worktree);
+
+    expect(installed.log).toEqual(ALL_GATES);
+    expect(uninstalled.code).toBe(0);
+    expect(uninstalled.log).toEqual([]);
+    // Silent, which is what made it survive five pull requests: git says
+    // nothing about a hooks directory that is not there.
+    expect(uninstalled.stderr).not.toMatch(/hook/i);
+  }, 60_000);
+
+  it("is ignored, with only a hint, when the hook loses its exec bit", async () => {
+    // Why the tracked mode is asserted above rather than assumed. This is the
+    // other way to make the gate advisory, and git's answer to it is a hint
+    // on a push that succeeds.
+    const { checkout } = await deliveryRepo("tracked");
+    chmodSync(join(checkout, ".husky", "pre-push"), 0o644);
+
+    const push = await pushFrom(checkout);
+
+    expect(push.code).toBe(0);
+    expect(push.log).toEqual([]);
+    expect(push.stderr).toMatch(/not set as executable/);
+  }, 60_000);
 });

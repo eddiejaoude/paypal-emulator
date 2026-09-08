@@ -54,7 +54,8 @@ const SANDBOX_DB = join(dir, sandboxDbFile(TEST_PROFILE_ID));
 // tests do has to name the profile it is writing as.
 const SANDBOX_ENV: DbEnv = { sandbox: TEST_PROFILE_ID };
 
-// Import AFTER the env var is set — lib/db resolves its path at module load.
+// Imported here, not at the top, so the env var above is set before lib/db
+// first reads it. Belt and braces since #285: it resolves the dir per use.
 const storePromise = import("@/lib/sync-store");
 const dbPromise = import("@/lib/db");
 

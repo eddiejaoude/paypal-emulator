@@ -38,7 +38,8 @@ tempDataDir("reload-samples", {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-// Deferred: lib/state-store and lib/db resolve their file paths at module load.
+// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before these modules
+// first read it. Belt and braces since #285: the dir is resolved per use.
 const { hasStoredCredentials, setDataSource } =
   await import("@/lib/state-store");
 const { isOffline } = await import("@/lib/env");

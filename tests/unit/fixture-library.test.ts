@@ -43,12 +43,10 @@ tempDataDir("fixture-library", {
 });
 
 /**
- * The modules under test are imported INSIDE `beforeAll`, not at the top:
- * lib/db and lib/emulator/cert resolve their file paths at module load, so
- * the throwaway data dir above has to be in place first. Every DB-backed
- * unit test in this suite pairs `tempDataDir` with a deferred import for
- * that reason — a static import here would open the developer's own
- * `.studio` database and write signing material into it.
+ * The modules under test are imported INSIDE `beforeAll`, not at the top, so
+ * the throwaway data dir above is set before lib/db and lib/emulator/cert
+ * first read it. Belt and braces since #285: both resolve their paths per
+ * use, so a static import would find the temp dir too.
  */
 interface FixtureLibraryModule {
   buildWebhookFixtures(): Promise<WebhookFixture[]>;
@@ -64,9 +62,9 @@ let certPem: string;
 let trackedTypes: string[];
 
 beforeAll(async () => {
-  // lib/coverage reaches the webhook store (and through it lib/db, which
-  // resolves its file path at module load), so even the catalogue is a
-  // deferred import here.
+  // lib/coverage reaches the webhook store, and through it lib/db, so even
+  // the catalogue is deferred here. Belt and braces since #285: lib/db
+  // resolves its file path per use, not at load.
   const { TRACKED_EVENTS } = await import("@/lib/coverage");
   trackedTypes = TRACKED_EVENTS.map((tracked) => tracked.type);
   const { seedOfflineData } = await import("@/lib/emulator/seed");

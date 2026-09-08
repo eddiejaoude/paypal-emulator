@@ -34,10 +34,10 @@ const dir = tempDataDir("add-column", {
 const CAPTURE_ID = "3C679366HH908993F";
 const DISPUTE_ID = "PP-D-27182";
 
-// lib/db resolves its data directory at module load, so it must not be
-// imported until STUDIO_DATA_DIR points at the temp dir above — hence the
-// deferred `await import` in every case, the same shape the other store
-// tests use.
+// Imported inside each case, not at the top, so tempDataDir() above has
+// already set STUDIO_DATA_DIR before lib/db first reads it. Belt and braces
+// since #285: lib/db resolves the dir per use, so a static import would work
+// too.
 
 let files = 0;
 

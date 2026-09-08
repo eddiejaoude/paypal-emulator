@@ -42,9 +42,9 @@ function controlRequest(path: string, body?: unknown): Request {
 }
 
 /**
- * The route module, imported per call: lib/state-store resolves `.studio` at
- * module load, so a static import would run before `tempDataDir` above had
- * redirected it.
+ * The route module, imported per call, so `tempDataDir` above has redirected
+ * `.studio` before lib/state-store first reads it. Belt and braces since
+ * #285: that path is resolved per use, not captured at module load.
  */
 async function catalogRoute() {
   return import("@/app/api/catalog/[action]/route");

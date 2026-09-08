@@ -226,9 +226,9 @@ function sorted(values: Iterable<string>): string[] {
 
 describe("the seeder writes exactly these ids", () => {
   beforeAll(async () => {
-    // Deferred: tempDataDir() above must set STUDIO_DATA_DIR before lib/db
-    // resolves its file path at module load, so the seeder cannot be a
-    // static import here.
+    // Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the
+    // seeder first reads the data dir. Belt and braces since #285: lib/db
+    // resolves the dir per use, so a static import would work too.
     const { seedOfflineData } = await import("@/lib/emulator/seed");
     await seedOfflineData();
   });

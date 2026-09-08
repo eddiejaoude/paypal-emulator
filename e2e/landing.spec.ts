@@ -119,8 +119,10 @@ test.describe("Landing page", () => {
     await tunnelChip.click();
     await expect(tunnelChip).toHaveAttribute("aria-pressed", "true");
     await expect(offlineChip).toHaveAttribute("aria-pressed", "false");
+    // The caption names the sandbox rather than "real PayPal": #274 removed
+    // live mode, so the sandbox is the only PayPal there is (#298).
     await expect(
-      page.getByText("the same base URL forwards to real PayPal"),
+      page.getByText("the same base URL forwards to PayPal's sandbox"),
     ).toBeVisible();
     await expect(flow.getByText("credentials set → real API")).toBeVisible();
     await expect(flow.getByText("webhook deliveries")).toBeVisible();
@@ -233,9 +235,14 @@ test.describe("Landing page locality claims", () => {
     ).toBeVisible();
 
     for (const claim of [
-      "No PayPal account and no calls to PayPal",
+      // #298 spelled out the one exception rather than claiming no call ever
+      // reaches PayPal: saving a sandbox app verifies the pair. The shorter
+      // sentence this replaced is in the absent list below.
+      "No PayPal account, and no call from the dashboard",
+      "Saving a sandbox app is the one exception",
       "Your API calls go to PayPal",
-      "Poll mode calls PayPal on an interval",
+      // Poll mode is qualified now: it needs the sandbox target (#298).
+      "Poll mode, which needs this target, calls PayPal on an interval",
       "Webhook traffic reaches you through a Cloudflare tunnel",
       "The database is a local SQLite file",
       // Issue #171 put the client id and secret in .studio/state.json next to
@@ -257,6 +264,7 @@ test.describe("Landing page locality claims", () => {
     const body = await page.locator("body").innerText();
     expect(body).not.toContain("stay in your .env.local");
     expect(body).not.toContain("Studio's data dir for saved profiles");
+    expect(body).not.toContain("No PayPal account and no calls to PayPal");
 
     // The detail lives with the mode documentation, one click away.
     await page.getByRole("link", { name: "Modes, in detail →" }).click();

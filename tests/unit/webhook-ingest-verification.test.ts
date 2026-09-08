@@ -45,10 +45,10 @@ process.env.STUDIO_FORWARD_URL = FORWARD_URL;
 delete process.env.STUDIO_FORWARD_UNVERIFIED;
 
 // Every `@/lib` module below is opened through a deferred import, not a
-// static one: lib/db, lib/state-store and lib/emulator/cert resolve their
-// file paths at module load, and a static import is hoisted ABOVE the
-// tempDataDir() call — so it would open the developer's real data dir. Same
-// pattern as the sibling store harnesses.
+// static one hoisted ABOVE the tempDataDir() call, so the data dir is set
+// before any of them first reads it. Belt and braces since #285: lib/db,
+// lib/state-store and lib/emulator/cert resolve the dir per use
+// (tests/support/temp-data-dir.ts).
 const openIngest = () => import("@/lib/webhook-ingest");
 const openStore = () => import("@/lib/webhook-store");
 const openSignature = () => import("@/lib/emulator/signature");

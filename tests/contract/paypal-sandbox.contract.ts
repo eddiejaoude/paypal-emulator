@@ -44,11 +44,12 @@ import {
 import { CONTRACT_SCENARIOS } from "./support/scenarios";
 import type { ContractClient, ContractExchange } from "./support/exchange";
 
-// The emulator surface is Studio itself, and lib/db resolves its file path at
-// module load — so the emulator must run against a throwaway database, in
-// offline mode, with no forward target. Nothing imported above reads the data
-// directory (the route is imported dynamically by EmulatorClient.create(),
-// which beforeAll calls), so this call is early enough.
+// The emulator surface is Studio itself, so it must run against a throwaway
+// database, in offline mode, with no forward target. This call is early
+// enough: nothing imported above reads the data directory, and the route
+// arrives through EmulatorClient.create() in beforeAll. Belt and braces since
+// #285, when lib/db stopped resolving its file path at module load and started
+// resolving it per use.
 tempDataDir("contract", {
   environment: "offline",
   credentials: false,

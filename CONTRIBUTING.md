@@ -38,11 +38,12 @@ comes back; until then this list is the gate, it runs on your machine, and
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (env table, .env.example, the project tree, links, anchors)
+npm run check:docs        # documentation drift (env table, .env.example, module-load env reads, the project tree, links, anchors)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
+npm run test:unit:populated                   # the same suite in a throwaway worktree whose .studio/ has data in it
 npm run build             # next build
 npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
@@ -67,22 +68,45 @@ standing example under
 `playwright-report/results.json` for the report to read.
 
 A full run is about five minutes on an M4 Pro — four of them Playwright. The
-hook prints `[pre-push N/10]` before each step and aborts the push on the
+hook prints `[pre-push N/11]` before each step and aborts the push on the
 first failure, so the thing that broke is the last line on your terminal
 rather than something to scroll back for. It also refuses rather than
 pretends: the gates measure the working tree, so a dirty tracked tree or a
 push of anything but HEAD is turned away with the reason, while a deletion, a
 tag and an already-up-to-date ref are waved through because there is nothing
-for the gates to speak for. The hook adds no bypass of its own — no `SKIP=`,
-no per-step opt-out. Git's `--no-verify` is for a WIP branch nobody will
-merge, and husky's `HUSKY=0` skips every hook for whatever command runs with
-it set.
+for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
+no per-step opt-out. Git's `--no-verify` is the only one there is, and it is
+for a WIP branch nobody will merge.
+
+**How the hook reaches you, including in a linked worktree.**
+`core.hooksPath` is `.husky`, a tracked directory, and both hooks are
+committed mode 100755, so the hook exists wherever the repository does. `npm
+install` sets that config once per clone through the `prepare` script; it
+generates nothing, and there is nothing to install per worktree. One thing
+husky did provide is gone with it: its shim put `node_modules/.bin` on PATH
+and sourced `~/.config/husky/init.sh`. These hooks call only `npm` and `npx`,
+so a terminal is unaffected, but a GUI git client that found `npm` through
+that init file will now refuse the push with `npx: not found` and exit 127.
+Loud rather than silent, and the fix is that client's own PATH.
+
+It used to be husky, and this is worth knowing because of what it cost.
+`core.hooksPath` pointed at `.husky/_`, a gitignored directory husky's
+`prepare` writes during `npm install`. The path is relative and git config is
+shared between worktrees, so a linked worktree that was never installed had
+the setting and not the directory: git looked for a hook file, found none,
+and pushed with no output and exit 0. Four of the five PRs in the #274 stack
+landed that way, and the coverage floor they broke went unmeasured for a
+week (#288). If you are on a clone from before that change, `npm install`
+once is the whole migration; `tests/unit/pre-push-hook.test.ts` fails with
+the reason if you have not. Everything else about working in a linked
+worktree here, from sharing `node_modules` to the data directory and the
+ports, is #273's, and is deliberately not restated in this file.
 
 Those five minutes are now the cost of `git push` itself, which matters to
 anything that runs one on a deadline: a wrapper, an editor integration or an
 agent with the usual 300-second command timeout kills the push mid-gate and
 buys you another five minutes on the retry, so raise the timeout above the
-run rather than discovering it at step 10.
+run rather than discovering it at the last step.
 
 The patch gate needs a base to diff against, which a runner reads from
 `GITHUB_BASE_REF`. There is no runner, so the hook passes `origin/main` as an
@@ -592,6 +616,7 @@ problem as `file:line: message`:
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table — and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                |
+| `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                         |
 | `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
 | `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
 | `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds — the entries live in `COUNTED_CLAIMS`                                                                                                                                                                           |
@@ -733,7 +758,7 @@ on purpose: the point is to catch the copy, not the code.
 Studio is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the whole pre-push gate — the ten steps under
+tagging `main` once the whole pre-push gate — the eleven steps under
 [Before you open a PR](#before-you-open-a-pr) — is green on the commit being
 tagged.
 

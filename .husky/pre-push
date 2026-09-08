@@ -1,3 +1,4 @@
+#!/usr/bin/env sh
 # The machine of record (#170). GitHub Actions is disabled on this repo — the
 # monthly allowance is spent, so every workflow run dies in 2 seconds and #137
 # and #162-#167 merged with zero checks. Until Actions comes back, this hook
@@ -11,18 +12,32 @@
 # you publish, not once per commit. Every step announces itself before it
 # starts, so a long silence reads as "building" rather than as a hang.
 #
-# Bypasses: git's own `--no-verify`, and husky's `HUSKY=0` — .husky/_/h exits 0
-# on it, and sources ~/.config/husky/init.sh before that, so an `export HUSKY=0`
-# in a profile disables every hook in every repo. This file adds NO bypass of
-# its own: no SKIP=, no per-step opt-out, nothing this repo can set and forget.
+# It is git that runs this file, directly: `core.hooksPath` is `.husky`, which
+# is a TRACKED directory, so the hook exists in every clone and every linked
+# worktree without an install having happened there. It used to be `.husky/_`,
+# husky's generated shim directory, which is gitignored and written by `npm
+# install` — so a linked worktree had the config and not the directory, git
+# found no hook file, and the push ran NOTHING and said nothing. Four of the
+# #274 stack's five PRs landed that way (#288). `set -e` below is what husky's
+# `sh -e` used to provide.
+#
+# Bypasses: git's own `--no-verify`, and nothing else. Dropping husky dropped
+# `HUSKY=0` with it, which was a bypass any `export HUSKY=0` in a shell
+# profile could set once and forget in every repository. This file adds none
+# of its own either: no SKIP=, no per-step opt-out.
 # Use `--no-verify` for a WIP branch nobody will merge; anything heading for a
 # PR runs the gate.
+#
+# The exec bit is load-bearing: git IGNORES a hook file that is not
+# executable, with a hint rather than a failure. `.husky/pre-push` is tracked
+# mode 100755 and tests/unit/pre-push-hook.test.ts asserts that.
 #
 # What it does refuse to pretend it proved: see the preamble below. The gates
 # measure the WORKING TREE, while a push publishes a COMMIT, so a dirty tree or
 # a push of anything but HEAD is refused rather than green-lit.
+set -e
 step=0
-total=10
+total=11
 started=$(date +%s)
 head_sha=$(git rev-parse HEAD)
 
@@ -53,11 +68,12 @@ run() {
 # at the sha being pushed prove nothing — running the suite for them is five
 # minutes of heat. And a push of something that is NOT HEAD (`git push origin
 # other-branch`, or a refspec like HEAD~1:main) would have the gates measure
-# the checked-out tree while git publishes a different commit, with step 10
-# diffing the wrong branch on top.
+# the checked-out tree while git publishes a different commit, with the
+# coverage step diffing the wrong branch on top.
 #
 # The ARGUMENTS, not the stdin lines, say whether git is calling: `$#` is 2
-# under git (husky's _/h forwards "$@") and 0 for a hand-run
+# under git (which passes the remote name and URL straight to this file, since
+# #288 removed the shim that used to forward them) and 0 for a hand-run
 # `bash .husky/pre-push`. That distinction has to come from somewhere other
 # than "did I read any lines", because an up-to-date push hands the hook an
 # EMPTY ref list — verified by probing a real `git push`, which is also how
@@ -117,7 +133,7 @@ if [ "$pushing" -eq 0 ]; then
 	exit 0
 fi
 
-# A tracked file modified or staged means the ten gates below measure a tree
+# A tracked file modified or staged means the gates below measure a tree
 # that is not the commit being pushed: the push can be broken in exactly the
 # way the gates are there to catch, and the hook would still say "passed".
 # Refused, not warned.
@@ -143,8 +159,8 @@ printf '\n\033[1m[pre-push]\033[0m Gating %s with %d steps (~5 min).\n' \
 # ------------------------------------------------------------------ checks job
 # Whole-tree, exactly as CI runs them. pre-commit narrows format and lint to
 # the staged files, so a rename or a config change can leave the tree
-# unformatted while every commit passed. `build` stays in even though step 9
-# builds as well: that one is COVERAGE=1, a different compile
+# unformatted while every commit passed. `build` stays in even though the
+# e2e step builds as well: that one is COVERAGE=1, a different compile
 # (productionBrowserSourceMaps), and the plain production build is what ships.
 run npm run format:check
 run npm run check:docs
@@ -155,8 +171,8 @@ run npm run typecheck
 # refuses one locally: playwright.config.ts:358 sets `forbidOnly` from $CI, and
 # vitest's `allowOnly` defaults to ON when $CI is unset. So a `test.only` made
 # the e2e step pass on a handful of tests and an `it.only` made the unit step
-# pass on one, and the only symptom was a coverage floor "regression" at step 10
-# that sends you hunting in the wrong place.
+# pass on one, and the only symptom was a coverage floor "regression" at the
+# coverage step that sends you hunting in the wrong place.
 #
 # Both halves are enforced by the RUNNERS, not by a pattern over the test
 # files. The first draft of this hook grepped for `.only`, and the seeded
@@ -189,13 +205,23 @@ no_focused_e2e_tests() {
 run no_focused_e2e_tests
 
 run npm run test:unit -- --allowOnly=false
+
+# The unit suite again, in a throwaway worktree of HEAD whose `.studio/` HAS
+# data in it — the case #285 broke and the case no worktree exercised, since
+# green depended on whether the developer happened to have local data. Step 6
+# above answers "does the suite pass here?", which on a machine with no
+# `.studio/` is a different question. This one also proves the seeded
+# directory is byte-identical afterwards, which catches a write no in-process
+# guard can see (a child process, a native database handle). It never reads,
+# writes or stats your real `.studio` — see scripts/populated-data-dir-gate.mjs.
+run npm run test:unit:populated
 run npm run build
 run npm run audit:prod
 
 # -------------------------------------------------------------- Playwright job
 # pretest:e2e:coverage rebuilds with COVERAGE=1 and clears coverage/e2e; the
-# run writes coverage/e2e/raw, which step 10 merges with the coverage/unit/raw
-# step 6 produced. On a busy machine E2E_PORT shifts the whole port window
+# run writes coverage/e2e/raw, which the coverage step merges with the
+# coverage/unit/raw the unit step produced. On a busy machine E2E_PORT shifts the whole port window
 # (see e2e/support/ports.ts) — that is the knob, not skipping the suite.
 #
 # ci.yml has one more step here, `node scripts/flaky-report.mjs`, and it is
@@ -206,7 +232,7 @@ run npm run audit:prod
 # Worse, the list reporter never clears that directory, so a results.json left
 # by an earlier CI=1 run would be re-read and reported as today's flakes. An
 # inert step that can only ever print stale data does not belong in a banner
-# that says ten gates passed.
+# that says every gate passed.
 run npm run test:e2e:coverage
 
 # ------------------------------------------------------- merge & gate coverage

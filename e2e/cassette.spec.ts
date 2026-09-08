@@ -4,6 +4,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { CASSETTE_REPLAY_PORT } from "./support/ports";
 import { settingsUrl } from "./support/settings";
+import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import { at, key } from "@/tests/support/at";
 
 /**
@@ -107,9 +108,14 @@ test.describe("Recording a sandbox session", () => {
     const section = page.getByRole("group", { name: "Cassette mode" });
     await expect(section).toBeVisible();
 
-    // Sandbox mode, so Replay is the unavailable one — and says why.
+    // Sandbox mode, so Replay is the unavailable one — and says why. The
+    // hint is composed from lib/mode-copy, the same way the component builds
+    // it, so #298's rename of the modes after their API target cannot leave
+    // a hand-copied sentence behind here again.
     await expect(page.getByRole("radio", { name: /^Replay/ })).toBeDisabled();
-    await expect(section).toContainText("Switch Studio to Offline to replay.");
+    await expect(section).toContainText(
+      `Set ${MODE_CONTROL_LABEL} to ${MODE_LABEL.offline} to replay.`,
+    );
 
     await chooseMode(page, "Record");
     await expect(page.getByText(/Recording to/)).toContainText(".json");
