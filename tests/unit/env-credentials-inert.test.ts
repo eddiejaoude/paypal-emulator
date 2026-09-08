@@ -96,9 +96,8 @@ it("leaves no credential trace in the state file", async () => {
 });
 
 it("stays offline, because a pair is not a stored sandbox", async () => {
-  const { hasStoredCredentials, storedProfileCount } = await import(
-    "@/lib/state-store"
-  );
+  const { hasStoredCredentials, storedProfileCount } =
+    await import("@/lib/state-store");
 
   expect(hasStoredCredentials()).toBe(false);
   expect(storedProfileCount()).toBe(0);

@@ -13,3 +13,8 @@ node_modules/
 package-lock.json
 next-env.d.ts
 *.tsbuildinfo
+
+# Generated diagram output (skill-authored standalone HTML, regenerated whole).
+# Formatting it produces a 700 kB diff that the next regeneration undoes, and
+# the generator does not run prettier (#303).
+docs/architecture/*.html
