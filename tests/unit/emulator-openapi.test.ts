@@ -810,13 +810,14 @@ describe("Subscriptions v1", () => {
     //
     // The two `amount` rows keep INVALID_PARAMETER_SYNTAX on purpose. They
     // are one mistake — a string where an object belongs — that sandbox
-    // answers two ways depending on whether the string is empty, because a
-    // non-empty one fails its deserialiser before field validation and comes
-    // back with no `field` at all. Reproducing that split would mean naming
-    // every object-typed field in the emulator after one measurement of one
-    // field on one endpoint, and dropping the field path an integration uses
-    // to fix the request. Recorded in scenarios.ts instead; what would close
-    // it is a measured matrix over object-typed fields on several endpoints.
+    // answers two ways depending on whether the string is empty: an empty one
+    // is INVALID_PARAMETER_VALUE and a non-empty one MALFORMED_REQUEST_JSON,
+    // both naming `/amount` (re-measured in #264; #228 recorded no `field` on
+    // the second, and sandbox sends one today). Reproducing that split would
+    // mean naming every object-typed field in the emulator after one
+    // measurement of one field on one endpoint. Recorded in scenarios.ts
+    // instead; what would close it is a measured matrix over object-typed
+    // fields on several endpoints.
     for (const [payload, expected] of [
       [{ capture_type: "" }, [["/capture_type", "INVALID_CAPTURE_TYPE"]]],
       [
