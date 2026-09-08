@@ -112,6 +112,8 @@ const eslintConfig = defineConfig([
     // Both directories are gitignored, so nothing here is ours to lint.
     "playwright-report/**",
     "test-results/**",
+    // The checkout demo is an independent project with its own lint config.
+    "examples/nextjs-checkout/**",
   ]),
 ]);
 

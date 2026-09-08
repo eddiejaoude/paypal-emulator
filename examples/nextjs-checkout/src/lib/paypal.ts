@@ -1,0 +1,360 @@
+import "server-only";
+
+import { isRecord } from "@/lib/type-guards";
+
+const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
+const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2998";
+const REQUEST_TIMEOUT_MS = 10_000;
+
+export type PayPalOrder = {
+  id: string;
+  status: string;
+  approveUrl: string | null;
+  captureId: string | null;
+};
+
+export type PayPalResult<T> =
+  { ok: true; value: T } | { ok: false; message: string };
+
+type RequestResult =
+  { ok: true; value: unknown } | { ok: false; message: string };
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function envValue(name: string, fallback: string): string {
+  const value = process.env[name]?.trim();
+  return value ? value : fallback;
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "::1" ||
+    hostname === "[::1]" ||
+    hostname.startsWith("127.")
+  );
+}
+
+function studioApiBase(): URL {
+  const value = envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE);
+  const url = new URL(value);
+
+  if (!isLoopbackHostname(url.hostname)) {
+    throw new Error(
+      "PAYPAL_API_BASE must point to a loopback Studio server. Production PayPal access is not supported by this demo.",
+    );
+  }
+
+  return url;
+}
+
+export function demoAppUrl(): URL {
+  const value = envValue("DEMO_APP_URL", DEFAULT_DEMO_APP_URL);
+  const url = new URL(value);
+
+  if (!isLoopbackHostname(url.hostname)) {
+    throw new Error("DEMO_APP_URL must use a loopback hostname.");
+  }
+
+  return url;
+}
+
+function apiUrl(path: string): URL {
+  const base = studioApiBase().toString().replace(/\/$/, "");
+  return new URL(`${base}${path}`);
+}
+
+async function requestJson(
+  path: string,
+  init: RequestInit,
+): Promise<RequestResult> {
+  let response: Response;
+
+  try {
+    response = await fetch(apiUrl(path), {
+      ...init,
+      cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error: unknown) {
+    const timedOut =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+
+    return {
+      ok: false,
+      message: timedOut
+        ? "Studio took too long to answer. Check that it is running on port 2999, then try again."
+        : "Studio could not be reached on port 2999. Start Studio offline, then try again.",
+    };
+  }
+
+  const body = await response.text();
+  let value: unknown = null;
+
+  if (body) {
+    try {
+      value = JSON.parse(body) as unknown;
+    } catch {
+      return {
+        ok: false,
+        message:
+          "Studio returned an unreadable response. Inspect API Requests in Studio, then try again.",
+      };
+    }
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      message:
+        "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.",
+    };
+  }
+
+  return { ok: true, value };
+}
+
+async function accessToken(): Promise<PayPalResult<string>> {
+  const clientId = envValue("PAYPAL_CLIENT_ID", "studio-mock");
+  const clientSecret = envValue("PAYPAL_CLIENT_SECRET", "studio-mock");
+  const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString(
+    "base64",
+  );
+  const result = await requestJson("/v1/oauth2/token", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${credentials}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: "grant_type=client_credentials",
+  });
+
+  if (!result.ok) return result;
+  if (!isRecord(result.value)) {
+    return {
+      ok: false,
+      message:
+        "Studio returned an unexpected authentication response. Inspect API Requests in Studio, then try again.",
+    };
+  }
+
+  const token = nonEmptyString(result.value.access_token);
+  return token
+    ? { ok: true, value: token }
+    : {
+        ok: false,
+        message:
+          "Studio returned an authentication response without a token. Inspect API Requests in Studio, then try again.",
+      };
+}
+
+function parseOrder(value: unknown): PayPalResult<PayPalOrder> {
+  if (!isRecord(value)) {
+    return {
+      ok: false,
+      message:
+        "Studio returned an unexpected order response. Inspect API Requests in Studio, then try again.",
+    };
+  }
+
+  const id = nonEmptyString(value.id);
+  const status = nonEmptyString(value.status);
+  if (!id || !status) {
+    return {
+      ok: false,
+      message:
+        "Studio returned an incomplete order response. Inspect API Requests in Studio, then try again.",
+    };
+  }
+
+  let approveUrl: string | null = null;
+  if (Array.isArray(value.links)) {
+    for (const link of value.links) {
+      if (!isRecord(link) || link.rel !== "approve") continue;
+      approveUrl = nonEmptyString(link.href);
+      if (approveUrl) break;
+    }
+  }
+
+  let captureId: string | null = null;
+  if (Array.isArray(value.purchase_units)) {
+    for (const purchaseUnit of value.purchase_units) {
+      if (!isRecord(purchaseUnit) || !isRecord(purchaseUnit.payments)) continue;
+      const captures = purchaseUnit.payments.captures;
+      if (!Array.isArray(captures)) continue;
+      for (const capture of captures) {
+        if (!isRecord(capture)) continue;
+        captureId = nonEmptyString(capture.id);
+        if (captureId) break;
+      }
+      if (captureId) break;
+    }
+  }
+
+  return { ok: true, value: { id, status, approveUrl, captureId } };
+}
+
+async function authorizedRequest(
+  path: string,
+  init: RequestInit,
+): Promise<RequestResult> {
+  const token = await accessToken();
+  if (!token.ok) return token;
+
+  return requestJson(path, {
+    ...init,
+    headers: {
+      ...init.headers,
+      Authorization: `Bearer ${token.value}`,
+    },
+  });
+}
+
+export async function createOrder(input: {
+  amountMinor: number;
+  currency: string;
+}): Promise<PayPalResult<PayPalOrder>> {
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+    return { ok: false, message: "The product price is not valid." };
+  }
+
+  const appUrl = demoAppUrl();
+  const result = await authorizedRequest("/v2/checkout/orders", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "PayPal-Request-Id": crypto.randomUUID(),
+    },
+    body: JSON.stringify({
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          amount: {
+            currency_code: input.currency,
+            value: (input.amountMinor / 100).toFixed(2),
+          },
+        },
+      ],
+      application_context: {
+        return_url: new URL("/checkout/complete", appUrl).toString(),
+        cancel_url: new URL("/checkout/cancel", appUrl).toString(),
+      },
+    }),
+  });
+
+  return result.ok ? parseOrder(result.value) : result;
+}
+
+export async function getOrder(
+  orderId: string,
+): Promise<PayPalResult<PayPalOrder>> {
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, message: "The checkout reference is not valid." };
+  }
+
+  const result = await authorizedRequest(
+    `/v2/checkout/orders/${encodeURIComponent(orderId)}`,
+    { method: "GET" },
+  );
+  return result.ok ? parseOrder(result.value) : result;
+}
+
+export async function captureOrder(
+  orderId: string,
+): Promise<PayPalResult<PayPalOrder>> {
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, message: "The checkout reference is not valid." };
+  }
+
+  const result = await authorizedRequest(
+    `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "PayPal-Request-Id": crypto.randomUUID(),
+      },
+    },
+  );
+  return result.ok ? parseOrder(result.value) : result;
+}
+
+export function isValidOrderId(value: string): boolean {
+  return (
+    value.length > 0 && value.length <= 127 && /^[A-Za-z0-9._~-]+$/.test(value)
+  );
+}
+
+export function approvalUrl(order: PayPalOrder): PayPalResult<string> {
+  if (!order.approveUrl) {
+    return {
+      ok: false,
+      message:
+        "Studio created the order without an approval link. Inspect API Requests in Studio, then try again.",
+    };
+  }
+
+  const url = new URL(order.approveUrl);
+  const studio = studioApiBase();
+  const localApproval =
+    isLoopbackHostname(url.hostname) && url.port === studio.port;
+  const sandboxApproval =
+    url.protocol === "https:" && url.hostname === "www.sandbox.paypal.com";
+
+  return localApproval || sandboxApproval
+    ? { ok: true, value: url.toString() }
+    : {
+        ok: false,
+        message:
+          "Studio returned an approval link outside the expected local or sandbox hosts.",
+      };
+}
+
+export async function verifyWebhookDelivery(input: {
+  event: unknown;
+  headers: Headers;
+}): Promise<PayPalResult<true>> {
+  const requiredHeaders = {
+    auth_algo: input.headers.get("paypal-auth-algo"),
+    cert_url: input.headers.get("paypal-cert-url"),
+    transmission_id: input.headers.get("paypal-transmission-id"),
+    transmission_sig: input.headers.get("paypal-transmission-sig"),
+    transmission_time: input.headers.get("paypal-transmission-time"),
+    webhook_id:
+      input.headers.get("x-studio-webhook-id") ??
+      process.env.PAYPAL_WEBHOOK_ID?.trim() ??
+      null,
+  };
+
+  if (Object.values(requiredHeaders).some((value) => !value)) {
+    return {
+      ok: false,
+      message: "Required PayPal signature headers are missing.",
+    };
+  }
+
+  const result = await authorizedRequest(
+    "/v1/notifications/verify-webhook-signature",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...requiredHeaders,
+        webhook_event: input.event,
+      }),
+    },
+  );
+
+  if (!result.ok) return result;
+  if (
+    !isRecord(result.value) ||
+    result.value.verification_status !== "SUCCESS"
+  ) {
+    return { ok: false, message: "The PayPal signature was not valid." };
+  }
+
+  return { ok: true, value: true };
+}

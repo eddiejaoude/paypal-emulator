@@ -100,6 +100,28 @@ Send a `PayPal-Request-Id` header on POST requests (a PayPal best practice) and 
 - The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
 - The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production) and provides a drop-in fetch client for talking to the emulator offline.
 
+## Run the independent Next.js checkout demo
+
+`examples/nextjs-checkout` is a separate customer storefront that exercises Studio across a real application boundary. It has its own package, lockfile, configuration, and source. It imports nothing from Studio.
+
+Start Studio from the repository root:
+
+```bash
+STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
+```
+
+In another terminal, install and start the demo:
+
+```bash
+cd examples/nextjs-checkout
+npm ci
+npm run dev
+```
+
+Open [127.0.0.1:2998](http://127.0.0.1:2998). Create the fixed-price order, approve it on Studio's local buyer page, and capture it back in the storefront. Studio records the API calls, payment, and signed webhook throughout the flow.
+
+The storefront runs on port `2998`; Studio remains on `2999`. See the [demo README](examples/nextjs-checkout/README.md) for configuration and validation commands.
+
 ---
 
 ## Two payment models: orders and transactions

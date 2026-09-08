@@ -14,6 +14,9 @@ package-lock.json
 next-env.d.ts
 *.tsbuildinfo
 
+# Independent example project; it owns its formatting and generated files.
+examples/nextjs-checkout/
+
 # Generated diagram output (skill-authored standalone HTML, regenerated whole).
 # Formatting it produces a 700 kB diff that the next regeneration undoes, and
 # the generator does not run prettier (#303).
