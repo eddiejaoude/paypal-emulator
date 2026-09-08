@@ -19,16 +19,19 @@
  * Three properties this file needs, and the reasons:
  *
  *   • it does NOT call `tempDataDir()`. It asserts refusals, so it wants the
- *     un-redirected state, and every assertion below holds whichever data
- *     directory is current: this file may load before or after
- *     paypal-sandbox.contract.ts in the single worker the runner uses.
+ *     un-redirected state: `tests/setup.ts` points every test file at the
+ *     quarantine directory before it loads, and that is the state a contract
+ *     file which forgot `tempDataDir()` is really in.
  *   • it needs no credentials and makes no network call, so it runs (and
  *     fails) on a machine that skips the sandbox scenarios entirely.
- *   • nothing it does can write. `openSync(…, "r")` cannot create, the
- *     database path it offers libSQL is a throwaway one under the OS temp
- *     root rather than a real `.studio` file, and `dataDir()` only resolves a
- *     string. A test whose failure mode damages the directory it protects
- *     would be worse than no test.
+ *   • nothing it does can write, INCLUDING when a guard is inert, which is
+ *     the case it exists for. `openSync(…, "r")` cannot create, `dataDir()`
+ *     only resolves a string, and the database path is inside a directory
+ *     that does not exist: with the libSQL alias removed the real client
+ *     refuses it instead of creating a file (found in review of #305, where
+ *     a path directly under the temp root left a 0-byte database behind). A
+ *     test whose failure mode damages the thing it protects would be worse
+ *     than no test.
  */
 import { describe, expect, it } from "vitest";
 import { createClient } from "@libsql/client";
@@ -76,15 +79,22 @@ describe("the contract runner's data directory guards", () => {
 
   it("refuses a database open outside the data directory in force", () => {
     // tests/stubs/libsql-guard.ts, reached through the anchored
-    // `@libsql/client` alias. The path is a throwaway one this run does not
-    // own: refused as the quarantine's when this file loads first, and as
-    // outside the scenario file's temp directory when it loads second.
-    const target = join(tmpdir(), "studio-contract-guard-must-not-open.db");
+    // `@libsql/client` alias. `tests/setup.ts` re-points STUDIO_DATA_DIR at
+    // the quarantine before every file, so the directory in force here is
+    // always the quarantine, whichever order the runner loads its two files
+    // in, and the refusal is always the quarantine one.
+    //
+    // The parent directory is deliberately absent: see the header.
+    const target = join(
+      tmpdir(),
+      "studio-contract-guard-must-not-exist",
+      "must-not-open.db",
+    );
 
     const message = refusalFrom(() => createClient({ url: `file:${target}` }));
 
     expect(message).toContain(target);
-    expect(message).toMatch(/data directory|quarantine directory/);
+    expect(message).toContain("quarantine directory");
     expect(message).toContain("refuses a database open outside");
     expect(message).toContain(THIS_FILE);
   });

@@ -1,5 +1,6 @@
 /**
- * The libSQL client the unit and component suites get, with one assertion
+ * The libSQL client every suite gets — unit, component, and since #304 the
+ * sandbox contract runner — with one assertion
  * wrapped around `createClient`: the file being opened has to live inside the
  * throwaway data directory the test file redirected `STUDIO_DATA_DIR` to.
  *
@@ -14,8 +15,9 @@
  * `data-dir-isolation.test.ts` does exactly that. This guard names the file,
  * which is what a developer needs when a path is frozen somewhere upstream.
  *
- * Wired in as a `resolve.alias` in vitest.config.ts rather than as a
- * `vi.mock` in a setup file, deliberately. Two unit files
+ * Wired in as a `resolve.alias` in vitest.config.ts and, since #304, in
+ * vitest.contract.config.ts, rather than as a `vi.mock` in a setup file,
+ * deliberately. Two unit files
  * (tests/unit/bounded-reads.test.ts, tests/unit/db-bootstrap.test.ts) mock
  * `@libsql/client` themselves to record statements, and a per-file mock
  * REPLACES one registered in a setup file — the two files exercising the most

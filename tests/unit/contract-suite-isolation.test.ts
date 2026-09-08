@@ -112,10 +112,10 @@ function aliases(config: typeof defaultConfig): string[] {
   return entries.map(([find, replacement]) => `${find} -> ${replacement}`);
 }
 
-/** Those of them that point at a data-directory guard. */
-function guardAliases(config: typeof defaultConfig): string[] {
+/** Those of them that point at a stub under tests/. */
+function stubAliases(config: typeof defaultConfig): string[] {
   return aliases(config)
-    .filter((entry) => /tests\/stubs\/[^/]+-guard\.ts$/.test(entry))
+    .filter((entry) => entry.includes("/tests/stubs/"))
     .sort();
 }
 
@@ -138,13 +138,22 @@ describe("the contract runner's isolation", () => {
   // holds the two lists together, because a fourth guard added to
   // vitest.config.ts and forgotten here would be a hole nothing else reports
   // until the next credentialed run.
-  it("carries the same guard aliases as the offline projects", () => {
-    const offline = guardAliases(defaultConfig);
+  it("resolves every specifier the offline projects do, to the same stub", () => {
+    // The whole list, not the entries whose filename happens to end
+    // `-guard.ts`: a fourth guard added to vitest.config.ts under any other
+    // name would otherwise pass this comparison, and the hole it opened would
+    // wait for the next credentialed run (found in review of #305). The two
+    // configs' alias lists are identical today, so the strong assertion is
+    // also the true one.
+    expect(aliases(contractConfig)).toEqual(aliases(defaultConfig));
 
-    // A default config that stopped aliasing the guards would make the
-    // comparison below vacuously true.
+    // Held separately, because the assertion above passes for two configs
+    // that both stopped aliasing the guards, and because the object form
+    // cannot express an anchored regex: a contract config reverted to it
+    // fails here with the regex against the bare key.
+    const offline = stubAliases(defaultConfig);
     expect(offline.length).toBeGreaterThan(1);
-    expect(guardAliases(contractConfig)).toEqual(offline);
+    expect(stubAliases(contractConfig)).toEqual(offline);
   });
 
   it("loads the setup policy both offline projects load", () => {
