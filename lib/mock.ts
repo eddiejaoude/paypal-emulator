@@ -2,7 +2,6 @@ import type {
   BillingPlan,
   Subscriber,
   WebhookEndpoint,
-  WebhookEvent,
   DashboardStats,
   PaymentRecord,
   PaymentWithTimeline,
@@ -454,7 +453,7 @@ export const mockWebhookEndpoints: WebhookEndpoint[] = [
 // Derived from the shared sample catalog (lib/sample-events.ts) — the same
 // events the offline seeder writes, so the static fallback can never drift
 // from the seeded rows, and timestamps stay relative (never stale).
-export const mockWebhookEvents: WebhookEvent[] = sampleWebhookEvents;
+export const mockWebhookEvents = sampleWebhookEvents;
 
 export const mockPaymentTimelines: Record<
   string,

@@ -497,21 +497,11 @@ function envUsesAtModuleLoad(root) {
     );
   }
 
-  const answersFromEnv = new Set();
-  for (const [abs, source] of sources) {
-    let found = false;
-    const look = (node) => {
-      if (found) return;
-      if (isProcessEnv(node)) found = true;
-      else ts.forEachChild(node, look);
-    };
-    look(source);
-    if (found) answersFromEnv.add(abs);
-  }
-
-  const findings = [];
-  for (const [abs, source] of sources) {
-    // Local name -> the environment-reading module it came from.
+  /**
+   * Local name -> the environment-answering module it was imported from, for
+   * the modules currently known to answer from the environment.
+   */
+  const accessorsIn = (abs, source, answersFromEnv) => {
     const accessors = new Map();
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement)) continue;
@@ -529,6 +519,64 @@ function envUsesAtModuleLoad(root) {
         if (!element.isTypeOnly && !statement.importClause?.isTypeOnly)
           accessors.set(element.name.text, relative(root, from));
     }
+    return accessors;
+  };
+
+  /** Whether `source` calls any of `names` anywhere, lazily or not. */
+  const callsAny = (source, names) => {
+    let found = false;
+    const look = (node) => {
+      if (found) return;
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        names.has(node.expression.text)
+      ) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(node, look);
+    };
+    ts.forEachChild(source, look);
+    return found;
+  };
+
+  const answersFromEnv = new Set();
+  for (const [abs, source] of sources) {
+    let found = false;
+    const look = (node) => {
+      if (found) return;
+      if (isProcessEnv(node)) found = true;
+      else ts.forEachChild(node, look);
+    };
+    look(source);
+    if (found) answersFromEnv.add(abs);
+  }
+
+  // Then to a FIXPOINT, because the property is transitive and the audit was
+  // one hop deep: a module answers from the environment if it calls something
+  // that does, however many modules along that chain never spell
+  // `process.env` themselves. The case that proved it (found in review of
+  // #305): lib/sample-events.ts builds SAMPLE_RECEIVED_EVENTS at load through
+  // buildCapture() in lib/emulator/wire.ts, which composes its links from
+  // getMockPublicUrl() in lib/env.ts, which reads STUDIO_MOCK_URL. wire.ts
+  // never mentions process.env, so the chain was invisible and fourteen
+  // frozen answers were reported as none.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [abs, source] of sources) {
+      if (answersFromEnv.has(abs)) continue;
+      const accessors = accessorsIn(abs, source, answersFromEnv);
+      if (accessors.size === 0) continue;
+      if (!callsAny(source, new Set(accessors.keys()))) continue;
+      answersFromEnv.add(abs);
+      grew = true;
+    }
+  }
+
+  const findings = [];
+  for (const [abs, source] of sources) {
+    const accessors = accessorsIn(abs, source, answersFromEnv);
 
     const at = (node) => ({
       file: abs,

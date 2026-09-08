@@ -173,6 +173,68 @@ describe("check:docs — env-lazy", () => {
     expect(problems[0].message).toContain("lib/env-flags.ts");
   });
 
+  it("follows the chain further than one hop", () => {
+    // The shape the audit missed while its accessor set was one hop deep,
+    // and it was a real module rather than a hypothetical: sample-events
+    // built its fixtures at load through a wire builder that composed links
+    // from `getMockPublicUrl()`, and the builder never spells `process.env`,
+    // so the freeze was reported as none (found in review of #305). The
+    // middle module is the whole test: remove it and the one-hop case above
+    // already passes.
+    const root = lazyRepo({
+      "lib/env.ts": [
+        "export function publicUrl() {",
+        "  return process.env.STUDIO_WIDGET_URL ?? 'http://127.0.0.1';",
+        "}",
+      ].join("\n"),
+      "lib/wire.ts": [
+        "import { publicUrl } from './env';",
+        "export function buildLink(id: string) {",
+        "  return `${publicUrl()}/things/${id}`;",
+        "}",
+      ].join("\n"),
+      "lib/samples.ts": [
+        "import { buildLink } from './wire';",
+        "export const SAMPLES = [buildLink('one')];",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root).filter((p) => p.check === "env-lazy");
+
+    // Only the module that CALLS at load is reported. `lib/wire.ts` answers
+    // from the environment but does it inside a function, which is the whole
+    // point of the rule.
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "lib/samples.ts", line: 2 });
+    expect(problems[0].message).toContain("buildLink()");
+    expect(problems[0].message).toContain("lib/wire.ts");
+  });
+
+  it("does not report a module that only calls an accessor lazily", () => {
+    // The other half of the fixpoint: joining the accessor set is not itself
+    // a finding. A transitive rule that reported every module in the chain
+    // would fire on correct code, and a check that fires on correct code is
+    // one people delete.
+    const root = lazyRepo({
+      "lib/env.ts":
+        "export function publicUrl() { return process.env.STUDIO_WIDGET_URL; }",
+      "lib/wire.ts": [
+        "import { publicUrl } from './env';",
+        "export function buildLink(id: string) {",
+        "  return `${publicUrl()}/things/${id}`;",
+        "}",
+      ].join("\n"),
+      "lib/samples.ts": [
+        "import { buildLink } from './wire';",
+        "export function samples() {",
+        "  return [buildLink('one')];",
+        "}",
+      ].join("\n"),
+    });
+
+    expect(problemsOf(root).filter((p) => p.check === "env-lazy")).toEqual([]);
+  });
+
   it("reports a read wrapped in an immediately invoked function", () => {
     // A function that is called where it is written runs at module load like
     // any other statement, so wrapping the read in one changes nothing but

@@ -638,7 +638,7 @@ export const listWebhookEvents = cache(
     if (offline) {
       return stored.length > 0
         ? stored.map(toWebhookEventSummary)
-        : mockWebhookEvents.slice(0, limit);
+        : mockWebhookEvents().slice(0, limit);
     }
 
     if (synced) {
@@ -647,7 +647,7 @@ export const listWebhookEvents = cache(
       return real.map(toWebhookEventSummary);
     }
     if (stored.length > 0) return stored.map(toWebhookEventSummary);
-    return mockWebhookEvents.slice(0, limit);
+    return mockWebhookEvents().slice(0, limit);
   },
 );
 
@@ -702,9 +702,10 @@ export async function listWebhookEventsPage(
   // Nothing stored: pre-sync and offline fall back to the static samples;
   // post-sync an empty store is genuinely empty.
   if (excludeMockSeeds) return { events: [], total: 0 };
+  const fallback = mockWebhookEvents();
   return {
-    events: mockWebhookEvents.slice(offset, offset + pageSize),
-    total: mockWebhookEvents.length,
+    events: fallback.slice(offset, offset + pageSize),
+    total: fallback.length,
   };
 }
 

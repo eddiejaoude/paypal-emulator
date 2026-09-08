@@ -57,7 +57,7 @@ import {
   SAMPLE_PAYOUT_SENDER_ITEM_IDS,
   SAMPLE_PAYOUT_TRANSACTIONS,
 } from "@/lib/sample-ids";
-import { SAMPLE_RECEIVED_EVENTS } from "@/lib/sample-events";
+import { sampleReceivedEvents } from "@/lib/sample-events";
 import { buildSampleApiLogs } from "@/lib/sample-requests";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { isOffline } from "@/lib/env";
@@ -91,8 +91,9 @@ export async function seedOfflineData(): Promise<void> {
   // poll deliveries PayPal can never re-send, the fixtures developers pull
   // from them, and the handler-coverage evidence built on them.
   await clearSampleEvents();
-  await addEvents(SAMPLE_RECEIVED_EVENTS);
-  await setSyncMeta("webhook_events", SAMPLE_RECEIVED_EVENTS.length);
+  const sampleEvents = sampleReceivedEvents();
+  await addEvents(sampleEvents);
+  await setSyncMeta("webhook_events", sampleEvents.length);
 
   // Sample recorded requests, so the API Requests page (and its inline
   // error explainer) demonstrates itself. Only the previous SAMPLES are
@@ -170,7 +171,7 @@ export async function seedOfflineData(): Promise<void> {
       transactions: mockPayments.length,
       plans: mockPlans.length,
       webhook_endpoints: mockWebhookEndpoints.length,
-      webhook_events: SAMPLE_RECEIVED_EVENTS.length,
+      webhook_events: sampleReceivedEvents().length,
     },
     kind: "mock_load",
   }).catch(() => undefined);

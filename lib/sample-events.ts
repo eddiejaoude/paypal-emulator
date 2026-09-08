@@ -139,266 +139,279 @@ const T11 = daysAgo(1, 1);
 const T12 = daysAgo(5, 2);
 const T13 = daysAgo(3, 6);
 
-/** A complete, realistic set of received events covering every common type. */
-export const SAMPLE_RECEIVED_EVENTS: ReceivedEvent[] = [
-  sampleEvent({
-    id: SAMPLE_EVENTS.captureCompleted,
-    type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-    receivedAt: T1,
-    resourceType: "capture",
-    resource: buildCapture({
-      captureId: SAMPLE_CAPTURES.chenCaptured,
-      orderId: SAMPLE_ORDERS.chenCaptured,
-      status: "COMPLETED",
-      amount: 149.99,
-      currency: "USD",
-      createTime: T1,
+/**
+ * A complete, realistic set of received events covering every common type.
+ *
+ * A function, not a constant, because every `build*` call below composes
+ * HATEOAS links from `getMockPublicUrl()`, which answers from
+ * `STUDIO_MOCK_URL`. Built at module load, those links froze that answer for
+ * the whole process, three modules away from any `process.env` and so
+ * invisible to the env-lazy audit until it was iterated to a fixpoint (#286,
+ * found in review of #305). Rebuilding per call costs nothing measurable:
+ * the callers are the offline seeder and the pre-sync fallback.
+ */
+export function sampleReceivedEvents(): ReceivedEvent[] {
+  return [
+    sampleEvent({
+      id: SAMPLE_EVENTS.captureCompleted,
+      type: WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      receivedAt: T1,
+      resourceType: "capture",
+      resource: buildCapture({
+        captureId: SAMPLE_CAPTURES.chenCaptured,
+        orderId: SAMPLE_ORDERS.chenCaptured,
+        status: "COMPLETED",
+        amount: 149.99,
+        currency: "USD",
+        createTime: T1,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.captureCompleted, T1, 38),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.captureCompleted, T1, 38),
-  }),
-  sampleEvent({
-    id: SAMPLE_EVENTS.subscriptionActivated,
-    type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
-    receivedAt: T2,
-    resourceType: "subscription",
-    resource: buildSubscription({
-      id: SAMPLE_SUBSCRIBERS.chen,
-      planId: SAMPLE_PLANS.proMonthly,
-      status: "ACTIVE",
-      email: SAMPLE_EMAILS.chen,
-      amount: 29,
-      currency: "USD",
-      createTime: T2,
+    sampleEvent({
+      id: SAMPLE_EVENTS.subscriptionActivated,
+      type: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      receivedAt: T2,
+      resourceType: "subscription",
+      resource: buildSubscription({
+        id: SAMPLE_SUBSCRIBERS.chen,
+        planId: SAMPLE_PLANS.proMonthly,
+        status: "ACTIVE",
+        email: SAMPLE_EMAILS.chen,
+        amount: 29,
+        currency: "USD",
+        createTime: T2,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.subscriptionActivated, T2, 55),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.subscriptionActivated, T2, 55),
-  }),
-  sampleEvent({
-    id: SAMPLE_EVENTS.captureDenied,
-    type: WEBHOOK_EVENTS.CAPTURE_DENIED,
-    receivedAt: T3,
-    resourceType: "capture",
-    resource: buildCapture({
-      captureId: SAMPLE_CAPTURES.obiDeclined,
-      orderId: SAMPLE_ORDERS.obiPending,
-      status: "DECLINED",
-      amount: 79,
-      currency: "USD",
-      createTime: T3,
+    sampleEvent({
+      id: SAMPLE_EVENTS.captureDenied,
+      type: WEBHOOK_EVENTS.CAPTURE_DENIED,
+      receivedAt: T3,
+      resourceType: "capture",
+      resource: buildCapture({
+        captureId: SAMPLE_CAPTURES.obiDeclined,
+        orderId: SAMPLE_ORDERS.obiPending,
+        status: "DECLINED",
+        amount: 79,
+        currency: "USD",
+        createTime: T3,
+      }),
+      forwarded: false,
+      attempts: [
+        {
+          timestamp: T3,
+          targetUrl: SEED_FORWARD_URL,
+          status: 500,
+          latencyMs: 120,
+          error: "Internal Server Error",
+        },
+      ],
     }),
-    forwarded: false,
-    attempts: [
-      {
-        timestamp: T3,
-        targetUrl: SEED_FORWARD_URL,
-        status: 500,
-        latencyMs: 120,
-        error: "Internal Server Error",
-      },
-    ],
-  }),
-  // Subscription payments arrive as PAYMENT.SALE.COMPLETED (a v1 sale) with
-  // the subscription id in billing_agreement_id — there is no
-  // BILLING.SUBSCRIPTION.PAYMENT.COMPLETED event in PayPal's catalogue.
-  sampleEvent({
-    id: SAMPLE_EVENTS.saleCompleted,
-    type: WEBHOOK_EVENTS.SALE_COMPLETED,
-    receivedAt: T4,
-    resourceType: "sale",
-    resource: buildSale({
-      saleId: SAMPLE_SALES.chenRenewal,
-      amount: 29,
-      currency: "USD",
-      billingAgreementId: SAMPLE_SUBSCRIBERS.chen,
-      createTime: T4,
+    // Subscription payments arrive as PAYMENT.SALE.COMPLETED (a v1 sale) with
+    // the subscription id in billing_agreement_id — there is no
+    // BILLING.SUBSCRIPTION.PAYMENT.COMPLETED event in PayPal's catalogue.
+    sampleEvent({
+      id: SAMPLE_EVENTS.saleCompleted,
+      type: WEBHOOK_EVENTS.SALE_COMPLETED,
+      receivedAt: T4,
+      resourceType: "sale",
+      resource: buildSale({
+        saleId: SAMPLE_SALES.chenRenewal,
+        amount: 29,
+        currency: "USD",
+        billingAgreementId: SAMPLE_SUBSCRIBERS.chen,
+        createTime: T4,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.saleCompleted, T4, 44),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.saleCompleted, T4, 44),
-  }),
-  sampleEvent({
-    id: SAMPLE_EVENTS.orderApproved,
-    type: WEBHOOK_EVENTS.ORDER_APPROVED,
-    receivedAt: T5,
-    resourceType: "checkout-order",
-    resource: buildOrder({
-      id: SAMPLE_ORDERS.sharmaCaptured,
-      status: "APPROVED",
-      intent: "CAPTURE",
-      amount: 299,
-      currency: "USD",
-      createTime: T5,
+    sampleEvent({
+      id: SAMPLE_EVENTS.orderApproved,
+      type: WEBHOOK_EVENTS.ORDER_APPROVED,
+      receivedAt: T5,
+      resourceType: "checkout-order",
+      resource: buildOrder({
+        id: SAMPLE_ORDERS.sharmaCaptured,
+        status: "APPROVED",
+        intent: "CAPTURE",
+        amount: 299,
+        currency: "USD",
+        createTime: T5,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.orderApproved, T5, 61),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.orderApproved, T5, 61),
-  }),
-  // A refund event carries a REFUND, not the refunded capture: its own id,
-  // status COMPLETED, and the capture named by its `up` link.
-  sampleEvent({
-    id: SAMPLE_EVENTS.captureRefunded,
-    type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
-    receivedAt: T6,
-    resourceType: "refund",
-    resource: buildRefund({
-      refundId: refundIdFor(SAMPLE_ORDERS.parkRefunded, 0, 89),
-      captureId: SAMPLE_CAPTURES.parkRefunded,
-      amount: 89,
-      currency: "USD",
-      totalRefunded: 89,
-      createTime: T6,
+    // A refund event carries a REFUND, not the refunded capture: its own id,
+    // status COMPLETED, and the capture named by its `up` link.
+    sampleEvent({
+      id: SAMPLE_EVENTS.captureRefunded,
+      type: WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      receivedAt: T6,
+      resourceType: "refund",
+      resource: buildRefund({
+        refundId: refundIdFor(SAMPLE_ORDERS.parkRefunded, 0, 89),
+        captureId: SAMPLE_CAPTURES.parkRefunded,
+        amount: 89,
+        currency: "USD",
+        totalRefunded: 89,
+        createTime: T6,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.captureRefunded, T6, 29),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.captureRefunded, T6, 29),
-  }),
-  sampleEvent({
-    id: SAMPLE_EVENTS.subscriptionCancelled,
-    type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
-    receivedAt: T7,
-    resourceType: "subscription",
-    resource: buildSubscription({
-      id: SAMPLE_SUBSCRIBERS.sharma,
-      planId: SAMPLE_PLANS.starterMonthly,
-      status: "CANCELLED",
-      email: SAMPLE_EMAILS.sharma,
-      amount: 9,
-      currency: "USD",
-      createTime: T7,
+    sampleEvent({
+      id: SAMPLE_EVENTS.subscriptionCancelled,
+      type: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
+      receivedAt: T7,
+      resourceType: "subscription",
+      resource: buildSubscription({
+        id: SAMPLE_SUBSCRIBERS.sharma,
+        planId: SAMPLE_PLANS.starterMonthly,
+        status: "CANCELLED",
+        email: SAMPLE_EMAILS.sharma,
+        amount: 9,
+        currency: "USD",
+        createTime: T7,
+      }),
+      forwarded: true,
+      attempts: [
+        {
+          timestamp: T7,
+          targetUrl: SEED_FORWARD_URL,
+          status: 503,
+          latencyMs: 3000,
+          error: "Service Unavailable",
+        },
+        {
+          timestamp: daysAgo(6, 4, 59),
+          targetUrl: SEED_FORWARD_URL,
+          status: 200,
+          latencyMs: 41,
+        },
+      ],
     }),
-    forwarded: true,
-    attempts: [
-      {
-        timestamp: T7,
-        targetUrl: SEED_FORWARD_URL,
-        status: 503,
-        latencyMs: 3000,
-        error: "Service Unavailable",
-      },
-      {
-        timestamp: daysAgo(6, 4, 59),
-        targetUrl: SEED_FORWARD_URL,
-        status: 200,
-        latencyMs: 41,
-      },
-    ],
-  }),
-  // A failed renewal followed by the suspension it caused — together they
-  // explain why the seeded obi subscriber shows as SUSPENDED.
-  sampleEvent({
-    id: SAMPLE_EVENTS.subscriptionPaymentFailed,
-    type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
-    receivedAt: T8,
-    resourceType: "subscription",
-    resource: buildSubscription({
-      id: SAMPLE_SUBSCRIBERS.obi,
-      planId: SAMPLE_PLANS.starterMonthly,
-      status: "ACTIVE",
-      email: SAMPLE_EMAILS.obi,
-      amount: 9,
-      currency: "USD",
-      createTime: T8,
-      failedPaymentsCount: 1,
+    // A failed renewal followed by the suspension it caused — together they
+    // explain why the seeded obi subscriber shows as SUSPENDED.
+    sampleEvent({
+      id: SAMPLE_EVENTS.subscriptionPaymentFailed,
+      type: WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED,
+      receivedAt: T8,
+      resourceType: "subscription",
+      resource: buildSubscription({
+        id: SAMPLE_SUBSCRIBERS.obi,
+        planId: SAMPLE_PLANS.starterMonthly,
+        status: "ACTIVE",
+        email: SAMPLE_EMAILS.obi,
+        amount: 9,
+        currency: "USD",
+        createTime: T8,
+        failedPaymentsCount: 1,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.subscriptionPaymentFailed, T8, 47),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.subscriptionPaymentFailed, T8, 47),
-  }),
-  sampleEvent({
-    id: SAMPLE_EVENTS.subscriptionSuspended,
-    type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
-    receivedAt: T9,
-    resourceType: "subscription",
-    resource: buildSubscription({
-      id: SAMPLE_SUBSCRIBERS.obi,
-      planId: SAMPLE_PLANS.starterMonthly,
-      status: "SUSPENDED",
-      email: SAMPLE_EMAILS.obi,
-      amount: 9,
-      currency: "USD",
-      createTime: T9,
-      failedPaymentsCount: 1,
+    sampleEvent({
+      id: SAMPLE_EVENTS.subscriptionSuspended,
+      type: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+      receivedAt: T9,
+      resourceType: "subscription",
+      resource: buildSubscription({
+        id: SAMPLE_SUBSCRIBERS.obi,
+        planId: SAMPLE_PLANS.starterMonthly,
+        status: "SUSPENDED",
+        email: SAMPLE_EMAILS.obi,
+        amount: 9,
+        currency: "USD",
+        createTime: T9,
+        failedPaymentsCount: 1,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.subscriptionSuspended, T9, 39),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.subscriptionSuspended, T9, 39),
-  }),
-  // The authorization behind the seeded AUTHORIZED showcase order.
-  sampleEvent({
-    id: SAMPLE_EVENTS.authorizationCreated,
-    type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
-    receivedAt: T10,
-    resourceType: "authorization",
-    resource: buildAuthorization({
-      authorizationId: SAMPLE_AUTHORIZATIONS.authorized,
-      orderId: SAMPLE_ORDERS.authorized,
-      status: "CREATED",
-      amount: 520,
-      currency: "USD",
-      createTime: T10,
+    // The authorization behind the seeded AUTHORIZED showcase order.
+    sampleEvent({
+      id: SAMPLE_EVENTS.authorizationCreated,
+      type: WEBHOOK_EVENTS.AUTHORIZATION_CREATED,
+      receivedAt: T10,
+      resourceType: "authorization",
+      resource: buildAuthorization({
+        authorizationId: SAMPLE_AUTHORIZATIONS.authorized,
+        orderId: SAMPLE_ORDERS.authorized,
+        status: "CREATED",
+        amount: 520,
+        currency: "USD",
+        createTime: T10,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.authorizationCreated, T10, 52),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.authorizationCreated, T10, 52),
-  }),
-  // The void behind the seeded VOIDED order (wrightVoided).
-  sampleEvent({
-    id: SAMPLE_EVENTS.authorizationVoided,
-    type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
-    receivedAt: T13,
-    resourceType: "authorization",
-    resource: buildAuthorization({
-      authorizationId: SAMPLE_AUTHORIZATIONS.wrightVoided,
-      orderId: SAMPLE_ORDERS.wrightVoided,
-      status: "VOIDED",
-      amount: 49.99,
-      currency: "USD",
-      createTime: T13,
+    // The void behind the seeded VOIDED order (wrightVoided).
+    sampleEvent({
+      id: SAMPLE_EVENTS.authorizationVoided,
+      type: WEBHOOK_EVENTS.AUTHORIZATION_VOIDED,
+      receivedAt: T13,
+      resourceType: "authorization",
+      resource: buildAuthorization({
+        authorizationId: SAMPLE_AUTHORIZATIONS.wrightVoided,
+        orderId: SAMPLE_ORDERS.wrightVoided,
+        status: "VOIDED",
+        amount: 49.99,
+        currency: "USD",
+        createTime: T13,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.authorizationVoided, T13, 33),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.authorizationVoided, T13, 33),
-  }),
-  // The dispute events behind the seeded dispute rows.
-  sampleEvent({
-    id: SAMPLE_EVENTS.disputeCreated,
-    type: WEBHOOK_EVENTS.DISPUTE_CREATED,
-    receivedAt: T11,
-    resourceType: "dispute",
-    resource: buildDispute({
-      id: SAMPLE_DISPUTES.needsResponse,
-      transactionId: SAMPLE_CAPTURES.chenCaptured,
-      reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
-      status: "WAITING_FOR_SELLER_RESPONSE",
-      lifeCycleStage: "INQUIRY",
-      amount: 149.99,
-      currency: "USD",
-      customer: SAMPLE_EMAILS.chen,
-      createTime: T11,
+    // The dispute events behind the seeded dispute rows.
+    sampleEvent({
+      id: SAMPLE_EVENTS.disputeCreated,
+      type: WEBHOOK_EVENTS.DISPUTE_CREATED,
+      receivedAt: T11,
+      resourceType: "dispute",
+      resource: buildDispute({
+        id: SAMPLE_DISPUTES.needsResponse,
+        transactionId: SAMPLE_CAPTURES.chenCaptured,
+        reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+        status: "WAITING_FOR_SELLER_RESPONSE",
+        lifeCycleStage: "INQUIRY",
+        amount: 149.99,
+        currency: "USD",
+        customer: SAMPLE_EMAILS.chen,
+        createTime: T11,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.disputeCreated, T11, 58),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.disputeCreated, T11, 58),
-  }),
-  sampleEvent({
-    id: SAMPLE_EVENTS.disputeResolved,
-    type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
-    receivedAt: T12,
-    resourceType: "dispute",
-    resource: buildDispute({
-      id: SAMPLE_DISPUTES.buyerWon,
-      transactionId: SAMPLE_CAPTURES.parkRefunded,
-      reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
-      status: "RESOLVED",
-      lifeCycleStage: "CHARGEBACK",
-      outcome: "RESOLVED_BUYER_FAVOUR",
-      amount: 89,
-      currency: "USD",
-      customer: SAMPLE_EMAILS.park,
-      createTime: T12,
+    sampleEvent({
+      id: SAMPLE_EVENTS.disputeResolved,
+      type: WEBHOOK_EVENTS.DISPUTE_RESOLVED,
+      receivedAt: T12,
+      resourceType: "dispute",
+      resource: buildDispute({
+        id: SAMPLE_DISPUTES.buyerWon,
+        transactionId: SAMPLE_CAPTURES.parkRefunded,
+        reason: "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED",
+        status: "RESOLVED",
+        lifeCycleStage: "CHARGEBACK",
+        outcome: "RESOLVED_BUYER_FAVOUR",
+        amount: 89,
+        currency: "USD",
+        customer: SAMPLE_EMAILS.park,
+        createTime: T12,
+      }),
+      forwarded: true,
+      attempts: ok(SAMPLE_EVENTS.disputeResolved, T12, 44),
     }),
-    forwarded: true,
-    attempts: ok(SAMPLE_EVENTS.disputeResolved, T12, 44),
-  }),
-];
+  ];
+}
 
 /**
  * The same catalog in the UI's WebhookEvent shape — the static pre-sync
  * fallback. Derived, never hand-maintained, so it can't drift from the rows
  * the seeder writes.
  */
-export const sampleWebhookEvents: WebhookEvent[] =
-  SAMPLE_RECEIVED_EVENTS.map(toWebhookEvent);
+export function sampleWebhookEvents(): WebhookEvent[] {
+  return sampleReceivedEvents().map(toWebhookEvent);
+}
