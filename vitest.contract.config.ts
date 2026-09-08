@@ -46,13 +46,49 @@ export default defineConfig({
     // One worker, one file at a time: Vitest 4's top-level pool options.
     fileParallelism: false,
     maxWorkers: 1,
+    // The same process-wide policy the offline projects run under
+    // (tests/setup.ts): the quarantined `STUDIO_DATA_DIR`, the node:fs guard
+    // over the repository's real `.studio`, and the child-process guard.
+    //
+    // This runner needs it MORE than they do, not less: it is the only suite
+    // that carries real sandbox credentials, and `state.json` in the real
+    // data directory holds credential profiles in plaintext, which
+    // `readState()` renames aside when it cannot parse one. The suite's own
+    // `tempDataDir("contract", …)` call pointed it somewhere safe by
+    // convention; nothing enforced that, so a second contract file, or a
+    // helper reaching a store before that call, resolved the real directory
+    // and no guard said a word (#304).
+    setupFiles: ["tests/setup.ts"],
   },
   resolve: {
-    alias: {
+    // An array, not the object form, and the guard entries are the ones from
+    // vitest.config.ts: they are anchored regexes, because a broad
+    // package-prefix match would send each guard's own import of the real
+    // implementation back into the guard. Keep the two lists identical;
+    // tests/unit/contract-suite-isolation.test.ts fails when they drift, and
+    // tests/contract/data-dir-guards.contract.ts fails when one of them is
+    // wired but inert.
+    alias: [
+      // Every database open through an entrypoint that can reach a local
+      // file, checked against the temp data dir the test file asked for.
+      {
+        find: /^@libsql\/client(?:\/(?:node|sqlite3))?$/,
+        replacement: resolve(__dirname, "tests/stubs/libsql-guard.ts"),
+      },
+      // And the resolution of the data directory itself, which is the half
+      // the open-side guard cannot see: a `state.json` read opens no
+      // database.
+      {
+        find: /^@\/lib\/env-flags$/,
+        replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
+      },
       // server-only throws outside a React Server context; the emulator
       // surface is Studio's own route, loaded here in plain Node.
-      "server-only": resolve(__dirname, "tests/stubs/server-only.ts"),
-      "@": resolve(__dirname),
-    },
+      {
+        find: "server-only",
+        replacement: resolve(__dirname, "tests/stubs/server-only.ts"),
+      },
+      { find: "@", replacement: resolve(__dirname) },
+    ],
   },
 });

@@ -1,5 +1,7 @@
 /**
- * Process-wide policy for the unit and component projects.
+ * Process-wide policy for the unit and component projects, and since #304
+ * for the sandbox contract runner as well: vitest.contract.config.ts loads
+ * this file too, because that is the one suite carrying real credentials.
  *
  * Three policies, all installed before each test file is evaluated:
  *

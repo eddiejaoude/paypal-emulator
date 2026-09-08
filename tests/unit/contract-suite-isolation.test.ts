@@ -101,3 +101,71 @@ describe("the contract suite", () => {
     }
   });
 });
+
+/** Every alias in a config, as comparable `find -> replacement` strings. */
+function aliases(config: typeof defaultConfig): string[] {
+  const alias = config.resolve?.alias;
+  if (alias === undefined) return [];
+  const entries = Array.isArray(alias)
+    ? alias.map((entry) => [String(entry.find), entry.replacement] as const)
+    : Object.entries(alias);
+  return entries.map(([find, replacement]) => `${find} -> ${replacement}`);
+}
+
+/** Those of them that point at a stub under tests/. */
+function stubAliases(config: typeof defaultConfig): string[] {
+  return aliases(config)
+    .filter((entry) => entry.includes("/tests/stubs/"))
+    .sort();
+}
+
+/** The setup files every offline project loads, so the policy ones. */
+function sharedOfflineSetupFiles(): string[] {
+  const perProject = (defaultConfig.test?.projects ?? []).map((project) =>
+    typeof project === "object" && project !== null && "test" in project
+      ? [project.test?.setupFiles ?? []].flat()
+      : [],
+  );
+  expect(perProject.length).toBeGreaterThan(1);
+  const [first = [], ...rest] = perProject;
+  return first.filter((file) => rest.every((files) => files.includes(file)));
+}
+
+describe("the contract runner's isolation", () => {
+  // The runner that carries real sandbox credentials must not be the one
+  // runner without the #285 and #286 guards, which is what it was until #304.
+  // tests/contract/data-dir-guards.contract.ts proves they are live; this
+  // holds the two lists together, because a fourth guard added to
+  // vitest.config.ts and forgotten here would be a hole nothing else reports
+  // until the next credentialed run.
+  it("resolves every specifier the offline projects do, to the same stub", () => {
+    // The whole list, not the entries whose filename happens to end
+    // `-guard.ts`: a fourth guard added to vitest.config.ts under any other
+    // name would otherwise pass this comparison, and the hole it opened would
+    // wait for the next credentialed run (found in review of #305). The two
+    // configs' alias lists are identical today, so the strong assertion is
+    // also the true one.
+    expect(aliases(contractConfig)).toEqual(aliases(defaultConfig));
+
+    // Held separately, because the assertion above passes for two configs
+    // that both stopped aliasing the guards, and because the object form
+    // cannot express an anchored regex: a contract config reverted to it
+    // fails here with the regex against the bare key.
+    const offline = stubAliases(defaultConfig);
+    expect(offline.length).toBeGreaterThan(1);
+    expect(stubAliases(contractConfig)).toEqual(offline);
+  });
+
+  it("loads the setup policy both offline projects load", () => {
+    const shared = sharedOfflineSetupFiles();
+    const contractSetup = [contractConfig.test?.setupFiles ?? []].flat();
+
+    expect(shared.length).toBeGreaterThan(0);
+    for (const file of shared) {
+      expect(
+        contractSetup,
+        `${file} is loaded by every offline project and not by the contract runner`,
+      ).toContain(file);
+    }
+  });
+});

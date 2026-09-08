@@ -129,7 +129,7 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
   if (target !== root && !target.startsWith(root + sep)) {
     return {
       ok: false,
-      reason: `STUDIO_DATA_DIR is ${target}, which is not under ${root}. A unit test's data directory must be a throwaway one (tempDataDir())`,
+      reason: `STUDIO_DATA_DIR is ${target}, which is not under ${root}. A test's data directory must be a throwaway one (tempDataDir())`,
     };
   }
   if (
@@ -175,7 +175,7 @@ export function refuseChildDataDir(dir: string | undefined): string | null {
 }
 
 /**
- * Why `path` may not be touched by a unit or component test, or null when it
+ * Why `path` may not be touched by a test in any runner, or null when it
  * may be.
  *
  * `path` is a data directory or something inside one — `refuse(dataDir())`
@@ -201,7 +201,7 @@ export function refusal(subject: string, reason: string): Error {
   return new Error(
     `${subject}: ${reason}.\n` +
       `  Reached from: ${currentTestName ?? "(module scope)"} in ${testPath ?? "(unknown file)"}\n` +
-      "  A unit or component test may only touch a temporary data directory. " +
+      "  A test in any runner may only touch a temporary data directory. " +
       "See tests/stubs/data-dir-check.ts and issue #285.",
   );
 }
