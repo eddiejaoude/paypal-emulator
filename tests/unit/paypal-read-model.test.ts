@@ -33,19 +33,39 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
-import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+  SAMPLE_TRANSACTIONS,
+} from "@/lib/sample-ids";
 import type { PaymentTransaction } from "@/types";
 
-const dir = tempDataDir("paypal-read-model", {
+tempDataDir("paypal-read-model", {
   environment: "offline",
   credentials: false,
 });
+
+// One import of each module, after the call above and before any case runs:
+// the temp data directory has to be in the environment before `lib/db` first
+// reads it. Hoisted rather than repeated per case, which said the same thing
+// nineteen times.
+const {
+  countPaymentsForTransactionId,
+  getCustomer,
+  getPayment,
+  getPaymentWithTimeline,
+  listCompletedOrderChoices,
+  listCustomersPage,
+  listPayments,
+} = await import("@/lib/paypal");
+const store = await import("@/lib/sync-store");
 
 /** A stored reporting row. `rowKey` is Studio's key, `transactionId` PayPal's. */
 function storedRow(
   rowKey: string,
   transactionId: string,
   amount = 10,
+  currency = "USD",
 ): PaymentTransaction {
   return {
     kind: "transaction",
@@ -53,7 +73,7 @@ function storedRow(
     transactionId,
     status: "COMPLETED",
     amount,
-    currency: "USD",
+    currency,
     customer: "stored.buyer@example.com",
     createdAt: "2026-03-01T00:00:00.000Z",
   };
@@ -61,7 +81,6 @@ function storedRow(
 
 /** Put the store into the state a finished sync leaves, with `rows` in it. */
 async function afterSync(rows: PaymentTransaction[]): Promise<void> {
-  const store = await import("@/lib/sync-store");
   await store.replacePayments(rows);
   await store.setSyncMeta("transactions", rows.length);
 }
@@ -70,19 +89,15 @@ afterEach(async () => {
   // Each case declares its own dataset, so the sync marker cannot leak into
   // the next one: with it left set, every "before a sync" case would silently
   // become a "stored, and empty" case and pass for the wrong reason.
-  const store = await import("@/lib/sync-store");
   await store.clearSyncMeta();
   await store.replacePayments([]);
 });
 
 describe("which dataset a read answers from", () => {
   it("uses the sample set before any sync", async () => {
-    const { listPayments } = await import("@/lib/paypal");
-
     const rows = await listPayments();
 
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => row.customer.length > 0)).toBe(true);
     // The sample set's own reporting row, which no sync produced here.
     expect(rows.map((row) => row.customer)).toContain(
       SAMPLE_EMAILS.syncedBuyer,
@@ -90,7 +105,6 @@ describe("which dataset a read answers from", () => {
   });
 
   it("uses the stored rows once a sync has happened, and only those", async () => {
-    const { listPayments } = await import("@/lib/paypal");
     await afterSync([storedRow("ROW-1", "TXN-1")]);
 
     const rows = await listPayments();
@@ -102,15 +116,12 @@ describe("which dataset a read answers from", () => {
     // The state a developer reaches with filters that matched no
     // transactions. Falling back here would present fixtures as their
     // account, which is the report this precedence exists to prevent.
-    const { listPayments } = await import("@/lib/paypal");
     await afterSync([]);
 
     expect(await listPayments()).toEqual([]);
   });
 
   it("honours a limit of zero rather than reading it as no limit", async () => {
-    const { listPayments } = await import("@/lib/paypal");
-
     expect(await listPayments(0)).toEqual([]);
     expect((await listPayments(2)).length).toBe(2);
   });
@@ -118,9 +129,6 @@ describe("which dataset a read answers from", () => {
 
 describe("resolving the id in a URL", () => {
   it("takes a row key, and falls back to a transaction_id that names one row", async () => {
-    const { getPayment, countPaymentsForTransactionId } =
-      await import("@/lib/paypal");
-
     const byTransactionId = await getPayment(SAMPLE_TRANSACTIONS.completed);
     expect(byTransactionId?.customer).toBe(SAMPLE_EMAILS.syncedBuyer);
     expect(
@@ -134,9 +142,6 @@ describe("resolving the id in a URL", () => {
   });
 
   it("resolves nothing for an id no dataset holds", async () => {
-    const { getPayment, countPaymentsForTransactionId } =
-      await import("@/lib/paypal");
-
     expect(await getPayment("ORD-NEVER-ISSUED")).toBeNull();
     expect(await countPaymentsForTransactionId("TXN-NEVER-ISSUED")).toBe(0);
   });
@@ -146,8 +151,6 @@ describe("resolving the id in a URL", () => {
     // for instance). Resolving to the first would put one row's money on a
     // page the URL says is about the transaction; the count is what lets the
     // page offer the choice instead of a bare not-found.
-    const { getPayment, countPaymentsForTransactionId } =
-      await import("@/lib/paypal");
     await afterSync([
       storedRow("ROW-A", "TXN-SHARED", 40),
       storedRow("ROW-B", "TXN-SHARED", 2),
@@ -164,8 +167,6 @@ describe("the money on a customer profile", () => {
   it("counts what completed, not what was merely attempted", async () => {
     // The sample buyer has one COMPLETED row at 64 USD and one PENDING at
     // 180: a spend of 244 would be a figure PayPal never paid out.
-    const { getCustomer } = await import("@/lib/paypal");
-
     const customer = await getCustomer(SAMPLE_EMAILS.syncedBuyer);
 
     expect(customer?.spend).toEqual([
@@ -176,8 +177,6 @@ describe("the money on a customer profile", () => {
   });
 
   it("drops a refunded row from the total and keeps it in the history", async () => {
-    const { getCustomer } = await import("@/lib/paypal");
-
     const customer = await getCustomer(SAMPLE_EMAILS.kozlov);
 
     // 199 + 59 completed; the 199 that was refunded is not money kept.
@@ -192,8 +191,6 @@ describe("the money on a customer profile", () => {
   it("carries the currency the payment was in", async () => {
     // Nothing in this profile is USD, and a spend list that assumed one
     // currency would report the right number against the wrong symbol.
-    const { getCustomer } = await import("@/lib/paypal");
-
     const customer = await getCustomer(SAMPLE_EMAILS.fischer);
 
     expect(customer?.spend).toEqual([
@@ -202,26 +199,33 @@ describe("the money on a customer profile", () => {
   });
 
   it("never sums two currencies into one figure", async () => {
-    const { listCustomersPage } = await import("@/lib/paypal");
+    // Seeded rather than read off the sample set, which has no customer with
+    // two currencies: over that data a cross-summing implementation passed
+    // this case, which is what a review of #317 measured. One buyer, 40 USD
+    // and 70 EUR, and the answer has to be two entries, largest first, with
+    // neither of them 110.
+    //
+    // Seeding it puts the STORED path under test, so this holds the SQL
+    // aggregate (`GROUP BY currency` in lib/sync-store.ts) rather than the
+    // in-memory one. The pre-sync half is held by the EUR-only customer
+    // above, which fails when `spendByCurrency` ignores the currency key.
+    await afterSync([
+      storedRow("ROW-USD", "TXN-USD", 40),
+      storedRow("ROW-EUR", "TXN-EUR", 70, "EUR"),
+    ]);
 
-    const { customers } = await listCustomersPage(1, 100);
+    const customer = await getCustomer("stored.buyer@example.com");
 
-    expect(customers.length).toBeGreaterThan(1);
-    for (const summary of customers) {
-      const currencies = summary.spend.map((entry) => entry.currency);
-      expect(
-        new Set(currencies).size,
-        `${summary.email} has a repeated currency in its spend`,
-      ).toBe(currencies.length);
-    }
+    expect(customer?.spend).toEqual([
+      { currency: "EUR", total: 70, completed: 1 },
+      { currency: "USD", total: 40, completed: 1 },
+    ]);
   });
 
   it("is still a customer with an authorization and no capture", async () => {
     // Authorized money is not captured money, so the spend list is empty
     // while the customer, their payment count and their live subscription all
     // exist. An empty spend must not read as "no such customer".
-    const { getCustomer } = await import("@/lib/paypal");
-
     const customer = await getCustomer(SAMPLE_EMAILS.acme);
 
     expect(customer?.spend).toEqual([]);
@@ -230,16 +234,12 @@ describe("the money on a customer profile", () => {
   });
 
   it("answers null for an email with no history at all", async () => {
-    const { getCustomer } = await import("@/lib/paypal");
-
     expect(await getCustomer("nobody@example.com")).toBeNull();
   });
 });
 
 describe("one page of customers", () => {
   it("partitions the list, and a page past the end is empty rather than wrapped", async () => {
-    const { listCustomersPage } = await import("@/lib/paypal");
-
     const everyone = await listCustomersPage(1, 100);
     expect(everyone.customers.length).toBe(everyone.total);
     expect(everyone.total).toBeGreaterThan(4);
@@ -265,18 +265,18 @@ describe("the dispute simulator's order picker", () => {
     // A reporting transaction has no order lifecycle, so it cannot be
     // disputed. The sample set holds a COMPLETED one at 64 USD, which is the
     // row a status-only filter would offer.
-    const { listCompletedOrderChoices } = await import("@/lib/paypal");
-
     const choices = await listCompletedOrderChoices(50);
 
-    expect(choices.length).toBeGreaterThan(0);
-    expect(choices.every((choice) => choice.id.startsWith("ORD-"))).toBe(true);
-    expect(choices.map((choice) => choice.amount)).not.toContain(64);
+    const ids = choices.map((choice) => choice.id);
+
+    // A named completed order is offered, and the completed reporting row's
+    // own key is not: naming both rows is what makes this about the `kind`
+    // filter rather than about a prefix or an amount.
+    expect(ids).toContain(SAMPLE_ORDERS.chenCaptured);
+    expect(ids).not.toContain(SAMPLE_TRANSACTIONS.completed);
   });
 
   it("caps at the limit it is given, including zero", async () => {
-    const { listCompletedOrderChoices } = await import("@/lib/paypal");
-
     expect((await listCompletedOrderChoices(2)).length).toBe(2);
     expect(await listCompletedOrderChoices(0)).toEqual([]);
   });
@@ -284,35 +284,38 @@ describe("the dispute simulator's order picker", () => {
 
 describe("the timeline a payment page shows", () => {
   it("carries the sample row's own timeline before a sync", async () => {
-    const { getPaymentWithTimeline } = await import("@/lib/paypal");
-
     const withTimeline = await getPaymentWithTimeline(
       SAMPLE_TRANSACTIONS.completed,
     );
 
-    expect(withTimeline?.timeline.length).toBeGreaterThan(0);
-    expect(
-      withTimeline?.timeline.every((event) => event.timestamp.length > 0),
-    ).toBe(true);
+    // The COMPLETED row's own timeline, not its PENDING sibling's: both are
+    // this customer's reporting rows and a lookup keyed on the customer, or
+    // on the wrong id, would hand back the other one's story.
+    expect(withTimeline?.timeline.map((event) => event.label)).toEqual([
+      "Transaction recorded",
+      "Transaction completed",
+    ]);
   });
 
   it("answers null for an id nothing holds, rather than an empty timeline", async () => {
     // An empty timeline is a real answer (a row nothing has happened to yet),
     // so it must not double as "no such payment".
-    const { getPaymentWithTimeline } = await import("@/lib/paypal");
-
     expect(await getPaymentWithTimeline("ORD-NEVER-ISSUED")).toBeNull();
   });
 
   it("builds one from stored rows after a sync", async () => {
-    const { getPaymentWithTimeline } = await import("@/lib/paypal");
     await afterSync([storedRow("ROW-T", "TXN-T", 25)]);
 
     const withTimeline = await getPaymentWithTimeline("ROW-T");
 
     expect(withTimeline?.amount).toBe(25);
-    // A stored row with no matching webhook event still gets the entry its
-    // own status implies, which is what the page renders.
-    expect(withTimeline?.timeline.length).toBeGreaterThan(0);
+    // Both entries, not just a non-empty list: the creation entry is
+    // unconditional, so `length > 0` passed against a builder that dropped
+    // the status entry entirely (measured in review of #317). What the page
+    // shows is the outcome.
+    expect(withTimeline?.timeline.map((event) => event.label)).toEqual([
+      "Transaction recorded",
+      "Transaction completed",
+    ]);
   });
 });
